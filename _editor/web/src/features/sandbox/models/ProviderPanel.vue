@@ -42,6 +42,7 @@ import ConnectLanded from "./ConnectLanded.vue";
 import ConnectPreflight from "./ConnectPreflight.vue";
 import type { LandedCard } from "./providerGrid";
 import { accountOffLine } from "./accountOff";
+import { useAccountVerification } from "./useAccountVerification";
 import {
     type AccountReader,
     ambiguousLabels,
@@ -253,11 +254,6 @@ const connectionState = (state: AccountState): `connected` | `reauth` | `blocked
 
 const verifyUrl = (state: AccountState): string | undefined => (state.kind === `blocked` && state.fix === `verify` ? state.url : undefined);
 
-// Opened in a new tab: the person signs in there as that account, and this tab keeps its place.
-const openVerify = (url: string): void => {
-    window.open(url, `_blank`, `noopener,noreferrer`);
-};
-
 const needsReconnect = (state: AccountState): boolean => state.kind === `blocked` && state.fix === `reconnect`;
 
 interface AccountView {
@@ -365,6 +361,7 @@ const rows = computed(() => [
     ...nativeViews.value.map((row) => ({ ...row, via: `native` as const })),
     ...routedViews.value.map((row) => ({ ...row, via: `routed` as const })),
 ]);
+const { openVerify, checking: checkingVerification } = useAccountVerification(() => rows.value.some((row) => row.verify !== undefined));
 // A vendor's API key is a connection here too (ProviderKeys), so a card holding only a key is not an empty one.
 const holdsAny = computed(() => rows.value.length > 0 || keysBeside(provider).length > 0);
 const shouldCollapse = computed(() => rows.value.length > COLLAPSE_THRESHOLD);
@@ -488,7 +485,14 @@ const otherName = computed(() => (otherLive === undefined ? `` : (providerSpec(o
         >
             <template #control>
                 <!-- The fix is the account owner's, on the provider's page: the one action this row wants. -->
-                <Button tier="accent" v-if="row.verify !== undefined" :label="t(`sandbox.aiAccountSection.verify`)" size="small" @click="openVerify(row.verify)">
+                <Button
+                    v-if="row.verify !== undefined"
+                    tier="accent"
+                    :label="t(`sandbox.aiAccountSection.verify`)"
+                    size="small"
+                    :loading="checkingVerification"
+                    @click="openVerify(row.verify)"
+                >
                     <template #icon><Icon name="external-link" /></template>
                 </Button>
                 <Button

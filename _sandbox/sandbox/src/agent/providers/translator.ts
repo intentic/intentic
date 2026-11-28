@@ -518,17 +518,19 @@ export const createCliProxyClient = (params: {
     // before then. A limit that reopens early (a reset spent on the provider's own page, a plan upgraded) leaves every
     // turn refused locally with a `model_cooldown` 429 for days, while the provider would serve. A reading taken after
     // the bench with room in every pool is the provider's later word, so the bench is dropped: `reset-quota` clears the
-    // proxy's routing state for that one credential and nothing upstream. An operator's switch, a bench only a person
-    // can lift (`verify`), and a reading that still shows a full pool are left alone; a bench undated by the listing
-    // is too. Best effort: a lift that fails leaves the bench standing, and the next reading tries again.
+    // proxy's routing state for that one credential and nothing upstream. The same later word lifts `verify`: Google's
+    // quota endpoint is one that refused with VALIDATION_REQUIRED, so its success proves the owner finished, even when a
+    // pool is spent. An operator's switch, a quota bench whose reading still shows a full pool, and a bench undated by the
+    // listing are left alone. Best effort: a lift that fails leaves the bench standing, and the next reading tries again.
     const liftStaleBench = async (file: TranslatorAuthFile, usage: AccountUsage): Promise<void> => {
         const cooling = authFileCooling(file);
-        if (cooling === undefined || file.disabled === true || cooling.verify !== undefined || file.auth_index === undefined) {
+        if (cooling === undefined || file.disabled === true || file.auth_index === undefined) {
             return;
         }
         const benchedAt = Date.parse(file.updated_at ?? "");
         const binding = bindingWindow(usage);
-        if (!(usage.measuredAt > benchedAt) || binding === undefined || binding.utilization >= SPENT_UTILIZATION) {
+        const answered = cooling.verify !== undefined || (binding !== undefined && binding.utilization < SPENT_UTILIZATION);
+        if (!(usage.measuredAt > benchedAt) || !answered) {
             return;
         }
         await fetchFn(`${managementUrl}/reset-quota`, {

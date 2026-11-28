@@ -842,6 +842,68 @@ describe("a bench the provider's later reading contradicts", () => {
     test("asks nothing of a credential the proxy is not benching", async () => {
         expect(await readAll(benchedCodex({ unavailable: false, next_retry_after: undefined }), 0)).toEqual([]);
     });
+
+    const readGoogleVerification = async (status: 200 | 403): Promise<{ url: string; body?: unknown }[]> => {
+        const refusal = {
+            error: {
+                code: 403,
+                message: "Verify your account to continue.",
+                status: "PERMISSION_DENIED",
+                details: [{ reason: "VALIDATION_REQUIRED", metadata: { validation_url: "https://accounts.google.com/signin/continue" } }],
+            },
+        };
+        const file = {
+            name: "google-verify.json",
+            provider: "antigravity",
+            auth_index: "google-verify-index",
+            project_id: "google-project",
+            unavailable: true,
+            status_message: JSON.stringify(refusal),
+            updated_at: BENCHED_AT,
+        };
+        const calls: { url: string; body?: unknown }[] = [];
+        // SAFETY: this fake answers every fetch call the client makes; Bun's extra preconnect helper is never called.
+        const fetchFn = (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+            const url = String(input);
+            const body: unknown = init?.body === undefined ? undefined : JSON.parse(String(init.body));
+            calls.push(body === undefined ? { url } : { url, body });
+            if (url.endsWith("/auth-files")) {
+                return Response.json({ files: [file] });
+            }
+            if (url.endsWith("/reset-quota")) {
+                return Response.json({ status: "ok" });
+            }
+            return Response.json({
+                status_code: status,
+                body: JSON.stringify(
+                    status === 200
+                        ? // A full pool must not hide that verification itself now succeeds.
+                          { groups: [{ displayName: "Google", buckets: [{ bucketId: "weekly", remainingFraction: 0 }] }] }
+                        : refusal,
+                ),
+            });
+        }) as typeof fetch;
+        const client = createCliProxyClient({
+            managementUrl: "http://cliproxy.test",
+            token: "management-secret",
+            configPath: "/tmp/config",
+            authDir: "/tmp/does-not-exist-authdir",
+            usageStore: memoryStore().store,
+            fetchFn,
+        });
+        for (const target of await client.headroom.targets()) {
+            await target.read();
+        }
+        return calls.filter((call) => call.url.endsWith("/reset-quota"));
+    };
+
+    test("lifts Google's verification bench once its quota endpoint answers, even with a spent pool", async () => {
+        expect(await readGoogleVerification(200)).toEqual([{ url: "http://cliproxy.test/reset-quota", body: { auth_index: "google-verify-index" } }]);
+    });
+
+    test("leaves Google's verification bench while its quota endpoint still refuses", async () => {
+        expect(await readGoogleVerification(403)).toEqual([]);
+    });
 });
 
 // The proxy's /v1/models drops a model while its only credential is benched; the plan's coverage is read per
