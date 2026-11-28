@@ -3,12 +3,12 @@ import type { HandoffMode, HandoffOffer } from "@intentic/sandbox-contract/schem
 import { SegmentedControl } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
-import { handoffLine, handoffOptions } from "../../../models/conversations/endings/handoffChoice";
+import { handoffOptions } from "../../../models/conversations/endings/handoffChoice";
 
 // The pick-up card's second question for a spent allowance, asked the way its first one is (TurnBreakQuestion): how the
 // held turn continues once its cache is cold. Carry the session whole, trim its old tool output, or open a fresh session
-// from a summary; the sandbox marks the one it suggests and preselects it, and the line beside the pills says what the
-// selected way does and costs. The pick is the person's: it holds for the Continue press, a booked move and the reset.
+// from a summary; the sandbox marks the one it suggests and preselects it, and each pill's hover says what that way does
+// and costs. The pick is the person's: it holds for the Continue press, a booked move and the reset.
 
 const props = defineProps<{
     offer: HandoffOffer;
@@ -30,7 +30,6 @@ const picked = computed<HandoffMode>({
         pending.value = undefined;
     },
 });
-const line = computed(() => handoffLine(props.offer, picked.value));
 </script>
 
 <template>
@@ -45,7 +44,5 @@ const line = computed(() => handoffLine(props.offer, picked.value));
             class="shrink-0"
             :class="{ 'pointer-events-none opacity-60': disabled === true }"
         />
-        <!-- Its own line once the row has no room for a sentence beside the pills, rather than a column a word wide. -->
-        <span class="min-w-40 flex-1 text-subtle">{{ line }}</span>
     </div>
 </template>

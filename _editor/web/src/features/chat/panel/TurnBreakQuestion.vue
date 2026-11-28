@@ -23,8 +23,6 @@ const props = defineProps<{
     conversationId: string;
     // The sibling account a `move` would go to; without one no move is offered (breakAnswers).
     account?: string | undefined;
-    // What the answer will do, said beside it; undefined says nothing (an answer to wait, which its own chip says).
-    describe?: (answer: TurnBreakPolicy) => string | undefined;
     // Shown but not pressable: no sandbox to write to, or no live session to answer for.
     disabled?: boolean;
     // Hung off the right edge, under a held message's line, rather than across a card of its own.
@@ -90,8 +88,6 @@ const choose = async (next: TurnBreakPolicy): Promise<void> => {
     }
 };
 
-// One clock, stated once, on the line the answer sits on.
-const line = computed(() => (props.inline === true ? undefined : props.describe?.(answer.value)));
 </script>
 
 <template>
@@ -106,8 +102,6 @@ const line = computed(() => (props.inline === true ? undefined : props.describe?
             class="shrink-0"
             :class="{ 'pointer-events-none opacity-60': disabled === true || !reachable }"
         />
-        <!-- Its own line once the row has no room for a phrase beside the answers, rather than a column a word wide. -->
-        <span v-if="line !== undefined" class="min-w-40 flex-1 text-subtle" :class="end === true && `text-right`">{{ line }}</span>
     </div>
     <span v-if="refused !== undefined" role="alert" class="text-2xs text-danger" :class="inline === true && `w-full text-right`">{{ refused }}</span>
 </template>
