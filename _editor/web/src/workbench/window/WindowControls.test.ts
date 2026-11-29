@@ -140,6 +140,60 @@ it(`hands the band to a surface at the corner, and takes it back when a bar arri
     expect(barOf(view).style.getPropertyValue(RESERVE)).toBe(`var(--window-controls-width)`);
 });
 
+/* THE CHAT TUCKED INTO ITS STRIP at the window's edge: the pane's bar stops 32px short of it. The strip keeps the band
+   clear so its icons start under the ✕, and the bar gives up only what the buttons still cover of it. */
+it(`clears the band on a strip beside the corner's bar, and narrows that bar's reserve to what the buttons cover`, async () => {
+    jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains(`window-controls`)) {
+            return new DOMRect(1160, 0, 120, 36);
+        }
+        return this.hasAttribute(`data-window-band`) ? new DOMRect(1248, 0, 32, 760) : new DOMRect(0, 0, 1248, 36);
+    });
+    mountControls();
+    frame();
+
+    const view = mountView();
+    view.insertAdjacentHTML(`beforeend`, `<button class="side-chat-tucked" data-window-band></button>`);
+    await settle();
+    expect(view.querySelector<HTMLElement>(`[data-window-band]`)?.style.getPropertyValue(`--window-band`)).toBe(`var(--bar-height)`);
+    expect(barOf(view).style.getPropertyValue(RESERVE)).toBe(`max(0px, calc(var(--window-controls-width) - 32px))`);
+});
+
+/* A box parked past the window's edge (the chat folded behind it, inert) is out of sight and holds nothing. */
+it(`hands nothing to a surface parked past the window's edge`, async () => {
+    jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains(`window-controls`)) {
+            return new DOMRect(1160, 0, 120, 36);
+        }
+        return this.hasAttribute(`data-window-band`) ? new DOMRect(1280, 0, 480, 760) : new DOMRect(0, 0, 1280, 36);
+    });
+    mountControls();
+    frame();
+
+    const view = mountView();
+    view.insertAdjacentHTML(`beforeend`, `<section class="chat-panel" data-window-band></section>`);
+    await settle();
+
+    expect(view.querySelector<HTMLElement>(`[data-window-band]`)?.style.getPropertyValue(`--window-band`)).toBe(``);
+    expect(barOf(view).style.getPropertyValue(RESERVE)).toBe(`var(--window-controls-width)`);
+});
+
+/* The opened tabs tucked into their strip stay laid out, hidden, as wide as they stood: their bar reaches as far as the
+   pane's beside it, and must not take the corner from the one on screen. */
+it(`leaves the corner to the bar on screen when a hidden one reaches as far`, async () => {
+    mountControls();
+    frame();
+
+    // jsdom computes no visibility, so the browser's answer for the hidden column is supplied, as the geometry is.
+    const hidden = mountView();
+    barOf(hidden).checkVisibility = (): boolean => false;
+    const shown = mountView();
+    await settle();
+
+    expect(barOf(shown).style.getPropertyValue(RESERVE)).toBe(`var(--window-controls-width)`);
+    expect(barOf(hidden).style.getPropertyValue(RESERVE)).toBe(``);
+});
+
 /* Nothing but the three buttons is drawn: no bar, no strip, no fill — the page under them is the handle. */
 it(`draws the window's three buttons and marks the document frameless for as long as it is up`, () => {
     mountControls();

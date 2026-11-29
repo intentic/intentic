@@ -9,7 +9,7 @@ import {
     desktopFrameless,
     workDesktopWindow,
 } from "../../app/environments/desktop";
-import { BAR, type BarEdges, barsChanged, type Corner, CORNER_MARK, cornerHolder, SURFACE } from "./controlsReserve";
+import { BAR, type BarEdges, barsChanged, type Corner, CORNER_MARK, cornerHolders, SURFACE } from "./controlsReserve";
 import { handBackOwnPanel } from "./floating";
 import { themeRowValue } from "../../skins/themeRow";
 import { useSkin } from "../../skins/useSkin";
@@ -41,19 +41,31 @@ const close = (): void => {
 /* --- The corner ---------------------------------------------------------------------------------------------- */
 
 /* Measured rather than declared: which bar ends at the window's right edge is a fact about the layout (controlsReserve.ts).
-   A bar gives up its right end; a surface with no bar along its top is handed the band's height to keep clear. */
-interface Reserve {
-    readonly property: string;
+   A bar gives up its right end; a surface with no bar along its top is handed the band's height to keep clear. A bar
+   that stops short of the edge (a strip stands beyond it, or a page's title row ends a padding in) gives up only what
+   the buttons still cover of it, so its last control keeps the same gap to them as a bar running to the edge. */
+type Gives = `width` | `band`;
+const PROPERTY = { width: `padding-inline-end`, band: `--window-band` } as const satisfies Record<Gives, string>;
+const valueOf = (gives: Gives, short: number): string => {
+    if (gives === `band`) {
+        return `var(--bar-height)`;
+    }
+    return short <= 0 ? `var(--window-controls-width)` : `max(0px, calc(var(--window-controls-width) - ${Math.round(short)}px))`;
+};
+interface Reserved {
+    readonly box: HTMLElement;
+    readonly gives: Gives;
     readonly value: string;
 }
-const RESERVE: Readonly<Record<`width` | `band`, Reserve>> = {
-    width: { property: `padding-inline-end`, value: `var(--window-controls-width)` },
-    band: { property: `--window-band`, value: `var(--bar-height)` },
-};
-let reserved: { readonly box: HTMLElement; readonly reserve: Reserve } | undefined;
-/* Whether the corner's holder is a bar, whose controls run up to these buttons and so get a divider between the two groups. */
+let reserved: readonly Reserved[] = [];
+/* Whether the corner's holders include a bar, whose controls run up to these buttons and so get a divider between the two groups. */
 const besideBar = ref(false);
 let scheduled = 0;
+
+const release = (entry: Reserved): void => {
+    entry.box.style.removeProperty(PROPERTY[entry.gives]);
+    entry.box.removeAttribute(CORNER_MARK);
+};
 
 /* THE BARS, WATCHED FOR MOVING. */
 let observer: ResizeObserver | undefined;
@@ -84,31 +96,47 @@ const watchBars = (bars: readonly HTMLElement[]): void => {
 const NOWHERE: BarEdges = { top: Number.POSITIVE_INFINITY, bottom: Number.NEGATIVE_INFINITY, right: Number.NEGATIVE_INFINITY };
 
 /* The buttons' own box, which is both the corner a bar gives up and the band along the top edge that drags. */
-const cornerOf = (): Corner => {
+const cornerOf = (): Corner & { readonly right: number } => {
     const box = controls.value?.getBoundingClientRect();
-    return box === undefined ? { left: Number.POSITIVE_INFINITY, bottom: 0 } : { left: box.left, bottom: box.bottom };
+    return box === undefined
+        ? { left: Number.POSITIVE_INFINITY, bottom: 0, right: Number.POSITIVE_INFINITY }
+        : { left: box.left, bottom: box.bottom, right: box.right };
 };
 
 const measure = (): void => {
     scheduled = 0;
+    const corner = cornerOf();
     const bars = [...document.querySelectorAll<HTMLElement>(BAR)];
     const surfaces = [...document.querySelectorAll<HTMLElement>(SURFACE)];
     const occupants = [...bars, ...surfaces];
     // One box per bar, read once: `getBoundingClientRect` is a layout flush, and this runs on resize frames.
-    const boxes = new Map<HTMLElement, BarEdges>(occupants.map((bar) => [bar, bar.getBoundingClientRect()]));
+    const boxes = new Map<HTMLElement, DOMRect>(occupants.map((bar) => [bar, bar.getBoundingClientRect()]));
     watchBars(occupants);
-    const holder = cornerHolder(bars, surfaces, (bar) => boxes.get(bar) ?? NOWHERE, cornerOf());
-    const next = holder === undefined ? undefined : { box: holder.box, reserve: RESERVE[holder.gives] };
-    if (next?.box === reserved?.box && next?.reserve === reserved?.reserve) {
+    // Out of sight holds nothing: a column kept laid out but hidden (the opened tabs tucked into their strip), or parked
+    // past the window's edge (the chat folded behind it), both SidePanel.vue. Either would otherwise take the corner from
+    // the bar on screen beside it, leaving that bar's controls under the buttons.
+    const visible = (list: readonly HTMLElement[]): HTMLElement[] =>
+        list.filter((box) => (boxes.get(box)?.left ?? 0) < corner.right && box.checkVisibility?.({ visibilityProperty: true }) !== false);
+    const holders = cornerHolders(visible(bars), visible(surfaces), (bar) => boxes.get(bar) ?? NOWHERE, corner);
+    const next = holders.map(
+        ({ box, gives }): Reserved => ({ box, gives, value: valueOf(gives, corner.right - (boxes.get(box)?.right ?? corner.right)) }),
+    );
+    const same =
+        next.length === reserved.length &&
+        next.every((entry, index) => entry.box === reserved[index]?.box && entry.gives === reserved[index]?.gives && entry.value === reserved[index]?.value);
+    if (same) {
         return;
     }
-    reserved?.box.style.removeProperty(reserved.reserve.property);
-    reserved?.box.removeAttribute(CORNER_MARK);
-    next?.box.style.setProperty(next.reserve.property, next.reserve.value);
-    // Said on the box too, so a bar can lay itself out for the room it lost (ChatTabs.vue lets its title off centre).
-    next?.box.setAttribute(CORNER_MARK, holder?.gives ?? ``);
+    for (const entry of reserved) {
+        release(entry);
+    }
+    for (const entry of next) {
+        entry.box.style.setProperty(PROPERTY[entry.gives], entry.value);
+        // Said on the box too, so a bar can lay itself out for the room it lost (ChatTabs.vue lets its title off centre).
+        entry.box.setAttribute(CORNER_MARK, entry.gives);
+    }
     reserved = next;
-    besideBar.value = next?.reserve === RESERVE.width;
+    besideBar.value = next.some((entry) => entry.gives === `width`);
 };
 
 /* One measurement per frame at most, and only after something that can have moved a bar: the window resizing, a bar resizing (the observer above). */
@@ -271,8 +299,10 @@ onUnmounted(() => {
     if (scheduled !== 0) {
         cancelAnimationFrame(scheduled);
     }
-    reserved?.box.style.removeProperty(reserved.reserve.property);
-    reserved = undefined;
+    for (const entry of reserved) {
+        release(entry);
+    }
+    reserved = [];
 });
 </script>
 

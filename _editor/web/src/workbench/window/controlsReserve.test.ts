@@ -1,5 +1,5 @@
 import "@intentic/testing/dom";
-import { barsChanged, cornerBar, cornerHolder } from "./controlsReserve";
+import { barsChanged, cornerBar, cornerHolders } from "./controlsReserve";
 
 /* The bar that gives up its right end to the window's own buttons, and what that bar is re-measured on. */
 
@@ -56,26 +56,40 @@ describe(`cornerBar`, () => {
 
 /* A SURFACE WITH NO BAR ALONG ITS TOP: the wide chat panel, its tab row stood on the left as a roster, so the
    transcript, its pinned prompt and the checklist beside it all start on the top edge, under the buttons. */
-describe(`cornerHolder`, () => {
+describe(`cornerHolders`, () => {
     const CORNER = { left: 1320, bottom: 36 };
     const edgesOf = (box: { top: number; bottom: number; right: number }): { top: number; bottom: number; right: number } => box;
     const chat = { name: `chat panel`, top: 0, bottom: 900, right: 1440 };
 
     it(`hands the band to a surface that meets the corner when no bar does`, () => {
-        expect(cornerHolder([], [chat], edgesOf, CORNER)).toEqual({ box: chat, gives: `band` });
+        expect(cornerHolders([], [chat], edgesOf, CORNER)).toEqual([{ box: chat, gives: `band` }]);
     });
 
     /* Narrow, the same panel has its tab row back along its top: that row is the surface's top, and it gives up width. */
     it(`prefers the bar, which is the surface's own top row where it has one`, () => {
         const tabs = { name: `chat tabs`, top: 0, bottom: 36, right: 1440 };
 
-        expect(cornerHolder([tabs], [chat], edgesOf, CORNER)).toEqual({ box: tabs, gives: `width` });
+        expect(cornerHolders([tabs], [chat], edgesOf, CORNER)).toEqual([{ box: tabs, gives: `width` }]);
     });
 
     /* Docked under the shell's own bar, or beside a side panel that holds the corner, the panel is nowhere near it. */
     it(`leaves a surface that starts under the band or stops short of the corner`, () => {
-        expect(cornerHolder([], [{ ...chat, top: 36 }], edgesOf, CORNER)).toBeUndefined();
-        expect(cornerHolder([], [{ ...chat, right: 1100 }], edgesOf, CORNER)).toBeUndefined();
+        expect(cornerHolders([], [{ ...chat, top: 36 }], edgesOf, CORNER)).toEqual([]);
+        expect(cornerHolders([], [{ ...chat, right: 1100 }], edgesOf, CORNER)).toEqual([]);
+    });
+
+    /* THE CHAT TUCKED INTO ITS STRIP (and the opened tabs into theirs beside it): two 32px columns at the window's edge,
+       and the pane to their left whose bar meets the corner. The ✕ floats over the strips, which are not under that bar. */
+    it(`hands the band to every strip reaching past the bar, as the bar gives up width`, () => {
+        const pane = { name: `editor tabs`, top: 0, bottom: 36, right: 1376 };
+        const tabs = { name: `tucked tabs`, top: 0, bottom: 900, right: 1408 };
+        const strip = { name: `tucked chat`, top: 0, bottom: 900, right: 1440 };
+
+        expect(cornerHolders([pane], [tabs, strip], edgesOf, CORNER)).toEqual([
+            { box: pane, gives: `width` },
+            { box: tabs, gives: `band` },
+            { box: strip, gives: `band` },
+        ]);
     });
 });
 

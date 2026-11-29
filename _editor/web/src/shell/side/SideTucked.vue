@@ -7,7 +7,8 @@ import type { SideStripItem } from "./SideStrip.vue";
 // WHAT WAS OPENED BESIDE, TUCKED AWAY: one icon per tab in a column at the side panel's edge, where the tabs stood
 // (sideLayout.ts). A press brings the column back on that tab; the bodies never left, so it comes back as it was. A column
 // of picks, so the tab on screen wears the skin's picked-row mark at its leading edge, as an index column's row does.
-// Presentational, like SideStrip: the panel owns the list and answers every gesture.
+// Presentational, like SideStrip: the panel owns the list and answers every gesture. Under the desktop window's own
+// buttons it keeps their band clear (`--window-band`, workbench/window/controlsReserve.ts), as ChatTucked does.
 
 const { tabs, active } = defineProps<{
     tabs: readonly SideStripItem[];
@@ -55,7 +56,8 @@ defineExpose({ focusActive });
 <template>
     <div
         ref="root"
-        class="side-tucked scrollbar-none flex w-8 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card py-1.5"
+        data-window-band
+        class="side-tucked scrollbar-none flex w-8 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card pt-[calc(var(--window-band)+0.375rem)] pb-1.5"
         role="toolbar"
         aria-orientation="vertical"
         :aria-label="t(`shell.sidePanel.tuckedTabs`)"

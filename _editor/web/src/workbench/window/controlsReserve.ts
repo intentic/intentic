@@ -6,7 +6,8 @@
    Not every column that reaches the corner has a bar to give up: a wide chat panel stands its tab row on the left as a
    roster, and the transcript, its pinned prompt and the checklist beside it all start on the top edge. Such a surface
    gives up the band's HEIGHT instead — it is handed `--window-band` and keeps that much of its own top clear, however
-   its layout spends it (ChatPanel.vue). A bar still comes first: where one meets the corner, it is the surface's top row. */
+   its layout spends it (ChatPanel.vue). A bar still comes first: where one meets the corner, it is the surface's top row,
+   unless the surface reaches past it to the window's edge (a tucked strip), when both make room (`cornerHolders`). */
 
 /** Every row that can run into the corner, as one selector: a shell column's bar, and a page's title row. */
 export const BAR = `.view-header, .ui-page-header`;
@@ -50,19 +51,23 @@ export const cornerBar = <Bar>(bars: readonly Bar[], edgesOf: (bar: Bar) => BarE
 /** What holds the corner, and how it makes room: a bar by its width, a surface by its top. */
 export type CornerHolder<Box> = { readonly box: Box; readonly gives: `width` | `band` };
 
-/* A bar meeting the corner holds it; only with none does a surface, since a bar there is the surface's own top row. */
-export const cornerHolder = <Box>(
+/* A bar meeting the corner holds it, and a surface that stops at that bar's right end (the one the bar tops) has nothing
+   more to clear. A surface reaching PAST the bar is not under it: a strip standing at the window's edge beside the pane
+   whose bar meets the corner, the chat or the opened tabs tucked away (ChatTucked.vue, SideTucked.vue). The buttons
+   float over both, so the bar gives up width and every such strip keeps the band clear at its top. With no bar there,
+   every surface that meets the corner keeps the band. */
+export const cornerHolders = <Box>(
     bars: readonly Box[],
     surfaces: readonly Box[],
     edgesOf: (box: Box) => BarEdges,
     corner: Corner,
-): CornerHolder<Box> | undefined => {
+): readonly CornerHolder<Box>[] => {
     const bar = cornerBar(bars, edgesOf, corner);
-    if (bar !== undefined) {
-        return { box: bar, gives: `width` };
-    }
-    const surface = cornerBar(surfaces, edgesOf, corner);
-    return surface === undefined ? undefined : { box: surface, gives: `band` };
+    const reach = bar === undefined ? Number.NEGATIVE_INFINITY : edgesOf(bar).right;
+    const strips = surfaces
+        .filter((surface) => cornerBar([surface], edgesOf, corner) !== undefined && edgesOf(surface).right > reach)
+        .map((box): CornerHolder<Box> => ({ box, gives: `band` }));
+    return bar === undefined ? strips : [{ box: bar, gives: `width` }, ...strips];
 };
 
 /* A bar or surface arriving or leaving is the only DOM change that can make the corner belong to a different one than it did. */
