@@ -185,6 +185,7 @@ fn what_ic_reads_it_finds_in_the_daemons_example() {
             unattended_since: Some(number(&signal["unattendedSince"])),
             next_wake_at: Some(number(&signal["nextWakeAt"])),
             person_at: Some(number(&signal["personAt"])),
+            worked_at: Some(number(&signal["workedAt"])),
             keep_awake: false,
         }
     );

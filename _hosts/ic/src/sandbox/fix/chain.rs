@@ -370,6 +370,8 @@ pub struct WorkSignal {
     pub unattended_since: Option<u64>,
     pub next_wake_at: Option<u64>,
     pub person_at: Option<u64>,
+    /// When work last ran in this boot, 0 for none; None from a daemon that does not say (sleep.rs idle_limit).
+    pub worked_at: Option<u64>,
     pub keep_awake: bool,
 }
 
@@ -387,6 +389,7 @@ impl WorkSignal {
             unattended_since: value.get("unattendedSince").and_then(Value::as_u64),
             next_wake_at: value.get("nextWakeAt").and_then(Value::as_u64),
             person_at: value.get("personAt").and_then(Value::as_u64),
+            worked_at: value.get("workedAt").and_then(Value::as_u64),
             keep_awake: value.get("keepAwake").and_then(Value::as_bool) == Some(true),
         })
     }
@@ -1511,7 +1514,7 @@ mod tests {
     fn the_quiet_reading_rides_the_work_signal_and_an_older_daemon_names_none() {
         assert_eq!(
             WorkSignal::parse(
-                r#"{"liveTurns":0,"at":5000,"bootedAt":1,"quietSince":4000,"nextWakeAt":9000,"personAt":3000}"#
+                r#"{"liveTurns":0,"at":5000,"bootedAt":1,"quietSince":4000,"nextWakeAt":9000,"personAt":3000,"workedAt":0}"#
             ),
             Some(WorkSignal {
                 at: 5_000,
@@ -1519,6 +1522,7 @@ mod tests {
                 quiet_since: Some(4_000),
                 next_wake_at: Some(9_000),
                 person_at: Some(3_000),
+                worked_at: Some(0),
                 keep_awake: false,
                 unattended_since: None,
             })
@@ -1531,6 +1535,7 @@ mod tests {
                 quiet_since: None,
                 next_wake_at: None,
                 person_at: None,
+                worked_at: None,
                 keep_awake: false,
                 unattended_since: None,
             })
@@ -1543,6 +1548,7 @@ mod tests {
                 quiet_since: None,
                 next_wake_at: None,
                 person_at: None,
+                worked_at: None,
                 keep_awake: true,
                 unattended_since: None,
             }),

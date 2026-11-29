@@ -42,7 +42,8 @@ export interface WorkSignalDeps {
     // owner switched sleep off (system/quiet-watch.ts): what the host's keeper puts a sandbox to sleep on and sets its
     // alarm by (ic: `sandbox sleep --idle`, `sandbox wakes`). Beside them, since when nobody has needed it counting an
     // editor left alone for half an hour as nobody, and when a person last did something here: what the keeper's sleep
-    // for memory reads (`sandbox sleep --unattended`). Absent for a daemon that offers no sleep.
+    // for memory reads (`sandbox sleep --unattended`). And when work last ran this boot, which halves the keeper's limit
+    // while it is 0 (`idle_limit`). Absent for a daemon that offers no sleep.
     readonly quiet?: () => QuietReading;
     readonly events: Pick<DomainEvents, "subscribe">;
     readonly logger: Pick<Logger, "warn">;
@@ -72,6 +73,7 @@ export const workSignalBody = (liveTurns: number, at: number, boot?: WorkSignalB
         ...opt("nextWakeAt", quiet?.nextWakeAt),
         ...opt("personAt", quiet?.personAt),
         ...opt("activeAt", quiet?.activeAt),
+        ...opt("workedAt", quiet?.workedAt),
         ...opt("keepAwake", quiet?.keepAwake),
     })}\n`;
 
@@ -82,6 +84,7 @@ const sameQuiet = (a: QuietReading | undefined, b: QuietReading | undefined): bo
     a?.nextWakeAt === b?.nextWakeAt &&
     a?.personAt === b?.personAt &&
     a?.activeAt === b?.activeAt &&
+    a?.workedAt === b?.workedAt &&
     a?.keepAwake === b?.keepAwake;
 
 export const startWorkSignal = ({ working, events, logger, boot, quiet, path = WORK_SIGNAL_PATH, now = Date.now }: WorkSignalDeps): WorkSignal => {

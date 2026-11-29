@@ -34,6 +34,8 @@ const PROBATION_SECS: u64 = 24 * 60 * 60;
 const GRACE_SECS: u64 = 10 * 60;
 /// An open state journal is a boot still converting; past this it is a boot that will not finish.
 const JOURNAL_SECS: u64 = 15 * 60;
+/// How long past the grace a tunnel the old version had may still read as checking before that counts against it.
+const TUNNEL_EXTRA_SECS: u64 = 5 * 60;
 /// Consecutive failed looks that end a probation in a rollback: the agent looks every minute, so about three minutes
 /// of a version that is plainly down, never one bad answer.
 const STRIKES: u32 = 3;
@@ -147,6 +149,32 @@ fn grace_ms() -> u64 {
     seconds_env("IC_WATCH_GRACE_SECONDS", GRACE_SECS) * 1000
 }
 
+/* A SETTLED PROBATION DOES NOT KEEP A SANDBOX AWAKE (2026-11-29). The keeper's sleep used to refuse every sandbox on
+probation, which lasts a day, and the automatic update installs each release the moment an unused sandbox is quiet: with
+releases less than a day apart, rog's unused sandboxes went from one probation into the next and never slept. Only the
+first minutes of a probation can still be waiting on the new version (judge: the grace, a conversion's limit, a tunnel's
+extra minutes); past them, with no strike standing, it has proven it starts, and a sleep is safe. The watch reads a
+sandbox asleep as one stopped on purpose (Look::held), a probation that runs out meanwhile keeps the version, and a wake
+is a start through ic, which restarts_seen never counts as a crash. */
+
+/// Whether a swap is a probation whose new version is past every look that could still be pending on it, with no strike
+/// standing: one that may sleep. Pure.
+pub fn settled_with(swap: &Swap, now: u64, grace_ms: u64) -> bool {
+    let settling = (grace_ms + TUNNEL_EXTRA_SECS * 1000).max(JOURNAL_SECS * 1000);
+    swap.phase == Phase::Probation && swap.strikes == 0 && now.saturating_sub(swap.at) >= settling
+}
+
+/// `settled_with` at this machine's grace.
+pub fn settled(swap: &Swap, now: u64) -> bool {
+    settled_with(swap, now, grace_ms())
+}
+
+/// Whether a look finds the sandbox stopped on purpose, by its owner's stop or the keeper's sleep: nothing to judge.
+/// Pure.
+pub fn stopped_on_purpose(record: &ChannelRecord) -> bool {
+    record.held || record.asleep
+}
+
 /// "3 h 20 min", "12 min": how long is left of a probation, for a person.
 pub fn remaining(until: u64) -> String {
     let minutes = until.saturating_sub(now_ms()) / 60_000;
@@ -181,8 +209,8 @@ pub struct Look {
     /// It sees a daemon that dies before it writes its boot marker (a module it cannot load), which `daemon_restarts`
     /// never can.
     pub crash_loop: Option<String>,
-    /// The owner stopped it on purpose (`ic sandbox stop`, or a stop the fix engine saw made outside ic): the record's
-    /// `held`.
+    /// It was stopped on purpose: by its owner (`ic sandbox stop`, or a stop the fix engine saw made outside ic), the
+    /// record's `held`, or put to sleep by the keeper, its `asleep` (stopped_on_purpose).
     pub held: bool,
 }
 
@@ -202,8 +230,9 @@ pub enum Verdict {
 pub fn judge(look: &Look, swap: &Swap, now: u64, grace_ms: u64) -> Verdict {
     let since = now.saturating_sub(swap.at);
     let late = since >= grace_ms;
-    // Stopped on purpose: there is nothing to judge, and going back would start a sandbox its owner stopped. Judged
-    // again once it runs; a probation that ends meanwhile keeps the version (judge_probation).
+    // Stopped on purpose (by its owner, or asleep): there is nothing to judge, and going back would start a sandbox
+    // nobody asked to start. Judged again once it runs; a probation that ends meanwhile keeps the version
+    // (judge_probation).
     if look.held && !look.running && !look.restarting {
         return Verdict::Pending;
     }
@@ -264,7 +293,7 @@ pub fn judge(look: &Look, swap: &Swap, now: u64, grace_ms: u64) -> Verdict {
                     "the new version cannot be reached through its tunnel".to_string(),
                 );
             }
-            Some("checking") if since >= grace_ms + 5 * 60_000 => {
+            Some("checking") if since >= grace_ms + TUNNEL_EXTRA_SECS * 1000 => {
                 return Verdict::Strike("the new version's tunnel never came up".to_string());
             }
             Some("unreachable" | "checking") => return Verdict::Pending,
@@ -743,7 +772,7 @@ fn judge_probation(
         Ok(seen) => seen,
         Err(why) => return Ok(unanswered(slug, &why)),
     };
-    seen.held = record.held;
+    seen.held = stopped_on_purpose(record);
     let (daemon_start, daemon_restarts) = restarts_seen(
         swap,
         seen.daemon_started,
@@ -1276,6 +1305,58 @@ mod tests {
             judge(&down, &swap(0, None), 5 * 60 * MIN, 10 * MIN),
             Verdict::Strike(_)
         ));
+    }
+
+    #[test]
+    fn a_sandbox_asleep_is_stopped_on_purpose_and_a_probation_that_runs_out_meanwhile_keeps_it() {
+        let asleep = ChannelRecord {
+            asleep: true,
+            ..ChannelRecord::default()
+        };
+        let held = ChannelRecord {
+            held: true,
+            ..ChannelRecord::default()
+        };
+        assert!(stopped_on_purpose(&asleep));
+        assert!(stopped_on_purpose(&held));
+        assert!(!stopped_on_purpose(&ChannelRecord::default()));
+        let sleeping = Look {
+            running: false,
+            held: stopped_on_purpose(&asleep),
+            ..Look::default()
+        };
+        assert_eq!(
+            judge(
+                &sleeping,
+                &swap(0, Some("reachable")),
+                3 * 60 * MIN,
+                10 * MIN
+            ),
+            Verdict::Pending
+        );
+        assert_eq!(step(Verdict::Pending, 0, true), Step::Keep);
+    }
+
+    #[test]
+    fn a_probation_is_settled_once_no_look_can_still_be_pending_and_no_strike_stands() {
+        let grace = 10 * MIN;
+        let at = 1_000;
+        // The latest a look can still wait on the new version: a tunnel still checking, five minutes past the grace.
+        assert!(!settled_with(&swap(at, None), at + 15 * MIN - 1, grace));
+        assert!(settled_with(&swap(at, None), at + 15 * MIN, grace));
+        assert!(settled_with(&swap(at, None), at + 20 * 60 * MIN, grace));
+        // A shorter grace (the nightly drill's) still waits out a conversion's limit.
+        assert!(!settled_with(&swap(at, None), at + 14 * MIN, 0));
+        let struck = Swap {
+            strikes: 1,
+            ..swap(at, None)
+        };
+        assert!(!settled_with(&struck, at + 60 * MIN, grace));
+        let cutover = Swap {
+            phase: Phase::Cutover,
+            ..swap(at, None)
+        };
+        assert!(!settled_with(&cutover, at + 60 * MIN, grace));
     }
 
     #[test]

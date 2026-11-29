@@ -38,7 +38,7 @@ test("the private socket confirms a new booking and a retiming without waiting f
     server = await startSleepSocket(watch, () => 0, logger, path);
     expect((await stat(path)).mode & 0o777).toBe(0o600);
     at = 9_000_000;
-    const quiet = { quietSince: 1_000, unattendedSince: 1_000, personAt: 0, activeAt: 0 };
+    const quiet = { quietSince: 1_000, unattendedSince: 1_000, personAt: 0, activeAt: 0, workedAt: 0 };
     expect(JSON.parse(await ask(path))).toEqual({ liveTurns: 0, at: expect.any(Number), ...quiet, nextWakeAt: 9_000_000 });
     at = 3_000_000;
     expect(JSON.parse(await ask(path))).toEqual({ liveTurns: 0, at: expect.any(Number), ...quiet, nextWakeAt: 3_000_000 });
@@ -57,7 +57,7 @@ test("a failed fresh clock read returns an error instead of the previous quiet c
     server = await startSleepSocket(watch, () => 0, logger, path);
     failed = true;
     expect(JSON.parse(await ask(path))).toEqual({ error: "could not confirm sleep" });
-    expect(watch.read()).toEqual({ nextWakeAt: 9_000_000, personAt: 0, activeAt: 0 });
+    expect(watch.read()).toEqual({ nextWakeAt: 9_000_000, personAt: 0, activeAt: 0, workedAt: 0 });
 });
 
 // The host's last word before a sleep for memory (ic `sandbox sleep --unattended`): an editor left alone for half an hour
@@ -72,8 +72,8 @@ test("an editor left alone lets the unattended answer stand; somebody back at it
     const path = join(dir, "sleep.sock");
     server = await startSleepSocket(watch, () => 0, logger, path);
     clock = 90 * MIN;
-    expect(JSON.parse(await ask(path))).toEqual({ liveTurns: 0, at: expect.any(Number), unattendedSince: 6 * MIN, personAt: 90 * MIN, activeAt: 5 * MIN });
+    expect(JSON.parse(await ask(path))).toEqual({ liveTurns: 0, at: expect.any(Number), unattendedSince: 6 * MIN, personAt: 90 * MIN, activeAt: 5 * MIN, workedAt: 0 });
     atIt = true;
     clock = 91 * MIN;
-    expect(JSON.parse(await ask(path))).toEqual({ liveTurns: 0, at: expect.any(Number), personAt: 91 * MIN, activeAt: 91 * MIN });
+    expect(JSON.parse(await ask(path))).toEqual({ liveTurns: 0, at: expect.any(Number), personAt: 91 * MIN, activeAt: 91 * MIN, workedAt: 0 });
 });

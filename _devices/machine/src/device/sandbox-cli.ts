@@ -188,7 +188,7 @@ export const sleepStatus = (minutes: number): SwitchStatus =>
           }
         : {
               item: { tone: "ok", name: "sleep", meta: `after ${minutes} min` },
-              said: "A sandbox on this device that nobody has needed for that long (no editor open on it, no agent working, no terminal typed in, no app of it open) is stopped by the keeper, and starts again by itself when somebody opens it.",
+              said: `A sandbox on this device that nobody has needed for that long (no editor open on it, no agent working, no terminal typed in, no app of it open) is stopped by the keeper, and starts again by itself when somebody opens it. One that nothing has run in since it started sleeps after half that (${Math.floor(minutes / 2)} min).`,
               later: [["keep them all up", "intentic-machine sandbox sleep-after off"]],
           };
 

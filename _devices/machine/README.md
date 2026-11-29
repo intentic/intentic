@@ -1151,7 +1151,11 @@ computer stays short of memory (below).
   back on the ladder's first rung (peer-dial's `retryNow`); so is a sandbox somebody else woke, once ic counts nothing
   asleep or the keeper's next listing shows it running.
 - **The setting** is this environment's `sandboxSleepMinutes` in `machine.json`: absent means 30, `0` means never. Set
-  it with `intentic-machine sandbox sleep-after <minutes|off>` and read it with `sleep-after status`. One sandbox can
+  it with `intentic-machine sandbox sleep-after <minutes|off>` and read it with `sleep-after status`. A sandbox that
+  nothing has run in since it started (opened and left, or restarted by an update with nobody there) sleeps after half
+  of it, 15 minutes by default (2026-11-29): its daemon says `workedAt` 0 in its signal, the last moment anything a
+  sleep waits for ran this boot, and ic's `idle_limit` halves the limit for it. A daemon that does not say gets the
+  whole limit. The keeper's line gives ic's own quiet minutes (`nobody needed it (quiet for 16 minutes)`). One sandbox can
   be kept awake from its own editor instead (Overview, "Sleep when unused", settings `sleepWhenUnused`, 2026-10-18):
   its daemon then never says it is quiet, and its signal's `keepAwake` is the reason ic gives.
 - **Alarms** (2026-10-18). A sleep keeps the schedule. As ic puts a sandbox to sleep it records the soonest moment
@@ -1165,6 +1169,13 @@ computer stays short of memory (below).
   [Power settings](#power-settings) below).
   `intentic-machine sandbox sleep <slug>` puts one sandbox to sleep now. An `ic` without the verbs is said once and
   nothing sleeps.
+- **An update's probation** (2026-11-29). ic used to keep every sandbox awake for the whole day-long probation after
+  an update. The automatic update installs each release as soon as an unused sandbox is quiet, so with releases less
+  than a day apart rog's unused sandboxes went from one probation straight into the next and never slept. Now only a
+  swap in flight, the first quarter hour of a probation (when the watch can still be waiting on the new version), or a
+  probation with a strike standing keeps a sandbox awake. The probation watch treats a sleeping sandbox as stopped on
+  purpose: it waits rather than rolling back. A probation that runs out while the sandbox sleeps keeps the new version,
+  and a wake is a start through ic, which is never counted as a crash.
 - **When memory is short** (2026-11-26). rog sat under its low line for hours while a second sandbox nobody had opened
   for 15 hours held about 1.9 GB. So, apart from the stretch above, the keeper puts ONE sandbox to sleep for memory
   ([`device/sandbox-rounds/memory-relief/memory-sleep.ts`](src/device/sandbox-rounds/memory-relief/memory-sleep.ts)): once the computer has been

@@ -10,7 +10,8 @@ import { type IcRun, lastLine, type Rounds, startRounds } from "./ic-rounds.js";
  * Exit 2 without JSON means old ic rejected --wait: retry plainly and suppress that flag for an hour.
  * Poke links as each wake JSON line arrives, before ic exits; also redial sleepers started elsewhere to bypass retry backoff. */
 
-// How long a sandbox goes unneeded before it sleeps, unless machine.json says otherwise; 0 there is never.
+// How long a sandbox goes unneeded before it sleeps, unless machine.json says otherwise; 0 there is never. One nothing
+// has run in since it started sleeps after half of it (ic sleep.rs idle_limit, 2026-11-29).
 export const DEFAULT_SLEEP_MINUTES = 30;
 
 export const sleepMinutesOf = (config: MachineConfig): number => {
@@ -154,6 +155,8 @@ export const runSleep = async (sleepers: Sleepers, seams: SleepSeams, said: Map<
         return [];
     }
     said.delete(":sleep");
+    // ic's own word on how long each was quiet: a sandbox nothing ran in sleeps before the keeper's whole limit.
+    const answers = sleepAnswers(run.output);
     for (const slug of reading.slept) {
         sleepers.slugs.add(slug);
         const alarm = reading.alarms.find((set) => set.slug === slug);
@@ -161,7 +164,9 @@ export const runSleep = async (sleepers: Sleepers, seams: SleepSeams, said: Map<
             alarm === undefined
                 ? "it starts again when somebody opens it."
                 : `it starts again when somebody opens it, or ahead of what it has scheduled at ${new Date(alarm.at).toISOString()}.`;
-        log(`keeper ${slug}: nobody needed it for ${minutes} min, so it is asleep; ${after}`);
+        const quiet = answers.find((answer) => answer.slug === slug)?.why;
+        const unneeded = quiet === undefined || quiet === "" ? `nobody needed it for ${minutes} min` : `nobody needed it (${quiet})`;
+        log(`keeper ${slug}: ${unneeded}, so it is asleep; ${after}`);
     }
     sleepers.counted = Math.max(sleepers.counted, sleepers.slugs.size);
     return reading.slept;

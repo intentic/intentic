@@ -158,6 +158,14 @@ describe("the keeper puts unneeded sandboxes to sleep", () => {
         );
     });
 
+    test("a sleep says how long ic found the sandbox quiet, which can be short of the limit", async () => {
+        const { fake, lines, round, answer } = setup();
+        fake.records = [SLUG];
+        answer(run([{ slug: SLUG, slept: true, why: "quiet for 16 minutes" }]));
+        await round(NOW + MIN);
+        expect(lines).toContain(`keeper ${SLUG}: nobody needed it (quiet for 16 minutes), so it is asleep; it starts again when somebody opens it.`);
+    });
+
     test("a sleeping sandbox's dead link is never a repair", async () => {
         const { fake, state, round } = setup();
         fake.records = [SLUG];

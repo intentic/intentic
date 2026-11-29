@@ -79,7 +79,8 @@
       "unattendedSince": 1791237930000,
       "nextWakeAt": 1791247530000,
       "personAt": 1791240310000,
-      "activeAt": 1791237930000
+      "activeAt": 1791237930000,
+      "workedAt": 1791236730000
     }
   },
   "sleepProbe": {

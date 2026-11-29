@@ -119,7 +119,11 @@ flowchart LR
   `asleep` instead, never both; `--idle <minutes>` (the machine agent's keeper) never sleeps a runner (nobody opens
   one, so nothing would wake it), and sleeps only the sandboxes this side keeps whose daemon confirms through the private `/run/intentic/sleep.sock` that it has been quiet for that long,
   with nothing working, no `keepAwake` (settings or an enabled, unexpired webhook/listener automation) and no `nextWakeAt` due within the alarm's
-  lead and five minutes, and never one mid-update, parked, held or locked by another ic run. A sandbox the alarm woke
+  lead and five minutes, and never one mid-update, parked, held or locked by another ic run. An update's probation
+  holds it only while it is not settled (2026-11-29, `probation::settled`): its first quarter hour, or a strike
+  standing. Past that, the probation watch reads a sandbox asleep as stopped on purpose and waits, so a probation of a
+  day no longer keeps a sandbox awake from one release to the next. A sandbox nothing has run in since it started (the
+  signal's `workedAt` 0) needs half the limit (2026-11-29). A sandbox the alarm woke
   that no person has used since (the signal's `personAt`) needs five minutes of quiet rather than the whole limit. A dev sandbox (one whose container carries `SANDBOX_DEV_ROOT`) first asks that checkout's
   `_sandbox/sandbox/scripts/dev-before-sleep.mjs <slug>` through a login shell, with a one-minute limit. Exit 75 keeps
   it awake, with the script's last line as the reason, while the script rebuilds an image that lacks a dependency the

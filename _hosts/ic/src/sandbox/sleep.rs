@@ -10,6 +10,7 @@ use crate::sandbox::fix::model::{self, Check, Fix, Outcome, Source, Stage, CONTA
 use crate::sandbox::fix::report::{self, Poster, Target};
 use crate::sandbox::lock::{self, Wait};
 use crate::sandbox::power::{self, By, Power};
+use crate::sandbox::probation;
 use crate::sandbox::side::{self, Unattended};
 use crate::sandbox::{container_of, inside, mirror, now_ms, parked_of, resolve_slug};
 use crate::ui;
@@ -167,8 +168,14 @@ pub fn alarm_in(record: &ChannelRecord, now_ms: u64) -> Option<u64> {
         .map(|at| at.saturating_sub(wake_lead(record)).saturating_sub(now_ms))
 }
 
-/// The quiet a sleep needs this time: the keeper's limit, or the alarm's short grace for a sandbox the alarm woke that no
-/// person has used since. A daemon that does not say when a person was last there gets the keeper's limit. Pure.
+/* NOTHING RAN SINCE IT STARTED (2026-11-29, the owner's call). A sandbox somebody opened and left without running
+anything, or one the automatic update restarted with nobody there, has nothing anybody will come back to follow up on:
+it sleeps after half the keeper's limit, fifteen minutes of the default thirty. The daemon says so as `workedAt` 0
+(quiet-watch.ts); one that does not say it at all gets the whole limit. */
+
+/// The quiet a sleep needs this time: the keeper's limit; half of it for a sandbox nothing has run in since it started;
+/// the alarm's short grace for a sandbox the alarm woke that no person has used since. A daemon that does not say when
+/// work last ran, or when a person was last there, gets the keeper's limit for that rule. Pure.
 pub fn idle_limit(record: &ChannelRecord, signal: Option<WorkSignal>, idle_ms: u64) -> u64 {
     let unvisited = match (
         record.alarm_woke_at,
@@ -177,10 +184,12 @@ pub fn idle_limit(record: &ChannelRecord, signal: Option<WorkSignal>, idle_ms: u
         (Some(woke), Some(person)) => person < woke,
         _ => false,
     };
+    let unworked = signal.and_then(|signal| signal.worked_at) == Some(0);
+    let limit = if unworked { idle_ms / 2 } else { idle_ms };
     if unvisited {
-        idle_ms.min(ALARM_GRACE_MS)
+        limit.min(ALARM_GRACE_MS)
     } else {
-        idle_ms
+        limit
     }
 }
 
@@ -221,15 +230,21 @@ pub fn sleep_verdict(
     Verdict::Sleep
 }
 
-/// What keeps a sandbox from sleeping before its daemon is even asked: an update in flight or on probation (the watch
-/// would judge a sandbox it finds down as failing, and go back), one an interrupted update left set aside, and, for the
-/// keeper's sweep, one its owner stopped on purpose. Pure.
-pub fn held_back(record: &ChannelRecord, parked: bool, sweep: bool) -> Option<&'static str> {
-    if record.swap.is_some() {
-        return Some("an update is in flight or on probation");
-    }
-    if parked {
-        return Some("an interrupted update left it set aside");
+/// What keeps a sandbox from sleeping before its daemon is even asked: an update in flight, or on a probation that is
+/// not settled yet (probation.rs settled: its first minutes, or a strike standing), one an interrupted update left set
+/// aside, and, for the keeper's sweep, one its owner stopped on purpose. A settled probation's parked container is its
+/// way back, not an interruption. Pure but for this machine's probation grace (`IC_WATCH_GRACE_SECONDS`).
+pub fn held_back(
+    record: &ChannelRecord,
+    parked: bool,
+    sweep: bool,
+    now_ms: u64,
+) -> Option<&'static str> {
+    match &record.swap {
+        Some(swap) if probation::settled(swap, now_ms) => {}
+        Some(_) => return Some("an update is in flight or its probation has just begun"),
+        None if parked => return Some("an interrupted update left it set aside"),
+        None => {}
     }
     if sweep && record.held {
         return Some("held (stopped on purpose)");
@@ -395,6 +410,7 @@ fn sleep_now(slug: Option<String>, json: bool, source: Source, reason: Option<&s
         &mirror::reconcile(&slug),
         docker::container_exists(&parked_of(&slug)),
         false,
+        now_ms(),
     ) {
         Some(format!("{slug} was not put to sleep: {why}."))
     } else if !inside::running(&container) {
@@ -509,7 +525,12 @@ fn considered(slug: &str, idle_ms: u64, ask: Ask) -> (bool, String, Option<u64>)
         );
     }
     let record = mirror::reconcile(slug);
-    if let Some(why) = held_back(&record, docker::container_exists(&parked_of(slug)), true) {
+    if let Some(why) = held_back(
+        &record,
+        docker::container_exists(&parked_of(slug)),
+        true,
+        now_ms(),
+    ) {
         return (false, why.to_string(), None);
     }
     // The heartbeat screens: most rounds most sandboxes are in use, and saying so needs no node inside them.
@@ -1030,6 +1051,7 @@ mod tests {
             unattended_since: None,
             next_wake_at: None,
             person_at: None,
+            worked_at: None,
             keep_awake: false,
         }
     }
@@ -1373,37 +1395,71 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_update_a_parked_container_and_for_the_sweep_a_hold_keep_it_awake() {
-        let plain = ChannelRecord::default();
-        assert_eq!(held_back(&plain, false, true), None);
-        let swapping = ChannelRecord {
+    fn swapped(phase: Phase, minutes_ago: u64, strikes: u32) -> ChannelRecord {
+        ChannelRecord {
             swap: Some(Swap {
-                phase: Phase::Probation,
-                at: NOW - MIN,
+                phase,
+                at: NOW - minutes_ago * MIN,
                 verb: "update".to_string(),
                 from: None,
                 to: None,
-                until: Some(NOW + MIN),
+                until: Some(NOW - minutes_ago * MIN + 24 * 60 * MIN),
                 reach: None,
-                strikes: 0,
+                strikes,
                 daemon_start: None,
                 daemon_restarts: 0,
                 alive: None,
             }),
             ..ChannelRecord::default()
-        };
-        assert!(held_back(&swapping, false, false).is_some_and(|why| why.contains("update")));
-        assert!(held_back(&plain, true, false).is_some_and(|why| why.contains("set aside")));
+        }
+    }
+
+    #[test]
+    fn an_update_a_parked_container_and_for_the_sweep_a_hold_keep_it_awake() {
+        let plain = ChannelRecord::default();
+        assert_eq!(held_back(&plain, false, true, NOW), None);
+        let swapping = swapped(Phase::Probation, 1, 0);
+        assert!(held_back(&swapping, true, false, NOW).is_some_and(|why| why.contains("update")));
+        assert!(held_back(&plain, true, false, NOW).is_some_and(|why| why.contains("set aside")));
         let held = ChannelRecord {
             held: true,
             ..ChannelRecord::default()
         };
-        assert!(held_back(&held, false, true).is_some_and(|why| why.contains("held")));
+        assert!(held_back(&held, false, true, NOW).is_some_and(|why| why.contains("held")));
         assert_eq!(
-            held_back(&held, false, false),
+            held_back(&held, false, false, NOW),
             None,
             "a person asking for a sleep is not refused for a hold"
+        );
+    }
+
+    #[test]
+    fn a_probation_the_new_version_has_settled_into_lets_it_sleep() {
+        // rog, 2026-11-29: releases less than a day apart kept every unused sandbox on probation, so none slept.
+        let settled = swapped(Phase::Probation, 6 * 60, 0);
+        assert_eq!(
+            held_back(&settled, true, true, NOW),
+            None,
+            "its parked container is the way back, not an interrupted update"
+        );
+        assert!(
+            held_back(&swapped(Phase::Probation, 5, 0), true, true, NOW).is_some(),
+            "the first minutes of a probation can still be waiting on the new version"
+        );
+        assert!(
+            held_back(&swapped(Phase::Probation, 6 * 60, 1), true, true, NOW).is_some(),
+            "a strike standing"
+        );
+        assert!(
+            held_back(&swapped(Phase::Cutover, 6 * 60, 0), true, true, NOW).is_some(),
+            "a cutover is in flight however long ago it began"
+        );
+        let settled_and_held = ChannelRecord {
+            held: true,
+            ..settled
+        };
+        assert!(
+            held_back(&settled_and_held, true, true, NOW).is_some_and(|why| why.contains("held"))
         );
     }
 
@@ -1640,6 +1696,58 @@ mod tests {
             Verdict::Sleep,
             "quiet six minutes after the scheduled work: asleep again"
         );
+    }
+
+    #[test]
+    fn a_sandbox_nothing_ran_in_since_it_started_sleeps_after_half_the_limit() {
+        let plain = ChannelRecord::default();
+        let worked = |at: Option<u64>| {
+            Some(WorkSignal {
+                worked_at: at,
+                ..quiet(16)
+            })
+        };
+        assert_eq!(idle_limit(&plain, worked(Some(0)), 30 * MIN), 15 * MIN);
+        assert_eq!(
+            idle_limit(&plain, worked(Some(NOW - 40 * MIN)), 30 * MIN),
+            30 * MIN,
+            "a session ran: the keeper's limit"
+        );
+        assert_eq!(
+            idle_limit(&plain, worked(None), 30 * MIN),
+            30 * MIN,
+            "a daemon that does not say: the keeper's limit"
+        );
+        assert_eq!(
+            sleep_verdict(
+                worked(Some(0)),
+                NOW,
+                idle_limit(&plain, worked(Some(0)), 30 * MIN),
+                LEAD
+            ),
+            Verdict::Sleep,
+            "quiet sixteen minutes with nothing run: asleep"
+        );
+        assert_eq!(
+            sleep_verdict(
+                worked(Some(NOW - 20 * MIN)),
+                NOW,
+                idle_limit(&plain, worked(Some(NOW - 20 * MIN)), 30 * MIN),
+                LEAD
+            ),
+            Verdict::Awake("not quiet long enough")
+        );
+        // The alarm's grace is shorter still, and stands with it.
+        let woke = ChannelRecord {
+            alarm_woke_at: Some(NOW - 20 * MIN),
+            ..ChannelRecord::default()
+        };
+        let unvisited = Some(WorkSignal {
+            person_at: Some(0),
+            worked_at: Some(0),
+            ..quiet(6)
+        });
+        assert_eq!(idle_limit(&woke, unvisited, 30 * MIN), ALARM_GRACE_MS);
     }
 
     #[test]
