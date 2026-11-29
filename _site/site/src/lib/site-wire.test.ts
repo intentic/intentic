@@ -43,6 +43,10 @@ describe("posthogBatch", () => {
         expect(sent.batch[0]?.properties).toEqual(
             expect.objectContaining({ $process_person_profile: false, $geoip_disable: true, $geoip_country_code: "PL", $referrer: "$direct", utm_source: "hn" }),
         );
+        // PostHog's reverse-proxy health check counts a host as proxied only when this is set
+        expect(sent.batch[0]?.properties).toEqual(
+            expect.objectContaining({ $host: "intentic.dev", $lib_custom_api_host: "https://intentic.dev/wire/site" }),
+        );
         expect(JSON.stringify(sent)).not.toContain("$ip");
     });
 });

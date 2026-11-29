@@ -128,6 +128,9 @@ interface SiteEventProperties extends Campaign {
     readonly $process_person_profile: false;
     readonly $geoip_disable: true;
     readonly $host: string;
+    /** The first-party endpoint the browser sent to. PostHog's reverse-proxy health check reads this property to tell a
+        proxied host from one that talks to PostHog directly; without it intentic.dev reads as unproxied. */
+    readonly $lib_custom_api_host: string;
     readonly $current_url: string;
     readonly $pathname: string;
     readonly $referrer: string;
@@ -143,6 +146,7 @@ const propertiesOf = (checked: CheckedEvent, siteOrigin: string, country: string
         $process_person_profile: false,
         $geoip_disable: true,
         $host: new URL(siteOrigin).host,
+        $lib_custom_api_host: `${siteOrigin}/wire/site`,
         $current_url: `${siteOrigin}${checked.path}`,
         $pathname: checked.path,
         $referrer: checked.referrer === undefined ? "$direct" : `https://${checked.referrer}/`,
