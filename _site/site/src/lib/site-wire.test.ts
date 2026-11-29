@@ -1,4 +1,4 @@
-import { checkedEvents, handleSiteWire, posthogBatch, visitorId } from "./site-wire";
+import { checkedEvents, handleSiteWire, posthogBatch, sessionId, visitorId } from "./site-wire";
 
 const body = (events: unknown[]): string => JSON.stringify({ events });
 
@@ -36,12 +36,29 @@ describe("visitorId", () => {
     });
 });
 
+describe("sessionId", () => {
+    const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+    it("is a UUIDv7 stamped with the start of the visit's 30-minute window", async () => {
+        const id = await sessionId("site-1", new Date("2026-10-15T12:10:00Z"));
+        expect(id).toMatch(UUID_V7);
+        expect(Number.parseInt(id.replace("-", "").slice(0, 12), 16)).toBe(Date.parse("2026-10-15T12:00:00Z"));
+    });
+
+    it("is shared within a window and by one visitor only", async () => {
+        const id = await sessionId("site-1", new Date("2026-10-15T12:10:00Z"));
+        expect(await sessionId("site-1", new Date("2026-10-15T12:29:59Z"))).toBe(id);
+        expect(await sessionId("site-1", new Date("2026-10-15T12:30:00Z"))).not.toBe(id);
+        expect(await sessionId("site-2", new Date("2026-10-15T12:10:00Z"))).not.toBe(id);
+    });
+});
+
 describe("posthogBatch", () => {
     it("sends a country instead of an address, no person profile, and the campaign tags", () => {
         const [event] = checkedEvents(body([{ event: "$pageview", path: "/", campaign: { utm_source: "hn" } }]));
-        const sent = posthogBatch("phc_x", "https://intentic.dev", "site-1", "PL", [event!], new Date("2026-10-15T12:00:00Z"));
+        const sent = posthogBatch("phc_x", "https://intentic.dev", "site-1", "s-1", "PL", [event!], new Date("2026-10-15T12:00:00Z"));
         expect(sent.batch[0]?.properties).toEqual(
-            expect.objectContaining({ $process_person_profile: false, $geoip_disable: true, $geoip_country_code: "PL", $referrer: "$direct", utm_source: "hn" }),
+            expect.objectContaining({ $process_person_profile: false, $geoip_disable: true, $geoip_country_code: "PL", $referrer: "$direct", utm_source: "hn", $session_id: "s-1" }),
         );
         // PostHog's reverse-proxy health check counts a host as proxied only when this is set
         expect(sent.batch[0]?.properties).toEqual(

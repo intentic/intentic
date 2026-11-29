@@ -4,7 +4,9 @@
    and forwards PostHog events built here, so nothing the browser invents reaches PostHog. Who a visitor is, for counting
    unique visitors, is decided here and never stored anywhere: a hash of a secret salt, today's UTC date, the connecting
    address and the browser's user agent. It changes every day and cannot be turned back into the address without the
-   salt. No address leaves the Worker: PostHog gets the visitor's country from Cloudflare instead, with its own IP lookup
+   salt. A visit's session is worked out the same way, with no state: the visitor id and the 30-minute window the event
+   falls in, made into the UUIDv7 web analytics needs to build sessions (a visit that crosses a window edge counts as
+   two). No address leaves the Worker: PostHog gets the visitor's country from Cloudflare instead, with its own IP lookup
    switched off. Events carry no person profile.
 
    With no `POSTHOG_KEY` set on the Worker (a fork, a preview) the endpoint answers 204 and sends nothing; with no
@@ -122,6 +124,23 @@ export const visitorId = async (salt: string | undefined, utcDay: string, addres
     return `site-${hex(digest).slice(0, 32)}`;
 };
 
+const SESSION_WINDOW_MS = 30 * 60 * 1000;
+
+/** The visit's session id: a UUIDv7 stamped with the start of the 30-minute window `now` falls in, its other bits a
+    hash of the visitor id and that window, so one visitor's page views within a window share a session. PostHog's web
+    analytics builds sessions only from UUIDv7 ids; an event without one is left out of its session counts. */
+export const sessionId = async (visitor: string, now: Date): Promise<string> => {
+    const start = Math.floor(now.getTime() / SESSION_WINDOW_MS) * SESSION_WINDOW_MS;
+    const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${visitor}|${start}`))).slice(0, 16);
+    for (let index = 0; index < 6; index += 1) {
+        bytes[index] = Math.floor(start / 2 ** (8 * (5 - index))) % 256;
+    }
+    bytes[6] = 0x70 | (bytes[6]! & 0x0f);
+    bytes[8] = 0x80 | (bytes[8]! & 0x3f);
+    const text = hex(bytes.buffer);
+    return `${text.slice(0, 8)}-${text.slice(8, 12)}-${text.slice(12, 16)}-${text.slice(16, 20)}-${text.slice(20)}`;
+};
+
 /** Every property an event from the site can carry, and nothing else. */
 interface SiteEventProperties extends Campaign {
     readonly $lib: "intentic-site";
@@ -131,6 +150,7 @@ interface SiteEventProperties extends Campaign {
     /** The first-party endpoint the browser sent to. PostHog's reverse-proxy health check reads this property to tell a
         proxied host from one that talks to PostHog directly; without it intentic.dev reads as unproxied. */
     readonly $lib_custom_api_host: string;
+    readonly $session_id: string;
     readonly $current_url: string;
     readonly $pathname: string;
     readonly $referrer: string;
@@ -140,13 +160,14 @@ interface SiteEventProperties extends Campaign {
     target_path?: string;
 }
 
-const propertiesOf = (checked: CheckedEvent, siteOrigin: string, country: string | undefined): SiteEventProperties => {
+const propertiesOf = (checked: CheckedEvent, siteOrigin: string, session: string, country: string | undefined): SiteEventProperties => {
     const properties: SiteEventProperties = {
         $lib: "intentic-site",
         $process_person_profile: false,
         $geoip_disable: true,
         $host: new URL(siteOrigin).host,
         $lib_custom_api_host: `${siteOrigin}/wire/site`,
+        $session_id: session,
         $current_url: `${siteOrigin}${checked.path}`,
         $pathname: checked.path,
         $referrer: checked.referrer === undefined ? "$direct" : `https://${checked.referrer}/`,
@@ -170,14 +191,14 @@ const propertiesOf = (checked: CheckedEvent, siteOrigin: string, country: string
     return properties;
 };
 
-/** PostHog's batch body for these events, as one visitor in one country. */
-export const posthogBatch = (key: string, siteOrigin: string, distinctId: string, country: string | undefined, events: readonly CheckedEvent[], now: Date) => ({
+/** PostHog's batch body for these events, as one visitor's session in one country. */
+export const posthogBatch = (key: string, siteOrigin: string, distinctId: string, session: string, country: string | undefined, events: readonly CheckedEvent[], now: Date) => ({
     api_key: key,
     batch: events.map((checked) => ({
         event: checked.event,
         distinct_id: distinctId,
         timestamp: now.toISOString(),
-        properties: propertiesOf(checked, siteOrigin, country),
+        properties: propertiesOf(checked, siteOrigin, session, country),
     })),
 });
 
@@ -201,7 +222,7 @@ export const handleSiteWire = async (request: Request, env: WireEnv, country: st
         await fetch(`${host}/batch/`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify(posthogBatch(env.POSTHOG_KEY, url.origin, id, country, events, now)),
+            body: JSON.stringify(posthogBatch(env.POSTHOG_KEY, url.origin, id, await sessionId(id, now), country, events, now)),
         });
     } catch {
         // allow(silent-catch): a PostHog outage costs a count, never the page.
