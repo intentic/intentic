@@ -1,4 +1,4 @@
-import { methods } from "@agentclientprotocol/sdk/unstable";
+import { acpSdk } from "./acp-sdk.js";
 import { whenAborted, withDeadline } from "@intentic/base/async";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
 import type { AcpConnection } from "./acp-connection.js";
@@ -52,7 +52,7 @@ export const sealedWords = (request: AgentRequest): string => {
 // the silence window, which would otherwise not look again until that window ran out.
 export const cancelOnStop = (connection: AcpConnection, sessionId: string, signal: AbortSignal, wait: IdleWait) => {
     // allow(silent-catch): a cancel refused is a phase already over; the grace or the watchdog ends it regardless.
-    const cancel = (): void => void connection.agent.notify(methods.agent.session.cancel, { sessionId }).catch(() => {});
+    const cancel = (): void => void connection.agent.notify(acpSdk().methods.agent.session.cancel, { sessionId }).catch(() => {});
     const unwatch = whenAborted(signal, () => {
         cancel();
         // A person's stop ends what the turn started running as well: the agent's background subagents and tasks, which

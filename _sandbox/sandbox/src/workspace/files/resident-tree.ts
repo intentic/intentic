@@ -7,7 +7,7 @@ import type {
     WorkspaceTreeDelta,
     WorkspaceTreeEntry,
 } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
-import { createIgnoreScope, type IgnoreScope } from "@intentic/workspace-ignore";
+import { createIgnoreScope, type IgnoreScope, type PassMatchers, passMatchers } from "@intentic/workspace-ignore";
 import { byKind, type Entry, fileFacts, followEntries } from "./dir-reads.js";
 import { descendable, MAX_ENTRIES } from "./workspace-tree.js";
 import { realPathOf } from "./workspace-files-paths.js";
@@ -49,7 +49,8 @@ const sameNode = (left: Node, right: Node): boolean =>
         left.link?.state === right.link?.state);
 
 // One listed directory, with the ignore state inside it (its parents' layers and its own .gitignore). `nodes` is
-// undefined when it could not be read, which the walk shows as empty.
+// undefined when it could not be read, which the walk shows as empty. The scope holds the rules' text; their compiled
+// matchers last one pass (passMatchers below).
 interface Listing {
     readonly abs: string;
     readonly real: string;
@@ -130,6 +131,17 @@ const nodeOf = (entry: Entry, dir: string, dirReal: string, scope: IgnoreScope):
     return entry.link === undefined ? { ...listed, path, ignored, opened } : { ...listed, real, path, ignored, opened };
 };
 
+// Runs one listing pass over scopes that compile through `pass`, and lets go of what they compiled once it ends: a
+// matcher remembers every path it answered, and kept with the listings it held 11.8 MB, a third of the watch thread's
+// live heap, on a 200k-entry workspace (2026-11-28, a heap snapshot of the daemon), for answers no later pass reads.
+const releasing = async <T>(pass: PassMatchers, run: () => Promise<T>): Promise<T> => {
+    try {
+        return await run();
+    } finally {
+        pass.release();
+    }
+};
+
 export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIES } = {}): ResidentTree => {
     const base = resolve(root);
     let realRoot = base;
@@ -138,6 +150,8 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
     let generation = 0;
     let barrenAt = -1;
     let barren: string[] = [];
+    const pass = passMatchers();
+    const rootScope = (): IgnoreScope => createIgnoreScope(pass.matchers);
 
     // One directory as the walk lists it: its own .gitignore layered on first, then every entry followed and sorted.
     // `prior` is what the last listing of this directory held, whose nodes a rebuild keeps where nothing moved.
@@ -190,7 +204,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
     };
 
     // The ignore state a directory's own layer goes onto: its parent's, or nothing above the root.
-    const scopeAbove = (dir: string): IgnoreScope | undefined => (dir === "" ? createIgnoreScope() : listings.get(parentOf(dir))?.scope);
+    const scopeAbove = (dir: string): IgnoreScope | undefined => (dir === "" ? rootScope() : listings.get(parentOf(dir))?.scope);
 
     // Re-lists one directory, re-following only the names the batch named and any it never held; a folder that
     // appeared is listed whole, one that went is forgotten whole.
@@ -308,7 +322,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
         realRoot = await realPathOf(base);
         held = 0;
         const built = new Map<string, Listing>();
-        await listFrom({ abs: base, real: realRoot, rel: "", parentScope: createIgnoreScope() }, built, listings);
+        await releasing(pass, () => listFrom({ abs: base, real: realRoot, rel: "", parentScope: rootScope() }, built, listings));
         return built;
     };
 
@@ -329,10 +343,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
         return deltaOf(changed);
     };
 
-    const apply = async (paths: readonly string[]): Promise<WorkspaceTreeDelta | undefined> => {
-        if (paths.length === 0) {
-            return rebuild();
-        }
+    const applyNamed = async (paths: readonly string[]): Promise<WorkspaceTreeDelta | undefined> => {
         const named = new Map<string, Set<string>>();
         const layered = new Set<string>();
         for (const path of paths) {
@@ -365,6 +376,7 @@ export const createResidentTree = (root: string, { maxEntries = MODEL_MAX_ENTRIE
         }
         return deltaOf(changed);
     };
+    const apply = (paths: readonly string[]): Promise<WorkspaceTreeDelta | undefined> => (paths.length === 0 ? rebuild() : releasing(pass, () => applyNamed(paths)));
 
     // The walk's own breadth-first cut over what is held: a folder that won't fit the remaining budget stays unopened
     // whole, and only the root counts what it drops.

@@ -1,4 +1,5 @@
-import { type AgentCapabilities, client, type ClientApp, type ClientConnection, methods, PROTOCOL_VERSION } from "@agentclientprotocol/sdk/unstable";
+import type { AgentCapabilities, ClientApp, ClientConnection } from "@agentclientprotocol/sdk/unstable";
+import { acpSdk } from "./acp-sdk.js";
 import { withTimeout } from "@intentic/base/async";
 import { z } from "zod";
 import { opt } from "../../opt.js";
@@ -94,9 +95,9 @@ interface Pooled {
 // the agent advertises neither, and its sessions then live as long as its process.
 const endMethod = (capabilities: AgentCapabilities) =>
     capabilities.sessionCapabilities?.delete != null
-        ? methods.agent.session.delete
+        ? acpSdk().methods.agent.session.delete
         : capabilities.sessionCapabilities?.close != null
-          ? methods.agent.session.close
+          ? acpSdk().methods.agent.session.close
           : undefined;
 
 // What `release` does, shared with the in-process fixture: forget the session's recorded state, then end it in the agent.
@@ -157,39 +158,39 @@ const signIn = async (
     if (method === undefined) {
         throw new Error("The agent offers no way to sign in over the protocol.");
     }
-    await withTimeout(agent.request(methods.agent.authenticate, { methodId: method.id, _meta: { ...meta } }), INIT_TIMEOUT_MS);
+    await withTimeout(agent.request(acpSdk().methods.agent.authenticate, { methodId: method.id, _meta: { ...meta } }), INIT_TIMEOUT_MS);
 };
 
 // The client's terminal methods, run in the bound turn's tmux session (acp-terminal.ts).
 const serveTerminals = (app: ClientApp, terminals: AcpTerminals, terminalContext: (sessionId: string) => NonNullable<TurnHooks["terminal"]>): ClientApp =>
     app
-        .onRequest(methods.client.terminal.create, async ({ params }) => {
+        .onRequest(acpSdk().methods.client.terminal.create, async ({ params }) => {
             const context = terminalContext(params.sessionId);
             const prepared = await context.admit(params);
             context.onCreate();
             return { terminalId: terminals.create(context.session, context.cwd, params, prepared) };
         })
-        .onRequest(methods.client.terminal.output, ({ params }) => {
+        .onRequest(acpSdk().methods.client.terminal.output, ({ params }) => {
             const response = terminals.output(params.terminalId);
             if (response === undefined) {
                 throw new Error(`unknown terminal ${params.terminalId}`);
             }
             return response;
         })
-        .onRequest(methods.client.terminal.waitForExit, ({ params }) => {
+        .onRequest(acpSdk().methods.client.terminal.waitForExit, ({ params }) => {
             const exit = terminals.waitForExit(params.terminalId);
             if (exit === undefined) {
                 throw new Error(`unknown terminal ${params.terminalId}`);
             }
             return exit;
         })
-        .onRequest(methods.client.terminal.kill, ({ params }) => {
+        .onRequest(acpSdk().methods.client.terminal.kill, ({ params }) => {
             if (!terminals.kill(params.terminalId)) {
                 throw new Error(`unknown terminal ${params.terminalId}`);
             }
             return {};
         })
-        .onRequest(methods.client.terminal.release, ({ params }) => {
+        .onRequest(acpSdk().methods.client.terminal.release, ({ params }) => {
             terminals.release(params.terminalId);
             return {};
         });
@@ -368,13 +369,13 @@ const connect = async (
         }
         return context;
     };
-    const app = serveTerminals(routeSessions(client({ name: "intentic" }), routing), terminals, terminalContext);
+    const app = serveTerminals(routeSessions(acpSdk().client({ name: "intentic" }), routing), terminals, terminalContext);
     const conn = app.connect(proc.stream);
 
     // Hard timeout: SDK cancellation is cooperative, so a non-answering binary would otherwise hang forever.
     const init = await withTimeout(
-        conn.agent.request(methods.agent.initialize, {
-            protocolVersion: PROTOCOL_VERSION,
+        conn.agent.request(acpSdk().methods.agent.initialize, {
+            protocolVersion: acpSdk().PROTOCOL_VERSION,
             // fs declined: no unsaved editor buffers here. terminal is advertised only where the tmux wrapper
             // exists. Form elicitation parks on the question card (acp-elicitation.ts); URL elicitation would send
             // a person off to a page no card can follow, so it is not offered.

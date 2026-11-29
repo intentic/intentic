@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import * as baked from "@anthropic-ai/claude-agent-sdk";
+import type * as Baked from "@anthropic-ai/claude-agent-sdk";
 import { errorMessage } from "@intentic/base/errors";
 import { CLAUDE_SDK_EXPORTS, claudeBinaryNames } from "./engine-descriptors.js";
 import { resolveEngine } from "./engine-resolve.js";
@@ -10,7 +10,7 @@ import { quarantineVersion } from "./engine-store.js";
 // mismatched pair has never run upstream. Resolved into a synchronous binding at boot and at each turn's start, so a
 // bad store copy quarantines and falls back to the image.
 
-export type ClaudeSdk = typeof baked;
+export type ClaudeSdk = typeof Baked;
 
 // The image copy's binary, found from the SDK's own directory the way the SDK finds it; undefined where the image
 // carries no variant this platform runs, which leaves the pick to the SDK.
@@ -38,15 +38,24 @@ const namingBinary = (loaded: ClaudeSdk, binary: string | undefined): ClaudeSdk 
 };
 
 const imageBinary = findImageBinary();
-const image = namingBinary(baked, imageBinary);
 
-let current: ClaudeSdk = image;
+// The image's copy, loaded the first time it is the one to use: a sandbox the updater has moved to a store copy never
+// loads it, where a static import kept both resident (the image's alone is 28 MB, 6 MB of it heap, in a fresh Node on
+// 2026-11-29). Required so sdk() stays synchronous: require loads the ES module whole and hands back the namespace
+// `import` would.
+let image: ClaudeSdk | undefined;
+const imageSdk = (): ClaudeSdk =>
+    // SAFETY: require returns the package's module namespace, the value a static import of it is typed as.
+    (image ??= namingBinary(createRequire(import.meta.url)("@anthropic-ai/claude-agent-sdk") as ClaudeSdk, imageBinary));
+
+// The store copy this process loaded; undefined means the image's.
+let current: ClaudeSdk | undefined;
 // Store version actually imported by this process, not derived live; decides whether a refresh has work to do.
 let loadedVersion: string | undefined;
 let cliPath: string | undefined = imageBinary;
 
 // Every SDK value the daemon calls, read through here rather than via a direct import.
-export const sdk = (): ClaudeSdk => current;
+export const sdk = (): ClaudeSdk => current ?? imageSdk();
 
 // The binary every session of the loaded copy spawns.
 export const claudeCliPath = (): string | undefined => cliPath;
@@ -59,7 +68,7 @@ export interface ClaudeSdkStatus {
 const claudeSdkStatus = (): ClaudeSdkStatus => (loadedVersion === undefined ? { source: "image" } : { source: "store", version: loadedVersion });
 
 const useBaked = (): ClaudeSdkStatus => {
-    current = image;
+    current = undefined;
     loadedVersion = undefined;
     cliPath = imageBinary;
     return { source: "image" };
@@ -76,6 +85,7 @@ export const refreshClaudeSdk = async (): Promise<ClaudeSdkStatus> => {
         return claudeSdkStatus();
     }
     try {
+        // SAFETY: every export the daemon calls is checked just below, before this copy is put to use.
         const loaded = (await import(pathToFileURL(resolved.paths.jsEntry).href)) as ClaudeSdk;
         // Re-checks what install-time verification already asked, covering a copy that has since lost a file.
         const missing = CLAUDE_SDK_EXPORTS.filter((name) => (loaded as unknown as Record<string, unknown>)[name] === undefined);

@@ -115,6 +115,11 @@ rm -rf "$out/sandbox/src"
 # directory mid-unpack (the core smoke on 7e7b6f1e).
 rm -rf "$out/sandbox/.cache"
 
+# The daemon's main thread as one file (bundle-daemon.mjs beside this script says why and how): dist/main.js is
+# replaced by its bundle, and every other file stays for the workers and child processes that start from their own.
+# Here, while the tree's node_modules still hold every package it resolves, before the third-party ones move out below.
+node _tools/scripts/image/bundle-daemon.mjs "$out/sandbox"
+
 # THE EXTENSION TREES SHARE THE DAEMON'S PACKAGES. Each gateway is its own `pnpm deploy`, so each carried its own copy of
 # what the daemon's tree already holds: 15 MiB of @intentic/sandbox-contract apiece, zod, and the rest. A package
 # directory that is byte-for-byte the daemon's (same name in pnpm's store, which names the exact version and peers,

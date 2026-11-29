@@ -20,9 +20,10 @@ export {
     scannerPruneGlobs,
 } from "./constants.js";
 
-// A .gitignore matcher rooted at `base` (root-relative, forward-slash); patterns apply to paths relative to that
-// directory.
-type GitignoreLayer = { base: string; ig: Ignore };
+// A .gitignore's text rooted at `base` (root-relative, forward-slash); patterns apply to paths relative to that
+// directory. The text, not a compiled matcher: each test asks the scope's Matchers for one, so the Matchers alone decide
+// how long a matcher and everything it remembered live, however long the scope itself is held.
+type GitignoreLayer = { readonly base: string; readonly gitignore: string };
 
 // One immutable node of accumulated .gitignore state, threaded down the recursion; each descend() copies the layer list
 // so siblings never see each other's patterns.
@@ -33,13 +34,16 @@ export type IgnoreScope = {
     layer(relDir: string, gitignore: string | undefined): IgnoreScope;
 };
 
-/** Compiles a .gitignore's text into a matcher. A matcher remembers every path it has answered for (ignore@7 keeps a
- *  per-instance cache only `add()` clears), so whoever holds one decides how long: a walk's own reads for one walk, the
- *  daemon's held reads until its watcher or their time bound says the folder changed (dir-reads.ts). */
+/** The matcher for a .gitignore's text, asked for at every test, so it must hand back the same one for the same text
+ *  until it chooses to let go. A matcher remembers every path it has answered for (ignore@7 keeps a per-instance cache
+ *  only `add()` clears), so these decide how long that lasts: one walk (walkMatchers), the daemon's held reads until its
+ *  watcher or their time bound says the folder changed (dir-reads.ts), or one pass over scopes held longer
+ *  (passMatchers). */
 export type Matchers = (gitignore: string) => Ignore;
 
-/** A fresh matcher per layer, held by nothing but the scope that asked for it. */
-export const compileGitignore: Matchers = (gitignore) => ignore().add(gitignore);
+/** Compiles a .gitignore's text into a fresh matcher, for a Matchers to keep; never a Matchers itself, since the scope
+ *  asks at every test. */
+export const compileGitignore = (gitignore: string): Ignore => ignore().add(gitignore);
 
 /** Matchers shared by text for as long as the returned function is held: one walk's worth, for a walk that layers the
  *  same .gitignore under many folders. */
@@ -52,6 +56,25 @@ export const walkMatchers = (): Matchers => {
             compiled.set(gitignore, matcher);
         }
         return matcher;
+    };
+};
+
+export interface PassMatchers {
+    readonly matchers: Matchers;
+    // Lets go of every matcher compiled so far; the next test compiles afresh.
+    readonly release: () => void;
+}
+
+/** Matchers kept until `release()`, for scopes held longer than any one pass over them: the resident tree keeps every
+ *  listing's scope between watcher batches, and a matcher kept that long remembered every path the tree ever held. Each
+ *  pass compiles what it tests, and its answers go once the pass releases them. */
+export const passMatchers = (): PassMatchers => {
+    let current = walkMatchers();
+    return {
+        matchers: (gitignore) => current(gitignore),
+        release: () => {
+            current = walkMatchers();
+        },
     };
 };
 
@@ -75,7 +98,7 @@ const makeScope = (layers: readonly GitignoreLayer[], compile: Matchers): Ignore
             if (rel === "") {
                 continue;
             }
-            const result = layer.ig.test(isDir ? `${rel}/` : rel);
+            const result = compile(layer.gitignore).test(isDir ? `${rel}/` : rel);
             if (result.ignored) {
                 return true;
             }
@@ -95,14 +118,14 @@ const makeScope = (layers: readonly GitignoreLayer[], compile: Matchers): Ignore
         if (gitignore === undefined) {
             return this;
         }
-        return makeScope([...layers, { base: relDir.split(sep).join("/"), ig: compile(gitignore) }], compile);
+        return makeScope([...layers, { base: relDir.split(sep).join("/"), gitignore }], compile);
     },
 });
 
 // Build the scope for the walk root. A root-level .gitignore is read by the first descend the walker makes; paths
-// passed to isIgnored are root-relative. `matchers` decides how long compiled rules live; by default only as long as
-// the scopes that use them.
-export const createIgnoreScope = (matchers: Matchers = compileGitignore): IgnoreScope => makeScope([], matchers);
+// passed to isIgnored are root-relative. `matchers` decides how long compiled rules live; by default as long as any
+// scope descended from this one.
+export const createIgnoreScope = (matchers: Matchers = walkMatchers()): IgnoreScope => makeScope([], matchers);
 
 // A scope that ignores nothing, for a tree that is not a project: an unpacked archive's `.gitignore`, `node_modules`
 // and `.git` are its own contents, and hiding them would hide what the archive actually holds.

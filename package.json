@@ -76,6 +76,7 @@
         "@types/node": "catalog:",
         "@typescript/typescript6": "catalog:",
         "bun": "catalog:",
+        "esbuild": "catalog:",
         "knip": "catalog:",
         "oxlint": "catalog:",
         "oxlint-plugin-complexity": "catalog:",

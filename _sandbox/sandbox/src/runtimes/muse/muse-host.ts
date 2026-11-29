@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
-import { checkServedFingerprint, Connection, type DuplexTransport, MspError } from "@muse-code/sdk";
+import { createRequire } from "node:module";
+import type { DuplexTransport } from "@muse-code/sdk";
 import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { namespaceTargetOf, type NamespaceEntryReference, nsenterArgv } from "../../workload/namespace-entry.js";
@@ -13,6 +14,12 @@ import { InitializeAnswerSchema, type MuseNotification, type MuseParams } from "
 // SDK's `Connection` does the framing, the command ids and the typed errors; the process itself is spawned here rather
 // than by the SDK's own spawner, because a turn's host has to be born inside the turn's mount namespace (nsenter) and
 // ranked for the OOM killer like every other agent runtime (spawnAs), and the SDK's spawner takes neither.
+
+// The SDK, loaded by the first Muse turn rather than with the daemon: 11 MB of resident memory that a sandbox never
+// running Muse Code carried for nothing (2026-11-29, a fresh Node importing it). Through require, which loads the ES
+// module whole and synchronously and hands back the one instance `import` would, so a suite's MspError is this one's.
+// SAFETY: require returns the package's module namespace, the same value a static import of it is typed as.
+const museSdk = (): typeof import("@muse-code/sdk") => createRequire(import.meta.url)("@muse-code/sdk") as typeof import("@muse-code/sdk");
 
 // Where the host is born: the pid holding the turn's mount namespace, and the workspace root as it sees it. Absent
 // means spawned plainly.
@@ -52,7 +59,7 @@ export type MuseHostOpener = (launch: MuseLaunch) => Promise<MuseHost>;
 type Thrown = Parameters<typeof errorMessage>[0];
 
 // The protocol's own name for a failure, read before any sentence: `sessionNotFound`, `overloaded`, `commandRejected`.
-export const mspErrorKind = (error: Thrown): string | undefined => (error instanceof MspError ? error.kind : undefined);
+export const mspErrorKind = (error: Thrown): string | undefined => (error instanceof museSdk().MspError ? error.kind : undefined);
 
 // What the client tells the host about itself and asks of it. `sessionMcp` lets a session carry the turn's MCP servers;
 // the experimental surface carries `session/setPermissionProfile`, which moves a planning session back out of read-only.
@@ -96,6 +103,7 @@ const stdioTransport = (child: ChildProcessWithoutNullStreams): DuplexTransport 
 export const spawnMuseHost =
     (spawnProcess: MuseSpawn = spawnMuse): MuseHostOpener =>
     async (launch) => {
+        const { checkServedFingerprint, Connection } = museSdk();
         const args = ["serve", ...launch.args];
         // nsenter execs the host into the turn's anchor, staying a direct child; its cwd is the workspace as the turn sees it.
         const argv =
@@ -175,6 +183,3 @@ export const spawnMuseHost =
 
 // The host every turn gets unless a suite hands in its own.
 export const openMuseHost: MuseHostOpener = spawnMuseHost();
-
-// Re-exported so the loop's tests can build typed protocol failures without importing the SDK themselves.
-export { MspError };

@@ -118,16 +118,41 @@ export const CLAUDE_SDK_EXPORTS = [
     "USAGE_LIMIT_ERROR_PREFIXES",
 ] as const;
 
-// Imports a module and reports which exports are missing, for the two engines the daemon loads rather than spawns. A
-// module that throws on load is caught here instead of at turn time.
+// Run by a child Node: imports the module named first and answers, as one line of JSON, which of the names after it the
+// module does not export, or the sentence its import threw. Exits once that is written, so a module that leaves a
+// handle open cannot keep the child waiting out the timeout.
+const EXPORTS_PROBE = `const [entry, ...names] = process.argv.slice(1);
+let answer;
+try {
+    const loaded = await import(entry);
+    answer = { missing: names.filter((name) => loaded[name] === undefined) };
+} catch (error) {
+    // allow(primitive-tiers): this runs in the child Node, which has no @intentic/base to import.
+    answer = { failed: error instanceof Error ? error.message : String(error) };
+}
+process.stdout.write(JSON.stringify(answer), () => process.exit(0));`;
+
+// Reports which exports a module is missing, for the two engines the daemon loads rather than spawns; a module that
+// throws on load fails the install here instead of a turn. The import happens in a short-lived child, never in the
+// daemon: an ES module cannot be unloaded, so each version the updater verified stayed resident until the daemon
+// restarted (the Cursor SDK alone is 24 MB of heap, verified even on a sandbox with no Cursor account).
 const missingExports = async (entry: string, names: readonly string[]): Promise<string | undefined> => {
-    let loaded: Record<string, unknown>;
+    let answer: { readonly missing?: readonly string[]; readonly failed?: string };
     try {
-        loaded = (await import(pathToFileURL(entry).href)) as Record<string, unknown>;
+        const { stdout } = await execFileAsync(process.execPath, ["--input-type=module", "--eval", EXPORTS_PROBE, pathToFileURL(entry).href, ...names], {
+            timeout: PROBE_TIMEOUT_MS,
+            maxBuffer: MAX_BUFFER,
+        });
+        // SAFETY: EXPORTS_PROBE writes this one JSON shape to stdout and nothing else.
+        answer = JSON.parse(stdout) as typeof answer;
     } catch (error) {
-        return `${entry} could not be imported: ${errorMessage(error)}`;
+        const killed = (error as { killed?: unknown }).killed === true;
+        return `${entry} could not be imported: ${killed ? `no answer within ${PROBE_TIMEOUT_MS / 1000}s` : errorMessage(error)}`;
     }
-    const missing = names.filter((name) => loaded[name] === undefined);
+    if (answer.failed !== undefined) {
+        return `${entry} could not be imported: ${answer.failed}`;
+    }
+    const missing = answer.missing ?? [];
     return missing.length === 0 ? undefined : `${entry} does not export ${missing.join(", ")}`;
 };
 

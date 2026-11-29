@@ -1,6 +1,7 @@
 import type { ChildProcessByStdio } from "node:child_process";
 import { Readable, Writable } from "node:stream";
-import { ndJsonStream, type Stream } from "@agentclientprotocol/sdk/unstable";
+import type { Stream } from "@agentclientprotocol/sdk/unstable";
+import { acpSdk } from "./acp-sdk.js";
 import type { AcpAgentConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { DialectId } from "@intentic/acp-events/dialects";
 import { spawnAs } from "../../workload/workload-class.js";
@@ -84,7 +85,7 @@ export const spawnAcpProcess = (launch: AcpLaunch, cwd: string): AcpProcess => {
     });
     const stderr = outputTail(STDERR_TAIL);
     stderr.follow(child.stderr);
-    const stream = ndJsonStream(
+    const stream = acpSdk().ndJsonStream(
         Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
         webStream<Uint8Array>(Readable.toWeb(child.stdout)),
     );

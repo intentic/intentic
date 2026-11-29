@@ -1,9 +1,18 @@
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import ssh2, { type ParsedKey } from "ssh2";
+import { createRequire } from "node:module";
+import type { ParsedKey } from "ssh2";
 
 // An SSH key the sandbox makes for a connection, so the person setting it up never handles a private key. ed25519,
 // written in OpenSSH's own container (PROTOCOL.key in the OpenSSH sources) by hand: node:crypto speaks PEM and JWK but
 // not that, and ssh-keygen only writes files, while this key must exist in memory alone until an add stores it.
+
+// ssh2, loaded by the first key read or agent connection rather than with the daemon: 10 MB of resident memory and a
+// 16 MB WebAssembly heap (its poly1305) that a sandbox with no SSH key carried for nothing (2026-11-29, a fresh Node
+// importing it). Required rather than imported: it is CommonJS, so require hands back its exports as they are, and
+// node's ESM loader finds no named `utils` in it anyway (bun does).
+export const sshLibrary = (): typeof import("ssh2") =>
+    // SAFETY: require returns ssh2's module.exports, which is what its typings describe.
+    createRequire(import.meta.url)("ssh2") as typeof import("ssh2");
 
 export interface SshKeyPair {
     // The one line a server's authorized_keys holds: `ssh-ed25519 <base64 blob> <comment>`.
@@ -133,9 +142,8 @@ export const publicKeyOf = (privateKey: string): string | undefined => {
 
 // A private key the sandbox's ssh agent can sign with: unencrypted, in any format OpenSSH loads (its own container, PEM
 // or PKCS#8). Undefined for anything else, a key with a passphrase included: nothing here could ever type one.
-// ssh2 is CommonJS, and node's ESM loader finds no named `utils` export in it (bun does), so it is read off the default.
 export const loadPrivateKey = (privateKey: string): ParsedKey | undefined => {
-    const parsed: ParsedKey | ParsedKey[] | Error = ssh2.utils.parseKey(privateKey);
+    const parsed: ParsedKey | ParsedKey[] | Error = sshLibrary().utils.parseKey(privateKey);
     const key = Array.isArray(parsed) ? parsed[0] : parsed;
     return key === undefined || key instanceof Error || !key.isPrivateKey() ? undefined : key;
 };

@@ -1,5 +1,5 @@
+import { acpSdk } from "../acp/acp-sdk.js";
 import { mkdir } from "node:fs/promises";
-import { methods } from "@agentclientprotocol/sdk/unstable";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { z } from "zod";
 import { discoveredCatalog } from "../../agent/models/model-catalog.js";
@@ -82,7 +82,7 @@ export const offeredModels = async (
                 ? effortsOf(options)
                 : // one session, switched model by model
                   await connection.agent
-                      .request(methods.agent.session.setConfigOption, { sessionId, configId: models.configId, value: choice.value })
+                      .request(acpSdk().methods.agent.session.setConfigOption, { sessionId, configId: models.configId, value: choice.value })
                       .then(
                           (answer) => effortsOf(answer.configOptions),
                           (): string[] => [],
@@ -119,7 +119,7 @@ export const createCliCatalog = ({ cli, store, connections, persistPath, probeDi
             // started itself ends a short grace after it lets go, unless a conversation's turn has opened a session on it
             // by then (acp-connection.ts).
             return await withConnection(connections().acquire(cliAgentId(cli, account.id), launch, probeDir), async (connection) => {
-                const created = await connection.agent.request(methods.agent.session.new, {
+                const created = await connection.agent.request(acpSdk().methods.agent.session.new, {
                     cwd: probeDir,
                     mcpServers: [],
                     ...opt("_meta", launch.sessionMeta === undefined ? undefined : { ...launch.sessionMeta }),

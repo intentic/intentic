@@ -1,4 +1,5 @@
-import { type McpServer, methods, RequestError } from "@agentclientprotocol/sdk/unstable";
+import type { McpServer } from "@agentclientprotocol/sdk/unstable";
+import { acpSdk } from "./acp-sdk.js";
 import { TimeoutError } from "@intentic/base/async";
 import { offeredChoice, recordOptions, thoughtFor } from "@intentic/acp-events/model";
 import { isBypassMode, modeFor, noteMode, recordModes } from "@intentic/acp-events/modes";
@@ -58,7 +59,7 @@ export type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
 // A failure as its frame: the protocol's own auth_required (ACP credentials belong to the capability, not a native provider
 // account's reconnect flow); the agent's sentence is read where every runtime's is (codedFailure).
 export const failureFrame = (message: string, error: unknown): ErrorFrame =>
-    error instanceof RequestError && error.code === RequestError.authRequired().code ? { kind: "error", message, code: "acp-auth-required" } : { kind: "error", message };
+    error instanceof acpSdk().RequestError && error.code === acpSdk().RequestError.authRequired().code ? { kind: "error", message, code: "acp-auth-required" } : { kind: "error", message };
 
 // The session a phase runs on: the one asked for when this process holds it or can load it, else a new one, announced. A
 // session the agent can't bring back is the coded self-heal every runtime shares: the next send starts fresh.
@@ -84,7 +85,7 @@ async function* sessionFor(
         }
         // Only an explicit missing resource retires the session; authentication and replay failures may recover.
         const refused = await step("open", "while reopening this chat's session (session/load)", async () =>
-            connection.agent.request(methods.agent.session.load, {
+            connection.agent.request(acpSdk().methods.agent.session.load, {
                 sessionId,
                 cwd: request.spec.cwd,
                 mcpServers: await mcpServersOf(request, connection),
@@ -97,7 +98,7 @@ async function* sessionFor(
                     return false;
                 },
                 (error: unknown) => {
-                    if (error instanceof RequestError && sessionMissing(error)) {
+                    if (error instanceof acpSdk().RequestError && sessionMissing(error)) {
                         return true;
                     }
                     throw error;
@@ -111,7 +112,7 @@ async function* sessionFor(
         return sessionId;
     }
     const created = await step("open", "while starting a session (session/new)", async () =>
-        connection.agent.request(methods.agent.session.new, {
+        connection.agent.request(acpSdk().methods.agent.session.new, {
             cwd: request.spec.cwd,
             mcpServers: await mcpServersOf(request, connection),
             ...opt("_meta", meta === undefined ? undefined : { ...meta }),
@@ -143,7 +144,7 @@ const settleModel = async (connection: AcpConnection, sessionId: string, asked: 
         return models.current;
     }
     const answer = await step("option", `while switching the session to ${wanted} (session/set_config_option)`, () =>
-        connection.agent.request(methods.agent.session.setConfigOption, { sessionId, configId: models.configId, value: wanted }),
+        connection.agent.request(acpSdk().methods.agent.session.setConfigOption, { sessionId, configId: models.configId, value: wanted }),
     );
     return recordOptions(connection, sessionId, answer.configOptions)?.current ?? wanted;
 };
@@ -158,7 +159,7 @@ const settleThought = async (connection: AcpConnection, sessionId: string, effor
     }
     const answer = await step("option", "while setting the reasoning depth (session/set_config_option)", () =>
         connection.agent
-            .request(methods.agent.session.setConfigOption, { sessionId, configId: thoughts.configId, value: wanted })
+            .request(acpSdk().methods.agent.session.setConfigOption, { sessionId, configId: thoughts.configId, value: wanted })
             // allow(silent-catch): reasoning depth is advisory; the session keeps the agent's own level
             .catch(() => undefined),
     );
@@ -183,7 +184,7 @@ const settleMode = async (
         return;
     }
     const switched = await step("option", `while switching to its ${target} mode (session/set_mode)`, () =>
-        connection.agent.request(methods.agent.session.setMode, { sessionId, modeId: target }).then(
+        connection.agent.request(acpSdk().methods.agent.session.setMode, { sessionId, modeId: target }).then(
             () => true,
             () => false,
         ),

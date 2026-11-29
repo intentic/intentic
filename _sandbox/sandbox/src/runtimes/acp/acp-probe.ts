@@ -1,4 +1,5 @@
-import { type AgentCapabilities, client, methods, PROTOCOL_VERSION } from "@agentclientprotocol/sdk/unstable";
+import type { AgentCapabilities } from "@agentclientprotocol/sdk/unstable";
+import { acpSdk } from "./acp-sdk.js";
 import { withTimeout } from "@intentic/base/async";
 import type { AcpAgentConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { acpLaunchOf, spawnAcpProcess, stopAcpProcess } from "./acp-spawn.js";
@@ -16,11 +17,11 @@ export interface AcpProbeResult {
 export const probeAcpAgent = async (config: AcpAgentConfig, cwd: string): Promise<AcpProbeResult> => {
     const proc = spawnAcpProcess(acpLaunchOf(config), cwd);
     try {
-        const conn = client({ name: "intentic-probe" }).connect(proc.stream);
+        const conn = acpSdk().client({ name: "intentic-probe" }).connect(proc.stream);
         // Hard timeout race. SDK request cancellation is cooperative, so a non-ACP binary would hang forever.
         const init = await withTimeout(
-            conn.agent.request(methods.agent.initialize, {
-                protocolVersion: PROTOCOL_VERSION,
+            conn.agent.request(acpSdk().methods.agent.initialize, {
+                protocolVersion: acpSdk().PROTOCOL_VERSION,
                 clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
             }),
             PROBE_TIMEOUT_MS,

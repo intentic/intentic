@@ -7,7 +7,7 @@ import type {
     RequestPermissionResponse,
     SessionNotification,
 } from "@agentclientprotocol/sdk/unstable";
-import { methods, RequestError } from "@agentclientprotocol/sdk/unstable";
+import { acpSdk } from "./acp-sdk.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { type AcpDialect, type ChildSession, type DialectReader, type Json, placeUpdate, type VendorQuestion } from "@intentic/acp-events/dialects";
 import { z } from "zod";
@@ -78,7 +78,7 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
         // First of every handler: the SDK tries handlers in registration order, awaiting each, while a response settles
         // its request at once. An update the agent sent just before answering the prompt must land before the turn
         // reads the prompt as settled, so it has the fewest hops to go.
-        .onNotification(methods.client.session.update, ({ params }) => {
+        .onNotification(acpSdk().methods.client.session.update, ({ params }) => {
             // Kept here rather than in a turn: an agent may restate its options or mode between turns, with none bound.
             if (params.update.sessionUpdate === "config_option_update") {
                 recordOptions(routing, params.sessionId, params.update.configOptions);
@@ -97,11 +97,11 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
                 hooks?.onFrames?.(placed.extra);
             }
         })
-        .onRequest(methods.client.session.requestPermission, ({ params }) => {
+        .onRequest(acpSdk().methods.client.session.requestPermission, ({ params }) => {
             const hooks = routing.turns.get(params.sessionId);
             return hooks !== undefined ? hooks.permission(params) : decidePermission(params, "execute", routing.abandoned.has(params.sessionId));
         })
-        .onRequest(methods.client.elicitation.create, ({ params }) => {
+        .onRequest(acpSdk().methods.client.elicitation.create, ({ params }) => {
             const scope = SessionScopeSchema.safeParse(params);
             const elicit = scope.success ? routing.turns.get(scope.data.sessionId)?.elicit : undefined;
             return elicit === undefined ? DECLINED : elicit(params);
@@ -120,7 +120,7 @@ export const routeSessions = (app: ClientApp, routing: SessionRouting): ClientAp
             // SAFETY: a JSON-RPC message's params arrived as JSON text, so they are JSON.
             const question = routing.dialect?.speaks.question?.(method, (params ?? null) as Json);
             if (question === undefined) {
-                throw RequestError.methodNotFound(method);
+                throw acpSdk().RequestError.methodNotFound(method);
             }
             const ask = routing.turns.get(question.sessionId)?.ask;
             return ask === undefined ? question.cancelled : ask(question);

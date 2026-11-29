@@ -1,4 +1,4 @@
-import { createIgnoreScope, IGNORED_DIRS, isAgentWorktreePath, isBrowserProfilePath, isReferencePath, scannerPruneGlobs } from "./index.js";
+import { createIgnoreScope, IGNORED_DIRS, isAgentWorktreePath, isBrowserProfilePath, isReferencePath, passMatchers, scannerPruneGlobs } from "./index.js";
 
 test("the browser-login profile subtree (auth cookies) is treated as ignored, but the rest of .intentic isn't", () => {
     expect(isBrowserProfilePath(".intentic/local/browser/reddit/Default/Cookies")).toBe(true);
@@ -99,4 +99,18 @@ test("a directory's rules reach its own subtree and not a sibling whose name sta
     expect(scope.isIgnored("keep.log", "app/keep.log", false)).toBe(false);
     expect(scope.isIgnored("keep.log", "apps/keep.log", false)).toBe(true);
     expect(scope.isIgnored("app", "app", true)).toBe(false);
+});
+
+// A scope held across passes (the resident tree's) keeps the rules' text, not their matchers: a matcher remembers every
+// path it answered, so releasing a pass must leave no matcher behind, and the held scope must still answer alike.
+test("a scope held past its pass compiles its rules again once the pass is released", () => {
+    const pass = passMatchers();
+    const scope = createIgnoreScope(pass.matchers).layer("", "*.log\n").layer("app", "!keep.log\n");
+    const before = pass.matchers("*.log\n");
+    expect(scope.isIgnored("x.log", "app/x.log", false)).toBe(true);
+    expect(pass.matchers("*.log\n")).toBe(before);
+    pass.release();
+    expect(pass.matchers("*.log\n")).not.toBe(before);
+    expect(scope.isIgnored("x.log", "app/x.log", false)).toBe(true);
+    expect(scope.isIgnored("keep.log", "app/keep.log", false)).toBe(false);
 });

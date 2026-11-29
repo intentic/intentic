@@ -1,5 +1,6 @@
+import { MspError } from "@muse-code/sdk";
 import { WORKSPACE_ROOT } from "@intentic/constants";
-import { type MuseHost, type MuseHostOpener, type MuseLaunch, MspError } from "./muse-host.js";
+import type { MuseHost, MuseHostOpener, MuseLaunch } from "./muse-host.js";
 import type { MuseNotification, MuseParams } from "./muse-wire.js";
 import { opt } from "../../opt.js";
 

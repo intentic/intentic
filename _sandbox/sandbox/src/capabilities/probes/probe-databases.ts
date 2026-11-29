@@ -1,11 +1,12 @@
-import mysql from "mysql2/promise";
-import { Client } from "pg";
+import type { ConnectionOptions, RowDataPacket } from "mysql2/promise";
 import { type DatabaseClients, type DatabaseSession, type DialError, dialError, type DialTarget } from "./probe-dial.js";
 
 // The two database sign-ins the pre-save test makes (probe-dial.ts), through the same client libraries a Node program
 // would use: pg for PostgreSQL, mysql2 for MySQL and MariaDB. Both negotiate TLS the way their command-line clients do
 // by default (psql's sslmode=prefer, mysql's ssl-mode=PREFERRED): encrypted when the server offers it, its certificate
-// not checked, plain when it does not. The card's own client (psql, mysql) then connects the same way.
+// not checked, plain when it does not. The card's own client (psql, mysql) then connects the same way. Each library is
+// imported at its first dial, not with the daemon: together they cost 21 MB of resident memory, 4 MB of it heap
+// (2026-11-29, a fresh Node importing both), which only a sandbox testing a database connection uses.
 
 const PROBE_TIMEOUT_MS = 10_000;
 // Read-only and a single row: who the server says signed in, to which database, and its version.
@@ -39,6 +40,7 @@ const hangUp = async (end: () => Promise<void>): Promise<void> => {
 
 const postgres = (target: DialTarget): Promise<DatabaseSession> =>
     preferTls(postgresRefusedTls, async (tls) => {
+        const { Client } = await import("pg");
         const client = new Client({
             host: target.host,
             port: target.port,
@@ -63,7 +65,8 @@ const postgres = (target: DialTarget): Promise<DatabaseSession> =>
 
 const mysqlSession = (target: DialTarget): Promise<DatabaseSession> =>
     preferTls(mysqlRefusedTls, async (tls) => {
-        const options: mysql.ConnectionOptions = { host: target.host, port: target.port, user: target.user, password: target.password, connectTimeout: PROBE_TIMEOUT_MS };
+        const { default: mysql } = await import("mysql2/promise");
+        const options: ConnectionOptions = { host: target.host, port: target.port, user: target.user, password: target.password, connectTimeout: PROBE_TIMEOUT_MS };
         if (target.database !== "") {
             options.database = target.database;
         }
@@ -72,7 +75,7 @@ const mysqlSession = (target: DialTarget): Promise<DatabaseSession> =>
         }
         const connection = await mysql.createConnection(options);
         try {
-            const [rows] = await connection.query<mysql.RowDataPacket[]>({ sql: MYSQL_ASK, timeout: PROBE_TIMEOUT_MS });
+            const [rows] = await connection.query<RowDataPacket[]>({ sql: MYSQL_ASK, timeout: PROBE_TIMEOUT_MS });
             const row = rows[0];
             return { version: String(row?.["version"] ?? ""), database: String(row?.["db"] ?? target.database), user: String(row?.["user"] ?? target.user) };
         } finally {

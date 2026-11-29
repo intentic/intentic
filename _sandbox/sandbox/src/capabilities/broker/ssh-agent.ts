@@ -1,6 +1,7 @@
 import type { Socket } from "node:net";
 import { Transform } from "node:stream";
-import { AgentProtocol, type ParsedKey } from "ssh2";
+import type { ParsedKey } from "ssh2";
+import { sshLibrary } from "../credentials/ssh-keys.js";
 import type { CredentialGate } from "../../secrets/gates/credential-gate.js";
 
 // The sandbox's ssh agent: the one place a private SSH key is used, and the agent's half of "use, never hold" for SSH,
@@ -144,7 +145,7 @@ export const agentMessages = (): Transform => {
 
 /** Serves one client connection: identities and signatures for `principal`, a failure for anything else. */
 export const serveSshAgent = (socket: Socket, principal: SshPrincipal, deps: SshAgentDeps): void => {
-    const protocol = new AgentProtocol(false);
+    const protocol = new (sshLibrary().AgentProtocol)(false);
     // A card raised for a signature is withdrawn when the ssh waiting on it goes away.
     const gone = new AbortController();
     const close = (): void => {

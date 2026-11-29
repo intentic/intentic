@@ -1,11 +1,5 @@
-import {
-    type ContentBlock,
-    type CreateTerminalRequest,
-    methods,
-    type PromptResponse,
-    type RequestPermissionRequest,
-    type SessionNotification,
-} from "@agentclientprotocol/sdk/unstable";
+import type { ContentBlock, CreateTerminalRequest, PromptResponse, RequestPermissionRequest, SessionNotification } from "@agentclientprotocol/sdk/unstable";
+import { acpSdk } from "./acp-sdk.js";
 import { ACP, type AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { agentSessionName } from "@intentic/sandbox-contract/session-names";
@@ -325,7 +319,7 @@ async function* runAcpTurn(
     let response: PromptResponse | undefined;
     let failure: unknown;
     const promptPromise = connection.agent
-        .request(methods.agent.session.prompt, { sessionId: session, prompt })
+        .request(acpSdk().methods.agent.session.prompt, { sessionId: session, prompt })
         .then((result) => {
             response = result;
         })

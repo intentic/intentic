@@ -1,5 +1,5 @@
+import { acpSdk } from "../../acp/acp-sdk.js";
 import { mkdir } from "node:fs/promises";
-import { methods } from "@agentclientprotocol/sdk/unstable";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { discoveredCatalog } from "../../../agent/models/model-catalog.js";
 import { opt } from "../../../opt.js";
@@ -96,7 +96,7 @@ export const createDevinCatalog = (deps: DevinCatalogDeps): DevinCatalog => {
             // by then (acp-connection.ts): no Devin process outlives a model list by the 15-minute idle reap.
             const launch = devinLaunch(binary, account.apiKey, deps.sessionsDir);
             const created = await withConnection(deps.connections().acquire(devinAgentId(account.id), launch, deps.probeDir), async (connection) => {
-                const opened = await connection.agent.request(methods.agent.session.new, { cwd: deps.probeDir, mcpServers: [] });
+                const opened = await connection.agent.request(acpSdk().methods.agent.session.new, { cwd: deps.probeDir, mcpServers: [] });
                 // Nobody resumes a probe, so it leaves Devin's own session list as soon as it has answered.
                 connection.release(opened.sessionId);
                 return opened;
