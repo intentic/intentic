@@ -30,9 +30,10 @@ import { useDeletedCount } from "../models/home/sandboxTrash";
 
 const t = useT();
 
-// Where it stands: the foot of a rail, or the head of Intentic OS's dock (os/OsDock.vue), where the menu opens upward and
-// a press is the dock's own (its avatar opens the reader's own sandbox), the menu raised by resting on it or by keyboard.
-const { place = `rail`, press } = defineProps<{ place?: `rail` | `dock`; press?: () => void }>();
+// Where it stands: the foot of a rail, or the middle of Intentic OS's bar (os/OsPersonal.vue), where the menu opens
+// downward and a press is the bar's own (its avatar opens the reader's own sandbox), the menu raised by resting on it or
+// by keyboard.
+const { place = `rail`, press } = defineProps<{ place?: `rail` | `bar`; press?: () => void }>();
 
 const account = useAccount();
 const { user } = account;
@@ -63,7 +64,7 @@ const panel = ref<HTMLElement | null>(null);
 const menu = useHoverMenu(panel);
 const open = menu.open;
 const pressed = menu.pressed;
-// In the dock a press is the dock's, and the menu, which opens upward there, is raised by ArrowUp as well as ArrowDown.
+// In the bar a press is the bar's; the menu is still raised by resting on the avatar, or by ArrowDown from the keyboard.
 const triggerOn = computed(() =>
     press === undefined
         ? menu.trigger
@@ -72,14 +73,6 @@ const triggerOn = computed(() =>
               click: (): void => {
                   open.value = false;
                   press();
-              },
-              keydown: (event: KeyboardEvent): void => {
-                  if (event.key !== `ArrowUp`) {
-                      menu.trigger.keydown(event);
-                      return;
-                  }
-                  event.preventDefault();
-                  menu.trigger.keydown(new KeyboardEvent(`keydown`, { key: `ArrowDown` }));
               },
           },
 );
@@ -310,8 +303,8 @@ const communityPressed = (): void => {
     <AnchoredOverlay
         v-model="open"
         :anchor="trigger ?? undefined"
-        :side="place === `dock` ? `top` : `right`"
-        :cross="place === `dock` ? `start` : `end`"
+        :side="place === `bar` ? `bottom` : `right`"
+        :cross="place === `bar` ? `center` : `end`"
         :restore-focus="pressed"
         menu
     >
@@ -345,7 +338,7 @@ const communityPressed = (): void => {
                 </div>
             </div>
 
-            <!-- What the place it stands in adds under whose account it is: the dock's own sandbox (os/OsDock.vue). -->
+            <!-- What the place it stands in adds under whose account it is: the bar's own sandbox (os/OsPersonal.vue). -->
             <slot name="lead" :close="() => (open = false)"></slot>
 
             <!-- The browser's other accounts, each a press away, and the way to add one: the same rows as the rest of the

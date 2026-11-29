@@ -182,7 +182,7 @@ flowchart LR
   Spaces. Super+Space uses `/chat?sandbox=<id>&shellChat=<nonce>` to reveal an empty draft and focus its message box;
   the query is consumed once and sends no message. External `intentic://shell?open=device`, `?open=web` and
   `?open=sandbox&id=<id>[&at=agents | &app=<extension>[&view=<key>]]` links only navigate, and a sandbox must still
-  belong to the stored roster. In kiosk mode the page draws the system bar and the dock (the web's `shell/os/`): the
+  belong to the stored roster. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
   app tells it so (`osShell` on `__INTENTIC_DESKTOP__`), pushes the machine's network, sound, battery and staged update
   into every face as the `intentic-os-status` event (`shell/status.rs`), and on the page's first
   `intentic://shell?status=hello` pushes it again and hides swaybar, which `kiosk-app` docks again when the app exits.

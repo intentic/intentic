@@ -75,7 +75,7 @@ export const PREFERENCES_OFFERED_KEY = accountKey(`intentic.preferencesOffered`)
 // account on this browser has no business arranging or answering for. Settings, so a sign-out keeps them for it.
 export const SANDBOX_ORDER_KEY = settingKey(`ui-sandbox-order`);
 export const HANDS_OFF_DISMISSED_KEY = settingKey(`ui-hands-off-offer-dismissed`);
-// Which of the account's sandboxes is the reader's own, whose apps Intentic OS's dock holds (models/home/personalSandbox.ts).
+// Which of the account's sandboxes is the reader's own, whose apps Intentic OS's bar holds (models/home/personalSandbox.ts).
 export const PERSONAL_SANDBOX_KEY = settingKey(`ui-personal-sandbox`);
 // The page the installed app last showed (router/recentRoute.ts), which names the account's sandbox: the next account in
 // is not reopened on it.

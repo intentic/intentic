@@ -13981,7 +13981,7 @@
             "volume": "Sound {percent}%",
             "battery": "Battery {percent}%",
             "charging": "Charging, {percent}%",
-            "dock": "Your apps",
+            "yourApps": "Your apps",
             "yourSandbox": "Your sandbox",
             "web": "Web"
         }

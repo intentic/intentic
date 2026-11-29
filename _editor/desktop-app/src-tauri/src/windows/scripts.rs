@@ -28,7 +28,7 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// machineFace is true only for the workspace window, on a build that ships the face (machine_face.rs `FACE_BUILT`) and a
 /// computer that hosts sandboxes: the hosted page then offers this computer's sandboxes when it cannot reach the platform,
 /// through `intentic://machine-face` (setup_link.rs), which only the workspace window is heard on.
-/// osShell says this app is Intentic OS's screen (os.rs `kiosk`): every page then draws the system bar and the dock itself
+/// osShell says this app is Intentic OS's screen (os.rs `kiosk`): every page then draws the system bar itself
 /// from the status the app pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
 /// `intentic://shell?status=hello`.
 pub(super) fn workspace_init_script(

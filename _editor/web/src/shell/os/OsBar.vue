@@ -1,17 +1,19 @@
-<!-- INTENTIC OS'S SYSTEM BAR (osShell.ts), drawn by the page across the top of the screen beside the rail. On the left the
-     reader's sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the roster the app keeps
-     is this order: desktopRoster.ts); the one open now is underlined, and its logo also heads the rail below. Each carries
-     what waits for its reader there, and one whose machine does not answer is drawn faded, as the phone's sandbox bar
-     does (rail/phone/PhoneSandboxBar.vue). A press moves the screen to that sandbox's Space, as Super+N does. On the
-     right, quiet, what this computer is doing (an update ready, the network, the sound, the battery) and the clock: one
-     press target, which opens This computer, where each of them is changed. -->
+<!-- INTENTIC OS'S BAR (osShell.ts): one thin strip across the top of the screen beside the rail, with no ground of its own.
+     It lies over the top of the sandbox's columns, and the open view's own surface runs up under it, the way a desktop's
+     picture runs under a menu bar; every row it lies over keeps its height clear (osBand.ts). On the left the reader's
+     sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the roster the app keeps is this
+     order: desktopRoster.ts); the one open now is underlined, and its logo also heads the rail below. Each carries what
+     waits for its reader there, and one whose machine does not answer is drawn faded, as the phone's sandbox bar does
+     (rail/phone/PhoneSandboxBar.vue). A press moves the screen to that sandbox's Space, as Super+N does. In the middle the
+     reader's own apps (OsPersonal.vue). On the right, quiet, what this computer is doing (an update ready, the network,
+     the sound, the battery) and the clock: one press target, which opens This computer, where each of them is changed. -->
 <script setup lang="ts">
 import type { TooltipValue } from "@intentic/ui";
 import { SandboxLogo, ui } from "@intentic/ui";
 import { formatWeekdayTime } from "@intentic/ui/format";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, onBeforeMount, onUnmounted, useTemplateRef } from "vue";
 import { localFace } from "../../app/environments/local";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { heldLocalRoster } from "../../features/sandbox/gates/localRoster";
@@ -20,6 +22,8 @@ import { arrangedSandboxes } from "../../models/home/sandboxOrder";
 import { useHomeAttention } from "../../models/home/useHomeAttention";
 import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
+import { useOsBand } from "./osBand";
+import OsPersonal from "./OsPersonal.vue";
 import { openSandboxSpace, openThisComputerSpace, type OsSignWords, osSignsOf, useMinuteClock, useOsStatus } from "./osShell";
 
 const t = useT();
@@ -27,6 +31,14 @@ const sandbox = useSandbox();
 // This computer's own window (local/LocalShell.vue) reaches no sandbox's daemon: it lists the sandboxes and opens them,
 // and is itself the place lit on the right.
 const local = localFace() !== undefined;
+
+const bar = useTemplateRef<HTMLElement>(`bar`);
+useOsBand(bar);
+// Said on the document while the bar is up, from before its first frame (styles.css `[data-os-bar]`): its height, and the
+// window's own buttons put away, which do nothing on this screen (the app refuses them in kiosk mode) and would stand on
+// the clock.
+onBeforeMount(() => document.documentElement.setAttribute(`data-os-bar`, ``));
+onUnmounted(() => document.documentElement.removeAttribute(`data-os-bar`));
 
 interface BarBox {
     readonly id: string;
@@ -87,34 +99,30 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
 </script>
 
 <template>
-    <!-- Padded as the rail's head is, so these logos stand in one row with the open sandbox's logo atop the rail. -->
-    <header
-        class="flex min-w-0 items-center gap-2 pl-2 pr-3"
-        style="grid-area: bar; padding-top: var(--icon-rail-padding); padding-bottom: var(--icon-rail-gap)"
-    >
-        <nav class="scrollbar-none flex min-w-0 items-center gap-1 overflow-x-auto" :aria-label="t(`shared.sandboxes`)">
+    <header ref="bar" class="os-bar">
+        <nav class="scrollbar-none flex min-w-0 items-center gap-0.5 justify-self-start overflow-x-auto" :aria-label="t(`shared.sandboxes`)">
             <button
                 v-for="(box, index) in boxes"
                 :key="box.id"
                 type="button"
-                class="icon-rail-tile relative flex shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-overlay"
+                class="icon-rail-tile relative flex shrink-0 items-center justify-center rounded-md transition-colors hover:bg-overlay"
                 :class="{ 'opacity-40 grayscale': unreachable(box.id) }"
                 :aria-label="labelOf(box)"
                 :aria-current="box.id === current ? `true` : undefined"
                 v-tooltip.bottom="tipOf(box, index)"
                 @click="openSandboxSpace(box.id)"
             >
-                <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded-lg">
+                <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded">
                     <SandboxLogo :image="box.image" :name="box.name" />
                 </span>
-                <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark pointer-events-none absolute right-0 top-0" aria-hidden="true" />
+                <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark pointer-events-none absolute -right-0.5 -top-0.5" aria-hidden="true" />
                 <!-- The open one: a short line under it, the way a tab bar marks the tab in front. -->
-                <span v-if="box.id === current" class="absolute bottom-0 left-1/3 right-1/3 h-0.5 rounded-full bg-content" aria-hidden="true"></span>
+                <span v-if="box.id === current" class="absolute -bottom-px left-1/4 right-1/4 h-0.5 rounded-full bg-content" aria-hidden="true"></span>
             </button>
             <button
                 v-if="!local"
                 type="button"
-                class="icon-rail-tile flex shrink-0 items-center justify-center rounded-lg text-muted transition-colors hover:bg-overlay hover:text-content"
+                class="icon-rail-tile flex shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-overlay hover:text-content"
                 :aria-label="t(`sandbox.words.addSandbox`)"
                 v-tooltip.bottom="t(`sandbox.words.addSandbox`)"
                 @pointerenter="warmAddSandbox"
@@ -124,21 +132,66 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
                 <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
             </button>
         </nav>
-        <span class="flex-1"></span>
+        <OsPersonal class="justify-self-center">
+            <template #signIn><slot name="signIn"></slot></template>
+        </OsPersonal>
         <!-- One press target for the whole corner: each sign is changed in This computer's cards, not here. -->
         <button
             type="button"
-            :class="ui.textButton({ tone: `quiet`, flush: true }, `h-8 shrink-0 gap-3 rounded-lg px-2 hover:bg-overlay`, local && `bg-overlay text-content`)"
+            :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 justify-self-end rounded-md px-1.5 hover:bg-overlay`, local && `bg-overlay`)"
             :aria-label="systemLabel"
             :aria-current="local ? `page` : undefined"
             v-tooltip.bottom="systemTip"
             @click="openThisComputerSpace"
         >
-            <span v-for="sign in signs" :key="sign.id" class="flex items-center gap-1" :class="{ 'text-warning': sign.warn }" aria-hidden="true">
-                <Icon :name="sign.icon" class="text-sm" />
-                <span v-if="sign.text !== undefined" class="tabular-nums">{{ sign.text }}</span>
+            <span class="flex items-center gap-2.5" aria-hidden="true">
+                <span v-for="sign in signs" :key="sign.id" class="flex items-center gap-1" :class="{ 'text-warning': sign.warn }">
+                    <Icon :name="sign.icon" class="text-sm" />
+                    <span v-if="sign.text !== undefined" class="tabular-nums">{{ sign.text }}</span>
+                </span>
+                <time class="tabular-nums">{{ clock }}</time>
             </span>
-            <time class="tabular-nums" aria-hidden="true">{{ clock }}</time>
         </button>
     </header>
 </template>
+
+<style scoped>
+/* Over the columns, from the rail's edge to the screen's, in the shell's one row: placed by lines rather than an area,
+   so the shell's own areas stay what they are without the bar. Three groups with the middle one centred on the screen
+   whatever the outer two hold. Only what is drawn takes a press: the strip between them is the page's under it. */
+.os-bar {
+    grid-row: 1;
+    grid-column: workspace-start / side-end;
+    align-self: start;
+    position: relative;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+    height: var(--os-band);
+    padding-inline: 0.375rem 0.5rem;
+    pointer-events: none;
+    /* The rail's measures at the bar's size, so a tile, a logo, the avatar and a glyph here are the rail's own, smaller.
+       Divided out of --ui-scale as the rail's are (railFrame.ts): chrome does not grow with the app's text size. */
+    --icon-rail-tile-size: calc(1.625rem / var(--ui-scale));
+    --icon-rail-picture-size: calc(1.125rem / var(--ui-scale));
+    --icon-rail-glyph-size: calc(1rem / var(--ui-scale));
+    --icon-rail-mark-size: calc(0.5rem / var(--ui-scale));
+    /* What a badge's ring is cut from: the canvas, the ground most of what lies under the bar is closest to. */
+    --ui-tile-ground: var(--color-canvas);
+}
+
+.os-bar > * {
+    pointer-events: auto;
+}
+
+.os-bar-system {
+    height: var(--icon-rail-tile-size);
+}
+
+/* On a wallpaper the bar's words stand on the picture: the halo the board's own words wear there (skins/wallpapers.css). */
+:global([data-wallpaper]) .os-bar {
+    text-shadow: var(--wallpaper-ink-shadow);
+}
+</style>

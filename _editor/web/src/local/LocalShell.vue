@@ -39,7 +39,6 @@ import LocalAccountTile from "./LocalAccountTile.vue";
 import LocalMasterRail from "./LocalMasterRail.vue";
 import LocalSectionPicker from "./LocalSectionPicker.vue";
 import OsBar from "../shell/os/OsBar.vue";
-import OsDock from "../shell/os/OsDock.vue";
 import { osShell } from "../shell/os/osShell";
 import { repairBadgeOf, repairHoldsRail } from "./repair/repairSession";
 import { SANDBOX_SETUP_PATH } from "./setup/setupPath";
@@ -68,8 +67,8 @@ const { user } = useAccount();
 // The folder this window shows, as the editor knows it: the page is drawn anew for each (folderSwitch.ts).
 const { activeSandboxId } = useSandbox();
 const gridStyle = computed(() => railFrame());
-// INTENTIC OS'S SCREEN (shell/os/osShell.ts): This computer under the same system bar and dock as every sandbox's Space,
-// its rail folded onto its own sections, since the bar lists the sandboxes.
+// INTENTIC OS'S SCREEN (shell/os/osShell.ts): This computer under the same system bar as every sandbox's Space, its rail
+// folded onto its own sections, since the bar lists the sandboxes.
 const os = osShell();
 
 interface Tile {
@@ -278,7 +277,7 @@ onUnmounted(() => stopTaking?.());
 </script>
 
 <template>
-    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :class="{ 'local-shell-os': os }" :style="gridStyle">
+    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :style="gridStyle">
         <SkipToContent />
         <nav
             ref="railNav"
@@ -318,7 +317,7 @@ onUnmounted(() => stopTaking?.());
                  above it while unrolled, the bookmark the sections went into. -->
             <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
                 <LocalSectionPicker v-if="localRailUnrolled && !os" :sections="tiles" :active="isActive" />
-                <!-- On Intentic OS the account heads the dock instead. -->
+                <!-- On Intentic OS the account stands in the bar instead, before the reader's own apps. -->
                 <template v-if="!os">
                     <AccountPanel v-if="user !== null" />
                     <LocalAccountTile v-else />
@@ -326,10 +325,9 @@ onUnmounted(() => stopTaking?.());
             </div>
         </nav>
 
-        <OsBar v-if="os" />
-        <OsDock v-if="os">
+        <OsBar v-if="os">
             <template #signIn><LocalAccountTile /></template>
-        </OsDock>
+        </OsBar>
 
         <main id="main-content" tabindex="-1" class="relative flex min-w-0 flex-col overflow-hidden" style="grid-area: workspace">
             <div class="min-h-0 flex-1 overflow-auto">
@@ -360,14 +358,5 @@ onUnmounted(() => stopTaking?.());
     /* One explicit row, so a stray element landing in an implicit row can't starve 1fr to zero height. */
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "rail workspace side";
-}
-
-/* Intentic OS's screen, as the sandbox shell lays it (shell/ShellDesktop.vue `.shell-os`). */
-.local-shell-os {
-    grid-template-rows: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-        "rail bar bar"
-        "rail workspace side"
-        "rail dock dock";
 }
 </style>

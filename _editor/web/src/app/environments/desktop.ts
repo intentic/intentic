@@ -45,8 +45,8 @@ interface DesktopWebview {
     /* THE TEAM MARKED THIS INSTALL AS ITS OWN (the app's launch.rs `telemetry_internal`): the page's analytics say
      * `internal: true` on every event, as the app's own do (analyticsConsent.ts). */
     internal?: boolean;
-    /* THIS APP IS THE WHOLE SCREEN OF AN INTENTIC OS MACHINE (the app's os.rs `kiosk`): the page draws the system bar and
-     * the dock itself (shell/os/), and the app hides sway's own bar while it is up. */
+    /* THIS APP IS THE WHOLE SCREEN OF AN INTENTIC OS MACHINE (the app's os.rs `kiosk`): the page draws the system bar
+     * itself (shell/os/), and the app hides sway's own bar while it is up. */
     osShell?: boolean;
 }
 

@@ -13981,7 +13981,7 @@
             "volume": "Ton {percent} %",
             "battery": "Akku {percent} %",
             "charging": "Lädt, {percent} %",
-            "dock": "Deine Apps",
+            "yourApps": "Deine Apps",
             "yourSandbox": "Deine Sandbox",
             "web": "Web"
         }

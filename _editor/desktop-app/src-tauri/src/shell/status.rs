@@ -1,5 +1,5 @@
 //! THE SYSTEM'S STATUS, FOR THE BAR THE PAGE DRAWS (2026-11-29). On Intentic OS's screen the editor page draws the system
-//! bar and the dock itself, and swaybar's text bar is only the fallback for when no page draws it (spaces.rs puts it away
+//! bar itself, and swaybar's text bar is only the fallback for when no page draws it (spaces.rs puts it away
 //! at a page's first hello, kiosk-app docks it again when the app exits). The page cannot run `ic`, so this thread reads for it what the text bar reads (`ic os bar`,
 //! _hosts/ic/src/os/bar.rs): the network, the sound and the battery every few seconds, and whether an OS update is staged
 //! every few minutes. It keeps the last reading and tells the pages each time it changes: the workspace face (remote

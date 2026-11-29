@@ -9,11 +9,11 @@ import { z } from "zod";
 import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
 // INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR (docs/architecture/os.md "The screen"). On a machine running Intentic OS
-// the desktop app is the whole screen, and the page draws what an operating system shows around its windows: the
-// sandboxes along the top (OsBar.vue), this computer's state at the top right, and the reader's own apps in a dock at
-// the foot (OsDock.vue). The app says so on the window (`osShell`), pushes the machine's state as the
-// `intentic-os-status` event (its shell/status.rs), and takes the presses back as `intentic://shell` links, which only
-// navigate: to a sandbox's Space, to an app in one, to This computer.
+// the desktop app is the whole screen, and the page draws what an operating system shows around its windows, in one
+// thin bar over the top of the open view (OsBar.vue): the sandboxes on the left, the reader's own apps in the middle
+// (OsPersonal.vue), this computer's state on the right. The app says so on the window (`osShell`), pushes the machine's
+// state as the `intentic-os-status` event (its shell/status.rs), and takes the presses back as `intentic://shell` links,
+// which only navigate: to a sandbox's Space, to an app in one, to This computer.
 
 /** Whether this page is Intentic OS's screen. False in a browser, in the app on Windows, and in an app from before. */
 export const osShell = (): boolean => desktopApp()?.osShell === true;

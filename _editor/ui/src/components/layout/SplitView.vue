@@ -131,7 +131,9 @@ const hasDescription = computed(() => description !== undefined && description !
                     </div>
                 </div>
             </div>
-            <div class="flex min-w-0 flex-1 flex-col p-(--ui-page-padding)" :class="scroll === `panes` ? `min-h-0` : ``">
+            <!-- `data-os-room`: a body starting at the window's top with no row of its own, so chrome lying over that top
+                 (Intentic OS's bar, web's shell/os/osBand.ts) is given its room here. -->
+            <div class="flex min-w-0 flex-1 flex-col p-(--ui-page-padding)" :class="scroll === `panes` ? `min-h-0` : ``" data-os-room>
                 <!-- 60rem, the body's width when it sat beside the rail in the 80rem page, so no screen's rows reflow; centred in
                      what the index leaves, so a wide pane keeps the body in its middle rather than against the index. -->
                 <div

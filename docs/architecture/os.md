@@ -85,8 +85,7 @@ everybody, not only developers, so nothing on screen says sway, bootc or polkit:
 flowchart TB
     subgraph app["The app's one editor window, drawn by the page (_editor/web shell/os/)"]
         rail["Rail: the open sandbox's logo,<br/>then its own apps"]
-        bar["System bar: every sandbox (Super+1–9),<br/>update · network · sound · battery · clock"]
-        dock["Dock: the owner, their own sandbox's apps, Web"]
+        bar["System bar, over the view: every sandbox (Super+1–9),<br/>the owner and their own sandbox's apps · Web,<br/>update · network · sound · battery · clock"]
     end
     subgraph spaces["Spaces: one sandbox each (Super+1–9), This computer (Super+0), Web (Super+B)"]
         windows["The sandbox's own windows<br/>tagged by the compositor, amber frame, its name in the title"]
@@ -94,24 +93,27 @@ flowchart TB
     status["shell/status.rs<br/>ic os network · sound · power · status"]
     swaybar["swaybar ← ic os bar<br/>until the page draws its own bar"]
     status -->|"intentic-os-status"| bar
-    bar -->|"intentic://shell"| spaces
-    dock -->|"intentic://shell app="| spaces
+    bar -->|"intentic://shell [app=]"| spaces
     bar -->|"system corner"| settings["This computer: System, Network, Sound, Display, Keyboard, Drives, Security"]
 ```
 
-- **The app draws the bar and the dock.** The editor's own rail stays down the left edge, folded onto the sandbox on
-  screen: its logo at the top, its apps under it, and it never unrolls. Across the top beside it the page draws the
-  system bar: every sandbox's logo in the owner's order, which is the order Super+1–9 counts, the open one underlined,
-  each with what needs the owner there; on the right, quiet, a staged update, the network, the sound, the battery and
-  the clock, one press that opens This computer. Along the foot the dock holds the owner's avatar, the apps of their
-  own sandbox (the one they chose in the avatar's menu, else the first they own) and the web. A press on a sandbox,
-  on the avatar or on a dock app is a navigation-only `intentic://shell` link (`open=sandbox&id=…[&app=…&view=…]`,
-  `open=device`, `open=web`): the app moves its one window to that sandbox's Space and opens it there, so a dock app
-  opens in the owner's own sandbox rather than over the one on screen. The app says the page is the OS's screen
+- **The app draws the bar.** The editor's own rail stays down the left edge, folded onto the sandbox on screen: its
+  logo at the top, its apps under it, and it never unrolls. Across the top beside it the page draws one thin system
+  bar with no ground of its own: it lies over the top of the open view, whose own surface (the board's wallpaper, the
+  chat's surface) runs up under it, and every row it lies over keeps its height clear (`shell/os/osBand.ts`). On its
+  left every sandbox's logo in the owner's order, which is the order Super+1–9 counts, the open one underlined, each
+  with what needs the owner there; in the middle the owner's avatar, the apps of their own sandbox (the one they chose
+  in the avatar's menu, else the first they own) and the web; on the right, quiet, a staged update, the network, the
+  sound, the battery and the clock, one press that opens This computer. A press on a sandbox, on the avatar or on one
+  of the owner's apps is a navigation-only `intentic://shell` link (`open=sandbox&id=…[&app=…&view=…]`,
+  `open=device`, `open=web`): the app moves its one window to that sandbox's Space and opens it there, so one of the
+  owner's apps opens in their own sandbox rather than over the one on screen. (2026-11-29: the owner's apps first
+  stood in a dock along the foot; the owner had them brought up into the bar, so the screen keeps one strip of
+  chrome.) The window's own buttons are put away while the bar is up, since the app refuses all three in kiosk mode. The app says the page is the OS's screen
   (`osShell` on `__INTENTIC_DESKTOP__`) and pushes the machine's state into it every few seconds as the
   `intentic-os-status` event (`src-tauri/src/shell/status.rs`), which a page that loads later asks for with
-  `intentic://shell?status=hello`. This computer's own window draws the same bar and dock, without the needs-you counts
-  and the dock's apps, since it reaches no sandbox's daemon.
+  `intentic://shell?status=hello`. This computer's own window draws the same bar, without the needs-you counts and the
+  owner's apps, since it reaches no sandbox's daemon.
 - **swaybar is the fallback.** The app hides it (`bar mode invisible`) once a page drawing the bar says hello
   (`intentic://shell?status=hello`), so an older hosted editor or the offline page keeps it; the session's
   `kiosk-app` wrapper shows it again whenever the app exits, so a crashed app leaves the text bar (`ic os bar`, which

@@ -13292,7 +13292,7 @@
             "volume": "Dźwięk {percent}%",
             "battery": "Bateria {percent}%",
             "charging": "Ładowanie, {percent}%",
-            "dock": "Twoje aplikacje",
+            "yourApps": "Twoje aplikacje",
             "yourSandbox": "Twój sandbox",
             "web": "Sieć"
         }
