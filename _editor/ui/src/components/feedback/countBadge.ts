@@ -28,8 +28,8 @@ const SYMBOL_ON_PLATE = new Map<IconName, IconName>([
 
 export const plateMark = (mark: IconName): IconName => SYMBOL_ON_PLATE.get(mark) ?? mark;
 
-// The pack's 2-unit line is drawn for a 16–20px glyph; on a 16px plate the symbol is ~12px and that line went under a
-// pixel. Three units keeps it at a pixel and a half, the weight of the chip's own semibold digits. A CSS property, so
+// The pack's 2-unit line is drawn for a 16–20px glyph; on a plate the symbol is drawn at the digit's own 1em (10px on the
+// rail) and that line went under a pixel. Three units is a pixel and a quarter, the weight of the chip's semibold digits. A CSS property, so
 // it outranks the svg's presentation attribute without a prop on Icon; the spinner's own stroke is set on its path and
 // stays as it is.
 export const PLATE_MARK_INK = `[stroke-width:3]`;

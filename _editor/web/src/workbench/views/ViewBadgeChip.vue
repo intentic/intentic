@@ -33,14 +33,15 @@ const warningMark = computed(() => [`exclamation-circle`, `exclamation-triangle`
             "
         >
 <!-- A mark REPLACES the number rather than sitting beside it: the chip is four pixels of glance. On a plate it is the
-     symbol alone, three quarters of the plate and a heavier line (countBadge.ts, plateMark): at the old 0.9em a framed
-     glyph was a ring inside the ring with a smudge in it. The chip goes square for it, with no side padding, so the
-     symbol sits on the plate's centre rather than wherever the padding left it; at the rail's 10px both measures are
-     whole pixels (16 and 12), so it is centred to the pixel and not anti-aliased half a pixel off. -->
+     symbol alone, the size and weight of the digit it stands in for (countBadge.ts, plateMark): at 1em the arrow is the
+     digit's cap height and its 3-unit line the semibold stem. At 1.2em it stood a third taller than the numbers on the
+     tiles beside it and its badge read as the bigger one, though every plate is the same box. The chip goes square for
+     it, with no side padding, so the symbol sits on the plate's centre; at the rail's 10px both measures are whole
+     pixels (16 and 10), so it is centred to the pixel and not anti-aliased half a pixel off. -->
             <Icon
                 v-if="shown.mark !== undefined"
                 :name="plateMark(shown.mark as IconName)"
-                :class="warningMark ? `text-[1.8em]` : [`text-[1.2em]`, PLATE_MARK_INK]"
+                :class="warningMark ? `text-[1.8em]` : [`text-[1em]`, PLATE_MARK_INK]"
             />
             <template v-else>{{ badgeText(shown) }}</template>
         </span>

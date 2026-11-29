@@ -29,7 +29,7 @@ it.each([`exclamation-circle`, `exclamation-triangle`, `exclamation`] as const)(
     },
 );
 // ON A PLATE THE SYMBOL STANDS ALONE: the plate is already the circle, so a framed glyph drops its frame there, draws
-// larger and heavier, and the chip goes square so the symbol is centred. Off the plate the glyph keeps its frame.
+// at the digit's size with a heavier line, and the chip goes square so the symbol is centred. Off the plate the glyph keeps its frame.
 it(`draws a framed mark as its bare symbol on the plate, square and heavier`, async () => {
     const host = document.createElement(`div`);
     document.body.append(host);
@@ -39,7 +39,7 @@ it(`draws a framed mark as its bare symbol on the plate, square and heavier`, as
     const badge = host.querySelector(`.ui-badge`)!;
     const svg = badge.querySelector(`svg`)!;
     expect(svg.querySelector(`path`)?.getAttribute(`d`)).toBe(ICONS[`arrow-up`].outline);
-    expect([...svg.classList].filter((cls) => cls.startsWith(`text-[`) || cls.startsWith(`[stroke`))).toEqual([`text-[1.2em]`, `[stroke-width:3]`]);
+    expect([...svg.classList].filter((cls) => cls.startsWith(`text-[`) || cls.startsWith(`[stroke`))).toEqual([`text-[1em]`, `[stroke-width:3]`]);
     expect({ square: badge.classList.contains(`w-[1.6em]`), padded: badge.classList.contains(`px-[0.3em]`) }).toEqual({ square: true, padded: false });
 });
 
