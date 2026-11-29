@@ -545,8 +545,15 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
             @chosen="chosen"
         />
         <!-- The second question a spent allowance asks: how the held turn continues once its cache is cold. The sandbox
-             suggests a way and preselects it; the pick is the person's, and every way on above uses it. -->
-        <HandoffQuestion v-if="handoffOffer !== undefined && accessWall === undefined" :offer="handoffOffer" :disabled="!connected || !reachable" @choose="pickHandoff" />
+             suggests a way and preselects it; the pick is the person's, and every way on above uses it. Spaced off the first
+             question's row, so the two rows' selected pills don't sit flush against each other. -->
+        <HandoffQuestion
+            v-if="handoffOffer !== undefined && accessWall === undefined"
+            :offer="handoffOffer"
+            :disabled="!connected || !reachable"
+            :class="breakWall !== undefined && `mt-1.5`"
+            @choose="pickHandoff"
+        />
         <!-- What came back when the reset changed nothing: these are full sentences, so they get their own line. -->
         <span v-if="resetNote !== undefined" class="text-2xs text-subtle">{{ resetNote }}</span>
         <!-- A sandbox too old to move a conversation: no other account is offered, and this says why and how to update. -->
