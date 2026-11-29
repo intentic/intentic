@@ -9,15 +9,18 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 import { useNeeds } from "../../../../models/needs/useNeeds";
 import { placeConversation } from "../pane/composerControls";
 import { useFleetAdvice } from "./fleetAdvice";
-import { autoPlacement, draftFleet, offeredMachine } from "./fleetPlacement";
-import { hostTip, movedLine, offersReclaim, suggestLine } from "./fleetWords";
+import { autoPlacement, draftFleet, offeredMachine, stripView } from "./fleetPlacement";
+import { hostTip, movedLine, noRoomForThisLine, offersReclaim, statusLine, suggestLine, unfitWords } from "./fleetWords";
 import { useFreeMemory } from "./freeMemory";
 
-// One line above a new chat's composer while this machine is busy and one of the owner's runners has room (settings
-// `offload.sessions`). `suggest` offers the machine and leaves the press to the person; `auto` has already placed the
-// draft there and says so, with the press that keeps it here. Either way it is gone once the chat's first message is
-// sent, since that is when its machine is decided for good. While the computer under this sandbox is what is short of
-// memory the line names it in figures its owner can check (fleetWords.ts), and the owner can free some right here.
+// One line above a new chat's composer while this machine is busy and one of the owner's runners has room, or memory a
+// press could free (settings `offload.sessions`). Whether it shows is the machines' one read every draft shares
+// (fleetAdvice.ts), so every draft open at once says the same of this machine; what this draft can do about it is its
+// own. `suggest` offers the machine and leaves the press to the person; `auto` has already placed the draft there and
+// says so, with the press that keeps it here; a draft that cannot start there is told why. Either way it is gone once
+// the chat's first message is sent, since that is when its machine is decided for good. While the computer under this
+// sandbox is what is short of memory the line names it in figures its owner can check (fleetWords.ts), and the owner
+// can free some right here.
 
 const t = useT();
 
@@ -25,7 +28,7 @@ const { conversation } = defineProps<{ conversation: Conversation }>();
 // The draft moved to another machine from here, for the pane to light the placement pill that now names it.
 const emit = defineEmits<{ placed: [] }>();
 
-const { advice } = useFleetAdvice(() => conversation);
+const { advice, fleet } = useFleetAdvice(() => conversation);
 const draft = computed(() => draftFleet(conversation));
 const runner = computed(() => conversation.runner.value);
 
@@ -52,20 +55,32 @@ watch(offered, (machine) => {
 
 const nameOf = (id: string): string => advice.value?.machines.find((machine) => machine.runner === id)?.name ?? id;
 
-// What the line says: that the fleet moved the draft, or which machine it could go to. Nothing once the person placed
-// it themselves or waved the offer away.
+// "Free memory": the owner's alone (the route's floor), and only while the computer under this sandbox is what is short.
+const access = useAccess();
+const freeing = useFreeMemory();
+const offerFree = computed(() => advice.value !== undefined && offersReclaim(advice.value) && access.can(`system.reclaimMemory`));
+const freeingNow = computed(() => freeing.state.value.kind === `running`);
+// What the last press came to, kept on the strip until waved away or pressed again.
+const freedText = computed(() => (freeing.state.value.kind === `done` || freeing.state.value.kind === `failed` ? freeing.state.value.text : undefined));
+
+// What the line says (fleetPlacement.ts stripView), in words.
 const view = computed(() => {
     const now = advice.value;
-    if (now === undefined) {
+    const shown = stripView({ advice: now, fleet: fleet.value, draft: { ...draft.value, runner: runner.value }, offered: offered.value, reclaim: offerFree.value });
+    if (now === undefined || shown === undefined) {
         return undefined;
     }
-    if (draft.value.by === `fleet` && runner.value !== undefined) {
-        return { kind: `moved` as const, text: movedLine(now.here, nameOf(runner.value)) };
+    if (shown.kind === `moved`) {
+        return { kind: shown.kind, text: movedLine(now.here, nameOf(shown.runner)) };
     }
-    if (now.mode !== `suggest` || draft.value.by === `person` || draft.value.dismissed || runner.value !== undefined || offered.value === undefined) {
-        return undefined;
+    if (shown.kind === `offer`) {
+        return { kind: shown.kind, machine: shown.machine, text: suggestLine(now.here, shown.machine.name) };
     }
-    return { kind: `offer` as const, machine: offered.value, text: suggestLine(now.here, offered.value.name) };
+    // Another machine has room but not for this draft: the line says so, and the line under it why.
+    const { elsewhere } = shown;
+    return elsewhere === undefined
+        ? { kind: shown.kind, text: statusLine(now.here), why: undefined }
+        : { kind: shown.kind, text: noRoomForThisLine(now.here, elsewhere.name), why: unfitWords(elsewhere.unfit) };
 });
 
 const start = (to: string): void => {
@@ -74,14 +89,6 @@ const start = (to: string): void => {
         emit(`placed`);
     }
 };
-
-// "Free memory": the owner's alone (the route's floor), and only while the computer under this sandbox is what is short.
-const access = useAccess();
-const freeing = useFreeMemory();
-const offerFree = computed(() => advice.value !== undefined && offersReclaim(advice.value) && access.can(`system.reclaimMemory`));
-const freeingNow = computed(() => freeing.state.value.kind === `running`);
-// What the last press came to, kept on the strip until waved away or pressed again.
-const freedText = computed(() => (freeing.state.value.kind === `done` || freeing.state.value.kind === `failed` ? freeing.state.value.text : undefined));
 
 // The hover with every figure behind the line, naming the card that proposes a smaller WSL VM while one waits for this
 // computer (hosts/wsl-memory in the daemon) rather than saying it again.
@@ -111,10 +118,11 @@ const keepHere = (): void => {
         tone="info"
         icon="desktop"
         size="sm"
-        :dismiss-label="view.kind === `offer` ? t(`chat.fleetAdvice.notNow`) : ``"
+        :dismiss-label="view.kind === `offer` ? t(`chat.fleetAdvice.notNow`) : view.kind === `status` ? t(`chat.fleetAdvice.dismiss`) : ``"
         @dismiss="keepHere"
     >
         <span v-tooltip="tip">{{ view.text }}</span>
+        <span v-if="view.kind === `status` && view.why !== undefined" class="mt-0.5 block text-2xs text-muted">{{ view.why }}</span>
         <span v-if="freedText !== undefined" class="mt-0.5 block text-2xs text-muted">{{ freedText }}</span>
         <template #actions>
             <Button v-if="offerFree" tier="boring" size="small" thumb :loading="freeingNow" :disabled="freeingNow" @click="freeing.press">
@@ -123,7 +131,7 @@ const keepHere = (): void => {
             <Button tier="accent" v-if="view.kind === `offer`" size="small" thumb @click="start(view.machine.runner)">
                 {{ t(`chat.fleetAdvice.startThere`, { machine: view.machine.name }) }}
             </Button>
-            <Button v-else size="small" thumb tier="quiet" @click="keepHere">{{ t(`chat.fleetAdvice.keepHere`) }}</Button>
+            <Button v-else-if="view.kind === `moved`" size="small" thumb tier="quiet" @click="keepHere">{{ t(`chat.fleetAdvice.keepHere`) }}</Button>
         </template>
     </Notice>
     <!-- A press that took this machine back to calm takes the offer away with it: what it came to stays until waved away. -->

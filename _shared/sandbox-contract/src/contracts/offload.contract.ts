@@ -4,6 +4,7 @@ import { streamOf } from "../protocol/routes.js";
 import {
     FleetAdviceInputSchema,
     FleetAdviceSchema,
+    FleetFitSchema,
     OffloadFrameSchema,
     OffloadKindSchema,
     OffloadRecordSchema,
@@ -78,4 +79,25 @@ export const offloadContract = {
         })
         .input(FleetAdviceInputSchema)
         .output(FleetAdviceSchema),
+    // (2026-11-29) The two halves of `placement` (schemas/offload.ts adviceForSession): what every draft's composer shares,
+    // and what only one draft decides. One read of the machines serves every composer open at once.
+    fleet: procedure
+        .route({
+            method: "GET",
+            path: "/offload/fleet",
+            summary: "How full this sandbox and your other machines are",
+            description:
+                "How full this sandbox and each runner on your machines are right now, measured the same way on every one, and the runner a new session that could go anywhere should start on while this machine is busy and another has room. The same answer for every draft; whether one draft may leave this machine at all is GET /offload/fit.",
+        })
+        .output(FleetAdviceSchema),
+    fit: procedure
+        .route({
+            method: "GET",
+            path: "/offload/fit",
+            summary: "Whether a new session could start on another machine",
+            description:
+                "Whether a draft with this provider and harness could start on a runner at all: its credential has to reach one, the privacy shield must not keep it here, and an area limit must not be in the way. Measures no machine, so it answers at once.",
+        })
+        .input(FleetAdviceInputSchema)
+        .output(FleetFitSchema),
 };

@@ -1,4 +1,4 @@
-import type { FleetMachine, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
+import { adviceForSession, type FleetMachine, type MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
 import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { unstubbed } from "@intentic/testing";
 import {
@@ -7,12 +7,14 @@ import {
     fleetAdvice,
     fleetMachine,
     fleetPressure,
+    fleetState,
     machineLoad,
     measureHereForTest,
     readHere,
     readRunners,
     type RunnerReading,
     type SessionFit,
+    sessionUnfit,
     shortOfMemory,
     suggestionFor,
 } from "./fleet-advice.js";
@@ -271,6 +273,56 @@ describe("the fleet as one reading", () => {
         const plain = await fleetAdvice(adviceDeps(true), {}, undefined);
         expect(plain.here).not.toHaveProperty("host");
         expect(plain.reclaim).toBe(false);
+    });
+
+    // (2026-11-29) Two drafts on rog disagreed about whether rog was short of memory: each read the fleet on its own, and
+    // a draft whose model could not go to a runner was told nothing. The machines are one read for every draft; only
+    // whether this draft may leave is its own, and the per-draft advice is exactly the two joined.
+    describe("one read of the machines, one fit per draft", () => {
+        const shielded = new Set<string>();
+        const splitDeps = (): FleetAdviceDeps =>
+            unstubbed<FleetAdviceDeps>("advice", {
+                ...deps({ omen: idle() }),
+                // SAFETY: the reading touches only `online` and `facts` of a runner's state; no runner is connected to ask again.
+                runnerHub: unstubbed<FleetReadDeps["runnerHub"]>("runnerHub", { client: () => undefined, state: () => ({ online: true, facts: idle() }) as never }),
+                // SAFETY: the advice reads only the placement mode of the settings.
+                sandboxSettings: unstubbed<FleetAdviceDeps["sandboxSettings"]>("sandboxSettings", { get: async () => ({ offload: { sessions: "suggest" } }) as never }),
+                // SAFETY: the advice reads only whether a refusal came back, never its words.
+                privacyShield: unstubbed<FleetAdviceDeps["privacyShield"]>("privacyShield", { refusal: async ({ provider }) => (shielded.has(provider) ? ({} as never) : undefined) }),
+                hostReclaim: unstubbed<FleetAdviceDeps["hostReclaim"]>("hostReclaim", { available: () => true }),
+            });
+        beforeEach(() => {
+            shielded.clear();
+            measureHereForTest(async () => idle({ memoryFreeMb: 1_126 }));
+        });
+
+        test("the machines' read names no draft and suggests for a session that could go anywhere", async () => {
+            expect(await fleetState(splitDeps())).toEqual({
+                mode: "suggest",
+                here: expect.objectContaining({ standing: "busy", strain: ["memory"] }),
+                machines: [expect.objectContaining({ runner: "omen", online: true })],
+                suggestion: { runner: "omen", name: "omen-pc" },
+                reclaim: false,
+            });
+        });
+
+        test("a draft's fit says why it cannot leave, first reason first, and nothing when it can", async () => {
+            expect(await sessionUnfit(splitDeps(), { agent: "claude" }, undefined)).toBeUndefined();
+            expect(await sessionUnfit(splitDeps(), { agent: "codex" }, undefined)).toBe("credentials");
+            shielded.add("claude");
+            expect(await sessionUnfit(splitDeps(), { agent: "claude" }, undefined)).toBe("privacy");
+            expect(await sessionUnfit(splitDeps(), { agent: "claude" }, ["intentic"])).toBe("areas");
+        });
+
+        test("the per-draft advice is the machines' read with the draft's fit applied", async () => {
+            const fleet = await fleetState(splitDeps());
+            expect(await fleetAdvice(splitDeps(), { agent: "claude" }, undefined)).toEqual(fleet);
+            const codex = await fleetAdvice(splitDeps(), { agent: "codex" }, undefined);
+            expect(codex).toEqual(adviceForSession(fleet, "credentials"));
+            expect(codex.here).toEqual(fleet.here);
+            expect(codex.machines.map((machine) => machine.unfit)).toEqual(["credentials"]);
+            expect(codex).not.toHaveProperty("suggestion");
+        });
     });
 
     // A machine that stopped answering, or one whose agent predates the field, says nothing about now: no room is taken.

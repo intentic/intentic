@@ -1,6 +1,6 @@
 import type { MemoryReclaimResult } from "@intentic/sandbox-contract/schemas/metrics";
 import type { MachineHost, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
-import { hostTip, movedLine, offersReclaim, reclaimWords, suggestLine } from "./fleetWords";
+import { hostTip, movedLine, noRoomForThisLine, offersReclaim, reclaimWords, statusLine, suggestLine } from "./fleetWords";
 
 // The composer's "this machine is busy" line names what is short in figures its owner can check (2026-11-26). On rog the
 // old line said "only 1.9 GB of memory free": Windows' Available less a 3.1 GB line nobody could see, while the sandbox
@@ -65,6 +65,22 @@ describe(`the line while the computer under this sandbox is short`, () => {
         expect(suggestLine(load({ host: ROG, standing: `full`, strain: [`agents`, `memory`], agents: 8 }), `omen`)).toBe(
             `This machine is busy: 8 agents running and Windows has only 4.2 GB of memory available. omen has room for this session.`,
         );
+    });
+});
+
+// (2026-11-29) Every draft open at once says the same of this machine, whatever it can do about it: the offer and the
+// refusal only add a sentence to the one that names what is short.
+describe(`the line for a draft that cannot start where there is room, or with nowhere to go`, () => {
+    it(`says the same of this machine as the offer does, then that this session cannot go`, () => {
+        expect(statusLine(load({ host: ROG }))).toBe(`rog is short of memory: Windows has 4.2 GB available, and WSL holds 16.6 GB (3.5 GB of it unused).`);
+        expect(noRoomForThisLine(load({ host: ROG }), `omen`)).toBe(
+            `rog is short of memory: Windows has 4.2 GB available, and WSL holds 16.6 GB (3.5 GB of it unused). omen has room, but this session can't start there.`,
+        );
+    });
+
+    it(`keeps the generic sentence for anything else that is short, and the bare one with no reason to give`, () => {
+        expect(statusLine(load())).toBe(`This machine is busy: only 1.1 GB of memory free.`);
+        expect(statusLine(load({ strain: [] }))).toBe(`This machine is busy.`);
     });
 });
 

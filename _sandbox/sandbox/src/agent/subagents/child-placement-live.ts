@@ -3,7 +3,7 @@ import type { RunnerSummary } from "@intentic/sandbox-contract/protocol/doors/ru
 import { loopsOf, providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../composition.js";
 import { type ChildFleet, type ChildPlacementAsk, type ChildPlacementVerdict, type ChildWeight, placeChild, roomContested } from "../../runners/child-placement.js";
-import { fleetMachine, type PendingWork, readHere, readRunners } from "../../runners/fleet-advice.js";
+import { ANY_SESSION, fleetMachine, type PendingWork, readHere, readRunners } from "../../runners/fleet-advice.js";
 import { freshRunnerSummaries } from "../../runners/runner-peer.js";
 import { credentialsTravel } from "../../runners/runner-scheduler.js";
 import type { ChildSpawnSpec } from "./children.js";
@@ -77,7 +77,7 @@ const childFleet = async (services: Services, ask: ChildPlacementAsk, runners: r
     const pending = pendingWork(services, Date.now());
     const [here, readings] = await Promise.all([readHere(services, pending), readRunners(services, { refresh: false, pending })]);
     // The shield and the credential were judged above, for the child as a whole.
-    return { here, machines: readings.map((reading) => fleetMachine(reading, { areas: false, shielded: false, travels: true })) };
+    return { here, machines: readings.map((reading) => fleetMachine(reading, ANY_SESSION)) };
 };
 
 /** Why a spawn cannot run where it asked, said before it takes a seat; undefined when it can (always, when unplaced). */

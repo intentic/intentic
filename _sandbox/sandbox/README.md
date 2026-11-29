@@ -1050,6 +1050,12 @@ flowchart LR
   While the computer is what is short the strip offers "Free memory", `POST /system/memory/reclaim` (the owner's): the
   reclaim above, pressed now (`hosts/reclaim/host-reclaim.ts` `press`), answering what Windows had just before and five
   seconds after, so "Windows got nothing back" is an answer it can give.
+- (2026-11-29) Two drafts open on rog while it was short of memory disagreed: one said so after a delay, the other said
+  nothing. The editor read the fleet advice once per draft (keyed by its provider, harness and conversation, each
+  waiting on its own runner refresh), and drew the line only with an offer, which a draft whose model cannot go to a
+  runner never has. The advice is now two reads: `GET /offload/fleet`, the machines for a session that could go
+  anywhere, which every composer shares, and `GET /offload/fit`, whether one draft may leave at all, which measures
+  nothing. `GET /offload/placement` stays, as the two joined (`runners/fleet-advice.ts` `fleetAdvice`).
 - (2026-11-25) Every agent turn running here holds a lease on what it is expected to grow into, so how many agents run
   at once across the sandbox is set by what agents here measure, not by a count. `system/resources/agent-envelope.ts`
   learns the envelope from the minute's process scan: each conversation's processes the heavy-command queue does not

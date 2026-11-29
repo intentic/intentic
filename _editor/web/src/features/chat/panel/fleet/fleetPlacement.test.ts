@@ -1,7 +1,7 @@
 // Pins what the composer does with the fleet advice for a new chat (settings `offload.sessions`): which machine the strip
 // offers, when an automatic placement moves the draft, and that neither one hops between machines or overrules a person.
-import type { FleetAdvice, FleetMachine, MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
-import { autoPlacement, offeredMachine } from "./fleetPlacement";
+import { adviceForSession, type FleetAdvice, type FleetMachine, type MachineLoad } from "@intentic/sandbox-contract/schemas/offload";
+import { autoPlacement, offeredMachine, type StripFacts, stripView } from "./fleetPlacement";
 import { loadLine, movedLine, strainWords, suggestLine, unfitWords } from "./fleetWords";
 
 const load = (overrides: Partial<MachineLoad> = {}): MachineLoad => ({
@@ -91,6 +91,60 @@ describe(`an automatic placement`, () => {
         expect(autoPlacement(omenAsleep, { by: `fleet`, dismissed: false, runner: `omen` })).toEqual({ runner: `rig` });
         const nowhere = advice({ mode: `auto`, machines: [machine(`omen`, { online: false, unfit: `offline` })], suggestion: undefined });
         expect(autoPlacement(nowhere, { by: `fleet`, dismissed: false, runner: `omen` })).toEqual({ runner: undefined });
+    });
+});
+
+// (2026-11-29) Two drafts open on rog while it was short of memory: the one whose model could not go to a runner said
+// nothing, the other said it once its own read came back. Whether the strip shows is the machines' read every draft
+// shares; what this draft can do about it is its own.
+describe(`the strip above a draft`, () => {
+    const FLEET = advice();
+    const UNTOUCHED = { by: undefined, dismissed: false, runner: undefined };
+    const facts = (overrides: Partial<StripFacts> = {}): StripFacts => ({
+        advice: FLEET,
+        fleet: FLEET,
+        draft: UNTOUCHED,
+        offered: offeredMachine(overrides.advice ?? FLEET, undefined),
+        reclaim: false,
+        ...overrides,
+    });
+
+    test(`offers the machine to a draft that can start there`, () => {
+        expect(stripView(facts())).toEqual({ kind: `offer`, machine: machine(`omen`) });
+    });
+
+    test(`tells a draft that cannot start there the same of this machine, and why it stays`, () => {
+        const codex = adviceForSession(FLEET, `credentials`);
+        expect(stripView(facts({ advice: codex }))).toEqual({ kind: `status`, elsewhere: { name: `omen`, unfit: `credentials` } });
+        expect(stripView(facts({ advice: adviceForSession(FLEET, `privacy`) }))).toEqual({ kind: `status`, elsewhere: { name: `omen`, unfit: `privacy` } });
+    });
+
+    test(`says how this machine stands with nowhere to go only where a press could free memory`, () => {
+        const nowhere = advice({ machines: [machine(`omen`, { online: false, unfit: `offline` })], suggestion: undefined });
+        expect(stripView(facts({ advice: nowhere, fleet: nowhere }))).toBeUndefined();
+        expect(stripView(facts({ advice: nowhere, fleet: nowhere, reclaim: true }))).toEqual({ kind: `status`, elsewhere: undefined });
+    });
+
+    test(`says nothing while this machine is calm or the owner switched it off, whatever the draft`, () => {
+        const calm = advice({ here: load(), suggestion: undefined });
+        expect(stripView(facts({ advice: calm, fleet: calm, reclaim: true }))).toBeUndefined();
+        const off = advice({ mode: `off` });
+        expect(stripView(facts({ advice: off, fleet: off, reclaim: true }))).toBeUndefined();
+    });
+
+    test(`is gone for a draft the person placed or waved away, and names the move the fleet made`, () => {
+        expect(stripView(facts({ draft: { ...UNTOUCHED, dismissed: true } }))).toBeUndefined();
+        expect(stripView(facts({ draft: { ...UNTOUCHED, by: `person`, runner: `omen` } }))).toBeUndefined();
+        expect(stripView(facts({ draft: { ...UNTOUCHED, by: `fleet`, runner: `omen` } }))).toEqual({ kind: `moved`, runner: `omen` });
+    });
+
+    test(`in auto, waits for the move on a draft that can go, and still tells one that cannot`, () => {
+        const auto = advice({ mode: `auto` });
+        expect(stripView(facts({ advice: auto, fleet: auto }))).toBeUndefined();
+        expect(stripView(facts({ advice: adviceForSession(auto, `credentials`), fleet: auto }))).toEqual({
+            kind: `status`,
+            elsewhere: { name: `omen`, unfit: `credentials` },
+        });
     });
 });
 

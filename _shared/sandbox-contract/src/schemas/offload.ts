@@ -197,6 +197,35 @@ export const FleetAdviceSchema = z.object({
 });
 export type FleetAdvice = z.infer<typeof FleetAdviceSchema>;
 
+/* ONE MACHINE, ONE ANSWER (2026-11-29). The advice was read once per draft, keyed by its provider, harness and
+   conversation, although only whether the session may leave this machine at all depends on the draft. Two drafts open
+   side by side on rog then disagreed for seconds about whether rog was short of memory, each waiting on its own read,
+   and a draft whose model could not go to a runner said nothing about it at all. How full every machine is now comes
+   from one read every composer shares (GET /offload/fleet, judged for a session that could go anywhere), and the
+   draft's own part from a read that measures nothing (GET /offload/fit); `adviceForSession` joins the two, the same
+   way the daemon does for GET /offload/placement. */
+
+// Why a session could not leave this machine for any runner: the same for every runner, unlike `offline` and
+// `unmeasured`, which are each runner's own.
+export const SessionUnfitSchema = FleetUnfitSchema.extract(["credentials", "privacy", "areas"]);
+export type SessionUnfit = z.infer<typeof SessionUnfitSchema>;
+
+export const FleetFitSchema = z.object({
+    // Absent when the session could start on any runner with room.
+    unfit: SessionUnfitSchema.optional(),
+});
+export type FleetFit = z.infer<typeof FleetFitSchema>;
+
+// The advice for one session, from the fleet as it stands for any session: a session that cannot leave this machine
+// finds every runner that could have taken it unfit for its own reason, and nothing suggested.
+export const adviceForSession = (fleet: FleetAdvice, unfit: SessionUnfit | undefined): FleetAdvice => {
+    if (unfit === undefined) {
+        return fleet;
+    }
+    const { suggestion: _ignored, ...rest } = fleet;
+    return { ...rest, machines: fleet.machines.map((machine) => (machine.unfit === undefined ? { ...machine, unfit } : machine)) };
+};
+
 // While this sandbox is full and at least one runner is calm, the machines with room by the word the owner knows each by:
 // what a turn is told so that work it can send elsewhere goes there. Absent otherwise.
 export const FleetPressureSchema = z.object({ roomy: z.array(z.string().min(1)).min(1) });

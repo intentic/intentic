@@ -1,4 +1,11 @@
-import type { FleetAdvice, FleetMachine, MachineStanding } from "@intentic/sandbox-contract/schemas/offload";
+import {
+    type FleetAdvice,
+    type FleetMachine,
+    type FleetUnfit,
+    type MachineStanding,
+    type SessionUnfit,
+    SessionUnfitSchema,
+} from "@intentic/sandbox-contract/schemas/offload";
 import { reactive } from "vue";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
 
@@ -70,4 +77,51 @@ export const autoPlacement = (
         return undefined;
     }
     return advice.suggestion === undefined ? undefined : { runner: advice.suggestion.runner };
+};
+
+// What the strip above a draft's composer says (ChatFleetSuggestion): that the fleet moved the draft; the machine this
+// draft could start on instead; or, with nowhere this draft can go, how this machine stands, with the machine that has
+// room and why this draft cannot start there (`elsewhere`). Nothing once the person placed it themselves or waved it
+// away.
+export type StripView =
+    | { readonly kind: `moved`; readonly runner: string }
+    | { readonly kind: `offer`; readonly machine: FleetMachine }
+    | { readonly kind: `status`; readonly elsewhere?: { readonly name: string; readonly unfit: SessionUnfit } | undefined };
+
+export interface StripFacts {
+    // This draft's advice, and the machines' one read every draft shares (the same advice from a daemon without it).
+    readonly advice: FleetAdvice | undefined;
+    readonly fleet: FleetAdvice | undefined;
+    readonly draft: Pick<DraftFleet, `by` | `dismissed`> & { readonly runner: string | undefined };
+    // The machine the strip offers this draft (`offeredMachine`).
+    readonly offered: FleetMachine | undefined;
+    // Whether a press of "Free memory" is there for this person (fleetWords.ts offersReclaim, and the owner's alone).
+    readonly reclaim: boolean;
+}
+
+// A reason that holds for every runner (the draft's own), not one of a runner's (asleep, never measured).
+const isSessionUnfit = (unfit: FleetUnfit | undefined): unfit is SessionUnfit => SessionUnfitSchema.safeParse(unfit).success;
+
+/* SAID OF THE MACHINE, NOT OF THE DRAFT (2026-11-29). The strip showed only with an offer, so of two drafts open on rog
+   while it was short of memory, the one whose model could not go to a runner said nothing at all, and the other said
+   it only once its own read came back. Whether the strip shows is now decided by the machines' read every draft
+   shares (a machine with room, or memory a press could free), and only what this draft can do about it is its own. */
+export const stripView = ({ advice, fleet, draft, offered, reclaim }: StripFacts): StripView | undefined => {
+    if (advice === undefined) {
+        return undefined;
+    }
+    if (draft.by === `fleet` && draft.runner !== undefined) {
+        return { kind: `moved`, runner: draft.runner };
+    }
+    if (advice.mode === `off` || advice.here.standing === `calm` || draft.by === `person` || draft.dismissed || draft.runner !== undefined) {
+        return undefined;
+    }
+    if (offered !== undefined) {
+        // `auto` moves a draft that fits by itself (autoPlacement): the line that says so follows.
+        return advice.mode === `suggest` ? { kind: `offer`, machine: offered } : undefined;
+    }
+    const room = fleet?.suggestion;
+    const unfit = advice.machines.find((machine) => machine.runner === room?.runner)?.unfit;
+    const elsewhere = room !== undefined && isSessionUnfit(unfit) ? { name: room.name, unfit } : undefined;
+    return elsewhere !== undefined || reclaim ? { kind: `status`, elsewhere } : undefined;
 };

@@ -1,17 +1,19 @@
 import { COST_BYTES, PERSON_RESERVE_BYTES, STALL_PERCENT, STALL_SUSTAINED_PERCENT } from "@intentic/constants/memory-room";
 import { type AgentHarness, type AgentProvider, withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
-import type {
-    FleetAdvice,
-    FleetAdviceInput,
-    FleetMachine,
-    FleetUnfit,
-    MachineLoad,
-    MachineStanding,
-    MachineStrain,
-    SessionsPlacement,
-    FleetPressure,
-    MachineHost,
-    OffloadNeeds,
+import {
+    adviceForSession,
+    type FleetAdvice,
+    type FleetAdviceInput,
+    type FleetMachine,
+    type FleetUnfit,
+    type MachineLoad,
+    type MachineStanding,
+    type MachineStrain,
+    type SessionsPlacement,
+    type FleetPressure,
+    type MachineHost,
+    type OffloadNeeds,
+    type SessionUnfit,
 } from "@intentic/sandbox-contract/schemas/offload";
 import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { Services } from "../composition.js";
@@ -166,6 +168,21 @@ export interface RunnerReading {
     readonly agents: number;
 }
 
+// A session that could go anywhere: what the fleet is judged for when no one draft is asking (GET /offload/fleet), a
+// heavy command (no model, no sign-in) and a child nobody placed.
+export const ANY_SESSION: SessionFit = { areas: false, shielded: false, travels: true };
+
+// Why a session could not leave this machine for any runner, first reason first; undefined when it could.
+const sessionUnfitOf = (fit: SessionFit): SessionUnfit | undefined => {
+    if (fit.areas) {
+        return "areas";
+    }
+    if (fit.shielded) {
+        return "privacy";
+    }
+    return fit.travels ? undefined : "credentials";
+};
+
 // Why a session could not start on this runner now, first reason first; undefined when it could.
 const unfitOf = (runner: RunnerReading, fit: SessionFit): FleetUnfit | undefined => {
     if (!runner.online) {
@@ -174,13 +191,7 @@ const unfitOf = (runner: RunnerReading, fit: SessionFit): FleetUnfit | undefined
     if (runner.facts === undefined) {
         return "unmeasured";
     }
-    if (fit.areas) {
-        return "areas";
-    }
-    if (fit.shielded) {
-        return "privacy";
-    }
-    return fit.travels ? undefined : "credentials";
+    return sessionUnfitOf(fit);
 };
 
 export const fleetMachine = (runner: RunnerReading, fit: SessionFit): FleetMachine => {
@@ -229,7 +240,7 @@ const shieldHolds = async (deps: Pick<Services, "privacyShield">, provider: Agen
     (await deps.privacyShield.refusal({ provider, conversationId, route: "runner" })) !== undefined;
 
 const fitOf = async (
-    deps: FleetAdviceDeps,
+    deps: Pick<Services, "privacyShield">,
     session: { readonly agent: AgentProvider; readonly harness: AgentHarness; readonly conversationId?: string | undefined },
     areas: readonly string[] | undefined,
 ): Promise<SessionFit> => ({
@@ -307,9 +318,6 @@ export const readRunners = async (deps: FleetReadDeps, options: { readonly refre
     });
 };
 
-// A heavy command carries no model and no sign-in, so nothing but a machine's room decides whether it may go there.
-const COMMAND_FIT: SessionFit = { areas: false, shielded: false, travels: true };
-
 // A line that finished in less than this on its last runs stays here while this sandbox is merely busy: the snapshot
 // and the round trip would cost more than the wait in its own queue.
 const SHORT_COMMAND_MS = 20_000;
@@ -370,7 +378,8 @@ export const placeCommand = async (deps: FleetReadDeps, ask: CommandAsk): Promis
     const runners = await readRunners(deps, { refresh: true });
     const fitting = runners
         .filter((runner) => runner.online && runner.facts !== undefined && fitsNeeds(runner.facts, ask.needs, "now"))
-        .map((runner) => fleetMachine(runner, COMMAND_FIT));
+        // A heavy command carries no model and no sign-in, so nothing but a machine's room decides whether it may go there.
+        .map((runner) => fleetMachine(runner, ANY_SESSION));
     const candidates = fitting.flatMap((machine) => (machine.load === undefined || machine.load.standing === "full" ? [] : [{ machine, load: machine.load }]));
     const best = ask.eager || !hereFits ? bestOf(candidates) : bestOf(candidates.filter(({ load }) => RANK[load.standing] < RANK[here.standing] && load.headroom > here.headroom));
     if (best !== undefined) {
@@ -401,19 +410,33 @@ export const fleetPressure = async (deps: FleetReadDeps): Promise<FleetPressure 
     return roomy.length === 0 ? undefined : { roomy };
 };
 
-// The advice for one draft. `areas` is the caller's own limit (auth/principal.ts areasOf).
-export const fleetAdvice = async (deps: FleetAdviceDeps, input: FleetAdviceInput, areas: readonly string[] | undefined): Promise<FleetAdvice> => {
-    const session = withRuntimeDefaults(input);
-    const [settings, here, runners, fit] = await Promise.all([
-        deps.sandboxSettings.get(),
-        readHere(deps),
-        readRunners(deps, { refresh: true }),
-        fitOf(deps, session, areas),
-    ]);
+/**
+ * The fleet as it stands for a session that could go anywhere (GET /offload/fleet): this sandbox, every runner, and the
+ * one to start on instead of here. The same answer for every draft, so every composer open at once shares one read.
+ */
+export const fleetState = async (deps: FleetAdviceDeps): Promise<FleetAdvice> => {
+    const [settings, here, runners] = await Promise.all([deps.sandboxSettings.get(), readHere(deps), readRunners(deps, { refresh: true })]);
     const mode = settings.offload.sessions;
-    const machines = runners.map((runner) => fleetMachine(runner, fit));
+    const machines = runners.map((runner) => fleetMachine(runner, ANY_SESSION));
     // A press is offered only where the computer under this sandbox says what memory it has, so its answer can say what
     // that computer got back (hosts/reclaim/host-reclaim.ts).
     const reclaim = here.host !== undefined && deps.hostReclaim.available();
     return { mode, here, machines, ...opt("suggestion", suggestionFor(mode, here, machines)), reclaim };
+};
+
+/**
+ * Why one draft could not leave this machine for any runner (GET /offload/fit), or undefined when it could. Measures no
+ * machine. `areas` is the caller's own limit (auth/principal.ts areasOf).
+ */
+export const sessionUnfit = async (
+    deps: Pick<Services, "privacyShield">,
+    input: FleetAdviceInput,
+    areas: readonly string[] | undefined,
+): Promise<SessionUnfit | undefined> => sessionUnfitOf(await fitOf(deps, withRuntimeDefaults(input), areas));
+
+// The advice for one draft (GET /offload/placement): the fleet's, with the draft's own fit applied the way the editor
+// applies it to the two reads it shares (schemas/offload.ts adviceForSession).
+export const fleetAdvice = async (deps: FleetAdviceDeps, input: FleetAdviceInput, areas: readonly string[] | undefined): Promise<FleetAdvice> => {
+    const [fleet, unfit] = await Promise.all([fleetState(deps), sessionUnfit(deps, input, areas)]);
+    return adviceForSession(fleet, unfit);
 };

@@ -111,16 +111,23 @@ const UNFIT = {
 // Why a new session could not start on a runner now, said where the runner is listed.
 export const unfitWords = (unfit: FleetUnfit): string => UNFIT[unfit]();
 
-// The strip's sentence while this machine is busy and another has room, before anything moved. Led by the computer
+// What the strip says of this machine while it is not calm, the same sentence above every draft: led by the computer
 // under it when that is what is short; one line, so a second strain is left to the generic sentence.
-export const suggestLine = (here: MachineLoad, machine: string): string => {
+export const statusLine = (here: MachineLoad): string => {
     const host = shortHost(here);
     if (host !== undefined) {
-        return t(`chat.fleetAdvice.suggestHost`, { host: host.name, figures: hostFigures(host), machine });
+        return t(`chat.fleetAdvice.statusHost`, { host: host.name, figures: hostFigures(host) });
     }
     const why = strainWords(here);
-    return why === undefined ? t(`chat.fleetAdvice.suggestPlain`, { machine }) : t(`chat.fleetAdvice.suggest`, { machine, why });
+    return why === undefined ? t(`chat.fleetAdvice.statusPlain`) : t(`chat.fleetAdvice.status`, { why });
 };
+
+// The strip's sentence while this machine is busy and another has room for this draft, before anything moved.
+export const suggestLine = (here: MachineLoad, machine: string): string => `${statusLine(here)} ${t(`chat.fleetAdvice.roomForThis`, { machine })}`;
+
+// The strip's sentence while another machine has room but this draft cannot start there (`unfitWords` says why).
+export const noRoomForThisLine = (here: MachineLoad, machine: string): string =>
+    `${statusLine(here)} ${t(`chat.fleetAdvice.roomNotForThis`, { machine })}`;
 
 // The strip's sentence once the fleet placed the draft on another machine by itself (settings `offload.sessions: auto`).
 export const movedLine = (here: MachineLoad, machine: string): string => {

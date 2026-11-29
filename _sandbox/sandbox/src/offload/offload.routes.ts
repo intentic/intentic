@@ -12,7 +12,7 @@ import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
 import { areasOf } from "../auth/principal.js";
-import { type FleetAdviceDeps, fitsNeeds, fleetAdvice, placeCommand } from "../runners/fleet-advice.js";
+import { type FleetAdviceDeps, fitsNeeds, fleetAdvice, fleetState, placeCommand, sessionUnfit } from "../runners/fleet-advice.js";
 import { opt } from "../opt.js";
 
 /* THIS SANDBOX'S SIDE OF AN OFFLOADED COMMAND (settings `offload`). The in-sandbox `offload-run` command asks whether the
@@ -178,6 +178,9 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
         runs: i.runs.handler(() => ({ runs: records.map((entry) => ({ ...entry })) })),
         // Which machine a new session should start on; the caller's own area limit decides whether a runner can take it.
         placement: i.placement.handler(async ({ input, context }) => await fleetAdvice(deps, input, areasOf(context.identity))),
+        // Its two halves, for an editor that shares one read of the machines across every draft open at once.
+        fleet: i.fleet.handler(async () => await fleetState(deps)),
+        fit: i.fit.handler(async ({ input, context }) => ({ ...opt("unfit", await sessionUnfit(deps, input, areasOf(context.identity))) })),
         // The rules the queue applies, less the ones that exempt a line from it (a search, a dev server): those never
         // queue, so they are never heavy work to send anywhere.
         kinds: i.kinds.handler(async () => ({
