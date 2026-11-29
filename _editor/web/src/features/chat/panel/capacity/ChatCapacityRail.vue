@@ -139,9 +139,10 @@ const rowDetail = (row: CapacityRow, entry: CapacityProvider): string =>
         .join(` · `);
 
 // Both what holds a provider back and when waiting fixes it: a bare timestamp says nothing about what happens
-// then, and a bare "spent" leaves the real question unanswered.
+// then, and a bare "spent" leaves the real question unanswered. "back Mon 11:00", not "· Mon 11:00": a bare date beside
+// "spent" read as when it was spent.
 const outNote = (entry: { readonly reason: string; readonly reopensAt: number | undefined }): string =>
-    entry.reopensAt === undefined ? entry.reason : `${entry.reason} · ${formatReset(entry.reopensAt)}`;
+    entry.reopensAt === undefined ? entry.reason : `${entry.reason} · ${t(`chat.chatCapacityRail.backAt`, { when: formatReset(entry.reopensAt) })}`;
 
 // Says what the ratio counts, which is the only place a credential held out of it is accounted for on this line.
 const countDetail = (entry: CapacityProvider): string =>
@@ -261,18 +262,28 @@ const blockedTip = (entry: CapacityBlocked): Tip => {
 // WHAT HAS NO BAR RIDES ONE MARK BESIDE THE HEADING: providers with nothing to measure, providers spent outright and
 // credentials that can't serve each took a line of the column under the bars, a line per fact the reader rarely acts on
 // here. Since 2026-11-25 they are one icon by "Usage left" with every line on its hover card (and its sentences the
-// screen reader's), so the column is only bars. With no bars at all the lines ARE the column, so they stay drawn.
+// screen reader's), so the column is only bars. With no bars at all the providers ARE the column, so they stay drawn,
+// one line each under the same heading; credentials that can't serve still ride the mark, since this rail is not where
+// they are fixed. Until 2026-11-29 that state dropped the heading (leaving the age alone in the corner), opened on
+// "Nothing has room right now." the lines under it already said, and spent a line on "1 can't serve" (no seat).
 const asideInline = computed(() => measuredProviders.value.length === 0);
-const hasAside = computed(() => unmeasuredProviders.value.length > 0 || capacity.value.out.length > 0 || capacity.value.blocked.length > 0);
+// What the mark's card lists: everything without a bar while bars are drawn, only what can't serve once the providers
+// are the column themselves.
+const markUnmeasured = computed(() => (asideInline.value ? [] : unmeasuredProviders.value));
+const markOut = computed(() => (asideInline.value ? [] : capacity.value.out));
+const hasAside = computed(() => markUnmeasured.value.length > 0 || markOut.value.length > 0 || capacity.value.blocked.length > 0);
+// Nothing at all to draw under the heading but credentials that can't serve: then they are the column, not a mark.
+const blockedInline = computed(() => asideInline.value && unmeasuredProviders.value.length === 0 && capacity.value.out.length === 0);
 const thisChat = (label: string, isMine: boolean): string => (isMine ? `${label} · ${t(`chat.chatCapacityRail.thisChat`)}` : label);
 const asideTip = computed((): Tip => {
-    const { out, blocked } = capacity.value;
+    const { blocked } = capacity.value;
+    const out = markOut.value;
     const fixes = [...new Set(blocked.flatMap((entry) => fixWhere(entry) ?? []))];
     return {
         title: out.length > 0 || blocked.length > 0 ? t(`chat.chatCapacityRail.unavailable`) : t(`chat.chatCapacityRail.otherProviders`),
         tone: out.length > 0 || blocked.length > 0 ? `warning` : undefined,
         rows: [
-            ...unmeasuredProviders.value.map((entry) => ({
+            ...markUnmeasured.value.map((entry) => ({
                 label: thisChat(entry.label, entry.mine),
                 value: [entry.rows[0]?.note, entry.ready > 1 ? plural(entry.ready) : undefined].filter((part) => part !== undefined).join(` · `),
             })),
@@ -300,7 +311,7 @@ const asideSpoken = computed(() =>
 // The mark's own ink: warning while anything on the card can't run (spent included: waiting fixes it, so not danger),
 // quiet when it only lists providers that publish no limits. Pulled in past the header's gap so it reads as the label's.
 const asideIcon = computed(() =>
-    capacity.value.out.length > 0 || capacity.value.blocked.length > 0
+    markOut.value.length > 0 || capacity.value.blocked.length > 0
         ? ({ name: `exclamation-triangle`, tone: `text-warning` } as const)
         : ({ name: `info-circle`, tone: `text-subtle` } as const),
 );
@@ -343,14 +354,11 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
             <!-- The refresh control stays at the edge; the heading beside it names what the figures are. -->
             <!-- Says once what every figure below is, in the row the refresh control already takes, so it costs no height:
              the lanes then carry bare figures, and a word repeated on every lane was width taken from the bars. -->
-            <SectionHeader
-                :label="measuredProviders.length > 0 ? t(`chat.chatCapacityRail.allowanceLeft`) : undefined"
-                density="dense"
-                class="shrink-0 px-3 py-2"
-            >
+            <!-- Named in every state, a spent fleet included: without it the age sat alone in the corner of an unnamed card. -->
+            <SectionHeader :label="t(`chat.chatCapacityRail.allowanceLeft`)" density="dense" class="shrink-0 px-3 py-2">
                 <!-- What has no bar (asideTip): one mark by the heading, every line on its hover card. Focusable, so the
                      keyboard opens the same card. -->
-                <template v-if="!asideInline && hasAside" #info>
+                <template v-if="hasAside && !blockedInline" #info>
                     <span
                         v-tooltip.right="asideTip"
                         tabindex="0"
@@ -421,8 +429,10 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                 </template>
                 <!-- Gap widens with nesting depth (lane < account < provider); it must grow with lane count or multi-bar accounts read as one long ladder. -->
                 <div ref="column" class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3">
-                    <!-- Every provider spent at once is an ordinary end-of-week state, not an error, so it's stated plainly. -->
-                    <p v-if="capacity.providers.length === 0" class="text-2xs text-muted">{{ t(`chat.chatCapacityRail.nothingRoomRightNow`) }}</p>
+                    <!-- Only when there is no line at all to say it: a spent provider's own line says it, and when it is back. -->
+                    <p v-if="capacity.providers.length === 0 && capacity.out.length === 0 && capacity.blocked.length === 0" class="text-2xs text-muted">
+                        {{ t(`chat.chatCapacityRail.nothingRoomRightNow`) }}
+                    </p>
 
                     <!-- One block per provider: the provider is the reader's actual choice here (accounts within it balance automatically). -->
                     <div class="flex flex-col gap-4">
@@ -494,7 +504,7 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
 
                     <!-- One line each, grouped: providers with nothing to measure, then what cannot run. -->
                     <!-- Drawn only while no bars stand above them; otherwise they ride the heading's mark (asideTip). -->
-                    <div v-if="asideInline && hasAside" class="flex flex-col gap-1.5">
+                    <div v-if="asideInline" class="flex flex-col gap-1.5">
                         <!-- One line stands for every account of a provider with nothing to measure, so its count is how many it
                          has with room, as a quiet badge on that line: until 2026-11-25 a second line said "+N more with room"
                          under it, N leaving out the rows a capped list would have drawn and this line never does. -->
@@ -522,18 +532,19 @@ const OUTLINE_LANES = [[`week`, `session`], [`month`]] as const;
                         <!-- WHAT CANNOT RUN IS SAID BY TONE, NOT A HEADING: the name dimmed, what holds it in the danger ink (spent) or the
                          warning ink (a fix someone must make), on the same one line as the rows above. Until 2026-11-23 a rule and an
                          "Unavailable" heading took two rows of the column for it; the word is still the screen reader's. -->
-                        <span v-if="capacity.out.length > 0 || capacity.blocked.length > 0" class="sr-only">{{
+                        <span v-if="capacity.out.length > 0 || blockedInline" class="sr-only">{{
                             t(`chat.chatCapacityRail.unavailable`)
                         }}</span>
+                        <!-- Warning, not danger, as the mark is: waiting fixes it. -->
                         <div v-for="entry in capacity.out" :key="`out:${entry.provider}`" class="flex items-center gap-1.5" data-reveal>
                             <ProviderLogo :provider="entry.provider" class="shrink-0 text-2xs text-subtle" />
                             <span class="min-w-0 flex-1 truncate text-2xs" :class="entry.mine ? `text-muted` : `text-subtle`">{{ entry.label }}</span>
                             <span v-if="entry.mine" class="shrink-0 text-3xs text-subtle">{{ t(`chat.chatCapacityRail.thisChat`) }}</span>
-                            <span class="shrink-0 text-2xs text-danger">{{ outNote(entry) }}</span>
+                            <span class="shrink-0 text-2xs text-warning">{{ outNote(entry) }}</span>
                         </div>
                         <!-- Counted, not listed, one line per condition. Which accounts, the provider's own words and the fix ride the
                          hover: this rail says what can't run, the Agent tab is where it's fixed. -->
-                        <div v-for="entry in capacity.blocked" :key="`fix:${entry.fix}`" v-tooltip.left="blockedTip(entry)" data-reveal>
+                        <div v-for="entry in blockedInline ? capacity.blocked : []" :key="`fix:${entry.fix}`" v-tooltip.left="blockedTip(entry)" data-reveal>
                             <div class="flex items-center gap-1.5" aria-hidden="true">
                                 <Icon name="exclamation-triangle" class="shrink-0 text-2xs text-warning" />
                                 <span class="min-w-0 flex-1 truncate text-2xs text-subtle">{{

@@ -3345,6 +3345,7 @@
         "chatCapacityRail": {
             "accounts": "Cuentas",
             "allowanceLeft": "Uso restante",
+            "backAt": "vuelve {when}",
             "cantServe": "{count} no pueden servir",
             "fixAdmin": "Pide a un admin",
             "fixVerify": "Verificar",

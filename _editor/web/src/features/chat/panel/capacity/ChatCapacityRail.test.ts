@@ -64,6 +64,13 @@ const barWidths = (el: HTMLElement): string[] =>
 // twice by design, so counting across the whole subtree would count the medium, not a repetition.
 const drawn = (el: HTMLElement): string => [...el.querySelectorAll(`[aria-hidden="true"]`)].map((node) => node.textContent ?? ``).join(` `);
 
+// Everything a sighted reader sees: the page less what only the screen reader hears.
+const visible = (el: HTMLElement): string => {
+    // SAFETY: a deep clone of an element is an element of the same kind.
+    const copy = el.cloneNode(true) as HTMLElement;
+    copy.querySelectorAll(`.sr-only`).forEach((node) => node.remove());
+    return copy.textContent ?? ``;
+};
 const spoken = (el: HTMLElement): string[] => [...el.querySelectorAll(`.sr-only`)].map((node) => node.textContent ?? ``);
 
 // The name each bar is drawn under: the window length it measures, fitting two bars per account.
@@ -154,7 +161,34 @@ it(`names a provider that has fallen off the list, and when it comes back`, () =
     expect(el.textContent).toContain(`Unavailable`);
     expect(el.textContent).toContain(`Claude Code`);
     // The absence is dated, not merely stated: waiting is the only thing left to do about it.
-    expect(el.querySelector(`[aria-label="Plan headroom"]`)?.textContent).toMatch(/Nothing has room right now/);
+    expect(visible(el)).toContain(`spent · back ${formatReset(NOW_SECONDS + 90_000)}`);
+});
+
+// Every provider spent is the corner's whole column (the board's Finished lane, 2026-11-29): it keeps its heading, so the
+// age is not left alone in an unnamed card; no sentence repeats what the lines say; and a credential that can't serve
+// rides the heading's mark, as it does beside bars, rather than taking a line of its own.
+it(`keeps a spent fleet's column to its heading and one dated line per provider`, () => {
+    const el = mount([
+        {
+            id: `a`,
+            label: `spent@example.com`,
+            usage: { measuredAt: MEASURED_AT, windows: [{ kind: `seven_day`, utilization: 100, resetsAt: NOW_SECONDS + 90_000, gates: `all` }] },
+        },
+        {
+            id: `b`,
+            label: `team@example.com`,
+            seatRefusal: `Your organization has disabled Claude subscription access for Claude Code`,
+        },
+    ]);
+
+    expect(visible(el)).toContain(`Usage left`);
+    expect(visible(el)).not.toContain(`Nothing has room right now`);
+    expect(visible(el)).toContain(`Claude Code`);
+    expect(visible(el)).not.toContain(`can't serve`);
+    const mark = el.querySelector(`[data-capacity-aside]`);
+    expect(mark?.textContent).toContain(`1 can't serve · no seat`);
+    // The spent provider is drawn, so the mark's card does not list it a second time.
+    expect(mark?.textContent).not.toContain(`Claude Code · spent`);
 });
 
 // Lines with no bar (a provider that publishes no limits, one spent outright) cost the column a row each under the bars;
