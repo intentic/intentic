@@ -110,8 +110,9 @@ export const openThisComputer = (rail?: `unrolled` | `folded`): void =>
    This computer included. The link is the one an app before that answered by putting the folder back in front. */
 export const tellSignedInOnThisComputer = (): void => openDesktopLink(`${DESKTOP_LAUNCHER_LINK}?to=agent`);
 
-/* `frameless` above says the window arrived without a platform frame; these are the presses that work it. */
-export type DesktopWindowVerb = "ready" | "minimize" | "maximize" | "close" | "drag" | "raise";
+/* `frameless` above says the window arrived without a platform frame; these are the presses that work it. Its `ready` is
+   lib/windows/firstScreenDrawn.ts `announceBarReady`, which says what the app may wait for after it. */
+export type DesktopWindowVerb = "minimize" | "maximize" | "close" | "drag" | "raise";
 
 // The app's own screens are drawn in the light this page last announced, by link since it cannot read this storage; the
 // look rides beside it, handed to every page the app builds next, each its own origin (windows.rs `look_init_script`).

@@ -27,7 +27,7 @@ import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
 import { useAccount } from "../../client/auth/useAccount";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { heldLocalRoster } from "../../features/sandbox/gates/localRoster";
+import { recordedUntilListed } from "../../features/sandbox/gates/switcherPlace";
 import { openSandboxSettings, useSwitcherDuties } from "../../features/sandbox/gates/switching/switcherDuties";
 import { useSandboxAttention } from "../../features/sandbox/overview/sandboxAttention";
 import { arrangedSandboxes } from "../../models/home/sandboxOrder";
@@ -56,11 +56,12 @@ interface BarBox {
     readonly name: string;
     readonly image: string | null;
 }
-// Until the platform's list answers in This computer's window, the app's record of what the workspace last listed.
+// Until This computer's window has had the account's own list, the app's record of what the workspace last listed
+// (switcherPlace.ts `recordedUntilListed`).
 const boxes = computed<readonly BarBox[]>(() => {
-    const recorded = heldLocalRoster.value?.sandboxes ?? [];
-    if (!sandbox.listAnswered.value && recorded.length > 0) {
-        return recorded.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null }));
+    const recording = local ? recordedUntilListed() : undefined;
+    if (recording !== undefined) {
+        return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null }));
     }
     return arrangedSandboxes(sandbox.sandboxes.value).map((box) => ({ id: box.id, name: box.name, image: box.image ?? null }));
 });

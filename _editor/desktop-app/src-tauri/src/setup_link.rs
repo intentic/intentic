@@ -608,7 +608,15 @@ const PROFILES: [&str; 2] = ["default", "desk"];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WindowVerb {
     /* THE PAGE ANNOUNCING ITS OWN BAR IS UP, which is what keeps a frameless window from ever being a trap. */
-    Ready,
+    /// `screen_follows` (`&screen=later`) is the page saying it will also say when its first screen is drawn
+    /// ([`WindowVerb::Drawn`]); a page from before that says nothing more than its bar.
+    Ready {
+        screen_follows: bool,
+    },
+    /// The page's first screen is drawn and painted (`window?do=drawn`): its route's shell, and every part of it that
+    /// would otherwise come in a moment later, such as the rail's sandboxes and the chat's column. What a face just added
+    /// to the frame waits for before it is swapped in (windows.rs `when_drawn`).
+    Drawn,
     Minimize,
     /// Maximise or restore, one verb: it is one button, and which of the two it does is a fact about the
     /// window rather than about the press.
@@ -1198,7 +1206,10 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         // The page's own title bar. App-window only, and one verb per press — an unknown verb is a page newer
         // than this app, which is the ordinary skew between the two and is answered by doing nothing.
         "window" if source.window().is_some() => Some(Link::Window(match get("do")?.as_str() {
-            "ready" => WindowVerb::Ready,
+            "ready" => WindowVerb::Ready {
+                screen_follows: get("screen").as_deref() == Some("later"),
+            },
+            "drawn" => WindowVerb::Drawn,
             "minimize" => WindowVerb::Minimize,
             "maximize" => WindowVerb::Maximize,
             "close" => WindowVerb::Close {
@@ -2067,7 +2078,19 @@ L"}"#,
     #[test]
     fn parses_every_verb_of_the_pages_own_title_bar() {
         for (link, verb) in [
-            ("intentic://window?do=ready", WindowVerb::Ready),
+            (
+                "intentic://window?do=ready",
+                WindowVerb::Ready {
+                    screen_follows: false,
+                },
+            ),
+            (
+                "intentic://window?do=ready&screen=later",
+                WindowVerb::Ready {
+                    screen_follows: true,
+                },
+            ),
+            ("intentic://window?do=drawn", WindowVerb::Drawn),
             ("intentic://window?do=minimize", WindowVerb::Minimize),
             ("intentic://window?do=maximize", WindowVerb::Maximize),
             (

@@ -27,10 +27,15 @@ flowchart LR
   and maximised state, and nothing for a face to hand over. A face is added to the frame, out of sight, the first time
   it is wanted. On Windows a face steps aside by hiding its webview's own child window, never through WebView2's
   `IsVisible`, which reports a viewport of about 70×39 to a hidden page (`webview_sync.rs`); on Linux by hiding its GTK
-  widget, kept out of the `show_all` tao answers every `show` with. On Windows a face just added is not hidden at once:
-  it is shown under the face on screen until its page has painted there (`frame.rs` `underlay`), since a child window
-  WebView2 has never shown comes up black for a moment the first time it is shown, which was the black flash of the
-  first switch between a sandbox and This computer after a launch. Tauri attaches a frameless window's resize borders
+  widget, kept out of the `show_all` tao answers every `show` with. A face is swapped in only once its page says the
+  screen it will be seen with is drawn (`windows.rs` `when_drawn`): its route's shell and every part of it that would
+  otherwise come in a moment later, such as the rail's sandboxes and the chat's column (the web's
+  `lib/windows/firstScreenDrawn.ts`, `intentic://window?do=drawn`, promised by the bar's `ready&screen=later`), for 8 s at
+  most; a page from before that is taken at its bar's `ready`. On Windows a face just added waits shown under the face on
+  screen (`frame.rs` `underlay`), so its page builds that screen as a page on screen does. _(2026-11-29) The swap went on
+  the bar's `ready`, which goes as the page's root mounts, before its route's shell: recorded at 240 fps, the first press
+  on This computer after a launch showed the bare page with the window's three buttons for 116 ms, then a rail with no
+  sandbox on it._ Tauri attaches a frameless window's resize borders
   only to a window's own content webview, so the frame attaches them for its faces. The frame wears the title of the
   face it shows ("<folder> · Intentic", a setup's, or "Intentic"), and the platform's title bar only while that face's
   page has none (`fit_decorations`). Capabilities name webviews, not windows: a capability naming the frame would

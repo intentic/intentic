@@ -6,10 +6,11 @@
      rail back onto it, as a press on the selected sandbox's tile does there; a press on a sandbox opens the workspace on
      it through the app, as Alt+1…9 do, since this window reaches no sandbox's daemon. Its menu opens one or its settings.
      The sections went into the bookmark at the rail's foot (LocalSectionPicker.vue).
-     Until the platform's list answers, the tiles are the app's own record of what the workspace last listed
-     (features/sandbox/gates/localRoster.ts, read before the window mounts): the first press on This computer from the workspace
-     builds this window and swaps it in as soon as its bar is up, and the rail came up bare until 2026-11-18, every
-     sandbox the workspace's rail had just shown gone and back a moment later. -->
+     Until this window has had the account's own list, the tiles are the app's own record of what the workspace last
+     listed (features/sandbox/gates/localRoster.ts, read before the window mounts; switcherPlace.ts `recordedUntilListed`):
+     the first press on This computer from the workspace builds this window and swaps it in once its first screen is
+     drawn, and the rail came up bare until 2026-11-29, every sandbox the workspace's rail had just shown gone and back a
+     moment later. -->
 <script setup lang="ts">
 import type { SandboxSummary } from "@intentic/api-contract";
 import { ContextMenu, SandboxLogo, type TooltipValue, ui } from "@intentic/ui";
@@ -19,7 +20,7 @@ import type { MenuItem } from "primevue/menuitem";
 import { computed, ref } from "vue";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { rowPlacement } from "../features/sandbox/overview/useSandboxPlacement";
-import { useFolderPlace } from "../features/sandbox/gates/switcherPlace";
+import { recordedUntilListed, useFolderPlace } from "../features/sandbox/gates/switcherPlace";
 import { answerNote } from "../features/sandbox/gates/switcherRows";
 import { answerOf, sleepingOn } from "../client/sandbox/wake/sandboxAnswer";
 import type { LocalSandbox } from "../app/environments/localHost";
@@ -67,12 +68,12 @@ const recordedNote = (entry: LocalSandbox): string => {
 };
 
 const boxes = computed<readonly RailBox[]>(() => {
-    const recorded = heldLocalRoster.value?.sandboxes ?? [];
-    if (!sandbox.listAnswered.value && recorded.length > 0) {
-        return recorded.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null, note: recordedNote(entry) }));
+    const recording = recordedUntilListed();
+    if (recording !== undefined) {
+        return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null, note: recordedNote(entry) }));
     }
     // A logo the record already drew stays that picture when the list lands, rather than loading again from its address.
-    const thumbnails = new Map(recorded.map((entry) => [entry.id, entry.image]));
+    const thumbnails = new Map((heldLocalRoster.value?.sandboxes ?? []).map((entry) => [entry.id, entry.image]));
     return arrangedSandboxes(sandbox.sandboxes.value, place.arranged.value).map((box) => ({
         id: box.id,
         name: box.name,

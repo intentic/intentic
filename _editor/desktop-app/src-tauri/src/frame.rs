@@ -11,8 +11,8 @@ use crate::windows::{HOME, WORKSPACE};
 
 /* Hosted and local faces share one native frame, taskbar button and geometry; create each webview lazily and switch visibility.
  * Windows hides the child HWND while leaving WebView2's controller visible to avoid its tiny-viewport bug (webview_sync.rs).
- * Windows also adds a face under the one on screen rather than hidden, until its page has painted (`underlay`): a child
- * HWND shown for the first time is black until WebView2 presents into it, which was the first switch's flash.
+ * Windows also adds a face under the one on screen rather than hidden, until its page has drawn its first screen
+ * (`underlay`), which is what a press waits for before swapping it in (windows.rs `when_drawn`).
  * Linux packs both in the frame but excludes hidden faces from GTK show_all.
  * Added child webviews lack Tauri's resize borders, so attach/raise them explicitly on Windows and install the handler on Linux. */
 
@@ -329,17 +329,17 @@ fn set_drawn(face: &Webview, drawn: bool) {
     });
 }
 
-/* A FACE JUST ADDED PAINTS UNDER THE ONE ON SCREEN (2026-11-25), so the first switch to it is never black.
+/* A FACE JUST ADDED PAINTS UNDER THE ONE ON SCREEN (2026-11-25).
  *
- * A child window WebView2 has never shown on screen comes up black for a moment when it is first shown, until WebView2
- * presents a frame into it. A face used to be hidden the moment it was added, and stayed hidden until a press swapped it in,
- * so every first switch between a sandbox and This computer showed the reader that black, however long the swap waited
- * for the page (windows.rs `when_drawn`): the page was drawing into a window Windows did not show. Every later switch
- * reveals a window that has been on screen before, with its last frame still in it, and never flashed. So on Windows a
- * face is added shown, at the bottom of the frame's children: under the face the frame draws, whose page covers it whole
- * and takes every press, so its page paints its first frames where nobody sees them. Once those have reached the screen
- * it steps aside as any face not drawn does ([`step_aside_once_painted`]), unless a press drew it meanwhile, which then
- * only had to hide the other face. */
+ * On Windows a face is added shown, at the bottom of the frame's children: under the face the frame draws, whose page
+ * covers it whole and takes every press, so its page builds and paints its first screen where nobody sees it, as a page
+ * on screen does, and a press that swaps it in (windows.rs `when_drawn`, which waits for the page to say that screen is
+ * drawn) only has to hide the other face. Once its screen is drawn it steps aside as any face not drawn does
+ * ([`step_aside_once_painted`]), unless a press drew it meanwhile.
+ *
+ * _This was added on the reading that a child window WebView2 has never shown comes up black when first shown, which
+ * was taken to be the first switch's flash. Recorded at 240 fps (2026-11-29) with this in place, the flash was the page
+ * itself: swapped in on its bar's `ready`, before its route's shell had drawn anything (windows.rs `when_drawn`)._ */
 
 /// Windows: the face's child window shown under every other child of the frame (the face on screen, and the resize
 /// borders, which are thin strips at the edges). Called while the face is still below the frame's client area, so it is
@@ -366,18 +366,18 @@ fn underlay(face: &Webview) {
 }
 
 /// Elsewhere a face is added out of sight, as before: the frame's GTK box lays its shown children out side by side, so
-/// an underlaid face would take half the frame (`set_drawn`), and the black first show is WebView2's.
+/// an underlaid face would take half the frame (`set_drawn`).
 #[cfg(not(windows))]
 fn underlay(face: &Webview) {
     step_aside(face);
 }
 
-/// How long an underlaid face waits for its page to say its bar is up before stepping aside anyway: a hosted page that
-/// cannot load says nothing, and a face nobody has asked to see should not paint under the reader for long.
+/// How long an underlaid face waits for its page to say its screen is drawn before stepping aside anyway: a hosted page
+/// that cannot load says nothing, and a face nobody has asked to see should not paint under the reader for long.
 #[cfg(windows)]
 const UNDERLAY_LONGEST: std::time::Duration = std::time::Duration::from_secs(20);
 
-/// How long it stays under the face on screen after its page is up: for that page's first frames to reach the screen.
+/// How long it stays under the face on screen after its screen is drawn: for those frames to reach the screen.
 #[cfg(windows)]
 const UNDERLAY_GRACE: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -388,7 +388,9 @@ fn step_aside_once_painted(app: &AppHandle, label: &'static str) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let started = std::time::Instant::now();
-        while !crate::windows::chrome::bar_is_up(label) && started.elapsed() < UNDERLAY_LONGEST {
+        while !crate::windows::chrome::screen_is_drawn(label)
+            && started.elapsed() < UNDERLAY_LONGEST
+        {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         tokio::time::sleep(UNDERLAY_GRACE).await;

@@ -3,15 +3,17 @@ import type { ViewBadge,Disposable } from "@intentic/extension-api";
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import { useT } from "@intentic/ui/i18n";
 import { loadChunk } from "@intentic/ui/chunk";
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, unref, watchPostEffect } from "vue";
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, unref, watch, watchPostEffect } from "vue";
 import { RouterView, useRoute, useRouter } from "vue-router";
+import { holdFirstScreenUntil } from "../lib/windows/firstScreenDrawn";
 import { LOCAL_NAVIGATE_EVENT, LOCAL_PROJECT_ASK_EVENT, localFace } from "../app/environments/local";
 import { type LocalView, localHost } from "../app/environments/localHost";
 import { useAccount } from "../client/auth/useAccount";
-import { computerAgents } from "../client/sandbox/useDaemonRoutes";
+import { computerAgents, folderSurface } from "../client/sandbox/useDaemonRoutes";
 import { useSandbox } from "../client/sandbox/useSandbox";
 import { useAgents } from "../models/fleet/useAgents";
 import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
+import { heldLocalRoster, localRosterAtStart } from "../features/sandbox/gates/localRoster";
 import { localRailUnrolled } from "../models/home/masterRail";
 import OtherSandboxes from "../shell/rail/OtherSandboxes.vue";
 import { useRailMorph } from "../shell/rail/railMorph";
@@ -138,10 +140,44 @@ const agentsTile = computed<Tile | undefined>(() => {
 // own stored width, or its strip's while it is tucked away, so a drag of its edge restyles the grid alone.
 // Its code arrives with the first yes: a window whose computer runs no agents, or before the reader has said yes, holds
 // none of the chat in memory.
-const LocalChat = defineAsyncComponent(() => loadChunk(() => import(`./agents/LocalChat.vue`)));
+const loadLocalChat = () => import(`./agents/LocalChat.vue`);
+const LocalChat = defineAsyncComponent(() => loadChunk(loadLocalChat));
 const agentsHost = host.agents;
-onMounted(() => void agentsHost?.follow());
+// Read as the shell is built rather than once it has mounted: the first screen waits on the answer (below).
+const followed = agentsHost?.follow();
 const chatBeside = computed(() => computerAgents.value && agentsHost?.accepted.value === true);
+
+// THE SCREEN THIS WINDOW IS FIRST SEEN WITH (lib/windows/firstScreenDrawn.ts): the app swaps it in for the workspace once
+// its page says it is drawn, so what would otherwise come in a moment later is waited for first. The rail's sandboxes,
+// from the app's record (main.ts waits on it before mounting, though not for good); and the chat's column, which
+// stands beside every page once this computer runs agents and the reader has turned them on, known only once the
+// folder's sidecar has said hello and the app has said the reader's yes, and then drawn by a chunk of its own. Until
+// 2026-11-29 both came in after the window was on screen: the page beside the rail narrowed under the reader.
+if (heldLocalRoster.value === undefined) {
+    holdFirstScreenUntil(localRosterAtStart());
+}
+const sidecarHeard = (): Promise<void> =>
+    folderSurface.value
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+              const stop = watch(folderSurface, (heard) => {
+                  if (heard) {
+                      stop();
+                      resolve();
+                  }
+              });
+          });
+// The hello is watched for from here, while the shell is being built, so the watch goes with the shell.
+const chatSettled = async (heard: Promise<void>): Promise<void> => {
+    await followed;
+    await heard;
+    if (chatBeside.value) {
+        await loadChunk(loadLocalChat);
+    }
+};
+if (agentsHost !== undefined) {
+    holdFirstScreenUntil(chatSettled(sidecarHeard()));
+}
 const layout = useLayout();
 const shellEl = ref<HTMLElement>();
 const chatColumn = computed(() => (chatTucked.value ? TUCKED_STRIP_PX : (layout.liveChatWidth.value ?? layout.chatWidth.value)));

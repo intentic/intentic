@@ -9,6 +9,7 @@ import {
     desktopFrameless,
     workDesktopWindow,
 } from "../../app/environments/desktop";
+import { announceBarReady } from "../../lib/windows/firstScreenDrawn";
 import { BAR, type BarEdges, barsChanged, type Corner, CORNER_MARK, cornerHolders, SURFACE } from "./controlsReserve";
 import { handBackOwnPanel } from "./floating";
 import { themeRowValue } from "../../skins/themeRow";
@@ -272,8 +273,8 @@ onMounted(() => {
     window.addEventListener(`keyup`, schedule, true);
     stopWatching = watch(() => route.fullPath, schedule);
     schedule();
-    /* The app is waiting to hear this. */
-    workDesktopWindow(`ready`);
+    /* The app is waiting to hear this, and that the first screen will be said when drawn (lib/windows/firstScreenDrawn.ts). */
+    announceBarReady();
     announceDesktopMode(scheme.value, look.value);
     stopAnnouncing = watch([scheme, look], ([nextScheme, nextLook]) => announceDesktopMode(nextScheme, nextLook));
 });

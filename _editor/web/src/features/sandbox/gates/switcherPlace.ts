@@ -3,7 +3,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, type ComputedRef, onMounted, type Ref, ref } from "vue";
 import { type Router, useRouter } from "vue-router";
 import { localFace } from "../../../app/environments/local";
-import { localHost } from "../../../app/environments/localHost";
+import { type LocalSandbox, localHost } from "../../../app/environments/localHost";
 import { heldLocalRoster, readLocalRoster, resetLocalRoster } from "./localRoster";
 import { useAccount } from "../../../client/auth/useAccount";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
@@ -68,8 +68,24 @@ export interface FolderPlace {
 // unrolled onto every sandbox): the workspace's order, off the app's record (localRoster.ts, read before the window
 // mounts), and the one errand under way.
 const arranged = computed<readonly string[]>(() => heldLocalRoster.value?.sandboxes.map((entry) => entry.id) ?? []);
+// allow(module-state): whether this window has had the account's own list since it started
+const accountListed = ref(false);
 // allow(module-state): the local window's one errand at a time (a sandbox opened, the sign-in)
 const busy = ref<string | undefined>(undefined);
+
+/**
+ * THE APP'S RECORD, WHILE IT IS THE BEST WORD THERE IS (2026-11-29): its rows until this window has had the account's own
+ * list, when it has any; undefined from then, the list being the word. A window on a folder boots on its folder alone,
+ * the boot guard's ask answered in the page with the folder's own row and nothing else (the app's local/platform.ts
+ * `accountList`), and the account's sandboxes come with the ask this file makes once a part that draws them is up (below).
+ * Until then the list has answered, but with nobody on it, so a part that drew the list once it had answered (as the
+ * unrolled rail did, 2026-11-18) drew no sandbox until that second ask came back: 455 ms of a bare rail on the first
+ * press on This computer, recorded on Windows. Read by every part that draws the account's sandboxes in such a window.
+ */
+export const recordedUntilListed = (): readonly LocalSandbox[] | undefined => {
+    const recorded = heldLocalRoster.value?.sandboxes ?? [];
+    return accountListed.value || recorded.length === 0 ? undefined : recorded;
+};
 // allow(module-state): when the account's sandboxes were last asked for, so parts mounting together ask once
 let askedAt = Number.NEGATIVE_INFINITY;
 const ASK_AGAIN_MS = 2_000;
@@ -85,6 +101,7 @@ const readRoster = async (): Promise<void> => {
 /** Forgets when the list was last asked for: a test's window starts with none asked. */
 export const resetFolderPlace = (): void => {
     askedAt = Number.NEGATIVE_INFINITY;
+    accountListed.value = false;
     resetLocalRoster();
     busy.value = undefined;
 };
@@ -127,7 +144,15 @@ export const useFolderPlace = (): FolderPlace => {
                 return;
             }
             askedAt = now;
-            void sandbox.refresh();
+            // Every ask after the boot guard's is the account's (the app's local/platform.ts): once it is in, the list is
+            // the word. One that fails leaves the record drawn, for the next ask to replace.
+            sandbox.refresh().then(
+                () => {
+                    accountListed.value = true;
+                },
+                // allow(silent-catch): the list's own read reports its failure; the record stays drawn meanwhile
+                () => undefined,
+            );
             void readRoster();
         });
     }

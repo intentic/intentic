@@ -17,11 +17,11 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { RouterLink, useRoute } from "vue-router";
 import { useSandbox } from "../../client/sandbox/useSandbox";
-import { useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
+import { recordedUntilListed, useFolderPlace } from "../../features/sandbox/gates/switcherPlace";
 import type { AttentionReading } from "../../models/home/homeFacts";
 import { localRailUnrolled } from "../../models/home/masterRail";
 import { sandboxColor } from "../../features/sandbox/overview/logo/sandboxColor";
-import { type ClusterSlot, clusterOf, type MakingBox } from "../../models/home/otherSandboxes";
+import { type ClusterSlot, clusterOf, type MakingBox, type OtherBox } from "../../models/home/otherSandboxes";
 import { newSandbox, readNewSandbox, readySandboxes } from "../../features/home/newSandbox/newSandbox";
 import { sandboxOrder } from "../../models/home/sandboxOrder";
 import { useHomeAttention } from "../../models/home/useHomeAttention";
@@ -52,9 +52,18 @@ const making = computed((): MakingBox | undefined => {
     return { id: run.here.add.created.value?.id, name: reading.name === `` ? t(`home.newSandbox.title`) : reading.name, state: reading.phase };
 });
 const makingNote = computed(() => readNewSandbox(newSandbox.value)?.note);
+// In a folder window, the app's record until the window has had the account's own list (switcherPlace.ts
+// `recordedUntilListed`): the list answers first with the folder alone, which left the add tile where the cluster goes.
+const others = computed((): readonly OtherBox[] => {
+    const recording = local ? recordedUntilListed() : undefined;
+    if (recording === undefined) {
+        return switchableSandboxes(sandbox.sandboxes.value);
+    }
+    return recording.map((entry) => ({ id: entry.id, name: entry.name, image: entry.image ?? null, tier: entry.shared ? `guest` : `owner` }));
+});
 const cluster = computed(() =>
     clusterOf(
-        switchableSandboxes(sandbox.sandboxes.value),
+        others.value,
         sandbox.activeSandboxId.value,
         readings.value,
         local ? place.arranged.value : sandboxOrder.value,

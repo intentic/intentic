@@ -1,5 +1,5 @@
 use self::bounds::{take_frame, window_on_screen};
-use self::chrome::{arm_frame_fallback, bar_is_up, fit_decorations};
+use self::chrome::{arm_frame_fallback, fit_decorations, screen_follows, screen_is_drawn};
 use self::hosted::{app_origin, page_webview};
 use self::mode::settle_face_background;
 use self::present::Press;
@@ -51,32 +51,43 @@ fn swap_in(app: &AppHandle, label: &'static str, press: Press) -> Option<Webview
     Some(face)
 }
 
-/// The longest a face just added to the frame is held back for its page to draw ([`when_drawn`]): a local page mounts
-/// well inside it, and a hosted one slower than this shows its own loading screen by then, which is still a page.
-const FIRST_DRAW_WAIT: Duration = Duration::from_millis(1500);
+/// The longest a face is held back for its page to draw its first screen ([`when_drawn`]), from the press: then it is
+/// drawn as it is. Not a guess at how long a page takes, which is anything from under a second to several on a cold
+/// start (2026-11-29, rog: This computer's bar 691 ms after the press on one run and 2124 ms on the next, its screen
+/// drawn a second after that), but how long a press may go unanswered when a page never says it. The same 8 s the app
+/// gives a page to draw its bar before handing back the platform's frame (chrome.rs `CHROME_GRACE`); a page that draws no
+/// bar, the app's offline page among them, is drawn at once (chrome.rs `screen_is_drawn`).
+const FIRST_SCREEN_WAIT: Duration = Duration::from_secs(8);
 
-/// How often a held-back face is looked at, and how long it is given after its page says it is up, for that page's first
-/// frames to reach the screen: under the face on screen on Windows (frame.rs `underlay`). `ready` goes as the bar
-/// mounts, before the page has painted anything, so 50 ms was about three frames on a calm machine and none to spare
-/// on a busy one; the wait is once per face, behind a press that has already waited for a whole page to load.
+/// How often a held-back face is looked at, and how long it is given after its page says it is drawn, for the frames
+/// it has painted to reach the screen: under the face on screen on Windows (frame.rs `underlay`). `drawn` goes after a
+/// painted frame, so two more frames is margin; an older page's `ready` goes as the bar mounts, before the page has
+/// painted anything, so it is given longer. The wait is once per face.
 const DRAW_TICK: Duration = Duration::from_millis(16);
-const DRAWN_GRACE: Duration = Duration::from_millis(150);
+const DRAWN_GRACE: Duration = Duration::from_millis(32);
+const BAR_GRACE: Duration = Duration::from_millis(150);
 
-/// `draw` the face `label`, just added to the frame, once its page has drawn something (2026-11-11). Swapped in as it was
-/// added, a face put the frame's bare background where the other face had been until its page painted, the window's flash
-/// on the first switch between a sandbox and This computer. So while `replacing` (the frame on screen with the other face
-/// in it, or a window the face takes the place of), it is held until its page says its bar is up (chrome.rs, which every
-/// page of the editor sends as it mounts) or for [`FIRST_DRAW_WAIT`] at most; and a face the reader had drawn meanwhile
-/// (frame.rs `shows`) stands. Not replacing anything (a launch, the tray), it is drawn at once, as before. On Windows the
-/// hold alone did not do it (2026-11-25): the face waited hidden, its page painting into a window Windows did not show,
-/// so the swap still showed it black for a moment; it now waits under the face on screen (frame.rs `underlay`).
+/// `draw` the face `label`, just added to the frame, once its page has drawn the screen it will be seen with. Swapped in
+/// before that, the reader watches that screen being built in the other face's place: the window's flash on the first
+/// switch between a sandbox and This computer. So while `replacing` (the frame on screen with the other face in it, or a
+/// window the face takes the place of), it is held until its page says its first screen is drawn (chrome.rs
+/// `screen_is_drawn`), for [`FIRST_SCREEN_WAIT`] at most; and a face the reader had drawn meanwhile (frame.rs `shows`)
+/// stands. Not replacing anything (a launch, the tray), it is drawn at once. Every press that draws a face goes through
+/// here, not only the one that built it: a second press while the page is still coming waits with the first.
+///
+/// _(2026-11-11) Held until the page's bar was up. (2026-11-25) Held under the face on screen on Windows rather than
+/// hidden (frame.rs `underlay`), on the reading that the black was a child window shown for the first time. Recorded at
+/// 240 fps on Windows (2026-11-29), neither was it: the bar's `ready` goes as the page's root mounts, before its route's
+/// shell, so the swap showed the page's bare background with the window's three buttons on it for 116 ms, then a rail
+/// with no sandbox on it for 340 ms more. The page now says when its screen is drawn (the web's
+/// lib/windows/firstScreenDrawn.ts)._
 fn when_drawn(
     app: &AppHandle,
     label: &'static str,
     replacing: bool,
     draw: impl FnOnce(&AppHandle) + Send + 'static,
 ) {
-    if !replacing || bar_is_up(label) {
+    if !replacing || screen_is_drawn(label) {
         draw(app);
         return;
     }
@@ -84,11 +95,16 @@ fn when_drawn(
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let started = Instant::now();
-        while !bar_is_up(label) && started.elapsed() < FIRST_DRAW_WAIT {
+        while !screen_is_drawn(label) && started.elapsed() < FIRST_SCREEN_WAIT {
             tokio::time::sleep(DRAW_TICK).await;
         }
-        if bar_is_up(label) {
-            tokio::time::sleep(DRAWN_GRACE).await;
+        if screen_is_drawn(label) {
+            let grace = if screen_follows(label) {
+                DRAWN_GRACE
+            } else {
+                BAR_GRACE
+            };
+            tokio::time::sleep(grace).await;
         }
         if crate::frame::shows() == shows {
             draw(&app);
@@ -221,11 +237,16 @@ fn show_workspace_over(
         });
         return;
     }
-    if let Some(frame) = crate::frame::frame(app) {
-        take_frame(&frame, replaced.as_ref());
-    }
-    swap_in(app, WORKSPACE, press);
-    close_replaced(replaced);
+    // A face whose page is still coming (a press before the first one's page was drawn, a page loaded out of sight) waits
+    // for it as the one just added does; one drawn already is drawn at once.
+    let replacing = frame_in_use(app) || replaced.is_some();
+    when_drawn(app, WORKSPACE, replacing, move |app| {
+        if let Some(frame) = crate::frame::frame(app) {
+            take_frame(&frame, replaced.as_ref());
+        }
+        swap_in(app, WORKSPACE, press);
+        close_replaced(replaced);
+    });
     // The workspace coming back is the cheapest evidence this machine is awake and being used, which the six-hourly
     // timer cannot see through a night of sleep (update.rs).
     crate::update::nudge(app);
@@ -370,7 +391,11 @@ fn show_home_at(app: &AppHandle, press: Press, route: Option<&str>) {
     if let Some(route) = route {
         crate::local::navigate(&face, route);
     }
-    swap_in(app, HOME, press);
+    // A page still coming (a second press while the first one's page is drawn, a window built out of sight for a setup)
+    // is waited for as the one just added is; one drawn already is drawn at once.
+    when_drawn(app, HOME, frame_in_use(app), move |app| {
+        swap_in(app, HOME, press);
+    });
 }
 
 /// The face this app was last used through, as a bare launch and the tray's "Open Intentic" open it.

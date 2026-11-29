@@ -3,7 +3,7 @@
 import AiLiteracyNotice from "./features/sandbox/ai-literacy/AiLiteracyNotice.vue";
 import HostModelPicker from "./features/chat/models/host/HostModelPicker.vue";
 import ForeignPressConfirm from "./parts/fleet/ForeignPressConfirm.vue";
-import { computed, watch } from "vue";
+import { computed, nextTick, onMounted, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAuth } from "./client/auth/useAuth";
 import { HANDOFF_ROUTE } from "./features/auth/handoffSpent";
@@ -16,6 +16,7 @@ import SignInWall from "./features/sandbox/gates/SignInWall.vue";
 import SignInDialog from "./features/auth/SignInDialog.vue";
 import { askSignIn } from "./features/auth/signInDialog";
 import { desktopWorkspace } from "./app/environments/desktopWorkspace";
+import { firstRouteMounted } from "./lib/windows/firstScreenDrawn";
 import WindowControls from "./workbench/window/WindowControls.vue";
 import WorkspaceRuntime from "./shell/WorkspaceRuntime.vue";
 import LocalRuntime from "./local/LocalRuntime.vue";
@@ -40,6 +41,20 @@ startPresentationSync();
 
 // The desktop app's workspace asks for a sign-in in a dialog over the view rather than on /login (features/auth/signInDialog.ts).
 const signsInInPlace = desktopWorkspace();
+
+// The first route's screen mounted, which the desktop app waits for (with what that screen still holds back) before it
+// shows a face it has just built: the root, and the bar in it, are up well before (lib/windows/firstScreenDrawn.ts). A
+// first navigation that fails draws what it draws, which is the screen then.
+onMounted(() => {
+    void router
+        .isReady()
+        .then(
+            () => nextTick(),
+            // allow(silent-catch): the router reports its own failed navigation; the screen is whatever it drew
+            () => undefined,
+        )
+        .then(firstRouteMounted);
+});
 
 // A confirmed platform 401, server-side expiry, or another tab signing out clears the shared user ref. The
 // runtime above the route unmounts immediately; move the stale shell itself to login as the same global event. In the

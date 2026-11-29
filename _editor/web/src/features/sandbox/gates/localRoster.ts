@@ -3,11 +3,12 @@ import { type LocalRoster, localHost } from "../../../app/environments/localHost
 
 // THE APP'S RECORD OF THE ACCOUNT'S SANDBOXES, ONE COPY PER LOCAL WINDOW (2026-11-18). What the workspace last told the
 // app (localHost.ts `roster`): its sandboxes in the switcher's order, names and small logos included. A local window's
-// rail draws them from the first paint while the platform's own list is still on its way (local/LocalMasterRail.vue), and
-// orders that list by them once it lands (switcherPlace.ts `arranged`). Read before the window mounts (main.ts), since the
-// first press on This computer from the workspace builds this window and swaps it in as soon as its bar is up
-// (the app's windows.rs `when_drawn`): until then the unrolled rail came up with no sandbox on it, every tile the
-// workspace's rail had just shown gone, and back a moment later when the platform answered.
+// rail draws them from the first paint until the window has had the account's own list (switcherPlace.ts
+// `recordedUntilListed`), and orders that list by them once it lands (switcherPlace.ts `arranged`). Read before the window
+// mounts (main.ts), and waited for by its first screen when it is not in by then (local/LocalShell.vue), since the first
+// press on This computer from the workspace builds this window and swaps it in once that screen is drawn (the app's
+// windows.rs `when_drawn`): without it the unrolled rail came up with no sandbox on it, every tile the workspace's rail
+// had just shown gone, and back a moment later when the platform answered.
 
 // allow(module-state): the local window's one copy of the app's record, read at the start and on each unrolling
 const held = ref<LocalRoster | undefined>(undefined);

@@ -10,13 +10,15 @@ import { LINK_HOST, type LocalHost } from "../../../app/environments/localHost";
 // app, when this computer holds the sandbox.
 
 const refreshed: string[] = [];
+// The account's list as the platform answers the window's ask: at once, unless a test holds it.
+let listing: Promise<SandboxSummary[]> | undefined;
 const user = ref<{ email: string } | null>({ email: `ada@example.com` });
 jest.mock(`../../../client/sandbox/useSandbox`, () => ({
     useSandbox: () => ({
         sandboxes: { value: [] },
         refresh: () => {
             refreshed.push(`list`);
-            return Promise.resolve([]);
+            return listing ?? Promise.resolve([]);
         },
     }),
 }));
@@ -51,7 +53,7 @@ const host: LocalHost = {
     },
 };
 
-const { openWorkspacePath, resetFolderPlace, useFolderPlace } = await import("./switcherPlace");
+const { openWorkspacePath, recordedUntilListed, resetFolderPlace, useFolderPlace } = await import("./switcherPlace");
 const { useNotifications } = await import("../../../workbench/notifications/notifications");
 const { useRemovalDoor } = await import("./removal/useRemovalDoor");
 
@@ -92,6 +94,7 @@ beforeEach(() => {
     refuse = undefined;
     held = [];
     rosterIds = [];
+    listing = undefined;
     user.value = { email: `ada@example.com` };
     window.__INTENTIC_LOCAL_HOST__ = host;
 });
@@ -157,6 +160,30 @@ describe(`in a local window`, () => {
         for (const mounted of [logo, cluster, unrolled]) {
             mounted.unmount();
         }
+    });
+
+    // The window boots on its folder alone, so the list answers before the account's sandboxes are in it: the rail draws
+    // the app's record until the window's own ask for them comes back, and the list from then, an empty one included.
+    it(`draws the app's record of the sandboxes until the account's own list is in`, async () => {
+        rosterIds = [`b`, `a`];
+        let answer: (() => void) | undefined;
+        listing = new Promise<SandboxSummary[]>((resolve) => (answer = () => resolve([])));
+        const rail = mount(() => useFolderPlace());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const before = recordedUntilListed()?.map((entry) => entry.id);
+        answer?.();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect({ before, after: recordedUntilListed() }).toEqual({ before: [`b`, `a`], after: undefined });
+        rail.unmount();
+    });
+
+    it(`keeps drawing the record when the account's list could not be had`, async () => {
+        rosterIds = [`b`];
+        listing = Promise.reject(new Error(`offline`));
+        const rail = mount(() => useFolderPlace());
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(recordedUntilListed()?.map((entry) => entry.id)).toEqual([`b`]);
+        rail.unmount();
     });
 
     it(`opens a sandbox and the add as the workspace, through the app`, async () => {

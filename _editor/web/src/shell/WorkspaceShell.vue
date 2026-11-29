@@ -35,6 +35,7 @@ import { tellHomeRuns } from "../features/home/homeProcesses";
 import { useAuth } from "../client/auth/useAuth";
 import { signInAt } from "../lib/routes/signIn";
 import { loadShellDesktop, loadShellMobile } from "./shellChunks";
+import { holdFirstScreenUntil } from "../lib/windows/firstScreenDrawn";
 
 // Persistent post-login chrome, split by form factor: ShellDesktop (rail, side panel, terminal) under a
 // pointer, ShellMobile (a rail on the board, full-screen views) below 768px. State lives in module composables, so
@@ -54,6 +55,10 @@ const RemoveSandboxHost = defineAsyncComponent(() => import(`../features/sandbox
 const NewSandboxHost = defineAsyncComponent(loadNewSandboxHost);
 
 const { mobile } = useDevice();
+// The chrome is the screen the desktop app's workspace face is first seen with: its rail and its columns, drawn by a
+// chunk of its own a moment after this shell mounts, which the app waits for before swapping the face in
+// (lib/windows/firstScreenDrawn.ts). Asked here as the shell is built; the component below gets the same module.
+holdFirstScreenUntil(loadChunk(mobile.value ? loadShellMobile : loadShellDesktop));
 // Boot installed third-party extensions once the sandbox is reachable (idempotent across shell remounts).
 useExtensionHost();
 // A guest is kept to the screens the daemon answers it on.

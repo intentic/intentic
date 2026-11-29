@@ -20,6 +20,10 @@ use tauri::{AppHandle, Manager, Webview};
 #[derive(Default)]
 struct Chrome {
     ready: AtomicBool,
+    /// The page said, with its `ready`, that it will say when its first screen is drawn (`drawn`).
+    screen_follows: AtomicBool,
+    /// The page's first screen is drawn and painted (setup_link.rs `WindowVerb::Drawn`).
+    drawn: AtomicBool,
     maximized: AtomicBool,
     /// The page has no bar of its own to be moved and closed by (none drawn in time, or the app's offline page), so the
     /// window it is drawn in wears the platform's: a window of its own at once, the frame while it draws this face.
@@ -114,9 +118,29 @@ fn says_yes(answer: &str) -> bool {
     answer.trim() == "true"
 }
 
-/// Whether the page `label` has said its bar is up: it has mounted, and is drawing more than the frame's background.
-pub(crate) fn bar_is_up(label: &str) -> bool {
-    chrome_of(label).ready.load(Ordering::Relaxed)
+/// Whether the page `label` has said it will say when its first screen is drawn ([`screen_is_drawn`]).
+pub(crate) fn screen_follows(label: &str) -> bool {
+    chrome_of(label).screen_follows.load(Ordering::Relaxed)
+}
+
+/// Whether the page `label` has drawn the screen it will be seen with: said so (`drawn`); or, from a page too old to say
+/// it, its bar is up, which is all such a page says; or it is a page that draws no bar and will say nothing (the app's
+/// offline page, a page whose bar never came), which is all there is to show. A bar that is up is not a screen: it
+/// mounts with the page's root, before the route's shell, so only the window's three buttons are sure to be drawn by then.
+pub(crate) fn screen_is_drawn(label: &str) -> bool {
+    let chrome = chrome_of(label);
+    screen_drawn(
+        chrome.ready.load(Ordering::Relaxed),
+        chrome.screen_follows.load(Ordering::Relaxed),
+        chrome.drawn.load(Ordering::Relaxed),
+        chrome.bare.load(Ordering::Relaxed),
+    )
+}
+
+/// [`screen_is_drawn`], from what the page has said: its bar up, its promise of a `drawn`, the `drawn`, and whether it
+/// is a page with no bar of its own. Pure.
+fn screen_drawn(ready: bool, screen_follows: bool, drawn: bool, bare: bool) -> bool {
+    drawn || bare || (ready && !screen_follows)
 }
 
 /// The page saying its bar is up. Taking the platform's frame off is a no-op in the ordinary case and the whole point
@@ -200,10 +224,17 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
     let window = page.window();
     let face = crate::frame::is_face(label);
     match verb {
-        WindowVerb::Ready => {
+        WindowVerb::Ready { screen_follows } => {
+            // Before the bar is marked up, so a face waiting on this page never reads it as an old page's whole word.
+            if screen_follows {
+                chrome_of(label)
+                    .screen_follows
+                    .store(true, Ordering::Relaxed);
+            }
             leave_stale_fullscreen(&page);
             chrome_is_up(&page);
         }
+        WindowVerb::Drawn => chrome_of(label).drawn.store(true, Ordering::Relaxed),
         WindowVerb::Shown(sandbox) if label == WORKSPACE => workspace_shown(app, sandbox),
         WindowVerb::Shown(_) => {}
         // Sway owns kiosk sizing: these buttons must not hide the face or cover the system bar.
@@ -278,6 +309,33 @@ mod tests {
         assert_eq!(
             BAR_DRAWN,
             "document.documentElement.hasAttribute('data-frameless')"
+        );
+    }
+
+    /// A page that promised to say when its screen is drawn is waited on until it does; its bar alone is not its screen.
+    /// A page from before the promise is taken at its bar's word, as every page was.
+    #[test]
+    fn a_screen_is_drawn_when_the_page_says_so_or_an_older_page_has_its_bar_up() {
+        assert!(
+            !screen_drawn(false, false, false, false),
+            "nothing said yet"
+        );
+        assert!(
+            screen_drawn(true, false, false, false),
+            "an older page: its bar is all it says"
+        );
+        assert!(
+            !screen_drawn(true, true, false, false),
+            "the bar is up, the screen not yet"
+        );
+        assert!(screen_drawn(true, true, true, false));
+        assert!(
+            screen_drawn(false, false, true, false),
+            "a drawn that overtook its ready"
+        );
+        assert!(
+            screen_drawn(false, false, false, true),
+            "the app's offline page, which says nothing"
         );
     }
 }
