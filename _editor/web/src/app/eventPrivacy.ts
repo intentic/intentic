@@ -1,4 +1,4 @@
-import type { BeforeSendFn, CaptureResult, JsonRecord, JsonType } from "posthog-js";
+import type { CaptureResult, JsonRecord, JsonType } from "posthog-js";
 import { maskAttribute } from "./replayPrivacy";
 import { maskText } from "./replayText";
 
@@ -139,10 +139,11 @@ const maskExceptionMessages = (properties: JsonRecord): JsonRecord => {
 
 /**
  * `before_send` for `posthog.init`. The replay's snapshot events are skipped: they are large and already masked by the
- * recorder.
+ * recorder. It takes null as well, which posthog-js's own `BeforeSendFn` no longer names (1.455), because the chain in
+ * analytics.ts hands it what an earlier step dropped.
  */
 export const eventPrivacy =
-    (redact: Redact): BeforeSendFn =>
+    (redact: Redact): ((event: CaptureResult | null) => CaptureResult | null) =>
     (event: CaptureResult | null): CaptureResult | null => {
         if (event === null || event.event === `$snapshot`) {
             return event;
