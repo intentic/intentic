@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -5,7 +6,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Window};
 
 use super::ipc;
-use crate::setup_link::{Roster, RosterEntry, ShellTarget};
+use crate::setup_link::{Roster, RosterEntry, SandboxAt, ShellTarget};
 use crate::state::AppState;
 
 /// The destination survives the face swap: the newly mapped home/workspace window must follow it too.
@@ -87,6 +88,29 @@ fn move_face(title: &str, space: &str) -> bool {
     ipc::command(&format!("[con_id={id}] fullscreen disable; [con_id={id}] floating disable; [con_id={id}] border none; [con_id={id}] move container to workspace {}; workspace {}; [con_id={id}] focus", quote(space), quote(space))).is_ok()
 }
 
+/// The web's Space, exactly as Super+B opens it (the session's sway config): sway starts the browser, so it is the
+/// session's, not this app's, and stays up if the app restarts.
+const OPEN_WEB: &str =
+    "exec chromium-browser --ozone-platform=wayland --no-first-run; workspace \"Web\"";
+
+/// Whether swaybar's text bar is put away for this run of the app.
+static TEXT_BAR_AWAY: AtomicBool = AtomicBool::new(false);
+
+/// swaybar's text bar is the fallback: it is put away once a page that draws the system bar itself says so, by its
+/// first `intentic://shell?status=hello` (only the page's own bar sends one), and kiosk-app docks it again when the app
+/// exits. Never on a face merely shown: an editor too old to draw the bar, or the offline page, would leave the screen
+/// with none. Off the caller's thread; tried again at the next hello when sway did not take it.
+pub(super) fn put_text_bar_away() {
+    if TEXT_BAR_AWAY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(|| {
+        if ipc::command("bar mode invisible").is_err() {
+            TEXT_BAR_AWAY.store(false, Ordering::SeqCst);
+        }
+    });
+}
+
 /// Called after the frame has drawn a face; sway may learn of its surface just after Tauri returns from show().
 pub(super) fn face_shown(window: &Window) {
     if window.label() != crate::frame::FRAME {
@@ -112,7 +136,7 @@ pub(super) fn face_shown(window: &Window) {
     });
 }
 
-fn activate(app: &AppHandle, number: usize, agents: bool, chat: bool) {
+fn activate(app: &AppHandle, number: usize, at: SandboxAt, chat: bool) {
     let roster = app.state::<AppState>().roster();
     let Some(space) = named_space(&roster, number) else {
         return;
@@ -144,11 +168,7 @@ fn activate(app: &AppHandle, number: usize, agents: bool, chat: bool) {
                     uuid::Uuid::new_v4()
                 )
             } else {
-                format!(
-                    "/{}?sandbox={}",
-                    if agents { "agents" } else { "" },
-                    sandbox.id
-                )
+                super::sandbox_path(&sandbox.id, &at)
             };
             crate::windows::show_workspace_at(
                 &handle,
@@ -161,12 +181,15 @@ fn activate(app: &AppHandle, number: usize, agents: bool, chat: bool) {
 
 pub(super) fn open(app: &AppHandle, target: ShellTarget) {
     match target {
-        ShellTarget::Device => activate(app, 0, false, false),
-        ShellTarget::Sandbox { id, agents } => {
+        ShellTarget::Device => activate(app, 0, SandboxAt::Home, false),
+        ShellTarget::Sandbox { id, at } => {
             let roster = app.state::<AppState>().roster();
             if let Some(index) = roster.sandboxes.iter().position(|entry| entry.id == id) {
-                activate(app, index + 1, agents, false);
+                activate(app, index + 1, at, false);
             }
+        }
+        ShellTarget::Web => {
+            let _ = ipc::command(OPEN_WEB);
         }
     }
 }
@@ -343,10 +366,10 @@ pub(super) fn start(app: &AppHandle) {
                     ipc::EVENT_BINDING => {
                         if let Some(number) = binding(&event) {
                             current = Some(number);
-                            activate(&handle, number, false, false);
+                            activate(&handle, number, SandboxAt::Home, false);
                         } else if event["binding"]["command"] == "nop intentic-chat" {
                             if let Some(number) = focused_number() {
-                                activate(&handle, number, false, number > 0);
+                                activate(&handle, number, SandboxAt::Home, number > 0);
                             }
                         }
                     }
@@ -359,7 +382,7 @@ pub(super) fn start(app: &AppHandle) {
                                 // (Agents or a new chat). Its focus event must not replace that route with `/`.
                                 let selected = destination().lock().unwrap().clone();
                                 if selected.as_deref() != event["current"]["name"].as_str() {
-                                    activate(&handle, number, false, false);
+                                    activate(&handle, number, SandboxAt::Home, false);
                                 }
                             }
                         }
@@ -469,6 +492,18 @@ mod tests {
                 "[con_id=42] move container to workspace \"1:My work  exec bad\"",
                 "[con_id=43] move container to workspace \"1:My work  exec bad\""
             ]
+        );
+    }
+
+    /// The shell link's web is Super+B's, to the letter: the session's binding runs the same command.
+    #[test]
+    fn the_web_link_runs_what_super_b_runs() {
+        let config = include_str!(
+            "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config"
+        );
+        assert!(
+            config.contains(&format!("bindsym --to-code Mod4+b {OPEN_WEB}\n")),
+            "{OPEN_WEB}"
         );
     }
 

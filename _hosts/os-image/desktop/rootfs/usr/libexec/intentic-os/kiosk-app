@@ -1,9 +1,12 @@
 #!/bin/sh
 # Keeps the Intentic app on the screen: started again whenever it exits, a little later each time it fails fast.
+# The app's page draws the system bar itself, and the app puts swaybar's away once it does; while the app is down,
+# swaybar's text bar is the screen's.
 delay=1
 while :; do
     started=$(date +%s)
     /usr/bin/intentic-desktop || true
+    swaymsg bar mode dock >/dev/null 2>&1 || true
     if [ $(( $(date +%s) - started )) -lt 10 ]; then
         delay=$(( delay < 30 ? delay * 2 : 30 ))
     else

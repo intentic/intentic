@@ -55,18 +55,20 @@ flowchart LR
   so it is installed without scripts and `kata-osbuilder-generate.service` runs before Docker on each boot, building
   only when the booted kernel has none yet.
 - **The desktop edition is the server edition plus a screen.** greetd logs `intentic` into a sway session
-  (`desktop/rootfs/usr/share/intentic-os/sway/config`) that tiles the Intentic desktop app below a system bar
-  (`INTENTIC_KIOSK=1`, restarted if it exits). Super+1–9 opens the account’s sandboxes in roster order, Super+0
+  (`desktop/rootfs/usr/share/intentic-os/sway/config`) that tiles the Intentic desktop app across the screen
+  (`INTENTIC_KIOSK=1`, restarted if it exits); the app draws the system bar and the dock itself. Super+1–9 opens the account’s sandboxes in roster order, Super+0
   opens This computer, Super+B or Super+W opens Chromium in the Web Space, Super+Tab goes back and forth, and
   Super+Space opens a new chat with its message box focused. Sandbox windows join their sandbox’s Space by the
   compositor’s security context; fullscreen is undone so the system bar and Space label remain visible. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.
   Pairing happens in the app or on the LAN page, so the console drop-in is removed.
-- **The bar and notifications belong to the session.** swaybar reads `ic os bar`, an i3bar JSON stream: needs-you
-  and working counts (hidden at zero), network, sound, a staged update, and the clock. Missing or failing readers
-  quietly lose their block. Clicks open This computer or the first sandbox needing attention on its Agents board
-  through a navigation-only `intentic://shell` link. Mako displays the app’s existing notifications and their default
-  click action, at the top right below the bar.
+- **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, this computer's state and the
+  dock (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
+  drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar
+  reads `ic os bar`, an i3bar JSON stream: needs-you and working counts (hidden at zero), network, sound, battery, a
+  staged update, and the clock. Missing or failing readers quietly lose their block. Clicks open This computer or the
+  first sandbox needing attention on its Agents board through a navigation-only `intentic://shell` link. Mako displays
+  the app’s existing notifications and their default click action, at the top right.
 - **Screen locking is optional until a PIN is set.** This computer’s Security card calls `ic os lock`. A PIN of
   4–12 digits goes on stdin and is kept as a salted PBKDF2 hash in `/var/lib/intentic-os/screen-lock/`, which only
   the `intentic` user can read; it is never an account password and never in the settings file. The lock screen

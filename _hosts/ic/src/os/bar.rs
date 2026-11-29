@@ -14,6 +14,7 @@ struct Snapshot {
     attention: Option<Value>,
     network: Option<Value>,
     sound: Option<Value>,
+    power: Option<Value>,
     system: Option<Value>,
     clock: String,
 }
@@ -74,6 +75,25 @@ fn blocks(snapshot: &Snapshot) -> Value {
             );
         }
     }
+    if let Some(power) = snapshot.power.as_ref().filter(|p| p["battery"] == true) {
+        if let Some(percent) = power["percent"].as_f64() {
+            let percent = percent.clamp(0.0, 100.0).round() as u8;
+            let charging = power["charging"] == true;
+            block(
+                "power",
+                format!(
+                    "{} {percent}%",
+                    if charging { "Charging" } else { "Battery" }
+                ),
+                // Running low on battery, in the same amber as what needs the owner.
+                if !charging && percent <= 15 {
+                    "#f2b86b"
+                } else {
+                    "#e6e6ef"
+                },
+            );
+        }
+    }
     if snapshot
         .system
         .as_ref()
@@ -106,7 +126,7 @@ fn click_link(snapshot: &Snapshot, name: &str) -> Option<String> {
             }
             Some(format!("intentic://shell?open=sandbox&id={id}&at=agents"))
         }
-        "network" | "sound" | "update" => Some("intentic://shell?open=device".into()),
+        "network" | "sound" | "power" | "update" => Some("intentic://shell?open=device".into()),
         _ => None,
     }
 }
@@ -154,6 +174,12 @@ pub fn run() -> Result<()> {
         5,
     );
     poll(tx.clone(), "sound", &["os", "sound", "status", "--json"], 5);
+    poll(
+        tx.clone(),
+        "power",
+        &["os", "power", "status", "--json"],
+        30,
+    );
     poll(tx.clone(), "system", &["os", "status", "--json"], 180);
     let clock_tx = tx.clone();
     std::thread::spawn(move || loop {
@@ -195,6 +221,7 @@ pub fn run() -> Result<()> {
             Event::Read("attention", value) => snapshot.attention = value,
             Event::Read("network", value) => snapshot.network = value,
             Event::Read("sound", value) => snapshot.sound = value,
+            Event::Read("power", value) => snapshot.power = value,
             Event::Read("system", value) => snapshot.system = value,
             Event::Read(_, _) => {}
             Event::Clock(value) => snapshot.clock = value,
@@ -235,6 +262,7 @@ mod tests {
             attention: Some(json!({"needsYou":2,"working":3})),
             network: Some(json!({"connected":true,"kind":"wifi","name":"<Home>","signal":80})),
             sound: Some(json!({"volume":42,"muted":false,"output":null})),
+            power: Some(json!({"battery":true,"percent":80,"charging":false})),
             system: Some(json!({"staged":{"version":"next"}})),
             clock: "Fri 12:34".into(),
         };
@@ -245,6 +273,7 @@ mod tests {
                 {"name":"working","full_text":"3 working","color":"#a6a8b6","separator":false,"separator_block_width":20},
                 {"name":"network","full_text":"<Home>","color":"#e6e6ef","separator":false,"separator_block_width":20},
                 {"name":"sound","full_text":"Sound 42%","color":"#e6e6ef","separator":false,"separator_block_width":20},
+                {"name":"power","full_text":"Battery 80%","color":"#e6e6ef","separator":false,"separator_block_width":20},
                 {"name":"update","full_text":"Update ready","color":"#b6a0ff","separator":false,"separator_block_width":20},
                 {"name":"clock","full_text":"Fri 12:34","color":"#e6e6ef","separator":false,"separator_block_width":20}
             ])
@@ -265,6 +294,7 @@ mod tests {
         let snapshot = Snapshot {
             network: Some(json!({"connected":false,"kind":"none","name":null})),
             sound: Some(json!({"volume":0,"muted":true})),
+            power: Some(json!({"battery":false,"percent":null,"charging":null})),
             system: Some(json!({"staged":null})),
             ..snapshot
         };
@@ -299,12 +329,60 @@ mod tests {
             attention: Some(json!({"needsYou":"2","working":-1})),
             network: Some(json!({"connected":"yes"})),
             sound: Some(json!({"volume":null,"muted":true})),
+            power: Some(json!({"battery":true,"percent":null,"charging":true})),
             system: None,
             clock: "12:34".into(),
         };
         assert_eq!(
             blocks(&malformed),
             json!([{ "name":"clock","full_text":"12:34","color":"#e6e6ef","separator":false,"separator_block_width":20 }])
+        );
+    }
+
+    #[test]
+    fn a_battery_shows_only_when_there_is_one_and_says_whether_it_charges() {
+        let texts = |power: Value| -> Vec<(Value, Value)> {
+            let snapshot = Snapshot {
+                power: Some(power),
+                clock: "12:34".into(),
+                ..Snapshot::default()
+            };
+            blocks(&snapshot)
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|b| b["name"] == "power")
+                .map(|b| (b["full_text"].clone(), b["color"].clone()))
+                .collect()
+        };
+        assert_eq!(
+            texts(json!({"battery":true,"percent":80,"charging":true})),
+            vec![(json!("Charging 80%"), json!("#e6e6ef"))]
+        );
+        assert_eq!(
+            texts(json!({"battery":true,"percent":9,"charging":false})),
+            vec![(json!("Battery 9%"), json!("#f2b86b"))]
+        );
+        // Charging says nothing of a low level; a status that does not say whether it charges reads as on battery.
+        assert_eq!(
+            texts(json!({"battery":true,"percent":9,"charging":true})),
+            vec![(json!("Charging 9%"), json!("#e6e6ef"))]
+        );
+        assert_eq!(
+            texts(json!({"battery":true,"percent":50,"charging":null})),
+            vec![(json!("Battery 50%"), json!("#e6e6ef"))]
+        );
+        assert_eq!(
+            texts(json!({"battery":false,"percent":null,"charging":null})),
+            vec![]
+        );
+        assert_eq!(
+            texts(json!({"battery":"yes","percent":50,"charging":false})),
+            vec![]
+        );
+        assert_eq!(
+            texts(json!({"battery":true,"percent":"50","charging":false})),
+            vec![]
         );
     }
 
@@ -322,6 +400,10 @@ mod tests {
         );
         assert_eq!(
             click_link(&snapshot, "update"),
+            Some("intentic://shell?open=device".into())
+        );
+        assert_eq!(
+            click_link(&snapshot, "power"),
             Some("intentic://shell?open=device".into())
         );
         assert_eq!(click_link(&snapshot, "clock"), None);

@@ -680,11 +680,48 @@ impl Rail {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellTarget {
     Device,
-    Sandbox { id: String, agents: bool },
+    Sandbox {
+        id: String,
+        at: SandboxAt,
+    },
+    /// The web's Space, as Super+B opens it: kiosk mode only (shell/spaces.rs), nothing anywhere else.
+    Web,
 }
 
-/// A shell link can only navigate. Even an external link has no settings, command, URL or message to apply.
-fn shell_target(url: &url::Url) -> Option<ShellTarget> {
+/// Where in a sandbox a shell link goes (shell.rs `sandbox_path` makes the editor's path of it).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxAt {
+    /// The sandbox's home.
+    Home,
+    /// Its agents (`at=agents`).
+    Agents,
+    /// One of its apps, an extension by its id, at one of the app's views when `view` names it (`app=…[&view=…]`):
+    /// the editor's `/ext/:ext/:key?`.
+    App { app: String, view: Option<String> },
+}
+
+/// An app's extension id, as the editor routes it: lowercase letters, digits and dashes, never a path. Pure.
+fn is_app_id(app: &str) -> bool {
+    (1..=64).contains(&app.len())
+        && !app.starts_with('-')
+        && app
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// One of an app's views: letters, digits, dots, dashes and underscores, beginning with a letter or a digit, so never
+/// `..` or a second path segment. Pure.
+fn is_view_key(view: &str) -> bool {
+    (1..=100).contains(&view.len())
+        && view.as_bytes()[0].is_ascii_alphanumeric()
+        && view
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+}
+
+/// A shell link's query, each key at most once and every key one a shell link has: None for anything else. It has no
+/// path, fragment, user or port.
+fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
     if !matches!(url.path(), "" | "/")
         || url.fragment().is_some()
         || !url.username().is_empty()
@@ -693,29 +730,51 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
     {
         return None;
     }
-    let pairs: Vec<_> = url.query_pairs().collect();
+    let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
     if pairs.iter().enumerate().any(|(i, (key, _))| {
-        !matches!(key.as_ref(), "open" | "id" | "at")
-            || pairs[..i].iter().any(|(seen, _)| seen == key)
+        !matches!(
+            key.as_str(),
+            "open" | "id" | "at" | "app" | "view" | "status"
+        ) || pairs[..i].iter().any(|(seen, _)| seen == key)
     }) {
         return None;
     }
+    Some(pairs)
+}
+
+/// `intentic://shell?status=hello`, exactly: a page that draws the system bar has started listening, and is told the
+/// system's status as it stands (shell/status.rs). It navigates nowhere and changes nothing.
+fn is_status_hello(url: &url::Url) -> bool {
+    shell_query(url)
+        .is_some_and(|pairs| pairs.len() == 1 && pairs[0].0 == "status" && pairs[0].1 == "hello")
+}
+
+/// A shell link can only navigate. Even an external link has no settings, command, URL or message to apply.
+fn shell_target(url: &url::Url) -> Option<ShellTarget> {
+    let pairs = shell_query(url)?;
     let get = |key| {
         pairs
             .iter()
             .find(|(name, _)| name == key)
-            .map(|(_, value)| value.as_ref())
+            .map(|(_, value)| value.as_str())
     };
     match get("open") {
         Some("device") if pairs.len() == 1 => Some(ShellTarget::Device),
-        Some("sandbox") => {
+        Some("web") if pairs.len() == 1 => Some(ShellTarget::Web),
+        Some("sandbox") if get("status").is_none() => {
             let id = get("id").filter(|id| is_sandbox_id(id))?.to_string();
-            let agents = match get("at") {
-                None => false,
-                Some("agents") => true,
+            let at = match (get("at"), get("app"), get("view")) {
+                (None, None, None) => SandboxAt::Home,
+                (Some("agents"), None, None) => SandboxAt::Agents,
+                (None, Some(app), view) if is_app_id(app) && view.is_none_or(is_view_key) => {
+                    SandboxAt::App {
+                        app: app.to_string(),
+                        view: view.map(str::to_string),
+                    }
+                }
                 _ => return None,
             };
-            Some(ShellTarget::Sandbox { id, agents })
+            Some(ShellTarget::Sandbox { id, at })
         }
         _ => None,
     }
@@ -724,6 +783,10 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Link {
     Shell(ShellTarget),
+    /// `intentic://shell?status=hello`: a page that draws the system bar asking for the system's status now (see
+    /// [`is_status_hello`]). From the app's own pages, the workspace's and every local window's: from outside it would
+    /// mean nothing.
+    ShellStatus,
     AnalyticsConsent(bool),
     /// `stay`: the page that asked keeps the window, and draws the run itself from the reports it hears
     /// (windows/links.rs `park_setup`). Only the app's own window may ask it: a stranger's link that ran
@@ -898,8 +961,12 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
             .map(|(_, value)| value.clone())
     };
     let host = parsed.host_str()?;
-    // A local window is heard on its own bar and its own folder, and on nothing else (see [`Source::Files`]).
-    if matches!(source, Source::Files { .. }) && !matches!(host, "window" | "local") {
+    // A local window is heard on its own bar and its own folder, and on nothing else (see [`Source::Files`]), but for
+    // the system bar's hello, which changes nothing.
+    if matches!(source, Source::Files { .. })
+        && !matches!(host, "window" | "local")
+        && !(host == "shell" && is_status_hello(&parsed))
+    {
         return None;
     }
     match host {
@@ -944,6 +1011,9 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
                     profile: get("profile").filter(|name| PROFILES.contains(&name.as_str())),
                 }),
             })
+        }
+        "shell" if is_status_hello(&parsed) => {
+            (!matches!(source, Source::External)).then_some(Link::ShellStatus)
         }
         "shell" => shell_target(&parsed).map(Link::Shell),
         "signin" => Some(Link::SignIn {
@@ -1225,9 +1295,45 @@ mod tests {
             ),
             Some(Link::Shell(ShellTarget::Sandbox {
                 id: "box_2".into(),
-                agents: true
+                at: SandboxAt::Agents
             }))
         );
+        let opens = |link: &str| match parse_link(link, Source::External) {
+            Some(Link::Shell(target)) => Some(target),
+            _ => None,
+        };
+        let sandbox = |at: SandboxAt| {
+            Some(ShellTarget::Sandbox {
+                id: "box".into(),
+                at,
+            })
+        };
+        let app = |app: &str, view: Option<&str>| SandboxAt::App {
+            app: app.into(),
+            view: view.map(str::to_string),
+        };
+        assert_eq!(
+            opens("intentic://shell?open=sandbox&id=box"),
+            sandbox(SandboxAt::Home)
+        );
+        assert_eq!(
+            opens("intentic://shell?open=sandbox&id=box&app=pipelines"),
+            sandbox(app("pipelines", None))
+        );
+        assert_eq!(
+            opens("intentic://shell?open=sandbox&app=x-2&view=runs.v2_all-of-them&id=box"),
+            sandbox(app("x-2", Some("runs.v2_all-of-them")))
+        );
+        assert_eq!(
+            opens(&format!(
+                "intentic://shell?open=sandbox&id=box&app={}&view={}",
+                "a".repeat(64),
+                "V".repeat(100)
+            )),
+            sandbox(app(&"a".repeat(64), Some(&"V".repeat(100))))
+        );
+        assert_eq!(opens("intentic://shell?open=web"), Some(ShellTarget::Web));
+        assert_eq!(opens("intentic://shell/?open=web"), Some(ShellTarget::Web));
         for link in [
             "intentic://shell?open=reboot",
             "intentic://shell?open=device&command=reboot",
@@ -1238,9 +1344,97 @@ mod tests {
             "intentic://shell/anything?open=device",
             "intentic://shell?open=device#reboot",
             "intentic://shell?open=sandbox&id=box&url=https://elsewhere.test",
+            // An app by its id alone, and a view only of an app.
+            "intentic://shell?open=sandbox&id=box&app=Pipelines",
+            "intentic://shell?open=sandbox&id=box&app=pipe_lines",
+            "intentic://shell?open=sandbox&id=box&app=-pipelines",
+            "intentic://shell?open=sandbox&id=box&app=..",
+            "intentic://shell?open=sandbox&id=box&app=..%2Fsettings",
+            "intentic://shell?open=sandbox&id=box&app=pipe%2Flines",
+            "intentic://shell?open=sandbox&id=box&app=",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&view=..",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&view=.hidden",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&view=runs%2F..%2F..",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&view=runs/1",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&view=runs%3Fx%3D1",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&view=",
+            "intentic://shell?open=sandbox&id=box&view=runs",
+            "intentic://shell?open=sandbox&id=box&at=agents&view=runs",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&at=agents",
+            "intentic://shell?open=sandbox&id=box&at=agents&app=pipelines",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&app=terminal",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&view=a&view=b",
+            "intentic://shell?open=sandbox&app=pipelines",
+            "intentic://shell?open=sandbox&id=box&app=pipelines&status=hello",
+            // The web, with nothing else.
+            "intentic://shell?open=web&id=box",
+            "intentic://shell?open=web&at=agents",
+            "intentic://shell?open=web&url=https://elsewhere.test",
+            "intentic://shell?open=web&status=hello",
+            "intentic://shell?open=web&open=web",
+            "intentic://shell?open=web#x",
         ] {
             assert_eq!(parse_link(link, Source::External), None, "{link}");
         }
+        assert_eq!(
+            opens(&format!(
+                "intentic://shell?open=sandbox&id=box&app={}",
+                "a".repeat(65)
+            )),
+            None
+        );
+        assert_eq!(
+            opens(&format!(
+                "intentic://shell?open=sandbox&id=box&app=a&view={}",
+                "v".repeat(101)
+            )),
+            None
+        );
+    }
+
+    /// The system bar's hello, from the app's own pages: the workspace's and every local window's, which are otherwise
+    /// heard on nothing but their own bar and folder. Exactly `status=hello`, and never from outside.
+    #[test]
+    fn a_page_asks_for_the_system_status_and_nothing_else_rides_on_it() {
+        let hello = "intentic://shell?status=hello";
+        for source in [
+            APP,
+            Source::App {
+                window: "floating-agents",
+            },
+            Source::Files {
+                window: crate::windows::HOME,
+            },
+            Source::Files { window: "files-1" },
+        ] {
+            assert_eq!(parse_link(hello, source), Some(Link::ShellStatus));
+        }
+        assert_eq!(parse_link(hello, Source::External), None);
+        for link in [
+            "intentic://shell?status=hello&open=device",
+            "intentic://shell?open=device&status=hello",
+            "intentic://shell?status=hello&status=hello",
+            "intentic://shell?status=bye",
+            "intentic://shell?status=",
+            "intentic://shell?status=hello#x",
+            "intentic://shell/status?status=hello",
+            "intentic://shell?status=hello&url=https://elsewhere.test",
+        ] {
+            assert_eq!(parse_link(link, APP), None, "{link}");
+            assert_eq!(
+                parse_link(link, Source::Files { window: "files-1" }),
+                None,
+                "{link}"
+            );
+        }
+        // A local window's other shell links are still not heard.
+        assert_eq!(
+            parse_link(
+                "intentic://shell?open=device",
+                Source::Files { window: "files-1" }
+            ),
+            None
+        );
     }
 
     /* The app's own workspace window, which is where every in-app link in these tests comes from. */

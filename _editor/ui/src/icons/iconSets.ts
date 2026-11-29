@@ -28,6 +28,7 @@ export const ICONS = {
     automations: NAVIGATION_GLYPHS[`automations`],
     backward: ACTION_GLYPHS[`backward`],
     bars: NAVIGATION_GLYPHS[`bars`],
+    battery: STATUS_GLYPHS[`battery`],
     bolt: STATUS_GLYPHS[`bolt`],
     book: NAVIGATION_GLYPHS[`book`],
     box: OBJECT_GLYPHS[`box`],

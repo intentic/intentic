@@ -30,6 +30,10 @@ import { useDeletedCount } from "../models/home/sandboxTrash";
 
 const t = useT();
 
+// Where it stands: the foot of a rail, or the head of Intentic OS's dock (os/OsDock.vue), where the menu opens upward and
+// a press is the dock's own (its avatar opens the reader's own sandbox), the menu raised by resting on it or by keyboard.
+const { place = `rail`, press } = defineProps<{ place?: `rail` | `dock`; press?: () => void }>();
+
 const account = useAccount();
 const { user } = account;
 const route = useRoute();
@@ -59,6 +63,26 @@ const panel = ref<HTMLElement | null>(null);
 const menu = useHoverMenu(panel);
 const open = menu.open;
 const pressed = menu.pressed;
+// In the dock a press is the dock's, and the menu, which opens upward there, is raised by ArrowUp as well as ArrowDown.
+const triggerOn = computed(() =>
+    press === undefined
+        ? menu.trigger
+        : {
+              ...menu.trigger,
+              click: (): void => {
+                  open.value = false;
+                  press();
+              },
+              keydown: (event: KeyboardEvent): void => {
+                  if (event.key !== `ArrowUp`) {
+                      menu.trigger.keydown(event);
+                      return;
+                  }
+                  event.preventDefault();
+                  menu.trigger.keydown(new KeyboardEvent(`keydown`, { key: `ArrowDown` }));
+              },
+          },
+);
 const avatarFailed = ref(false);
 
 // The account's deleted sandboxes that can still come back: a row of this menu while there is one, never a row of a
@@ -248,7 +272,7 @@ const communityPressed = (): void => {
 <template>
     <!-- The dot sits outside the avatar's clip circle; the wrapper positions it, the button keeps overflow-hidden. -->
     <!-- The active plate is a sibling so the avatar image remains undecorated. -->
-    <div class="account-control relative mt-auto shrink-0">
+    <div class="account-control relative shrink-0" :class="{ 'mt-auto': place === `rail` }">
         <!-- The lit plate is a tile's, whatever the avatar's own size, so the open account lights like an open section. -->
         <span v-if="onAccountPage" class="account-plate pointer-events-none absolute rounded-lg bg-primary-600/15" aria-hidden="true"></span>
         <button
@@ -260,7 +284,7 @@ const communityPressed = (): void => {
             :aria-current="onAccountPage ? 'page' : undefined"
             aria-haspopup="dialog"
             :aria-expanded="open"
-            v-on="menu.trigger"
+            v-on="triggerOn"
         >
             <img
                 v-if="avatarImage"
@@ -283,7 +307,14 @@ const communityPressed = (): void => {
     <!-- No tooltip on the avatar: resting there opens this panel, on the side a tooltip would take, and its first row
          says whose account it is. Same inset as the sandbox switcher above; focus goes back to the avatar only when a
          press opened it, since a panel the pointer raised never took the keyboard's place. -->
-    <AnchoredOverlay v-model="open" :anchor="trigger ?? undefined" side="right" cross="end" :restore-focus="pressed" menu>
+    <AnchoredOverlay
+        v-model="open"
+        :anchor="trigger ?? undefined"
+        :side="place === `dock` ? `top` : `right`"
+        :cross="place === `dock` ? `start` : `end`"
+        :restore-focus="pressed"
+        menu
+    >
         <div ref="panel" class="flex w-60 flex-col p-1" v-on="menu.panel">
             <!-- Chip sits beside the name (or email when there is no name), not on its own row below the identity block. -->
             <div class="flex items-center gap-2 px-2 py-1.5">
@@ -313,6 +344,9 @@ const communityPressed = (): void => {
                     </div>
                 </div>
             </div>
+
+            <!-- What the place it stands in adds under whose account it is: the dock's own sandbox (os/OsDock.vue). -->
+            <slot name="lead" :close="() => (open = false)"></slot>
 
             <!-- The browser's other accounts, each a press away, and the way to add one: the same rows as the rest of the
                  menu, the face and address telling company from personal at a glance. -->

@@ -1,5 +1,8 @@
-# Intentic OS Spaces. The app fills a tiled workspace below the system bar. Super+1–9 opens the account's
-# sandboxes, Super+0 this computer, Super+B or Super+W the web, Super+Space a new chat. Nothing starts a terminal.
+# Intentic OS Spaces. The app fills a tiled workspace and draws the system bar and the dock itself; the bar below is the
+# fallback, which the app puts away once its page drawing the bar is up (`bar mode invisible`) and kiosk-app docks again
+# when the app exits.
+# Super+1–9 opens the account's sandboxes, Super+0 this computer, Super+B or Super+W the web, Super+Space a new chat.
+# Nothing starts a terminal.
 
 output * bg #0b0b0f solid_color
 font pango:Noto Sans 10

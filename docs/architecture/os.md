@@ -83,20 +83,40 @@ everybody, not only developers, so nothing on screen says sway, bootc or polkit:
 
 ```mermaid
 flowchart TB
-    bar["System bar (swaybar ← ic os bar)<br/>Spaces · needs you · working · network · sound · update · clock"]
+    subgraph app["The app's one editor window, drawn by the page (_editor/web shell/os/)"]
+        rail["Rail: the open sandbox's logo,<br/>then its own apps"]
+        bar["System bar: every sandbox (Super+1–9),<br/>update · network · sound · battery · clock"]
+        dock["Dock: the owner, their own sandbox's apps, Web"]
+    end
     subgraph spaces["Spaces: one sandbox each (Super+1–9), This computer (Super+0), Web (Super+B)"]
-        editor["The app's one editor window<br/>moved to the Space, sandbox switched in place"]
         windows["The sandbox's own windows<br/>tagged by the compositor, amber frame, its name in the title"]
     end
-    settings["This computer: System, Network, Sound, Display, Keyboard, Drives, Security"]
-    bar --> spaces
-    bar -->|"click"| settings
+    status["shell/status.rs<br/>ic os network · sound · power · status"]
+    swaybar["swaybar ← ic os bar<br/>until the page draws its own bar"]
+    status -->|"intentic-os-status"| bar
+    bar -->|"intentic://shell"| spaces
+    dock -->|"intentic://shell app="| spaces
+    bar -->|"system corner"| settings["This computer: System, Network, Sound, Display, Keyboard, Drives, Security"]
 ```
 
-- **The bar belongs to the session, not to a sandbox.** swaybar is a layer-shell bar that stays above every Space,
-  which a Tauri window cannot be. Its status line is `ic os bar`, which counts what needs the owner across every sandbox
-  on this machine (`ic sandbox attention`, below), not only the sandbox on screen. Clicks reach the app through a
-  navigation-only `intentic://shell` link. mako shows the app's notifications.
+- **The app draws the bar and the dock.** The editor's own rail stays down the left edge, folded onto the sandbox on
+  screen: its logo at the top, its apps under it, and it never unrolls. Across the top beside it the page draws the
+  system bar: every sandbox's logo in the owner's order, which is the order Super+1–9 counts, the open one underlined,
+  each with what needs the owner there; on the right, quiet, a staged update, the network, the sound, the battery and
+  the clock, one press that opens This computer. Along the foot the dock holds the owner's avatar, the apps of their
+  own sandbox (the one they chose in the avatar's menu, else the first they own) and the web. A press on a sandbox,
+  on the avatar or on a dock app is a navigation-only `intentic://shell` link (`open=sandbox&id=…[&app=…&view=…]`,
+  `open=device`, `open=web`): the app moves its one window to that sandbox's Space and opens it there, so a dock app
+  opens in the owner's own sandbox rather than over the one on screen. The app says the page is the OS's screen
+  (`osShell` on `__INTENTIC_DESKTOP__`) and pushes the machine's state into it every few seconds as the
+  `intentic-os-status` event (`src-tauri/src/shell/status.rs`), which a page that loads later asks for with
+  `intentic://shell?status=hello`. This computer's own window draws the same bar and dock, without the needs-you counts
+  and the dock's apps, since it reaches no sandbox's daemon.
+- **swaybar is the fallback.** The app hides it (`bar mode invisible`) once a page drawing the bar says hello
+  (`intentic://shell?status=hello`), so an older hosted editor or the offline page keeps it; the session's
+  `kiosk-app` wrapper shows it again whenever the app exits, so a crashed app leaves the text bar (`ic os bar`, which
+  counts what needs the owner across every sandbox on this machine through `ic sandbox attention`, below) rather than
+  an empty top. mako shows the app's notifications.
 - **A Space is a sandbox.** The app follows sway's binding and window events (`src-tauri/src/shell/`): Super+N moves
   its one editor window to that sandbox's workspace and switches the sandbox in place, the way Alt+N does inside the
   editor. A sandbox's own windows join its Space. Super+Space starts a new chat on the sandbox in front.
@@ -185,7 +205,11 @@ machines tried.
 - The hosted plan on bare metal: the same image with `isolation: vm` could replace the per-sandbox Fly machine.
 - The desktop shell on physical hardware: the bar, Spaces, sandbox windows, the lock and the settings cards were checked
   piece by piece (a headless sway 1.10 for security contexts, recorded tool output for the settings parsers), never
-  together on a screen, and never on sway 1.11, which first matches windows by their security context.
+  together on a screen, and never on sway 1.11, which first matches windows by their security context. The app-drawn
+  bar and dock were looked at in the demo editor only, with the machine's state pushed by hand.
+- A dock app over the sandbox on screen: the editor runs extensions for the open sandbox only, so a dock app opens in
+  the owner's own sandbox's Space. Drawing it over another needs the extension host to run a view for a sandbox other
+  than the open one.
 - A microVM sandbox's windows: waypipe over vsock would carry its Wayland socket across the VM boundary.
 - Agent-built sites in the offline face: netd already routes preview hosts on the loopback port, but the editor builds
   preview addresses from the public zone.

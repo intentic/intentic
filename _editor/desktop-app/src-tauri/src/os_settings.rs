@@ -63,6 +63,7 @@ const NETWORK_STATUS_ARGS: [&str; 4] = ["os", "network", "status", "--json"];
 const WIFI_LIST_ARGS: [&str; 5] = ["os", "network", "wifi", "list", "--json"];
 const SOUND_STATUS_ARGS: [&str; 4] = ["os", "sound", "status", "--json"];
 const SOUND_OUTPUTS_ARGS: [&str; 4] = ["os", "sound", "outputs", "--json"];
+const POWER_STATUS_ARGS: [&str; 4] = ["os", "power", "status", "--json"];
 const DISPLAY_LIST_ARGS: [&str; 4] = ["os", "display", "list", "--json"];
 const KEYBOARD_STATUS_ARGS: [&str; 4] = ["os", "keyboard", "status", "--json"];
 const KEYBOARD_LAYOUTS_ARGS: [&str; 4] = ["os", "keyboard", "layouts", "--json"];
@@ -361,6 +362,21 @@ pub struct SoundOutputs {
 
 impl Answer for SoundOutputs {}
 
+/// `ic os power status --json`: whether this machine has a battery, how full it is and whether it charges.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PowerStatus {
+    pub battery: bool,
+    pub percent: Option<u8>,
+    pub charging: Option<bool>,
+}
+
+impl Answer for PowerStatus {
+    fn valid(&self) -> bool {
+        self.percent.is_none_or(percent)
+    }
+}
+
 /// A screen's mode: pixels across and down, and how many times a second it redraws.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -581,6 +597,23 @@ fn intentic_os() -> Result<(), String> {
     }
 }
 
+/* THE STATUS BAR'S THREE READS, blocking: the commands below and the shell's status feed (shell/status.rs) ask the same. */
+
+/// `ic os network status --json`. BLOCKING. None where ic says this is not Intentic OS.
+pub(crate) fn network_status(image: &Image) -> Result<Option<NetworkStatus>, String> {
+    read(image, &NETWORK_STATUS_ARGS, READ_LIMIT, false)
+}
+
+/// `ic os sound status --json`. BLOCKING. None where ic says this is not Intentic OS.
+pub(crate) fn sound_status(image: &Image) -> Result<Option<SoundStatus>, String> {
+    read(image, &SOUND_STATUS_ARGS, READ_LIMIT, false)
+}
+
+/// `ic os power status --json`. BLOCKING. None where ic says this is not Intentic OS.
+pub(crate) fn power_status(image: &Image) -> Result<Option<PowerStatus>, String> {
+    read(image, &POWER_STATUS_ARGS, READ_LIMIT, false)
+}
+
 /* THE NETWORK. */
 
 /// `ic os network status --json`. Null on a computer that is not Intentic OS.
@@ -589,7 +622,7 @@ pub async fn os_network_status() -> Result<Option<NetworkStatus>, String> {
     if !os::is_intentic_os() {
         return Ok(None);
     }
-    off_thread(|image| read(image, &NETWORK_STATUS_ARGS, READ_LIMIT, false)).await
+    off_thread(network_status).await
 }
 
 /// `ic os network wifi list --json`: rescans first, so it takes a few seconds. Null on a computer that is not Intentic OS.
@@ -672,7 +705,7 @@ pub async fn os_sound_status() -> Result<Option<SoundStatus>, String> {
     if !os::is_intentic_os() {
         return Ok(None);
     }
-    off_thread(|image| read(image, &SOUND_STATUS_ARGS, READ_LIMIT, false)).await
+    off_thread(sound_status).await
 }
 
 /// `ic os sound set [--volume N] [--mute|--unmute] --json`: the status after, or null where ic printed none this app
@@ -1588,6 +1621,7 @@ mod tests {
         reads_as_printed::<WifiList>(&golden, "wifiList");
         reads_as_printed::<SoundStatus>(&golden, "soundStatus");
         reads_as_printed::<SoundOutputs>(&golden, "soundOutputs");
+        reads_as_printed::<PowerStatus>(&golden, "powerStatus");
         reads_as_printed::<DisplayList>(&golden, "displayList");
         reads_as_printed::<KeyboardStatus>(&golden, "keyboardStatus");
         reads_as_printed::<KeyboardLayouts>(&golden, "keyboardLayouts");
@@ -1614,6 +1648,14 @@ mod tests {
         );
         assert_eq!(
             answer::<SoundStatus>(r#"{"volume":40.5,"muted":false,"output":null}"#),
+            None
+        );
+        assert_eq!(
+            answer::<PowerStatus>(r#"{"battery":true,"percent":101,"charging":false}"#),
+            None
+        );
+        assert_eq!(
+            answer::<PowerStatus>(r#"{"battery":"yes","percent":80,"charging":null}"#),
             None
         );
         assert_eq!(

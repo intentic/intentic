@@ -35,6 +35,8 @@ pub mod network;
 #[cfg(unix)]
 pub mod pair;
 #[cfg(unix)]
+pub mod power;
+#[cfg(unix)]
 pub mod reboot;
 #[cfg(unix)]
 pub mod sound;
@@ -117,6 +119,12 @@ impl Paths {
     #[cfg_attr(not(unix), allow(dead_code))] // read by the unix-only verbs
     pub fn paired(&self) -> PathBuf {
         self.at("/var/lib/intentic-os/paired")
+    }
+
+    /// The kernel's power supplies, one folder each: a battery, its charger, a wireless mouse's (os/power.rs).
+    #[cfg_attr(not(unix), allow(dead_code))] // read by the unix-only verbs
+    pub fn power_supplies(&self) -> PathBuf {
+        self.at("/sys/class/power_supply")
     }
 }
 

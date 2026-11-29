@@ -2,18 +2,25 @@
 
 pub mod lock;
 pub mod screen;
+pub mod status;
 
 #[cfg(target_os = "linux")]
 mod ipc;
 #[cfg(target_os = "linux")]
 mod spaces;
 
+use tauri::Manager;
+
+use crate::setup_link::{SandboxAt, ShellTarget};
+
 pub fn start(app: &tauri::AppHandle) {
-    #[cfg(target_os = "linux")]
-    if crate::os::kiosk() {
-        spaces::start(app);
+    if !crate::os::kiosk() {
+        return;
     }
-    let _ = app;
+    // The page draws the system bar, from what this reads for it.
+    status::start(app);
+    #[cfg(target_os = "linux")]
+    spaces::start(app);
 }
 
 pub fn roster_changed(app: &tauri::AppHandle) {
@@ -26,26 +33,56 @@ pub fn roster_changed(app: &tauri::AppHandle) {
 
 /// The frame has just drawn a face (frame.rs `show`).
 pub fn face_shown(window: &tauri::Window) {
-    #[cfg(target_os = "linux")]
-    if crate::os::kiosk() {
-        spaces::face_shown(window);
+    if !crate::os::kiosk() {
+        return;
     }
-    let _ = window;
+    #[cfg(target_os = "linux")]
+    spaces::face_shown(window);
+    // The face drawn hears the system's status again, in case its page loaded after it was last told.
+    if window.label() == crate::frame::FRAME {
+        status::push(window.app_handle());
+    }
 }
 
-pub fn open(app: &tauri::AppHandle, target: crate::setup_link::ShellTarget) {
+/// A page that draws the system bar has started listening (`intentic://shell?status=hello`): it hears the system's
+/// status now, and swaybar's text bar, which it replaces, is put away (spaces.rs). Nothing outside kiosk mode.
+pub fn status_hello(app: &tauri::AppHandle) {
+    if !crate::os::kiosk() {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    spaces::put_text_bar_away();
+    status::push(app);
+}
+
+/// The editor's path to `at` in the sandbox `id`: its home, its agents, or one of its apps at one of its views (the
+/// editor's `/ext/:ext/:key?`). An app and a view are checked as a shell link reads them (setup_link.rs), so neither
+/// can be a second segment or `..`. Pure.
+pub(crate) fn sandbox_path(id: &str, at: &SandboxAt) -> String {
+    let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+    match at {
+        SandboxAt::Home => format!("/?sandbox={id}"),
+        SandboxAt::Agents => format!("/agents?sandbox={id}"),
+        SandboxAt::App { app, view: None } => format!("/ext/{app}?sandbox={id}"),
+        SandboxAt::App {
+            app,
+            view: Some(view),
+        } => format!("/ext/{app}/{view}?sandbox={id}"),
+    }
+}
+
+pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
         spaces::open(app, target);
         return;
     }
     match target {
-        crate::setup_link::ShellTarget::Device => crate::windows::show_device(
+        ShellTarget::Device => crate::windows::show_device(
             app,
             crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
         ),
-        crate::setup_link::ShellTarget::Sandbox { id, agents } => {
-            use tauri::Manager;
+        ShellTarget::Sandbox { id, at } => {
             // A stale bar cannot take the account somewhere it no longer lists.
             if app
                 .state::<crate::state::AppState>()
@@ -57,12 +94,50 @@ pub fn open(app: &tauri::AppHandle, target: crate::setup_link::ShellTarget) {
                 crate::windows::show_workspace_at(
                     app,
                     crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
-                    Some(&format!(
-                        "/{}?sandbox={id}",
-                        if agents { "agents" } else { "" }
-                    )),
+                    Some(&sandbox_path(&id, &at)),
                 );
             }
         }
+        // The web's Space is the kiosk session's: anywhere else the reader has a browser of their own.
+        ShellTarget::Web => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sandbox_link_becomes_the_editors_own_path() {
+        assert_eq!(sandbox_path("box_2", &SandboxAt::Home), "/?sandbox=box_2");
+        assert_eq!(
+            sandbox_path("box_2", &SandboxAt::Agents),
+            "/agents?sandbox=box_2"
+        );
+        assert_eq!(
+            sandbox_path(
+                "box_2",
+                &SandboxAt::App {
+                    app: "pipelines".into(),
+                    view: None
+                }
+            ),
+            "/ext/pipelines?sandbox=box_2"
+        );
+        assert_eq!(
+            sandbox_path(
+                "box_2",
+                &SandboxAt::App {
+                    app: "pipelines".into(),
+                    view: Some("runs.v2".into())
+                }
+            ),
+            "/ext/pipelines/runs.v2?sandbox=box_2"
+        );
+        // An id from the roster rather than a link is escaped, so it stays one query value.
+        assert_eq!(
+            sandbox_path("a&b=c", &SandboxAt::Home),
+            "/?sandbox=a%26b%3Dc"
+        );
     }
 }

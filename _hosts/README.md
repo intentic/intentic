@@ -80,6 +80,7 @@ machine that is not Intentic OS (no `/usr/lib/intentic-os/release.json`).
 | `ic os network wifi forget -- <ssid>`, `wifi on\|off` | Forgets a network's saved profile; turns Wi-Fi on or off | polkit rule |
 | `ic os sound status --json` | `{"volume": 0-100, "muted", "output"}` of what plays now | no |
 | `ic os sound set [--volume N] [--mute\|--unmute] [--json]`, `sound outputs --json`, `sound output <id>` | The volume and mute; every speaker and headphone, and which one plays | no |
+| `ic os power status --json` | The battery, from `/sys/class/power_supply`: `{"battery": bool, "percent": 0-100\|null, "charging": bool\|null}`; no battery reads `{false, null, null}` | no |
 | `ic os display list --json`, `display set <output> [--mode WxH@Hz] [--scale N]` | The screens, their modes and scale; a change kept in `/etc/intentic/sway.d/50-display.conf` and shown at once. Exit 4 on the server edition | no |
 | `ic os keyboard status\|layouts --json`, `keyboard set <layout> [--variant v]` | The keyboard layout, xkb's list of them; a change kept in `/etc/intentic/sway.d/40-keyboard.conf` and applied at once. Exit 4 on the server edition | no |
 | `ic os drives list --json` | The USB drives and memory cards plugged in, never the machine's own disks | no |

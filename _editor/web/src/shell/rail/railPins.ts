@@ -34,6 +34,14 @@ export interface RailPins {
     readonly toggle: (to: string) => void;
 }
 
+/** The tiles pinned on another sandbox's rail, by their keys: the dock of Intentic OS reads the personal sandbox's. */
+export const pinnedOn = (sandboxId: () => string | undefined): ComputedRef<ReadonlySet<string>> =>
+    computed(() => {
+        void writes.value;
+        const id = sandboxId();
+        return id === undefined ? new Set<string>() : readPins(id);
+    });
+
 export function useRailPins(): RailPins {
     const { activeSandboxId } = useSandbox();
     const pinned = computed<ReadonlySet<string>>(() => {

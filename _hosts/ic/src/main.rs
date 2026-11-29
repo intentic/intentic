@@ -234,6 +234,9 @@ enum OsCommand {
     /// The volume, mute, and which speaker or headphones play
     #[command(subcommand)]
     Sound(OsSoundCommand),
+    /// The battery: whether there is one, how full it is, and whether it charges
+    #[command(subcommand)]
+    Power(OsPowerCommand),
     /// The screens: resolution and size (desktop edition; exit 4 on the server edition)
     #[command(subcommand)]
     Display(OsDisplayCommand),
@@ -318,6 +321,16 @@ enum OsSoundCommand {
     Output {
         /// The output's id
         id: u32,
+    },
+}
+
+#[derive(Subcommand)]
+enum OsPowerCommand {
+    /// Whether this machine has a battery, how full it is and whether it charges: {"battery","percent","charging"}
+    Status {
+        /// One line of JSON; every human line goes to stderr
+        #[arg(long)]
+        json: bool,
     },
 }
 
@@ -1986,6 +1999,7 @@ fn run_os(command: OsCommand) -> util::Result<()> {
         }),
         OsCommand::Network(command) => run_os_network(command),
         OsCommand::Sound(command) => run_os_sound(command),
+        OsCommand::Power(OsPowerCommand::Status { json }) => os::power::status(json),
         OsCommand::Display(command) => match command {
             OsDisplayCommand::List { json } => os::display::list(json),
             OsDisplayCommand::Set {
@@ -2817,6 +2831,10 @@ mod tests {
         assert!(matches!(
             os(&["sound", "output", "58"]),
             OsCommand::Sound(OsSoundCommand::Output { id: 58 })
+        ));
+        assert!(matches!(
+            os(&["power", "status", "--json"]),
+            OsCommand::Power(OsPowerCommand::Status { json: true })
         ));
         assert!(matches!(
             os(&["display", "list", "--json"]),

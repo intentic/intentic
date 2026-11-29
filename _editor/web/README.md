@@ -505,6 +505,15 @@ flowchart LR
   `settings/:tab?`, the same Settings hub, open while there is an account. There it leaves out Notifications (a
   sandbox's), and Data hands deleting the account to the workspace, which knows every sandbox it must leave first. The
   routes are kept in the hash (`files/local#/device`), since the app serves that page at one address only.
+- **On Intentic OS.** When the desktop app is a machine's whole screen (`osShell` on `__INTENTIC_DESKTOP__`,
+  `shell/os/osShell.ts`), `ShellDesktop.vue` and `local/LocalShell.vue` lay out three more places around the page: the
+  rail stays folded onto the open sandbox and never unrolls; a system bar across the top beside it
+  (`shell/os/OsBar.vue`) holds every sandbox in the reader's order, which is Super+1–9's, and this computer's state and
+  clock as the app pushes them (`intentic-os-status`); a dock along the foot (`shell/os/OsDock.vue`) holds the account
+  control (`shell/AccountPanel.vue`, `place="dock"`, whose menu also picks the reader's own sandbox:
+  `models/home/personalSandbox.ts`), that sandbox's apps (`shell/os/personalApps.ts`, read in its scope) and the web.
+  Every press there is an `intentic://shell` link, so the app moves its window to that sandbox's Space
+  (docs/architecture/os.md, "The screen").
 - **On a phone.** `ShellMobile.vue` shows one screen at a time, and has no tab bar. The first screen is the agents
   board of the sandbox open last (Home's list of sandboxes only with none open yet; `rootLanding`), with the desktop's
   rail down its left

@@ -399,8 +399,9 @@ fn ic_os(
     Ok(ran)
 }
 
-/// What the status read comes to: none where ic says this is not Intentic OS.
-fn read_status(image: &Image) -> Result<Option<Value>, String> {
+/// What the status read comes to: none where ic says this is not Intentic OS. BLOCKING; the shell's status feed reads
+/// whether an update is staged from it too (shell/status.rs).
+pub(crate) fn read_status(image: &Image) -> Result<Option<Value>, String> {
     let ran = ic_os(image, &STATUS_ARGS, STATUS_LIMIT)?;
     if ran.code == Some(EXIT_NOT_OS) {
         return Ok(None);

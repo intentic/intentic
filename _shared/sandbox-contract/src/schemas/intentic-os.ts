@@ -201,6 +201,17 @@ export type IntenticOsSoundOutput = z.infer<typeof IntenticOsSoundOutputSchema>;
 export const IntenticOsSoundOutputsSchema = z.object({ outputs: z.array(IntenticOsSoundOutputSchema) });
 export type IntenticOsSoundOutputs = z.infer<typeof IntenticOsSoundOutputsSchema>;
 
+// `ic os power status --json`: whether this machine has a battery of its own (a mouse's or a headset's is not one), how
+// full it is, 0-100, and whether it charges: true while it charges or sits full on the charger, false while it runs down
+// or is held at a charge limit. `percent` and `charging` are null where the battery does not say, and with no battery.
+// The status bar reads exactly this.
+export const IntenticOsPowerStatusSchema = z.object({
+    battery: z.boolean(),
+    percent: percent.nullable(),
+    charging: z.boolean().nullable(),
+});
+export type IntenticOsPowerStatus = z.infer<typeof IntenticOsPowerStatusSchema>;
+
 // A screen's mode: pixels across and down, and how many times a second it redraws (Hz, to three decimals).
 export const IntenticOsDisplayModeSchema = z.object({
     width: z.number().int().positive(),
@@ -349,6 +360,7 @@ export const icOsSoundSetArgs = (change: { readonly volume?: number; readonly mu
 };
 export const icOsSoundOutputsArgs = (): string[] => ["os", "sound", "outputs", "--json"];
 export const icOsSoundOutputArgs = (id: number): string[] => ["os", "sound", "output", String(z.number().int().nonnegative().parse(id))];
+export const icOsPowerStatusArgs = (): string[] => ["os", "power", "status", "--json"];
 
 export const icOsDisplayListArgs = (): string[] => ["os", "display", "list", "--json"];
 export const icOsDisplaySetArgs = (output: string, change: { readonly mode?: IntenticOsDisplayMode; readonly scale?: number }): string[] => {

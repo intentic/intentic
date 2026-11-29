@@ -150,7 +150,7 @@ pub(super) static QUITTING: AtomicBool = AtomicBool::new(false);
 
 /// Only local windows keep the question: the workspace's × hides it and a floating panel's docks, so neither loses
 /// anything by closing. The main window's × hides it too, but Quit still ends it, so it keeps the question as well.
-pub(super) fn is_local_window(label: &str) -> bool {
+pub(crate) fn is_local_window(label: &str) -> bool {
     label == HOME || label.starts_with(crate::local::FILES)
 }
 

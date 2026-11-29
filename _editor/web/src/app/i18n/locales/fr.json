@@ -13968,6 +13968,21 @@
         },
         "railTools": {
             "nearLimit": "Proche de la limite"
+        },
+        "os": {
+            "shortcut": "Super+{number}",
+            "update": "Une mise à jour est prête",
+            "offline": "Hors ligne",
+            "wired": "Réseau filaire",
+            "wifiUnnamed": "Wi-Fi",
+            "wifi": "Wi-Fi : {name}",
+            "muted": "Son coupé",
+            "volume": "Son {percent} %",
+            "battery": "Batterie {percent} %",
+            "charging": "En charge, {percent} %",
+            "dock": "Vos apps",
+            "yourSandbox": "Votre sandbox",
+            "web": "Web"
         }
     },
     "terminal": {

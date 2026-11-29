@@ -44,4 +44,6 @@ export const STATUS_GLYPHS = {
     "moon-fill": { outline: ``, solid: `M21 14a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z` },
     "volume-up": { outline: `M3 9h4l6-5v16l-6-5H3Z M17 8c2 2 2 6 0 8 M19 4c4 4 4 12 0 16` },
     "volume-off": { outline: `M3 9h4l6-5v16l-6-5H3Z M17 9l5 6 M22 9l-5 6` },
+    // A battery on its side, its charge a block inside: the system bar's, on a machine that has one.
+    battery: { outline: `M2 7h17v10H2Z M22 10v4`, solid: `M5 10h8v4H5Z` },
 } satisfies Record<string, Glyph>;

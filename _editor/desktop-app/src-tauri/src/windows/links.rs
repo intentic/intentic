@@ -22,6 +22,8 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 pub fn handle_link(app: &AppHandle, link: &str, source: Source) {
     match parse_link(link, source) {
         Some(Link::Shell(target)) => crate::shell::open(app, target),
+        // A page that draws the system bar has started listening: the status as it stands (shell/status.rs).
+        Some(Link::ShellStatus) => crate::shell::status_hello(app),
         // `stay` (Home drawing the run itself) is every setup's way now, so it is read and needs nothing more.
         Some(Link::Setup { args, stay: _ }) => match source {
             // A project's setup gets the folder this app parked for it, and only here (project.rs).

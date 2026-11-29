@@ -840,6 +840,7 @@
 "IntenticOsKeyboardVariantSchema": {"additionalProperties":false,"properties":{"name":{"type":"string"},"variant":{"type":"string"}},"required":["variant","name"],"type":"object"},
 "IntenticOsNetworkKindSchema": {"enum":["wifi","ethernet","none"],"type":"string"},
 "IntenticOsNetworkStatusSchema": {"additionalProperties":false,"properties":{"connected":{"type":"boolean"},"kind":{"enum":["wifi","ethernet","none"],"type":"string"},"name":{"type":["string","null"]},"signal":{"anyOf":[{"maximum":100,"minimum":0,"type":"integer"},{"type":"null"}]}},"required":["connected","kind","name","signal"],"type":"object"},
+"IntenticOsPowerStatusSchema": {"additionalProperties":false,"properties":{"battery":{"type":"boolean"},"charging":{"type":["boolean","null"]},"percent":{"anyOf":[{"maximum":100,"minimum":0,"type":"integer"},{"type":"null"}]}},"required":["battery","percent","charging"],"type":"object"},
 "IntenticOsReleaseSchema": {"additionalProperties":false,"properties":{"channel":{"minLength":1,"type":"string"},"edition":{"minLength":1,"type":"string"},"name":{"type":"string"},"repository":{"type":"string"},"version":{"minLength":1,"type":"string"}},"required":["name","edition","version","channel"],"type":"object"},
 "IntenticOsSandboxSlugSchema": {"pattern":"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$","type":"string"},
 "IntenticOsScaleSchema": {"maximum":4,"minimum":0.5,"type":"number"},

@@ -246,7 +246,9 @@ pub fn show(
         if let Some(title) = title {
             let _ = held.set_title(&title);
         }
-        // In kiosk mode sway tiles the frame below the system bar. Fullscreen would hide that bar.
+        // In kiosk mode sway tiles the frame to fill its Space, and the page draws the system bar: swaybar's text bar is
+        // put away once the page drawing it says hello (shell/spaces.rs) and comes back when the app exits (kiosk-app).
+        // Not fullscreen, which would cover the sandbox windows tiled beside it, and the text bar whenever that one is up.
         if crate::os::kiosk() {
             let _ = held.set_fullscreen(false);
         }

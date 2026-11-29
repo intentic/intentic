@@ -28,6 +28,9 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// machineFace is true only for the workspace window, on a build that ships the face (machine_face.rs `FACE_BUILT`) and a
 /// computer that hosts sandboxes: the hosted page then offers this computer's sandboxes when it cannot reach the platform,
 /// through `intentic://machine-face` (setup_link.rs), which only the workspace window is heard on.
+/// osShell says this app is Intentic OS's screen (os.rs `kiosk`): every page then draws the system bar and the dock itself
+/// from the status the app pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
+/// `intentic://shell?status=hello`.
 pub(super) fn workspace_init_script(
     install_id: &str,
     update: Option<&str>,
@@ -39,11 +42,12 @@ pub(super) fn workspace_init_script(
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
         cfg!(windows),
+        crate::os::kiosk(),
         crate::launch::telemetry_internal()
     )
 }
@@ -189,6 +193,15 @@ mod tests {
         assert!(
             workspace_init_script("install-1", None, true, false).contains("machineFace: false")
         );
+    }
+
+    /// Every page the app builds, the workspace's and each local window's, draws the system bar itself only on this word:
+    /// the app is Intentic OS's screen, and pushes it the system's status (shell/status.rs).
+    #[test]
+    fn every_page_is_told_whether_the_app_is_the_os_shell() {
+        let shell = format!("osShell: {},", crate::os::kiosk());
+        assert!(workspace_init_script("install-1", None, true, true).contains(&shell));
+        assert!(workspace_init_script("install-1", None, false, false).contains(&shell));
     }
 
     /// The page offers the app's notifications in its settings, and sends them, only on this word (desktop.ts

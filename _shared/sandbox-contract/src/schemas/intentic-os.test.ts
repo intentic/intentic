@@ -18,6 +18,7 @@ import {
     icOsKeyboardSetArgs,
     icOsKeyboardStatusArgs,
     icOsNetworkStatusArgs,
+    icOsPowerStatusArgs,
     icOsSoundOutputArgs,
     icOsSoundOutputsArgs,
     icOsSoundSetArgs,
@@ -33,6 +34,7 @@ import {
     IntenticOsKeyboardLayoutsSchema,
     IntenticOsKeyboardStatusSchema,
     IntenticOsNetworkStatusSchema,
+    IntenticOsPowerStatusSchema,
     IntenticOsSoundOutputsSchema,
     IntenticOsSoundStatusSchema,
     IntenticOsWifiListSchema,
@@ -126,6 +128,7 @@ test("every settings answer in the golden reads back field for field", () => {
         wifiList: IntenticOsWifiListSchema,
         soundStatus: IntenticOsSoundStatusSchema,
         soundOutputs: IntenticOsSoundOutputsSchema,
+        powerStatus: IntenticOsPowerStatusSchema,
         displayList: IntenticOsDisplayListSchema,
         keyboardStatus: IntenticOsKeyboardStatusSchema,
         keyboardLayouts: IntenticOsKeyboardLayoutsSchema,
@@ -144,11 +147,14 @@ test("every settings answer in the golden reads back field for field", () => {
     }
 });
 
-test("the status bar's two shapes are exactly what it reads, and nothing looser", () => {
+test("the status bar's three shapes are exactly what it reads, and nothing looser", () => {
     expect(IntenticOsNetworkStatusSchema.safeParse({ connected: true, kind: "wifi", name: "x", signal: 101 }).success).toBe(false);
     expect(IntenticOsNetworkStatusSchema.safeParse({ connected: true, kind: "cellular", name: "x", signal: null }).success).toBe(false);
     expect(IntenticOsSoundStatusSchema.safeParse({ volume: -1, muted: false, output: null }).success).toBe(false);
     expect(IntenticOsSoundStatusSchema.safeParse({ volume: 40.5, muted: false, output: null }).success).toBe(false);
+    expect(IntenticOsPowerStatusSchema.safeParse({ battery: true, percent: 101, charging: false }).success).toBe(false);
+    expect(IntenticOsPowerStatusSchema.safeParse({ battery: true, percent: 80, charging: "yes" }).success).toBe(false);
+    expect(IntenticOsPowerStatusSchema.safeParse({ battery: true, percent: 80 }).success).toBe(false);
 });
 
 test("the exit codes a caller tells apart are distinct", () => {
@@ -172,6 +178,7 @@ test("the settings argv is ic's own verbs, and a password never rides on it", ()
     expect(icOsSoundSetArgs({ muted: true })).toEqual(["os", "sound", "set", "--mute", "--json"]);
     expect(icOsSoundOutputsArgs()).toEqual(["os", "sound", "outputs", "--json"]);
     expect(icOsSoundOutputArgs(58)).toEqual(["os", "sound", "output", "58"]);
+    expect(icOsPowerStatusArgs()).toEqual(["os", "power", "status", "--json"]);
     expect(icOsDisplayListArgs()).toEqual(["os", "display", "list", "--json"]);
     expect(icOsDisplaySetArgs("DP-2", { mode: { width: 1920, height: 1080, refresh: 59.94 } })).toEqual([
         "os",

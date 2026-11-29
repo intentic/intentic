@@ -90,6 +90,12 @@
     },
     { "outputs": [] }
   ],
+  "powerStatus": [
+    { "battery": true, "percent": 80, "charging": false },
+    { "battery": true, "percent": 100, "charging": true },
+    { "battery": true, "percent": null, "charging": null },
+    { "battery": false, "percent": null, "charging": null }
+  ],
   "displayList": [
     {
       "outputs": [
