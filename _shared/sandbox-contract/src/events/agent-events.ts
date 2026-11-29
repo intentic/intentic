@@ -71,6 +71,13 @@ export const AgentErrorCodeSchema = z.enum([
     // The turn names a model endpoint (`endpoint/<id>`) nobody has connected here any more: its capability was removed
     // since the conversation last ran on it, refused before sending; the words wait for another model, or the endpoint.
     "endpoint-gone",
+    // The turn names an effort its model's endpoint does not take (the endpoint's Reasoning field lists the ones it
+    // does), refused before sending; the words wait for another effort, `/effort default`, or another model.
+    "effort-invalid",
+    // The provider refused the request's own parameters rather than the model: a chat template that rejects the effort
+    // or the template arguments it was handed, a value outside a parameter's set. Nothing is filed against the model,
+    // and sending the same request again fails the same way until those parameters change.
+    "request-refused",
     // The privacy shield is on, the provider is untrusted, and the runtime is one it cannot read by content at
     // all (an ACP agent, Pi), refused before sending; the words wait for a covered provider.
     "privacy-unshielded",

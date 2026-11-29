@@ -543,7 +543,8 @@
             "unknownCommand": "Unknown command",
             "warned": "Warning",
             "yourDeletion": "Your deletion",
-            "movedTo": "Moved to {account}"
+            "movedTo": "Moved to {account}",
+            "settingsRefused": "Settings refused"
         },
         "agentsView": {
             "agentResolveConflict": "Have the agent resolve the conflict?",
@@ -3443,7 +3444,11 @@
             "copied": "Copied the last reply.",
             "copyFailed": "Couldn't reach the clipboard.",
             "nothingRunning": "Nothing is running.",
-            "unavailable": "/{name} isn't available to you here."
+            "unavailable": "/{name} isn't available to you here.",
+            "effortDefault": "Effort cleared: the model uses its own default.",
+            "effortDefaultDeclared": "Effort cleared: the model runs at {level}, the default its endpoint declares.",
+            "noEffortEndpoint": "“{endpoint}” lists no effort values for this model. Add them as allowedEfforts in the endpoint's Reasoning field, on its card under Connections.",
+            "noEffortOmitted": "“{endpoint}” sends no effort for this model: its Reasoning field says omit. Change that field, on the endpoint's card under Connections, to choose one."
         },
         "chatContinueStrip": {
             "aboutTokens": "~{tokens} tokens",
@@ -3780,7 +3785,8 @@
             "learnMore": "Learn more",
             "copyDetails": "Copy details",
             "copyValue": "Copy {name}",
-            "workspaceBroken": "The workspace copy can't be set up; sending again fails the same way."
+            "workspaceBroken": "The workspace copy can't be set up; sending again fails the same way.",
+            "settings": "The model refused the settings this turn sent it."
         },
         "chatJobRow": {
             "ended": "Ended after {elapsed}",
@@ -4646,7 +4652,11 @@
             "fast": "fast",
             "fastSpeed": "Fast speed",
             "noThinking": "no thinking",
-            "thinking": "thinking"
+            "thinking": "thinking",
+            "directOnly": "This loop drops {settings} from the Reasoning field of “{endpoint}”. Pick OpenCode, which talks to the endpoint directly, to send them.",
+            "directThinking": "the Thinking switch",
+            "directBudget": "the token budget",
+            "directTemplateArgs": "template arguments"
         },
         "planLimitBand": {
             "blocked": "can't serve",

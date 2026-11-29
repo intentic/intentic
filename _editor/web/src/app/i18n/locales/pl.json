@@ -543,7 +543,8 @@
             "unknownCommand": "Nieznane polecenie",
             "warned": "Ostrzeżenie",
             "yourDeletion": "Twoje usunięcie",
-            "movedTo": "Przeniesiono na {account}"
+            "movedTo": "Przeniesiono na {account}",
+            "settingsRefused": "Ustawienia odrzucone"
         },
         "agentsView": {
             "agentResolveConflict": "Niech agent rozwiąże konflikt?",
@@ -3443,7 +3444,11 @@
             "copied": "Skopiowano ostatnią odpowiedź.",
             "copyFailed": "Nie udało się dostać do schowka.",
             "nothingRunning": "Nic nie jest uruchomione.",
-            "unavailable": "/{name} nie jest tu dla Ciebie dostępne."
+            "unavailable": "/{name} nie jest tu dla Ciebie dostępne.",
+            "effortDefault": "Wysiłek wyczyszczony: model używa własnego domyślnego.",
+            "effortDefaultDeclared": "Wysiłek wyczyszczony: model działa na poziomie {level}, domyślnym zadeklarowanym przez jego endpoint.",
+            "noEffortEndpoint": "„{endpoint}” nie podaje żadnych wartości wysiłku dla tego modelu. Dodaj je jako allowedEfforts w polu Reasoning endpointu, na jego karcie w Połączeniach.",
+            "noEffortOmitted": "„{endpoint}” nie wysyła wysiłku dla tego modelu: jego pole Reasoning mówi omit. Zmień to pole na karcie endpointu w Połączeniach, aby go wybrać."
         },
         "chatContinueStrip": {
             "aboutTokens": "tokeny: ~{tokens}",
@@ -3780,7 +3785,8 @@
             "learnMore": "Dowiedz się więcej",
             "copyDetails": "Kopiuj szczegóły",
             "copyValue": "Kopiuj: {name}",
-            "workspaceBroken": "Nie da się przygotować kopii przestrzeni roboczej; ponowne wysłanie skończy się tak samo."
+            "workspaceBroken": "Nie da się przygotować kopii przestrzeni roboczej; ponowne wysłanie skończy się tak samo.",
+            "settings": "Model odrzucił ustawienia, z którymi wysłano tę turę."
         },
         "chatJobRow": {
             "ended": "Zakończone po {elapsed}",
@@ -4646,7 +4652,11 @@
             "fast": "szybko",
             "fastSpeed": "Wysokie tempo",
             "noThinking": "bez myślenia",
-            "thinking": "myślenie"
+            "thinking": "myślenie",
+            "directOnly": "Ta pętla pomija {settings} z pola Reasoning endpointu „{endpoint}”. Wybierz OpenCode, który rozmawia z endpointem bezpośrednio, aby je wysłać.",
+            "directThinking": "przełącznik Thinking",
+            "directBudget": "budżet tokenów",
+            "directTemplateArgs": "argumenty szablonu"
         },
         "planLimitBand": {
             "blocked": "nie może obsłużyć",

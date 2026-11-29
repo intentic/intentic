@@ -1,4 +1,6 @@
 import type { SDKAssistantMessage } from "@anthropic-ai/claude-agent-sdk";
+import { parseJsonOr } from "@intentic/base/json";
+import { z } from "zod";
 import type { AgentEvent, AgentErrorCode } from "@intentic/sandbox-contract/events/agent-events";
 import type { TurnAllowance } from "../../providers/harness-credentials.js";
 import type { FleetCapacity } from "@intentic/sandbox-contract/models/plan-pools";
@@ -10,6 +12,7 @@ import {
     isEntitlementRefusalText,
     isOutOfCreditText,
     isRateLimited,
+    isRequestParameterRefusalText,
     isUnsentParameterRefusalText,
     mentionsSpentAllowance,
     versionFloorOf,
@@ -171,12 +174,39 @@ export const modelUnavailableFrame = (model: string, refusal: string): ErrorEven
     if (isOutOfCreditText(refusal)) {
         return keyOutOfCreditFrame(refusal);
     }
+    // The translator wraps a template's or a parameter's refusal in the same credential envelope as a plan's: read last,
+    // after every refusal that is about the key, so only the request's own fault escapes the model's filing.
+    if (isRequestParameterRefusalText(refusal)) {
+        return requestRefusedFrame(refusal);
+    }
     return {
         kind: "error",
         code: "model-unavailable",
         message: `${refusal} Nothing here can retry past that: pick another model for this chat (${model} is off the list until the plan covers it).`,
     };
 };
+
+// An upstream's error body as the translator relays it after "last upstream error:", read for the sentence inside it; any
+// other text stands as it was said.
+const UpstreamBodySchema = z.object({ error: z.object({ message: z.string() }).optional(), message: z.string().optional() });
+const causeSentence = (cause: string): string => {
+    const body = UpstreamBodySchema.safeParse(parseJsonOr(cause.trim(), undefined)).data;
+    return (body?.error?.message ?? body?.message ?? cause).trim().replace(/[.!]+$/u, "");
+};
+
+// The provider refused the request's parameters, not the model (isRequestParameterRefusalText): the upstream's own cause
+// is said, and nothing is filed against the model, which serves any request it can read. Sent again unchanged it fails
+// the same way, so the way on is the settings: the chat's effort, or the endpoint's Reasoning field that declares what
+// its models take.
+const requestRefusedFrame = (cause: string): ErrorEvent => ({
+    kind: "error",
+    code: "request-refused",
+    message:
+        `The model's server refused this request's settings, not the model (${causeSentence(cause)}). ` +
+        "Sending it again fails the same way: pick another effort for this chat (/effort default clears one you set), " +
+        "or, on a model endpoint, correct what its Reasoning field declares.",
+    own: true,
+});
 
 // A key with no credit left: coded as the key it is, like a dead key, so the chat offers another model rather than a
 // Continue into the same refusal, and nothing is filed against the model, which every key's balance would hide.
@@ -293,6 +323,10 @@ const sentenceFrame = (explained: string, category: SDKAssistantMessage["error"]
     if (isUnsentParameterRefusalText(explained)) {
         return unsentParameterFrame(explained);
     }
+    // The 4xx that is: a template or a parameter set refusing what the request carried.
+    if (isRequestParameterRefusalText(explained)) {
+        return requestRefusedFrame(explained);
+    }
     return { kind: "error", message: explained };
 };
 
@@ -326,6 +360,11 @@ export const codedFailure = (frame: ErrorEvent, rules: readonly FailureRule[] = 
     // A key with no credit left, whichever loop ran it: worded as the key, never a rate limit's wait for a reopen.
     if (isOutOfCreditText(said)) {
         return keyOutOfCreditFrame(sentenceOf(said, frame.message));
+    }
+    // A template or a parameter set refusing what the request carried, whichever loop sent it: before the runtime's own
+    // rules, which read a sentence naming the model (OpenCode's "Model unavailable") as the model being gone.
+    if (isRequestParameterRefusalText(said)) {
+        return requestRefusedFrame(sentenceOf(said, frame.message));
     }
     const own = rules.find(([recognizes]) => recognizes(said));
     if (own !== undefined) {

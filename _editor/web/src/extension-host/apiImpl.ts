@@ -85,8 +85,8 @@ const named = (selection: {
     readonly fast?: boolean | undefined;
 }): PickedModel => {
     const { provider, model, account, harness, effort, thinking, fast } = selection;
-    const effortLabel = effortLabelOf(effort, provider, model, thinking);
-    const ladder = effortRungOf(effort, provider, model, thinking);
+    const effortLabel = effortLabelOf(effort, provider, model, thinking, harness);
+    const ladder = effortRungOf(effort, provider, model, thinking, harness);
     return {
         provider,
         model,

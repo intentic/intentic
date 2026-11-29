@@ -1,3 +1,4 @@
+import { routedRefusal } from "../../providers/routed-refusal.js";
 import { modelUnavailableFrame } from "./error-frames.js";
 
 /* A routed refusal that is really a spent allowance must not be filed as the model being off the plan: that hides the
@@ -20,4 +21,49 @@ test("a refused API key is said as the key, not as the model being off the plan"
     expect(frame).toMatchObject({ code: "model-unavailable" });
     expect(frame.message).toContain("refused the API key");
     expect(frame.message).not.toContain("until the plan covers it");
+});
+
+/* A chat template refusing what the request carried (an old pin's effort, a template argument) reaches the retry probe
+   inside the translator's credential envelope, the same one a plan refusal wears: filed as the model being off the plan,
+   it hid a working model for a day. It is said with the upstream's own cause, and nothing is filed against the model. */
+
+// The translator's envelope once it benched the endpoint's credential over the template's 500, as the probe reads it.
+const TEMPLATE_IN_ENVELOPE = JSON.stringify({
+    type: "error",
+    error: {
+        type: "api_error",
+        message:
+            "auth_unavailable: no auth available (providers=lab, model=lab/gpt-oss:20b; last upstream error: " +
+            '{"error":{"code":500,"message":"Error rendering chat template: raise_exception(\'reasoning_effort must be low, medium or high, got 27b\')","type":"server_error"}})',
+    },
+});
+
+test("a template's refusal inside the credential envelope shows the upstream cause and benches nothing", () => {
+    const refusal = routedRefusal(TEMPLATE_IN_ENVELOPE);
+    expect(refusal).toEqual(expect.any(String));
+    const frame = modelUnavailableFrame("lab/gpt-oss:20b", refusal ?? "");
+    expect(frame).toMatchObject({ kind: "error", code: "request-refused", own: true });
+    expect(frame.message).toContain("Error rendering chat template: raise_exception('reasoning_effort must be low, medium or high, got 27b')");
+    expect(frame.message).toContain("/effort default");
+    expect(frame.message).not.toContain("off the list");
+});
+
+test.each([
+    ["vLLM's validation of the effort", "1 validation error for ChatCompletionRequest\nreasoning_effort\n  Input should be 'low', 'medium' or 'high' [type=literal_error, input_value='max']"],
+    ["OpenAI's unsupported value", "Unsupported value: 'reasoning_effort' does not support 'max' with this model. Supported values are: 'low', 'medium', and 'high'."],
+    ["Ollama's reasoning value", 'invalid reasoning value: "max" (must be "high", "medium", "low", true or false)'],
+    ["llama.cpp's template exception", "Jinja Exception: Unknown argument enable_thinking for this template"],
+])("%s is the request's fault, not the model's", (_case, refusal) => {
+    expect(modelUnavailableFrame("lab/m", refusal)).toMatchObject({ code: "request-refused" });
+});
+
+// The genuine refusals keep their own reading, whatever template or parameter words ride beside them.
+test.each([
+    ["a plan without the model", "Your plan does not have access to this model.", "model-unavailable"],
+    ["a model the server does not have", "model_not_found: the model `qwen3:32b` does not exist, unsupported value", "model-unavailable"],
+    ["a dead key", "invalid x-api-key", "model-unavailable"],
+    ["a spent key", "Your credit balance is too low to access the Anthropic API.", "model-unavailable"],
+    ["a spent allowance", "Failed to authenticate. API Error: 403 You've reached your 5-hour usage limit.", "rate_limit"],
+])("%s keeps its classification", (_case, refusal, code) => {
+    expect(modelUnavailableFrame("lab/m", refusal)).toMatchObject({ code });
 });

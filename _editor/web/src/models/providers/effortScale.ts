@@ -1,6 +1,7 @@
 import { providerTraits } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { capabilitiesOf, type CatalogOption, effortAllowed, EFFORT_TIERS } from "@intentic/sandbox-contract/models/agent-catalog";
+import { profileEfforts, type ResolvedReasoning, runtimeEfforts } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { NATIVE_PROVIDERS, type NativeProvider } from "@intentic/sandbox-contract/models/provider-specs";
 import { keyedBeside, providerModels } from "./providerCatalog";
 import { t } from "@intentic/ui/i18n";
@@ -44,22 +45,53 @@ const publishedEfforts = (provider: AgentProvider, modelId: string | undefined):
     return efforts !== undefined && efforts.length > 0 ? efforts : undefined;
 };
 
-// Reasoning levels for a provider+model: live catalog tiers when reported, else the floor. A key's model reads its own
-// endpoint's catalog first, then the same model's row on the sign-in it sits beside, then that sign-in's floor.
-// `thinking` undefined is a third state (unpinned, not off); empty for an ACP agent and for an endpoint no vendor owns.
-export const effortsFor = (provider: AgentProvider, modelId: string | undefined, thinking: boolean | undefined): CatalogOption[] => {
-    const owner = ladderOwner(provider);
-    if (owner === undefined) {
-        return [];
+// What an endpoint's Reasoning field declares for one of its models, as the daemon stamped it on the catalog row;
+// undefined for any other provider and for a model the field does not profile.
+export const reasoningOf = (provider: AgentProvider, modelId: string | undefined): ResolvedReasoning | undefined =>
+    (providerModels.value[provider] ?? []).find((option) => option.value === modelId)?.reasoning;
+
+// The ladder before the thinking rule: an endpoint's declared tiers where its Reasoning field names any (none under
+// `omit`), else live catalog tiers when reported, else the floor. A key's model reads its own endpoint's catalog first,
+// then the same model's row on the sign-in it sits beside, then that sign-in's floor. An inherit profile with no list
+// leaves all of that as it was, a vendor key's inherited ladder included.
+const ladderOf = (provider: AgentProvider, modelId: string | undefined, runtime: ReturnType<typeof capabilitiesOf>["runtime"]): readonly string[] => {
+    const declared = profileEfforts(reasoningOf(provider, modelId), runtime);
+    if (declared !== undefined) {
+        // Weakest first whatever order the field lists them in, so the meter climbs the way every other ladder does.
+        return declared.toSorted((left, right) => EFFORT_TIERS.indexOf(left) - EFFORT_TIERS.indexOf(right));
     }
-    const scale = publishedEfforts(provider, modelId) ?? publishedEfforts(owner, modelId) ?? floorFor(owner);
-    return scale.filter((value) => effortAllowed(value, owner, thinking)).map((value) => ({ label: EFFORT_LABELS[value]?.() ?? value, value }));
+    const owner = ladderOwner(provider);
+    return owner === undefined ? [] : (publishedEfforts(provider, modelId) ?? publishedEfforts(owner, modelId) ?? floorFor(owner));
+};
+
+// Reasoning levels for a provider+model on the loop that runs it, weakest first. `thinking` undefined is a third state
+// (unpinned, not off); empty for an ACP agent and for an endpoint no vendor owns and no Reasoning field profiles. A tier
+// the loop cannot put on the wire is never offered: the Claude Code loop has no spelling for `minimal` or `ultra`.
+export const effortsFor = (
+    provider: AgentProvider,
+    modelId: string | undefined,
+    thinking: boolean | undefined,
+    harness: AgentHarness = `native`,
+): CatalogOption[] => {
+    const runtime = capabilitiesOf(provider, harness).runtime;
+    const sendable = runtimeEfforts(runtime);
+    const owner = ladderOwner(provider);
+    return ladderOf(provider, modelId, runtime)
+        .filter((value) => sendable === undefined || sendable.includes(value))
+        .filter((value) => owner === undefined || effortAllowed(value, owner, thinking))
+        .map((value) => ({ label: EFFORT_LABELS[value]?.() ?? value, value }));
 };
 
 // The tier a selection actually runs at: the pick itself if offered, else the strongest weaker tier the model has (or
 // its weakest). An off-scale effort lights no segment and sends a tier the runtime never accepted.
-export const clampEffort = (effort: string, provider: AgentProvider, modelId: string | undefined, thinking: boolean | undefined): string => {
-    const offered = effortsFor(provider, modelId, thinking).map((option) => option.value);
+export const clampEffort = (
+    effort: string,
+    provider: AgentProvider,
+    modelId: string | undefined,
+    thinking: boolean | undefined,
+    harness: AgentHarness = `native`,
+): string => {
+    const offered = effortsFor(provider, modelId, thinking, harness).map((option) => option.value);
     if (offered.length === 0 || offered.includes(effort)) {
         return effort;
     }
@@ -80,12 +112,13 @@ export const effortLabelOf = (
     provider: AgentProvider,
     modelId: string | undefined,
     thinking: boolean | undefined,
+    harness: AgentHarness = `native`,
 ): string | undefined => {
     if (effort === undefined || effort === ``) {
         return undefined;
     }
-    const running = clampEffort(effort, provider, modelId, thinking);
-    return effortsFor(provider, modelId, thinking).find((option) => option.value === running)?.label ?? running;
+    const running = clampEffort(effort, provider, modelId, thinking, harness);
+    return effortsFor(provider, modelId, thinking, harness).find((option) => option.value === running)?.label ?? running;
 };
 
 // Where a selection's tier sits on its model's ladder, by the same clamp as its label: the rung the composer's meter
@@ -95,11 +128,12 @@ export const effortRungOf = (
     provider: AgentProvider,
     modelId: string | undefined,
     thinking: boolean | undefined,
+    harness: AgentHarness = `native`,
 ): { readonly rung: number; readonly rungs: number } | undefined => {
     if (effort === undefined || effort === ``) {
         return undefined;
     }
-    const ladder = effortsFor(provider, modelId, thinking);
-    const rung = ladder.findIndex((option) => option.value === clampEffort(effort, provider, modelId, thinking));
+    const ladder = effortsFor(provider, modelId, thinking, harness);
+    const rung = ladder.findIndex((option) => option.value === clampEffort(effort, provider, modelId, thinking, harness));
     return rung === -1 ? undefined : { rung, rungs: ladder.length };
 };

@@ -23,6 +23,10 @@ const CODED: readonly (readonly [string, AgentErrorCode])[] = [
     ["Credit balance is too low", "model-unavailable"],
     ["Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.", "model-unavailable"],
     ["402 Insufficient Balance", "model-unavailable"],
+    // A template or a parameter set refusing what the request carried, on any loop: the settings' fault, nothing filed
+    // against the model (OpenCode's own rules would read "Model unavailable" in the same body as the model being gone).
+    ['Bad Request: {"error":{"message":"Jinja Exception: reasoning_effort must be one of low, medium, high"}}. Model unavailable', "request-refused"],
+    ["Unsupported value: 'reasoning_effort' does not support 'xhigh' with this model.", "request-refused"],
 ];
 
 /* A rate limit whose words show nothing spent: a throttle, an outage marked `throttle` with nothing to file (2026-11-19:

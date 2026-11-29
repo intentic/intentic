@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentHarness, AgentProvider, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import { sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
+import { capabilitiesOf, sendableThinking } from "@intentic/sandbox-contract/models/agent-catalog";
+import { decideEffort } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import type { Services } from "../../../composition.js";
 import { opt } from "../../../opt.js";
 import type { ArmPlan, TurnArmPlan, TurnContext } from "../../providers/adapter.js";
@@ -10,6 +11,7 @@ import { classifyFailure, type ErrorFrame, type FailureQueries } from "../frames
 import { throttleAsOutage } from "../frames/limits/limit-cause.js";
 import { codedFailure } from "../frames/error-frames.js";
 import { recordQueries } from "../frames/failure-queries.js";
+import { servedEndpointModel } from "../../prompt/window/context-budget.js";
 import { fileFailureWrites, providerAnswered } from "../frames/frame-effects.js";
 import { type SealedDeadline, sealedDeadline } from "./sealed-deadline.js";
 import { endedAfterStop } from "../frames/stop-grace.js";
@@ -263,8 +265,18 @@ const answerOf = async (
     throw last ?? deadline.unanswered();
 };
 
-export const runSealedRequest = async (services: Services, ask: SealedAsk): Promise<string> => {
-    assertAgentExecutionContext(ask.execution);
+// A helper job's pinned effort, held to what its model's endpoint declares as a turn's is (decideEffort) but never refused
+// over it: a job nobody watches leaves out an effort its model would not take rather than failing on it, or reaching a
+// template that refuses it in words that read as the model being gone.
+const withSendableEffort = async (services: Services, ask: SealedAsk): Promise<SealedAsk> => {
+    const served = await servedEndpointModel(services, ask.provider, ask.model);
+    const verdict = decideEffort(ask.effort, served?.row.reasoning, capabilitiesOf(ask.provider, ask.harness).runtime);
+    return { ...ask, effort: verdict.kind === "send" ? verdict.effort : undefined };
+};
+
+export const runSealedRequest = async (services: Services, asked: SealedAsk): Promise<string> => {
+    assertAgentExecutionContext(asked.execution);
+    const ask = await withSendableEffort(services, asked);
     const adapter = services.adapters.for(ask.provider, ask.harness);
     if (adapter.sealed !== true) {
         throw new Error(`${adapter.runtime} runs no helper, so there is nothing to ask it one line with.`);

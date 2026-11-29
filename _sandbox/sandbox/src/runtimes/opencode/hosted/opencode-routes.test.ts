@@ -1,3 +1,4 @@
+import type { ResolvedReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { services, withTranslator } from "../../../harness/route-services.testing.js";
 import { type OpenCodeRouteEntry, openCodeRouteEntries, openCodeRouteId, routeLabelOf, routeProviderConfig, routeSignature } from "./opencode-routes.js";
 
@@ -55,6 +56,54 @@ test("the signature moves with a reconnected key and a new model, not with the o
     expect(routeSignature(two)).toBe(routeSignature(two.toReversed()));
     expect(routeSignature([entry({ token: "rotated" })])).not.toBe(routeSignature([entry()]));
     expect(routeSignature([entry({ models: [{ id: "gpt-5.5" }, { id: "gpt-5.6" }] })])).not.toBe(routeSignature([entry()]));
+});
+
+// Straight at an endpoint, OpenCode is the loop that carries what its Reasoning field declares: the effort tiers it lists
+// (none under omit), the template arguments on Chat Completions, the thinking switch and budget on Anthropic Messages.
+const LAB = { id: "intentic-route-endpoint-lab", provider: "endpoint/lab", label: "lab", wire: "openai-chat" } as const;
+
+test("an endpoint's declared tiers replace the catalog's, tiers Claude Code cannot say included, and omit offers none", () => {
+    const providers = routeProviderConfig([
+        entry({
+            ...LAB,
+            models: [
+                { id: "gpt-oss:20b", efforts: ["high"], reasoning: { mode: "inherit", allowedEfforts: ["minimal", "low"] } },
+                { id: "qwen3:32b", efforts: ["high"], reasoning: { mode: "omit" } },
+                { id: "llama3", efforts: ["high"] },
+            ],
+        }),
+    ]);
+    const models = providers[LAB.id]?.models;
+    expect(models?.["gpt-oss:20b"]?.variants).toEqual([
+        { id: "minimal", body: { reasoning_effort: "minimal" } },
+        { id: "low", body: { reasoning_effort: "low" } },
+    ]);
+    expect(models?.["qwen3:32b"]?.variants).toBeUndefined();
+    // A model the profile does not reach keeps the catalog's own tiers.
+    expect(models?.["llama3"]?.variants).toEqual([{ id: "high", body: { reasoning_effort: "high" } }]);
+});
+
+test("template arguments ride every request on Chat Completions, an explicit Thinking choice over their enable_thinking", () => {
+    const reasoning: ResolvedReasoning = { mode: "inherit", allowedEfforts: ["low"], thinking: false, templateArgs: { enable_thinking: true, keep: 1 } };
+    const model = routeProviderConfig([entry({ ...LAB, models: [{ id: "qwen3:32b", reasoning }] })])[LAB.id]?.models?.["qwen3:32b"];
+    const kwargs = { chat_template_kwargs: { enable_thinking: false, keep: 1 } };
+    expect(model?.body).toEqual(kwargs);
+    // Repeated on the variant, so choosing a tier cannot drop them.
+    expect(model?.variants).toEqual([{ id: "low", body: { ...kwargs, reasoning_effort: "low" } }]);
+});
+
+test("an Anthropic-protocol endpoint takes the thinking switch and its budget, and no template arguments", () => {
+    const relay = { ...LAB, wire: "anthropic-messages" } as const;
+    const bodyOf = (reasoning: ResolvedReasoning) =>
+        routeProviderConfig([entry({ ...relay, models: [{ id: "m", reasoning }] })])[LAB.id]?.models?.["m"]?.body;
+    expect(bodyOf({ mode: "inherit", budgetTokens: 8_000, templateArgs: { a: 1 } })).toEqual({ thinking: { type: "enabled", budget_tokens: 8_000 } });
+    expect(bodyOf({ mode: "inherit", thinking: false, budgetTokens: 8_000 })).toEqual({ thinking: { type: "disabled" } });
+    expect(bodyOf({ mode: "inherit", templateArgs: { a: 1 } })).toBeUndefined();
+});
+
+test("the signature moves with an endpoint's reasoning profile", () => {
+    const plain = [entry({ ...LAB, models: [{ id: "m" }] })];
+    expect(routeSignature([entry({ ...LAB, models: [{ id: "m", reasoning: { mode: "omit" } }] })])).not.toBe(routeSignature(plain));
 });
 
 test("an account's entry is its own id, and every id reads back to the name a failure sentence uses", () => {

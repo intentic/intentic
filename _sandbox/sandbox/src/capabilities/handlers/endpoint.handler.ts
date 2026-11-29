@@ -19,15 +19,17 @@ const keyHintOf = (apiKey: string | undefined): string | undefined =>
 export const endpointHandler: CapabilityHandler = {
     // The one rotatable credential; the header beside it is routing metadata the owner must read, not a secret.
     secret: (config) => ((config as EndpointConfig).apiKey !== undefined ? "apiKey" : undefined),
-    // URL and protocol travel as-is (what the entry renders, what a user checks on failure); headers travel too; the key
-    // becomes hasSecret, and its last four characters where it is long enough to spare them (the row a provider's card
-    // draws for it reads "API key ··a3f9").
+    // URL and protocol travel as-is (what the entry renders, what a user checks on failure); headers and the Reasoning
+    // field travel too; the key becomes hasSecret, and its last four characters where it is long enough to spare them
+    // (the row a provider's card draws for it reads "API key ··a3f9").
     echo: (config) => {
         const endpoint = config as EndpointConfig;
         return {
             baseUrl: endpoint.baseUrl,
             protocol: endpoint.protocol,
             ...(endpoint.headers !== undefined ? { headers: endpoint.headers } : {}),
+            // The Reasoning field's text as it was typed, so the form shows back exactly what it holds.
+            ...opt("reasoning", endpoint.reasoning),
             hasSecret: endpoint.apiKey !== undefined && endpoint.apiKey !== "",
             ...opt("keyHint", keyHintOf(endpoint.apiKey)),
         };

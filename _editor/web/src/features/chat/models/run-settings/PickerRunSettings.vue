@@ -43,7 +43,7 @@ const props = withDefaults(
     { effortRow: true, settings: true, loopChoosable: true, loopLocked: false, fastNotice: undefined },
 );
 
-const { efforts, level, thinkingOn, thinkingOffered, fastOffered } = usePickerRunSettings(
+const { efforts, level, thinkingOn, thinkingOffered, fastOffered, directOnlyHint } = usePickerRunSettings(
     toRef(props, `provider`),
     toRef(props, `model`),
     toRef(props, `harness`),
@@ -100,5 +100,8 @@ const chipsShown = computed(() => props.settings && (thinkingOffered.value || fa
                 </label>
             </div>
         </div>
+        <!-- WHAT THIS LOOP DROPS of the endpoint's Reasoning field, and the loop that carries it: said under the loop chips,
+             since picking OpenCode there is the way on. -->
+        <p v-if="directOnlyHint !== undefined" class="text-2xs text-muted">{{ directOnlyHint }}</p>
     </div>
 </template>

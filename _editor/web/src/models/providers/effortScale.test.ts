@@ -1,6 +1,6 @@
 import { Conversation } from "../conversations/session/conversation";
 import { clampEffort, effortsFor } from "./effortScale";
-import { endpointProviders, providerModels } from "./providerCatalog";
+import { endpointProviders, type ModelOption, providerModels } from "./providerCatalog";
 import { fakeSandboxRpc } from "../../testing/sandboxRpcFake";
 
 // Nothing here sends a turn; stubbed only so importing Conversation doesn't pull in the daemon client. Any call it
@@ -97,6 +97,65 @@ describe(`the effort scale`, () => {
 
             expect(effortsFor(`endpoint/ollama`, `qwen3`, undefined)).toEqual([]);
         });
+    });
+
+    // An endpoint's Reasoning field, as the daemon stamps it on the catalog row: what the model's template accepts.
+    describe(`on an endpoint's Reasoning field`, () => {
+        afterEach(() => {
+            endpointProviders.value = [];
+        });
+
+        const lab = (rows: ModelOption[]): void => {
+            providerModels.value = { ...providerModels.value, "endpoint/lab": rows };
+        };
+
+        it(`offers the declared tiers, weakest first, and none for a model that omits effort`, () => {
+            lab([
+                { label: `gpt-oss 20B`, value: `gpt-oss:20b`, reasoning: { mode: `inherit`, allowedEfforts: [`high`, `low`, `medium`] } },
+                { label: `Qwen3 32B`, value: `qwen3:32b`, reasoning: { mode: `omit` } },
+            ]);
+            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`, undefined))).toEqual([`low`, `medium`, `high`]);
+            expect(clampEffort(`xhigh`, `endpoint/lab`, `gpt-oss:20b`, undefined)).toBe(`high`);
+            expect(effortsFor(`endpoint/lab`, `qwen3:32b`, undefined)).toEqual([]);
+        });
+
+        it(`leaves another model on the same endpoint as it was`, () => {
+            lab([
+                { label: `Qwen3 32B`, value: `qwen3:32b`, reasoning: { mode: `omit` } },
+                { label: `Llama 3`, value: `llama3`, efforts: [`low`, `high`] },
+            ]);
+            expect(values(effortsFor(`endpoint/lab`, `llama3`, undefined))).toEqual([`low`, `high`]);
+        });
+
+        it(`keeps a vendor key's inherited ladder where the field lists nothing`, () => {
+            endpointProviders.value = [{ id: `endpoint/anthropic`, label: `anthropic`, kind: `endpoint`, beside: `claude` }];
+            providerModels.value = {
+                ...providerModels.value,
+                "endpoint/anthropic": [{ label: `Opus 5`, value: `claude-opus-5`, reasoning: { mode: `inherit`, allowedEfforts: [], templateArgs: { a: 1 } } }],
+            };
+            expect(values(effortsFor(`endpoint/anthropic`, `claude-opus-5`, undefined))).toEqual([`low`, `medium`, `high`, `xhigh`, `max`]);
+        });
+
+        it(`offers no tier the Claude Code loop cannot send, and every declared one on OpenCode`, () => {
+            lab([{ label: `gpt-oss 20B`, value: `gpt-oss:20b`, reasoning: { mode: `inherit`, allowedEfforts: [`minimal`, `low`, `ultra`] } }]);
+            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`, undefined))).toEqual([`low`]);
+            expect(values(effortsFor(`endpoint/lab`, `gpt-oss:20b`, undefined, `opencode`))).toEqual([`minimal`, `low`, `ultra`]);
+        });
+    });
+
+    it(`offers no tier the Claude Code loop cannot say on any provider it runs`, () => {
+        providerModels.value = {
+            ...providerModels.value,
+            codex: [{ label: `GPT-5.6-Sol`, value: `gpt-5.6-sol`, efforts: [`minimal`, `low`, `high`, `max`, `ultra`] }],
+        };
+        expect(values(effortsFor(`codex`, `gpt-5.6-sol`, undefined, `claude-code`))).toEqual([`low`, `high`, `max`]);
+        expect(values(effortsFor(`codex`, `gpt-5.6-sol`, undefined))).toEqual([`minimal`, `low`, `high`, `max`, `ultra`]);
+    });
+
+    it(`sends no effort for a pick cleared with /effort default`, () => {
+        const conversation = new Conversation(`c-effort-default`);
+        conversation.selection.apply({ kind: `set`, picks: { provider: `kimi`, model: `kimi-k3`, effortPick: `` } });
+        expect(conversation.selection.effort.value).toBe(``);
     });
 
     it(`drops a pick to the strongest tier the model actually offers`, () => {

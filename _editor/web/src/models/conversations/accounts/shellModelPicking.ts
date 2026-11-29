@@ -27,7 +27,7 @@ const namedChoice = (selection: {
     readonly resume?: FixResume | undefined;
 }): AgentRunChoice => {
     const { provider, model, account, harness, effort, thinking, fast, resume } = selection;
-    const label = effortLabelOf(effort, provider, model, thinking);
+    const label = effortLabelOf(effort, provider, model, thinking, harness);
     return {
         provider,
         model,

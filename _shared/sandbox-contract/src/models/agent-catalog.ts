@@ -3,6 +3,7 @@ import { ACP, type AgentCapabilities, CLAUDE_CODE, CODEX, MUSE, OPENCODE, PI } f
 import { type LoopTerms, type NativeProvider, PROVIDER_SPECS, type ProviderAccess, type ProviderLoops, providerSpec } from "./provider-specs.js";
 import type { AgentHarness, AgentLoop, AgentProvider, PermissionMode } from "../schemas/agent.js";
 import type { Model, ModelBadge } from "../schemas/providers/provider-oauth.js";
+import { EFFORT_TIER_VALUES } from "../schemas/endpoint-reasoning.js";
 
 // The provider/harness/model catalog every picker shares, pure data keyed by the wire vocabulary in schemas/agent.ts.
 // Every table below is derived from PROVIDER_SPECS; what remains here is the shape each surface wants, plus rules about
@@ -253,7 +254,7 @@ export const modelsFor = (provider: AgentProvider): CatalogOption[] => {
 // Every reasoning tier a catalog row's `efforts` may name, weakest first. One vocabulary for every provider, so the
 // picker can label and order a ladder it has never seen; a provider spelling a rung its own way translates on the way
 // in, at the adapter that read it.
-export const EFFORT_TIERS: readonly string[] = ["minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+export const EFFORT_TIERS: readonly string[] = EFFORT_TIER_VALUES;
 
 // Filters exactly one pair: Claude's `max` with thinking explicitly false, the one combination Anthropic's API refuses
 // (400). Absent thinking is not off; the model's own default answers, every other tier or provider passes through.

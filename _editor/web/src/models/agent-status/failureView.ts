@@ -24,6 +24,7 @@ const KIND_LINES = {
     signedOut: () => t(`chat.failure.signedOut`),
     outage: () => t(`chat.failure.outage`),
     model: () => t(`chat.failure.model`),
+    settings: () => t(`chat.failure.settings`),
     contextFull: () => t(`chat.failure.contextFull`),
     update: () => t(`chat.failure.update`),
     flagged: () => t(`chat.failure.flagged`),

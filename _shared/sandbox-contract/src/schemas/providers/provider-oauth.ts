@@ -2,6 +2,7 @@ import { z } from "zod";
 import { AccountUsageSchema } from "./plan-limits.js";
 import { SignInCatcherSchema } from "../loopback-catch.js";
 import { KeyedProviderSchema } from "./provider-subscriptions.js";
+import { ResolvedReasoningSchema } from "../endpoint-reasoning.js";
 // Claude uses PKCE paste-back (start → exchange); Codex uses OpenAI's device-code flow (start → poll). A sandbox can
 // hold several accounts per provider; `id` is the store key, `label` the display name. Tokens never ride this shape —
 // connection is existence in the list.
@@ -202,6 +203,8 @@ export const ModelSchema = z.object({
     helperOnly: HelperOnlySchema.optional().describe(
         "Set where this model may write commit messages, titles and other one-shot jobs but never run a chat turn, and why: its server says it cannot call tools, or it is the small local model kept for quick jobs. Absent means nothing has said it cannot.",
     ),
+    // Stamped by the daemon from the endpoint's Reasoning field when it is read, never stored with the probed catalog.
+    reasoning: ResolvedReasoningSchema.optional(),
 });
 export type Model = z.infer<typeof ModelSchema>;
 export const ModelsSchema = z.object({

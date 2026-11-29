@@ -2,6 +2,8 @@ import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { unstubbed } from "@intentic/testing";
+import { withReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
+import { opt } from "../../../opt.js";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
 import type { ProviderRefusal } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { Services } from "../../../composition.js";
@@ -141,6 +143,30 @@ test("plans a sealed request on the runtime's own arm and answers with what its 
         () => expect(refusals.settle).toHaveBeenCalledWith("cursor", expect.objectContaining({ account: "cursor-one", model: "composer-2.5", askedAt: expect.any(Number) })),
         SETTLES,
     );
+});
+
+// A helper job pinned to an endpoint model is held to what the endpoint's Reasoning field declares for it, the way a
+// turn is, but leaves out an effort the model would not take rather than failing over it.
+test.each([
+    ["an effort off the model's declared list is left out", `{"allowedEfforts": ["low"]}`, "max", undefined],
+    ["omit sends no effort", `{"mode": "omit"}`, "low", undefined],
+    ["none pinned sends the profile's default", `{"allowedEfforts": ["low", "high"], "defaultEffort": "high"}`, undefined, "high"],
+    ["an unprofiled endpoint drops a value no loop says", undefined, "27b", undefined],
+])("a helper on an endpoint: %s", async (_case, reasoning, effort, sent) => {
+    const { adapter, planned } = arm(async function* () {
+        yield* saying("fix: tidy");
+    });
+    const config = { baseUrl: "http://127.0.0.1:11434/v1", protocol: "openai" as const, ...opt("reasoning", reasoning) };
+    const fake: Services = {
+        ...services(adapter).fake,
+        capabilities: unstubbed<Services["capabilities"]>("capabilities", { get: async () => ({ id: "lab", kind: "endpoint", config }) }),
+        endpointModels: unstubbed<Services["endpointModels"]>("endpointModels", {
+            models: async (_id, served) => ({ models: withReasoning([{ id: "gpt-oss:20b", label: "gpt-oss 20B" }], served.reasoning), default: "gpt-oss:20b" }),
+        }),
+    };
+    await runSealedRequest(fake, ask({ provider: "endpoint/lab", model: "gpt-oss:20b", ...opt("effort", effort) }));
+    expect(planned[0]?.input.effort).toBe(sent);
+    expect(planned[0]?.context.base.spec.effort).toBe(sent);
 });
 
 test("runs in the issued context's view, not wherever the workspace happens to be", async () => {

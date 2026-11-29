@@ -543,7 +543,8 @@
             "unknownCommand": "Comando desconocido",
             "warned": "Advertencia",
             "yourDeletion": "Tu eliminación",
-            "movedTo": "Movido a {account}"
+            "movedTo": "Movido a {account}",
+            "settingsRefused": "Ajustes rechazados"
         },
         "agentsView": {
             "agentResolveConflict": "¿Que el agente resuelva el conflicto?",
@@ -3443,7 +3444,11 @@
             "copied": "Última respuesta copiada.",
             "copyFailed": "No se pudo acceder al portapapeles.",
             "nothingRunning": "No hay nada en marcha.",
-            "unavailable": "/{name} no está disponible para ti aquí."
+            "unavailable": "/{name} no está disponible para ti aquí.",
+            "effortDefault": "Esfuerzo restablecido: el modelo usa su propio valor predeterminado.",
+            "effortDefaultDeclared": "Esfuerzo restablecido: el modelo funciona con {level}, el predeterminado que declara su endpoint.",
+            "noEffortEndpoint": "«{endpoint}» no indica valores de esfuerzo para este modelo. Añádelos como allowedEfforts en el campo Reasoning del endpoint, en su tarjeta de Conexiones.",
+            "noEffortOmitted": "«{endpoint}» no envía esfuerzo para este modelo: su campo Reasoning dice omit. Cambia ese campo, en la tarjeta del endpoint en Conexiones, para elegir uno."
         },
         "chatContinueStrip": {
             "aboutTokens": "~{tokens} tokens",
@@ -3780,7 +3785,8 @@
             "learnMore": "Más información",
             "copyDetails": "Copiar detalles",
             "copyValue": "Copiar {name}",
-            "workspaceBroken": "La copia del espacio de trabajo no se puede preparar; reenviar fallará igual."
+            "workspaceBroken": "La copia del espacio de trabajo no se puede preparar; reenviar fallará igual.",
+            "settings": "El modelo rechazó los ajustes que le envió este turno."
         },
         "chatJobRow": {
             "ended": "Se detuvo tras {elapsed}",
@@ -4646,7 +4652,11 @@
             "fast": "rápido",
             "fastSpeed": "Velocidad alta",
             "noThinking": "sin razonamiento",
-            "thinking": "razonamiento"
+            "thinking": "razonamiento",
+            "directOnly": "Este bucle descarta {settings} del campo Reasoning de «{endpoint}». Elige OpenCode, que habla directamente con el endpoint, para enviarlos.",
+            "directThinking": "el interruptor de Thinking",
+            "directBudget": "el presupuesto de tokens",
+            "directTemplateArgs": "los argumentos de plantilla"
         },
         "planLimitBand": {
             "blocked": "sin poder servir",

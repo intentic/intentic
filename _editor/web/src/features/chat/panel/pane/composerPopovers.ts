@@ -105,7 +105,7 @@ const sendSourceOf = (chat: Conversation, targets: readonly { readonly id: strin
 };
 const effortSourceOf = (chat: Conversation): NonNullable<QuickPickSources[`effort`]> => {
     const { selection } = chat;
-    return { options: effortsFor(selection.provider.value, selection.model.value, selection.thinking.value), picked: selection.effort.value };
+    return { options: effortsFor(selection.provider.value, selection.model.value, selection.thinking.value, selection.harness.value), picked: selection.effort.value };
 };
 
 // A setting pick goes through the same setter its pill uses and leaves no text behind; which pill it changed.

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointIdOf, endpointProvider, PROVIDER_VENDOR, providerLabel, TRIAL_ENDPOINT_ID } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import { profileEfforts, type ResolvedReasoning, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
 import { endpointConfigOf, mintsEndpointProvider } from "../../../endpoints/local-model.js";
 import { opt } from "../../../opt.js";
@@ -37,6 +38,9 @@ export interface OpenCodeRouteModel {
     readonly id: string;
     readonly efforts?: readonly string[];
     readonly contextWindow?: number;
+    // What the endpoint's Reasoning field declares for this model (endpoint-reasoning.ts): straight at the endpoint,
+    // OpenCode is the one loop that can carry its thinking switch, budget and template arguments.
+    readonly reasoning?: ResolvedReasoning;
 }
 
 // Every hosted provider's id starts so, which is how the service tells a hosted acquisition from xAI's or Google's.
@@ -76,25 +80,59 @@ const ROUTE_CHUNK_TIMEOUT_MS = 100_000;
 type ProviderConfigs = NonNullable<OpenCodeConfig["providers"]>;
 type ModelConfig = NonNullable<ProviderConfigs[string]["models"]>[string];
 
-// One variant per reasoning tier the catalog names, set the way each package takes it: the Responses package as its own
-// `reasoningEffort` option, Chat Completions as the request's `reasoning_effort`. Anthropic's thinking takes a budget,
-// not a tier, so a model there offers none rather than one OpenCode would send wrong.
-const variantsOf = (wire: RouteWire, efforts: readonly string[] | undefined): ModelConfig["variants"] => {
+// What a model's requests carry beside their effort, from its endpoint's Reasoning field: on Chat Completions the
+// template arguments (an explicit Thinking choice written over their `enable_thinking`), on Anthropic Messages the
+// thinking switch and its budget. Responses has no place for either. Undefined where the profile declares neither.
+type RequestBody = NonNullable<ModelConfig["body"]>;
+const anthropicThinking = (reasoning: ResolvedReasoning): RequestBody | undefined => {
+    if (reasoning.thinking === false) {
+        return { type: "disabled" };
+    }
+    return reasoning.budgetTokens === undefined ? undefined : { type: "enabled", budget_tokens: reasoning.budgetTokens };
+};
+const reasoningBody = (wire: RouteWire, reasoning: ResolvedReasoning | undefined): RequestBody | undefined => {
+    if (reasoning === undefined) {
+        return undefined;
+    }
+    if (wire === "openai-chat") {
+        const args = templateArgsToSend(reasoning);
+        return args === undefined ? undefined : { chat_template_kwargs: args };
+    }
+    if (wire === "anthropic-messages") {
+        const thinking = anthropicThinking(reasoning);
+        return thinking === undefined ? undefined : { thinking };
+    }
+    return undefined;
+};
+
+// One variant per reasoning tier the model takes, set the way each package takes it: the Responses package as its own
+// `reasoningEffort` option, Chat Completions as the request's `reasoning_effort`, with the model's own body repeated so a
+// variant's body cannot drop the template arguments. The tiers are the endpoint's declared ones where it declares any
+// (none under `omit`), else the catalog's. Anthropic's thinking takes a budget, not a tier, so a model there offers none
+// rather than one OpenCode would send wrong.
+const variantsOf = (wire: RouteWire, model: OpenCodeRouteModel, body: RequestBody | undefined): ModelConfig["variants"] => {
+    const efforts = profileEfforts(model.reasoning, "opencode") ?? model.efforts;
     if (efforts === undefined || efforts.length === 0 || wire === "anthropic-messages") {
         return undefined;
     }
-    return efforts.map((tier) => (wire === "openai-responses" ? { id: tier, settings: { reasoningEffort: tier } } : { id: tier, body: { reasoning_effort: tier } }));
+    return efforts.map((tier) =>
+        wire === "openai-responses" ? { id: tier, settings: { reasoningEffort: tier } } : { id: tier, body: { ...body, reasoning_effort: tier } },
+    );
 };
 
 // What a model is declared as. OpenCode has no catalog row for any of these, so a capability left out reads as absent:
 // tools said outright, and pictures only where every model on the route takes them (a ChatGPT plan's), since a picture
 // declared for a model that refuses one fails the turn while one left out is only named in the prompt.
-const modelConfig = (entry: OpenCodeRouteEntry, model: OpenCodeRouteModel): ModelConfig => ({
-    name: model.id,
-    capabilities: { tools: true, input: entry.provider === "codex" ? ["text", "image"] : ["text"], output: ["text"] },
-    ...opt("variants", variantsOf(entry.wire, model.efforts)),
-    ...opt("limit", model.contextWindow === undefined ? undefined : { context: model.contextWindow }),
-});
+const modelConfig = (entry: OpenCodeRouteEntry, model: OpenCodeRouteModel): ModelConfig => {
+    const body = reasoningBody(entry.wire, model.reasoning);
+    return {
+        name: model.id,
+        capabilities: { tools: true, input: entry.provider === "codex" ? ["text", "image"] : ["text"], output: ["text"] },
+        ...opt("body", body),
+        ...opt("variants", variantsOf(entry.wire, model, body)),
+        ...opt("limit", model.contextWindow === undefined ? undefined : { context: model.contextWindow }),
+    };
+};
 
 // The server's provider entries for every hosted route; `gateway` is the privacy shield's stand-in for an entry's base,
 // absent while the shield is off.
@@ -121,7 +159,7 @@ export const routeProviderConfig = (entries: readonly (OpenCodeRouteEntry & { re
 
 // What a server was booted with, compared at the next hosted acquisition: membership, where each entry sends, which key
 // it holds (hashed, so a reconnected key restarts the server without the key sitting in memory twice), and each model's
-// declared shape. Not the order discovery returned.
+// declared shape, its endpoint's reasoning profile included. Not the order discovery returned.
 export const routeSignature = (entries: readonly OpenCodeRouteEntry[]): string =>
     JSON.stringify(
         [...entries]
@@ -133,7 +171,9 @@ export const routeSignature = (entries: readonly OpenCodeRouteEntry[]): string =
                 entry.path,
                 createHash("sha256").update(entry.token).digest("hex").slice(0, 16),
                 entry.headers ?? {},
-                [...entry.models].sort((a, b) => a.id.localeCompare(b.id)).map((model) => [model.id, [...(model.efforts ?? [])], model.contextWindow ?? 0]),
+                [...entry.models]
+                    .sort((a, b) => a.id.localeCompare(b.id))
+                    .map((model) => [model.id, [...(model.efforts ?? [])], model.contextWindow ?? 0, model.reasoning ?? null]),
             ]),
     );
 
@@ -157,6 +197,7 @@ const entryOf = (route: ModelRoute, models: readonly Model[]): OpenCodeRouteEntr
         id: model.id,
         ...opt("efforts", model.efforts),
         ...opt("contextWindow", model.contextWindow),
+        ...opt("reasoning", model.reasoning),
     })),
 });
 

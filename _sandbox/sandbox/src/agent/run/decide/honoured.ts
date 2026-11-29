@@ -1,4 +1,5 @@
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import { decideEffort, type ResolvedReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import type { CredentialGate } from "@intentic/sandbox-contract/schemas/secrets";
 import type { SandboxSettings, SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
@@ -196,8 +197,19 @@ export const honouredPolicy = (base: Pick<TurnBase, "policy">, capabilities: Pic
         ? { permissionMode: base.policy.permissionMode }
         : {};
 
-const honouredReasoning = (base: TurnBase, capabilities: AgentCapabilities): Pick<TurnSpec, "effort" | "fast"> => ({
-    ...(base.spec.effort !== undefined && capabilities.effort ? { effort: base.spec.effort } : {}),
+// The effort is the one decideEffort settles on for the model's profile and this runtime: the profile's default where the
+// turn named none, nothing under `omit`, and nothing for a value the runtime cannot send (a stale pin's `27b`); one off a
+// declared list was refused before this (turn-decision.ts).
+const sentEffort = (base: TurnBase, capabilities: AgentCapabilities, profile: ResolvedReasoning | undefined): string | undefined => {
+    if (!capabilities.effort) {
+        return undefined;
+    }
+    const verdict = decideEffort(base.spec.effort, profile, capabilities.runtime);
+    return verdict.kind === "send" ? verdict.effort : undefined;
+};
+
+const honouredReasoning = (base: TurnBase, capabilities: AgentCapabilities, profile: ResolvedReasoning | undefined): Pick<TurnSpec, "effort" | "fast"> => ({
+    ...opt("effort", sentEffort(base, capabilities, profile)),
     // Only a loop that can ask for it (Claude Code, Codex); planHarnessTurn withholds it again from a Claude Code turn on a
     // non-first-party endpoint.
     ...(base.spec.fast === true && capabilities.fastMode ? { fast: base.spec.fast } : {}),
@@ -270,7 +282,7 @@ export const honoured = (
             ...opt("cwd", startPath),
             // A fact about that cwd: only an isolated turn works in a copy of its own. Read by the command gate.
             ownCheckout: isolated,
-            ...honouredReasoning(base, capabilities),
+            ...honouredReasoning(base, capabilities, facts.reasoning?.profile),
         },
         policy: {
             ...policy,

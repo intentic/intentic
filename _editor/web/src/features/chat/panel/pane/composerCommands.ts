@@ -19,7 +19,9 @@ import type { Conversation } from "../../../../models/conversations/session/conv
 import { startAgent } from "../../../../models/fleet/agentActions";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { providerWithheld } from "../../../../models/providers/aiReach";
-import { effortsFor } from "../../../../models/providers/effortScale";
+import { effortsFor, reasoningOf } from "../../../../models/providers/effortScale";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import type { AgentHarness, AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { InputHistory } from "../../drafts/inputHistory";
 import { modeOptions } from "../../models/catalog";
 
@@ -75,6 +77,29 @@ const modelNamed = (words: string, view: ConversationView): PickerEntry | undefi
     return pickable.find((entry) => said(entry).includes(needle)) ?? pickable.find((entry) => said(entry).some((text) => text.includes(needle)));
 };
 
+// `/effort default`: the word that clears an explicit effort, so the model's own default (or the one its endpoint's
+// Reasoning field declares) decides.
+const EFFORT_DEFAULT = `default`;
+
+// What clearing the effort leaves the next turn on: the endpoint's declared default where its Reasoning field names one.
+const effortClearedNote = (provider: AgentProvider, model: string, thinking: boolean | undefined, harness: AgentHarness): string => {
+    const declared = reasoningOf(provider, model)?.defaultEffort;
+    const label = declared === undefined ? undefined : (effortsFor(provider, model, thinking, harness).find((option) => option.value === declared)?.label ?? declared);
+    return label === undefined ? t(`chat.slashCommands.effortDefault`) : t(`chat.slashCommands.effortDefaultDeclared`, { level: label });
+};
+
+// Why a model offers no effort: an endpoint's model takes what its Reasoning field declares, so that field is where to
+// look; any other provider has none to give.
+const noLevelsNote = (provider: AgentProvider, model: string): string => {
+    const endpoint = endpointIdOf(provider);
+    if (endpoint === undefined) {
+        return t(`chat.slashCommands.noEffort`);
+    }
+    return reasoningOf(provider, model)?.mode === `omit`
+        ? t(`chat.slashCommands.noEffortOmitted`, { endpoint })
+        : t(`chat.slashCommands.noEffortEndpoint`, { endpoint });
+};
+
 // Each command's answer, given what was typed after it; undefined where the answer is a control that opened. The
 // readouts are named only: the card reads them live from the pane.
 const answersOf = (
@@ -100,10 +125,15 @@ const answersOf = (
             return note(typed, t(`chat.slashCommands.modelSet`, { model: entry.label }));
         },
         effort: (args: string, typed: string): CommandResult | undefined => {
-            const { provider, model, thinking, auto, capabilities } = selection();
-            const levels = auto.value || !capabilities.value.effort ? [] : effortsFor(provider.value, model.value, thinking.value);
+            const { provider, model, harness, thinking, auto, capabilities } = selection();
+            // Before the levels: a stale explicit effort on a model with no ladder is exactly what this clears.
+            if (args.toLowerCase() === EFFORT_DEFAULT) {
+                selection().apply({ kind: `setEffort`, effort: `` });
+                return note(typed, effortClearedNote(provider.value, model.value, thinking.value, harness.value));
+            }
+            const levels = auto.value || !capabilities.value.effort ? [] : effortsFor(provider.value, model.value, thinking.value, harness.value);
             if (levels.length === 0) {
-                return note(typed, t(`chat.slashCommands.noEffort`), `warning`);
+                return note(typed, auto.value || !capabilities.value.effort ? t(`chat.slashCommands.noEffort`) : noLevelsNote(provider.value, model.value), `warning`);
             }
             if (args === ``) {
                 return { kind: `effort`, typed };
@@ -112,7 +142,7 @@ const answersOf = (
             if (level === undefined) {
                 return note(
                     typed,
-                    t(`chat.slashCommands.noEffortMatch`, { level: args, levels: levels.map((option) => option.value).join(`, `) }),
+                    t(`chat.slashCommands.noEffortMatch`, { level: args, levels: [...levels.map((option) => option.value), EFFORT_DEFAULT].join(`, `) }),
                     `warning`,
                 );
             }

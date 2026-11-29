@@ -17,7 +17,7 @@ import { defaultPinRunSettings } from "../../../../models/providers/pickerRunSet
 export const childRunLine = (run: ChildRun): string =>
     [
         shortModelLabel(modelLabelFor(run.provider, run.model)),
-        effortLabelOf(run.effort, run.provider, run.model, run.thinking),
+        effortLabelOf(run.effort, run.provider, run.model, run.thinking, run.harness),
         run.fast === true ? t(`chat.chatChildAgentAsk.fast`) : undefined,
     ]
         .filter((part) => part !== undefined)
@@ -33,11 +33,11 @@ export interface ChildRunLook {
 }
 
 export const childRunLook = (run: ChildRun): ChildRunLook => {
-    const ladder = effortRungOf(run.effort, run.provider, run.model, run.thinking);
+    const ladder = effortRungOf(run.effort, run.provider, run.model, run.thinking, run.harness);
     return {
         model: shortModelLabel(modelLabelFor(run.provider, run.model)),
         rungs: ladder === undefined ? [] : Array.from({ length: ladder.rungs }, (_, index) => (index <= ladder.rung ? effortRungFill(index, ladder.rungs) : undefined)),
-        tier: effortLabelOf(run.effort, run.provider, run.model, run.thinking),
+        tier: effortLabelOf(run.effort, run.provider, run.model, run.thinking, run.harness),
         fast: run.fast === true,
     };
 };

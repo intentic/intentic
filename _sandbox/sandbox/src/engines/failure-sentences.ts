@@ -246,6 +246,23 @@ const PARAMETER_REFUSAL_SHAPE = /invalid_parameter|invalid_request_error|unsuppo
 export const isUnsentParameterRefusalText = (text: string): boolean =>
     UNSENT_PARAMETERS.some((parameter) => text.toLowerCase().includes(parameter)) && PARAMETER_REFUSAL_SHAPE.test(text);
 
+// A server refusing the request's own parameters rather than the model: a chat template that rejects what it was handed
+// (Jinja's `raise_exception`, vLLM's TemplateError, llama.cpp's "Jinja Exception"), or a value outside a parameter's set
+// (OpenAI's "Unsupported value", Ollama's "invalid reasoning value", vLLM's pydantic "validation error"). An old pin's
+// effort reaching a template that takes none arrives so, through the translator's credential envelope: read as the model
+// being off the plan, it hid a working model for a day. The request is at fault, so it is never filed against the
+// model, and the words naming the model itself (isModelRefusalText) keep their own reading.
+// allow(dependency-text): servers' template and validation prose; an unmatched wording keeps its old classification.
+const TEMPLATE_REFUSAL =
+    /\bjinja2?(?:\.exceptions|\s+exception)|\btemplate ?error\b|\braise_exception\b|error (?:while )?rendering (?:the )?(?:chat )?(?:prompt|template)|\b(?:error|exception|failed|invalid|unsupported)\b[^.\n]{0,40}\bchat[ _-]?template\b|\bchat[ _-]?template\b[^.\n]{0,40}\b(?:error|exception|failed|invalid|unsupported)\b/i;
+const PARAMETER_REFUSAL =
+    /\bunsupported (?:value|parameter)\b|\bunrecognized request argument\b|\bunknown parameter\b|\binvalid reasoning value\b|\bvalidation errors? for \w*request\b|\binvalid value for\b|\bextra inputs are not permitted\b/i;
+// The plan or the catalogue refusing the model, in the words that also wear a 400 (routed-refusal.ts's markers).
+const MODEL_IS_REFUSED = /\bmodel_not_found\b|does not have access|not have access to|unknown provider for model/i;
+
+export const isRequestParameterRefusalText = (text: string): boolean =>
+    (TEMPLATE_REFUSAL.test(text) || PARAMETER_REFUSAL.test(text)) && !isUnsentParameterRefusalText(text) && !MODEL_IS_REFUSED.test(text) && !isModelRefusalText(text);
+
 // Each provider's own words for a request larger than the model's window, matched whole: a looser match ("too long")
 // would read an oversized tool argument as a session to abandon.
 const PROMPT_TOO_LONG = "Prompt is too long";

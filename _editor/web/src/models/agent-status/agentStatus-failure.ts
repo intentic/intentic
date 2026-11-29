@@ -27,6 +27,7 @@ const kindWords = () =>
         signedOut: t(`agents.agentStatus.signedOut`),
         outage: t(`agents.agentStatus.providerDown`),
         model: t(`agents.agentStatus.modelUnavailable`),
+        settings: t(`agents.agentStatus.settingsRefused`),
         contextFull: t(`agents.agentStatus.contextFull`),
         update: t(`agents.agentStatus.updateNeeded`),
         flagged: t(`agents.agentStatus.flagged`),

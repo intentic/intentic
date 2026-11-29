@@ -13,7 +13,7 @@ test("every code the wire names has a row, and the table names no code the wire 
 });
 
 // The door course names the codes refused before the model saw a word.
-test("the codes turned away at the door are exactly the twenty-one refused before the model saw a word", () => {
+test("the codes turned away at the door are exactly the twenty-two refused before the model saw a word", () => {
     const door = codesWhere((code) => failureCourseOf(code) === "door");
     expect(door).toEqual(
         [
@@ -24,6 +24,7 @@ test("the codes turned away at the door are exactly the twenty-one refused befor
             "context-window-too-small",
             "model-helper-only",
             "endpoint-gone",
+            "effort-invalid",
             "privacy-unshielded",
             "tools-unenforced",
             "agent-domain-refused",
@@ -51,6 +52,7 @@ test("another model clears exactly the refusals about the model, its trial or it
         "context-window-too-small",
         "model-helper-only",
         "endpoint-gone",
+        "effort-invalid",
         "trial-unavailable",
         "trial-model-unavailable",
         "trial-exhausted",
@@ -99,6 +101,8 @@ test("every code keeps the kind the board named it by", () => {
         "trial-model-unavailable": "model",
         "model-helper-only": "model",
         "endpoint-gone": "model",
+        "effort-invalid": "settings",
+        "request-refused": "settings",
         "context-window-too-small": "contextFull",
         "context-overflow": "contextFull",
         "engine-version-floor": "update",
@@ -133,6 +137,7 @@ test("each wall's own code takes its course, and a turn that stopped at its own 
             "grok-model-invalid",
             "codex-model-invalid",
             "agent-busy",
+            "request-refused",
         ].toSorted(),
     );
 });

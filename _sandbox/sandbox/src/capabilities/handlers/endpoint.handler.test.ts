@@ -20,3 +20,9 @@ test("a short key, the vault's own marker and no key are not hinted at", () => {
     expect(echo(VAULTED)).not.toHaveProperty(`keyHint`);
     expect(echo()).toEqual({ baseUrl: `https://api.anthropic.com`, protocol: `anthropic`, hasSecret: false });
 });
+
+test("the Reasoning field travels back as it was typed, and is left out when there is none", () => {
+    const reasoning = `{"allowedEfforts": ["low", "high"]}`;
+    expect(endpointHandler.echo({ baseUrl: `http://localhost:8000/v1`, protocol: `openai`, reasoning }, new Map())).toMatchObject({ reasoning });
+    expect(echo()).not.toHaveProperty(`reasoning`);
+});

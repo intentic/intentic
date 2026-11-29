@@ -543,7 +543,8 @@
             "unknownCommand": "Unbekannter Befehl",
             "warned": "Warnung",
             "yourDeletion": "Deine Löschung",
-            "movedTo": "Zu {account} gewechselt"
+            "movedTo": "Zu {account} gewechselt",
+            "settingsRefused": "Einstellungen abgelehnt"
         },
         "agentsView": {
             "agentResolveConflict": "Den Agenten den Konflikt lösen lassen?",
@@ -3443,7 +3444,11 @@
             "copied": "Letzte Antwort kopiert.",
             "copyFailed": "Die Zwischenablage war nicht erreichbar.",
             "nothingRunning": "Es läuft nichts.",
-            "unavailable": "/{name} steht Ihnen hier nicht zur Verfügung."
+            "unavailable": "/{name} steht Ihnen hier nicht zur Verfügung.",
+            "effortDefault": "Aufwand zurückgesetzt: Das Modell nutzt seine eigene Voreinstellung.",
+            "effortDefaultDeclared": "Aufwand zurückgesetzt: Das Modell läuft mit {level}, der Voreinstellung seines Endpunkts.",
+            "noEffortEndpoint": "„{endpoint}“ nennt für dieses Modell keine Aufwandswerte. Trag sie als allowedEfforts in das Reasoning-Feld des Endpunkts ein, auf seiner Karte unter Verbindungen.",
+            "noEffortOmitted": "„{endpoint}“ sendet für dieses Modell keinen Aufwand: Sein Reasoning-Feld sagt omit. Ändere dieses Feld auf der Karte des Endpunkts unter Verbindungen, um einen zu wählen."
         },
         "chatContinueStrip": {
             "aboutTokens": "~{tokens} Tokens",
@@ -3780,7 +3785,8 @@
             "learnMore": "Mehr erfahren",
             "copyDetails": "Details kopieren",
             "copyValue": "{name} kopieren",
-            "workspaceBroken": "Die Workspace-Kopie lässt sich nicht einrichten; erneutes Senden scheitert genauso."
+            "workspaceBroken": "Die Workspace-Kopie lässt sich nicht einrichten; erneutes Senden scheitert genauso.",
+            "settings": "Das Modell hat die Einstellungen abgelehnt, mit denen dieser Zug gesendet wurde."
         },
         "chatJobRow": {
             "ended": "Beendet nach {elapsed}",
@@ -4646,7 +4652,11 @@
             "fast": "schnell",
             "fastSpeed": "Hohes Tempo",
             "noThinking": "ohne Denken",
-            "thinking": "Denken"
+            "thinking": "Denken",
+            "directOnly": "Diese Schleife lässt {settings} aus dem Reasoning-Feld von „{endpoint}“ weg. Wähle OpenCode, das direkt mit dem Endpunkt spricht, um sie zu senden.",
+            "directThinking": "den Thinking-Schalter",
+            "directBudget": "das Token-Budget",
+            "directTemplateArgs": "die Template-Argumente"
         },
         "planLimitBand": {
             "blocked": "nicht einsatzbereit",

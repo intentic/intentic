@@ -7,6 +7,7 @@ import { conversationView } from "../../../../../models/conversations/panel/useC
 import { Conversation } from "../../../../../models/conversations/session/conversation";
 import type { ChatMessage } from "../../../../../models/conversations/transcript/transcript";
 import { inSetup, provided } from "../../../../../testing/inSetup";
+import { type ModelOption, providerModels } from "../../../../../models/providers/providerCatalog";
 import { COMMAND_EFFECTS, type CommandEffects, useComposerCommands } from "../composerCommands";
 
 // Pins what Send does with a `/` command the composer answers itself: nothing reaches the agent, the box empties into the
@@ -127,6 +128,48 @@ describe(`a command the composer answers itself`, () => {
         run(`/help`);
         const shown = answer();
         expect(shown?.kind === `help` ? shown.rows.filter((row) => row.local !== undefined).length : 0).toBe(13);
+    });
+});
+
+// `/effort` on a model endpoint reads what its Reasoning field declares, which the daemon stamps on the catalog row.
+describe(`/effort`, () => {
+    const onLab = (reasoning: NonNullable<ModelOption[`reasoning`]> | undefined, effortPick = `high`) => {
+        const row: ModelOption = reasoning === undefined ? { label: `gpt-oss 20B`, value: `gpt-oss:20b` } : { label: `gpt-oss 20B`, value: `gpt-oss:20b`, reasoning };
+        providerModels.value = { ...providerModels.value, "endpoint/lab": [row] };
+        const composer = composerOf();
+        composer.chat.selection.apply({ kind: `set`, picks: { provider: `endpoint/lab`, model: `gpt-oss:20b`, effortPick } });
+        return composer;
+    };
+
+    it(`clears an explicit effort with /effort default, even on a model offering none`, () => {
+        const { chat, run, answer } = onLab(undefined, `27b`);
+        run(`/effort default`);
+        expect(chat.selection.effortPick.value).toBe(``);
+        expect(chat.selection.effort.value).toBe(``);
+        expect(answer()).toEqual({ kind: `note`, typed: `effort`, text: `Effort cleared: the model uses its own default.` });
+    });
+
+    it(`names the default the endpoint declares when it clears one`, () => {
+        const { run, answer } = onLab({ mode: `inherit`, allowedEfforts: [`low`, `high`], defaultEffort: `low` });
+        run(`/effort default`);
+        expect(answer()).toMatchObject({ kind: `note`, text: `Effort cleared: the model runs at Low, the default its endpoint declares.` });
+    });
+
+    it(`points at the endpoint's Reasoning field when it lists no effort, and says when it omits one`, () => {
+        const listed = onLab(undefined);
+        listed.run(`/effort high`);
+        expect(listed.answer()).toMatchObject({ kind: `note`, tone: `warning`, text: expect.stringContaining(`allowedEfforts in the endpoint's Reasoning field`) });
+        const omitted = onLab({ mode: `omit` });
+        omitted.run(`/effort`);
+        expect(omitted.answer()).toMatchObject({ kind: `note`, tone: `warning`, text: expect.stringContaining(`its Reasoning field says omit`) });
+    });
+
+    it(`sets a declared tier, and offers default beside them for one it does not take`, () => {
+        const { chat, run, answer } = onLab({ mode: `inherit`, allowedEfforts: [`low`, `medium`, `high`] });
+        run(`/effort medium`);
+        expect(chat.selection.effort.value).toBe(`medium`);
+        run(`/effort max`);
+        expect(answer()).toMatchObject({ kind: `note`, tone: `warning`, text: expect.stringContaining(`low, medium, high, default`) });
     });
 });
 

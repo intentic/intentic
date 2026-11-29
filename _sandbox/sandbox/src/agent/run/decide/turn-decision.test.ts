@@ -418,6 +418,66 @@ test("a turn held to a tool list is turned away on a runtime that cannot keep on
     expect(decideTurn(FACTS, turn({ agent: "codex", allowedTools: ["Read"] }), context)).not.toMatchObject({ code: "tools-unenforced" });
 });
 
+// An endpoint's Reasoning field, as the served row carries it for the model the turn resolved to: the effort a turn
+// names is judged on that model's profile and on what the runtime that sends it can say.
+const withEffort = (effort: string | undefined): TurnContext => ({ ...context, base: { ...base, spec: { ...base.spec, ...opt("effort", effort) } } });
+const profiled = (profile: NonNullable<AdmittedTurnFacts["reasoning"]>["profile"]): AdmittedTurnFacts => ({ ...FACTS, reasoning: { model: "gpt-oss 20B", profile } });
+const ON_ENDPOINT = { agent: "endpoint/lab", model: "gpt-oss:20b" } as const;
+const sentEffort = (facts: TurnFacts, effort: string | undefined, input = turn(ON_ENDPOINT)): string | undefined =>
+    decided(facts, input, withEffort(effort)).context.base.spec.effort;
+
+test("an effort off the model's declared list is refused before sending, naming the choices and where to correct it", () => {
+    const decision = decideTurn(profiled({ mode: "inherit", allowedEfforts: ["low", "medium", "high"] }), turn(ON_ENDPOINT), withEffort("max"));
+    expect(decision).toMatchObject({ ok: false, code: "effort-invalid", spawn: false });
+    expect(decision.ok ? "" : decision.message).toBe(
+        'gpt-oss 20B takes only low, medium, high effort (declared in the Reasoning field of the "lab" endpoint), and this turn asked for max, so nothing was sent. ' +
+            "Pick one of those with /effort, or clear this chat's effort with /effort default; a model pinned in a setup or a role card takes its effort from that pin, so correct it there.",
+    );
+    expect(decision.warnings).toEqual([
+        {
+            fields: { provider: "endpoint/lab", model: "gpt-oss 20B", effort: "max", allowed: "low,medium,high" },
+            message: "effort: the model's endpoint does not list the turn's effort, refused before sending",
+        },
+    ]);
+});
+
+test("an automation's pinned effort is corrected on the automation", () => {
+    const input = turn({ ...ON_ENDPOINT, origin: { automationId: "nightly-triage", provider: "webhook" } });
+    const decision = decideTurn(profiled({ mode: "inherit", allowedEfforts: ["low"] }), input, withEffort("27b"));
+    expect(decision.ok ? "" : decision.message).toContain(`The effort comes from automation "nightly-triage"`);
+});
+
+test("a declared tier this loop cannot send is refused with the loop named as the reason", () => {
+    const decision = decideTurn(profiled({ mode: "inherit", allowedEfforts: ["minimal"] }), turn(ON_ENDPOINT), withEffort("minimal"));
+    expect(decision.ok ? "" : decision.message).toContain("takes only minimal effort");
+    expect(decision.ok ? "" : decision.message).toContain("none of which this loop can send; run it on OpenCode");
+});
+
+test("a listed effort goes out, and none named sends the profile's default", () => {
+    const listed = profiled({ mode: "inherit", allowedEfforts: ["low", "high"], defaultEffort: "high" });
+    expect(sentEffort(listed, "low")).toBe("low");
+    expect(sentEffort(listed, undefined)).toBe("high");
+});
+
+test("omit clears the effort before the harness runs, and says so in the log", () => {
+    const facts = profiled({ mode: "omit" });
+    const decision = decided(facts, turn(ON_ENDPOINT), withEffort("high"));
+    expect(decision.context.base.spec.effort).toBeUndefined();
+    expect(decision.warnings).toContainEqual({
+        fields: { provider: "endpoint/lab", runtime: "claude-code", effort: "high" },
+        message: "effort: not one this route sends, dropped before the request",
+    });
+});
+
+test("an unprofiled route keeps its loop's standard values and drops anything else", () => {
+    expect(sentEffort(FACTS, "high")).toBe("high");
+    expect(sentEffort(FACTS, "27b")).toBeUndefined();
+    expect(sentEffort(FACTS, "27b", turn({ agent: "claude" }))).toBeUndefined();
+    expect(sentEffort(FACTS, "max", turn({ agent: "claude" }))).toBe("max");
+    // Inherit with no list is the route's own behaviour, whatever else the profile says.
+    expect(sentEffort(profiled({ mode: "inherit", templateArgs: { a: 1 } }), "max")).toBe("max");
+});
+
 // The privacy shield's refusal is a fact gathered before the decision; deciding on it sends nothing and holds the words.
 test("a turn the privacy shield cannot cover is turned away at the door, before any context is composed", () => {
     const decision = decideTurn(

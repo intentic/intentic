@@ -18,6 +18,8 @@ export type FailureKind =
     | "outage"
     // The model the turn named is not served to this account, or cannot run this kind of turn.
     | "model"
+    // The model is served, but not with the settings the turn sent it (an effort, an endpoint's template arguments).
+    | "settings"
     // The turn is bigger than the model's window.
     | "contextFull"
     // The installed engine is older than the model requires.
@@ -101,6 +103,11 @@ export const FAILURE_CODES = {
     // The endpoint the turn would run on is no longer connected. Not `repeats`: that names a wall no other model gets
     // past (wayOut.ts), and this one any other model does.
     "endpoint-gone": { kind: "model", course: "door", anotherModelClears: true },
+    // The pin's effort is not one the endpoint lists for its model: another effort, or another model, clears it.
+    "effort-invalid": { kind: "settings", course: "door", anotherModelClears: true },
+    // The endpoint refused the request's parameters: sent again unchanged it fails again, so nothing holds it for a
+    // retry, and the way on is the settings, not another workspace (`repeats` would offer that).
+    "request-refused": { kind: "settings", course: "bare" },
     // The privacy shield refused an untrusted provider on a runtime it cannot read by content at all.
     "privacy-unshielded": { kind: "privacy", course: "door" },
     // The turn carries a tool list its runtime cannot keep.

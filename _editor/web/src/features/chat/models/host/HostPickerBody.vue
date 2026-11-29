@@ -91,7 +91,7 @@ const spend = computed<string>(() => {
     if (held === undefined || !chosen.value) {
         return t(`chat.hostPickerBody.chooseModelToContinue`);
     }
-    const tier = held.chooseRun === true ? effortLabelOf(held.effort, held.provider, held.model, held.thinking) : undefined;
+    const tier = held.chooseRun === true ? effortLabelOf(held.effort, held.provider, held.model, held.thinking, held.harness) : undefined;
     const reopens = spent.value;
     const back =
         reopens === undefined

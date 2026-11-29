@@ -7,6 +7,7 @@ import {
     isModelRefusalText,
     isSelfIdentityAnswer,
     isToolCallStandIn,
+    isRequestParameterRefusalText,
     isUnsentParameterRefusalText,
     isUsageLimitText,
     mentionsSpentAllowance,
@@ -279,4 +280,21 @@ test("stderr joins the sentence it explains, trimmed, and comes off it again; an
         "Claude Code process exited with code 1",
     );
     expect(withoutStderrTail("You've hit your usage limit.")).toBe("You've hit your usage limit.");
+});
+
+// A server refusing the request's own reasoning or template parameters, as against the model: the one is fixed by the
+// settings, the other by another model, and reading the first as the second hid working models.
+test("reads a template's or a parameter set's refusal as the request's, and a model's refusal as the model's", () => {
+    expect(isRequestParameterRefusalText("Error rendering chat template: raise_exception('effort must be low')")).toBe(true);
+    expect(isRequestParameterRefusalText("TemplateError: Conversation roles must alternate")).toBe(true);
+    expect(isRequestParameterRefusalText("Unrecognized request argument supplied: chat_template_kwargs")).toBe(true);
+    expect(isRequestParameterRefusalText("2 validation errors for ChatCompletionRequest")).toBe(true);
+    expect(isRequestParameterRefusalText("The model `qwen3:32b` does not exist")).toBe(false);
+    expect(isRequestParameterRefusalText("model_not_found: unsupported value")).toBe(false);
+    expect(isRequestParameterRefusalText("400 invalid_request_error: Unsupported parameter: prompt_cache_retention is not supported")).toBe(false);
+    expect(isRequestParameterRefusalText("API Error: 400 output_config.effort 'max' is not supported when thinking is disabled")).toBe(false);
+    expect(isRequestParameterRefusalText("Sure, I updated the chat template docs.")).toBe(false);
+    // A content policy's refusal is the provider's verdict on the words, not on the request's settings.
+    expect(isRequestParameterRefusalText("400 content_policy_violation: Your request was rejected as a result of our safety system.")).toBe(false);
+    expect(isRequestParameterRefusalText("The chat template failed to render: unknown argument enable_thinking")).toBe(true);
 });

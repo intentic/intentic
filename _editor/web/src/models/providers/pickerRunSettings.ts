@@ -1,9 +1,11 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import type { AgentHarness, AgentProvider, ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { capabilitiesOf, fastAllowed, loopLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import { capabilitiesOf, endpointIdOf, fastAllowed, loopLabel } from "@intentic/sandbox-contract/models/agent-catalog";
+import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import { type DirectOnlySetting, directOnlySettings } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { computed, type Ref } from "vue";
 import { t } from "@intentic/ui/i18n";
-import { clampEffort, effortLabelOf, effortsFor, ownsReasoning } from "./effortScale";
+import { clampEffort, effortLabelOf, effortsFor, ownsReasoning, reasoningOf } from "./effortScale";
 import { providerModels } from "./providerCatalog";
 import { offeredLoops, selectedLoop } from "./offeredLoops";
 
@@ -93,9 +95,9 @@ const pinLoopWord = (pin: ModelPin): readonly string[] => {
 export const pinKnobSummary = (pin: ModelPin): string | undefined => {
     const honored = honoredPinKnobs(pin);
     const takesEffort =
-        capabilitiesOf(honored.provider, honored.harness ?? `native`).effort && effortsFor(honored.provider, honored.model, honored.thinking).length > 0;
+        capabilitiesOf(honored.provider, honored.harness ?? `native`).effort && effortsFor(honored.provider, honored.model, honored.thinking, honored.harness).length > 0;
     const effort =
-        effortLabelOf(honored.effort, honored.provider, honored.model, honored.thinking) ??
+        effortLabelOf(honored.effort, honored.provider, honored.model, honored.thinking, honored.harness) ??
         (takesEffort ? t(`chat.pickerRunSettings.defaultEffort`) : undefined);
     return (
         [
@@ -107,6 +109,27 @@ export const pinKnobSummary = (pin: ModelPin): string | undefined => {
             ...pinLoopWord(honored),
         ].join(` · `) || undefined
     );
+};
+
+// The words for each setting only a loop speaking straight to an endpoint carries (endpoint-reasoning.ts).
+const DIRECT_ONLY_WORDS = {
+    thinking: () => t(`chat.pickerRunSettings.directThinking`),
+    budgetTokens: () => t(`chat.pickerRunSettings.directBudget`),
+    templateArgs: () => t(`chat.pickerRunSettings.directTemplateArgs`),
+} as const satisfies Record<DirectOnlySetting, () => string>;
+
+/* WHAT AN ENDPOINT'S REASONING FIELD DECLARES THAT THIS LOOP DROPS: its thinking switch, token budget and template arguments
+   reach the model only on OpenCode, which speaks to the endpoint directly; every other loop reaches it through a request
+   with no place for them. Undefined on OpenCode, off an endpoint, and for a model whose profile declares none of them. */
+const directOnlyHintFor = (provider: AgentProvider, model: string | undefined, runtime: AgentCapabilities["runtime"]): string | undefined => {
+    const endpoint = endpointIdOf(provider);
+    if (endpoint === undefined || runtime === `opencode`) {
+        return undefined;
+    }
+    const settings = directOnlySettings(reasoningOf(provider, model));
+    return settings.length === 0
+        ? undefined
+        : t(`chat.pickerRunSettings.directOnly`, { endpoint, settings: settings.map((setting) => DIRECT_ONLY_WORDS[setting]()).join(`, `) });
 };
 
 /* READING a selection whose fields may still be absent — one made by a route, an extension or an older build, none of which came through a picker. */
@@ -137,10 +160,13 @@ export const usePickerRunSettings = (
     const thinkingOn = computed(() => thinking.value !== false);
 
     // A runtime that owns its own reasoning settings (ACP, OpenCode) publishes no scale and draws no row.
-    const efforts = computed(() => (capabilities.value.effort ? effortsFor(provider.value, model.value, thinkingOn.value) : []));
+    const efforts = computed(() => (capabilities.value.effort ? effortsFor(provider.value, model.value, thinkingOn.value, harness.value) : []));
+
+    // What the endpoint's Reasoning field declares that this loop cannot carry; undefined where nothing is lost.
+    const directOnlyHint = computed(() => directOnlyHintFor(provider.value, model.value, capabilities.value.runtime));
 
 /* CLAMPED FOR DISPLAY, NEVER WRITTEN BACK (effortScale.ts's own rule). */
-    const level = computed(() => clampEffort(runSettingsOf({ effort: effort.value }).effort, provider.value, model.value, thinkingOn.value));
+    const level = computed(() => clampEffort(runSettingsOf({ effort: effort.value }).effort, provider.value, model.value, thinkingOn.value, harness.value));
 
     const thinkingOffered = computed(() => thinkingOfferedFor(provider.value));
 
@@ -157,7 +183,7 @@ export const usePickerRunSettings = (
     // Exactly what the component will draw, row for row — see `effortRow` above for why the switch is counted.
     const effortShown = computed(() => effortRow && efforts.value.length > 0);
 
-    const hasContent = computed(() => effortShown.value || thinkingOffered.value || fastOffered.value);
+    const hasContent = computed(() => effortShown.value || thinkingOffered.value || fastOffered.value || directOnlyHint.value !== undefined);
 
-    return { efforts, level, thinkingOn, thinkingOffered, fastOffered, hasContent };
+    return { efforts, level, thinkingOn, thinkingOffered, fastOffered, directOnlyHint, hasContent };
 };

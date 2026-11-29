@@ -175,3 +175,28 @@ test("the last known list is replaced whole, never rewritten in place", async ()
         { id: "new", label: "new" },
     ]);
 });
+
+// An endpoint's Reasoning field reaches each row as its model's resolved profile, read from the config on every call
+// rather than held with the probed list, so an edit to the field shows on the next read.
+test("each row carries the profile its endpoint declares for it, and an edit reaches the next read", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
+    const fetchImpl = Object.assign(
+        async (): Promise<Response> =>
+            new Response(JSON.stringify({ data: [{ id: "gpt-oss:20b" }, { id: "qwen3:32b" }] }), { headers: { "content-type": "application/json" } }),
+        { preconnect: () => undefined },
+    );
+    const catalog = createEndpointCatalog(dir, fetchImpl);
+    const config = { baseUrl: "http://127.0.0.1:40100/v1", protocol: "openai" as const };
+    const profiled = await catalog.models("local", { ...config, reasoning: `{"models": {"qwen3:32b": {"mode": "omit", "thinking": false}}}` });
+    expect(Object.fromEntries(profiled.models.map((model) => [model.id, model.reasoning]))).toEqual({
+        "gpt-oss:20b": undefined,
+        "qwen3:32b": { mode: "omit", thinking: false },
+    });
+    const edited = await catalog.models("local", { ...config, reasoning: `{"allowedEfforts": ["low", "medium", "high"]}` });
+    expect(edited.models.map((model) => model.reasoning)).toEqual([
+        { mode: "inherit", allowedEfforts: ["low", "medium", "high"] },
+        { mode: "inherit", allowedEfforts: ["low", "medium", "high"] },
+    ]);
+    const cleared = await catalog.models("local", config);
+    expect(cleared.models.every((model) => model.reasoning === undefined)).toBe(true);
+});

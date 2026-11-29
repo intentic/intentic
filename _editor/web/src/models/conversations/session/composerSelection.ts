@@ -182,10 +182,13 @@ export class ComposerSelection {
         ),
     );
 
-    // Effort the next turn actually runs at: the pick clamped to what the current provider+model+thinking triple offers,
-    // and none on an agent that owns its reasoning settings (ownsReasoning).
+    // Effort the next turn actually runs at: the pick clamped to what the current provider+model+thinking triple offers
+    // on this loop, and none on an agent that owns its reasoning settings (ownsReasoning) or for a pick cleared with
+    // `/effort default`, which leaves the tier to the model's own default (or its endpoint's declared one).
     readonly effort = computed<string>(() =>
-        ownsReasoning(this.provider.value, this.harness.value) ? `` : clampEffort(this.effortPick.value, this.provider.value, this.model.value, this.thinking.value),
+        ownsReasoning(this.provider.value, this.harness.value) || this.effortPick.value === ``
+            ? ``
+            : clampEffort(this.effortPick.value, this.provider.value, this.model.value, this.thinking.value, this.harness.value),
     );
 
     // Posture the next turn starts in: the pick clamped to what this conversation's runtime can hold.

@@ -543,7 +543,8 @@
             "unknownCommand": "Commande inconnue",
             "warned": "Avertissement",
             "yourDeletion": "Votre suppression",
-            "movedTo": "Déplacé vers {account}"
+            "movedTo": "Déplacé vers {account}",
+            "settingsRefused": "Réglages refusés"
         },
         "agentsView": {
             "agentResolveConflict": "Laisser l'agent résoudre le conflit ?",
@@ -3443,7 +3444,11 @@
             "copied": "Dernière réponse copiée.",
             "copyFailed": "Le presse-papiers est inaccessible.",
             "nothingRunning": "Rien n'est en cours.",
-            "unavailable": "/{name} ne vous est pas disponible ici."
+            "unavailable": "/{name} ne vous est pas disponible ici.",
+            "effortDefault": "Effort réinitialisé : le modèle utilise sa propre valeur par défaut.",
+            "effortDefaultDeclared": "Effort réinitialisé : le modèle tourne à {level}, la valeur par défaut que déclare son endpoint.",
+            "noEffortEndpoint": "« {endpoint} » n'indique aucune valeur d'effort pour ce modèle. Ajoute-les en allowedEfforts dans le champ Reasoning de l'endpoint, sur sa carte sous Connexions.",
+            "noEffortOmitted": "« {endpoint} » n'envoie aucun effort pour ce modèle : son champ Reasoning indique omit. Modifie ce champ, sur la carte de l'endpoint sous Connexions, pour en choisir un."
         },
         "chatContinueStrip": {
             "aboutTokens": "~{tokens} jetons",
@@ -3780,7 +3785,8 @@
             "learnMore": "En savoir plus",
             "copyDetails": "Copier les détails",
             "copyValue": "Copier {name}",
-            "workspaceBroken": "La copie de l'espace de travail ne peut pas être préparée ; renvoyer échouera pareil."
+            "workspaceBroken": "La copie de l'espace de travail ne peut pas être préparée ; renvoyer échouera pareil.",
+            "settings": "Le modèle a refusé les réglages que ce tour lui a envoyés."
         },
         "chatJobRow": {
             "ended": "Arrêté après {elapsed}",
@@ -4646,7 +4652,11 @@
             "fast": "rapide",
             "fastSpeed": "Vitesse rapide",
             "noThinking": "sans réflexion",
-            "thinking": "réflexion"
+            "thinking": "réflexion",
+            "directOnly": "Cette boucle ignore {settings} du champ Reasoning de « {endpoint} ». Choisis OpenCode, qui parle directement à l'endpoint, pour les envoyer.",
+            "directThinking": "l'interrupteur Thinking",
+            "directBudget": "le budget de tokens",
+            "directTemplateArgs": "les arguments de template"
         },
         "planLimitBand": {
             "blocked": "hors service",

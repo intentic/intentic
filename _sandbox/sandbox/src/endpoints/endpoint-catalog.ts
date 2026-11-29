@@ -1,6 +1,7 @@
 import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { cachedAsync } from "@intentic/base/held";
+import { withReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { compareUnrankedModelIds } from "@intentic/sandbox-contract/models/model-order";
 import { type EndpointConfig, LOCAL_MODELS } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type HelperOnly, type Model, ModelSchema } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
@@ -15,7 +16,8 @@ import { endpointHeaders, unversionedBase, versionedBase } from "./endpoint-conf
 // from this list at boot; ordering is compareUnrankedModelIds since these endpoints publish an unranked set.
 
 export interface EndpointCatalog {
-    // This endpoint's models, newest/strongest first; default is "" exactly when models is empty.
+    // This endpoint's models, newest/strongest first; default is "" exactly when models is empty. Each row carries the
+    // reasoning profile its endpoint's Reasoning field resolves to for it, read from `config` on every call.
     readonly models: (id: string, config: EndpointConfig) => Promise<{ models: Model[]; default: string }>;
     // Drops an endpoint's cache and persisted list, since its config changed or it was removed.
     readonly forget: (id: string) => Promise<void>;
@@ -249,7 +251,9 @@ export const createEndpointCatalog = (
                 }
                 return { value: ordered(await persisted(id).read()), discovered: false };
             });
-            return read.value;
+            // Stamped on the way out, never into the held or persisted list: an edit to the field reaches the next read,
+            // however recently the server was asked what it serves.
+            return { ...read.value, models: withReasoning(read.value.models, config.reasoning) };
         },
         forget: async (id) => {
             cache.drop(id);

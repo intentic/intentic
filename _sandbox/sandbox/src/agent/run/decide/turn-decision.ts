@@ -3,6 +3,8 @@ import { type AccountRoute, heldForAccountMessage } from "../../providers/accoun
 import type { ReachedRoute } from "./account-reach.js";
 import { routingFor } from "../../../conversations/registry/routing.js";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import { endpointIdOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { decideEffort, type EffortDecision } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import type { AgentHarness, AgentProvider, AgentTurn, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { Rule, SandboxSettings, SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
@@ -231,6 +233,75 @@ const toolListRefusal = (input: RoutedAgentTurn, runtime: ReturnType<typeof turn
     return { ok: false, code: "tools-unenforced", message, warnings: [warning], spawn: false };
 };
 
+// What a turn does with the effort it names, judged on the model it resolved to (facts.reasoning is that model's
+// profile, the endpoint's default model where the turn named none) and the runtime that would send it; undefined where
+// the runtime forwards no effort at all. honoured.ts applies the same verdict to what is sent.
+const effortVerdict = (facts: AdmittedTurnFacts, runtime: TurnRuntime, effort: string | undefined): EffortDecision | undefined =>
+    runtime.capabilities.effort ? decideEffort(effort, facts.reasoning?.profile, runtime.capabilities.runtime) : undefined;
+
+// Where the effort a turn carried can be corrected: the automation that pinned it, when one did, and otherwise the chat's
+// own setting and the pins a setup or a role keeps.
+const effortSource = (input: RoutedAgentTurn): string =>
+    input.origin === undefined
+        ? "Pick one of those with /effort, or clear this chat's effort with /effort default; a model pinned in a setup or a role card takes its effort from that pin, so correct it there."
+        : `The effort comes from automation "${input.origin.automationId}": correct the effort on its model pin, or clear it.`;
+
+// Why a turn was refused over its effort, in words that name what the model takes and where the effort came from.
+const effortRefusalMessage = (facts: AdmittedTurnFacts, input: RoutedAgentTurn, runtime: TurnRuntime, verdict: Extract<EffortDecision, { kind: "invalid" }>): string => {
+    const model = facts.reasoning?.model ?? input.model ?? "This model";
+    const endpoint = endpointIdOf(runtime.provider);
+    const declared = facts.reasoning?.profile.allowedEfforts ?? [];
+    const where = endpoint === undefined ? "" : ` (declared in the Reasoning field of the "${endpoint}" endpoint)`;
+    const takes =
+        verdict.allowed.length > 0
+            ? `${model} takes only ${verdict.allowed.join(", ")} effort${where}`
+            : `${model} takes only ${declared.join(", ")} effort${where}, none of which this loop can send; run it on OpenCode, which speaks to the endpoint directly`;
+    return `${takes}, and this turn asked for ${verdict.effort}, so nothing was sent. ${effortSource(input)}`;
+};
+
+// A turn whose effort its model's profile does not list is refused before anything spawns: sent, the template refuses it
+// in words that read as the model being gone.
+const effortRefusal = (facts: AdmittedTurnFacts, input: RoutedAgentTurn, runtime: TurnRuntime, effort: string | undefined): DecidedRefusal | undefined => {
+    const verdict = effortVerdict(facts, runtime, effort);
+    if (verdict?.kind !== "invalid") {
+        return undefined;
+    }
+    const said = { provider: runtime.provider, model: facts.reasoning?.model ?? input.model, effort: verdict.effort, allowed: verdict.allowed.join(",") };
+    const warning = { fields: said, message: "effort: the model's endpoint does not list the turn's effort, refused before sending" };
+    return { ok: false, code: "effort-invalid", message: effortRefusalMessage(facts, input, runtime, verdict), warnings: [warning], spawn: false };
+};
+
+// An effort taken off before sending (an unknown value, a tier the loop cannot say, anything under `omit`), said in the
+// log so a stale pin can be found without the turn failing over it.
+const effortWarnings = (facts: AdmittedTurnFacts, runtime: TurnRuntime, effort: string | undefined): TurnWarning[] => {
+    const verdict = effortVerdict(facts, runtime, effort);
+    return verdict?.kind === "send" && verdict.dropped !== undefined
+        ? [{ fields: { provider: runtime.provider, runtime: runtime.capabilities.runtime, effort: verdict.dropped }, message: "effort: not one this route sends, dropped before the request" }]
+        : [];
+};
+
+// What the model the turn resolved to cannot take, refused before anything spawns.
+const servedModelRefusal = (facts: AdmittedTurnFacts, input: RoutedAgentTurn, runtime: TurnRuntime, effort: string | undefined): DecidedRefusal | undefined => {
+    // The endpoint the conversation last ran on is no longer connected: nothing could serve the turn, so it is kept for
+    // another model rather than started into the credential resolver's refusal.
+    if (facts.endpointGone !== undefined) {
+        const said = { conversationId: input.conversationId, provider: runtime.provider, endpoint: facts.endpointGone };
+        const warning = { fields: said, message: "endpoint: the turn names a model endpoint no longer connected, refused before sending" };
+        return { ok: false, code: "endpoint-gone", message: endpointGoneRefusal(facts.endpointGone), warnings: [warning], spawn: false };
+    }
+    // A model that can only write one-shot jobs is turned away at the door whatever the turn would carry: an agent turn
+    // is tool calls, and a server that drops tools answers one with words that do nothing. The picker does not offer
+    // such a model for chat; this holds every other way in (a restored tab, a pinned run role, a route).
+    if (facts.helperOnly !== undefined) {
+        const said = { provider: runtime.provider, model: input.model, reason: facts.helperOnly.reason };
+        const warning = { fields: said, message: "model: helper jobs only, a turn on it was refused before sending" };
+        return { ok: false, code: "model-helper-only", message: helperOnlyRefusal(facts.helperOnly.label, facts.helperOnly.reason), warnings: [warning], spawn: false };
+    }
+    // The effort is judged once the model is resolved (gatherTurnFacts read the served row), so an endpoint's default
+    // model is held to its own profile like a named one.
+    return effortRefusal(facts, input, runtime, effort);
+};
+
 export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: TurnContext): TurnDecision | DecidedRefusal => {
     if ("held" in facts) {
         // Spread whole: the reading rides through to the composer's notice, which can only size a raise it was told.
@@ -249,20 +320,9 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
         return { ok: false, code: "account-not-allowed", message, ...opt("account", account), warnings: [warning], spawn: false };
     }
     const runtime = turnRuntime(input, facts.entry);
-    // The endpoint the conversation last ran on is no longer connected: nothing could serve the turn, so it is kept for
-    // another model rather than started into the credential resolver's refusal.
-    if (facts.endpointGone !== undefined) {
-        const said = { conversationId: input.conversationId, provider: runtime.provider, endpoint: facts.endpointGone };
-        const warning = { fields: said, message: "endpoint: the turn names a model endpoint no longer connected, refused before sending" };
-        return { ok: false, code: "endpoint-gone", message: endpointGoneRefusal(facts.endpointGone), warnings: [warning], spawn: false };
-    }
-    // A model that can only write one-shot jobs is turned away at the door whatever the turn would carry: an agent turn
-    // is tool calls, and a server that drops tools answers one with words that do nothing. The picker does not offer
-    // such a model for chat; this holds every other way in (a restored tab, a pinned run role, a route).
-    if (facts.helperOnly !== undefined) {
-        const said = { provider: runtime.provider, model: input.model, reason: facts.helperOnly.reason };
-        const warning = { fields: said, message: "model: helper jobs only, a turn on it was refused before sending" };
-        return { ok: false, code: "model-helper-only", message: helperOnlyRefusal(facts.helperOnly.label, facts.helperOnly.reason), warnings: [warning], spawn: false };
+    const unserved = servedModelRefusal(facts, input, runtime, context.base.spec.effort);
+    if (unserved !== undefined) {
+        return unserved;
     }
     // The privacy shield turns away a turn whose runtime it can't stand in front of while its provider is untrusted:
     // the words wait for a provider or a runtime the shield covers.
@@ -282,7 +342,7 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
     if (unheld !== undefined) {
         return unheld;
     }
-    const warnings = [...roleWarnings(role, input), ...routeWarnings(facts.accountRoute, input)];
+    const warnings = [...roleWarnings(role, input), ...routeWarnings(facts.accountRoute, input), ...effortWarnings(facts, runtime, context.base.spec.effort)];
     // What the declared window will not pay for; undefined for every model whose window holds a full turn.
     const trim = turnTrim(facts.declared?.window, capabilities.instructions);
     const settings = underRepoChecks(facts.settings, facts.repoChecks);

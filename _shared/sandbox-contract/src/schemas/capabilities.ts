@@ -9,6 +9,7 @@ import { VpnConfigSchema } from "./vpn.js";
 // One-way: the browser extension bundles webext.js alone, so nothing there may reach back into this file.
 import { WebExtConfigSchema } from "./webext.js";
 import { PhoneConfigSchema } from "./phone.js";
+import { ReasoningTextSchema } from "./endpoint-reasoning.js";
 // Everything a user adds is a capability with an idempotent apply plus a status check; the manifest is the source of
 // truth for what's active, and `mcp`-kind entries also feed the agent's MCP servers each turn.
 
@@ -234,6 +235,8 @@ export const AcpAgentConfigSchema = z.object({
 // openai: re-served through the bundled translator, since the harness speaks only Anthropic Messages
 // anthropic: the harness is pointed straight at it with the user's own key
 // `headers` is a pasted block for non-credential routing metadata (a tenant id); not the secret field, `apiKey` is.
+// `reasoning` is the JSON text of the Reasoning field: what the endpoint's models accept for effort, thinking and
+// template arguments (endpoint-reasoning.ts), text for the same reason `headers` is.
 export const EndpointProtocolSchema = z.enum(["openai", "anthropic"]);
 export type EndpointProtocol = z.infer<typeof EndpointProtocolSchema>;
 export const EndpointConfigSchema = z.object({
@@ -242,6 +245,7 @@ export const EndpointConfigSchema = z.object({
     protocol: EndpointProtocolSchema.default("openai"),
     apiKey: z.string().optional(),
     headers: z.string().optional(),
+    reasoning: ReasoningTextSchema.optional(),
 });
 // A model the sandbox runs itself, the managed counterpart of `endpoint`: the daemon downloads the weights, serves them
 // on a loopback llama-server, and registers an `endpoint/<id>` provider like a user-added one. `model` is a Hugging

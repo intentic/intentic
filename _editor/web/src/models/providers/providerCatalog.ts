@@ -14,6 +14,7 @@ import {
 import { KEY_PROVIDERS, keyBeside, keyNamedByDefault } from "@intentic/sandbox-contract/models/key-providers";
 import { compareModelIds, familyOf } from "@intentic/sandbox-contract/models/model-order";
 import type { HelperOnly, ModelBadge } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
+import type { ResolvedReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { NATIVE_PROVIDERS, type NativeProvider, PROVIDER_SPECS } from "@intentic/sandbox-contract/models/provider-specs";
 import type { TrialHealth } from "@intentic/sandbox-contract/contracts/endpoints.contract";
@@ -31,6 +32,9 @@ export interface ModelOption extends CatalogOption {
     readonly badges?: readonly ModelBadge[];
     // Set where the model may write one-shot jobs (commit messages, titles) and never run a chat turn, and why.
     readonly helperOnly?: HelperOnly;
+    // What its endpoint's Reasoning field declares for it (the effort values its template takes, or none), as the daemon
+    // resolved it; absent off an endpoint and for a model the field does not profile.
+    readonly reasoning?: ResolvedReasoning;
 }
 
 // Seeds one slot per native provider; a missing key would silently read as undefined since

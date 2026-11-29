@@ -904,6 +904,19 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
             },
             { key: "apiKey", label: "API key", secret: true, optional: true, hint: "Empty is fine: most self-hosted servers have no auth." },
             { key: "headers", label: "Extra headers (Name: value per line)", optional: true, advanced: true, multiline: true },
+            // What the models' chat templates accept, as JSON (sandbox-contract schemas/endpoint-reasoning.ts): read by the
+            // composer's effort control and by every turn, which refuses an effort a model does not list.
+            {
+                key: "reasoning",
+                label: "Reasoning",
+                optional: true,
+                advanced: true,
+                multiline: true,
+                placeholder: '{"allowedEfforts": ["low", "medium", "high"], "models": {"qwen3:32b": {"mode": "omit", "thinking": false}}}',
+                hint:
+                    "JSON. allowedEfforts lists the effort values the models' chat templates accept, defaultEffort the one sent when a chat names none, and mode omit sends none at all. " +
+                    "Override any of it for one model under models, keyed by its exact id. thinking, budgetTokens and templateArgs reach the model only when the chat runs on OpenCode, which talks to the endpoint directly.",
+            },
         ],
         hint: "No server yet? The Local model tile runs one inside the sandbox for you.",
         guide: {
