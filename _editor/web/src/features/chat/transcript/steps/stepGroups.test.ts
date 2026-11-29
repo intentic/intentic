@@ -10,8 +10,14 @@ const calls = (id: number, text = ``): ChatMessage => ({
     tools: [{ id: `tool-${id}`, name: `Bash`, category: `execute`, status: `completed` }],
 });
 const turn = (...messages: ChatMessage[]): ChatTurn => ({ id: messages[0]!.id, messages, folded: [] });
-const groups = (turns: readonly ChatTurn[], cuts = new Map<number, number>(), doomed = new Set<number>(), live?: number) => {
-    const result = stepGroupsOf(turns, cuts, doomed, live);
+const groups = (
+    turns: readonly ChatTurn[],
+    cuts = new Map<number, number>(),
+    doomed = new Set<number>(),
+    live?: number,
+    unseen?: (message: ChatMessage) => boolean,
+) => {
+    const result = stepGroupsOf(turns, cuts, doomed, live, unseen);
     return {
         heads: [...result.heads].map(([id, group]) => [id, group.members.map((member) => member.id), group.tail?.id]),
         folded: [...result.folded],
@@ -61,6 +67,21 @@ it(`keeps turns, fork cuts, and edit strikeouts separate`, () => {
     expect(groups(rows, new Map([[3, 2]]))).toEqual(separated);
     expect(groups(rows, new Map(), new Set([3, 4]))).toEqual(separated);
     expect(groups([turn(job(1), calls(2, `Done.`))], new Map([[2, 1]]))).toEqual({ heads: [], folded: [] });
+});
+
+it(`steps over rows the column does not draw, so a run compacted between its rows stands as one band`, () => {
+    // A thought and its calls, with no words, between each compaction a long run makes (the record of cub-qzma).
+    const thought = (id: number): ChatMessage => ({ ...calls(id), thinking: `Looking at ${id}` });
+    const compacted = (id: number): ChatMessage => ({ id, role: `notice`, text: `Context compacted to free up space.`, noticeCode: { code: `compacted` } });
+    const rows = [turn(thought(1), compacted(2), thought(3), compacted(4), thought(5), compacted(6), calls(7, `Found it.`))];
+    const onReceipt = (message: ChatMessage): boolean => message.noticeCode?.code === `compacted`;
+    // Counted as rows, each compaction keeps the bands on either side apart: four bands, back to back.
+    expect(groups(rows)).toEqual({ heads: [], folded: [] });
+    expect(groups(rows, new Map(), new Set(), undefined, onReceipt)).toEqual({ heads: [[1, [1, 3, 5], 7]], folded: [3, 5] });
+    // A fork mark keeps the unseen row's place in the column, so it still splits there.
+    expect(groups(rows, new Map([[4, 3]]), new Set(), undefined, onReceipt)).toEqual({
+        heads: [[1, [1, 3], undefined], [5, [5], 7]], folded: [3],
+    });
 });
 
 it(`preserves a job's context notes as their own row`, () => {

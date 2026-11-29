@@ -1,6 +1,6 @@
 import type { AgentJob } from "@intentic/sandbox-contract/schemas/agents";
 import { computed, type Ref, shallowRef, watch } from "vue";
-import type { ChatTurn } from "../../../../models/conversations/transcript/transcript";
+import type { ChatMessage, ChatTurn } from "../../../../models/conversations/transcript/transcript";
 import { type MergedSteps, type StepGroup, stepGroupsOf, stepsFold } from "./stepGroups";
 
 // A pane's step groups (stepGroups.ts) and which of them the reader opened. Open is kept here rather than in the group,
@@ -12,13 +12,15 @@ export interface StepGroupsHost {
     readonly doomed: Readonly<Ref<ReadonlySet<number>>>;
     // The row still being written, kept out of every group.
     readonly live: Readonly<Ref<number | undefined>>;
+    // A row the column does not draw where it stands, stepped over rather than splitting a group; read reactively.
+    readonly unseen: (message: ChatMessage) => boolean;
     readonly jobs: Readonly<Ref<readonly AgentJob[] | undefined>>;
     readonly showToolCalls: Readonly<Ref<boolean>>;
     readonly conversationId: Readonly<Ref<string>>;
 }
 
 export const useStepGroups = (host: StepGroupsHost) => {
-    const groups = computed(() => stepGroupsOf(host.turns.value, host.cuts.value, host.doomed.value, host.live.value));
+    const groups = computed(() => stepGroupsOf(host.turns.value, host.cuts.value, host.doomed.value, host.live.value, host.unseen));
     const opened = shallowRef<ReadonlySet<number>>(new Set());
     watch(host.conversationId, () => {
         opened.value = new Set();

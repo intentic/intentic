@@ -142,12 +142,25 @@ const showsPrompt = computed(() => !maker.value && !conversation.value.transcrip
 const opening = computed(() => (showsPrompt.value ? messages.value.find((message) => message.role === `user`) : undefined));
 const doomed = computed(() => conversation.value.transcript.doomed.value);
 const backgroundJobs = computed(() => agentById(conversation.value.conversationId)?.jobs);
-// Rows that each fold to a band, run together, stand as one band (stepGroups.ts).
+// The low-memory row whose message is held at the foot: that message's own line says it (ChatHeldMessages), so the row
+// is not drawn a second time above it.
+const { notice: heldNotice } = useHeldQueue();
+const heldRow = computed(() => heldNotice.value?.id);
+// A row not drawn where it stands: folded into the incident drawn after it, onto its turn's receipt or a fleet's card, a
+// checklist repeating the one above, or the row held at the foot.
+const unseen = (message: ChatMessage): boolean =>
+    incidents.value.folded.has(message.id) ||
+    notices.value.folded.has(message.id) ||
+    heldRow.value === message.id ||
+    (repeatedChecklists.value.has(message.id) && !isStreaming(message));
+// Rows that each fold to a band, run together, stand as one band (stepGroups.ts); a row not drawn between two of them
+// does not keep them apart.
 const steps = useStepGroups({
     turns: shownTurns,
     cuts: cutsAbove,
     doomed,
     live: liveRow,
+    unseen,
     jobs: backgroundJobs,
     showToolCalls,
     conversationId: computed(() => conversation.value.conversationId),
@@ -160,10 +173,6 @@ const error = computed(() => {
     const said = conversation.value.error.value;
     return said === null || said.trim() === `` ? undefined : said;
 });
-// The low-memory row whose message is held at the foot: that message's own line says it (ChatHeldMessages), so the row
-// is not drawn a second time above it.
-const { notice: heldNotice } = useHeldQueue();
-const heldRow = computed(() => heldNotice.value?.id);
 const viewer = useShotViewer(
     turns,
     turnShots,
@@ -279,15 +288,9 @@ const imprint = computed(() => (quiet ? undefined : `chat.transcript:${conversat
                                 </template>
                             </template>
                         </ChatStepGroup>
-                        <!-- A row folded into the incident drawn after it, its turn's receipt or a fleet's card is not drawn. -->
+                        <!-- A row drawn inside a step group above, or not drawn where it stands (unseen), is not drawn here. -->
                         <ChatMessageView
-                            v-else-if="
-                                !stepGroups.folded.has(message.id) &&
-                                (!repeatedChecklists.has(message.id) || isStreaming(message)) &&
-                                heldRow !== message.id &&
-                                !incidents.folded.has(message.id) &&
-                                !notices.folded.has(message.id)
-                            "
+                            v-else-if="!stepGroups.folded.has(message.id) && !unseen(message)"
                             :message="message"
                             :incident="incidents.drawn.get(message.id)"
                             :notice-tier="notices.tiers.get(message.id)"

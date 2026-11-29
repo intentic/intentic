@@ -42,48 +42,68 @@ const isRunOnly = (message: ChatMessage): boolean =>
     message.review === undefined &&
     !holdsRequest(message);
 
-// Group by transcript adjacency, never by completion time. Live state changes the disclosure, not its identity, so
+interface GroupsBuilt {
+    readonly heads: Map<number, StepGroup>;
+    readonly folded: Set<number>;
+    readonly tails: Map<number, StepGroup>;
+}
+
+// A run ended, stood as a group when it merges two bands at least: two members, or one and the reply it led to.
+const close = (into: GroupsBuilt, run: readonly ChatMessage[], tail?: ChatMessage): void => {
+    if (run.length === 0 || (run.length === 1 && tail === undefined)) {
+        return;
+    }
+    const group: StepGroup = tail === undefined ? { head: run[0]!.id, members: run } : { head: run[0]!.id, members: run, tail };
+    into.heads.set(group.head, group);
+    for (const message of run.slice(1)) {
+        into.folded.add(message.id);
+    }
+    if (tail !== undefined) {
+        into.tails.set(tail.id, group);
+    }
+};
+
+// The row that ends a run and hands the run's band its own leading calls and thought: an agent row with a run.
+const tailOf = (message: ChatMessage, live: number | undefined): ChatMessage | undefined =>
+    message.id !== live && message.role === `assistant` && hasRun(message) && !message.notes?.length ? message : undefined;
+
+// Group by adjacency in the column, never by completion time. Live state changes the disclosure, not its identity, so
 // inspecting a command survives the last job finishing. Each turn and each edit/fork boundary starts a new group. The
 // row still being written (`live`) is never a member or a tail: what it turns out to be is not known yet, and its band
-// is the one that shows the turn working.
+// is the one that shows the turn working. A row `unseen` where it stands (a notice counted on the turn's receipt, a
+// refusal folded into its incident) is stepped over: nothing is drawn between the bands on either side of it, so they
+// read as one stretch of work and stand as one band. A long run compacts its context every few minutes, and each
+// compaction used to split the run, so a stack of thirty bands stood where one belonged.
 export const stepGroupsOf = (
     turns: readonly ChatTurn[],
     cuts: ReadonlyMap<number, number>,
     doomed: ReadonlySet<number>,
     live?: number,
+    unseen: (message: ChatMessage) => boolean = () => false,
 ): StepGroups => {
-    const heads = new Map<number, StepGroup>();
-    const folded = new Set<number>();
-    const tails = new Map<number, StepGroup>();
+    const into: GroupsBuilt = { heads: new Map(), folded: new Set(), tails: new Map() };
     for (const turn of turns) {
         let run: ChatMessage[] = [];
-        const flush = (tail?: ChatMessage): void => {
-            // Two bands at least, or there is nothing to merge.
-            if (run.length > 1 || (run.length === 1 && tail !== undefined)) {
-                const group: StepGroup = tail === undefined ? { head: run[0]!.id, members: run } : { head: run[0]!.id, members: run, tail };
-                heads.set(group.head, group);
-                for (const message of run.slice(1)) {
-                    folded.add(message.id);
-                }
-                if (tail !== undefined) {
-                    tails.set(tail.id, group);
-                }
-            }
-            run = [];
-        };
         for (const message of turn.messages) {
-            if (cuts.has(message.id) || (run.length > 0 && doomed.has(message.id) !== doomed.has(run[0]!.id))) {
-                flush();
+            const cut = cuts.has(message.id);
+            if (cut || (run.length > 0 && doomed.has(message.id) !== doomed.has(run[0]!.id))) {
+                close(into, run);
+                run = [];
+            }
+            // A fork mark keeps a folded row's place in the column (ChatPaneTurns' drawnRows), so it splits above.
+            if (unseen(message) && !cut) {
+                continue;
             }
             if (message.id !== live && (isJob(message) || isRunOnly(message))) {
                 run.push(message);
-            } else {
-                flush(message.id !== live && message.role === `assistant` && hasRun(message) && !message.notes?.length ? message : undefined);
+                continue;
             }
+            close(into, run, tailOf(message, live));
+            run = [];
         }
-        flush();
+        close(into, run);
     }
-    return { heads, folded, tails };
+    return into;
 };
 
 // Whether a group stands as its band: tool calls hidden, and none of its jobs still running, since a running job is

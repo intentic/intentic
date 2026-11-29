@@ -6,7 +6,7 @@ import { watchWakePrompt, watchWakeRow } from "@intentic/sandbox-contract/events
 import { RESUME_NOTES, resumeDisclosure, resumeNoticeRow } from "@intentic/sandbox-contract/events/resume";
 import { accountMovedRow, startingRow } from "@intentic/sandbox-contract/text/notice-rows";
 import { NO_PRESS } from "@intentic/sandbox-contract/schemas/agent-press";
-import { TranscriptFold } from "@intentic/sandbox-contract/transcript-fold";
+import { compactedRow, TranscriptFold } from "@intentic/sandbox-contract/transcript-fold";
 import { SEAT_OFF } from "../daemon/account/seatOff";
 import { seatsOff } from "../mode";
 import { SUPPORT_SWEEP_PATH } from "./browserShots";
@@ -333,6 +333,13 @@ const messages: TranscriptRow[] = [
         todos: todos(1, 1),
     },
     ...sliceFleet(Date.now() - 3 * HOUR),
+    // A long run with nothing to say yet, compacting its context between rows of thought and calls: each compaction is
+    // counted on the turn's receipt rather than drawn where it stands, so the rows around it stand as one band.
+    { role: `assistant`, text: ``, thinking: `Five reports, one with failing tests. Read C's diff before deciding whether it can be kept at all.`, tools: [read, grep] },
+    compactedRow(),
+    { role: `assistant`, text: ``, thinking: `The slerp tests fail on the boundary case C rewrote. Run them alone to be sure it is C and not the base.`, tools: [bash] },
+    compactedRow(),
+    { role: `assistant`, text: ``, tools: [...repeatedReads] },
     {
         role: `assistant`,
         text: `Four of five are worth keeping. C broke two tests in \`slerp\`, so I'm fixing that before anything merges.`,
