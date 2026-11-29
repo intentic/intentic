@@ -21,11 +21,15 @@ interface PostHog {
     readonly server: ReturnType<typeof Bun.serve>;
     // Every write PostHog was asked for, `METHOD path body`.
     readonly writes: string[];
+    // The health check h1 as PostHog holds it now: `resolved` once its check passed by itself, and PostHog then refuses
+    // to resolve it again, as it did on 2026-11-29. `refuses` makes it refuse a resolve of an open one too.
+    readonly h1: { status: string; refuses: boolean };
 }
 
 // The owner's project as PostHog answered on 2026-11-26: one critical health check and one active error.
 const postHog = (): PostHog => {
     const writes: string[] = [];
+    const h1 = { status: `active`, refuses: false };
     const page = (results: readonly object[]) => Response.json({ count: results.length, next: null, results });
     const server = Bun.serve({
         port: 0,
@@ -33,6 +37,9 @@ const postHog = (): PostHog => {
             const { pathname } = new URL(request.url);
             if (request.headers.get(`authorization`) !== `Bearer phx_owner`) {
                 return Response.json({ detail: `invalid key` }, { status: 401 });
+            }
+            if (pathname === `/api/projects/503597/health_issues/h1/resolve/` && (h1.status !== `active` || h1.refuses)) {
+                return Response.json({ detail: `Could not resolve health issue.` }, { status: 400 });
             }
             if (request.method !== `GET` && !pathname.includes(`/query/`)) {
                 writes.push(`${request.method} ${pathname} ${await request.text()}`);
@@ -43,7 +50,7 @@ const postHog = (): PostHog => {
                 "/api/projects/503597/health_issues/": () =>
                     page([{ id: `h1`, kind: `sdk_outdated`, severity: `critical`, status: `active`, dismissed: false, payload: { sdk_name: `web`, current_version: `1.436.1` }, created_at: `2026-11-06T08:44:56Z` }]),
                 "/api/projects/503597/health_issues/h1/": () =>
-                    Response.json({ id: `h1`, kind: `sdk_outdated`, severity: `critical`, status: `active`, title: `web SDK is outdated`, summary: `behind`, link: `/health/sdk-health`, remediation: { human: `h`, agent: `Update the SDK.` } }),
+                    Response.json({ id: `h1`, kind: `sdk_outdated`, severity: `critical`, status: h1.status, title: `web SDK is outdated`, summary: `behind`, link: `/health/sdk-health`, remediation: { human: `h`, agent: `Update the SDK.` } }),
                 "/api/projects/503597/error_tracking/query/issues/": () =>
                     page([{ id: `e1`, name: `TypeError`, description: `boom`, status: `active`, first_seen: new Date().toISOString(), last_seen: new Date().toISOString(), aggregations: { occurrences: 3, users: 2, sessions: 2 } }]),
                 "/api/projects/503597/error_tracking/query/issue/": () => Response.json({ id: `e1`, name: `TypeError`, status: `active` }),
@@ -56,7 +63,7 @@ const postHog = (): PostHog => {
             return routes.get(pathname)?.() ?? Response.json({ detail: `not found` }, { status: 404 });
         },
     });
-    return { server, writes };
+    return { server, writes, h1 };
 };
 
 // What a test reads of a POST /agent body.
@@ -148,6 +155,35 @@ test(`marking fixed is a maintainer's, lands in PostHog, and remembers when`, as
         expect(world.ph.writes).toEqual([]);
         expect((await world.fake.route(path, { method: `POST` })).status).toBe(200);
         expect(world.ph.writes).toEqual([`PATCH /api/projects/503597/error_tracking/issues/e1/ {"status":"resolved"}`]);
+    } finally {
+        await done(world);
+    }
+});
+
+test(`marking fixed one PostHog already cleared by itself counts as marked, and drops it from the board`, async () => {
+    const world = await ready();
+    try {
+        await world.fake.route(`/refresh`, { method: `POST` });
+        world.ph.h1.status = `resolved`;
+        const pressed = await world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/resolve`, { method: `POST` });
+        expect(pressed.status).toBe(200);
+        const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
+        expect(snapshot.findings.map((finding) => finding.id)).toEqual([`analytics:error:e1`]);
+    } finally {
+        await done(world);
+    }
+});
+
+test(`PostHog refusing to mark an open one fixed is said in its words, never as a 5xx the browser reads as the sandbox down`, async () => {
+    const world = await ready();
+    try {
+        await world.fake.route(`/refresh`, { method: `POST` });
+        world.ph.h1.refuses = true;
+        const pressed = await world.fake.route(`/findings/${encodeURIComponent(`analytics:health:h1`)}/resolve`, { method: `POST` });
+        expect(pressed.status).toBe(424);
+        expect(await pressed.json()).toEqual({ error: `PostHog answered 400: Could not resolve health issue.` });
+        const snapshot = SnapshotSchema.parse(await (await world.fake.route(`/snapshot`)).json());
+        expect(snapshot.findings.map((finding) => finding.id)).toContain(`analytics:health:h1`);
     } finally {
         await done(world);
     }

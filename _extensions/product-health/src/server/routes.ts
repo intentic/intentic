@@ -21,17 +21,20 @@ const mayWrite = (caller: ExtensionCaller | undefined): boolean =>
 
 const FORBIDDEN = `changing what PostHog holds, from here, is for a maintainer of this sandbox`;
 
-// A refusal in the reader's terms: the press's own, PostHog's (a 403 is the key's scopes), or the sandbox's.
+// A refusal in the reader's terms: the press's own, PostHog's (a 403 is the key's scopes), or the sandbox's. Neither
+// PostHog's nor the daemon's is a 5xx (424 instead): between here and the browser a 500 or 502-599 reads as the
+// sandbox itself being down (the editor's outage rule, the edge, a tunnel's error page), and a "Mark as fixed" PostHog
+// refused reached the reader as a bare "Failed to fetch" instead of PostHog's words (2026-11-29).
 const refused = (error: Error): Response => {
     if (error instanceof ActionRefused) {
         return json({ error: error.message }, 409);
     }
     if (error instanceof FixRefused) {
-        return json({ error: error.message }, 502);
+        return json({ error: error.message }, 424);
     }
     if (error instanceof PostHogError) {
         const scopes = error.status === 403 ? ` The PostHog key may lack the write scope for this: the card's guide names the preset that covers it.` : ``;
-        return json({ error: `${error.message}${scopes}` }, 502);
+        return json({ error: `${error.message}${scopes}` }, 424);
     }
     return json({ error: error.message }, 500);
 };
