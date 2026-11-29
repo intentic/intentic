@@ -100,9 +100,11 @@ flowchart TB
 - **The app draws the bar.** One thin system bar takes the whole top of the screen, and the editor's own rail stands
   under its left end, holding the open sandbox's own apps and nothing else: no logo, no other sandboxes, and it never
   unrolls. The bar is the screen's, what is the sandbox's is the rail's. It is cut from the rail's own material (its
-  ground, the open sandbox's colour, each look's stone or glass) with the rail's hairline along its foot, so the two
-  read as one frame around whatever view is open. On its left every sandbox's logo in the owner's order, which is the
-  order Super+1–9 counts, the open one underlined, each with what needs the owner there, then the way to add one; in the
+  ground, the open sandbox's colour, each look's stone or glass), one shade deeper, so it lies behind: the rail and the
+  page are the layer in front, casting a soft shadow up onto it along their edge. On its left every sandbox's logo in
+  the owner's order, which is the order Super+1–9 counts, each with what needs the owner there, the open one lifted onto
+  the front layer as a plate holding its logo and its name (the one place the screen names it), then the way to add
+  one; in the
   middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, one press
   that opens This computer, and the owner's account. A press on another sandbox is a navigation-only `intentic://shell`
   link (`open=sandbox&id=…`, and `open=device` for the corner): the app moves its one window to that sandbox's Space.

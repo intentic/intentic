@@ -512,7 +512,8 @@ flowchart LR
   day; on the right this computer's state as the app pushes it (`intentic-os-status`) and the account control
   (`shell/AccountPanel.vue`, `place="bar"`). The rail holds what is the open sandbox's: its apps, with no logo and no
   others' cluster, and it never unrolls. The bar wears the rail's ground (`shell/rail/iconRail.css`, the skins, the
-  sandbox's colour), so the two read as one frame. Since the rail draws no logo there, the bar keeps what the logo does
+  sandbox's colour) one shade deeper, lying behind the rail and the pages, and the open sandbox stands on it as a
+  plate of the front layer with its name. Since the rail draws no logo there, the bar keeps what the logo does
   besides drawing (`features/sandbox/gates/switching/switcherDuties.ts`), and a press on the open sandbox opens its settings. A
   press on another is an `intentic://shell` link, so the app moves its window to that sandbox's Space
   (docs/architecture/os.md, "The screen").
