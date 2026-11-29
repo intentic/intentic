@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { noteStop, parseRecord, PREVIEW_IDLE_MS, RECORD_ENV, TOUCH_EVERY_MS, touchRecord } from "@intentic/constants/dev-previews";
 import { packageRoot, repoRoot } from "@intentic/constants/node";
 import { defineConfig, type Plugin } from "vite";
-import { MONACO_WORKER, shared, sharedCacheConfig } from "../../_editor/web/vite.shared.ts";
+import { MONACO_WORKER, buildStamp, shared, sharedCacheConfig } from "../../_editor/web/vite.shared.ts";
 
 // Builds the same source as the app via `shared` (../../_editor/web/vite.shared.ts), differing only in entry, serving
 // and output. `base: /demo/` gives vue-router its history prefix. Builds into the site's `public/demo/` (gitignored) so
@@ -141,7 +141,7 @@ const cache = sharedCacheConfig(
 
 export default defineConfig({
     ...shared,
-    plugins: [...shared.plugins, elementWorker(), spaFallback(), cache.plugin, previewKeeper()],
+    plugins: [...shared.plugins, buildStamp(), elementWorker(), spaFallback(), cache.plugin, previewKeeper()],
     // The shared resolve, its source-first conditions with it; only the aliases above are added.
     resolve: { ...shared.resolve, alias },
     optimizeDeps,

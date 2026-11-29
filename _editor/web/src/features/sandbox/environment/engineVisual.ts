@@ -12,7 +12,8 @@ const VISUALS: Record<EngineId, EngineVisual> = {
     claude: { logo: `claude`, icon: `sparkles` },
     codex: { icon: `terminal` },
     cursor: { logo: `cursor`, icon: `cpu` },
-    devin: { logo: `devin`, icon: `robot` },
+    // Simple Icons has no mark for Devin (or Cognition), and asking for one is a 404 on every Environment page.
+    devin: { icon: `robot` },
     // Simple Icons has Moonshot's mark; it has none for xAI, so Grok Build wears the terminal it runs in.
     "grok-build": { icon: `terminal` },
     kimi: { logo: `moonshotai`, icon: `terminal` },

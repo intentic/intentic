@@ -9,17 +9,19 @@ import { countSelection, selectionLine } from "./selectionSummary";
 
 const t = useT();
 
-const { technical, selection, entries } = defineProps<{
+const { technical, selection, entryAt } = defineProps<{
     // How many technical files the switch hid from what is in sight; 0 draws no receipt (none hidden, a filter typed, or
     // a cover chosen, which lists no file at all, so the switch would change nothing in sight).
     technical: number;
     selection: ReadonlySet<string>;
-    entries: ReadonlyMap<string, WorkspaceTreeEntry>;
+    // The entry at a path, read from the tree's index: a function, since that index is a map's reads over the tree
+    // (treeIndex.ts) and no Map a prop's type check would pass.
+    entryAt: (path: string) => WorkspaceTreeEntry | undefined;
 }>();
 const emit = defineEmits<{ showTechnical: [] }>();
 
 // What several selected rows amount to (selectionSummary.ts); nothing for a single row.
-const selected = computed(() => selectionLine(countSelection(selection, (path) => entries.get(path))));
+const selected = computed(() => selectionLine(countSelection(selection, entryAt)));
 </script>
 
 <template>

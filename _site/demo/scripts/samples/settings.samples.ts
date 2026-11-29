@@ -10,6 +10,8 @@ export const settingsSamples: GroupSamples<`settings`> = () => ({
     setGettingStarted: { hidden: false },
     savings: {},
     firings: undefined,
+    outwardActions: undefined,
+    modelRoles: undefined,
     repoChecks: undefined,
     adoptRepoChecks: { repo: `web`, on: true },
     adoptTimezone: { timezone: `Europe/Warsaw` },

@@ -17,6 +17,7 @@ import {
 } from "./preferences";
 import { DEMO_SAVINGS } from "./settings";
 import { type Doors, okAfter } from "../doors";
+import { demoModelRoles, demoOutwardActions } from "../extensions/declared";
 
 // What the visitor said about the getting-started checklist, for this page load: put away, steps passed over. Every
 // recording but the fresh one is an established sandbox whose owner put the list away long ago, so screenshots of it
@@ -44,6 +45,9 @@ export const settingsDoors = {
     savings: () => DEMO_SAVINGS,
     // No rule has ever fired in a recorded demo; an empty table is the honest answer.
     firings: () => ({}),
+    // What the installed extensions declare, read off the demo's inventory (extensions/declared.ts).
+    outwardActions: () => ({ actions: demoOutwardActions() }),
+    modelRoles: () => ({ roles: demoModelRoles() }),
     // What the two repositories in this workspace declare for themselves, in the three states the group has to be
     // able to show: running, waiting on the owner, and held because the file changed under an adoption.
     repoChecks: readRepoChecks,

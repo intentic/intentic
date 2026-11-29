@@ -5,8 +5,8 @@ import { json } from "../../transport";
 
 // The maintenance extension's backend namespace (its src/server/routes.ts), which its views read through `api.backend`
 // since its probes left the daemon (2026-11-26): the report computed from fixture/chores.ts, a re-measure, a ledger write.
-// The vendored maintenance (vendor/extensions.json) reads these once its pin reaches a commit with that backend; one
-// pinned before it still asks the daemon's GET /chores, which no daemon of this build serves.
+// The vendored maintenance (vendor/extensions.json) is pinned at a commit with that backend; one pinned before it asks
+// the daemon's GET /chores and POST /chores/ledger, which no daemon of this build serves.
 const MAINTENANCE = `/x/intentic.maintenance`;
 
 // How long a retaken probe (pnpm audit, knip, the churn read) takes here before its reading moves.

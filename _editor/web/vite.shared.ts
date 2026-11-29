@@ -34,6 +34,23 @@ export const BUILD_COMMIT = ((): string | null => {
     }
 })();
 
+// The only way a long-lived tab can learn it's stale: the desktop webview is hidden, not destroyed, and rarely reloads,
+// and the bundle only knows what it's running. Beside the bundle, under the build's own base (the app's `/`, the demo's
+// `/demo/`), which is where app/appUpdate.ts asks for it. Answered in dev too, so the poll there reads `dev` rather than
+// a 404 the browser logs on every load.
+export const buildStamp = (): Plugin => ({
+    name: `intentic-build-stamp`,
+    generateBundle() {
+        this.emitFile({ type: `asset`, fileName: `build.json`, source: JSON.stringify({ buildId: BUILD_ID }) });
+    },
+    configureServer(server) {
+        server.middlewares.use(`${server.config.base}build.json`, (_request, response) => {
+            response.setHeader(`content-type`, `application/json`);
+            response.end(JSON.stringify({ buildId: BUILD_ID }));
+        });
+    },
+});
+
 const DEV_STYLES = `virtual:intentic-dev-styles`;
 const RESOLVED_DEV_STYLES = `\0${DEV_STYLES}`;
 const sourceRoots = [

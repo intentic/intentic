@@ -341,7 +341,7 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
                 <SandboxGuardrails v-else-if="slug === `guardrails`" />
                 <SandboxRetention v-else-if="slug === `retention`" />
                 <SandboxActivity v-else-if="slug === `activity`" :turns="embedded(`activity`) !== undefined">
-                    <template #turns><ExtensionView v-bind="embedded(`activity`)!" /></template>
+                    <template #turns><ExtensionView :extension="embedded(`activity`)!.extension" :activation="embedded(`activity`)!.activation" /></template>
                 </SandboxActivity>
                 <SandboxEnvironment v-else-if="slug === `environment`" />
                 <SandboxMap v-else-if="slug === `map`" :models="sources" />
@@ -353,7 +353,11 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
                 <SandboxExtensions v-else-if="slug === `extensions`" />
             </OrgHeldSection>
             <!-- Extension-contributed sections, with the same error boundary and lazy-view cache the rail's routed host uses. -->
-            <ExtensionView v-else-if="extensionFor(slug) !== undefined" v-bind="extensionFor(slug)!" />
+            <ExtensionView
+                v-else-if="extensionFor(slug) !== undefined"
+                :extension="extensionFor(slug)!.extension"
+                :activation="extensionFor(slug)!.activation"
+            />
         </template>
     </HubLayout>
 </template>

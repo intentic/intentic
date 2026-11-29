@@ -68,8 +68,16 @@ export const platform = async (request: Request, url: URL): Promise<Response> =>
         return json(PlatformIdentitySchema.parse({ identity: `demo-platform`, since: PLATFORM_SINCE }));
     }
     if (path.startsWith(`/api/auth/`)) {
-        // Only get-session matters; others must not 404 or better-auth reads it as signed-out.
-        return json(path.endsWith(`/get-session`) ? (signedOut ? null : SESSION) : { ok: true });
+        if (path.endsWith(`/get-session`)) {
+            return json(signedOut ? null : SESSION);
+        }
+        // The browser's signed-in accounts (the account menu's switcher reads them): the demo's one, with the token that
+        // names it, as Better Auth's multi-session lists each.
+        if (path.endsWith(`/multi-session/list-device-sessions`)) {
+            return json(signedOut ? [] : [{ session: { ...SESSION.session, token: `demo-session-token` }, user: DEMO_USER }]);
+        }
+        // The others must not 404 or better-auth reads it as signed-out.
+        return json({ ok: true });
     }
     const answered = await answer(request, url);
     if (answered !== undefined) {

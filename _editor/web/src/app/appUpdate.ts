@@ -43,12 +43,12 @@ let watches = false;
 let shownSource: Readonly<Ref<boolean>> | undefined;
 let lastPoll = 0;
 
-// What's deployed, per `build.json` (emitted beside the bundle by vite.config.ts, served `no-store`). Every
-// failure reads as silently "no information" — offline, mid-deploy, or predating the stamp must never show a
-// banner.
+// What's deployed, per `build.json` (emitted beside the bundle by vite.shared.ts's buildStamp, under the build's own
+// base, so the demo at `/demo/` asks its own), fetched past every cache. Every failure reads as silently "no
+// information" — offline, mid-deploy, or predating the stamp must never show a banner.
 const deployedBuild = async (): Promise<string | undefined> => {
     try {
-        const response = await fetch(`/build.json`, { cache: `no-store`, credentials: `omit` });
+        const response = await fetch(`${import.meta.env.BASE_URL}build.json`, { cache: `no-store`, credentials: `omit` });
         if (!response.ok) {
             return undefined;
         }

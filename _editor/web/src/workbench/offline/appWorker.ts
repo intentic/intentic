@@ -39,6 +39,13 @@ export const appWorker = async (): Promise<ServiceWorkerRegistration> => {
     return navigator.serviceWorker.ready;
 };
 
+/**
+ * The registration this browser already holds, without registering one: what a read of push's state asks, since no
+ * registration means no subscription either. Registering to answer a read put the worker in where nothing had asked for
+ * it, a dev server or the demo under `/demo/`, which serves no `/sw.js`, and the browser logged the failed fetch.
+ */
+export const heldAppWorker = (): Promise<ServiceWorkerRegistration | undefined> => navigator.serviceWorker.getRegistration(`/`);
+
 const placeOfThisPage = (): WorkerPlace => ({
     protocol: location.protocol,
     hostname: location.hostname,

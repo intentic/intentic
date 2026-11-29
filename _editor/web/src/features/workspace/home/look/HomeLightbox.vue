@@ -4,6 +4,7 @@ import { keyCap } from "@intentic/ui/keys";
 import type { WorkspaceTreeEntry } from "@intentic/sandbox-contract/schemas/workspace/workspace-tree";
 import { Button, explorerColorClass, formatBytes, iconForEntry, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import FocusTrap from "primevue/focustrap";
 import { canAnimate, lessMotion } from "@intentic/ui/motion";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { mediaBox, requestBoxes } from "../../../../models/workspace/home/mediaBoxes";
@@ -18,6 +19,8 @@ import { useLookPicture } from "./useLookPicture";
 // step through the folder's pictures and videos, Escape and Space close it, Enter opens the file in its viewer.
 
 const t = useT();
+// Tab stays on the lightbox's own controls while it covers the window, as a modal dialog's does.
+const vFocustrap = FocusTrap;
 
 const { entries, tileOf } = defineProps<{
     // The folder's pictures and videos, in the home's order: what the arrows step through.

@@ -9,7 +9,7 @@
     },
     "intentic.maintenance": {
         "repo": "intentic/extension-maintenance",
-        "sha": "1ceb73bd421e2811dce468ef3a6eff34b323bc9f"
+        "sha": "39175f9c992f7831bed7e1dc59d19d9f3372ea18"
     },
     "intentic.knowledge": {
         "repo": "intentic/extension-knowledge",

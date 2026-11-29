@@ -1,7 +1,7 @@
 import { t } from "@intentic/ui/i18n";
 import type { PushChannel } from "@intentic/sandbox-contract/schemas/push";
 import type { Minted, PushDriver } from "./driver.js";
-import { appWorker } from "../offline/appWorker.js";
+import { appWorker, heldAppWorker } from "../offline/appWorker.js";
 
 // Web push, from the browser's side: the transport for every real browser, including the Android TWA (Chrome). The
 // subscription is per-browser; the endpoint belongs to this browser's push service and is also its id.
@@ -47,8 +47,12 @@ const pushServiceAdvice = async (): Promise<string> =>
 const registration = appWorker;
 
 // What the browser currently holds, if anything, distinct from what the daemon holds (a sandbox reset drops the server
-// row while the subscription lives on); the composable's refresh reconciles them.
-const localSubscription = async (): Promise<PushSubscription | null> => (await registration()).pushManager.getSubscription();
+// row while the subscription lives on); the composable's refresh reconciles them. A read, so it registers nothing: with
+// no worker registered there is no subscription to find.
+const localSubscription = async (): Promise<PushSubscription | null> => {
+    const held = await heldAppWorker();
+    return held === undefined ? null : held.pushManager.getSubscription();
+};
 
 // Reuses an existing subscription where possible, since re-subscribing mints a new endpoint and orphans the old row,
 // but only when it is still bound to the daemon's key; a mismatched one is dropped and re-minted.

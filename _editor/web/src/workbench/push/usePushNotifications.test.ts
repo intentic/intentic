@@ -43,12 +43,14 @@ const manager = { getSubscription: jest.fn(), subscribe: jest.fn() };
 // Tests run in the node environment, so the browser surface the composable feature-detects has to be stood up by hand,
 // including `window`, which `supported()` probes for PushManager and Notification.
 const register = jest.fn(async () => ({ pushManager: manager }));
+// The registration this browser already holds, which a read of the state asks for instead of registering one.
+const getRegistration = jest.fn(async (): Promise<{ pushManager: typeof manager } | undefined> => ({ pushManager: manager }));
 const stubBrowser = (permission: NotificationPermission, brave: boolean, desktop = false): void => {
     const notification = { permission, requestPermission: async () => permission };
     stubGlobal(`navigator`, {
         // `ready` as the browser has it: the registration once its worker is active, which push subscribes through
         // (offline/appWorker.ts).
-        serviceWorker: { register, ready: Promise.resolve({ pushManager: manager }) },
+        serviceWorker: { register, getRegistration, ready: Promise.resolve({ pushManager: manager }) },
         ...(brave ? { brave: { isBrave: async () => true } } : {}),
     });
     stubGlobal(`Notification`, notification);
@@ -68,6 +70,7 @@ beforeEach(() => {
     jest.clearAllMocks();
     reachable.value = true;
     manager.getSubscription.mockResolvedValue(null);
+    getRegistration.mockResolvedValue({ pushManager: manager });
     config.mockResolvedValue({ publicKey: KEY_A, subscribed: false });
     subscribe.mockResolvedValue({ ok: true });
     unsubscribe.mockResolvedValue({ ok: true });
@@ -130,6 +133,27 @@ test(`opens on what the daemon last confirmed for this device, so the Menu has n
         expect(usePushNotifications().state.value).toBe(`checking`);
     } finally {
         activeSandboxId.value = `box`;
+        stubGlobal(`localStorage`, undefined);
+    }
+});
+
+test(`reading the state registers no worker: a browser that holds none holds no subscription either`, async () => {
+    // Registering to answer a read fetched `/sw.js` wherever the page was, the demo under `/demo/` serving none.
+    stubBrowser(`granted`, false);
+    // The "off" this read confirms is kept in a storage of its own, so the next test opens on nothing confirmed.
+    stubGlobal(`localStorage`, memoryStorage());
+    try {
+        getRegistration.mockResolvedValue(undefined);
+        // Everything else says "on", a live subscription the daemon holds a row for: only the missing registration says
+        // otherwise, and it is what the read believes.
+        manager.getSubscription.mockResolvedValue(subscription(`https://push.example/live`, KEY_A));
+        config.mockResolvedValue({ publicKey: KEY_A, subscribed: true });
+        const push = usePushNotifications();
+        await push.refresh();
+        expect(push.state.value).toBe(`off`);
+        expect(config).toHaveBeenCalledWith({});
+        expect(register).not.toHaveBeenCalled();
+    } finally {
         stubGlobal(`localStorage`, undefined);
     }
 });

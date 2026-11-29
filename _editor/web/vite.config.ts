@@ -2,26 +2,11 @@ import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { LEAF_CRT, LEAF_KEY } from "@intentic/localhost-https/paths";
 import { defineConfig, type Plugin } from "vite";
-import { BUILD_ID, shared, sharedCacheConfig } from "./vite.shared.ts";
+import { BUILD_ID, buildStamp, shared, sharedCacheConfig } from "./vite.shared.ts";
 import { offlinePrecache } from "./vite.offline.ts";
 
 // Resolve a path relative to this config file (which lives at the app root, _editor/web/).
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
-
-// The only way a long-lived tab can learn it's stale: the desktop webview is hidden, not destroyed, and rarely reloads,
-// and the bundle only knows what it's running. Served with no-store, in dev too, so the poll can't hit a cache.
-const buildStamp = (): Plugin => ({
-    name: `intentic-build-stamp`,
-    generateBundle() {
-        this.emitFile({ type: `asset`, fileName: `build.json`, source: JSON.stringify({ buildId: BUILD_ID }) });
-    },
-    configureServer(server) {
-        server.middlewares.use(`/build.json`, (_request, response) => {
-            response.setHeader(`content-type`, `application/json`);
-            response.end(JSON.stringify({ buildId: BUILD_ID }));
-        });
-    },
-});
 
 // The daemon loads the contract compiled; this app bundles it from source, and only the first of those follows an edit
 // immediately. So an uncompiled contract change reads, to every version check there is, as two builds disagreeing — and

@@ -3,6 +3,8 @@ import { ProviderKeysApplySchema } from "@intentic/sandbox-contract/state/arriva
 import type { SandboxVitals } from "@intentic/sandbox-contract/netd/generated/browser-wire";
 import type { VoicesView } from "@intentic/sandbox-contract/schemas/voice";
 import { type RawContext, type RawRoutes, refuse } from "@intentic/contract-serve";
+import { normalizeProjectId } from "@intentic/sandbox-contract/ids/project-id";
+import { REMOTE_REPOS } from "../fixture/workspace";
 import { workspaceRoutes } from "./workspace/workspace.routes";
 import { workspaceRaw } from "./workspace/rawFile";
 import { repoAppsBackend } from "./workspace/graph";
@@ -237,6 +239,9 @@ export const raw = {
             failed: ids.filter((id) => !known.includes(id)).map((id) => ({ id, error: `that key is no longer on a connected device` })),
         });
     },
+    // The projects this sandbox's repositories could claim, from their remotes, as Settings ▸ Projects suggests them.
+    "GET /account/projects/suggest": () =>
+        json({ projects: [...new Set(REMOTE_REPOS.flatMap(({ host, project }) => normalizeProjectId(`${host}/${project}`) ?? []))].toSorted() }),
     // The demo extensions answer in the same namespaces their real backends use.
     "ALL /x/*": (context) => backends[`${context.request.method} ${context.url.pathname}`]?.(context),
     // Each area's routes from a file of its own (`<area>/<name>.routes.ts`), so they can be answered without touching this table.

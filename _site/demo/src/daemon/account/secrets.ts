@@ -63,8 +63,9 @@ const policies = new Map<string, Omit<CredentialPolicy, `subject`>>([
 
 const removed = new Set<string>();
 
-// Names the sandbox made itself this page load (`secrets generate`, the Secrets page's Generate), kept with the owner's own.
-const generatedKeys = new Set<string>();
+// Names added this page load, kept with the owner's own: ones the sandbox made (`secrets generate`, the Secrets page's
+// Generate) and ones the visitor set by hand under a name the fixture does not already list.
+const addedKeys = new Set<string>();
 
 const ALPHABETS = {
     hex: `0123456789abcdef`,
@@ -168,7 +169,7 @@ const base = (now: number): SecretInventoryEntry[] => [
     },
     { key: `ROUTER_PASSWORD`, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true },
     { key: `SESSION_SECRET`, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true },
-    ...[...generatedKeys].map((key): SecretInventoryEntry => ({ key, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true })),
+    ...[...addedKeys].map((key): SecretInventoryEntry => ({ key, kind: `env`, status: `set`, storedAt: OWN_STORE, revealable: true })),
     {
         key: `BANK_PIN`,
         label: `Bank PIN`,
@@ -231,7 +232,7 @@ export const secretDoors = {
         const value = randomValue(bytes, format);
         values.set(key, value);
         removed.delete(key);
-        generatedKeys.add(key);
+        addedKeys.add(key);
         return { key, length: value.length, stored: `sandbox` };
     },
     // Only a value a person set: a connection's password changes on its site.
@@ -251,6 +252,9 @@ export const secretDoors = {
         return { value };
     },
     set: ({ key, value }: { readonly key: string; readonly value: string }) => {
+        if (!base(Date.now()).some((entry) => entry.key === key)) {
+            addedKeys.add(key);
+        }
         values.set(key, value);
         removed.delete(key);
         return { ok: true as const };

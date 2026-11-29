@@ -196,6 +196,8 @@ const { scroller, preamble, probeRow, rowHeight, createBlock, painted, treeHeigh
     createError,
 });
 useTreeReveal({ selectedPath: () => selectedPath, rows: visibleRows, tree: () => tree, byPath, childrenOf, nesting: fileNesting, openAll, showRow });
+// The foot's reads of the index; reading `byPath` inside, so the foot's summary follows the tree as it changes.
+const entryAt = (path: string): WorkspaceTreeEntry | undefined => byPath.value.get(path);
 
 const { beginRename, endEdit } = edits;
 const { requestDelete, keepFolder, sweepOpen, pointedBarren, barrenBranches, soleBarren, sweepAll } = deleting;
@@ -569,7 +571,7 @@ defineExpose({ focusTree });
         <TreeFoot
             :technical="technicalCount > 0 && filter.trim() === '' && cover === undefined ? technicalCount : 0"
             :selection="selection"
-            :entries="byPath"
+            :entry-at="entryAt"
             @show-technical="layout.toggleHideTechnical()"
         />
         <!-- Shown only while barren branches exist, pinned to the bottom; names what it counts, since Undo reverses the delete exactly. -->
