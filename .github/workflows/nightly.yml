@@ -126,6 +126,13 @@ jobs:
       # 12h retains images created by today's jobs while evicting last night's displaced layers; a 14-day window allowed disks to fill.
       - if: always()
         run: docker image prune -f --filter until=12h || true
+      # The prune above evicts DANGLING images only; every tagged per-build image the fleet pulls (sandbox sha-/
+      # version tags at ~5.7 GB each) and the builder cache were never bounded, and on 2026-11-28 they filled
+      # radarsu-server's disk to zero, failing release's linux-build and this workflow's update-survival. The
+      # script says which tags it removes and why the moving ones are safe. Here because this job holds the
+      # host engine's socket and runs every night.
+      - if: always()
+        run: bash _tools/scripts/ci/prune-runner-images.sh
 
   # TODAY'S EDITOR AGAINST THE SANDBOX OWNERS RUN (_tools/e2e/compat), the same check ci.yml's `e2e-compat` runs before
   # the platform deploys. Here as well because `stable` moves on its own: a release, or `rollback-stable.sh`, changes what
