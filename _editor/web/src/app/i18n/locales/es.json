@@ -2722,6 +2722,10 @@
                             "anthropic": "Compatible con Anthropic",
                             "openai": "Compatible con OpenAI"
                         }
+                    },
+                    "reasoning": {
+                        "hint": "JSON. allowedEfforts enumera los valores de esfuerzo que aceptan las plantillas de chat de los modelos, defaultEffort el que se envía cuando un chat no indica ninguno, y mode omit no envía ninguno. Cualquiera de ellos se puede sobrescribir para un modelo en models, con su id exacto como clave. thinking, budgetTokens y templateArgs llegan al modelo solo cuando el chat se ejecuta en OpenCode, que habla directamente con el endpoint.",
+                        "label": "Razonamiento"
                     }
                 }
             },

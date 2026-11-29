@@ -2722,6 +2722,10 @@
                             "anthropic": "Anthropic-kompatibel",
                             "openai": "OpenAI-kompatibel"
                         }
+                    },
+                    "reasoning": {
+                        "hint": "JSON. allowedEfforts nennt die Effort-Werte, die die Chat-Vorlagen der Modelle annehmen, defaultEffort den, der gesendet wird, wenn ein Chat keinen nennt, und mode omit sendet gar keinen. Jeder dieser Werte lässt sich für ein Modell unter models überschreiben, mit seiner genauen ID als Schlüssel. thinking, budgetTokens und templateArgs erreichen das Modell nur, wenn der Chat auf OpenCode läuft, das direkt mit dem Endpunkt spricht.",
+                        "label": "Reasoning"
                     }
                 }
             },

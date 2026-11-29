@@ -2671,6 +2671,10 @@
                             "anthropic": "Zgodne z Anthropic",
                             "openai": "Zgodne z OpenAI"
                         }
+                    },
+                    "reasoning": {
+                        "hint": "JSON. allowedEfforts wymienia wartości wysiłku, które przyjmują szablony czatu modeli, defaultEffort tę wysyłaną, gdy czat żadnej nie wskazuje, a mode omit nie wysyła żadnej. Każdą z nich można nadpisać dla jednego modelu w models, pod jego dokładnym id. thinking, budgetTokens i templateArgs docierają do modelu tylko wtedy, gdy czat działa na OpenCode, który rozmawia z endpointem bezpośrednio.",
+                        "label": "Rozumowanie"
                     }
                 }
             },

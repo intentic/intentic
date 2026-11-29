@@ -2722,6 +2722,10 @@
                             "anthropic": "Anthropic-compatible",
                             "openai": "OpenAI-compatible"
                         }
+                    },
+                    "reasoning": {
+                        "hint": "JSON. allowedEfforts lists the effort values the models' chat templates accept, defaultEffort the one sent when a chat names none, and mode omit sends none at all. Override any of it for one model under models, keyed by its exact id. thinking, budgetTokens and templateArgs reach the model only when the chat runs on OpenCode, which talks to the endpoint directly.",
+                        "label": "Reasoning"
                     }
                 }
             },

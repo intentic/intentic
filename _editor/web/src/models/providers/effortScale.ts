@@ -51,7 +51,7 @@ export const reasoningOf = (provider: AgentProvider, modelId: string | undefined
     (providerModels.value[provider] ?? []).find((option) => option.value === modelId)?.reasoning;
 
 // The ladder before the thinking rule: an endpoint's declared tiers where its Reasoning field names any (none under
-// `omit`), else live catalog tiers when reported, else the floor. A key's model reads its own endpoint's catalog first,
+// `omit`), else live catalog tiers when reported (a model's own row first, on any endpoint), else the floor. A key's model reads its own endpoint's catalog first,
 // then the same model's row on the sign-in it sits beside, then that sign-in's floor. An inherit profile with no list
 // leaves all of that as it was, a vendor key's inherited ladder included.
 const ladderOf = (provider: AgentProvider, modelId: string | undefined, runtime: ReturnType<typeof capabilitiesOf>["runtime"]): readonly string[] => {
@@ -60,8 +60,10 @@ const ladderOf = (provider: AgentProvider, modelId: string | undefined, runtime:
         // Weakest first whatever order the field lists them in, so the meter climbs the way every other ladder does.
         return declared.toSorted((left, right) => EFFORT_TIERS.indexOf(left) - EFFORT_TIERS.indexOf(right));
     }
+    // A row's own published tiers count on any endpoint, one no vendor owns included (it has no sign-in to fall back to).
     const owner = ladderOwner(provider);
-    return owner === undefined ? [] : (publishedEfforts(provider, modelId) ?? publishedEfforts(owner, modelId) ?? floorFor(owner));
+    const own = publishedEfforts(provider, modelId);
+    return own ?? (owner === undefined ? [] : (publishedEfforts(owner, modelId) ?? floorFor(owner)));
 };
 
 // Reasoning levels for a provider+model on the loop that runs it, weakest first. `thinking` undefined is a third state

@@ -12,6 +12,7 @@ import ComposerEffort from "./ComposerEffort.vue";
 
 const PROVIDER = `claude` as const satisfies AgentProvider;
 const MODEL = `a-model`;
+const HARNESS = `claude-code` as const;
 // The rung the chat holds: a pick made before Auto was armed, which is exactly the state under test.
 const HELD = `high`;
 
@@ -21,10 +22,11 @@ const conversationOf = (auto: boolean): Conversation =>
         selection: {
             provider: ref(PROVIDER),
             model: ref(MODEL),
+            harness: ref(HARNESS),
             thinking: ref(false),
             effort: computed(() => HELD),
             auto: ref(auto),
-            capabilities: computed(() => capabilitiesOf(PROVIDER, `claude-code`)),
+            capabilities: computed(() => capabilitiesOf(PROVIDER, HARNESS)),
             apply: jest.fn(),
         },
     }) as unknown as Conversation;
@@ -55,7 +57,7 @@ it(`draws no meter at all while Auto is armed`, () => {
     const { element } = mount(true);
 
     // Withheld rather than empty: this model's ladder exists, and the chat is simply not the one answering for it.
-    expect(effortsFor(PROVIDER, MODEL, false).length).toBeGreaterThan(1);
+    expect(effortsFor(PROVIDER, MODEL, false, HARNESS).length).toBeGreaterThan(1);
     expect(element.querySelector(`[role="group"]`)).toBeNull();
     expect(rungs(element)).toHaveLength(0);
     expect(word(element)).toBeUndefined();
@@ -63,7 +65,7 @@ it(`draws no meter at all while Auto is armed`, () => {
 
 it(`is the chat's own control again the moment Auto is off`, () => {
     const { element, conversation } = mount(false);
-    const offered = effortsFor(PROVIDER, MODEL, false);
+    const offered = effortsFor(PROVIDER, MODEL, false, HARNESS);
 
     expect(rungs(element)).toHaveLength(offered.length);
     expect(word(element)).toBe(offered.find((option) => option.value === HELD)?.label);
