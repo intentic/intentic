@@ -15,7 +15,7 @@ import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import { providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { fallbackAccount, fallbackLabel } from "../session/limitFallback";
 import { askLimitReset, claimAndPick, limitResetFor, limitResetNote } from "../session/limitReset";
-import { atReopenPhrase, type ContinueOptions, handoffPicked, memoryKilled, pickUpStatus, pickUpWhen, pressCost, pressOnlyStop } from "../../../models/conversations/endings/pickUp";
+import { atReopenPhrase, type ContinueOptions, handoffPicked, memoryKilled, pickUpNext, pickUpStatus, pickUpWhen, pressCost, pressOnlyStop } from "../../../models/conversations/endings/pickUp";
 import { pressWayOf } from "../../../models/conversations/endings/pressWay";
 import type { ReopenPress } from "../composer/composerIntent";
 import { handoffLine } from "../../../models/conversations/endings/handoffChoice";
@@ -272,6 +272,10 @@ const breakWall = computed((): TurnBreak | undefined => {
     return memoryKilled(pickUp.value) ? `memoryKill` : wall;
 });
 const fallbackName = computed(() => (fallback.value === undefined ? undefined : fallbackLabel(fallback.value)));
+
+// What an answer will actually do, and when, for its pill's hover: the countdown the owner reads on demand, not a line.
+const describeNext = (policy: TurnBreakPolicy): string | undefined =>
+    pickUp.value === undefined ? undefined : pickUpNext(pickUp.value, policy, now.value);
 
 // What only this card can do once an answer is saved.
 const chosen = (next: TurnBreakPolicy): void => {
@@ -541,6 +545,7 @@ const waysRows = computed((): readonly { key: string; icon: IconName; title: str
             :ending="breakWall"
             :conversation-id="conversation.conversationId"
             :account="fallbackName"
+            :describe="describeNext"
             :disabled="!connected"
             @chosen="chosen"
         />

@@ -158,6 +158,9 @@ const armedAnswer = (): string | undefined =>
     answerPills()
         .find((element) => element.getAttribute(`aria-selected`) === `true`)
         ?.textContent?.trim();
+// A pill's hover, as its accessible name carries it (SegmentedControl folds the hint in): where what an answer will do,
+// and when, is told since the line beside the answers went (2026-11-28, the owner's "details on hover").
+const answerHint = (label: string): string => answerPill(label)?.getAttribute(`aria-label`) ?? ``;
 const composerText = (): string => document.querySelector(`.chat-pane`)?.textContent ?? ``;
 const composer = (): HTMLTextAreaElement => document.querySelector<HTMLTextAreaElement>(`.chat-pane textarea`)!;
 
@@ -328,20 +331,22 @@ it(`clears the override when the answer is the sandbox's own`, async () => {
     expect(setBreakPolicy).toHaveBeenCalledWith(conversation.conversationId, `stopped`, `wait`);
 });
 
-// One clock, on the line the answer sits on. Nothing counts down while nothing is armed.
+// One clock, in the hover of the answer that would run it. Waiting counts nothing down.
 it(`counts down only what the chosen answer will actually do`, async () => {
     const conversation = stoppedChat();
     conversation.pickUp.value = { reason: `stopped`, held: { ran: true }, nextAt: Date.now() + 15_000 };
     await mountPanel();
 
-    expect(composerText()).not.toContain(`Goes by itself`);
+    expect(answerHint(`Wait for me`)).not.toContain(`Goes by itself`);
+    expect(answerHint(`Keep trying`)).toContain(`Goes by itself about 15s`);
 
     agentEntry.value = rosterEntry({ stopPolicy: `retry` });
     await settle();
 
-    expect(composerText()).toContain(`Goes by itself about 15s`);
-    // One countdown, not two: the wait is stated on the answer and nowhere else.
-    expect(composerText().match(/about 15s/gu)).toHaveLength(1);
+    expect(armedAnswer()).toBe(`Keep trying`);
+    expect(answerHint(`Keep trying`)).toContain(`Goes by itself about 15s`);
+    // Told on hover and nowhere else: the card itself carries no countdown line.
+    expect(composerText()).not.toContain(`Goes by itself`);
 });
 
 // The answers are the ending's own; a turn nobody can move has no move to offer.
@@ -366,7 +371,8 @@ it(`asks a stop memory killed the memory kill's question, and writes its answer 
     // Its line names the kill, not a stop: "stopped short" read as a hung runtime beside a question about memory.
     expect(composerText()).toContain(`Killed for memory · work kept`);
     expect(composerText()).not.toContain(`Turn stopped short`);
-    expect(composerText()).toContain(`Goes by itself once memory frees up`);
+    expect(answerHint(`Resume when memory frees`)).toContain(`Goes by itself once memory frees up`);
+    expect(answerHint(`Wait for me`)).not.toContain(`Goes by itself`);
 
     answerPill(`Wait for me`)!.click();
     await settle();
@@ -466,7 +472,7 @@ it(`carries the outage in the same card, counting the retry the answer books`, a
 
     expect(composerText()).toContain(`Provider failed · work kept`);
     expect(armedAnswer()).toBe(`Keep trying`);
-    expect(composerText()).toContain(`about 2 min`);
+    expect(answerHint(`Keep trying`)).toContain(`about 2 min`);
     expect(waysButton()).toBeUndefined();
     expect(continueButton()?.disabled).toBe(false);
 });
@@ -863,7 +869,7 @@ it(`offers only the fresh session when nothing ran`, async () => {
 });
 
 // A move the owner's policy already booked fires on the next pass, so it names its destination rather than an hour —
-// and says so even while the selected answer is `wait`, because it is a fact about the turn, not a plan for it.
+// and says so even on `wait`, because it is a fact about the turn, not a plan for it.
 it(`reports a booked move by name instead of a countdown`, async () => {
     twoAccounts(99, 10);
     const conversation = limitChat();
@@ -874,7 +880,8 @@ it(`reports a booked move by name instead of a countdown`, async () => {
     };
     await mountPanel();
 
-    expect(composerText()).toContain(`Moving to second now`);
+    // On every answer's hover, since it is a fact about the turn rather than about the answer.
+    expect(answerHint(`Wait for me`)).toContain(`Moving to second now`);
     expect(composerText()).not.toContain(`Goes by itself`);
 });
 

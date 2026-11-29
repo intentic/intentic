@@ -101,5 +101,5 @@ pnpm -C _site/demo smoke:platform
 pnpm -C _site/demo typecheck
 ```
 
-The demo typecheck includes the editor source and uses the same 8 GiB V8 heap limit as the editor.
-The previous 6 GiB limit exhausted its heap on a cold CI check (2026-10-25).
+The demo typecheck includes the editor source and uses the same 12 GiB V8 heap limit as the editor.
+The previous 6 GiB limit exhausted its heap on a cold CI check (2026-10-25), and the 8 GiB one did the same on 2026-11-29 after the editor had already moved to 12 GiB.

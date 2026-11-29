@@ -61,6 +61,9 @@ const CACHES_OUTSIDE_RUNTIMES = [
     // The models a provider refused on a translator credential, taken off its list for days; lost, the next refusal
     // records it again.
     "agent/providers/translator-models.ts",
+    // The translator accounts Google is waiting on their owner to verify; lost, the next refusal or account read
+    // records the ask again.
+    "agent/providers/translator-verification.ts",
     // The browser MCP's tool list, probed from the backend again whenever the file is gone or not a list.
     "browser/tools/browser-schema-cache.ts",
     // A custom endpoint's last discovered model list, standing in while its server is down.

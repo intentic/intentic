@@ -23,6 +23,9 @@ const props = defineProps<{
     conversationId: string;
     // The sibling account a `move` would go to; without one no move is offered (breakAnswers).
     account?: string | undefined;
+    // What an answer will actually do and when ("Goes by itself about 15s", "Moving to second now"), told in that pill's
+    // hover beside its brief rather than as a line of its own; undefined adds nothing (an answer to wait).
+    describe?: (answer: TurnBreakPolicy) => string | undefined;
     // Shown but not pressable: no sandbox to write to, or no live session to answer for.
     disabled?: boolean;
     // Hung off the right edge, under a held message's line, rather than across a card of its own.
@@ -39,13 +42,13 @@ const { reachable } = useSandbox();
 const { settings } = useSandboxSettings();
 const { agentById, setBreakPolicy } = useAgents();
 
-// Each pill's hover: its own name and the one consequence that tells it from the others.
+// Each pill's hover: its own name, the one consequence that tells it from the others, and what it would do now.
 const options = computed(() =>
     breakAnswers(props.ending, props.account).map((answer) => ({
         label: answer.label,
         value: answer.value,
         icon: answer.icon,
-        title: { title: answer.label, note: answer.brief },
+        title: { title: answer.label, note: [answer.brief, props.describe?.(answer.value)].filter((part) => part !== undefined).join(` · `) },
     })),
 );
 
