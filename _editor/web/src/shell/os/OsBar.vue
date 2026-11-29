@@ -190,8 +190,10 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
     height: var(--icon-rail-tile-size);
 }
 
-/* On a wallpaper the bar's words stand on the picture: the halo the board's own words wear there (skins/wallpapers.css). */
-:global([data-wallpaper]) .os-bar {
+/* On a wallpaper the clock and signs stand on the picture: the halo the board's own words wear there (skins/wallpapers.css).
+   Only theirs. A count badge is its own plate, and the 10px glow on the whole bar smeared its 8px digits; nothing that
+   draws its own ground (badges, menus) takes it, as a card on the board does not. */
+:global([data-wallpaper]) .os-bar-system {
     text-shadow: var(--wallpaper-ink-shadow);
 }
 </style>
