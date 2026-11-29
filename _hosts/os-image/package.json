@@ -11,6 +11,8 @@
         "build.sh",
         "disk.sh",
         "smoke.sh",
+        "view.sh",
+        "view-qmp.py",
         "checks.sh",
         "metal.sh",
         "metal-box.sh",

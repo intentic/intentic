@@ -11,6 +11,7 @@ flowchart LR
     disk --> qcow2["qcow2 · raw<br/>VM or drive"]
     disk --> iso["anaconda-iso<br/>USB installer"]
     qcow2 --> smoke["smoke.sh<br/>boot in QEMU, check"]
+    qcow2 --> view["view.sh<br/>screen in a browser,<br/>driven over QMP"]
 ```
 
 - **The image is the OS.** bootc boots the image's `/usr` read-only and keeps `/etc` and `/var`. An update is a newer
@@ -158,6 +159,38 @@ Each release's ISO and qcow2 disk (server edition) are published by [publish-dow
 `intentic.dev/os/iso` and `/os/qcow2`. `os.yml` runs it only after `install-test.sh` passed, with an R2 access key in
 the `R2_OS_ACCESS_KEY_ID` and `R2_OS_SECRET_ACCESS_KEY` secrets.
 
+## Looking at it in a VM
+
+[view.sh](view.sh) boots an edition (the desktop by default, `ghcr.io/intentic/os-desktop:stable`) in QEMU/KVM and
+serves its screen to a browser through noVNC, so the session, the bar and the app can be tried by hand. The same screen
+is scriptable through QEMU's monitor (QMP), with [view-qmp.py](view-qmp.py) running next to QEMU in the runner
+container:
+
+```sh
+bash _hosts/os-image/view.sh up --listen 0.0.0.0   # prints the URL; 127.0.0.1:16080 without --listen
+bash _hosts/os-image/view.sh shot                  # out/view/shots/<time>.png
+bash _hosts/os-image/view.sh key super-0           # This computer
+bash _hosts/os-image/view.sh type 'hello\n'
+bash _hosts/os-image/view.sh click 800 450
+bash _hosts/os-image/view.sh ssh journalctl -b -u greetd
+bash _hosts/os-image/view.sh down
+```
+
+- **The disk is made once per image.** disk.sh turns the image into a qcow2 with a throwaway root SSH key and a 60 GiB
+  root (sparse), and the VM writes to an overlay on it, so a pairing or anything else done in the VM survives a `down`
+  and the next `up`. `--fresh` starts the overlay again; `--rebuild`, a `--pull` that brings a newer image, or another
+  `--image` (by its id) makes the disk again.
+- **The screen is std VGA with an EDID**, so sway takes `--size` (default 1600x900) as the screen's preferred mode,
+  and a USB tablet, so the pointer in the browser and the guest's stay in step and a click lands on the pixel a shot
+  shows. Typing goes through `send-key` on a US layout, which is what the session starts with.
+- **Served on loopback unless asked.** `--listen 0.0.0.0` serves noVNC to the network behind a random eight-character
+  VNC password that the printed URL carries; anyone with that URL has the VM's keyboard. The raw VNC port and SSH are
+  never published: `view.sh ssh` runs ssh inside the runner container.
+- **From a sandbox, when the VM runs on another network.** `devices reach <computer> 16080` opens the computer's own
+  loopback port at the sandbox's `127.0.0.1:16080`, so the default loopback bind is enough. The editor's Preview does
+  not list a tunnel's port, so a relay the person keeps (`socat TCP-LISTEN:16090,bind=127.0.0.1,fork,reuseaddr
+  TCP:127.0.0.1:16080`) is what puts the screen in their browser, at `/vnc.html?autoconnect=true&resize=scale`.
+
 ## Testing on a physical machine
 
 [metal.sh](metal.sh) installs, updates and checks Intentic OS on a test machine, run from another machine on the same
@@ -219,6 +252,7 @@ console.
 - [rootfs/usr/libexec/intentic-os/tpm-enroll](rootfs/usr/libexec/intentic-os/tpm-enroll) — the disk bound to the TPM, the recovery key.
 - [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, removable drives.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
+- [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is in a browser, with screenshots, typing and clicks from a shell.
 - [install-test.sh](install-test.sh) — the installer end to end, with a software TPM and Secure Boot.
 - [metal.sh](metal.sh), [metal-box.sh](metal-box.sh), [Containerfile.dev](Containerfile.dev), [checks.sh](checks.sh) — install, update and check a physical test machine, with the dev layer its images carry and the checks it shares with smoke.sh.
 - [publish-download.sh](publish-download.sh) — a release's ISO and VM disk, up to the R2 bucket intentic.dev/os serves.

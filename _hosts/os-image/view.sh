@@ -1,0 +1,216 @@
+#!/usr/bin/env bash
+# Boot an Intentic OS edition in a VM you can see and drive: its screen live in a browser tab (noVNC), and from a
+# shell, screenshots, typing, keys and clicks through QEMU's monitor, so a person and an agent test the same screen.
+#
+#   bash _hosts/os-image/view.sh [up] [--image REF] [--size WxH] [--mem MIB] [--cpus N] [--port N] [--listen ADDR]
+#                                     [--pull] [--fresh] [--rebuild]
+#   bash _hosts/os-image/view.sh shot [FILE.png]       the screen as a PNG (default OUT/shots/<time>.png)
+#   bash _hosts/os-image/view.sh type TEXT             type it; \n is Enter, \t is Tab
+#   bash _hosts/os-image/view.sh key COMBO...          press keys in turn: super-1, ctrl-alt-t, ret, esc, f5
+#   bash _hosts/os-image/view.sh click X Y [BUTTON]    click at pixel X,Y of a shot (left, right or middle)
+#   bash _hosts/os-image/view.sh ssh [COMMAND...]      a shell or a command in the VM, as root
+#   bash _hosts/os-image/view.sh url                   where the screen is served
+#   bash _hosts/os-image/view.sh down                  stop the VM; its disk stays for the next up
+#
+# Every command takes --out DIR (default out/view) and --name NAME (default intentic-os-view, the runner container).
+# The default image is ghcr.io/intentic/os-desktop:stable, 1600x900, 6 GiB and 4 vCPUs. Needs /dev/kvm and docker or
+# podman; QEMU, noVNC and the monitor client run in a Fedora container. disk.sh makes the VM's disk once per image,
+# trusting a throwaway root SSH key (never part of a released image), and the VM writes to an overlay on it, so what
+# happens in the VM (a pairing, a login) survives a down and an up. --fresh starts the overlay again, --rebuild the disk
+# too, and a different image (by its id) rebuilds by itself; --pull fetches the newest REF first.
+# The screen is served on 127.0.0.1:PORT (default 16080). --listen 0.0.0.0 serves it to the network as well, behind a
+# random VNC password that the printed URL carries: anyone with the URL has the VM's keyboard.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podman)}"
+# A command, not a name: CI runs "sudo podman", since bootc-image-builder needs a rootful podman.
+read -r -a ENGINE_CMD <<< "$ENGINE"
+RUNNER=localhost/intentic-os-view-runner:44
+
+VERB=up
+case "${1:-}" in up | shot | type | key | click | ssh | url | down) VERB="$1"; shift ;; esac
+IMAGE=ghcr.io/intentic/os-desktop:stable
+OUT=""
+NAME=intentic-os-view
+SIZE=1600x900
+MEM=6144
+CPUS=4
+PORT=16080
+LISTEN=127.0.0.1
+PULL=0
+FRESH=0
+REBUILD=0
+ARGS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --image) IMAGE="$2"; shift 2 ;;
+        --out) OUT="$2"; shift 2 ;;
+        --name) NAME="$2"; shift 2 ;;
+        --size) SIZE="$2"; shift 2 ;;
+        --mem) MEM="$2"; shift 2 ;;
+        --cpus) CPUS="$2"; shift 2 ;;
+        --port) PORT="$2"; shift 2 ;;
+        --listen) LISTEN="$2"; shift 2 ;;
+        --pull) PULL=1; shift ;;
+        --fresh) FRESH=1; shift ;;
+        --rebuild) REBUILD=1; shift ;;
+        -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+        --) shift; ARGS+=("$@"); break ;;
+        --*) [ "$VERB" = ssh ] && { ARGS+=("$@"); break; }
+             echo "view.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
+        *) ARGS+=("$1"); shift ;;
+    esac
+done
+OUT="${OUT:-$HERE/out/view}"
+mkdir -p "$OUT"
+OUT="$(cd "$OUT" && pwd)"
+
+die() { echo "view.sh: $*" >&2; exit 1; }
+running() { [ "$("${ENGINE_CMD[@]}" inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ]; }
+need_up() { running || die "the VM is not up (bash $0 up)"; }
+qmp() { "${ENGINE_CMD[@]}" exec "$NAME" python3 /view/view-qmp.py "$@"; }
+
+url() {
+    # From the running container's own binding, so a later `url` without --listen still names the address up chose.
+    local binding host="$LISTEN" port="$PORT" query="autoconnect=true&resize=scale&reconnect=true"
+    binding="$("${ENGINE_CMD[@]}" port "$NAME" 6080/tcp 2>/dev/null | head -n1)"
+    if [ -n "$binding" ]; then
+        host="${binding%:*}"; host="${host#[}"; host="${host%]}"
+        port="${binding##*:}"
+    fi
+    if [ "$host" = 0.0.0.0 ] || [ "$host" = "::" ]; then
+        host="$(hostname -I 2>/dev/null | awk '{print $1}')"
+        host="${host:-$(hostname)}"
+    fi
+    [ -s "$OUT/vnc-password" ] && query="$query&password=$(cat "$OUT/vnc-password")"
+    echo "http://$host:$port/vnc.html?$query"
+}
+
+case "$VERB" in
+    shot)
+        need_up
+        file="${ARGS[0]:-$OUT/shots/$(date +%Y%m%d-%H%M%S).png}"
+        mkdir -p "$(dirname "$file")"
+        qmp shot /view/.shot.png
+        mv -f "$OUT/.shot.png" "$file"
+        echo "$file"
+        exit 0 ;;
+    type)
+        need_up; [ "${#ARGS[@]}" = 1 ] || die "type takes one TEXT (quote it)"
+        qmp type "${ARGS[0]}"; exit 0 ;;
+    key)
+        need_up; [ "${#ARGS[@]}" -ge 1 ] || die "key takes one or more combos, like super-1 or ctrl-alt-t"
+        qmp key "${ARGS[@]}"; exit 0 ;;
+    click)
+        need_up; qmp click "${ARGS[@]}"; exit 0 ;;
+    ssh)
+        need_up
+        tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
+        exec "${ENGINE_CMD[@]}" exec "${tty[@]}" "$NAME" ssh -q -i /view/id_ed25519 -p 2222 \
+            -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 root@127.0.0.1 "${ARGS[@]}" ;;
+    url)
+        need_up; url; exit 0 ;;
+    down)
+        if running; then
+            # A clean shutdown, so the overlay is left consistent; then the container goes regardless.
+            qmp powerdown >/dev/null 2>&1 || true
+            for _ in $(seq 1 30); do running || break; sleep 2; done
+        fi
+        "${ENGINE_CMD[@]}" rm -f "$NAME" >/dev/null 2>&1 || true
+        echo "view.sh: down (the disk stays in $OUT)"
+        exit 0 ;;
+esac
+
+# --- up ---------------------------------------------------------------------------------------------------------
+[ -e /dev/kvm ] || die "needs /dev/kvm"
+[[ "$SIZE" =~ ^([0-9]+)x([0-9]+)$ ]] || die "--size is WIDTHxHEIGHT, like 1600x900"
+WIDTH="${BASH_REMATCH[1]}"
+HEIGHT="${BASH_REMATCH[2]}"
+if running; then
+    if [ "$FRESH" = 0 ] && [ "$REBUILD" = 0 ]; then
+        echo "view.sh: already up: $(url)"
+        exit 0
+    fi
+    bash "$0" down --out "$OUT" --name "$NAME"
+fi
+"${ENGINE_CMD[@]}" rm -f "$NAME" >/dev/null 2>&1 || true
+
+if [ "$PULL" = 1 ] || ! "${ENGINE_CMD[@]}" image inspect "$IMAGE" >/dev/null 2>&1; then
+    "${ENGINE_CMD[@]}" pull "$IMAGE"
+fi
+IMAGE_ID="$("${ENGINE_CMD[@]}" image inspect -f '{{.Id}}' "$IMAGE")"
+
+if [ "$REBUILD" = 1 ] || [ ! -s "$OUT/qcow2/disk.qcow2" ] || [ "$(cat "$OUT/qcow2/image-id" 2>/dev/null)" != "$IMAGE_ID" ]; then
+    echo "view.sh: making the VM's disk from $IMAGE ($IMAGE_ID)"
+    rm -f "$OUT/id_ed25519" "$OUT/id_ed25519.pub" "$OUT/overlay.qcow2" "$OUT/qcow2/image-id"
+    ssh-keygen -q -t ed25519 -N "" -C intentic-os-view -f "$OUT/id_ed25519"
+    # Room for a sandbox's images once the machine is paired; the qcow2 only grows as it is written.
+    cat > "$OUT/config.toml" <<EOF
+[[customizations.user]]
+name = "root"
+key = "$(cat "$OUT/id_ed25519.pub")"
+
+[[customizations.filesystem]]
+mountpoint = "/"
+minsize = "60 GiB"
+EOF
+    bash "$HERE/disk.sh" --type qcow2 --image "$IMAGE" --config "$OUT/config.toml" --out "$OUT"
+    echo "$IMAGE_ID" > "$OUT/qcow2/image-id"
+fi
+[ "$FRESH" = 1 ] && rm -f "$OUT/overlay.qcow2"
+
+if ! "${ENGINE_CMD[@]}" image inspect "$RUNNER" >/dev/null 2>&1; then
+    printf 'FROM quay.io/fedora/fedora:44\nRUN dnf -y install qemu-system-x86-core qemu-img openssh-clients python3 novnc python3-websockify && dnf clean all\n' \
+        | "${ENGINE_CMD[@]}" build -t "$RUNNER" -
+fi
+
+rm -f "$OUT/vnc-password"
+if [ "$LISTEN" != 127.0.0.1 ] && [ "$LISTEN" != localhost ]; then
+    # VNC passwords stop at eight characters. A bounded read, so no stage of the pipe dies of SIGPIPE under pipefail.
+    password="$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-zA-Z0-9')"
+    printf '%s' "${password:0:8}" > "$OUT/vnc-password"
+fi
+
+cat > "$OUT/inside.sh" <<'EOF'
+#!/bin/bash
+# Runs in the runner container: QEMU with its screen on a local VNC port, and noVNC serving that screen over HTTP.
+set -uo pipefail
+cd /view
+[ -e overlay.qcow2 ] || qemu-img create -q -f qcow2 -b qcow2/disk.qcow2 -F qcow2 overlay.qcow2
+vnc=(-vnc 127.0.0.1:0)
+if [ -s vnc-password ]; then
+    vnc=(-object "secret,id=vncpass,file=/view/vnc-password" -vnc "127.0.0.1:0,password-secret=vncpass")
+fi
+# std VGA, as the desktop edition was first checked on; edid hands sway the size as the screen's preferred mode. The
+# USB tablet gives absolute pointer positions, so the browser's pointer and the guest's stay in step.
+qemu-system-x86_64 -name "Intentic OS" -enable-kvm -cpu host -m "$MEM" -smp "$CPUS" \
+    -vga none -device "VGA,edid=on,xres=$WIDTH,yres=$HEIGHT" \
+    -device qemu-xhci -device usb-tablet \
+    -device virtio-rng-pci \
+    -drive file=overlay.qcow2,if=virtio,format=qcow2,discard=unmap \
+    -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
+    -serial file:serial.log -monitor none \
+    -qmp unix:/tmp/qmp.sock,server=on,wait=off \
+    "${vnc[@]}" &
+websockify --web /usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 &
+# Whichever ends first (QEMU on a power-off) takes the other with it, and the container stops.
+wait -n
+kill $(jobs -p) 2>/dev/null
+wait
+EOF
+chmod 0755 "$OUT/inside.sh"
+install -m 0755 "$HERE/view-qmp.py" "$OUT/view-qmp.py"
+
+"${ENGINE_CMD[@]}" run -d --name "$NAME" --device /dev/kvm \
+    -e MEM="$MEM" -e CPUS="$CPUS" -e WIDTH="$WIDTH" -e HEIGHT="$HEIGHT" \
+    -p "$LISTEN:$PORT:6080" -v "$OUT:/view" "$RUNNER" /view/inside.sh >/dev/null
+
+for _ in $(seq 1 30); do
+    [ "$(qmp status 2>/dev/null)" = running ] && break
+    running || die "the VM stopped as it started: ${ENGINE_CMD[*]} logs $NAME"
+    sleep 1
+done
+[ "$(qmp status 2>/dev/null)" = running ] || die "QEMU's monitor did not answer: ${ENGINE_CMD[*]} logs $NAME"
+echo "view.sh: up. The screen: $(url)"
+echo "view.sh: the desktop takes a minute to boot; serial console in $OUT/serial.log"
+echo "view.sh: drive it with: bash $0 shot | type TEXT | key COMBO | click X Y | ssh | down"

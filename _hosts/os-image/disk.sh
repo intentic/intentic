@@ -40,6 +40,7 @@ if [ -n "$CONFIG" ]; then
     config_arg=(--config "/config.$ext")
 fi
 
+cgroup=()
 if [[ "$ENGINE" == *podman* ]]; then
     store=(-v /var/lib/containers/storage:/var/lib/containers/storage)
 else
@@ -53,12 +54,15 @@ else
         --entrypoint podman "$IMAGE" load
     # Mounted where bootc-image-builder looks, exactly: it checks that path itself, not a parent of it.
     store=(--mount "type=volume,src=$STORE_VOLUME,dst=/var/lib/containers/storage,volume-subpath=storage")
+    # The host's cgroup namespace: in a private one on a cgroup v2 host, the podman inside cannot enable the pids
+    # controller for the container it runs the image in ("controller `pids` is not available", Debian 13, Docker 29).
+    cgroup=(--cgroupns=host)
 fi
 
 echo "disk.sh: building $TYPE from $IMAGE into $OUT"
 "${ENGINE_CMD[@]}" run --rm --privileged --pull=missing \
     --security-opt label=type:unconfined_t \
-    "${store[@]}" "${config_mount[@]}" \
+    "${store[@]}" "${cgroup[@]}" "${config_mount[@]}" \
     -v "$OUT:/output" \
     "$BIB" --type "$TYPE" --rootfs xfs "${config_arg[@]}" "$IMAGE"
 
