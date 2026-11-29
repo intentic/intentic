@@ -32,9 +32,11 @@ jest.mock(`./terminalSession`, () => ({
     copySelection: jest.fn(),
     pasteIntoTerminal: jest.fn(),
 }));
+// The shared list as the daemon's push frames leave it; a case assigns it to play a frame arriving.
+const pushed = ref<unknown[]>([]);
 // Query cache reaches the network on its own schedule; stubbed down to the two writes the strip makes.
 jest.mock(`../../models/terminal/terminalsQuery`, () => ({
-    useTerminalsQuery: () => ({ sessions: ref([]), refetch: jest.fn() }),
+    useTerminalsQuery: () => ({ sessions: pushed, refetch: jest.fn() }),
     addPendingTerminal: jest.fn(),
     dropPendingTerminal: jest.fn(),
     listTerminals: jest.fn(async () => []),
@@ -66,6 +68,7 @@ afterEach(async () => {
     await new Promise((resolve) => setTimeout(resolve));
     // Strip remembers active tab/splits per sandbox; clear localStorage so cases don't inherit the last focus.
     localStorage.clear();
+    pushed.value = [];
 });
 
 // One panel over a fixed session list, plus the kills it issued.
@@ -186,6 +189,27 @@ test(`a middle-click on a busy pill asks first, and names the command`, async ()
     await nextTick();
     expect(killed).toEqual([]);
     expect(dialogText()).toContain(`Kill the terminal running pnpm build?`);
+});
+
+// A shell reaching its prompt moves nothing but `command` in the pushed list (the daemon's frame from the zsh hook); the
+// strip follows it, rather than keeping the busy dot and the kill question until another session starts or ends.
+test(`a command finishing clears the busy pill: the next close does not ask`, async () => {
+    const sessions = [busy(`web-aaa`, `git`)];
+    pushed.value = [...sessions];
+    const { killed, host } = await openPanel(sessions);
+    expect(pillAround(host, `Kill terminal, running git`)).toEqual(expect.any(Object));
+
+    sessions.splice(0, 1, idle(`web-aaa`));
+    pushed.value = [...sessions];
+    await nextTick();
+    await nextTick();
+    await nextTick();
+
+    expect(host.textContent).not.toContain(`git`);
+    closeButton(host, `Kill terminal`).click();
+    await nextTick();
+    expect(killed).toEqual([`web-aaa`]);
+    expect(dialogText()).not.toContain(`Kill the terminal running git?`);
 });
 
 // Selection logic has its own cases in terminalSweep.test.ts; this is the panel enacting it through the dialog.

@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { RuntimeDomain } from "@intentic/sandbox-contract/state/runtime-state";
 import type { Logger } from "pino";
-import { onRuntimeChange, publishRuntimeChange, type RuntimeAudiences } from "../seams/runtime-feed.js";
+import { onRuntimeChange, publishRuntimeChange, publishRuntimeMilestone, type RuntimeAudiences } from "../seams/runtime-feed.js";
 import { recentPanes, SHARED_LISTING_MS } from "../terminal/pane-listing.js";
 import { foreground, paneStates } from "../terminal/pane-state.js";
 import { watchPromptSignals } from "../terminal/prompt-signal.js";
@@ -12,7 +12,8 @@ import { isNoTmuxServer } from "../terminal/tmux-server.js";
 // - announced: the daemon calls publishRuntimeChange itself when it changes something (seams/runtime-feed.ts)
 // - announced from the shell: zsh hooks report a command starting or finishing via prompt-signal.ts
 // - sampled: nothing announces a pane dying or a port opening, so a sampler polls and diffs
-// All three land in the same throttle.
+// All three land in the same throttle; a shell's prompt signal as a milestone (seams/runtime-feed.ts), since the busy dot
+// and the kill confirm wait on it.
 
 // How often the sampled half polls; matches the managed-process sweep panel start→healthy already moves on.
 const SAMPLE_MS = 2000;
@@ -157,7 +158,9 @@ export const createRuntimeSampler = (probes: RuntimeProbes = defaultRuntimeProbe
 const sampler = createRuntimeSampler();
 
 // zsh hooks report a command's start and prompt-return, the one transition tmux itself doesn't expose; held for as long
-// as anything is subscribed.
+// as anything is subscribed. A milestone, not a change: a command's start opens the terminals window, and its end, a
+// moment later, would otherwise wait out the whole second of it. Only an interactive zsh fires the hooks (a person's
+// shell, a panel's); an agent's panes run bash, so this is typing pace, not chatter.
 let unwatchPrompts: (() => void) | undefined;
 // The /events connections subscribed here; the sampler runs while there is one.
 let listeners = 0;
@@ -173,7 +176,7 @@ export const subscribeRuntimeChanges = (
     const unsubscribe = onRuntimeChange(listener, failed);
     listeners += 1;
     sampler.start(failed);
-    unwatchPrompts ??= watchPromptSignals(() => publishRuntimeChange("terminals"));
+    unwatchPrompts ??= watchPromptSignals(() => publishRuntimeMilestone("terminals"));
     return () => {
         unsubscribe();
         listeners -= 1;

@@ -76,11 +76,14 @@ const closeTip = computed((): Tip => ({
 // The find bar's keys, spelled the way this platform spells them.
 const findKeys = { previous: formatChord(`Shift+Enter`, isApplePlatform()), next: formatChord(`Enter`, isApplePlatform()) };
 
-// Sessions can finish with no client action; watching the shared list catches what imperative relists miss. A dropped
-// refresh is the strip's own to retry, and nothing here awaits it.
+// Sessions change with no client action; watching the shared list catches what imperative relists miss. Keyed on every
+// field the strip decides with: `command` drives the busy dot and the kill confirm, and with `activityAt` the inactive
+// sweep. Keyed on name and running alone, a shell back at its prompt (the daemon's push frame from the zsh hook) kept its
+// last command until some other session started or ended. A dropped refresh is the strip's own to retry, and nothing
+// here awaits it.
 const listed = useTerminalsQuery();
 watch(
-    () => listed.sessions.value.map((session) => `${session.name}:${session.running}`).join(`\n`),
+    () => listed.sessions.value.map((session) => `${session.name}:${session.running}:${session.command ?? ``}:${session.activityAt}`).join(`\n`),
     () => void tabs.refresh().catch(() => undefined),
 );
 // Reachability regained catches an outage longer than the refused-list retries cover: an unreachable daemon reports no
