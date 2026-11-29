@@ -2,7 +2,7 @@ import type { Disposable } from "@intentic/extension-api";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { useT } from "@intentic/ui/i18n";
 import { onMounted, onUnmounted, type Ref, watch, type WatchStopHandle } from "vue";
-import { registerBuiltin, SANDBOX_SWITCH_COMMANDS } from "../../../workbench/commands/builtinCommands";
+import { registerBuiltin, SANDBOX_SWITCH_COMMANDS } from "../../../../workbench/commands/builtinCommands";
 
 // THE SWITCHER'S CHORDS (SandboxSwitcher.vue): Alt+1…9 for the sandboxes in the order its list draws them, and Alt+0 for
 // this computer inside the desktop app. Registered while the switcher is mounted, which is the whole session.

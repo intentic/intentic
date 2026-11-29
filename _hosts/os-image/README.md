@@ -62,7 +62,7 @@ flowchart LR
   compositor’s security context; fullscreen is undone so the system bar and Space label remain visible. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.
   Pairing happens in the app or on the LAN page, so the console drop-in is removed.
-- **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the owner's own apps and this
+- **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day and this
   computer's state (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
   drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar
   reads `ic os bar`, an i3bar JSON stream: needs-you and working counts (hidden at zero), network, sound, battery, a

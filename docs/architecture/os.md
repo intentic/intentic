@@ -84,8 +84,8 @@ everybody, not only developers, so nothing on screen says sway, bootc or polkit:
 ```mermaid
 flowchart TB
     subgraph app["The app's one editor window, drawn by the page (_editor/web shell/os/)"]
-        rail["Rail: the open sandbox's logo,<br/>then its own apps"]
-        bar["System bar, over the view: every sandbox (Super+1–9),<br/>the owner and their own sandbox's apps · Web,<br/>update · network · sound · battery · clock"]
+        bar["System bar, the whole top: every sandbox (Super+1–9) · the day,<br/>update · network · sound · battery · the account"]
+        rail["Rail, under it: the open sandbox's own apps"]
     end
     subgraph spaces["Spaces: one sandbox each (Super+1–9), This computer (Super+0), Web (Super+B)"]
         windows["The sandbox's own windows<br/>tagged by the compositor, amber frame, its name in the title"]
@@ -93,27 +93,28 @@ flowchart TB
     status["shell/status.rs<br/>ic os network · sound · power · status"]
     swaybar["swaybar ← ic os bar<br/>until the page draws its own bar"]
     status -->|"intentic-os-status"| bar
-    bar -->|"intentic://shell [app=]"| spaces
+    bar -->|"intentic://shell"| spaces
     bar -->|"system corner"| settings["This computer: System, Network, Sound, Display, Keyboard, Drives, Security"]
 ```
 
-- **The app draws the bar.** The editor's own rail stays down the left edge, folded onto the sandbox on screen: its
-  logo at the top, its apps under it, and it never unrolls. Across the top beside it the page draws one thin system
-  bar with no ground of its own: it lies over the top of the open view, whose own surface (the board's wallpaper, the
-  chat's surface) runs up under it, and every row it lies over keeps its height clear (`shell/os/osBand.ts`). On its
-  left every sandbox's logo in the owner's order, which is the order Super+1–9 counts, the open one underlined, each
-  with what needs the owner there; in the middle the owner's avatar, the apps of their own sandbox (the one they chose
-  in the avatar's menu, else the first they own) and the web; on the right, quiet, a staged update, the network, the
-  sound, the battery and the clock, one press that opens This computer. A press on a sandbox, on the avatar or on one
-  of the owner's apps is a navigation-only `intentic://shell` link (`open=sandbox&id=…[&app=…&view=…]`,
-  `open=device`, `open=web`): the app moves its one window to that sandbox's Space and opens it there, so one of the
-  owner's apps opens in their own sandbox rather than over the one on screen. (2026-11-29: the owner's apps first
-  stood in a dock along the foot; the owner had them brought up into the bar, so the screen keeps one strip of
-  chrome.) The window's own buttons are put away while the bar is up, since the app refuses all three in kiosk mode. The app says the page is the OS's screen
+- **The app draws the bar.** One thin system bar takes the whole top of the screen, and the editor's own rail stands
+  under its left end, holding the open sandbox's own apps and nothing else: no logo, no other sandboxes, and it never
+  unrolls. The bar is the screen's, what is the sandbox's is the rail's. It is cut from the rail's own material (its
+  ground, the open sandbox's colour, each look's stone or glass) with the rail's hairline along its foot, so the two
+  read as one frame around whatever view is open. On its left every sandbox's logo in the owner's order, which is the
+  order Super+1–9 counts, the open one underlined, each with what needs the owner there, then the way to add one; in the
+  middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, one press
+  that opens This computer, and the owner's account. A press on another sandbox is a navigation-only `intentic://shell`
+  link (`open=sandbox&id=…`, and `open=device` for the corner): the app moves its one window to that sandbox's Space.
+  A press on the open one opens its settings, as its logo at the rail's top does off this screen; the bar also keeps
+  what that logo does besides (Alt+1–9, the roster the app is told: `features/sandbox/gates/switching/switcherDuties.ts`).
+  (2026-11-29: the bar first lay over the top of the view with no ground of its own, the owner's own sandbox's apps in
+  its middle; the owner had it made solid and full width, and set those apps aside.) The window's own buttons are put
+  away while the bar is up, since the app refuses all three in kiosk mode. The app says the page is the OS's screen
   (`osShell` on `__INTENTIC_DESKTOP__`) and pushes the machine's state into it every few seconds as the
   `intentic-os-status` event (`src-tauri/src/shell/status.rs`), which a page that loads later asks for with
-  `intentic://shell?status=hello`. This computer's own window draws the same bar, without the needs-you counts and the
-  owner's apps, since it reaches no sandbox's daemon.
+  `intentic://shell?status=hello`. This computer's own window draws the same bar, without the needs-you counts, since
+  it reaches no sandbox's daemon.
 - **swaybar is the fallback.** The app hides it (`bar mode invisible`) once a page drawing the bar says hello
   (`intentic://shell?status=hello`), so an older hosted editor or the offline page keeps it; the session's
   `kiosk-app` wrapper shows it again whenever the app exits, so a crashed app leaves the text bar (`ic os bar`, which
@@ -208,10 +209,11 @@ machines tried.
 - The desktop shell on physical hardware: the bar, Spaces, sandbox windows, the lock and the settings cards were checked
   piece by piece (a headless sway 1.10 for security contexts, recorded tool output for the settings parsers), never
   together on a screen, and never on sway 1.11, which first matches windows by their security context. The app-drawn
-  bar and dock were looked at in the demo editor only, with the machine's state pushed by hand.
-- A dock app over the sandbox on screen: the editor runs extensions for the open sandbox only, so a dock app opens in
-  the owner's own sandbox's Space. Drawing it over another needs the extension host to run a view for a sandbox other
-  than the open one.
+  bar was looked at in the demo editor only, with the machine's state pushed by hand.
+- The owner's favourite apps on every sandbox's screen, from a sandbox of their own: set aside on 2026-11-29. The app
+  still takes the links they used (`intentic://shell?open=sandbox&id=…&app=…[&view=…]`, `open=web`; setup_link.rs).
+  The editor runs extensions for the open sandbox only, so such an app opens in its own sandbox's Space; drawing it over
+  another needs the extension host to run a view for a sandbox other than the open one.
 - A microVM sandbox's windows: waypipe over vsock would carry its Wayland socket across the VM boundary.
 - Agent-built sites in the offline face: netd already routes preview hosts on the loopback port, but the editor builds
   preview addresses from the public zone.

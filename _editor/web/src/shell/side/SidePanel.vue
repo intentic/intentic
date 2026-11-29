@@ -229,7 +229,8 @@ const chatStyle = computed(() => {
 // place and nothing in it takes focus.
 const chatClass = computed(() => (chatFolded.value ? `absolute inset-y-0 left-full invisible` : beside.value ? `border-l border-line` : `flex-1`));
 // Filling, the panel spans the main area's cell as well as its own; the section stays mounted under it (ShellDesktop).
-const panelStyle = computed(() => (fills.value ? { gridRow: `1`, gridColumn: `workspace-start / side-end` } : { gridArea: `side` }));
+// In the main area's row by name, which is the second on Intentic OS's screen, under its bar.
+const panelStyle = computed(() => (fills.value ? { gridRow: `workspace`, gridColumn: `workspace-start / side-end` } : { gridArea: `side` }));
 
 // One element id per tab for as long as the panel lives, since a tab's own id is JSON and no fit for an attribute.
 const domIds = new Map<string, string>();

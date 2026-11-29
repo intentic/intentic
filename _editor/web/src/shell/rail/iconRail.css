@@ -2,15 +2,21 @@
    computer (local/LocalShell.vue) draw the same column of the same tiles. The measures are custom properties the shell sets
    on its grid (railFrame.ts), so a tile is sized once for both; a skin repaints the rail over these (skins/sanctum.css). */
 
-.icon-rail {
-    gap: var(--icon-rail-gap);
-    padding-block: var(--icon-rail-padding);
+/* THE RAIL'S MATERIAL, which Intentic OS's bar across the top of the screen is cut from too (shell/os/OsBar.vue), so the
+   two read as one frame around the page; every skin and the sandbox's colour (skins/) paint both. */
+.icon-rail,
+.os-bar {
     /* An inset shadow, not a background: layers over a skin's own background-image without a specificity fight. */
     box-shadow: inset 0 0 0 100vmax color-mix(in oklab, var(--color-brand-950) 11%, transparent);
     /* What the badge's ring is cut from: the card under that same wash, so the plate keeps a clean edge where it
        crosses a glyph stroke — including on the open tile, where plate and ink are the same colour. A skin
        repainting the rail re-points this and the ring follows. */
     --ui-tile-ground: color-mix(in oklab, var(--color-brand-950) 11%, var(--color-card));
+}
+
+.icon-rail {
+    gap: var(--icon-rail-gap);
+    padding-block: var(--icon-rail-padding);
     /* A circle of the cluster of other sandboxes (below). On the rail rather than on the cluster, so a circle's copy in
        flight between the cluster and its tile (railMorph.ts) keeps its measure outside it. */
     --cluster-d: calc(var(--icon-rail-tile-size) * 0.4);

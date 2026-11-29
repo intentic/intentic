@@ -1149,9 +1149,8 @@ const { floats } = useBrowsersFloating();
 <template>
     <div ref="rootEl" class="flex h-full min-h-0 w-full flex-col overflow-hidden bg-card">
         <!-- The strip: the pins, every open window's pages, the +, and at its far end the list of open windows when there is more than one.
-             None beside the section, where the side panel's own strip holds a tab for each. The section's top row, with no
-             `.view-header` of its own, so Intentic OS's bar is given its room here (`data-os-room`, shell/os/osBand.ts). -->
-        <div v-if="!beside" class="flex shrink-0 items-end bg-canvas pt-1" data-os-room>
+             None beside the section, where the side panel's own strip holds a tab for each. -->
+        <div v-if="!beside" class="flex shrink-0 items-end bg-canvas pt-1">
             <LiveTabStrip
                 :tabs="stripTabs"
                 :active-id="activeStripId"

@@ -67,8 +67,8 @@ import { osShell } from "./os/osShell";
 
 // The tiles themselves, and every badge on them, are rail/sectionTiles.ts's, shared with the phone's rail.
 const t = useT();
-// INTENTIC OS'S SCREEN (os/osShell.ts): the sandboxes and the reader's own apps are the system bar's across the top, so
-// the rail stays folded onto the sandbox open, its own apps under its logo, and never unrolls.
+// INTENTIC OS'S SCREEN (os/osShell.ts): the sandboxes are the system bar's, across the top of the screen, so the rail under
+// it holds the open sandbox's own apps alone: no logo, no others' cluster, and it never unrolls.
 const os = osShell();
 // All sandboxes, in place: the rail unrolls around the page on screen, and folds back (commands/useHomeCommand.ts). Not on
 // Intentic OS, whose bar holds every sandbox all the time.
@@ -298,7 +298,7 @@ useGettingStarted();
 </script>
 
 <template>
-    <div ref="shellEl" class="shell grid h-screen overflow-hidden bg-canvas text-content" :style="railStyle">
+    <div ref="shellEl" class="shell grid h-screen overflow-hidden bg-canvas text-content" :class="{ 'shell-os': os }" :style="railStyle">
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
              folded, the template below: one sandbox's sections, the others in the cluster under its switcher. -->
         <nav
@@ -312,13 +312,17 @@ useGettingStarted();
                 <!-- Top of the rail: switch between sandboxes, add one, or manage access. No Home tile above it, by the owner's
                  decision (it came back once already): the way to every sandbox is the others' cluster under it, which
                  unrolls them along this rail and which a guest, fenced out of Home, never sees; then the switcher's own
-                 header mark and Mod+Alt+H. -->
-                <SandboxSwitcher />
-                <OtherSandboxes v-if="!isGuest && !os" />
+                 header mark and Mod+Alt+H. On Intentic OS all three are the bar's (os/OsBar.vue), which keeps the logo's
+                 duties too, and the rail starts at the sandbox's own apps. -->
+                <template v-if="!os">
+                    <SandboxSwitcher />
+                    <OtherSandboxes v-if="!isGuest" />
+                </template>
                 <!-- Other members connected right now, live from the daemon's /events roster. -->
                 <PresenceAvatars :members="presenceOthers" direction="column" :size="28" />
-                <!-- `my-1`, as on the other hairline: with `mb-1` alone this one sat off-centre in its own air. -->
-                <span class="my-1 icon-rail-divider h-px bg-line"></span>
+                <!-- `my-1`, as on the other hairline: with `mb-1` alone this one sat off-centre in its own air. Only under
+                     something on Intentic OS, where nothing heads the rail but who else is here. -->
+                <span v-if="!os || presenceOthers.length > 0" class="my-1 icon-rail-divider h-px bg-line"></span>
 
                 <!-- Bands (Work/Judge/Know) are separated by whitespace, not lines: the one hairline marks the real boundary, identity above the sections. What the sandbox is running is the tools' at the foot, not a band's. -->
                 <div class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">
@@ -432,13 +436,13 @@ useGettingStarted();
                         <RailSignals />
                         <RailTools />
                     </div>
-                    <!-- On Intentic OS the account stands in the bar instead, before the reader's own apps (os/OsPersonal.vue). -->
+                    <!-- On Intentic OS the account stands at the bar's right end instead (os/OsBar.vue). -->
                     <AccountPanel v-if="!os" />
                 </div>
             </template>
         </nav>
 
-        <!-- Intentic OS's own bar, over the top of the columns, the open view's surface running up under it (os/). -->
+        <!-- Intentic OS's own bar, the shell's top row across the rail and the columns (os/). -->
         <OsBar v-if="os" />
 
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->
@@ -494,6 +498,14 @@ useGettingStarted();
        the sandbox runs is the rail's foot (rail/tools/), its metrics the board's header (BoardMetrics.vue). */
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "rail workspace side";
+}
+
+/* Intentic OS's screen: the system bar across the whole top, the rail and the columns under it. */
+.shell-os {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+        "bar bar bar"
+        "rail workspace side";
 }
 
 /* The rail's own rules (tiles, glyphs, marks, bands) are the shared stylesheet's, shell/rail/iconRail.css. */

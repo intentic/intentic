@@ -1,42 +1,48 @@
-<!-- INTENTIC OS'S BAR (osShell.ts): one thin strip across the top of the screen beside the rail, with no ground of its own.
-     It lies over the top of the sandbox's columns, and the open view's own surface runs up under it, the way a desktop's
-     picture runs under a menu bar; every row it lies over keeps its height clear (osBand.ts). On the left the reader's
-     sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the roster the app keeps is this
-     order: desktopRoster.ts); the one open now is underlined, and its logo also heads the rail below. Each carries what
-     waits for its reader there, and one whose machine does not answer is drawn faded, as the phone's sandbox bar does
-     (rail/phone/PhoneSandboxBar.vue). A press moves the screen to that sandbox's Space, as Super+N does. In the middle the
-     reader's own apps (OsPersonal.vue). On the right, quiet, what this computer is doing (an update ready, the network,
-     the sound, the battery) and the clock: one press target, which opens This computer, where each of them is changed. -->
+<!-- INTENTIC OS'S BAR (osShell.ts): one thin strip across the whole top of the screen, the rail standing under its left end.
+     It is the screen's, not a sandbox's: the sandboxes, the day, this computer. What belongs to the sandbox open is the
+     rail's under it. Cut from the rail's own material (shell/rail/iconRail.css and the skins), with the rail's hairline
+     along its foot, so the two read as one frame around the page whatever the page is.
+     On the left the reader's sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the
+     roster the app keeps is this order: desktopRoster.ts), then the way to add one. The one open now is underlined, and a
+     press on it opens its settings, as its logo at the rail's top does where there is one; a press on another moves the
+     screen to that sandbox's Space, as Super+N does. Each carries what waits for its reader there, and one whose machine
+     does not answer is drawn faded, as the phone's sandbox bar does (rail/phone/PhoneSandboxBar.vue). The rail draws no
+     logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
+     In the middle the day and the time. On the right, quiet, what this computer is doing (an update ready, the network,
+     the sound, the battery): one press target, which opens This computer, where each of them is changed; then the
+     account. -->
 <script setup lang="ts">
 import type { TooltipValue } from "@intentic/ui";
 import { SandboxLogo, ui } from "@intentic/ui";
-import { formatWeekdayTime } from "@intentic/ui/format";
+import { formatClock, formatWeekdayDayMonth } from "@intentic/ui/format";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeMount, onUnmounted, useTemplateRef } from "vue";
+import { computed, onBeforeMount, onUnmounted } from "vue";
+import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
+import { useAccount } from "../../client/auth/useAccount";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { heldLocalRoster } from "../../features/sandbox/gates/localRoster";
+import { openSandboxSettings, useSwitcherDuties } from "../../features/sandbox/gates/switching/switcherDuties";
 import { useSandboxAttention } from "../../features/sandbox/overview/sandboxAttention";
 import { arrangedSandboxes } from "../../models/home/sandboxOrder";
 import { useHomeAttention } from "../../models/home/useHomeAttention";
 import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
-import { useOsBand } from "./osBand";
-import OsPersonal from "./OsPersonal.vue";
+import AccountPanel from "../AccountPanel.vue";
 import { openSandboxSpace, openThisComputerSpace, type OsSignWords, osSignsOf, useMinuteClock, useOsStatus } from "./osShell";
 
 const t = useT();
+const router = useRouter();
 const sandbox = useSandbox();
+const { user } = useAccount();
 // This computer's own window (local/LocalShell.vue) reaches no sandbox's daemon: it lists the sandboxes and opens them,
 // and is itself the place lit on the right.
 const local = localFace() !== undefined;
 
-const bar = useTemplateRef<HTMLElement>(`bar`);
-useOsBand(bar);
-// Said on the document while the bar is up, from before its first frame (styles.css `[data-os-bar]`): its height, and the
-// window's own buttons put away, which do nothing on this screen (the app refuses them in kiosk mode) and would stand on
-// the clock.
+useSwitcherDuties();
+// Said on the document while the bar is up, from before its first frame (styles.css `[data-os-bar]`): the window's own
+// buttons put away, which do nothing on this screen (the app refuses them in kiosk mode) and would stand on the account.
 onBeforeMount(() => document.documentElement.setAttribute(`data-os-bar`, ``));
 onUnmounted(() => document.documentElement.removeAttribute(`data-os-bar`));
 
@@ -65,20 +71,35 @@ const unreachable = (id: string): boolean => readings?.value.get(id)?.unreachabl
 const tipOf = (box: BarBox, index: number): TooltipValue => {
     const count = waitingFor(box.id);
     const parts = [
+        box.id === current.value ? t(`shared.settings`) : undefined,
         count > 0 && box.id !== current.value ? t(`home.otherSandboxes.needing`, { count }, count) : undefined,
         index < 9 ? t(`shell.os.shortcut`, { number: index + 1 }) : undefined,
     ].filter((part) => part !== undefined);
     return parts.length === 0 ? box.name : { title: box.name, note: parts.join(` · `) };
 };
 const labelOf = (box: BarBox): string => {
+    if (box.id === current.value) {
+        return t(`sandbox.sandboxSwitcher.settingsOf`, { name: box.name });
+    }
     const count = waitingFor(box.id);
     return count > 0 ? `${box.name} · ${t(`home.otherSandboxes.needing`, { count }, count)}` : box.name;
+};
+const press = (box: BarBox): void => {
+    if (box.id === current.value) {
+        openSandboxSettings(router, sandbox.active.value);
+        return;
+    }
+    openSandboxSpace(box.id);
 };
 
 const add = useRequestAddSandbox();
 
-const status = useOsStatus();
 const now = useMinuteClock();
+const day = computed(() => formatWeekdayDayMonth(now.value));
+const time = computed(() => formatClock(now.value));
+const dateTime = computed(() => new Date(now.value).toISOString());
+
+const status = useOsStatus();
 const words = computed<OsSignWords>(() => ({
     update: t(`shell.os.update`),
     offline: t(`shell.os.offline`),
@@ -90,16 +111,15 @@ const words = computed<OsSignWords>(() => ({
     charging: (percent) => t(`shell.os.charging`, { percent }),
 }));
 const signs = computed(() => osSignsOf(status.value, words.value));
-const clock = computed(() => formatWeekdayTime(now.value));
-const systemTip = computed<TooltipValue>(() => ({
-    title: t(`sandbox.sandboxSwitcher.thisComputer`),
-    note: signs.value.map((sign) => sign.label).join(` · `) || clock.value,
-}));
-const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), ...signs.value.map((sign) => sign.label), clock.value].join(` · `));
+const systemTip = computed<TooltipValue>(() => {
+    const note = signs.value.map((sign) => sign.label).join(` · `);
+    return note === `` ? t(`sandbox.sandboxSwitcher.thisComputer`) : { title: t(`sandbox.sandboxSwitcher.thisComputer`), note };
+});
+const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), ...signs.value.map((sign) => sign.label)].join(` · `));
 </script>
 
 <template>
-    <header ref="bar" class="os-bar">
+    <header class="os-bar border-b border-line bg-card">
         <nav class="scrollbar-none flex min-w-0 items-center gap-0.5 justify-self-start overflow-x-auto" :aria-label="t(`shared.sandboxes`)">
             <button
                 v-for="(box, index) in boxes"
@@ -110,7 +130,7 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
                 :aria-label="labelOf(box)"
                 :aria-current="box.id === current ? `true` : undefined"
                 v-tooltip.bottom="tipOf(box, index)"
-                @click="openSandboxSpace(box.id)"
+                @click="press(box)"
             >
                 <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded">
                     <SandboxLogo :image="box.image" :name="box.name" />
@@ -132,71 +152,60 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
                 <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
             </button>
         </nav>
-        <OsPersonal class="justify-self-center">
-            <template #signIn><slot name="signIn"></slot></template>
-        </OsPersonal>
-        <!-- One press target for the whole corner: each sign is changed in This computer's cards, not here. -->
-        <button
-            type="button"
-            :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 justify-self-end rounded-md px-1.5 hover:bg-overlay`, local && `bg-overlay`)"
-            :aria-label="systemLabel"
-            :aria-current="local ? `page` : undefined"
-            v-tooltip.bottom="systemTip"
-            @click="openThisComputerSpace"
-        >
-            <span class="flex items-center gap-2.5" aria-hidden="true">
-                <span v-for="sign in signs" :key="sign.id" class="flex items-center gap-1" :class="{ 'text-warning': sign.warn }">
-                    <Icon :name="sign.icon" class="text-sm" />
-                    <span v-if="sign.text !== undefined" class="tabular-nums">{{ sign.text }}</span>
+        <!-- The day and the time, said, not pressed: nothing on this screen is a calendar. -->
+        <time class="flex items-baseline gap-2 justify-self-center whitespace-nowrap text-xs" :datetime="dateTime">
+            <span class="text-muted">{{ day }}</span>
+            <span class="font-medium tabular-nums">{{ time }}</span>
+        </time>
+        <div class="flex items-center gap-1 justify-self-end">
+            <!-- One press target for this computer's whole state: each sign is changed in This computer's cards, not here.
+                 Its glyph alone until the app has said anything, so the way there is never an empty button. -->
+            <button
+                type="button"
+                :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 rounded-md px-1.5 hover:bg-overlay`, local && `bg-overlay`)"
+                :aria-label="systemLabel"
+                :aria-current="local ? `page` : undefined"
+                v-tooltip.bottom="systemTip"
+                @click="openThisComputerSpace"
+            >
+                <span class="flex items-center gap-2.5" aria-hidden="true">
+                    <span v-for="sign in signs" :key="sign.id" class="flex items-center gap-1" :class="{ 'text-warning': sign.warn }">
+                        <Icon :name="sign.icon" class="text-sm" />
+                        <span v-if="sign.text !== undefined" class="tabular-nums">{{ sign.text }}</span>
+                    </span>
+                    <Icon v-if="signs.length === 0" name="desktop" class="text-sm" />
                 </span>
-                <time class="tabular-nums">{{ clock }}</time>
+            </button>
+            <span class="icon-rail-tile flex shrink-0 items-center justify-center">
+                <!-- Signed out, This computer's window puts its sign-in here, as its rail's foot does (local/LocalShell.vue). -->
+                <slot v-if="user === null" name="signIn"></slot>
+                <AccountPanel v-else place="bar" />
             </span>
-        </button>
+        </div>
     </header>
 </template>
 
 <style scoped>
-/* Over the columns, from the rail's edge to the screen's, in the shell's one row: placed by lines rather than an area,
-   so the shell's own areas stay what they are without the bar. Three groups with the middle one centred on the screen
-   whatever the outer two hold. Only what is drawn takes a press: the strip between them is the page's under it. */
+/* The shell's top row, across all three columns (ShellDesktop.vue `.shell-os`, LocalShell.vue `.local-shell-os`). Three
+   groups with the middle one centred on the screen whatever the outer two hold. The first sandbox stands over the rail's
+   own tiles, centred on the rail's axis. Its ground is the rail's (iconRail.css, the skins), its hairline the rail's. */
 .os-bar {
-    grid-row: 1;
-    grid-column: workspace-start / side-end;
-    align-self: start;
-    position: relative;
-    z-index: 30;
+    grid-area: bar;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 0.75rem;
-    height: var(--os-band);
-    padding-inline: 0.375rem 0.5rem;
-    pointer-events: none;
     /* The rail's measures at the bar's size, so a tile, a logo, the avatar and a glyph here are the rail's own, smaller.
        Divided out of --ui-scale as the rail's are (railFrame.ts): chrome does not grow with the app's text size. */
     --icon-rail-tile-size: calc(1.625rem / var(--ui-scale));
     --icon-rail-picture-size: calc(1.125rem / var(--ui-scale));
     --icon-rail-glyph-size: calc(1rem / var(--ui-scale));
     --icon-rail-mark-size: calc(0.5rem / var(--ui-scale));
-    /* What a badge's ring is cut from: the canvas, the ground most of what lies under the bar is closest to. */
-    --ui-tile-ground: var(--color-canvas);
-}
-
-.os-bar > * {
-    pointer-events: auto;
+    height: calc(1.875rem / var(--ui-scale));
+    padding-inline: calc((var(--icon-rail-width) - var(--icon-rail-tile-size)) / 2) 0.5rem;
 }
 
 .os-bar-system {
     height: var(--icon-rail-tile-size);
-}
-
-/* On a wallpaper the clock and signs stand on the picture: the halo the board's own words wear there (skins/wallpapers.css).
-   Only theirs. A count badge is its own plate, and the 10px glow on the whole bar smeared its 8px digits; nothing that
-   draws its own ground (badges, menus) takes it, as a card on the board does not.
-   Written without `:global()`: in a scoped block `:global([data-wallpaper]) .os-bar` compiles to a bare `[data-wallpaper]`
-   (Vue drops what follows it), which put the halo on <html> and so on every word of the app, the rail's badges included.
-   The scope id lands on the last compound only, so the ancestor attribute matches <html> as written. */
-[data-wallpaper] .os-bar-system {
-    text-shadow: var(--wallpaper-ink-shadow);
 }
 </style>

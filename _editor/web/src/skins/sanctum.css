@@ -729,6 +729,20 @@
     box-shadow: none;
 }
 
+/* INTENTIC OS'S BAR (shell/os/OsBar.vue) IS THE SAME STONE, the rail standing under its left end: the same ground and
+   grain, and the light that falls down the rail lies along it at the strength it has at the rail's head, so the stone
+   runs on unbroken round the corner. */
+[data-skin="sanctum"] .os-bar {
+    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 70%, var(--color-surface-950));
+    background-color: var(--ui-tile-ground);
+    background-image:
+        var(--sanctum-rail),
+        linear-gradient(color-mix(in oklab, var(--sanctum-gold-bright) 7%, transparent), color-mix(in oklab, var(--sanctum-gold-bright) 7%, transparent));
+    background-size: 48px 96px, 100% 100%;
+    background-repeat: repeat, no-repeat;
+    box-shadow: none;
+}
+
 /* ICONS ON THE RAIL ARE CUT IN STONE — the same bevel the site's headlines carry, scaled to icon weight. */
 /* The glyph only: by class rather than by element, so a monogram tile is carved like a drawn one and the
    corner marks — spans on the same tile — are not, a badge being a thing laid on the stone, not cut into it. */

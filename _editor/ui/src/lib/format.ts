@@ -68,6 +68,8 @@ const DATE_STYLES = {
     weekdayLong: { weekday: `long` },
     // A day said whole, for a calendar day's accessible name: "Tuesday, October 14".
     dayLong: { weekday: `long`, month: `long`, day: `numeric` },
+    // Today on a screen's clock, beside the time: "Tue, Oct 14".
+    weekdayDayMonth: { weekday: `short`, month: `short`, day: `numeric` },
     dateTime: { year: `numeric`, month: `short`, day: `numeric`, hour: `2-digit`, minute: `2-digit`, hour12: false },
     timestamp: { year: `numeric`, month: `short`, day: `numeric`, hour: `2-digit`, minute: `2-digit`, second: `2-digit`, hour12: false },
     time: { hour: `2-digit`, minute: `2-digit`, second: `2-digit`, hour12: false },
@@ -206,6 +208,9 @@ export const formatWeekdayLong = (at: number): string => dateFormat(`weekdayLong
 
 /** A day said whole, the year left to context: "Tuesday, October 14". A calendar day's accessible name. */
 export const formatDayLong = (at: number): string => dateFormat(`dayLong`).format(at);
+
+/** A day in short, the year left to context: "Tue, Oct 14". The date beside a screen's clock. */
+export const formatWeekdayDayMonth = (at: number): string => dateFormat(`weekdayDayMonth`).format(at);
 
 // Monday, the ISO week's, for a browser that cannot say: Firefox has no `getWeekInfo` yet.
 const ISO_FIRST_WEEKDAY = 1;

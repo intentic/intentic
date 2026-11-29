@@ -13291,10 +13291,7 @@
             "muted": "Dźwięk wyłączony",
             "volume": "Dźwięk {percent}%",
             "battery": "Bateria {percent}%",
-            "charging": "Ładowanie, {percent}%",
-            "yourApps": "Twoje aplikacje",
-            "yourSandbox": "Twój sandbox",
-            "web": "Sieć"
+            "charging": "Ładowanie, {percent}%"
         }
     },
     "terminal": {

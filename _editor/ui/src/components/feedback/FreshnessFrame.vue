@@ -113,7 +113,7 @@ const why = computed(() => {
 <template>
     <slot />
     <!-- Over the pane, never in its flow: drawing either must not move a pixel of what the reader is looking at. -->
-    <div class="ui-freshness-layer pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center">
+    <div class="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center">
         <!-- Fades in and out on the house clock rather than cutting, so its coming and going draws no eye either. -->
         <Transition leave-active-class="transition-opacity duration-(--motion-base)" leave-to-class="opacity-0">
             <div

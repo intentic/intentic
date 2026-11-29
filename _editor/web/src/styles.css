@@ -93,42 +93,10 @@
     --window-band: 0px;
 }
 
-/* INTENTIC OS'S BAR (shell/os/OsBar.vue) HAS NO GROUND: it lies over the top of the columns, and each row under it gives up
-   the bar's height, measured (shell/os/osBand.ts hands the row its `--os-band-room`). Given as a transparent border, so
-   the row's own fill, and the column's surface under a blended row, runs on up under the bar, and none of the row's own
-   padding is overridden. A surface with no row along its top takes it as its `--window-band`, which it already keeps
-   clear. While the bar is up the window's own buttons are put away: the app refuses all three on this screen, and they
-   stood on the clock. */
-[data-os-bar] {
-    --os-band: calc(1.875rem / var(--ui-scale));
-}
-
+/* INTENTIC OS'S BAR (shell/os/OsBar.vue) is the shell's top row, across the rail and the columns. While it is up the
+   window's own buttons are put away: the app refuses all three on this screen, and they stood on the bar's right end. */
 html[data-os-bar] .window-controls {
     display: none;
-}
-
-[data-os-band] {
-    border-top: var(--os-band-room) solid transparent;
-    background-origin: border-box;
-}
-
-.view-header[data-os-band] {
-    height: calc(var(--bar-height) + var(--os-band-room));
-}
-
-.view-header-wrap[data-os-band] {
-    height: auto;
-    min-height: calc(var(--bar-height) + var(--os-band-room));
-}
-
-[data-window-band][data-os-band] {
-    border-top: 0;
-    --window-band: var(--os-band-room);
-}
-
-/* What a pane says over its own top (the kit's FreshnessFrame.vue) stands under the bar, not behind it. */
-[data-os-bar] main > .ui-freshness-layer {
-    top: var(--os-band);
 }
 
 /* The top of a shell column (`.view-header`, one segment of the window's top bar) is the kit's: _editor/ui/src/styles/utilities.css. */

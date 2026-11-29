@@ -208,7 +208,7 @@
     "_editor/web/src/features/sandbox/fence/networkFence.ts": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
     "_editor/web/src/features/sandbox/gates/removal/RemoveSandboxDialog.vue": "standing single-sandbox read when SandboxScope landed (2026-11-23)",
     "_editor/web/src/features/sandbox/gates/SandboxSwitcher.vue": {
-        "count": 4,
+        "count": 3,
         "why": "standing single-sandbox read when SandboxScope landed (2026-11-23)"
     },
     "_editor/web/src/features/sandbox/gates/SignInWall.vue": "standing single-sandbox read when SandboxScope landed (2026-11-23)",

@@ -13980,10 +13980,7 @@
             "muted": "Ton aus",
             "volume": "Ton {percent} %",
             "battery": "Akku {percent} %",
-            "charging": "Lädt, {percent} %",
-            "yourApps": "Deine Apps",
-            "yourSandbox": "Deine Sandbox",
-            "web": "Web"
+            "charging": "Lädt, {percent} %"
         }
     },
     "terminal": {

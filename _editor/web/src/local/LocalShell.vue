@@ -68,7 +68,7 @@ const { user } = useAccount();
 const { activeSandboxId } = useSandbox();
 const gridStyle = computed(() => railFrame());
 // INTENTIC OS'S SCREEN (shell/os/osShell.ts): This computer under the same system bar as every sandbox's Space, its rail
-// folded onto its own sections, since the bar lists the sandboxes.
+// holding its own sections alone, since the bar lists the sandboxes and lights This computer.
 const os = osShell();
 
 interface Tile {
@@ -277,7 +277,7 @@ onUnmounted(() => stopTaking?.());
 </script>
 
 <template>
-    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :style="gridStyle">
+    <div ref="shellEl" class="local-shell grid h-screen overflow-hidden bg-canvas text-content" :class="{ 'local-shell-os': os }" :style="gridStyle">
         <SkipToContent />
         <nav
             ref="railNav"
@@ -289,10 +289,13 @@ onUnmounted(() => stopTaking?.());
             <LocalMasterRail v-if="localRailUnrolled && !os" />
             <template v-else>
                 <!-- Top of the rail, as the sandbox shell's: the place this window shows (a door to its own page), and the
-                     account's other sandboxes folded under it (other folders are Files' folder menu). -->
-                <SandboxSwitcher />
-                <OtherSandboxes v-if="!os" />
-                <span class="my-1 icon-rail-divider h-px bg-line"></span>
+                     account's other sandboxes folded under it (other folders are Files' folder menu). On Intentic OS both
+                     are the bar's, and the rail starts at the sections. -->
+                <template v-if="!os">
+                    <SandboxSwitcher />
+                    <OtherSandboxes />
+                    <span class="my-1 icon-rail-divider h-px bg-line"></span>
+                </template>
 
                 <div class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">
                     <!-- The sandbox shell's corners, drawn the same: a badge for news, a spinning mark for work in flight. -->
@@ -317,7 +320,7 @@ onUnmounted(() => stopTaking?.());
                  above it while unrolled, the bookmark the sections went into. -->
             <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
                 <LocalSectionPicker v-if="localRailUnrolled && !os" :sections="tiles" :active="isActive" />
-                <!-- On Intentic OS the account stands in the bar instead, before the reader's own apps. -->
+                <!-- On Intentic OS the account stands at the bar's right end instead. -->
                 <template v-if="!os">
                     <AccountPanel v-if="user !== null" />
                     <LocalAccountTile v-else />
@@ -358,5 +361,13 @@ onUnmounted(() => stopTaking?.());
     /* One explicit row, so a stray element landing in an implicit row can't starve 1fr to zero height. */
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: "rail workspace side";
+}
+
+/* Intentic OS's screen, as the sandbox shell lays it (shell/ShellDesktop.vue `.shell-os`). */
+.local-shell-os {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+        "bar bar bar"
+        "rail workspace side";
 }
 </style>

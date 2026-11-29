@@ -30,10 +30,9 @@ import { useDeletedCount } from "../models/home/sandboxTrash";
 
 const t = useT();
 
-// Where it stands: the foot of a rail, or the middle of Intentic OS's bar (os/OsPersonal.vue), where the menu opens
-// downward and a press is the bar's own (its avatar opens the reader's own sandbox), the menu raised by resting on it or
-// by keyboard.
-const { place = `rail`, press } = defineProps<{ place?: `rail` | `bar`; press?: () => void }>();
+// Where it stands: the foot of a rail, or the right end of Intentic OS's bar (os/OsBar.vue), where the menu opens
+// downward, its right edge on the avatar's.
+const { place = `rail` } = defineProps<{ place?: `rail` | `bar` }>();
 
 const account = useAccount();
 const { user } = account;
@@ -64,18 +63,6 @@ const panel = ref<HTMLElement | null>(null);
 const menu = useHoverMenu(panel);
 const open = menu.open;
 const pressed = menu.pressed;
-// In the bar a press is the bar's; the menu is still raised by resting on the avatar, or by ArrowDown from the keyboard.
-const triggerOn = computed(() =>
-    press === undefined
-        ? menu.trigger
-        : {
-              ...menu.trigger,
-              click: (): void => {
-                  open.value = false;
-                  press();
-              },
-          },
-);
 const avatarFailed = ref(false);
 
 // The account's deleted sandboxes that can still come back: a row of this menu while there is one, never a row of a
@@ -277,7 +264,7 @@ const communityPressed = (): void => {
             :aria-current="onAccountPage ? 'page' : undefined"
             aria-haspopup="dialog"
             :aria-expanded="open"
-            v-on="triggerOn"
+            v-on="menu.trigger"
         >
             <img
                 v-if="avatarImage"
@@ -304,7 +291,7 @@ const communityPressed = (): void => {
         v-model="open"
         :anchor="trigger ?? undefined"
         :side="place === `bar` ? `bottom` : `right`"
-        :cross="place === `bar` ? `center` : `end`"
+        cross="end"
         :restore-focus="pressed"
         menu
     >
@@ -337,9 +324,6 @@ const communityPressed = (): void => {
                     </div>
                 </div>
             </div>
-
-            <!-- What the place it stands in adds under whose account it is: the bar's own sandbox (os/OsPersonal.vue). -->
-            <slot name="lead" :close="() => (open = false)"></slot>
 
             <!-- The browser's other accounts, each a press away, and the way to add one: the same rows as the rest of the
                  menu, the face and address telling company from personal at a glance. -->

@@ -13980,10 +13980,7 @@
             "muted": "Sonido apagado",
             "volume": "Sonido {percent} %",
             "battery": "Batería {percent} %",
-            "charging": "Cargando, {percent} %",
-            "yourApps": "Tus apps",
-            "yourSandbox": "Tu sandbox",
-            "web": "Web"
+            "charging": "Cargando, {percent} %"
         }
     },
     "terminal": {

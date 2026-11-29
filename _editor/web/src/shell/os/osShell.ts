@@ -10,10 +10,10 @@ import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
 // INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR (docs/architecture/os.md "The screen"). On a machine running Intentic OS
 // the desktop app is the whole screen, and the page draws what an operating system shows around its windows, in one
-// thin bar over the top of the open view (OsBar.vue): the sandboxes on the left, the reader's own apps in the middle
-// (OsPersonal.vue), this computer's state on the right. The app says so on the window (`osShell`), pushes the machine's
-// state as the `intentic-os-status` event (its shell/status.rs), and takes the presses back as `intentic://shell` links,
-// which only navigate: to a sandbox's Space, to an app in one, to This computer.
+// thin bar across the top of the screen (OsBar.vue): the sandboxes on the left, the day in the middle, this computer's
+// state and the account on the right; the rail under it holds the open sandbox's own apps. The app says so on the
+// window (`osShell`), pushes the machine's state as the `intentic-os-status` event (its shell/status.rs), and takes the
+// presses back as `intentic://shell` links, which only navigate: to a sandbox's Space, to This computer.
 
 /** Whether this page is Intentic OS's screen. False in a browser, in the app on Windows, and in an app from before. */
 export const osShell = (): boolean => desktopApp()?.osShell === true;
@@ -142,15 +142,6 @@ export function useMinuteClock(): Readonly<ShallowRef<number>> {
 
 /** A sandbox's Space, the sandbox open in it, as Super+1–9 does. */
 export const openSandboxSpace = (id: string): void => openDesktopLink(`intentic://shell?${new URLSearchParams({ open: `sandbox`, id }).toString()}`);
-
-/** One of a sandbox's apps, in that sandbox's Space. `view` is the app's own page, when it has several. */
-export const openSandboxApp = (id: string, app: string, view?: string): void => {
-    const query = new URLSearchParams({ open: `sandbox`, id, app });
-    if (view !== undefined) {
-        query.set(`view`, view);
-    }
-    openDesktopLink(`intentic://shell?${query.toString()}`);
-};
 
 /** This computer: its settings, its sandboxes, its drives. */
 export const openThisComputerSpace = (): void => openDesktopLink(`intentic://shell?open=device`);

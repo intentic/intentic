@@ -506,17 +506,16 @@ flowchart LR
   sandbox's), and Data hands deleting the account to the workspace, which knows every sandbox it must leave first. The
   routes are kept in the hash (`files/local#/device`), since the app serves that page at one address only.
 - **On Intentic OS.** When the desktop app is a machine's whole screen (`osShell` on `__INTENTIC_DESKTOP__`,
-  `shell/os/osShell.ts`), `ShellDesktop.vue` and `local/LocalShell.vue` change two things: the rail stays folded onto
-  the open sandbox and never unrolls, and one thin system bar (`shell/os/OsBar.vue`) lies over the top of the columns
-  beside it, with no ground of its own, so the open view's surface runs up under it. Every row it lies over keeps its
-  height clear, measured as the window's buttons measure their corner (`shell/os/osBand.ts`): a column's
-  `.view-header`, a surface with no row along its top (`data-window-band`), or a page starting at the top with no row
-  (`data-os-room`: a docked SplitView's body, Browsers' tab strip). On its left every sandbox in the reader's order,
-  which is Super+1–9's; in the middle (`shell/os/OsPersonal.vue`) the account control (`shell/AccountPanel.vue`,
-  `place="bar"`, whose menu also picks the reader's own sandbox: `models/home/personalSandbox.ts`), that sandbox's apps
-  (`shell/os/personalApps.ts`, read in its scope) and the web; on the right this computer's state and clock as the app
-  pushes them (`intentic-os-status`). Every press there is an `intentic://shell` link, so the app moves its window to
-  that sandbox's Space (docs/architecture/os.md, "The screen").
+  `shell/os/osShell.ts`), `ShellDesktop.vue` and `local/LocalShell.vue` take a top row for one thin system bar
+  (`shell/os/OsBar.vue`) across the whole screen, the rail and the columns under it. The bar holds what is the
+  screen's: on its left every sandbox in the reader's order, which is Super+1–9's, and the add tile; in the middle the
+  day; on the right this computer's state as the app pushes it (`intentic-os-status`) and the account control
+  (`shell/AccountPanel.vue`, `place="bar"`). The rail holds what is the open sandbox's: its apps, with no logo and no
+  others' cluster, and it never unrolls. The bar wears the rail's ground (`shell/rail/iconRail.css`, the skins, the
+  sandbox's colour), so the two read as one frame. Since the rail draws no logo there, the bar keeps what the logo does
+  besides drawing (`features/sandbox/gates/switching/switcherDuties.ts`), and a press on the open sandbox opens its settings. A
+  press on another is an `intentic://shell` link, so the app moves its window to that sandbox's Space
+  (docs/architecture/os.md, "The screen").
 - **On a phone.** `ShellMobile.vue` shows one screen at a time, and has no tab bar. The first screen is the agents
   board of the sandbox open last (Home's list of sandboxes only with none open yet; `rootLanding`), with the desktop's
   rail down its left
