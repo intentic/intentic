@@ -13,7 +13,7 @@
 // came from, so whatever it finds relative to itself (a worker, image-packs/, package.json) is where it was.
 import { readFile, writeFile } from "node:fs/promises";
 import { findPackageJSON, isBuiltin } from "node:module";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 // Loaded from node_modules at run time, never inlined: native addons, packages that find files beside themselves or
@@ -118,10 +118,12 @@ export const relocated = (source, { rel, commonJs }) => {
 export const asciiOnly = (source) => source.replace(/[^\x00-\x7e]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 
 const main = async () => {
-    const [root] = process.argv.slice(2);
-    if (root === undefined) {
+    const [given] = process.argv.slice(2);
+    if (given === undefined) {
         throw new Error("usage: node bundle-daemon.mjs <deployed sandbox dir>");
     }
+    // esbuild takes absWorkingDir only absolute, and prepare-image-trees.sh passes ".image-out/sandbox".
+    const root = resolve(given);
     // Loaded here, not at the top: the tests of the helpers above run where no node_modules is installed.
     const { build } = await import("esbuild");
     const dist = join(root, "dist");
