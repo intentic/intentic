@@ -1,42 +1,45 @@
 #!/usr/bin/env bash
-# Boot an Intentic OS edition in a VM you can see and drive: its screen live in a browser tab (noVNC), and from a
-# shell, screenshots, typing, keys and clicks through QEMU's monitor, so a person and an agent test the same screen.
+# Boot an Intentic OS edition in a VM you can see and drive. Its screen is QEMU's window filling an X display of its
+# own, which the computer's intentic-remoted streams to the editor as that computer's screen (H.264, peer to peer where
+# the networks allow); from a shell, screenshots, typing, keys and clicks go through QEMU's monitor, so a person and an
+# agent test the same screen.
 #
-#   bash _hosts/os-image/view.sh [up] [--image REF] [--size WxH] [--mem MIB] [--cpus N] [--port N] [--listen ADDR]
-#                                     [--pull] [--fresh] [--rebuild]
+#   bash _hosts/os-image/view.sh [up] [--image REF] [--size WxH] [--mem MIB] [--cpus N] [--pull] [--fresh] [--rebuild]
 #   bash _hosts/os-image/view.sh shot [FILE.png]       the screen as a PNG (default OUT/shots/<time>.png)
 #   bash _hosts/os-image/view.sh type TEXT             type it; \n is Enter, \t is Tab
 #   bash _hosts/os-image/view.sh key COMBO...          press keys in turn: super-1, ctrl-alt-t, ret, esc, f5
 #   bash _hosts/os-image/view.sh click X Y [BUTTON]    click at pixel X,Y of a shot (left, right or middle)
 #   bash _hosts/os-image/view.sh ssh [COMMAND...]      a shell or a command in the VM, as root
-#   bash _hosts/os-image/view.sh url                   where the screen is served
+#   bash _hosts/os-image/view.sh display               the X display its window is on (:70)
 #   bash _hosts/os-image/view.sh down                  stop the VM; its disk stays for the next up
 #
 # Every command takes --out DIR (default out/view) and --name NAME (default intentic-os-view, the runner container).
 # The default image is ghcr.io/intentic/os-desktop:stable, 1600x900, 6 GiB and 4 vCPUs. Needs /dev/kvm and docker or
-# podman; QEMU, noVNC and the monitor client run in a Fedora container. disk.sh makes the VM's disk once per image,
+# podman; Xvfb, QEMU and the monitor client run in a Fedora container. disk.sh makes the VM's disk once per image,
 # trusting a throwaway root SSH key (never part of a released image), and the VM writes to an overlay on it, so what
 # happens in the VM (a pairing, a login) survives a down and an up. --fresh starts the overlay again, --rebuild the disk
 # too, and a different image (by its id) rebuilds by itself; --pull fetches the newest REF first.
-# The screen is served on 127.0.0.1:PORT (default 16080). --listen 0.0.0.0 serves it to the network as well, behind a
-# random VNC password that the printed URL carries: anyone with the URL has the VM's keyboard.
+# Seeing it: open the computer's screen in the editor (Devices). remoted finds the display through QEMU's environment
+# while nothing else on the computer draws to one; without remoted the screen is only in shots.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podman)}"
 # A command, not a name: CI runs "sudo podman", since bootc-image-builder needs a rootful podman.
 read -r -a ENGINE_CMD <<< "$ENGINE"
-RUNNER=localhost/intentic-os-view-runner:44
+# Tagged by its own recipe, so a changed recipe builds a new runner rather than reusing an old one.
+RUNNER_FILE='FROM quay.io/fedora/fedora:44
+RUN dnf -y install qemu-system-x86-core qemu-ui-gtk qemu-img openssh-clients python3 xorg-x11-server-Xvfb xorg-x11-xauth && dnf clean all
+'
+RUNNER="localhost/intentic-os-view-runner:$(printf '%s' "$RUNNER_FILE" | sha256sum | cut -c1-12)"
 
 VERB=up
-case "${1:-}" in up | shot | type | key | click | ssh | url | down) VERB="$1"; shift ;; esac
+case "${1:-}" in up | shot | type | key | click | ssh | display | down) VERB="$1"; shift ;; esac
 IMAGE=ghcr.io/intentic/os-desktop:stable
 OUT=""
 NAME=intentic-os-view
 SIZE=1600x900
 MEM=6144
 CPUS=4
-PORT=16080
-LISTEN=127.0.0.1
 PULL=0
 FRESH=0
 REBUILD=0
@@ -49,12 +52,10 @@ while [ $# -gt 0 ]; do
         --size) SIZE="$2"; shift 2 ;;
         --mem) MEM="$2"; shift 2 ;;
         --cpus) CPUS="$2"; shift 2 ;;
-        --port) PORT="$2"; shift 2 ;;
-        --listen) LISTEN="$2"; shift 2 ;;
         --pull) PULL=1; shift ;;
         --fresh) FRESH=1; shift ;;
         --rebuild) REBUILD=1; shift ;;
-        -h | --help) sed -n '2,25p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,23p' "$0"; exit 0 ;;
         --) shift; ARGS+=("$@"); break ;;
         --*) [ "$VERB" = ssh ] && { ARGS+=("$@"); break; }
              echo "view.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
@@ -63,27 +64,17 @@ while [ $# -gt 0 ]; do
 done
 OUT="${OUT:-$HERE/out/view}"
 mkdir -p "$OUT"
+# Mounted at this same path in the runner, so a path QEMU's environment names (the X cookie) is one remoted can open.
 OUT="$(cd "$OUT" && pwd)"
 
 die() { echo "view.sh: $*" >&2; exit 1; }
 running() { [ "$("${ENGINE_CMD[@]}" inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" = true ]; }
 need_up() { running || die "the VM is not up (bash $0 up)"; }
-qmp() { "${ENGINE_CMD[@]}" exec "$NAME" python3 /view/view-qmp.py "$@"; }
-
-url() {
-    # From the running container's own binding, so a later `url` without --listen still names the address up chose.
-    local binding host="$LISTEN" port="$PORT" query="autoconnect=true&resize=scale&reconnect=true"
-    binding="$("${ENGINE_CMD[@]}" port "$NAME" 6080/tcp 2>/dev/null | head -n1)"
-    if [ -n "$binding" ]; then
-        host="${binding%:*}"; host="${host#[}"; host="${host%]}"
-        port="${binding##*:}"
-    fi
-    if [ "$host" = 0.0.0.0 ] || [ "$host" = "::" ]; then
-        host="$(hostname -I 2>/dev/null | awk '{print $1}')"
-        host="${host:-$(hostname)}"
-    fi
-    [ -s "$OUT/vnc-password" ] && query="$query&password=$(cat "$OUT/vnc-password")"
-    echo "http://$host:$port/vnc.html?$query"
+qmp() { "${ENGINE_CMD[@]}" exec "$NAME" python3 "$OUT/view-qmp.py" "$@"; }
+# The display's socket, left behind when the runner is killed rather than stopped.
+forget_display() {
+    [ -s "$OUT/display" ] && rm -f "/tmp/.X11-unix/X$(cat "$OUT/display")"
+    rm -f "$OUT/display"
 }
 
 case "$VERB" in
@@ -91,7 +82,7 @@ case "$VERB" in
         need_up
         file="${ARGS[0]:-$OUT/shots/$(date +%Y%m%d-%H%M%S).png}"
         mkdir -p "$(dirname "$file")"
-        qmp shot /view/.shot.png
+        qmp shot "$OUT/.shot.png"
         mv -f "$OUT/.shot.png" "$file"
         echo "$file"
         exit 0 ;;
@@ -106,10 +97,10 @@ case "$VERB" in
     ssh)
         need_up
         tty=(-i); [ -t 0 ] && [ -t 1 ] && tty=(-it)
-        exec "${ENGINE_CMD[@]}" exec "${tty[@]}" "$NAME" ssh -q -i /view/id_ed25519 -p 2222 \
+        exec "${ENGINE_CMD[@]}" exec "${tty[@]}" "$NAME" ssh -q -i "$OUT/id_ed25519" -p 2222 \
             -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=5 root@127.0.0.1 "${ARGS[@]}" ;;
-    url)
-        need_up; url; exit 0 ;;
+    display)
+        need_up; echo ":$(cat "$OUT/display")"; exit 0 ;;
     down)
         if running; then
             # A clean shutdown, so the overlay is left consistent; then the container goes regardless.
@@ -117,6 +108,7 @@ case "$VERB" in
             for _ in $(seq 1 30); do running || break; sleep 2; done
         fi
         "${ENGINE_CMD[@]}" rm -f "$NAME" >/dev/null 2>&1 || true
+        forget_display
         echo "view.sh: down (the disk stays in $OUT)"
         exit 0 ;;
 esac
@@ -128,12 +120,13 @@ WIDTH="${BASH_REMATCH[1]}"
 HEIGHT="${BASH_REMATCH[2]}"
 if running; then
     if [ "$FRESH" = 0 ] && [ "$REBUILD" = 0 ]; then
-        echo "view.sh: already up: $(url)"
+        echo "view.sh: already up, on display :$(cat "$OUT/display")"
         exit 0
     fi
     bash "$0" down --out "$OUT" --name "$NAME"
 fi
 "${ENGINE_CMD[@]}" rm -f "$NAME" >/dev/null 2>&1 || true
+forget_display
 
 if [ "$PULL" = 1 ] || ! "${ENGINE_CMD[@]}" image inspect "$IMAGE" >/dev/null 2>&1; then
     "${ENGINE_CMD[@]}" pull "$IMAGE"
@@ -160,29 +153,44 @@ fi
 [ "$FRESH" = 1 ] && rm -f "$OUT/overlay.qcow2"
 
 if ! "${ENGINE_CMD[@]}" image inspect "$RUNNER" >/dev/null 2>&1; then
-    printf 'FROM quay.io/fedora/fedora:44\nRUN dnf -y install qemu-system-x86-core qemu-img openssh-clients python3 novnc python3-websockify && dnf clean all\n' \
-        | "${ENGINE_CMD[@]}" build -t "$RUNNER" -
+    printf '%s' "$RUNNER_FILE" | "${ENGINE_CMD[@]}" build -t "$RUNNER" -
 fi
 
-rm -f "$OUT/vnc-password"
-if [ "$LISTEN" != 127.0.0.1 ] && [ "$LISTEN" != localhost ]; then
-    # VNC passwords stop at eight characters. A bounded read, so no stage of the pipe dies of SIGPIPE under pipefail.
-    password="$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'a-zA-Z0-9')"
-    printf '%s' "${password:0:8}" > "$OUT/vnc-password"
-fi
+# A display number no X server on this computer holds: its socket and its lock file are both looked at, since a
+# server in a container leaves its lock file in its own /tmp.
+mkdir -p /tmp/.X11-unix
+display=""
+for n in $(seq 70 99); do
+    if [ ! -e "/tmp/.X11-unix/X$n" ] && [ ! -e "/tmp/.X$n-lock" ]; then display="$n"; break; fi
+done
+[ -n "$display" ] || die "no free X display between :70 and :99"
+echo "$display" > "$OUT/display"
 
 cat > "$OUT/inside.sh" <<'EOF'
 #!/bin/bash
-# Runs in the runner container: QEMU with its screen on a local VNC port, and noVNC serving that screen over HTTP.
+# Runs in the runner container: an X server sized to the VM's screen, and QEMU's window filling it. remoted reads
+# DISPLAY and XAUTHORITY from QEMU's environment, so both are exported before anything starts.
 set -uo pipefail
-cd /view
+cd "$VIEW"
 [ -e overlay.qcow2 ] || qemu-img create -q -f qcow2 -b qcow2/disk.qcow2 -F qcow2 overlay.qcow2
-vnc=(-vnc 127.0.0.1:0)
-if [ -s vnc-password ]; then
-    vnc=(-object "secret,id=vncpass,file=/view/vnc-password" -vnc "127.0.0.1:0,password-secret=vncpass")
-fi
-# std VGA, as the desktop edition was first checked on; edid hands sway the size as the screen's preferred mode. The
-# USB tablet gives absolute pointer positions, so the browser's pointer and the guest's stay in step.
+export DISPLAY=":$DISPLAY_NUM" XAUTHORITY="$VIEW/xauthority" GDK_BACKEND=x11 NO_AT_BRIDGE=1
+rm -f "$XAUTHORITY" "$XAUTHORITY.local"
+# The cookie under the wildcard family (ffff), not this container's hostname, so a client on the computer itself
+# (remoted, xdotool) finds it as well.
+(
+    umask 077
+    touch "$XAUTHORITY" "$XAUTHORITY.local"
+    xauth -q -f "$XAUTHORITY.local" add "$DISPLAY" . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+    xauth -q -f "$XAUTHORITY.local" nlist "$DISPLAY" | sed 's/^..../ffff/' | xauth -q -f "$XAUTHORITY" nmerge -
+    rm -f "$XAUTHORITY.local"
+)
+Xvfb "$DISPLAY" -screen 0 "${WIDTH}x${HEIGHT}x24" -auth "$XAUTHORITY" -nolisten tcp -noreset &
+for _ in $(seq 1 100); do [ -S "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break; sleep 0.1; done
+# std VGA with an EDID hands sway the size as the screen's preferred mode. Unzoomed, QEMU sizes its window to each mode
+# the guest sets, and with no window manager to say otherwise the window is the guest's screen at 0,0, pixel for pixel
+# (zoomed or full-screen, it kept the firmware's 640x480 and shrank the desktop into it). The USB tablet gives absolute
+# pointer positions, so a click in the editor and a click through the monitor land on the pixel a shot shows.
+# grab-on-hover takes the keyboard while the pointer is over the window, which once the desktop is up is always.
 qemu-system-x86_64 -name "Intentic OS" -enable-kvm -cpu host -m "$MEM" -smp "$CPUS" \
     -vga none -device "VGA,edid=on,xres=$WIDTH,yres=$HEIGHT" \
     -device qemu-xhci -device usb-tablet \
@@ -191,9 +199,9 @@ qemu-system-x86_64 -name "Intentic OS" -enable-kvm -cpu host -m "$MEM" -smp "$CP
     -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22 \
     -serial file:serial.log -monitor none \
     -qmp unix:/tmp/qmp.sock,server=on,wait=off \
-    "${vnc[@]}" &
-websockify --web /usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 &
-# Whichever ends first (QEMU on a power-off) takes the other with it, and the container stops.
+    -display gtk,zoom-to-fit=off,show-menubar=off,show-tabs=off,grab-on-hover=on,window-close=off,gl=off &
+# Whichever ends first (QEMU on a power-off) takes the other with it, and the container stops; a stopped Xvfb removes
+# its socket.
 wait -n
 kill $(jobs -p) 2>/dev/null
 wait
@@ -201,9 +209,11 @@ EOF
 chmod 0755 "$OUT/inside.sh"
 install -m 0755 "$HERE/view-qmp.py" "$OUT/view-qmp.py"
 
-"${ENGINE_CMD[@]}" run -d --name "$NAME" --device /dev/kvm \
-    -e MEM="$MEM" -e CPUS="$CPUS" -e WIDTH="$WIDTH" -e HEIGHT="$HEIGHT" \
-    -p "$LISTEN:$PORT:6080" -v "$OUT:/view" "$RUNNER" /view/inside.sh >/dev/null
+# --ipc=host: remoted captures the display through MIT-SHM, a System V segment the X server attaches, so the server
+# shares this computer's IPC namespace. The X socket directory is the computer's, where remoted looks for it.
+"${ENGINE_CMD[@]}" run -d --name "$NAME" --device /dev/kvm --ipc=host \
+    -e VIEW="$OUT" -e DISPLAY_NUM="$display" -e MEM="$MEM" -e CPUS="$CPUS" -e WIDTH="$WIDTH" -e HEIGHT="$HEIGHT" \
+    -v /tmp/.X11-unix:/tmp/.X11-unix -v "$OUT:$OUT" "$RUNNER" "$OUT/inside.sh" >/dev/null
 
 for _ in $(seq 1 30); do
     [ "$(qmp status 2>/dev/null)" = running ] && break
@@ -211,6 +221,12 @@ for _ in $(seq 1 30); do
     sleep 1
 done
 [ "$(qmp status 2>/dev/null)" = running ] || die "QEMU's monitor did not answer: ${ENGINE_CMD[*]} logs $NAME"
-echo "view.sh: up. The screen: $(url)"
+echo "view.sh: up, its window on display :$display (${WIDTH}x${HEIGHT})"
+# By its command line: a process name stops at 15 characters, `intentic-remote`.
+if pgrep -f '/intentic-remoted run' >/dev/null 2>&1; then
+    echo "view.sh: see it as this computer's screen in the editor (Devices); remoted picks the display up within seconds"
+else
+    echo "view.sh: no intentic-remoted runs here, so the screen is only in shots (turn on remote access for this computer)"
+fi
 echo "view.sh: the desktop takes a minute to boot; serial console in $OUT/serial.log"
 echo "view.sh: drive it with: bash $0 shot | type TEXT | key COMBO | click X Y | ssh | down"
