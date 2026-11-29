@@ -3,13 +3,14 @@
      rail's under it. Cut from the rail's own material (shell/rail/iconRail.css and the skins), one shade deeper, and
      lying BEHIND: the rail and the page are the layer in front, which casts its shadow up onto the bar along its edge.
      On the left the reader's sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the
-     roster the app keeps is this order: desktopRoster.ts), then the way to add one. The one open now stands on the front
-     layer: a plate a step up from the rail's own ground, lifted, holding its logo and its name (the one place this screen names the
-     sandbox open, since the rail wears no logo), where the others are logos on the bar. Until 2026-11-29 it was marked
-     by a line under it, which ran into the bar's foot. A press on it opens its settings, as its logo at the rail's top
-     does where there is one; a press on another moves the
-     screen to that sandbox's Space, as Super+N does. Each carries what waits for its reader there, and one whose machine
-     does not answer is drawn faded, as the phone's sandbox bar does (rail/phone/PhoneSandboxBar.vue). The rail draws no
+     roster the app keeps is this order: desktopRoster.ts), then the way to add one. Logos only, never a name: the one open
+     now is picked as a tile on the rail is (`ui-row-select-on`, each look's own wash), and nothing more. (2026-11-29: a
+     line under it ran into the bar's foot, then a lifted plate with its name was too loud.) A press on it opens its
+     settings, as its logo at the rail's top does where there is one; a press on another moves the screen to that
+     sandbox's Space, as Super+N does. Each carries what waits for its reader there on its tile's lower right corner, as
+     a dock's icon does, clear of the logo: standing out of the tile's top, as on the rail, it was cut off by the strip,
+     which scrolls, and inside the tile it hid half the logo. One whose machine does not answer is drawn faded, as the phone's sandbox bar does
+     (rail/phone/PhoneSandboxBar.vue). The rail draws no
      logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
      In the middle the day and the time. On the right, quiet, what this computer is doing (an update ready, the network,
      the sound, the battery): one press target, which opens This computer, where each of them is changed; then the
@@ -123,26 +124,23 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
 
 <template>
     <header class="os-bar border-b border-line bg-card">
-        <nav class="scrollbar-none flex min-w-0 items-center gap-0.5 justify-self-start overflow-x-auto" :aria-label="t(`shared.sandboxes`)">
+        <!-- The bar's full height, not a tile's, so the corner counts have the room under the tiles: the strip clips. -->
+        <nav class="scrollbar-none flex min-w-0 items-center gap-0.5 self-stretch justify-self-start overflow-x-auto" :aria-label="t(`shared.sandboxes`)">
             <button
                 v-for="(box, index) in boxes"
                 :key="box.id"
                 type="button"
-                class="relative flex shrink-0 items-center rounded-md transition-colors"
-                :class="[
-                    box.id === current ? `os-bar-front os-bar-open` : `icon-rail-tile justify-center hover:bg-overlay`,
-                    { 'opacity-40 grayscale': unreachable(box.id) },
-                ]"
+                class="icon-rail-tile ui-row-select-horizontal relative flex shrink-0 items-center justify-center rounded-md transition-colors"
+                :class="[box.id === current ? `ui-row-select-on` : `hover:bg-overlay`, { 'opacity-40 grayscale': unreachable(box.id) }]"
                 :aria-label="labelOf(box)"
                 :aria-current="box.id === current ? `true` : undefined"
                 v-tooltip.bottom="tipOf(box, index)"
                 @click="press(box)"
             >
-                <span class="icon-rail-picture flex shrink-0 items-center justify-center overflow-hidden rounded">
+                <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded">
                     <SandboxLogo :image="box.image" :name="box.name" />
                 </span>
-                <span v-if="box.id === current" class="min-w-0 truncate text-xs font-medium">{{ box.name }}</span>
-                <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark pointer-events-none absolute -right-0.5 -top-0.5" aria-hidden="true" />
+                <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark os-bar-mark pointer-events-none absolute" aria-hidden="true" />
             </button>
             <button
                 v-if="!local"
@@ -167,7 +165,7 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
                  Its glyph alone until the app has said anything, so the way there is never an empty button. -->
             <button
                 type="button"
-                :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 rounded-md px-1.5`, local ? `os-bar-front` : `hover:bg-overlay`)"
+                :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system ui-row-select-horizontal shrink-0 rounded-md px-1.5`, local ? `ui-row-select-on` : `hover:bg-overlay`)"
                 :aria-label="systemLabel"
                 :aria-current="local ? `page` : undefined"
                 v-tooltip.bottom="systemTip"
@@ -203,8 +201,6 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
     --os-bar-shade-ink: var(--color-brand-950);
     --os-bar-shade: 9%;
     --os-bar-cast: rgb(0 0 0 / 0.1);
-    /* The place on screen, lifted out of it: toward the pages' own card, which is lighter than the rail in a light look. */
-    --os-bar-lift: color-mix(in oklab, var(--color-card) 55%, var(--os-bar-front));
     grid-area: bar;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -215,7 +211,7 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
     --icon-rail-tile-size: calc(1.625rem / var(--ui-scale));
     --icon-rail-picture-size: calc(1.125rem / var(--ui-scale));
     --icon-rail-glyph-size: calc(1rem / var(--ui-scale));
-    --icon-rail-mark-size: calc(0.5rem / var(--ui-scale));
+    --icon-rail-mark-size: calc(0.4375rem / var(--ui-scale));
     height: calc(1.875rem / var(--ui-scale));
     padding-inline: calc((var(--icon-rail-width) - var(--icon-rail-tile-size)) / 2) 0.5rem;
 }
@@ -224,8 +220,6 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
     --os-bar-shade-ink: black;
     --os-bar-shade: 34%;
     --os-bar-cast: rgb(0 0 0 / 0.45);
-    /* A dark look's stone is near black already, so its own ground would barely part from the shade: lighter is nearer. */
-    --os-bar-lift: color-mix(in oklab, white 9%, var(--os-bar-front));
 }
 
 /* THE SHADE, over the material and under what the bar holds (the bar isolates, so this sits on its own ground), with the
@@ -250,21 +244,10 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
     height: var(--icon-rail-tile-size);
 }
 
-/* THE PLACE ON SCREEN, lifted onto the front layer: a plate a step up from the rail's own ground, a hair of shadow under
-   it. The open sandbox, or This computer in its own window. */
-.os-bar-front {
-    --ui-tile-ground: var(--os-bar-lift);
-    background: var(--os-bar-lift);
-    box-shadow:
-        0 0 0 1px color-mix(in oklab, var(--color-content) 8%, transparent),
-        0 1px 2px var(--os-bar-cast);
-}
-
-/* The open sandbox's plate: its logo where a tile would hold it, so the first one stays on the rail's axis, then its name. */
-.os-bar-open {
-    height: var(--icon-rail-tile-size);
-    max-width: 12rem;
-    gap: 0.375rem;
-    padding-inline: calc((var(--icon-rail-tile-size) - var(--icon-rail-picture-size)) / 2) 0.625rem;
+/* A sandbox's count on its tile's lower right corner, half past the tile's edge so the logo stays whole, its ring
+   inside the bar's foot. */
+.os-bar-mark {
+    bottom: 0;
+    right: calc(var(--icon-rail-tile-size) * -0.12);
 }
 </style>
