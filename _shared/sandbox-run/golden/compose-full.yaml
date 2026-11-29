@@ -21,6 +21,7 @@ services:
         cap_add: [SYS_ADMIN, SYS_PTRACE, NET_ADMIN]
         privileged: true
         devices: ["/dev/net/tun:/dev/net/tun"]
+        sysctls: ["net.ipv4.tcp_mtu_probing=1"]
         mem_limit: 12g
         memswap_limit: 14g
         cpus: 4

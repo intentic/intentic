@@ -51,6 +51,7 @@ test("what the hand-written files missed rides: stop grace, key bind, caps, dire
     expect(compose).toContain("cpus: 4");
     expect(compose).toContain("cap_add: [SYS_ADMIN, SYS_PTRACE, NET_ADMIN]");
     expect(compose).toContain(`devices: ["/dev/net/tun:/dev/net/tun"]`);
+    expect(compose).toContain(`sysctls: ["net.ipv4.tcp_mtu_probing=1"]`);
     expect(compose).toContain("privileged: true");
     expect(compose).toContain(`SANDBOX_OVERLAY_RUNTIME: "--privileged"`);
     expect(compose).toContain(`HOST_PLATFORM: "linux"`);

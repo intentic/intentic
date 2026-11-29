@@ -342,6 +342,7 @@ const serviceLines = (run: SandboxRun, spec: SandboxRunSpec, inputs: ComposeInpu
         `stop_grace_period: ${spec.stopTimeoutSeconds}s`,
         `cap_add: [${capabilitiesOf(spec).join(", ")}]`,
         ...directiveKeys(spec.directives),
+        ...(spec.sysctls.length === 0 ? [] : [`sysctls: [${spec.sysctls.map(([name, value]) => quoted(`${name}=${value}`)).join(", ")}]`]),
         ...resourceLines(spec, inputs),
         ...(spec.dns.length === 0 ? [] : [`dns: [${spec.dns.join(", ")}]`]),
         `extra_hosts: [${spec.extraHosts.map(quoted).join(", ")}]`,

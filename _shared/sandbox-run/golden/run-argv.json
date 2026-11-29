@@ -115,6 +115,8 @@
     "--privileged",
     "--device=/dev/net/tun",
     "--cap-add=NET_ADMIN",
+    "--sysctl",
+    "net.ipv4.tcp_mtu_probing=1",
     "-p",
     "127.0.0.1:28114:8788",
     "-v",

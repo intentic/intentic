@@ -252,6 +252,15 @@ test("the hosted-provider shape drops init/alias and adds ports, labels, dns: sa
     expect(argv).toContain("--cap-add=SYS_ADMIN");
 });
 
+// /proc/sys is read-only in an unprivileged container, so a tunnel's MTU black-hole detection rides at creation or never.
+test("a sandbox granted NET_ADMIN is created with TCP MTU probing on; one without is left at the kernel's default", () => {
+    const tunnel = sandboxRunArgv({ names, image: "i", baseImage: "i", runtime: ["--device=/dev/net/tun", "--cap-add=NET_ADMIN"] });
+    expect(tunnel.join(" ")).toContain("--sysctl net.ipv4.tcp_mtu_probing=1");
+    const owner = sandboxRunArgv({ names, image: "i", baseImage: "i", hostRuntime: ["--cap-add=NET_ADMIN"] });
+    expect(owner.join(" ")).toContain("--sysctl net.ipv4.tcp_mtu_probing=1");
+    expect(sandboxRunArgv({ names, image: "i", baseImage: "i", runtime: ["--privileged"] })).not.toContain("--sysctl");
+});
+
 test("environment hash, runtime directives, extra mounts and replayed env ride in their fixed places", () => {
     const command = sandboxRunCommand({
         names,

@@ -116,6 +116,18 @@ export const DATA_MOUNTS: readonly { readonly destination: string; readonly plan
 // Container-scoped capabilities every sandbox gets: SYS_ADMIN for mount namespaces, SYS_PTRACE for diagnosis.
 export const SANDBOX_CAPABILITIES = ["SYS_ADMIN", "SYS_PTRACE"] as const;
 
+// Namespaced kernel settings a sandbox granted NET_ADMIN (a VPN or an exit tunnel) is created with. Docker mounts
+// /proc/sys read-only in every unprivileged container, so the daemon cannot turn these on itself once it runs; only
+// `--sysctl` at creation can. tcp_mtu_probing=1 is TCP's path-MTU black-hole detection (RFC 4821): a tunnel that carries
+// fewer bytes than the 1500 the interface reports, and drops the rest without the ICMP that would say so, otherwise
+// hangs every request bigger than one packet (an OAuth redirect carrying cookies, a git push) while small ones work.
+// Mode 1 changes nothing until TCP sees full-size segments go unanswered. The sandbox's vpn/tcp-mtu-probing.ts reads it.
+export const TUNNEL_SYSCTLS = [["net.ipv4.tcp_mtu_probing", "1"]] as const;
+
+// The sysctls a container with these directives is created with.
+const sysctlsOf = (directives: readonly string[]): readonly (readonly [string, string])[] =>
+    directives.includes("--cap-add=NET_ADMIN") ? TUNNEL_SYSCTLS : [];
+
 // Fallback cap for an unmeasured machine; a flow that can measure passes `memory` instead.
 export const LOCAL_SANDBOX_MEMORY = "7g";
 
@@ -450,6 +462,8 @@ export interface SandboxRunSpec {
     readonly capabilities: readonly string[];
     // Allowlisted runtime directive tokens that ride (RUNTIME_DIRECTIVES), the dropped optional ones already removed.
     readonly directives: readonly string[];
+    // `--sysctl` pairs (TUNNEL_SYSCTLS when a directive grants NET_ADMIN), as name and value.
+    readonly sysctls: readonly (readonly [string, string])[];
     // `-p` specs: the hosted ports, then the loopback shortcut.
     readonly publish: readonly string[];
     // The sandbox's own named volumes (SANDBOX_VOLUMES), with the volume each one is.
@@ -477,6 +491,7 @@ export const sandboxRunSpec = (run: SandboxRun): SandboxRunSpec => {
         resources: resourcesOf(run),
         capabilities: SANDBOX_CAPABILITIES,
         directives: directives.flags,
+        sysctls: sysctlsOf(directives.flags),
         publish: publishOf(run),
         volumes: SANDBOX_VOLUMES.map((volume) => ({ name: run.names[volume.volume], destination: volume.destination, volume })),
         mounts: run.mounts ?? [],
@@ -518,6 +533,7 @@ export const sandboxRunArgv = (run: SandboxRun): string[] => {
               ]),
         ...spec.capabilities.map((cap) => `--cap-add=${cap}`),
         ...spec.directives,
+        ...spec.sysctls.flatMap(([name, value]) => ["--sysctl", `${name}=${value}`]),
         ...spec.publish.flatMap((port) => ["-p", port]),
         ...spec.volumes.flatMap(({ name, destination }) => ["-v", `${name}:${destination}`]),
         ...spec.mounts.flatMap((mount) => ["-v", mount]),

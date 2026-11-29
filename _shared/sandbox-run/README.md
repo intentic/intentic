@@ -18,7 +18,9 @@ flowchart LR
   with its own flags.
 - Privilege arrives only through `RUNTIME_DIRECTIVES`, an allowlist read from an overlay's `# intentic:runtime` lines
   and the owner's `SANDBOX_RUNTIME`. An `OPTIONAL_DIRECTIVES` entry such as `--gpus=all` is probed on the host and
-  dropped when the host cannot honour it.
+  dropped when the host cannot honour it. A run granted `--cap-add=NET_ADMIN` (a VPN or an exit tunnel) is also
+  created with `TUNNEL_SYSCTLS` (`net.ipv4.tcp_mtu_probing=1`): `/proc/sys` is read-only in an unprivileged
+  container, so the daemon cannot turn TCP's MTU black-hole detection on itself once it runs.
 - `REPLAY_VARS` is what a recreate carries over: one row per variable, with the role it plays (layout, platform,
   identity, machine, choice, purpose) and whether it is a credential. A move to another machine keeps every role but
   `machine`. A copy keeps neither `identity` nor `machine`. `REPLAY_ENV` and `REPLAY_SECRET_ENV` are derived from
