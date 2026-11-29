@@ -97,6 +97,9 @@ export interface TranslatorGatewayDeps {
     // The provider said this account's plan does not include the model, which the translator listed for it (`offPlan`):
     // the model leaves that account's list (translator-models.ts), so it is not placed there again.
     readonly offPlan?: ((provider: KeyedProvider, account: string, model: string) => void) | undefined;
+    // The provider refused this account until its owner verifies it (`ownerWanted`), in its own words: kept, so the
+    // account leaves every placement until the provider says it is done (translator-verification.ts).
+    readonly verificationWanted?: ((provider: KeyedProvider, account: string, refusal: string) => Promise<boolean>) | undefined;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly fetch?: typeof fetch;
     readonly now?: () => number;
@@ -381,6 +384,8 @@ interface Round {
     readonly unrouted: string[];
     readonly offPlanned: string[];
     lastOffPlan?: ReadRefusal;
+    readonly unverified: string[];
+    lastUnverified?: ReadRefusal;
 }
 
 // The line a request no account would take leaves: which accounts the translator is resting, which do not run the model,
@@ -388,8 +393,8 @@ interface Round {
 // turn refused that way named nobody (2026-11-19).
 const nobodyTook = (g: Gateway, asked: Pinnable, round: Round): void => {
     g.logger.info(
-        { provider: asked.provider, model: asked.model, benched: round.benched, unrouted: round.unrouted, offPlan: round.offPlanned },
-        "translator gateway: no account would take the request (benched: the translator is resting it; unrouted: it does not run this model; offPlan: the provider said its plan does not include it)",
+        { provider: asked.provider, model: asked.model, benched: round.benched, unrouted: round.unrouted, offPlan: round.offPlanned, unverified: round.unverified },
+        "translator gateway: no account would take the request (benched: the translator is resting it; unrouted: it does not run this model; offPlan: the provider said its plan does not include it; unverified: the provider is waiting on its owner)",
     );
 };
 
@@ -414,16 +419,41 @@ const passedOver = (g: Gateway, asked: Pinnable, candidate: PinCandidate, refusa
     return true;
 };
 
+/* GOOGLE'S 403 VALIDATION_REQUIRED IS THE ACCOUNT'S, NOT THE REQUEST'S. Google stopped serving that one account until its
+   owner verifies it, and would serve the request on any other. It used to be handed to the loop as it came, so a turn
+   failed with "Verify your account to continue." while thirty accounts had room, every time the translator's bench of
+   that account lapsed and the gateway placed a request there again (2026-11-28, radarsuspam14, seven times). Now the
+   ask is kept (verificationWanted), which takes the account out of every placement until Google says it is done, and
+   the next account is asked. Read after `passedOver`, before the allowance causes. */
+const ownerWanted = async (g: Gateway, asked: Pinnable, candidate: PinCandidate, refusal: ReadRefusal, round: Round): Promise<boolean> => {
+    if (refusal.status !== 403 || !refusal.text.includes("VALIDATION_REQUIRED")) {
+        return false;
+    }
+    round.unverified.push(candidate.account);
+    round.lastUnverified = refusal;
+    await g.verificationWanted?.(asked.provider, candidate.account, refusal.text).catch((error: Error) => {
+        g.logger.warn({ err: error, provider: asked.provider, account: candidate.account }, "translator gateway: an account's verification ask could not be kept");
+        return false;
+    });
+    g.logger.warn(
+        { provider: asked.provider, account: candidate.account, model: asked.model, status: refusal.status },
+        "translator gateway: the provider wants this account's owner to verify it, trying the next",
+    );
+    return true;
+};
+
 // What the loop gets once every account was asked and none answered: the last refusal as it came (a throttle as one);
-// where every account that answered said its plan lacks the model, the provider's own words; where none routed the
-// prefix at all, undefined, and the caller sends unpinned.
+// where every account that answered was waiting on its owner, or said its plan lacks the model, the provider's own words
+// (the first, since a person can act on it); where none routed the prefix at all, undefined, and the caller sends
+// unpinned.
 const roundEnd = (g: Gateway, asked: Pinnable, round: Round): Response | undefined => {
-    const { last, lastOffPlan } = round;
+    const { last, lastOffPlan, lastUnverified } = round;
     if (last === undefined) {
-        if (round.unrouted.length > 0 || lastOffPlan !== undefined) {
+        const said = lastUnverified ?? lastOffPlan;
+        if (round.unrouted.length > 0 || said !== undefined) {
             nobodyTook(g, asked, round);
         }
-        return lastOffPlan === undefined ? undefined : handedOn(lastOffPlan);
+        return said === undefined ? undefined : handedOn(said);
     }
     if (last.cause === "benched") {
         nobodyTook(g, asked, round);
@@ -435,7 +465,7 @@ const roundEnd = (g: Gateway, asked: Pinnable, round: Round): Response | undefin
 // translator's bench, a throttle (causeOf) or a plan that lacks the model. Past THROTTLED_ASKS throttles, the last one as
 // it came; otherwise how the round ended (roundEnd).
 const placed = async (g: Gateway, outgoing: Outgoing, asked: Pinnable, candidates: readonly PinCandidate[]): Promise<Response | undefined> => {
-    const round: Round = { throttles: 0, benched: [], unrouted: [], offPlanned: [] };
+    const round: Round = { throttles: 0, benched: [], unrouted: [], offPlanned: [], unverified: [] };
     for (const candidate of candidates) {
         const askedAt = g.clock();
         const { url, method, headers, signal } = outgoing;
@@ -445,7 +475,7 @@ const placed = async (g: Gateway, outgoing: Outgoing, asked: Pinnable, candidate
             return answered(response, settleOn(g, asked, candidate, askedAt, signal));
         }
         const refusal = await readRefusal(response);
-        if (passedOver(g, asked, candidate, refusal, round)) {
+        if (passedOver(g, asked, candidate, refusal, round) || (await ownerWanted(g, asked, candidate, refusal, round))) {
             continue;
         }
         const cause = causeOf(refusal, g.clock());
@@ -558,6 +588,7 @@ export const translatorGatewaySlice = defineSlice<TranslatorGatewaySlice>({
                 void whole().headroom.refresh({ scope: { providers: [provider], account: usageKey(provider, account) }, maxAgeMs: 0 }),
             unrouted: (_provider, account) => whole().cliProxy.recheckModels(account),
             offPlan: (_provider, account, model) => void whole().cliProxy.refuseModel(account, model),
+            verificationWanted: (_provider, account, refusal) => whole().cliProxy.verificationWanted(account, refusal),
             logger,
         }),
     }),

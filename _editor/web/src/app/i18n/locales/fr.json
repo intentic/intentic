@@ -7703,7 +7703,7 @@
             "turnsInOut": "{count} tour · {input} en entrée / {output} en sortie | {count} tours · {input} en entrée / {output} en sortie",
             "underClaudeCode": "Grok sous Claude Code",
             "verify": "Vérifier",
-            "verifyThisAccount": "Google demande à son titulaire de confirmer ce compte avant qu'il ne reprenne des tours : appuyez sur Vérifier, connectez-vous en tant que {label}, et il revient dans la rotation au prochain essai.",
+            "verifyThisAccount": "Google demande à son titulaire de confirmer ce compte avant qu'il ne reprenne des tours : appuyez sur Vérifier, connectez-vous en tant que {label} et terminez les étapes de Google (un téléphone peut être demandé). Il revient dans la rotation dès que Google le confirme ; la vérification a lieu à votre retour ici.",
             "viaClaudeCode": "via Claude Code",
             "viaLoop": "via {loop}",
             "loopSignIn": "connexion {loop}",

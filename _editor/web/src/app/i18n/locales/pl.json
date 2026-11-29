@@ -7014,7 +7014,7 @@
             "turnsInOut": "{count} tura · {input} wejścia / {output} wyjścia | {count} tury · {input} wejścia / {output} wyjścia | {count} tur · {input} wejścia / {output} wyjścia",
             "underClaudeCode": "Grok w Claude Code",
             "verify": "Zweryfikuj",
-            "verifyThisAccount": "Google chce, żeby właściciel potwierdził to konto, zanim znów przyjmie tury: naciśnij Zweryfikuj, zaloguj się jako {label}, a konto wróci do rotacji przy następnej próbie.",
+            "verifyThisAccount": "Google chce, żeby właściciel potwierdził to konto, zanim znów przyjmie tury: naciśnij Zweryfikuj, zaloguj się jako {label} i dokończ kroki Google (może poprosić o telefon). Konto wróci do rotacji, gdy Google je potwierdzi; sprawdzamy to, gdy tu wrócisz.",
             "viaClaudeCode": "przez Claude Code",
             "viaLoop": "przez {loop}",
             "loopSignIn": "logowanie do {loop}",

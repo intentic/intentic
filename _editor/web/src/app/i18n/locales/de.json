@@ -7703,7 +7703,7 @@
             "turnsInOut": "{count} Zug · {input} rein / {output} raus | {count} Züge · {input} rein / {output} raus",
             "underClaudeCode": "Grok unter Claude Code",
             "verify": "Bestätigen",
-            "verifyThisAccount": "Google verlangt, dass der Inhaber dieses Konto bestätigt, bevor es wieder Züge übernimmt: Drücken Sie „Bestätigen“, melden Sie sich als {label} an, und es kommt beim nächsten Versuch zurück in die Rotation.",
+            "verifyThisAccount": "Google verlangt, dass der Inhaber dieses Konto bestätigt, bevor es wieder Züge übernimmt: Drücken Sie „Bestätigen“, melden Sie sich als {label} an und schließen Sie die Schritte von Google ab (eventuell wird ein Telefon verlangt). Es kommt zurück in die Rotation, sobald Google es bestätigt; das wird geprüft, wenn Sie hierher zurückkehren.",
             "viaClaudeCode": "über Claude Code",
             "viaLoop": "über {loop}",
             "loopSignIn": "{loop}-Anmeldung",

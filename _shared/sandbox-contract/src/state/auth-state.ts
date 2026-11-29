@@ -114,6 +114,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     // Models the provider refused on a translator credential as off its plan (agent/providers/translator-models.ts):
     // a cache that expires in days, and the target learns its own from its first refusal.
     { path: "translator-refused-models.json", portability: "derived" },
+    // Routed accounts the provider is waiting on their owner to verify, with its page for each
+    // (agent/providers/translator-verification.ts): the target asks the provider again at its first read of each account.
+    { path: "translator-verification.json", portability: "derived" },
     // Values a computer released for one use each, for masking only; never outlive the process handed them.
     { path: "keyring-released.json", portability: "derived" },
     // The shell script and socket OpenCode runs commands through, written at boot.

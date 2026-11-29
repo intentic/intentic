@@ -63,6 +63,8 @@ interface HarnessOptions {
     readonly models?: Readonly<Record<string, readonly string[]>>;
     // The gateway's clock, where a test moves time.
     readonly now?: () => number;
+    // The accounts whose owner the provider is waiting on, as their rows read (translator-verification.ts).
+    readonly unverified?: readonly string[];
 }
 
 const harness = (answer: (model: string | undefined) => Response, options: HarnessOptions = {}) => {
@@ -89,6 +91,9 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
                 kimi: [],
                 gemini: (options.accounts ?? [A, B]).map((name) => {
                     const row: TranslatorAccount = { name, label: `${name}@example.com` };
+                    if (options.unverified?.includes(name) === true) {
+                        row.cooling = { reason: "Verify your account to continue.", verify: "https://accounts.google.com/v3/signin/continue?plt=x" };
+                    }
                     const models = options.models?.[name];
                     if (models !== undefined) {
                         row.models = [...models];
@@ -104,6 +109,7 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
     const said: string[] = [];
     const unrouted: string[] = [];
     const offPlan: [string, string][] = [];
+    const verificationWanted: [string, string][] = [];
     const gateway = createTranslatorGateway({
         translator: { url: "http://127.0.0.1:8789/", token: TOKEN },
         loopbackBase: LOOPBACK,
@@ -114,6 +120,10 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
         reread: (provider, account) => reread.push([provider, account]),
         unrouted: (_provider, account) => unrouted.push(account),
         offPlan: (_provider, account, model) => offPlan.push([account, model]),
+        verificationWanted: async (_provider, account, refusal) => {
+            verificationWanted.push([account, refusal]);
+            return true;
+        },
         logger: { info: (_fields: object, message?: string) => said.push(message ?? ""), warn: (_fields: object, message?: string) => warned.push(message ?? "") },
         fetch: upstream.fetchFn,
         ...opt("now", options.now),
@@ -135,7 +145,7 @@ const harness = (answer: (model: string | undefined) => Response, options: Harne
         }
         return app.request(`/translator-gateway/${base}${path}`, request);
     };
-    return { ledger, settled, reread, warned, said, unrouted, offPlan, gateway, upstream, send };
+    return { ledger, settled, reread, warned, said, unrouted, offPlan, verificationWanted, gateway, upstream, send };
 };
 
 const chat = { model: MODEL, stream: true, messages: [{ role: "user", content: "hi" }] };
@@ -410,6 +420,57 @@ test("every account's plan lacks the model: the loop gets the provider's own wor
         [B, MODEL],
     ]);
     expect(said.filter((line) => line.startsWith("translator gateway: no account would take the request"))).toHaveLength(1);
+});
+
+// Google's own body for an account it stopped serving until its owner verifies it, as the translator hands it on.
+const VERIFY = {
+    error: {
+        code: 403,
+        message: "Verify your account to continue.",
+        status: "PERMISSION_DENIED",
+        details: [
+            {
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                reason: "VALIDATION_REQUIRED",
+                metadata: { validation_url: "https://accounts.google.com/v3/signin/continue?plt=fresh&continue=https://developers.google.com/x" },
+            },
+        ],
+    },
+};
+const verifyRefusal = (): Response => Response.json(VERIFY, { status: 403 });
+
+test("an account Google wants its owner to verify is passed for the next, its ask kept, nothing filed against its allowance", async () => {
+    const { ledger, upstream, send, verificationWanted, reread, warned } = harness((model) => (model === `${accountPrefix(A)}/${MODEL}` ? verifyRefusal() : sse()));
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    // The turn is answered by the next account, where it used to fail on the first with Google's sentence.
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(STREAM);
+    expect(upstream.seen.map(({ model }) => model)).toStrictEqual([`${accountPrefix(A)}/${MODEL}`, `${accountPrefix(B)}/${MODEL}`]);
+    expect(verificationWanted).toStrictEqual([[A, JSON.stringify(VERIFY)]]);
+    expect(warned).toContain("translator gateway: the provider wants this account's owner to verify it, trying the next");
+    expect(await filed(ledger)).toStrictEqual([]);
+    expect(reread).toStrictEqual([]);
+});
+
+test("every account waiting on its owner: the loop gets Google's own words, to name them", async () => {
+    const { upstream, send, verificationWanted, said } = harness(() => verifyRefusal());
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toStrictEqual(VERIFY);
+    expect(upstream.seen).toHaveLength(2);
+    expect(verificationWanted.map(([account]) => account)).toStrictEqual([A, B]);
+    expect(said.filter((line) => line.startsWith("translator gateway: no account would take the request"))).toHaveLength(1);
+});
+
+test("an account whose row waits on its owner is never asked", async () => {
+    const { upstream, send } = harness(() => sse(), { unverified: [A] });
+
+    expect((await send("/v1/chat/completions", { body: chat })).status).toBe(200);
+    expect(upstream.seen.map(({ model }) => model)).toStrictEqual([`${accountPrefix(B)}/${MODEL}`]);
 });
 
 test("the one account that runs the model resting in the translator: the loop gets its bench, and the line names it", async () => {

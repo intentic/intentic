@@ -25,6 +25,7 @@ import { superviseTranslator } from "./translator-supervisor.js";
 import { authFilesOnDisk, cliProxyAuthDir, connectedTranslatorProviders, enabledNames, providerFiles } from "./translator-auth-files.js";
 import { createAccountPinning, logPins, type PinReport } from "./translator-prefixes.js";
 import { createCredentialModels, refusedModelsFile } from "./translator-models.js";
+import { type AwaitingVerification, createAccountVerification, verificationLedgerFile } from "./translator-verification.js";
 
 // CLIProxyAPI: a bundled Go proxy holding the user's Codex/Grok/Kimi/Gemini subscriptions and re-serving them keyed by
 // model id, on every wire a loop here speaks: Anthropic Messages (the Claude Code harness), OpenAI Responses (native
@@ -216,6 +217,10 @@ export interface CliProxyClient {
     readonly refuseModel: (name: string, model: string) => Promise<void>;
     // What the provider refused on enabled credentials and none of their lists carries, which /v1/models still offers.
     readonly refusedModels: (provider: KeyedProvider) => Promise<string[]>;
+    // The provider refused a request on this credential until its owner verifies it (the gateway's refusal text): kept
+    // until the provider says it is done (translator-verification.ts). False where the refusal named no page, which is
+    // then no such refusal.
+    readonly verificationWanted: (name: string, refusal: string) => Promise<boolean>;
     // Replaces the running proxy's whole endpoint list, since the daemon owns every entry; rejects when the proxy can't
     // be reached, and answers how it took the list otherwise.
     readonly putCompat: (entries: readonly CompatEntry[]) => Promise<{ readonly ok: boolean; readonly status: number }>;
@@ -249,6 +254,37 @@ const credentialModels = async (fetchFn: typeof fetch, managementUrl: string, he
     return (body.models ?? []).flatMap((model) => (typeof model.id === "string" && model.id !== "" ? [model.id] : []));
 };
 
+// Clears the proxy's routing state for one credential (by its `auth_index`) and nothing upstream. Best effort: a lift
+// that fails leaves the bench standing, and the next reading tries again.
+const quotaReset =
+    (fetchFn: typeof fetch, managementUrl: string, auth: Record<string, string>) =>
+    async (authIndex: string): Promise<void> => {
+        await fetchFn(`${managementUrl}/reset-quota`, {
+            method: "POST",
+            headers: { ...auth, "content-type": "application/json" },
+            body: JSON.stringify({ auth_index: authIndex }),
+            // allow(silent-catch): an unanswered lift leaves the bench as it was, and the next reading retries it.
+        }).catch(() => undefined);
+    };
+
+// The proxy benches a credential that hit its limit until the reset the provider quoted, and asks nothing upstream
+// before then. A limit that reopens early (a reset spent on the provider's own page, a plan upgraded) leaves every turn
+// refused locally with a `model_cooldown` 429 for days, while the provider would serve. A reading taken after the bench
+// with room in every pool is the provider's later word, so the bench is dropped (quotaReset): this answers the
+// `auth_index` to lift, if any. An operator's switch, a reading that still shows a full pool, and a bench undated by the
+// listing are left alone, and so is a bench only the account's owner can lift (`verify`): Google's quota endpoint
+// answers for an account it refuses every turn (google/account-verification.ts), so only Google's own word that the
+// verification is done lifts that one (translator-verification.ts).
+const staleBench = (file: TranslatorAuthFile, usage: AccountUsage): string | undefined => {
+    const cooling = authFileCooling(file);
+    if (cooling === undefined || file.disabled === true || cooling.verify !== undefined || file.auth_index === undefined) {
+        return undefined;
+    }
+    const benchedAt = Date.parse(file.updated_at ?? "");
+    const binding = bindingWindow(usage);
+    return !(usage.measuredAt > benchedAt) || binding === undefined || binding.utilization >= SPENT_UTILIZATION ? undefined : file.auth_index;
+};
+
 export const createCliProxyClient = (params: {
     managementUrl: string;
     token: string;
@@ -258,6 +294,8 @@ export const createCliProxyClient = (params: {
     usageStore: Pick<AccountUsageStore, "read">;
     // Where the provider's refusals of a model on one credential are kept (translator-models.ts).
     refusedPath?: string;
+    // Where the accounts waiting on their owner's verification are kept (translator-verification.ts).
+    verificationPath?: string;
     answers?: AnswerWatch;
     fetchFn?: typeof fetch;
     binaryPresent?: () => Promise<boolean>;
@@ -514,36 +552,25 @@ export const createCliProxyClient = (params: {
                 ),
             );
 
-    // The proxy benches a credential that hit its limit until the reset the provider quoted, and asks nothing upstream
-    // before then. A limit that reopens early (a reset spent on the provider's own page, a plan upgraded) leaves every
-    // turn refused locally with a `model_cooldown` 429 for days, while the provider would serve. A reading taken after
-    // the bench with room in every pool is the provider's later word, so the bench is dropped: `reset-quota` clears the
-    // proxy's routing state for that one credential and nothing upstream. The same later word lifts `verify`: Google's
-    // quota endpoint is one that refused with VALIDATION_REQUIRED, so its success proves the owner finished, even when a
-    // pool is spent. An operator's switch, a quota bench whose reading still shows a full pool, and a bench undated by the
-    // listing are left alone. Best effort: a lift that fails leaves the bench standing, and the next reading tries again.
-    const liftStaleBench = async (file: TranslatorAuthFile, usage: AccountUsage): Promise<void> => {
-        const cooling = authFileCooling(file);
-        if (cooling === undefined || file.disabled === true || file.auth_index === undefined) {
-            return;
-        }
-        const benchedAt = Date.parse(file.updated_at ?? "");
-        const binding = bindingWindow(usage);
-        const answered = cooling.verify !== undefined || (binding !== undefined && binding.utilization < SPENT_UTILIZATION);
-        if (!(usage.measuredAt > benchedAt) || !answered) {
-            return;
-        }
-        await fetchFn(`${managementUrl}/reset-quota`, {
-            method: "POST",
-            headers: { ...auth, "content-type": "application/json" },
-            body: JSON.stringify({ auth_index: file.auth_index }),
-            // allow(silent-catch): an unanswered lift leaves the bench as it was, and the next reading retries it.
-        }).catch(() => undefined);
-    };
+    const resetQuota = quotaReset(fetchFn, managementUrl, auth);
 
+    // The accounts waiting on their owner's verification, kept past the proxy's own bench (translator-verification.ts).
+    const verification = createAccountVerification({
+        fetchFn,
+        managementUrl,
+        managementToken: token,
+        resetQuota,
+        file: params.verificationPath === undefined ? undefined : verificationLedgerFile(params.verificationPath),
+    });
+
+    // Accounts waiting on their owner are read first: a re-read on the way back from the verify page settles them soonest.
     const headroom: HeadroomSource = {
-        targets: async () =>
-            readableFiles(await listFiles()).map((entry) => ({
+        targets: async () => {
+            const [files, awaiting] = await Promise.all([listFiles(), verification.awaiting()]);
+            const waits = (name: string): number => (awaiting[name] === undefined ? 1 : 0);
+            return readableFiles(files)
+                .toSorted((one, other) => waits(one.name) - waits(other.name))
+                .map((entry) => ({
                 key: entry.key,
                 provider: entry.provider,
                 // Each provider's reader names every pool its endpoint publishes, and the proxy knows what this credential
@@ -551,21 +578,28 @@ export const createCliProxyClient = (params: {
                 whole: true,
                 served: async () => (await credentialModels(fetchFn, managementUrl, auth, entry.name)).map((id) => ({ id })),
                 read: async () => {
-                    const read = await fetchTranslatorUsage({
-                        fetchFn,
-                        managementUrl,
-                        managementToken: token,
-                        provider: entry.provider,
-                        file: entry.file,
-                        watch: params.answers,
-                    });
+                    const [read] = await Promise.all([
+                        fetchTranslatorUsage({
+                            fetchFn,
+                            managementUrl,
+                            managementToken: token,
+                            provider: entry.provider,
+                            file: entry.file,
+                            watch: params.answers,
+                        }),
+                        entry.provider === "gemini" ? verification.settle({ ...entry.file, name: entry.name }) : undefined,
+                    ]);
                     if (!("usage" in read)) {
                         return { windows: [], failure: read.failure };
                     }
-                    await liftStaleBench(entry.file, read.usage);
+                    const stale = staleBench(entry.file, read.usage);
+                    if (stale !== undefined) {
+                        await resetQuota(stale);
+                    }
                     return { windows: read.usage.windows };
                 },
-            })),
+            }));
+        },
     };
 
     // Every credential the proxy would still hand a turn to that cannot answer one. Runs at boot and on every read of
@@ -580,19 +614,21 @@ export const createCliProxyClient = (params: {
 
     // What keeps this credential from serving a turn, if anything. A missing project outranks the proxy's own verdict:
     // the proxy reports such a file as active, and a bench with no instant is exactly what it is, since no wait fixes
-    // it. No `until`, so the serviceability rule reads it as blocked rather than promising a reopen.
-    const benched = (provider: KeyedProvider, file: TranslatorAuthFile): { until?: number; reason?: string; verify?: string } | undefined =>
-        projectless(provider, file) ? { reason: NO_PROJECT_REASON } : authFileCooling(file);
+    // it. No `until`, so the serviceability rule reads it as blocked rather than promising a reopen. An owner the
+    // provider is waiting on outranks the proxy's verdict too (translator-verification.ts).
+    const benched = (provider: KeyedProvider, file: TranslatorAuthFile, awaiting: AwaitingVerification | undefined): ReturnType<typeof authFileCooling> =>
+        projectless(provider, file) ? { reason: NO_PROJECT_REASON } : verification.over(file, authFileCooling(file), awaiting);
 
     return {
         accounts: async () => {
-            const [files, stored] = await Promise.all([listFiles(), usageStore.read()]);
+            const [files, stored, awaiting] = await Promise.all([listFiles(), usageStore.read(), verification.awaiting()]);
+            await verification.keepProxyAsks(files, awaiting);
             const routedNames = KeyedProviderSchema.options.flatMap((provider) => providerFiles(files, provider).map((file) => file.name));
             const lists = await credentialLists.of(routedNames);
             const of = (provider: KeyedProvider) =>
                 providerFiles(files, provider).map((file) => {
                     const usage = stored[usageKey(provider, file.name)];
-                    const cooling = benched(provider, file);
+                    const cooling = benched(provider, file, awaiting[file.name]);
                     const row: TranslatorAccount = {
                         name: file.name,
                         label: file.email ?? file.label ?? file.name,
@@ -655,6 +691,7 @@ export const createCliProxyClient = (params: {
         recheckModels: (name) => credentialLists.recheck(name),
         refuseModel: credentialLists.refused,
         refusedModels: async (provider) => credentialLists.withdrawn(enabledNames(await listFiles(), provider)),
+        verificationWanted: verification.wanted,
         putCompat: async (entries) => {
             const response = await fetchFn(`${managementUrl}/openai-compatibility`, {
                 method: "PUT",

@@ -3,7 +3,8 @@ import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers
 import { reportsPlanLimits } from "@intentic/sandbox-contract/models/agent-catalog";
 import { GOOGLE_FAMILIES, GoogleModelsSchema, googleBucketPeriod, googleGates, googleModelsUsage, sameGates } from "./google/model-pools.js";
 import { asNumber, asRecord, asString, clampPercent, readFailure, resetFromIso, statedPeriod } from "./payload.js";
-import { type JsonValue, parseJsonOr } from "@intentic/base/json";
+import { parseJsonOr } from "@intentic/base/json";
+import { type ApiAnswer, apiCall } from "./translator-api-call.js";
 import type { AnswerWatch } from "./drift/answer-vocabulary.js";
 import { RETRY_HORIZON_S } from "./reset-sentences.js";
 
@@ -74,8 +75,9 @@ const coolingReason = (message: string | undefined): string | undefined => {
 
 // Where Google sends a person to confirm an account it has stopped serving (403 PERMISSION_DENIED, reason
 // VALIDATION_REQUIRED): its ErrorInfo carries the page as `validation_url`, and a Help link repeats it. No wait lifts
-// this, and neither does signing in to this sandbox again: only the account's owner, on that page.
-const verificationUrl = (message: string | undefined): string | undefined => {
+// this, and neither does signing in to this sandbox again: only the account's owner, on that page. Read off the proxy's
+// bench of a credential and off a refusal the gateway was handed (translator-gateway.ts).
+export const verificationUrl = (message: string | undefined): string | undefined => {
     const trimmed = message?.trim();
     if (trimmed?.startsWith("{") !== true) {
         return undefined;
@@ -112,10 +114,6 @@ export const authFileCooling = (file: TranslatorAuthFile): { until?: number; rea
     return { ...(until === undefined ? {} : { until }), ...(reason === undefined ? {} : { reason }), ...(verify === undefined ? {} : { verify }) };
 };
 
-interface ApiCallResult {
-    readonly status_code?: number;
-    readonly body?: string;
-}
 
 // Codex sends resets as numbers (epoch instant or relative offset); other providers send ISO-8601 (resetFromIso,
 // payload.ts).
@@ -392,58 +390,12 @@ export const kimiUsageFromPayload = (payload: unknown, measuredAt: number = Date
 const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
 const KIMI_USAGE_URL = "https://api.kimi.com/coding/v1/usages";
 // The same service at each host; the first is the one Google points at.
-const GOOGLE_HOSTS = [
+export const GOOGLE_HOSTS = [
     "https://daily-cloudcode-pa.googleapis.com/v1internal",
     "https://daily-cloudcode-pa.sandbox.googleapis.com/v1internal",
     "https://cloudcode-pa.googleapis.com/v1internal",
 ] as const;
-
-// A proxied call's answer, or why there is none: the upstream's own refusal where it gave one. Kept rather than folded
-// into `undefined`, since a read that fails the same way on every sweep is a number that silently stops moving.
-type ApiAnswer = { readonly payload: JsonValue } | { readonly failure: string };
-const NOT_JSON = Symbol("not JSON");
-
-const apiCall = async (params: {
-    readonly fetchFn: typeof fetch;
-    readonly managementUrl: string;
-    readonly managementToken: string;
-    readonly authIndex: string;
-    readonly url: string;
-    readonly method: "GET" | "POST";
-    readonly header: Record<string, string>;
-    readonly data?: string;
-    readonly signal: AbortSignal;
-    // What this answer is filed under for the answer watch (drift/answer-vocabulary.ts), e.g. `kimi:usages`.
-    readonly endpoint: string;
-    readonly watch?: AnswerWatch | undefined;
-}): Promise<ApiAnswer> => {
-    const response = await params.fetchFn(`${params.managementUrl}/api-call`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${params.managementToken}`, "content-type": "application/json" },
-        body: JSON.stringify({
-            auth_index: params.authIndex,
-            method: params.method,
-            url: params.url,
-            header: params.header,
-            ...(params.data === undefined ? {} : { data: params.data }),
-        }),
-        signal: params.signal,
-    });
-    if (!response.ok) {
-        return { failure: `the translator refused the call (HTTP ${String(response.status)})` };
-    }
-    const result = (await response.json()) as ApiCallResult;
-    const status = result.status_code ?? 0;
-    if (status < 200 || status >= 300 || result.body === undefined) {
-        return { failure: readFailure(status, result.body) };
-    }
-    const payload = parseJsonOr(result.body, NOT_JSON);
-    if (payload === NOT_JSON) {
-        return { failure: "the provider answered something that is not JSON" };
-    }
-    params.watch?.observe(params.endpoint, payload);
-    return { payload };
-};
+export const GOOGLE_USER_AGENT = "antigravity/cli/1.0.13 (aidev_client; os_type=darwin; arch=arm64)";
 
 /** One quota read: the reading, or the provider's reason there is none. */
 export type TranslatorUsageRead = { readonly usage: AccountUsage } | { readonly failure: string };
@@ -483,7 +435,7 @@ const googleRead = async (read: GoogleRead, method: "retrieveUserQuotaSummary" |
             header: {
                 Authorization: "Bearer $TOKEN$",
                 "Content-Type": "application/json",
-                "User-Agent": "antigravity/cli/1.0.13 (aidev_client; os_type=darwin; arch=arm64)",
+                "User-Agent": GOOGLE_USER_AGENT,
             },
             data: JSON.stringify({ project: read.project }),
         });

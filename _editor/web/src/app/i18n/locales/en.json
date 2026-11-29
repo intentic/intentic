@@ -7703,7 +7703,7 @@
             "turnsInOut": "{count} turn · {input} in / {output} out | {count} turns · {input} in / {output} out",
             "underClaudeCode": "Grok under Claude Code",
             "verify": "Verify",
-            "verifyThisAccount": "Google wants its owner to confirm this account before it takes turns again: press Verify, sign in as {label}, and it rejoins the rotation on the next retry.",
+            "verifyThisAccount": "Google wants its owner to confirm this account before it takes turns again: press Verify, sign in as {label} and finish Google's steps (it may ask for a phone). It rejoins the rotation once Google confirms it, checked when you come back here.",
             "viaClaudeCode": "via Claude Code",
             "viaLoop": "via {loop}",
             "loopSignIn": "{loop} sign-in",
