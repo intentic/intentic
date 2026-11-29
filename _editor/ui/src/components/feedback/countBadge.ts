@@ -1,4 +1,5 @@
 import { tonePlate } from "../../lib/tone.js";
+import type { IconName } from "../../icons/iconSets.js";
 
 // The count chip every surface draws the same way: the rail's tile badge, the phone tab bar's, and a
 // SegmentedControl option's. One table, because two of them drifted — the rail was moved to opaque plates and the
@@ -13,3 +14,22 @@ export const countBadgePlate = (tone: CountBadgeTone = `info`): string => tonePl
 // The "99+" cap, shared rather than per surface: a product decision about how big a number is worth reading, not
 // each caller's own rounding.
 export const countBadgeText = (count = 0): string => (count > 99 ? `99+` : String(count));
+
+// A MARK ON A PLATE IS THE SYMBOL ALONE. The plate already is the circle, so a glyph that brings its own frame
+// (`arrow-circle-up`'s octagon) drew a ring inside the ring, and at a 9px glyph that frame took the ink the arrow
+// needed: a blur of two outlines with a smudge between them. On the plate the frame is dropped and the symbol drawn
+// heavier and larger (PLATE_MARK_INK), so it reads at a glance the way a digit does. Everywhere else the framed
+// glyph keeps its frame: beside a label in a row it is the frame that says "this is a state, not an action".
+const SYMBOL_ON_PLATE = new Map<IconName, IconName>([
+    [`arrow-circle-up`, `arrow-up`],
+    [`check-circle`, `check`],
+    [`plus-circle`, `plus`],
+]);
+
+export const plateMark = (mark: IconName): IconName => SYMBOL_ON_PLATE.get(mark) ?? mark;
+
+// The pack's 2-unit line is drawn for a 16–20px glyph; on a 16px plate the symbol is ~12px and that line went under a
+// pixel. Three units keeps it at a pixel and a half, the weight of the chip's own semibold digits. A CSS property, so
+// it outranks the svg's presentation attribute without a prop on Icon; the spinner's own stroke is set on its path and
+// stays as it is.
+export const PLATE_MARK_INK = `[stroke-width:3]`;

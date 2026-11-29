@@ -328,13 +328,14 @@ export function useSandboxAttention() {
     const needs = computed<readonly SandboxAttentionItem[]>(() => items.value.filter((item) => item.kind === `needs`));
     const notes = computed<readonly SandboxAttentionItem[]>(() => items.value.filter((item) => item.kind === `note`));
 
-    // One chip states one thing: the head `needs` sets shape and count/glyph, with every `needs` message joined in
-    // the tooltip. Falls back to a `note` that earned `badges` only once no `needs` remains.
+    // One chip states one thing: the head `needs` sets shape and count, every `needs` message joined in the tooltip;
+    // a `note` that earned `badges` only once no `needs` remains. A `needs` without a count is "!", not the row's glyph:
+    // a database or a slider drawn for a 16px row is a smudge at the chip's 12px. The panel names what it is about.
     const badge = computed<ViewBadge | undefined>(() => {
         const [head] = needs.value;
         if (head !== undefined) {
             return {
-                ...(head.count === undefined ? { mark: head.icon } : { count: head.count }),
+                ...(head.count === undefined ? { mark: `exclamation-circle` } : { count: head.count }),
                 tone: head.tone,
                 tooltip: needs.value.map((item) => item.message).join(` · `),
             };

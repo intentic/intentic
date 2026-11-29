@@ -28,6 +28,21 @@ it.each([`exclamation-circle`, `exclamation-triangle`, `exclamation`] as const)(
         expect(badge.querySelector(`svg`)!.classList.contains(`text-[1.8em]`)).toBe(true);
     },
 );
+// ON A PLATE THE SYMBOL STANDS ALONE: the plate is already the circle, so a framed glyph drops its frame there, draws
+// larger and heavier, and the chip goes square so the symbol is centred. Off the plate the glyph keeps its frame.
+it(`draws a framed mark as its bare symbol on the plate, square and heavier`, async () => {
+    const host = document.createElement(`div`);
+    document.body.append(host);
+    app = createApp({ render: () => h(ViewBadgeChip, { badge: { mark: `arrow-circle-up`, tone: `info` } }) });
+    app.mount(host);
+    await nextTick();
+    const badge = host.querySelector(`.ui-badge`)!;
+    const svg = badge.querySelector(`svg`)!;
+    expect(svg.querySelector(`path`)?.getAttribute(`d`)).toBe(ICONS[`arrow-up`].outline);
+    expect([...svg.classList].filter((cls) => cls.startsWith(`text-[`) || cls.startsWith(`[stroke`))).toEqual([`text-[1.2em]`, `[stroke-width:3]`]);
+    expect({ square: badge.classList.contains(`w-[1.6em]`), padded: badge.classList.contains(`px-[0.3em]`) }).toEqual({ square: true, padded: false });
+});
+
 // Props are cast through `as never` since the accessibility tests below pass raw fallthrough attrs (`aria-label`,
 // `title`) that the component doesn't declare, that lack of a typed prop is exactly the mechanism under test.
 // `name`/`spin` are the real, typed props.

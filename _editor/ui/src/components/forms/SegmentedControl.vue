@@ -5,7 +5,7 @@ import { useDevice } from "../../composables/useDevice.js";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { ui } from "../../lib/ui.js";
 import { segmented } from "./segmented.js";
-import { countBadgePlate, countBadgeText } from "../feedback/countBadge.js";
+import { countBadgePlate, countBadgeText, PLATE_MARK_INK, plateMark } from "../feedback/countBadge.js";
 import { tipText } from "../../lib/tipText.js";
 import type { TooltipValue } from "../../lib/tooltip.js";
 import { useAgentControl } from "../../composables/agentControls.js";
@@ -123,7 +123,10 @@ const nameOf = (option: { label: string; title?: TooltipValue; markTitle?: Toolt
 // `text-box` trims the number's line to cap height over the baseline: centring the untrimmed line centred the
 // font's ascent and descent, which left the digit a pixel above the plate's middle. `shrink-0` keeps the plate round
 // in a tab the strip is squeezing.
-const CHIP = `ml-1.5 inline-flex h-[1.35em] min-w-[1.35em] shrink-0 items-center justify-center rounded-full px-[0.3em] text-3xs font-semibold leading-none tabular-nums [text-box:trim-both_cap_alphabetic]`;
+const PLATE = `ml-1.5 inline-flex h-[1.35em] shrink-0 items-center justify-center rounded-full text-3xs font-semibold leading-none tabular-nums [text-box:trim-both_cap_alphabetic]`;
+const CHIP = `${PLATE} min-w-[1.35em] px-[0.3em]`;
+// A mark's plate is square and unpadded, so its symbol sits on the centre instead of where the padding left it.
+const MARK_CHIP = `${PLATE} w-[1.35em]`;
 // What a tab or pill holds (glyph, label, count) is one row centred on the label's line, so the plate sits level with
 // the word. Left inline, the plate stood on the label's baseline by its own digit and hung its padding below the word.
 // A title's count is the exception: a quiet number that belongs on its word's baseline.
@@ -259,8 +262,9 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
             -->{{ option.label }}<!--
             The same plate the rail and the phone tab bar draw a count on (countBadge.ts), minus their ring: those
             overlap the glyph they badge and need separating from it, where this one sits beside a label.
-         --><span v-if="option.mark !== undefined" :class="[CHIP, countBadgePlate()]"
-                ><Icon :name="option.mark" :spin="option.markSpin === true" /></span
+            A mark is the symbol alone on a square plate, heavier than the pack's line (countBadge.ts, plateMark).
+         --><span v-if="option.mark !== undefined" :class="[MARK_CHIP, countBadgePlate()]"
+                ><Icon :name="plateMark(option.mark)" :spin="option.markSpin === true" :class="PLATE_MARK_INK" /></span
             ><span v-else-if="option.badge !== undefined && option.badge > 0" :class="variant === `title` ? TITLE_COUNT : [CHIP, countBadgePlate()]">{{
                 countBadgeText(option.badge)
             }}</span></span>
