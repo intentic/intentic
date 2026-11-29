@@ -192,8 +192,11 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
 
 /* On a wallpaper the clock and signs stand on the picture: the halo the board's own words wear there (skins/wallpapers.css).
    Only theirs. A count badge is its own plate, and the 10px glow on the whole bar smeared its 8px digits; nothing that
-   draws its own ground (badges, menus) takes it, as a card on the board does not. */
-:global([data-wallpaper]) .os-bar-system {
+   draws its own ground (badges, menus) takes it, as a card on the board does not.
+   Written without `:global()`: in a scoped block `:global([data-wallpaper]) .os-bar` compiles to a bare `[data-wallpaper]`
+   (Vue drops what follows it), which put the halo on <html> and so on every word of the app, the rail's badges included.
+   The scope id lands on the last compound only, so the ancestor attribute matches <html> as written. */
+[data-wallpaper] .os-bar-system {
     text-shadow: var(--wallpaper-ink-shadow);
 }
 </style>
