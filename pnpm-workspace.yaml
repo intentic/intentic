@@ -181,10 +181,8 @@ minimumReleaseAgeExclude:
   - "@opencode/protocol@2.4.2"
   - "@opencode/schema@2.4.2"
   - monaco-editor-core@0.57.0
-  - "@posthog/core@1.56.0"
   - "@muse-code/sdk@1.4.25"
   - marked@18.1.0
-  - posthog-js@1.436.1
   - "@oven/bun-darwin-aarch64@1.4.5"
   - "@oven/bun-darwin-x64@1.4.5"
   - "@oven/bun-freebsd-aarch64@1.4.5"
@@ -403,7 +401,7 @@ catalog:
   pino: 10.3.1
   pino-pretty: 13.2.0
   playwright: 1.64.1
-  posthog-js: 1.436.1
+  posthog-js: 1.455.4
   prettier: 3.9.10
   primevue: 4.5.5
   prisma: 7.10.1
