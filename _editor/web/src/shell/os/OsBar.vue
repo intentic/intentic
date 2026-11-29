@@ -3,14 +3,15 @@
      rail's under it. Cut from the rail's own material (shell/rail/iconRail.css and the skins), one shade deeper, and
      lying BEHIND: the rail and the page are the layer in front, which casts its shadow up onto the bar along its edge.
      On the left the reader's sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the
-     roster the app keeps is this order: desktopRoster.ts), then the way to add one. Logos only, never a name: the one open
-     now is picked as a tile on the rail is (`ui-row-select-on`, each look's own wash), and nothing more. (2026-11-29: a
-     line under it ran into the bar's foot, then a lifted plate with its name was too loud.) A press on it opens its
-     settings, as its logo at the rail's top does where there is one; a press on another moves the screen to that
-     sandbox's Space, as Super+N does. Each carries what waits for its reader there on its tile's lower right corner, as
-     a dock's icon does, clear of the logo: standing out of the tile's top, as on the rail, it was cut off by the strip,
-     which scrolls, and inside the tile it hid half the logo. One whose machine does not answer is drawn faded, as the phone's sandbox bar does
-     (rail/phone/PhoneSandboxBar.vue). The rail draws no
+     roster the app keeps is this order: desktopRoster.ts), then the way to add one. Logos only, never a name, and NO
+     GROUND behind any of them: the one open now is its logo at full strength, the others' are dimmed and brighten under
+     the pointer. (2026-11-29, the owner: a line under it ran into the bar's foot, a lifted plate with its name and then
+     the rail's picked-tile wash were all a background too many.) A press on it opens its settings, as its logo at the
+     rail's top does where there is one; a press on another moves the screen to that sandbox's Space, as Super+N does.
+     Each carries what waits for its reader there as a small count in its tile's lower right corner, never dimmed, and
+     inside the tile: the strip scrolls, so it clips whatever stands out of a tile, above or below. One whose machine does
+     not answer is drawn faded further and grey, as the phone's sandbox bar does (rail/phone/PhoneSandboxBar.vue). The
+     rail draws no
      logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
      In the middle the day and the time. On the right, quiet, what this computer is doing (an update ready, the network,
      the sound, the battery): one press target, which opens This computer, where each of them is changed; then the
@@ -130,14 +131,23 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
                 v-for="(box, index) in boxes"
                 :key="box.id"
                 type="button"
-                class="icon-rail-tile ui-row-select-horizontal relative flex shrink-0 items-center justify-center rounded-md transition-colors"
-                :class="[box.id === current ? `ui-row-select-on` : `hover:bg-overlay`, { 'opacity-40 grayscale': unreachable(box.id) }]"
+                class="os-bar-tile group relative flex shrink-0 items-center justify-center rounded-md"
                 :aria-label="labelOf(box)"
                 :aria-current="box.id === current ? `true` : undefined"
                 v-tooltip.bottom="tipOf(box, index)"
                 @click="press(box)"
             >
-                <span class="icon-rail-picture flex items-center justify-center overflow-hidden rounded">
+                <!-- The logo alone is dimmed, so the count beside it keeps its full colour. -->
+                <span
+                    class="icon-rail-picture flex items-center justify-center overflow-hidden rounded transition-opacity"
+                    :class="
+                        unreachable(box.id)
+                            ? `opacity-30 grayscale`
+                            : box.id === current
+                              ? `opacity-100`
+                              : `opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100`
+                    "
+                >
                     <SandboxLogo :image="box.image" :name="box.name" />
                 </span>
                 <ViewBadgeChip :badge="badgeOf(box.id)" class="icon-rail-mark os-bar-mark pointer-events-none absolute" aria-hidden="true" />
@@ -165,7 +175,7 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
                  Its glyph alone until the app has said anything, so the way there is never an empty button. -->
             <button
                 type="button"
-                :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system ui-row-select-horizontal shrink-0 rounded-md px-1.5`, local ? `ui-row-select-on` : `hover:bg-overlay`)"
+                :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 rounded-md px-1.5`, !local && `hover:bg-overlay`)"
                 :aria-label="systemLabel"
                 :aria-current="local ? `page` : undefined"
                 v-tooltip.bottom="systemTip"
@@ -244,10 +254,27 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
     height: var(--icon-rail-tile-size);
 }
 
-/* A sandbox's count on its tile's lower right corner, half past the tile's edge so the logo stays whole, its ring
-   inside the bar's foot. */
+/* A sandbox's tile: the rail's measure, but not `.icon-rail-tile`, whose hover and pick the skins paint a ground on
+   (sanctum.css, silver.css, with !important). Here the logo's strength is the only state. */
+.os-bar-tile {
+    width: var(--icon-rail-tile-size);
+    height: var(--icon-rail-tile-size);
+}
+
+.os-bar-tile:focus-visible {
+    outline: 2px solid var(--color-primary-500);
+    outline-offset: -2px;
+}
+
+/* A sandbox's count in its tile's lower right corner, inside the tile with its ring, since the strip clips what stands
+   out: tighter than the chip's own measures (ViewBadgeChip.vue, 1.6em with a 2px ring), which the bar's 30px has no
+   room for. Unlayered, so these win over the chip's utilities. */
 .os-bar-mark {
-    bottom: 0;
-    right: calc(var(--icon-rail-tile-size) * -0.12);
+    bottom: 1px;
+    right: 1px;
+    height: 1.4em;
+    min-width: 1.4em;
+    padding-inline: 0.2em;
+    --tw-ring-shadow: 0 0 0 1px var(--ui-tile-ground);
 }
 </style>

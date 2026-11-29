@@ -102,8 +102,8 @@ flowchart TB
   unrolls. The bar is the screen's, what is the sandbox's is the rail's. It is cut from the rail's own material (its
   ground, the open sandbox's colour, each look's stone or glass), one shade deeper, so it lies behind: the rail and the
   page are the layer in front, casting a soft shadow up onto it along their edge. On its left every sandbox's logo in
-  the owner's order, which is the order Super+1–9 counts, logos only, the open one picked as a tile on the rail is, each
-  with what needs the owner there as a count on its tile's lower right corner, then the way to add one; in the middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, one press
+  the owner's order, which is the order Super+1–9 counts, logos only and no ground behind any, the open one's at full
+  strength and the others' dimmed, each with what needs the owner there as a small count in its tile's lower right corner, then the way to add one; in the middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, one press
   that opens This computer, and the owner's account. A press on another sandbox is a navigation-only `intentic://shell`
   link (`open=sandbox&id=…`, and `open=device` for the corner): the app moves its one window to that sandbox's Space.
   A press on the open one opens its settings, as its logo at the rail's top does off this screen; the bar also keeps
