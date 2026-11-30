@@ -102,6 +102,9 @@ interface Model {
     landingShown: boolean;
     entryStatus: EndingStatus;
     standing: LandStanding;
+    // The standing stamped on its record as it was archived, which its card reads while archived whatever the probe
+    // says since (registry archivedStanding).
+    stamped: LandStanding;
     // Runs settled, which the entry's `turns` must count exactly.
     turns: number;
     // Dispatches the current hold has had; a hold gets one.
@@ -136,6 +139,7 @@ const fresh = (): Model => ({
     landingShown: false,
     entryStatus: "idle",
     standing: "idle",
+    stamped: "idle",
     turns: 0,
     firedThisHold: 0,
     seats: { live: 0, total: 0 },
@@ -199,8 +203,9 @@ const expectedStatus = (model: Model): AgentStatus => {
     if (!model.isolated) {
         return "idle";
     }
+    const standing = model.archived ? model.stamped : model.standing;
     // Ready to land, but not done: a card that will wake itself reads as idle.
-    return model.standing === "ready" && wakes(model) ? "idle" : model.standing;
+    return standing === "ready" && wakes(model) ? "idle" : standing;
 };
 
 // The real store on an in-memory database; one instance outlives the fleets a walk restarts over it, as the file does.
@@ -741,6 +746,10 @@ const walk = async (seed: number, steps: number): Promise<number> => {
                 const model = modelOf(id);
                 if (model.exists && !model.running) {
                     await fleet.agents.setArchived([id], clock);
+                    // Filed away once: archiving it again keeps the first stamp.
+                    if (!model.archived) {
+                        model.stamped = model.standing;
+                    }
                     model.archived = true;
                 }
             },
