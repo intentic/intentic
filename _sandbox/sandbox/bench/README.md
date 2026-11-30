@@ -29,3 +29,32 @@ pnpm --filter @intentic/sandbox bench:agents --tasks browser:covered,browser:can
 ```
 
 The cost runner and the agent tasks need the sandbox's Chromium, and Xvfb for a headed window (without it the browser runs headless). The agent bench also needs `@intentic/lsp` built (`pnpm --filter @intentic/lsp build`), which the harness imports.
+
+## ADEMark: Intentic beside the ADEs it is compared with
+
+[ADEMark](https://github.com/zqkra/ademark) is an open benchmark of agentic development environments. Its v1 measured 15 desktop apps against Claude Code alone on one Mac. `bench:ademark` (`ademark/`) runs the parts of it that do not depend on that Mac, for Intentic as shipped and for Claude Code alone on this machine. It uses ADEMark's own prompts, arena, capture addon and token-scoring code, from a pinned commit, so the counts line up with theirs:
+
+- **B1 to B4, tokens.** What a "hi" and one read-only prompt cost, split into fresh input, cache write, cache read, output and side calls (titles and the like). Also what the first request is made of (system prompt, tools, MCP tools, injected text), and whether the repository's `AGENTS.md` reaches the agent and is obeyed.
+- **C1, the orchestrated build.** Four work items in parallel, merged into main, graded by hidden tests, plus the one-agent baseline (C1-solo, Claude Code only). ADEMark keeps its hidden tests private, so `ademark/c1-tests/` is our own suite, written from their published description of each group. A C1 result from here is ours, not theirs.
+
+The arms:
+
+- **intentic.** A throwaway container from the sandbox image, with no account and no skills or devices added. It is driven through the daemon's `POST /agent` and `/agent/attach`, with the body the editor sends for a new chat. The arena is the workspace root, the way a folder opened in the desktop app is. The container gets the canonical run's capabilities and fresh volumes for `/work`, `/history` and `/var/lib/docker`.
+  - The volumes matter. Without them, a turn's checkout can't be mounted at `/work`, and its tools name the conversation's own path. Every new chat then misses the prompt cache, and a "hi" cost $0.26 instead of $0.01.
+- **bare-\<version\>.** Claude Code alone, interactive in tmux, as an ordinary user. ADEMark's control is interactive Claude Code, and `--dangerously-skip-permissions` refuses root. Run it once at the version the image bundles, which isolates Intentic's own layer, and once at ADEMark's 2.1.303.
+
+Every model request either arm sends goes through a mitmproxy sidecar running ADEMark's `bench/capture/addon.py`. The only change is that it reads Linux's monotonic clock instead of macOS's. Both arms run on Opus 5.5 at high effort, which is ADEMark's pin.
+
+Comparing results with ADEMark's:
+
+- **Absolute counts differ between their Mac and here.** Claude Code turns some tools on per account, and its prompt describes the platform. So the report shows Intentic as a ratio to the Bare CLI measured here, and that ratio applied to ADEMark's Bare CLI. That is how ADEMark presents every app.
+- **The main thread is found differently for Intentic.** ADEMark's classifier finds a prompt wrapped in an app's own text only through Claude Code's `cc_turn_origin` header marker. The Agent SDK leaves that marker out when the app sets its own system prompt. When a capture has neither the marker nor the prompt on its own, `score.ts` applies their rule without the marker. Each repetition this affects says so in its notes.
+- **Intentic's C1 work is landed before grading.** A conversation cannot merge into main itself; its work lands when a person presses Land. So the bench presses Land, then grades main.
+
+```sh
+# needs docker and a Claude subscription token (claude setup-token prints one)
+CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms intentic,bare-2.1.332,bare-2.1.303 --tests B1,B3 --reps 3
+CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms intentic,bare-2.1.332 --tests C1,C1-solo --reps 1
+```
+
+Receipts go to `/work/.intentic/records/artifacts/ademark/<run>/`: each repetition's capture and request bodies, `rows.jsonl`, `manifest.json` and `report.md`. The manifest records the image digest, the CLI versions and the handoff-code seed. The bench runs on bun, because ADEMark's modules read `import.meta.dir`. The C1 groups themselves run under `node --test`, as ADEMark grades them.

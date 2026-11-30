@@ -26,6 +26,7 @@
         "e2e:providers": "INTENTIC_E2E_PROVIDERS=1 suites wire.e2e",
         "e2e:capabilities": "INTENTIC_E2E_CAPABILITIES=1 suites conformance.e2e",
         "eval:automations": "suites --manual automation-requests.eval",
+        "bench:ademark": "bun bench/ademark/ademark-bench.ts",
         "bench:agents": "tsx bench/agent-bench.ts",
         "bench:browser-corpus": "tsx bench/browser-corpus-stats.ts",
         "bench:browser-cost": "tsx bench/browser-cost.ts",

@@ -81,7 +81,10 @@
                 "_editor/ios-app/**",
                 "_editor/android-app/**",
                 "_editor/android-native/**/build/**",
-                "_editor/mobile-core/target/**"
+                "_editor/mobile-core/target/**",
+                // ADEMark C1 grade files: copied into a graded arena and run by path with `node --test` (bench/ademark/
+                // grade.ts); they import that arena's own src/, which exists only in the copy.
+                "_sandbox/sandbox/bench/ademark/c1-tests/**"
             ],
             // `cloudflare:workers` is the Workers runtime's own module (the status Worker's Durable Object), not a package.
             "ignoreDependencies": ["cloudflare"]
