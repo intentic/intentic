@@ -146,6 +146,25 @@ it(`folds the chat into its strip and back, never moving the chat to do it`, asy
     expect(chatSlot.value).toBe(slot);
 });
 
+// Folded, the chat is out of the row, so the strip alone stands at the edge. `relative` beside `absolute` on one element
+// wins (Tailwind writes it later), which left the folded chat's whole width in the row as an empty bar past its strip.
+const positions = (el: Element | null): string[] => [`absolute`, `relative`].filter((name) => el?.classList.contains(name) === true);
+
+it.each([
+    [`alone`, false],
+    [`beside what was opened`, true],
+])(`takes the folded chat out of the row, %s`, async (_, opened) => {
+    if (opened) {
+        openBeside(`stub`, { n: 1 });
+    }
+    const host = await mount();
+    expect(positions(host.querySelector(`.side-chat`))).toEqual([`relative`]);
+
+    chatTucked.value = true;
+    await settle();
+    expect(positions(host.querySelector(`.side-chat`))).toEqual([`absolute`]);
+});
+
 // Asking for the caret (New agent, a shortcut) wants a composer on screen: the quick bar's while it holds one, which
 // keeps the page its width, and otherwise the chat's own, out of its strip.
 it(`brings the tucked chat back for the caret, unless the quick bar holds its composer`, async () => {

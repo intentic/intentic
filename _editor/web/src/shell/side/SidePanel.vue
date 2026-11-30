@@ -226,8 +226,12 @@ const chatStyle = computed(() => {
         : { flex: `1 1 ${uiLength(layout.chatWidth.value)}`, minWidth: uiLength(MIN_CHAT_WIDTH) };
 });
 // Folded, the chat keeps its width out of sight behind the panel's edge, invisible and inert: its transcript keeps its
-// place and nothing in it takes focus.
-const chatClass = computed(() => (chatFolded.value ? `absolute inset-y-0 left-full invisible` : beside.value ? `border-l border-line` : `flex-1`));
+// place and nothing in it takes focus. `relative` (the seam's anchor) only while it stands: beside `absolute` on one
+// element it wins, Tailwind writing it later, and kept the folded chat's whole width in the row as an empty bar beside
+// its strip (2026-11-30).
+const chatClass = computed(() =>
+    chatFolded.value ? `absolute inset-y-0 left-full invisible` : beside.value ? `relative border-l border-line` : `relative flex-1`,
+);
 // Filling, the panel spans the main area's cell as well as its own; the section stays mounted under it (ShellDesktop).
 // In the main area's row by name, which is the second on Intentic OS's screen, under its bar.
 const panelStyle = computed(() => (fills.value ? { gridRow: `workspace`, gridColumn: `workspace-start / side-end` } : { gridArea: `side` }));
@@ -546,7 +550,7 @@ onBeforeUnmount(() => {
              move the chat, so its transcript keeps its place. -->
         <section
             v-if="chatInSidePanel"
-            class="side-chat relative flex min-h-0 min-w-0 flex-col"
+            class="side-chat flex min-h-0 min-w-0 flex-col"
             :class="chatClass"
             :style="chatStyle"
             :inert="chatFolded ? true : undefined"
