@@ -111,10 +111,13 @@ flowchart LR
 - Two roots: `/work` is what agents edit; `/history` is the daemon's own (git dirs, worktrees, the conversation
   database, snapshots, logs) and sits outside `/work`.
   It is not out of an agent's reach: an unfenced agent runs as root in the default agent domain and can write it.
-- The auth-root JSON stores for sandbox secrets, capability credentials, extension credentials, and privacy tokens are
-  encrypted at rest when `INTENTIC_AT_REST_KEY_FILE` names a mounted key file, which `ic` mounts for every sandbox it
-  sets up or recreates (one key per sandbox, kept in `~/.intentic/keys/` on the host; `INTENTIC_AT_REST=off` opts out).
-  `/health.atRestEncryption` reports whether this is active and names those four stores and provider account files.
+- The auth-root JSON stores for sandbox secrets, capability credentials, extension credentials, privacy tokens, the
+  keyring files, and the sandbox-to-sandbox identity's key seeds and wake secrets are encrypted at rest when
+  `INTENTIC_AT_REST_KEY_FILE` names a mounted key file, which `ic` mounts for every sandbox it sets up or recreates (one
+  key per sandbox, kept in `~/.intentic/keys/` on the host; `INTENTIC_AT_REST=off` opts out). So is what each message in
+  `/history/s2s.db` says, value by value (`s2s/store/s2s-db.ts`, re-sealed at boot after a rotation).
+  `/health.atRestEncryption` reports whether this is active and names those stores (`AT_REST_STORES`), provider
+  account files and `s2s.db`.
   Existing plain files are encrypted at boot; every write uses a fresh AES-256-GCM nonce. With no key configured, these
   files keep their original plain format.
 - A secret can live in a keyring on the owner's own computer (`intentic-keyring`, [../../_devices/keyring](../../_devices/keyring))

@@ -7,7 +7,7 @@ import { LOOPBACK_LISTENER, listenerOf } from "../../auth/proofs/listener.js";
 import type { Services } from "../../composition.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import { proveSyncHolder } from "../../peers/desktop-sync.js";
-import { AT_REST_ACCOUNT_STORE, AT_REST_STORES, atRestActive } from "../../store/encryption/at-rest.js";
+import { AT_REST_ACCOUNT_STORE, AT_REST_S2S_STORE, AT_REST_STORES, atRestActive } from "../../store/encryption/at-rest.js";
 import { stateStatus } from "../../store/evolution/state-convergence.js";
 import { reachPosture } from "../listeners/reach-posture.js";
 import { ioPoolState } from "../resources/loop/io-pool-probe.js";
@@ -68,7 +68,7 @@ export const healthRawRoutes = defineRawRoutes((services: HealthDeps) => ({
             }).by,
             // Which build answers (version, source commit, build time), so "is the fix live?" is one read.
             build: buildInfo(),
-            atRestEncryption: { active: atRestActive(), stores: atRestActive() ? [...AT_REST_STORES, AT_REST_ACCOUNT_STORE] : [] },
+            atRestEncryption: { active: atRestActive(), stores: atRestActive() ? [...AT_REST_STORES, AT_REST_ACCOUNT_STORE, AT_REST_S2S_STORE] : [] },
         };
         // Whether libuv's thread pool answers (system/resources/loop/io-pool-probe.ts): one held by a hung network mount
         // stalls every file read while this route, served on the loop, still answers.

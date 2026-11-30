@@ -1,21 +1,32 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
-import { S2S_SUBJECT_MAX, type S2sAttachmentMeta, S2sPersonSchema, S2sRefSchema, S2sThreadMessageSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { parseJsonOr } from "@intentic/base/json";
+import { immediateTransaction } from "@intentic/base/sqlite";
+import { fromBase64Url, openSealedBody, toBase64Url } from "@intentic/sandbox-contract/s2s";
+import {
+    S2S_SUBJECT_MAX,
+    type S2sAttachmentMeta,
+    type S2sEnvelope,
+    S2sEnvelopeSchema,
+    S2sPersonSchema,
+    S2sRefSchema,
+    S2sThreadMessageSchema,
+} from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { opt } from "../../opt.js";
+import type { AtRestSealer } from "../../store/encryption/at-rest.js";
 import { defineDocument } from "../../store/evolution/documents.js";
-import { openDirectory } from "../../store/open-document.js";
-import type { JsonDir } from "../../store/plain-files/json-dir.js";
+import { type S2sDb, sealedFor } from "../store/s2s-db.js";
 
-// THE INBOX'S THREADS (docs/architecture/messages.md, "The inbox"): one file per thread on the history volume
-// (`s2s-threads/<id>.json`), received and sent messages side by side, each received one read or unread and each sent one
-// with its delivery; a message's files under `s2s-files/<message>/`. A thread's id here is this sandbox's own; `wire`
-// is the id both sides name it by on the envelope, filed per contact, so no contact can write into another's thread by
-// naming its id. Bounded like the drops' inbox: a contact looping on messages fills its thread, never the disk. A message's
-// id is the envelope's, chosen by its sender, so one already filed in another thread or the other way (a contact sending
-// back the id of a message this sandbox sent it) is refused, never written over that message or its files.
+// THE INBOX'S THREADS (docs/architecture/messages.md, "The inbox"): received and sent messages side by side in s2s.db
+// (store/s2s-db.ts), each received one read or unread and each sent one with its delivery. What a message says is sealed
+// under the at-rest key and opened when a thread is read; a received message's envelope is kept whole and sealed beside
+// it, and its files are read from it; a sent one's files are kept sealed beside it. A thread's id
+// here is this sandbox's own; `wire` is the id both sides name it by on the envelope, filed per contact, so no contact
+// can write into another's thread by naming its id. Bounded like the drops' inbox: a contact looping on messages fills
+// its thread, never the disk. A message's id is the envelope's, chosen by its sender, so one already filed in another
+// thread or the other way (a contact sending back the id of a message this sandbox sent it) is refused, never written
+// over that message or its files.
 
 // How many threads, and how many messages in one, before the next is refused (429, which the sender retries).
 const S2S_THREADS_MAX = 500;
@@ -47,11 +58,13 @@ const ThreadRecordSchema = z.object({
 });
 export type ThreadRecord = z.infer<typeof ThreadRecordSchema> & { readonly id: string };
 
+// The threads as files, one per thread, as builds before s2s.db kept them: read only by the steps that move them into it
+// (store/s2s-import.ts) and that file old drops into them (account-routing/messages/drop-threads.ts).
 export const s2sThreadsDocument = defineDocument({
     root: "history",
     path: "s2s-threads/",
-    // What other sandboxes said to this one and what it said back: a moved sandbox still holds its conversations.
-    portability: "carry",
+    // Left out of a bundle: s2s.db's snapshot carries the conversations, and these files are plain.
+    portability: "derived",
     directory: true,
     schema: ThreadRecordSchema,
 });
@@ -72,14 +85,21 @@ export interface Where {
     readonly legacy?: LegacySender | undefined;
 }
 
+// The envelope a received message came in and the body key it opened under: kept so it can be opened again as it arrived.
+export interface Arrived {
+    readonly envelope: S2sEnvelope;
+    readonly key: Uint8Array;
+}
+
 export type Filed = { readonly kind: "filed"; readonly thread: string; readonly wire: string } | { readonly kind: "full" | "taken"; readonly reason: string };
 
 export interface ThreadsStore {
     readonly list: () => Promise<readonly ThreadRecord[]>;
     readonly get: (id: string) => Promise<ThreadRecord | undefined>;
     // Files a message into the contact's thread `wire` names (a new one when it names none, or one not seen yet), its
-    // files beside it; refused when the inbox or the thread is full. `legacy` names a sender from before contacts.
-    readonly file: (where: Where, message: NewMessage, files: readonly StoredFile[]) => Promise<Filed>;
+    // files beside it, or for a received one (`arrived`) its envelope; refused when the inbox or the thread is full.
+    // `legacy` names a sender from before contacts.
+    readonly file: (where: Where, message: NewMessage, files: readonly StoredFile[], arrived?: Arrived) => Promise<Filed>;
     // Changes one message of a thread; false when either is gone.
     readonly changeMessage: (thread: string, message: string, change: (held: StoredMessage) => StoredMessage) => Promise<boolean>;
     // Marks every received message read, answering the newest that was not.
@@ -93,140 +113,317 @@ export interface ThreadsStore {
     readonly remove: (thread: string) => Promise<boolean>;
 }
 
-// A thread id this side mints: a file name the directory takes.
+// A thread id this side mints.
 const mintThreadId = (): string => `t-${randomUUID().replaceAll("-", "")}`;
 const ENTRY_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,59}$/u;
 
 // A file's own name, never a path.
 const ownName = (name: string): boolean => !/[/\\\0]/u.test(name) && name !== "." && name !== "..";
 
-type ThreadsDir = JsonDir<z.infer<typeof ThreadRecordSchema>>;
+const SealedTextSchema = z.object({ sealed: z.string() });
 
-// Every received message of a thread marked read; the newest that was not, or undefined when none was unread.
-const readAll = async (dir: ThreadsDir, held: ThreadRecord | undefined): Promise<StoredMessage | undefined> => {
-    const unread = held?.messages.filter((message) => message.direction === "in" && !message.read) ?? [];
-    if (held === undefined || unread.length === 0) {
+// What a thread keeps sealed, and what a message does: everything but its clear columns.
+const ThreadSealedSchema = z.object({ subject: z.string().max(S2S_SUBJECT_MAX).optional(), legacy: LegacySenderSchema.optional() });
+type ThreadSealed = z.infer<typeof ThreadSealedSchema>;
+const SaidSchema = z.record(z.string(), z.unknown()).catch({});
+const DeliveryOnlySchema = StoredMessageSchema.pick({ delivery: true });
+
+// The rows as SQLite answers them, read at the boundary.
+const ThreadRowSchema = z.object({ id: z.string(), contact: z.string(), wire: z.string(), created_at: z.number(), sealed: z.string() });
+type ThreadRow = z.infer<typeof ThreadRowSchema>;
+const MessageRowSchema = z.object({
+    id: z.string(),
+    thread: z.string(),
+    direction: z.string(),
+    kind: z.string(),
+    reply_to: z.string().nullable(),
+    sent_at: z.number(),
+    received_at: z.number().nullable(),
+    read: z.number(),
+    delivery: z.string().nullable(),
+    their_read_at: z.number().nullable(),
+    envelope_key: z.string().nullable(),
+    sealed: z.string(),
+});
+type MessageRow = z.infer<typeof MessageRowSchema>;
+
+// A message from its row: the clear columns over the sealed rest, read as the schema says; undefined when it does not.
+const messageOf = (row: MessageRow, sealer: AtRestSealer): StoredMessage | undefined => {
+    const said = SaidSchema.parse(parseJsonOr(sealer.openText(row.sealed, sealedFor.message(row.id)), undefined));
+    const delivery = row.delivery === null ? undefined : DeliveryOnlySchema.safeParse({ delivery: parseJsonOr(row.delivery, undefined) }).data?.delivery;
+    const parsed = StoredMessageSchema.safeParse({
+        ...said,
+        id: row.id,
+        direction: row.direction,
+        kind: row.kind,
+        ...opt("replyTo", row.reply_to ?? undefined),
+        sentAt: row.sent_at,
+        ...opt("receivedAt", row.received_at ?? undefined),
+        read: row.read === 1,
+        ...opt("delivery", delivery),
+        ...opt("theyReadAt", row.their_read_at ?? undefined),
+    });
+    return parsed.success ? parsed.data : undefined;
+};
+
+// A message's clear columns, and the rest of it sealed.
+const columnsOf = (message: StoredMessage, sealer: AtRestSealer) => {
+    const { id, direction, kind, replyTo, sentAt, receivedAt, read, delivery, theyReadAt, ...said } = message;
+    return {
+        id,
+        direction,
+        kind,
+        reply_to: replyTo ?? null,
+        sent_at: sentAt,
+        received_at: receivedAt ?? null,
+        read: read ? 1 : 0,
+        delivery: delivery === undefined ? null : JSON.stringify(delivery),
+        their_read_at: theyReadAt ?? null,
+        sealed: sealer.sealText(JSON.stringify(said), sealedFor.message(id)),
+    };
+};
+
+const threadSealedOf = (row: ThreadRow, sealer: AtRestSealer): ThreadSealed =>
+    ThreadSealedSchema.safeParse(parseJsonOr(sealer.openText(row.sealed, sealedFor.thread(row.id)), undefined)).data ?? {};
+
+const recordOf = (row: ThreadRow, messages: readonly MessageRow[], sealer: AtRestSealer): ThreadRecord => {
+    const { subject, legacy } = threadSealedOf(row, sealer);
+    return {
+        id: row.id,
+        contact: row.contact,
+        wire: row.wire,
+        ...opt("subject", subject),
+        messages: messages.flatMap((message) => messageOf(message, sealer) ?? []),
+        createdAt: row.created_at,
+        ...opt("legacy", legacy),
+    };
+};
+
+// A received message's file, read from its envelope: the envelope opened from its sealed row, then its body with the key
+// kept beside the message.
+const fileFromEnvelope = (store: S2sDb, sealer: AtRestSealer, row: MessageRow, name: string): Buffer | undefined => {
+    const sealed = SealedTextSchema.safeParse(store.db.prepare("SELECT sealed FROM envelope WHERE message = ?").get(row.id)).data?.sealed;
+    if (sealed === undefined || row.envelope_key === null) {
         return undefined;
     }
-    const { id: _id, ...record } = held;
-    await dir.write(held.id, { ...record, messages: held.messages.map((message) => (message.direction === "in" ? { ...message, read: true } : message)) });
-    return unread.at(-1);
+    const envelope = S2sEnvelopeSchema.safeParse(parseJsonOr(sealer.openText(sealed, sealedFor.envelope(row.id)), undefined)).data;
+    const key = fromBase64Url(sealer.openText(row.envelope_key, sealedFor.envelopeKey(row.id)));
+    const payload = envelope !== undefined && key !== undefined ? openSealedBody(envelope, key) : undefined;
+    const attachment = payload?.kind === "message" ? payload.attachments.find((file) => file.name === name) : undefined;
+    return attachment === undefined ? undefined : Buffer.from(attachment.data, "base64");
 };
 
-// A message's files, written aside and renamed into place, so a crash leaves no half a message's files.
-const writeFilesAside = async (filesRoot: string, target: string | undefined, message: string, files: readonly StoredFile[]): Promise<void> => {
-    if (target === undefined || files.length === 0) {
-        return;
+// A sent (or dropped, or moved) message's file by its name: each of its few files' sealed name opened until one matches.
+const FileRowSchema = z.object({ slot: z.number(), meta: z.string(), data: z.instanceof(Uint8Array) });
+const FileMetaSchema = z.object({ name: z.string() });
+const keptFile = (store: S2sDb, sealer: AtRestSealer, message: string, name: string): Buffer | undefined => {
+    for (const row of store.db.prepare("SELECT slot, meta, data FROM file WHERE message = ? ORDER BY slot").all(message)) {
+        const file = FileRowSchema.safeParse(row).data;
+        if (file !== undefined && FileMetaSchema.safeParse(parseJsonOr(sealer.openText(file.meta, sealedFor.fileMeta(message, file.slot)), undefined)).data?.name === name) {
+            return sealer.openBytes(file.data, sealedFor.file(message, file.slot));
+        }
     }
-    const partial = join(filesRoot, `.partial-${message}`);
-    await rm(partial, { recursive: true, force: true });
-    await mkdir(partial, { recursive: true });
-    for (const file of files) {
-        await writeFile(join(partial, file.name), file.bytes);
-    }
-    await rm(target, { recursive: true, force: true });
-    await rename(partial, target);
+    return undefined;
 };
 
-// The thread a message's id is filed in.
-const holderOf = (threads: readonly ThreadRecord[], message: string): ThreadRecord | undefined => threads.find((thread) => thread.messages.some((held) => held.id === message));
+type Place = { readonly id: string; readonly held?: ThreadRow } | { readonly full: string };
 
-// Why a message's id cannot be filed where asked: another contact's thread, or a message the other way, holds it.
-const takenIn = (threads: readonly ThreadRecord[], where: Where, message: NewMessage): string | undefined => {
-    const holder = holderOf(threads, message.id);
-    const held = holder?.messages.find((other) => other.id === message.id);
-    return holder === undefined || (holder.contact === where.contact && held?.direction === message.direction)
-        ? undefined
-        : `a message ${message.id} is already filed here: an envelope's id is never reused`;
-};
+// What the threads read straight off their tables: no opening, so a check costs a query.
+const threadReads = (db: S2sDb["db"]) => {
+    const threadRow = (id: string): ThreadRow | undefined => ThreadRowSchema.safeParse(db.prepare("SELECT * FROM thread WHERE id = ?").get(id)).data;
+    const messageRow = (id: string): MessageRow | undefined => MessageRowSchema.safeParse(db.prepare("SELECT * FROM message WHERE id = ?").get(id)).data;
+    const messageRows = (sql: string, ...values: string[]): MessageRow[] => db.prepare(sql).all(...values).flatMap((row) => MessageRowSchema.safeParse(row).data ?? []);
+    const byWireRow = (contact: string, wire: string): ThreadRow | undefined =>
+        ThreadRowSchema.safeParse(db.prepare("SELECT * FROM thread WHERE contact = ? AND wire = ?").get(contact, wire)).data;
+    const count = (sql: string, ...values: string[]): number => Number(db.prepare(sql).get(...values)?.["n"] ?? 0);
 
-export const fileThreadsStore = (historyRoot: string): ThreadsStore => {
-    const dir = openDirectory(s2sThreadsDocument, join(historyRoot, s2sThreadsDocument.path));
-    // Spelled where it is joined, as every /history path is, so the state table's coverage test sees it built.
-    const filesRoot = join(historyRoot, "s2s-files");
-    const serialize = keyedLock<string>();
-    const filesDir = (message: string): string | undefined => (ENTRY_ID.test(message) ? join(filesRoot, message) : undefined);
-
-    const list = async (): Promise<readonly ThreadRecord[]> => (await dir.list()).entries;
-    const get = async (id: string): Promise<ThreadRecord | undefined> => (ENTRY_ID.test(id) ? dir.read(id) : undefined);
-    const byWire = async (contact: string, wire: string): Promise<ThreadRecord | undefined> =>
-        (await list()).find((thread) => thread.contact === contact && thread.wire === wire);
-
-    const writeFiles = async (message: string, files: readonly StoredFile[]): Promise<void> => writeFilesAside(filesRoot, filesDir(message), message, files);
+    // Why a message's id cannot be filed where asked: another contact's thread, or a message the other way, holds it.
+    const takenIn = (where: Where, message: NewMessage): string | undefined => {
+        const held = messageRow(message.id);
+        const holder = held === undefined ? undefined : threadRow(held.thread);
+        return held === undefined || (holder?.contact === where.contact && held.direction === message.direction)
+            ? undefined
+            : `a message ${message.id} is already filed here: an envelope's id is never reused`;
+    };
 
     // The thread a filing lands in: the one named, the contact's thread for `wire`, or a new one.
-    const placeOf = async (where: Where): Promise<{ readonly id: string; readonly held?: ThreadRecord } | { readonly full: string }> => {
-        const named = where.thread === undefined ? undefined : await get(where.thread);
-        const held = named?.contact === where.contact ? named : where.wire === undefined ? undefined : await byWire(where.contact, where.wire);
+    const placeOf = (where: Where): Place => {
+        const named = where.thread === undefined || !ENTRY_ID.test(where.thread) ? undefined : threadRow(where.thread);
+        const held = named?.contact === where.contact ? named : where.wire === undefined ? undefined : byWireRow(where.contact, where.wire);
         if (held !== undefined) {
-            return held.messages.length >= S2S_THREAD_MESSAGES_MAX ? { full: `this thread already holds ${S2S_THREAD_MESSAGES_MAX} messages: start another` } : { id: held.id, held };
+            return count("SELECT count(*) AS n FROM message WHERE thread = ?", held.id) >= S2S_THREAD_MESSAGES_MAX
+                ? { full: `this thread already holds ${S2S_THREAD_MESSAGES_MAX} messages: start another` }
+                : { id: held.id, held };
         }
-        if ((await list()).length >= S2S_THREADS_MAX) {
+        if (count("SELECT count(*) AS n FROM thread") >= S2S_THREADS_MAX) {
             return { full: `this sandbox's inbox already holds ${S2S_THREADS_MAX} threads: its people delete what is dealt with first` };
         }
         return { id: mintThreadId() };
     };
 
-    const ofMessage = async (message: string): Promise<ThreadRecord | undefined> => holderOf(await list(), message);
+    const allThreads = (): ThreadRow[] => db.prepare("SELECT * FROM thread ORDER BY created_at, id").all().flatMap((row) => ThreadRowSchema.safeParse(row).data ?? []);
+    return { threadRow, messageRow, messageRows, byWireRow, takenIn, placeOf, allThreads };
+};
 
-    const file: ThreadsStore["file"] = async (where, message, files) =>
-        serialize(`contact:${where.contact}`, async () => {
-            const taken = takenIn(await list(), where, message);
+// What filing writes, inside the one transaction that files a message.
+const threadWrites = (db: S2sDb["db"]) => {
+    // The thread row as the filing leaves it: made, or its subject and legacy sender kept up to date. Answers its wire id.
+    const placeThread = (sealer: AtRestSealer, where: Where, place: { readonly id: string; readonly held?: ThreadRow }, message: NewMessage): string => {
+        const held = place.held === undefined ? undefined : threadSealedOf(place.held, sealer);
+        const next: ThreadSealed = { ...opt("subject", held?.subject ?? message.subject), ...opt("legacy", where.legacy ?? held?.legacy) };
+        const sealed = sealer.sealText(JSON.stringify(next), sealedFor.thread(place.id));
+        if (place.held === undefined) {
+            const wire = where.wire ?? place.id;
+            db.prepare("INSERT INTO thread (id, contact, wire, created_at, sealed) VALUES (?, ?, ?, ?, ?)").run(place.id, where.contact, wire, message.sentAt, sealed);
+            return wire;
+        }
+        if (JSON.stringify(next) !== JSON.stringify(held)) {
+            db.prepare("UPDATE thread SET sealed = ? WHERE id = ?").run(sealed, place.id);
+        }
+        return place.held.wire;
+    };
+
+    // The message in its thread, in place of any earlier filing of the same id, with its files.
+    const putMessage = (sealer: AtRestSealer, thread: string, message: StoredMessage, files: readonly StoredFile[], arrived: Arrived | undefined): void => {
+        const envelopeKey = arrived === undefined ? undefined : sealer.sealText(toBase64Url(arrived.key), sealedFor.envelopeKey(message.id));
+        const columns = columnsOf(message, sealer);
+        db.prepare("DELETE FROM message WHERE id = ?").run(message.id);
+        db.prepare(
+            `INSERT INTO message (id, thread, direction, kind, reply_to, sent_at, received_at, read, delivery, their_read_at, envelope_key, sealed)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(columns.id, thread, columns.direction, columns.kind, columns.reply_to, columns.sent_at, columns.received_at, columns.read, columns.delivery, columns.their_read_at, envelopeKey ?? null, columns.sealed);
+        if (arrived !== undefined) {
+            db.prepare("INSERT INTO envelope (message, sealed) VALUES (?, ?)").run(message.id, sealer.sealText(JSON.stringify(arrived.envelope), sealedFor.envelope(message.id)));
+        }
+        const insert = db.prepare("INSERT INTO file (message, slot, meta, data) VALUES (?, ?, ?, ?)");
+        files
+            .filter((each) => ownName(each.name))
+            .forEach((file, slot) => {
+                const meta = sealer.sealText(JSON.stringify({ name: file.name, size: file.bytes.byteLength }), sealedFor.fileMeta(message.id, slot));
+                insert.run(message.id, slot, meta, sealer.sealBytes(file.bytes, sealedFor.file(message.id, slot)));
+            });
+    };
+
+    // A message as `change` leaves it: its clear columns and its sealed rest.
+    const rewrite = (sealer: AtRestSealer, message: StoredMessage): void => {
+        const columns = columnsOf(message, sealer);
+        db.prepare("UPDATE message SET read = ?, delivery = ?, their_read_at = ?, received_at = ?, sealed = ? WHERE id = ?").run(
+            columns.read,
+            columns.delivery,
+            columns.their_read_at,
+            columns.received_at,
+            columns.sealed,
+            message.id,
+        );
+    };
+    return { placeThread, putMessage, rewrite };
+};
+
+// Filing, changing and reading-all: every change goes one at a time, since an id is checked across every thread.
+const threadChanges = (store: S2sDb, reads: ReturnType<typeof threadReads>) => {
+    const { db } = store;
+    const writes = threadWrites(db);
+    const serialize = keyedLock<string>();
+    const one = async <T>(work: () => Promise<T>): Promise<T> => serialize("threads", work);
+
+    const file: ThreadsStore["file"] = async (where, message, files, arrived) =>
+        one(async () => {
+            const sealer = await store.sealer();
+            const taken = reads.takenIn(where, message);
             if (taken !== undefined) {
                 return { kind: "taken", reason: taken };
             }
-            const place = await placeOf(where);
+            const place = reads.placeOf(where);
             if ("full" in place) {
                 return { kind: "full", reason: place.full };
             }
-            await writeFiles(message.id, files);
-            const held = place.held;
-            const wire = held?.wire ?? where.wire ?? place.id;
-            const subject = held?.subject ?? message.subject;
-            const messages = [...(held?.messages ?? []).filter((other) => other.id !== message.id), message].toSorted((a, b) => a.sentAt - b.sentAt);
-            const legacy = where.legacy ?? held?.legacy;
-            await dir.write(place.id, { contact: where.contact, wire, ...opt("subject", subject), messages, createdAt: held?.createdAt ?? message.sentAt, ...opt("legacy", legacy) });
-            return { kind: "filed", thread: place.id, wire };
+            return immediateTransaction(db, () => {
+                const wire = writes.placeThread(sealer, where, place, message);
+                writes.putMessage(sealer, place.id, message, arrived === undefined ? files : [], arrived);
+                return { kind: "filed", thread: place.id, wire } as const;
+            });
         });
 
     const changeMessage: ThreadsStore["changeMessage"] = async (thread, message, change) =>
-        serialize(`thread:${thread}`, async () => {
-            const held = await get(thread);
-            if (held === undefined || !held.messages.some((other) => other.id === message)) {
-                return false;
-            }
-            const { id: _id, ...record } = held;
-            await dir.write(thread, { ...record, messages: held.messages.map((other) => (other.id === message ? change(other) : other)) });
-            return true;
-        });
-
-    return {
-        list,
-        get,
-        file,
-        changeMessage,
-        byWire,
-        markRead: async (thread) => serialize(`thread:${thread}`, async () => readAll(dir, await get(thread))),
-        ofMessage,
-        fileOf: async (message, name) => {
-            const target = filesDir(message);
-            // allow(silent-catch): a file that is not there reads as none, which the route answers 404.
-            return target === undefined || !ownName(name) ? undefined : readFile(join(target, name)).catch(() => undefined);
-        },
-        remove: async (thread) => {
-            const held = await get(thread);
+        one(async () => {
+            const row = reads.messageRow(message);
+            const sealer = await store.sealer();
+            const held = row?.thread === thread ? messageOf(row, sealer) : undefined;
             if (held === undefined) {
                 return false;
             }
-            await dir.remove(thread);
-            for (const target of held.messages.map((message) => filesDir(message.id))) {
-                if (target !== undefined) {
-                    await rm(target, { recursive: true, force: true });
-                }
-            }
+            writes.rewrite(sealer, { ...change(held), id: message });
             return true;
+        });
+
+    const markRead: ThreadsStore["markRead"] = async (thread) =>
+        one(async () => {
+            const newest = reads.messageRows("SELECT * FROM message WHERE thread = ? AND direction = 'in' AND read = 0 ORDER BY sent_at, rowid", thread).at(-1);
+            if (newest === undefined) {
+                return undefined;
+            }
+            db.prepare("UPDATE message SET read = 1 WHERE thread = ? AND direction = 'in'").run(thread);
+            return messageOf(newest, await store.sealer());
+        });
+
+    const remove: ThreadsStore["remove"] = async (thread) =>
+        one(async () => {
+            // Its messages, their envelopes and files go with it (ON DELETE CASCADE), and secure_delete zeroes what they held.
+            return Number(db.prepare("DELETE FROM thread WHERE id = ?").run(thread).changes) > 0;
+        });
+    return { file, changeMessage, markRead, remove };
+};
+
+export const sqliteThreadsStore = (store: S2sDb): ThreadsStore => {
+    const reads = threadReads(store.db);
+    const read = async (row: ThreadRow | undefined): Promise<ThreadRecord | undefined> =>
+        row === undefined ? undefined : recordOf(row, reads.messageRows("SELECT * FROM message WHERE thread = ? ORDER BY sent_at, rowid", row.id), await store.sealer());
+    const get = async (id: string): Promise<ThreadRecord | undefined> => (ENTRY_ID.test(id) ? read(reads.threadRow(id)) : undefined);
+    return {
+        ...threadChanges(store, reads),
+        list: async () => {
+            const sealer = await store.sealer();
+            const byThread = Map.groupBy(reads.messageRows("SELECT * FROM message ORDER BY sent_at, rowid"), (row) => row.thread);
+            return reads.allThreads().map((row) => recordOf(row, byThread.get(row.id) ?? [], sealer));
+        },
+        get,
+        byWire: async (contact, wire) => read(reads.byWireRow(contact, wire)),
+        ofMessage: async (message) => {
+            const row = reads.messageRow(message);
+            return row === undefined ? undefined : get(row.thread);
+        },
+        fileOf: async (message, name) => {
+            const row = ownName(name) ? reads.messageRow(message) : undefined;
+            if (row === undefined) {
+                return undefined;
+            }
+            const sealer = await store.sealer();
+            const kept = keptFile(store, sealer, message, name);
+            return kept ?? fileFromEnvelope(store, sealer, row, name);
         },
     };
+};
+
+/**
+ * A thread as builds before s2s.db kept it, into the database under its own id, its messages sealed with the files each
+ * had: what the step that moves them does (store/s2s-import.ts). A message already held keeps what is held; a thread whose
+ * wire id its contact already has here takes its messages into that one.
+ */
+export const putImportedThread = (store: S2sDb, sealer: AtRestSealer, thread: ThreadRecord, filesOf: (message: string) => readonly StoredFile[]): void => {
+    const { db } = store;
+    const reads = threadReads(db);
+    const writes = threadWrites(db);
+    immediateTransaction(db, () => {
+        const held = reads.byWireRow(thread.contact, thread.wire) ?? reads.threadRow(thread.id);
+        const id = held?.id ?? thread.id;
+        if (held === undefined) {
+            const sealed = sealer.sealText(JSON.stringify({ ...opt("subject", thread.subject), ...opt("legacy", thread.legacy) }), sealedFor.thread(id));
+            db.prepare("INSERT INTO thread (id, contact, wire, created_at, sealed) VALUES (?, ?, ?, ?, ?)").run(id, thread.contact, thread.wire, thread.createdAt, sealed);
+        }
+        for (const message of thread.messages.filter((each) => reads.messageRow(each.id) === undefined)) {
+            writes.putMessage(sealer, id, message, filesOf(message.id), undefined);
+        }
+    });
 };
 
 /** A message's files as the thread lists them. */

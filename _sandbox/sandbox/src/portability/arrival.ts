@@ -23,6 +23,7 @@ import { applyBundle, bundleActions, bundleItems, dropSpool, type HeldBundle, sp
 import { parseDefinitionToml } from "../definition/definition.js";
 import { MAX_UPLOAD_BYTES } from "../workspace/files/workspace-files-upload.js";
 import { nodeStream, webStream } from "@intentic/base/web-stream";
+import { adoptS2sSnapshot } from "../s2s/store/s2s-db.js";
 
 // Arrival pipeline: one plan → apply → report for everything that can arrive (sandbox.toml, a bundle, a Hermes/OpenClaw
 // home), replacing four near-identical surfaces. Only one artifact is held at a time, dropped asynchronously since a
@@ -130,6 +131,20 @@ const readAll = async (body: ReadableStream<Uint8Array>, limit: number): Promise
     return Buffer.concat(chunks).toString("utf8");
 };
 
+// The registry takes in what landed, so the arrived conversations are on the board at once.
+const adoptConversationsInto =
+    (services: Services) =>
+    async (snapshot: string): Promise<void> => {
+        services.agents.adopted(services.conversationsDb.adopt(snapshot));
+    };
+
+// The messages land sealed under this sandbox's own at-rest key (s2s/store/s2s-db.ts).
+const adoptMessagesInto =
+    (services: Services) =>
+    async (snapshot: string): Promise<void> => {
+        adoptS2sSnapshot(services.s2s.store, await services.s2s.store.sealer(), snapshot);
+    };
+
 export const createArrivals = (services: Services): Arrivals => {
     let pending: Held | undefined;
 
@@ -235,10 +250,8 @@ export const createArrivals = (services: Services): Arrivals => {
                     { workspaceRoot: services.workspace.root, historyRoot: services.config.historyRoot },
                     { items: input.items, includeSecrets: input.includeSecrets },
                     MAX_UPLOAD_BYTES,
-                    // The registry takes in what landed, so the arrived conversations are on the board at once.
-                    async (snapshot) => {
-                        services.agents.adopted(services.conversationsDb.adopt(snapshot));
-                    },
+                    adoptConversationsInto(services),
+                    adoptMessagesInto(services),
                 );
                 // A bundle writes manifests this daemon derives state from (capabilities, the approved overlay), so
                 // this recomposes here, against this sandbox's own image. The other two sources converge inside their

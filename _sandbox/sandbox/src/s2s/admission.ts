@@ -383,7 +383,7 @@ const opened = async (deps: AdmissionDeps, envelope: S2sEnvelope, sender: Sandbo
     if (!open.ok) {
         return open.reason === "recipient" ? refusal("recipient", "it is sealed to no key this sandbox holds") : refusal("malformed", `the body does not open (${open.reason})`);
     }
-    return { kind: "admitted", received: { envelope, header: open.header, payload: open.payload, contact: row, sender, receivedAt: deps.now() } };
+    return { kind: "admitted", received: { envelope, header: open.header, payload: open.payload, contact: row, sender, receivedAt: deps.now(), key: open.key } };
 };
 
 // A stranger's request, cheapest and self-contained checks first: it opens and verifies against the document it embeds
@@ -406,7 +406,10 @@ const strangerAdmitted = async (deps: AdmissionDeps, steps: Steps, envelope: S2s
     if (sender.kind === "refused") {
         return sender;
     }
-    return { kind: "admitted", received: { envelope, header: open.header, payload: open.payload, contact: undefined, sender: sender.value, receivedAt: deps.now() } };
+    return {
+        kind: "admitted",
+        received: { envelope, header: open.header, payload: open.payload, contact: undefined, sender: sender.value, receivedAt: deps.now(), key: open.key },
+    };
 };
 
 const admitWith =

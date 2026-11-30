@@ -44,7 +44,7 @@ asleep), and once that exists the other two are kinds and grants on top of it:
 | `/account/task*` (pass + pairing) | `task.*` messages under a person-scoped contact |
 | `ilk_` link pairing, `route` pairing card | one contact pairing (editor, both sides signed in) or one handshake (anyone) |
 | `link-door.ts`, `admit-route.ts` | one admission (`s2s/admission`) |
-| account outbox + links' re-ask and backoff | one outbox (`s2s-outbox/`) |
+| account outbox + links' re-ask and backoff | one outbox (in `s2s.db`) |
 | long-poll followers (`wait=25`) | pushed `task.update` messages; a live view is a call made on demand |
 
 Left as they are, on purpose: the runner protocol (a runner is the parent's own compute, not a peer), pool signals
@@ -61,7 +61,8 @@ shared secrets, so the scheme holds while either family does. The primitives are
 in 0.7 ms and verifies in 0.13 ms; the noble implementation is slower and still well under a message's network time.
 
 - The secret halves live in the auth root (`sandbox-identity.json`, mode 0600, classified in `AUTH_STATE_FILES`), out
-  of every agent's reach. The file keeps the previous key sets too (at most three), so an envelope sealed to a key just
+  of every agent's reach, and sealed under the sandbox's at-rest key when it has one (`AT_REST_STORES`; without the key
+  the file is refused, never replaced). The file keeps the previous key sets too (at most three), so an envelope sealed to a key just
   rotated away still opens.
 - **The identity document** (`SandboxIdentitySchema`) is public: the sandbox id, its display name, its current host,
   the own domains it has verified, the four public keys, the fingerprint, an optional recovery fingerprint, the
@@ -142,8 +143,8 @@ last verified document, the scope, the state, the grants this sandbox gives the 
 said it gives this sandbox (`theirGrants`, informational), notices, how it was made (`request`, `paired`,
 `link-upgrade`, `pairing-upgrade`, `report-bootstrap`), the sandbox id someone else vouched for (`vouchedSandbox`),
 whether it was ever handed this sandbox's wake secret (`wakeHeld`), and while its key is held as changed, the state it
-had (`heldFrom`). Wake secrets live in the auth root (`s2s-secrets.json`): this sandbox's one inbound secret, and the
-one each contact handed it.
+had (`heldFrom`). Wake secrets live in the auth root (`s2s-secrets.json`, sealed under the at-rest key like the identity): this sandbox's
+one inbound secret, and the one each contact handed it.
 
 **What a contact says of itself is its own word.** Its document's `sandbox` and `name`, and `theirGrants`, are whatever
 it wrote, so none of them routes anything (2026-11-28):
@@ -239,8 +240,8 @@ ephemeral X25519 key, an ML-KEM-768 ciphertext, a nonce), the sealed `body`, and
   old for the door".
 
 **Sending.** `POST /s2s/messages` (a person in the editor, or an agent through the `messages` command with its turn
-proof) files the message in its thread (`queued`) and the payload in the outbox (`s2s-outbox/`, one file per entry,
-attachments staged beside it in `s2s-outbox-staged/<id>/`) and answers at once. The outbox seals at each attempt, with
+proof) files the message in its thread (`queued`) and the payload in the outbox (a row of `s2s.db`, what it carries
+and its attachments sealed beside it; see [Storage](#storage)) and answers at once. The outbox seals at each attempt, with
 this sandbox's current document and wake secret filled in, so a rotation on either side between attempts still
 delivers. An agent's send is an outward action: the guard decides it as it decides a channel message, under the
 owner's action rules (`messages.message.send`, `messages.*`), and leaves the same Activity row; a person's own send is
@@ -298,7 +299,7 @@ machine that is off cannot be woken; the outbox's week covers it.
 The checks are one function (`admission.ts`), whose parts (the contact, the signer, the grant, the floor) the calls door
 reuses.
 
-**The inbox** is threads on the history volume (`s2s-threads/`, attachments under `s2s-files/<message>/`), read and
+**The inbox** is threads in `s2s.db` on the history volume ([Storage](#storage)), read and
 unread, with sent messages beside received ones. Sandbox-scoped threads are read by the owner and maintainers;
 person-scoped threads by that person and maintainers (the drops' rule). A proven turn reads the threads of a person it
 acts for, and an automation's turn is handed the message it woke for. A thread's id is this sandbox's own; the envelope
@@ -310,6 +311,34 @@ conversation whose turn sent it), so its thread can say so. Bounded like the dro
 messages in one, past which a message is answered 429 and retried. A message's id is the envelope's, which its sender
 picks, so an id already filed in another thread, or the other way (a contact sending back the id of a message this
 sandbox sent it), is refused 400 `malformed` and never written over that message or its files.
+
+<a id="storage"></a>**Storage** ([`s2s/store/s2s-db.ts`](../../_sandbox/sandbox/src/s2s/store/s2s-db.ts)). The threads, the outbox
+and the envelope ids taken are one SQLite database, `/history/s2s.db`.
+
+- A column is in the clear only when the envelope's header already shows it on the wire (contact, thread, kind, when)
+  or it is this sandbox's own bookkeeping (read, delivery, attempts). What a message says (subject, text, its files and
+  their names, `as`, `by`, an attestation) and what a waiting send carries are sealed under the sandbox's at-rest key
+  (`INTENTIC_AT_REST_KEY_FILE`, the key the auth-root secret stores use), one value at a time, each sealed for its own
+  row, and opened in memory when a thread is read.
+- A received envelope is kept whole beside its message, sealed too (its header names the person a person-scoped
+  contact carried it for), with the body key it opened under, so it opens again after this sandbox's key set has
+  rotated away and its signature can still be checked. Its files are read from it, never copied out; a sent message's
+  files are sealed rows.
+- With no at-rest key, values are stored as they are, as every at-rest store's are (`/health.atRestEncryption` says
+  which). A key configured later, or a rotation with the previous key beside it, seals every value again at boot, one
+  value at a time and only those not under the current key; a failure there is logged, never fatal. The database runs
+  with `secure_delete`, so a value rewritten or a thread removed leaves no copy in a freed page.
+- What this keeps out is a copy of the history volume (a snapshot, a backup, a disk). The key file sits on the same
+  machine, so an agent running as root in today's default domain can read it as the daemon does.
+- A bundle packs the database as a snapshot with every value opened, since the target has neither this sandbox's
+  at-rest key nor its identity; the target seals the rows again as it adopts them, a thread it already holds for the
+  same contact and wire taking the arriving one's messages.
+- Builds before kept all of this as plain files (`s2s-threads/`, `s2s-files/`, `s2s-outbox/`, `s2s-outbox-staged/`,
+  `s2s/seen-ids.jsonl`), which bundles no longer carry. The boot step `s2s-into-database` copies them in and deletes
+  nothing, so a boot cut off halfway copies them again; its marker names each file it moved by digest. A later boot's
+  `s2s-files-leftovers` deletes them once the marker names every file still there as it stands, the marker last
+  ([`s2s/store/s2s-import.ts`](../../_sandbox/sandbox/src/s2s/store/s2s-import.ts), 2026-11-30). The journal keeps the
+  deleted files' pre-images, plain as they were, for its grace window (seven days), so a rollback gets them back.
 
 **Automations, and nothing else.** A received message, report or contact request starts no agent by itself. It is a
 core listener source, `s2s` (`CORE_TRIGGER_SOURCES`), dispatched through `dispatchListenerMessage` like CI, with events
@@ -593,6 +622,13 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   issuer by its fingerprint or not at all. A platform-signed verification badge was rejected: it would make intentic an
   authority every sandbox has to trust, which the rule above refuses. A vouch carries its issuer's whole key set rather
   than a reference to fetch, so it checks offline and survives its issuer moving.
+- **The header in the clear, the body sealed, at rest as on the wire** (2026-11-30). The header is what a node that
+  stores and forwards a message needs to route and index it without reading it, as an Atlas registry indexes an
+  envelope's `recipientHash`, `@type` and `linksTo` beside its sealed `encryptedData`. The store keeps the same split:
+  it is searched by contact, thread, kind and time without opening anything, and a message's words open only when read.
+  Plain files per thread gave way to SQLite because filing one message read every thread and rewrote a whole one, and
+  nothing could be searched. Sealing a received message's payload again under a local key alone was rejected: keeping
+  the envelope as it arrived keeps its signature checkable and the store shaped like a relay's.
 - **Automations decide, not the protocol.** With no automation set, no agent runs for anything received.
 - **Messages and calls share identity, contacts and admission, not transport.** Putting a `read_file` through an
   inbox would store and retry what must be answered now.
@@ -628,6 +664,8 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   registry, threads and sending; [`s2s/s2s-service.ts`](../../_sandbox/sandbox/src/s2s/s2s-service.ts) composes them
   (`services.s2s`), and [`s2s/heard.ts`](../../_sandbox/sandbox/src/s2s/heard.ts) is what the `s2s` listener source
   hears.
+- [`s2s/store/`](../../_sandbox/sandbox/src/s2s/store): the message store, what it seals and how, its bundle snapshot,
+  and the boot steps that move the files from before it in.
 - [`s2s/calls/`](../../_sandbox/sandbox/src/s2s/calls): sessions, the call door, the caller's session client, and the
   records and operating tools a contact's server and a link card's share;
   [`links/contacts/contact-calls.ts`](../../_sandbox/sandbox/src/links/contacts/contact-calls.ts) what each method

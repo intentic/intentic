@@ -1,6 +1,6 @@
 import { S2sEnvelopeIdSchema, type S2sEnvelope, S2sEnvelopeSchema, type S2sPayload } from "../../schemas/s2s-wire.js";
 import { canonicalBytes, fromBase64Url, toBase64Url } from "./canonical.js";
-import { type EnvelopeAddressing, openEnvelope, openSelfSigned, sealEnvelope, uuidv7, verifyEnvelope } from "./envelope.js";
+import { type EnvelopeAddressing, openEnvelope, openSealedBody, openSelfSigned, sealEnvelope, uuidv7, verifyEnvelope } from "./envelope.js";
 import { type S2sKeySet, secretKeysOf } from "./keys.js";
 import { keySetFor, seededRandom } from "./s2s.testing.js";
 import { hybridSign } from "./sign.js";
@@ -49,7 +49,30 @@ describe("an envelope", () => {
     it("opens to the payload for the receiver, after JSON and the schema", () => {
         const arrived = S2sEnvelopeSchema.parse(JSON.parse(JSON.stringify(sealed)));
         const opened = openEnvelope(arrived, { sender: alice.public, keys: [bob] });
-        expect(opened).toEqual({ ok: true, header: expect.objectContaining({ id: sealed.id, kind: `message`, toFp: bob.fingerprint }), payload });
+        expect(opened).toEqual({ ok: true, header: expect.objectContaining({ id: sealed.id, kind: `message`, toFp: bob.fingerprint }), payload, key: expect.any(Uint8Array) });
+    });
+
+    it("answers the body key, which opens the envelope again as it arrived with no key set at all", () => {
+        const opened = openEnvelope(sealed, { sender: alice.public, keys: [bob] });
+        if (!opened.ok) {
+            throw new Error(`it did not open`);
+        }
+        expect(opened.key.length).toBe(32);
+        const kept = S2sEnvelopeSchema.parse(JSON.parse(JSON.stringify(sealed)));
+        expect(openSealedBody(kept, opened.key)).toEqual(payload);
+    });
+
+    it("re-opens with its key only the envelope it came from, under its own header", () => {
+        const opened = openEnvelope(sealed, { sender: alice.public, keys: [bob] });
+        if (!opened.ok) {
+            throw new Error(`it did not open`);
+        }
+        const other = sealEnvelope({ addressing, payload, sender: alice, recipient: bob.public });
+        expect(openSealedBody(other, opened.key)).toBeUndefined();
+        expect(openSealedBody({ ...sealed, thread: `t-2` }, opened.key)).toBeUndefined();
+        expect(openSealedBody({ ...sealed, body: flipByte(sealed.body, 0) }, opened.key)).toBeUndefined();
+        expect(openSealedBody(sealed, opened.key.slice(0, 16))).toBeUndefined();
+        expect(openSealedBody({ ...sealed, kind: `report` }, opened.key)).toBeUndefined();
     });
 
     it("hides the payload: no word of it is in the envelope", () => {
@@ -143,7 +166,12 @@ describe("a self-signed envelope (a stranger's request, its keys inside its body
     const asAlice = sealEnvelope({ addressing, payload: { ...payload, subject: `alice` }, sender: alice, recipient: bob.public });
 
     it("opens when the keys its payload names signed it", () => {
-        expect(openSelfSigned(asAlice, [bob], signerNamed)).toEqual({ ok: true, header: expect.objectContaining({ id: asAlice.id }), payload: { ...payload, subject: `alice` } });
+        expect(openSelfSigned(asAlice, [bob], signerNamed)).toEqual({
+            ok: true,
+            header: expect.objectContaining({ id: asAlice.id }),
+            payload: { ...payload, subject: `alice` },
+            key: expect.any(Uint8Array),
+        });
     });
 
     it("refuses as `signature` a body naming keys that did not sign it, or naming none", () => {

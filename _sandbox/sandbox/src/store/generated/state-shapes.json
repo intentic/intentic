@@ -1005,6 +1005,12 @@
       "since": "v1.433.0"
     }
   ],
+  "history:s2s/imported-files.json": [
+    {
+      "type": "{ moved: Record<string, string> }",
+      "since": "unreleased"
+    }
+  ],
   "history:s2s/seen-ids.jsonl": [
     {
       "type": "{ at: number; id: string }",

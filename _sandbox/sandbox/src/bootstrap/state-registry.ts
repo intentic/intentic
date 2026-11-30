@@ -104,9 +104,10 @@ import { s2sSecretsDocument } from "../s2s/contacts/s2s-secrets.js";
 import { identityAttestationsDocument } from "../s2s/identity/identity-attestations.js";
 import { identityDomainsDocument } from "../s2s/identity/identity-domains.js";
 import { sandboxIdentityDocument } from "../s2s/identity/identity-keys.js";
-import { s2sOutboxDocument } from "../s2s/messages/outbox.js";
+import { s2sOutboxDocument } from "../s2s/messages/outbox-entry.js";
 import { s2sThreadsDocument } from "../s2s/messages/threads-store.js";
 import { s2sSeenIdsDocument } from "../s2s/seen-ids.js";
+import { s2sFilesLeftoversStep, s2sImportedDocument, s2sIntoDatabaseStep } from "../s2s/store/s2s-import.js";
 import { safetyLogDocument } from "../safety/safety-log.js";
 import { autostartDocument } from "../scaffold/autostart.js";
 import { credentialGatesDocument } from "../secrets/credential-gates.js";
@@ -284,6 +285,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
     s2sSeenIdsDocument,
+    s2sImportedDocument,
     safetyLogDocument,
     autostartDocument,
     credentialGatesDocument,
@@ -357,6 +359,8 @@ export const stateSteps = (): readonly StructuralStep[] =>
         roleAccessStep,
         roleKitsFolderStep,
         safetyCardLinesStep,
+        s2sFilesLeftoversStep,
+        s2sIntoDatabaseStep,
         earlierDefaultsStep,
         conversationsSchemaStep,
         borrowedAccountsLeftoversStep,

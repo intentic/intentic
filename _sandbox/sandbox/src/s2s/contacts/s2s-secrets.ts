@@ -36,7 +36,13 @@ export interface WakeSecrets {
 const mint = (): string => randomBytes(32).toString("base64url");
 
 export const fileWakeSecrets = (path: string, now: () => number = Date.now): WakeSecrets => {
-    const file = openDocument(s2sSecretsDocument, path, { fallback: (): S2sSecrets => ({ theirs: {} }), mode: 0o600, onUnreadable: "refuse" });
+    const file = openDocument(s2sSecretsDocument, path, {
+        fallback: (): S2sSecrets => ({ theirs: {} }),
+        mode: 0o600,
+        onUnreadable: "refuse",
+        // Sealed when the sandbox has an at-rest key (store/encryption/at-rest.ts): a wake secret starts this machine.
+        atRestPurpose: s2sSecretsDocument.path,
+    });
     const inbound = async (): Promise<string> => {
         const written = await file.update((current) => (current.inbound === undefined ? { ...current, inbound: { secret: mint(), createdAt: now() } } : current));
         if (written.inbound === undefined) {

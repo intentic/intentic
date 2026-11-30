@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -22,6 +22,7 @@ import { legacyMessageIdOf } from "./messages/drop-threads.js";
 import { turnProof } from "../seams/workload-stamp.js";
 import { filePairingsStore } from "./pairings-store.js";
 import { routeSecretsOf } from "./route-secrets.js";
+import { openS2sDb } from "../s2s/store/s2s-db.js";
 
 // Routing as a person, both halves over HTTP: a sending sandbox's daemon (its `sandboxes send` door and its `--on`
 // relay) and a receiving one's (the drop door, the Messages tab's threads, the read doors), with the platform's directory
@@ -315,8 +316,9 @@ describe("a drop", () => {
 
         expect((await receiver.app.request(`http://sandbox.test/s2s/threads/${id}`, { method: "DELETE" })).status).toBe(200);
         expect(await threadsOf(receiver)).toEqual([]);
-        // It is on the history volume, gone with the delete, and never in the old inbox; the sender kept nothing staged.
-        expect(readdirSync(join(receiver.historyRoot, "s2s-files"))).toEqual([]);
+        // It is in s2s.db, sealed, gone with the delete, and never in the old inbox; the sender kept nothing staged.
+        expect(existsSync(join(receiver.historyRoot, "s2s-files"))).toBe(false);
+        expect(openS2sDb(receiver.historyRoot).db.prepare("SELECT count(*) AS n FROM file").get()?.["n"]).toBe(0);
         expect(readdirSync(receiver.historyRoot)).not.toContain("account-inbox");
         expect(readdirSync(join(from.historyRoot, "account-outbox-staged"))).toEqual([]);
     });

@@ -20,8 +20,9 @@ import { createS2sKinds, type S2sKinds } from "./messages/kinds.js";
 import { registerMessageKinds } from "./messages/message-kinds.js";
 import { createS2sOutbox, type S2sFetch, type S2sOutbox } from "./messages/outbox.js";
 import { deliveryOf } from "./messages/send-message.js";
-import { fileThreadsStore, type ThreadsStore } from "./messages/threads-store.js";
-import { fileSeenIds, s2sSeenIdsDocument, type SeenIds } from "./seen-ids.js";
+import { sqliteThreadsStore, type ThreadsStore } from "./messages/threads-store.js";
+import { type SeenIds, sqliteSeenIds } from "./seen-ids.js";
+import { openS2sDb, type S2sDb } from "./store/s2s-db.js";
 
 // THE SANDBOX-TO-SANDBOX SERVICE (docs/architecture/messages.md): the contacts, the one admission, the inbox's kinds and
 // threads, and the one outbox, composed over this sandbox's identity. Built from plain dependencies so two of them can
@@ -56,6 +57,8 @@ export type InboxAnswer =
     | { readonly status: ReturnType<typeof refusalStatus>; readonly body: S2sRefusal };
 
 export interface S2s {
+    // The message store the threads, the ids taken and the outbox live in (store/s2s-db.ts).
+    readonly store: S2sDb;
     readonly contacts: ContactsStore;
     readonly secrets: WakeSecrets;
     readonly threads: ThreadsStore;
@@ -109,9 +112,10 @@ const hearingFor = (logger: S2sDeps["logger"]) => {
 export const createS2s = (deps: S2sDeps): S2s => {
     const contacts = fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path));
     const secrets = fileWakeSecrets(join(deps.authRoot, s2sSecretsDocument.path), deps.now);
-    const threads = fileThreadsStore(deps.historyRoot);
-    const seen = fileSeenIds(join(deps.historyRoot, s2sSeenIdsDocument.path), deps.now);
-    const outbox = createS2sOutbox({ ...deps, contacts, secrets });
+    const store = openS2sDb(deps.historyRoot);
+    const threads = sqliteThreadsStore(store);
+    const seen = sqliteSeenIds(store, deps.now);
+    const outbox = createS2sOutbox({ ...deps, store, contacts, secrets });
     const resolve = (address: string) => resolveAddress(address, deps.addressIo);
     const core = createContactsCore({
         store: contacts,
@@ -142,6 +146,7 @@ export const createS2s = (deps: S2sDeps): S2s => {
         }
     });
     return {
+        store,
         contacts,
         secrets,
         threads,

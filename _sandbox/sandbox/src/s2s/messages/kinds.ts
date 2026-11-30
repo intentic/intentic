@@ -25,6 +25,8 @@ export interface S2sReceived<K extends S2sPayloadKind = S2sPayloadKind> {
     // The sender's document its signature was checked against: the pinned one, or a stranger's as fetched from its address.
     readonly sender: SandboxIdentity;
     readonly receivedAt: number;
+    // The key its body opened under: kept (sealed) beside a filed message, so the envelope opens again as it arrived.
+    readonly key: Uint8Array;
 }
 
 // What a handler made of it: stored (answered 202, then `after` runs), or refused with a code the sender branches on.

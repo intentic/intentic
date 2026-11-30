@@ -1,0 +1,322 @@
+import { access } from "node:fs/promises";
+import { join } from "node:path";
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
+import { immediateTransaction, openSqlite } from "@intentic/base/sqlite";
+import { type AtRestSealer, loadAtRestSealer } from "../../store/encryption/at-rest.js";
+import { migrateSqlite, type SqliteStep } from "../../store/evolution/sqlite-migrations.js";
+
+// THE MESSAGE STORE (docs/architecture/messages.md, "Storage"): one SQLite database on the history volume holding the
+// threads, their messages and files, the envelopes received, the envelope ids already taken, and the outbox. A column is
+// in the clear only when it is what an envelope's header already shows on the wire (which contact, which thread, which
+// kind, when) or this sandbox's own bookkeeping (read, delivery); everything a message says, its files' names included,
+// is sealed under the sandbox's at-rest key (store/encryption/at-rest.ts) and opened in memory when it is read. Each
+// sealed value's purpose names its row, so a value moved to another row does not open there. A received envelope is
+// kept whole, sealed, beside its message with the body key it opened under, so it opens again after this sandbox's own
+// key set has rotated away and its signature can still be checked. With no at-rest key configured, values are stored as
+// they are, as every at-rest store does.
+
+// Spelled where it is joined, as every /history path is, so the state table's coverage test sees it built.
+export const s2sDbPath = (historyRoot: string): string => join(historyRoot, "s2s.db");
+
+const SCHEMA = `
+/* A thread: the contact it is with and the id both sides name it by on the wire; sealed: its subject, and the sender
+   from before contacts a legacy thread names. */
+CREATE TABLE IF NOT EXISTS thread (
+    id TEXT PRIMARY KEY,
+    contact TEXT NOT NULL,
+    wire TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    sealed TEXT NOT NULL,
+    UNIQUE (contact, wire)
+) STRICT;
+
+/* A message, received or sent. Sealed: what it says (subject, text, its files' names and sizes, the person it travelled
+   for, who here sent it, an attestation's claims). envelope_key: a received one's body key, sealed. delivery: a sent
+   one's, as JSON. */
+CREATE TABLE IF NOT EXISTS message (
+    id TEXT PRIMARY KEY,
+    thread TEXT NOT NULL REFERENCES thread(id) ON DELETE CASCADE,
+    direction TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+    kind TEXT NOT NULL,
+    reply_to TEXT,
+    sent_at INTEGER NOT NULL,
+    received_at INTEGER,
+    read INTEGER NOT NULL,
+    delivery TEXT CHECK (delivery IS NULL OR json_valid(delivery)),
+    their_read_at INTEGER,
+    envelope_key TEXT,
+    sealed TEXT NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS message_thread ON message(thread, sent_at);
+
+/* A received message's envelope as it arrived, sealed whole: its header names the person a person-scoped contact
+   carried it for, which is no business of a copy of the disk. Its files are read from it. */
+CREATE TABLE IF NOT EXISTS envelope (
+    message TEXT PRIMARY KEY REFERENCES message(id) ON DELETE CASCADE,
+    sealed TEXT NOT NULL
+) STRICT;
+
+/* A message's file by its place among them, its name and size and its bytes sealed: what was sent from here, what a
+   sender from before contacts dropped, and what a received message carried before its envelope was kept. */
+CREATE TABLE IF NOT EXISTS file (
+    message TEXT NOT NULL REFERENCES message(id) ON DELETE CASCADE,
+    slot INTEGER NOT NULL,
+    meta TEXT NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (message, slot)
+) STRICT;
+
+/* The envelope ids already taken (admission step 2), each for thirty days. */
+CREATE TABLE IF NOT EXISTS seen (
+    id TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS seen_at ON seen(at);
+
+/* What waits to be delivered, or was let go undelivered. Sealed: who it goes to, its payload and its thread. */
+CREATE TABLE IF NOT EXISTS outbox (
+    id TEXT PRIMARY KEY,
+    contact TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('waiting', 'undelivered')),
+    first_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL,
+    next_at INTEGER NOT NULL,
+    ended_at INTEGER,
+    last_error TEXT,
+    sealed TEXT NOT NULL
+) STRICT;
+
+/* A waiting message's files in the order they were filed, name and bytes sealed. */
+CREATE TABLE IF NOT EXISTS outbox_file (
+    entry TEXT NOT NULL REFERENCES outbox(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    meta TEXT NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (entry, position)
+) STRICT;
+`;
+
+// Every version after the baseline, append-only (store/evolution/sqlite-migrations.ts). None yet; the first one also
+// brings a boot step that upgrades the file under the journal, as conversations-db.ts conversationsSchemaStep does.
+const S2S_DB_STEPS: readonly SqliteStep[] = [];
+
+// What each sealed value is sealed for: its table, its column and its row, so a value copied into another row does not
+// open there.
+export const sealedFor = {
+    thread: (id: string): string => `s2s.db:thread:${id}`,
+    message: (id: string): string => `s2s.db:message:${id}`,
+    envelopeKey: (id: string): string => `s2s.db:envelope-key:${id}`,
+    envelope: (message: string): string => `s2s.db:envelope:${message}`,
+    fileMeta: (message: string, slot: number): string => `s2s.db:file-meta:${message}/${slot}`,
+    file: (message: string, slot: number): string => `s2s.db:file:${message}/${slot}`,
+    outbox: (id: string): string => `s2s.db:outbox:${id}`,
+    outboxFileMeta: (entry: string, position: number): string => `s2s.db:outbox-file-meta:${entry}/${position}`,
+    outboxFile: (entry: string, position: number): string => `s2s.db:outbox-file:${entry}/${position}`,
+} as const;
+
+type Row = Record<string, SQLInputValue>;
+
+// One sealed column: its table, the columns naming a row, and the purpose a row's value is sealed for.
+interface SealedColumn {
+    readonly table: string;
+    readonly keys: readonly string[];
+    readonly column: string;
+    readonly bytes: boolean;
+    readonly purpose: (row: Row) => string;
+}
+
+const text = (row: Row, column: string): string => String(row[column] ?? "");
+const int = (row: Row, column: string): number => Number(row[column] ?? 0);
+
+const SEALED_COLUMNS: readonly SealedColumn[] = [
+    { table: "thread", keys: ["id"], column: "sealed", bytes: false, purpose: (row) => sealedFor.thread(text(row, "id")) },
+    { table: "message", keys: ["id"], column: "sealed", bytes: false, purpose: (row) => sealedFor.message(text(row, "id")) },
+    { table: "message", keys: ["id"], column: "envelope_key", bytes: false, purpose: (row) => sealedFor.envelopeKey(text(row, "id")) },
+    { table: "envelope", keys: ["message"], column: "sealed", bytes: false, purpose: (row) => sealedFor.envelope(text(row, "message")) },
+    { table: "file", keys: ["message", "slot"], column: "meta", bytes: false, purpose: (row) => sealedFor.fileMeta(text(row, "message"), int(row, "slot")) },
+    { table: "file", keys: ["message", "slot"], column: "data", bytes: true, purpose: (row) => sealedFor.file(text(row, "message"), int(row, "slot")) },
+    { table: "outbox", keys: ["id"], column: "sealed", bytes: false, purpose: (row) => sealedFor.outbox(text(row, "id")) },
+    {
+        table: "outbox_file",
+        keys: ["entry", "position"],
+        column: "meta",
+        bytes: false,
+        purpose: (row) => sealedFor.outboxFileMeta(text(row, "entry"), int(row, "position")),
+    },
+    { table: "outbox_file", keys: ["entry", "position"], column: "data", bytes: true, purpose: (row) => sealedFor.outboxFile(text(row, "entry"), int(row, "position")) },
+];
+
+// Parent before child, the order rows are copied in.
+const S2S_TABLES = ["thread", "message", "envelope", "file", "seen", "outbox", "outbox_file"] as const;
+
+export interface S2sDb {
+    readonly db: DatabaseSync;
+    // The at-rest key files as they stand now, read once for one operation's values.
+    readonly sealer: () => Promise<AtRestSealer>;
+}
+
+export const openS2sDb = (historyRoot: string): S2sDb => {
+    const db = openSqlite(s2sDbPath(historyRoot));
+    // A value rewritten (sealed again, a thread removed) leaves no copy of what it was in a freed page of the file.
+    db.exec("PRAGMA secure_delete = ON");
+    migrateSqlite(db, SCHEMA, S2S_DB_STEPS);
+    return { db, sealer: loadAtRestSealer };
+};
+
+type Change = (value: string | Uint8Array, purpose: string) => string | Uint8Array | undefined;
+
+// The rows of a sealed column a rewrite visits: every one, or only those not sealed under the key a prefix names.
+type Filter = { readonly sql: string; readonly values: readonly SQLInputValue[] };
+const EVERY_ROW: Filter = { sql: "", values: [] };
+const notUnder = (sealed: SealedColumn, prefix: AtRestSealer["sealedPrefix"]): Filter => {
+    if (prefix === undefined) {
+        return EVERY_ROW;
+    }
+    const start = sealed.bytes ? prefix.bytes : prefix.text;
+    return { sql: ` AND substr(${sealed.column}, 1, ?) <> ?`, values: [start.length, start] };
+};
+
+// One value, by its row, `change` applied: undefined leaves it as it is.
+const changedValue = (value: SQLInputValue | undefined, change: Change, purpose: string): string | Uint8Array | undefined => {
+    if (value instanceof Uint8Array) {
+        return change(value, purpose);
+    }
+    return value === undefined || value === null ? undefined : change(String(value), purpose);
+};
+
+// Rewrites every sealed value `change` answers a new one for, one value at a time (an attachment can be megabytes), in
+// transactions of a few hundred. Answers how many it rewrote.
+const REWRITE_BATCH = 200;
+const rewriteSealed = (db: DatabaseSync, change: Change, filter: (sealed: SealedColumn) => Filter): number => {
+    let changed = 0;
+    for (const sealed of SEALED_COLUMNS) {
+        const where = sealed.keys.map((key) => `${key} = ?`).join(" AND ");
+        const { sql, values } = filter(sealed);
+        const keys = db.prepare(`SELECT ${sealed.keys.join(", ")} FROM ${sealed.table} WHERE ${sealed.column} IS NOT NULL${sql}`).all(...values);
+        const read = db.prepare(`SELECT ${sealed.column} AS value FROM ${sealed.table} WHERE ${where}`);
+        const update = db.prepare(`UPDATE ${sealed.table} SET ${sealed.column} = ? WHERE ${where}`);
+        for (let start = 0; start < keys.length; start += REWRITE_BATCH) {
+            immediateTransaction(db, () => {
+                for (const row of keys.slice(start, start + REWRITE_BATCH)) {
+                    const named = sealed.keys.map((key) => row[key] ?? null);
+                    const next = changedValue(read.get(...named)?.["value"], change, sealed.purpose(row));
+                    if (next !== undefined) {
+                        update.run(next, ...named);
+                        changed += 1;
+                    }
+                }
+            });
+        }
+    }
+    return changed;
+};
+
+const openAndSeal =
+    (sealer: AtRestSealer): Change =>
+    (value, purpose) =>
+        value instanceof Uint8Array ? sealer.sealBytes(sealer.openBytes(value, purpose), purpose) : sealer.sealText(sealer.openText(value, purpose), purpose);
+
+/**
+ * Seals under the current at-rest key every value that is not already: values stored plain before a key was configured,
+ * and values sealed under the previous key during a rotation. Asks the database only for those, so a boot with nothing
+ * to seal again reads no value. With no key configured it changes nothing. Answers how many values it sealed again.
+ */
+export const resealS2sDb = (store: S2sDb, sealer: AtRestSealer): number => {
+    if (sealer.keyId === undefined) {
+        return 0;
+    }
+    const changed = rewriteSealed(store.db, openAndSeal(sealer), (sealed) => notUnder(sealed, sealer.sealedPrefix));
+    if (changed > 0) {
+        // What the values were stays in the WAL's frames until they are copied back and the log emptied.
+        store.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    }
+    return changed;
+};
+
+/** resealS2sDb over the database on a history volume, when there is one: the boot's pass beside migrateAtRestStores. */
+export const resealS2sDbAt = async (historyRoot: string): Promise<number> => {
+    // allow(silent-catch): no database yet is nothing to seal again, the answer for a sandbox that never held a message.
+    if (!(await access(s2sDbPath(historyRoot)).then(() => true, () => false))) {
+        return 0;
+    }
+    const store = openS2sDb(historyRoot);
+    try {
+        return resealS2sDb(store, await store.sealer());
+    } finally {
+        store.db.close();
+    }
+};
+
+/**
+ * A copy of the database with every sealed value opened, for a bundle: the sandbox it lands in has neither this one's
+ * at-rest key nor its identity, so what it carries must be readable there, where `adoptS2sSnapshot` seals it again.
+ * `target` is a path nothing stands at yet (a bundle's scratch directory), as VACUUM INTO requires. Throws when a value
+ * does not open.
+ */
+export const snapshotS2sOpened = (store: S2sDb, sealer: AtRestSealer, target: string): void => {
+    store.db.prepare("VACUUM INTO ?").run(target);
+    const copy = openSqlite(target);
+    try {
+        rewriteSealed(copy, (value, purpose) => (value instanceof Uint8Array ? sealer.openBytes(value, purpose) : sealer.openText(value, purpose)), () => EVERY_ROW);
+        copy.exec("PRAGMA journal_mode = DELETE");
+    } finally {
+        copy.close();
+    }
+};
+
+// A row of an opened snapshot with each of its sealed columns sealed under this sandbox's key.
+const sealedRowOf = (row: Row, columns: readonly SealedColumn[], sealer: AtRestSealer): Row =>
+    Object.fromEntries(
+        Object.entries(row).map(([name, value]) => {
+            const sealed = columns.find((column) => column.column === name);
+            if (sealed === undefined || value === null || value === undefined) {
+                return [name, value];
+            }
+            return [name, value instanceof Uint8Array ? sealer.sealBytes(value, sealed.purpose(row)) : sealer.sealText(String(value), sealed.purpose(row))];
+        }),
+    );
+
+// Inserts one row unless its key is already held; answers whether it was.
+const insertIfAbsent = (db: DatabaseSync, table: string, row: Row): boolean => {
+    const names = Object.keys(row);
+    const inserted = db.prepare(`INSERT OR IGNORE INTO ${table} (${names.join(", ")}) VALUES (${names.map(() => "?").join(", ")})`).run(...names.map((name) => row[name] ?? null));
+    return Number(inserted.changes) > 0;
+};
+
+// An arriving row as it lands here: a thread this database already holds under another id (the same contact and wire)
+// takes the arriving one's messages, so they land in it rather than failing for a thread that is not there.
+const landedRowOf = (db: DatabaseSync, table: string, row: Row, threads: Map<string, string>): Row | undefined => {
+    if (table === "thread") {
+        const held = db.prepare("SELECT id FROM thread WHERE contact = ? AND wire = ?").get(row["contact"] ?? null, row["wire"] ?? null)?.["id"];
+        if (held !== undefined && held !== null && String(held) !== text(row, "id")) {
+            threads.set(text(row, "id"), String(held));
+            return undefined;
+        }
+        return row;
+    }
+    return table === "message" ? { ...row, thread: threads.get(text(row, "thread")) ?? row["thread"] ?? null } : row;
+};
+
+/**
+ * The rows of an opened snapshot (snapshotS2sOpened), into this sandbox's database, sealed under its own key. A row whose
+ * key this database already holds keeps this database's. Answers how many rows were added.
+ */
+export const adoptS2sSnapshot = (store: S2sDb, sealer: AtRestSealer, snapshot: string): number => {
+    const arrived = openSqlite(snapshot, { readOnly: true });
+    try {
+        return immediateTransaction(store.db, () => {
+            let added = 0;
+            const threads = new Map<string, string>();
+            for (const table of S2S_TABLES) {
+                const columns = SEALED_COLUMNS.filter((sealed) => sealed.table === table);
+                for (const row of arrived.prepare(`SELECT * FROM ${table}`).all()) {
+                    const landed = landedRowOf(store.db, table, row, threads);
+                    added += landed !== undefined && insertIfAbsent(store.db, table, sealedRowOf(landed, columns, sealer)) ? 1 : 0;
+                }
+            }
+            return added;
+        });
+    } finally {
+        arrived.close();
+    }
+};

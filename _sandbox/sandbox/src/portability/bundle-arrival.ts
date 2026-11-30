@@ -13,6 +13,7 @@ import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { extract, type Header } from "tar-stream";
 import { convertDocument, fold, isJsonObject, nested, retype } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
+import { s2sDbPath } from "../s2s/store/s2s-db.js";
 import { conversationsDbPath } from "../store/conversations-db.js";
 import { repoGitDir } from "../workspace/layout/git-layout.js";
 import { isUnder, realPathOf, resolveWithin } from "../workspace/files/workspace-files-paths.js";
@@ -392,19 +393,41 @@ const healGitPointers = async (
     return healed;
 };
 
-// Where an entry lands: its path under the root it names, or, for the conversations database, the spool it is adopted
-// from. Undefined refuses it: outside its root, or a live database's sidecar, which nothing here would ever write.
+// Where the databases a bundle carries as snapshots are spooled until they are adopted row by row.
+interface ArrivedDatabases {
+    readonly conversations: string;
+    readonly messages: string;
+}
+
+// Where an entry lands: its path under the root it names, or, for a database (the conversations', the messages'), the
+// spool it is adopted from. Undefined refuses it: outside its root, or a live database's sidecar, which nothing here
+// would ever write.
 const destinationOf = (
     placed: Placed,
     header: Header,
     roots: { readonly workspaceRoot: string; readonly historyRoot: string },
-    arrivedDatabase: string,
+    arrived: ArrivedDatabases,
 ): string | undefined => {
-    const database = basename(conversationsDbPath(roots.historyRoot));
-    if (placed.root === "history" && placed.relPath.startsWith(database)) {
-        return placed.relPath === database && header.type === "file" ? arrivedDatabase : undefined;
+    for (const [database, spool] of [
+        [basename(conversationsDbPath(roots.historyRoot)), arrived.conversations],
+        [basename(s2sDbPath(roots.historyRoot)), arrived.messages],
+    ] as const) {
+        if (placed.root === "history" && placed.relPath.startsWith(database)) {
+            return placed.relPath === database && header.type === "file" ? spool : undefined;
+        }
     }
     return resolveWithin(placed.root === "workspace" ? roots.workspaceRoot : roots.historyRoot, placed.relPath);
+};
+
+// Both databases the bundle carried, each into this sandbox's own once every file is down; the messages only where an
+// adopter was given.
+const adoptArrivedDatabases = async (
+    arrived: ArrivedDatabases,
+    adoptConversations: (snapshot: string) => Promise<void>,
+    adoptMessages: ((snapshot: string) => Promise<void>) | undefined,
+): Promise<void> => {
+    await adoptArrived(arrived.conversations, adoptConversations);
+    await adoptArrived(arrived.messages, adoptMessages ?? (async () => {}));
 };
 
 // The conversations the bundle carried, into this sandbox's own database once every file of theirs is down.
@@ -422,16 +445,18 @@ const adoptArrived = async (arrived: string, adopt: (snapshot: string) => Promis
 // Writes the ticked rows from the spooled bundle, re-applying every safety the index pass used, plus the one thing the
 // index couldn't decide: whether the owner consented to this bundle's credential values.
 // The conversations database arrives as a snapshot and lands row by row through `adoptConversations`, never as a file
-// written over the live one, whose WAL a byte copy would tear.
+// written over the live one, whose WAL a byte copy would tear; the message store's, opened, through `adoptMessages`,
+// which seals it under this sandbox's at-rest key (none given refuses it).
 export const applyBundle = async (
     held: HeldBundle,
     roots: { readonly workspaceRoot: string; readonly historyRoot: string },
     selection: { readonly items: readonly string[]; readonly includeSecrets: boolean },
     limit: number,
     adoptConversations: (snapshot: string) => Promise<void>,
+    adoptMessages?: (snapshot: string) => Promise<void>,
 ): Promise<ArrivalReport> => {
     const wanted = new Set(selection.items);
-    const arrivedDatabase = `${held.spool}.db`;
+    const arrivedDatabases: ArrivedDatabases = { conversations: `${held.spool}.db`, messages: `${held.spool}.s2s.db` };
     const applied: ArrivalReport["applied"] = [];
     const failed: ArrivalReport["failed"] = [];
     const refused: string[] = [...held.index.refused];
@@ -494,7 +519,7 @@ export const applyBundle = async (
                 withheld += 1;
                 return skip();
             }
-            const target = destinationOf(placed, header, roots, arrivedDatabase);
+            const target = destinationOf(placed, header, roots, arrivedDatabases);
             if (target === undefined || !(await landsInside(placed.root, target, header))) {
                 if (!refused.includes(header.name)) {
                     refused.push(header.name);
@@ -510,7 +535,7 @@ export const applyBundle = async (
         },
     );
 
-    await adoptArrived(arrivedDatabase, adoptConversations);
+    await adoptArrivedDatabases(arrivedDatabases, adoptConversations, adoptMessages);
     const repos = [...landed].flatMap((item) => (item.startsWith("repo:") ? [item.slice("repo:".length)] : []));
     // Workspace repo's pointer heals with the workspace files, the row its git dir travels under (see `place`).
     const healed = await healGitPointers(roots.workspaceRoot, roots.historyRoot, new Set(landed.has(FILES_ITEM) ? [...repos, "root"] : repos));
@@ -537,14 +562,17 @@ export const applyBundle = async (
             detail: `Their real git directories arrived on this sandbox's own history volume and each working tree now points at it: ${healed.join(", ")}.`,
         });
     }
-    // Handed back rather than applied: these are platform rows, and this process holds no owner session to write
-    // them with. The manifest carries the report's own shape, so this is a pass-through, withheld when nothing landed
-    // — a preview-only or wholly-failed arrival must not rename the sandbox it was never allowed to touch — and when
-    // the key arrived empty, which this packer never writes but a hand-made manifest can.
-    const source = held.index.manifest.presentation;
-    const presentation =
-        applied.length === 0 || source === undefined || (source.name === undefined && source.image === undefined) ? undefined : source;
+    const presentation = presentationOf(held, applied);
     return { applied, failed, refused, needsAction, ...(presentation === undefined ? {} : { presentation }) };
+};
+
+// The sandbox's name and logo, handed back rather than applied: these are platform rows, and this process holds no owner
+// session to write them with. The manifest carries the report's own shape, so this is a pass-through, withheld when
+// nothing landed — a preview-only or wholly-failed arrival must not rename the sandbox it was never allowed to touch —
+// and when the key arrived empty, which this packer never writes but a hand-made manifest can.
+const presentationOf = (held: HeldBundle, applied: ArrivalReport["applied"]): HeldBundle["index"]["manifest"]["presentation"] => {
+    const source = held.index.manifest.presentation;
+    return applied.length === 0 || source === undefined || (source.name === undefined && source.image === undefined) ? undefined : source;
 };
 
 // Called on apply, abandon and the boot sweep alike, so a crash mid-review leaves nothing boot can't clear.

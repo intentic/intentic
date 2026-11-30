@@ -43,6 +43,7 @@ const message = async (threads: ThreadsStore, row: ContactRow, received: S2sRece
             read: false,
         },
         files.files,
+        { envelope: received.envelope, key: received.key },
     );
     if (filed.kind !== "filed") {
         return filed.kind === "full" ? { refused: "rate", error: filed.reason } : { refused: "malformed", error: filed.reason };

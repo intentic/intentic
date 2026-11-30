@@ -1,28 +1,27 @@
 import { S2S_SEEN_IDS_MS } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { defineDocument } from "../store/evolution/documents.js";
-import { openLedger } from "../store/open-document.js";
+import type { S2sDb } from "./store/s2s-db.js";
 
 // THE ENVELOPE IDS ALREADY TAKEN (docs/architecture/messages.md, "Receiving", step 2): a retry of an envelope this sandbox
 // already stored answers 200 and changes nothing. Each id is remembered 30 days, far past the day an envelope's `sentAt`
-// may be behind (admission refuses an older one as a replay), so no id is forgotten while it could still be taken.
-//
-// A ledger, one line per id taken, read once into memory and appended to after: taking an envelope costs one appended
-// line, never a rewrite of every id (2026-11-27). Past its cap the ledger keeps its newest lines, tens of thousands of
-// ids, more than a day of any sandbox's traffic at the per-contact minute limits' pace.
+// may be behind (admission refuses an older one as a replay), so no id is forgotten while it could still be taken. A row
+// each in s2s.db (store/s2s-db.ts), keyed by the id, so taking one costs one insert and asking costs one lookup.
 
+// The ledger builds before s2s.db kept, one line per id: read only by the step that moves it into the database
+// (store/s2s-import.ts).
 export const s2sSeenIdsDocument = defineDocument({
     root: "history",
     path: "s2s/seen-ids.jsonl",
-    // Only ids and when they arrived: a moved sandbox still answers a late retry as the duplicate it is.
-    portability: "carry",
+    // Left out of a bundle: s2s.db's snapshot carries the ids taken.
+    portability: "derived",
     granularity: "entries",
     schema: z.object({ id: z.string(), at: z.number().int() }),
 });
 
-// When the ledger is cut to its newest lines, and to how many bytes of them (an id's line is about 60 bytes).
-const SEEN_IDS_CAP = { overBytes: 8 * 1024 * 1024, keepBytes: 6 * 1024 * 1024 } as const;
-// How many ids are taken between two sweeps of the memory for ids past their 30 days.
+const SeenAtSchema = z.object({ at: z.number() });
+
+// How many ids are taken between two sweeps of the ids past their 30 days.
 const SWEEP_EVERY = 1_000;
 
 export interface SeenIds {
@@ -30,32 +29,19 @@ export interface SeenIds {
     readonly add: (id: string) => Promise<void>;
 }
 
-export const fileSeenIds = (path: string, now: () => number = Date.now): SeenIds => {
-    const ledger = openLedger(s2sSeenIdsDocument, path, { cap: SEEN_IDS_CAP });
-    let memory: Promise<Map<string, number>> | undefined;
+export const sqliteSeenIds = ({ db }: Pick<S2sDb, "db">, now: () => number = Date.now): SeenIds => {
     let added = 0;
-    const seen = async (): Promise<Map<string, number>> => {
-        memory ??= ledger.read().then((entries) => new Map(entries.map((entry) => [entry.id, entry.at])));
-        return memory;
-    };
-    const kept = (at: number): boolean => now() - at <= S2S_SEEN_IDS_MS;
     return {
         has: async (id) => {
-            const at = (await seen()).get(id);
-            return at !== undefined && kept(at);
+            const at = SeenAtSchema.safeParse(db.prepare("SELECT at FROM seen WHERE id = ?").get(id)).data?.at;
+            return at !== undefined && now() - at <= S2S_SEEN_IDS_MS;
         },
         add: async (id) => {
-            const ids = await seen();
             const at = now();
-            ids.set(id, at);
-            await ledger.append({ id, at });
+            db.prepare("INSERT INTO seen (id, at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at").run(id, at);
             added += 1;
             if (added % SWEEP_EVERY === 0) {
-                for (const [held, when] of ids) {
-                    if (!kept(when)) {
-                        ids.delete(held);
-                    }
-                }
+                db.prepare("DELETE FROM seen WHERE at < ?").run(at - S2S_SEEN_IDS_MS);
             }
         },
     };

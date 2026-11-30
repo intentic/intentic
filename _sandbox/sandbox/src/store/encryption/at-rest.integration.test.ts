@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AT_REST_KEY_FILE_ENV } from "@intentic/sandbox-contract/schemas/data-protection";
 import { z } from "zod";
+import { generateKeySet } from "@intentic/sandbox-contract/s2s";
 import { accountFiles } from "../../agent/providers/accounts/account-files.js";
+import { fileWakeSecrets, s2sSecretsDocument } from "../../s2s/contacts/s2s-secrets.js";
+import { openIdentityKeys, sandboxIdentityDocument, storedOf } from "../../s2s/identity/identity-keys.js";
 import { fileSandboxSecrets } from "../../secrets/sandbox-secrets.js";
 import { AT_REST_PREVIOUS_KEY_FILE_ENV, AtRestKeyError, migrateAtRestStores } from "./at-rest.js";
 
@@ -64,4 +67,38 @@ test("provider account files migrate and read under their own purpose key", asyn
     await migrateAtRestStores(root);
     expect((await readFile(join(dir, "a.json"), "utf8")).includes("account-secret")).toBe(false);
     expect(await accounts.read("a")).toEqual({ id: "a", connectedAt: 1, credential: "account-secret" });
+});
+
+test("the sandbox-to-sandbox key seeds and wake secrets are sealed at boot and still read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "intentic-s2s-at-rest-"));
+    const key = join(root, "key");
+    await writeFile(key, randomBytes(32));
+    delete process.env[AT_REST_KEY_FILE_ENV];
+    delete process.env[AT_REST_PREVIOUS_KEY_FILE_ENV];
+    const keysPath = join(root, sandboxIdentityDocument.path);
+    const set = generateKeySet();
+    await openIdentityKeys(keysPath).update(() => ({ current: storedOf(set, 1), previous: [] }));
+    const wake = fileWakeSecrets(join(root, s2sSecretsDocument.path));
+    const inbound = await wake.inbound();
+    await wake.setTheirs("contact-1", "w".repeat(43));
+    expect(await readFile(keysPath, "utf8")).toContain(set.secret.mlkem768);
+
+    process.env[AT_REST_KEY_FILE_ENV] = key;
+    await migrateAtRestStores(root);
+    const sealedKeys = await readFile(keysPath, "utf8");
+    const sealedWake = await readFile(join(root, s2sSecretsDocument.path), "utf8");
+    expect(sealedKeys.startsWith("INTENTIC-ENC-v1:")).toBe(true);
+    expect(sealedWake.startsWith("INTENTIC-ENC-v1:")).toBe(true);
+    for (const seed of Object.values(set.secret)) {
+        expect(sealedKeys.includes(seed)).toBe(false);
+    }
+    expect(sealedWake.includes(inbound)).toBe(false);
+    expect((await openIdentityKeys(keysPath).read()).current?.fingerprint).toBe(set.fingerprint);
+    expect(await fileWakeSecrets(join(root, s2sSecretsDocument.path)).inbound()).toBe(inbound);
+    expect(await fileWakeSecrets(join(root, s2sSecretsDocument.path)).theirs("contact-1")).toBe("w".repeat(43));
+
+    // Without the key it is refused, never replaced by a fresh identity.
+    delete process.env[AT_REST_KEY_FILE_ENV];
+    await expect(openIdentityKeys(keysPath).read()).rejects.toBeInstanceOf(AtRestKeyError);
+    expect(await readFile(keysPath, "utf8")).toBe(sealedKeys);
 });

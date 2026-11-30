@@ -1,35 +1,28 @@
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { parseJsonOr } from "@intentic/base/json";
 import { type RandomBytes, sealEnvelope, uuidv7 } from "@intentic/sandbox-contract/s2s";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import {
+    type SandboxIdentitySchema,
     S2S_WAKE_QUERY,
-    S2sAddressSchema,
     type S2sEnvelope,
-    S2sEnvelopeIdSchema,
-    type S2sPayload,
-    S2sPayloadSchema,
-    S2sPersonSchema,
-    S2sRefSchema,
-    SandboxIdentitySchema,
-} from "@intentic/sandbox-contract/schemas/s2s";
+    type S2sPayload} from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { opt } from "../../opt.js";
-import { defineDocument } from "../../store/evolution/documents.js";
-import { openDirectory } from "../../store/open-document.js";
-import type { JsonDir } from "../../store/plain-files/json-dir.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { WakeSecrets } from "../contacts/s2s-secrets.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
+import type { S2sDb } from "../store/s2s-db.js";
+import type { OutboxEntry, OutboxRecipient } from "./outbox-entry.js";
+import { type OutboxRows, sqliteOutboxRows } from "./outbox-rows.js";
 import { type Attempted, expired, verdictOf } from "./outbox-rules.js";
 
+export type { OutboxEntry } from "./outbox-entry.js";
+
 // THE ONE OUTBOX (docs/architecture/messages.md, "Sending" and "The outbox"): everything this sandbox sends another one,
-// a message, a contact's handshake and updates, a rotation notice, waits here, one file per entry
-// (`s2s-outbox/<envelope id>.json`), a message's files staged beside it (`s2s-outbox-staged/<id>/`), until the far side
-// takes it. Sealed afresh at every attempt with this sandbox's current key and the recipient's currently pinned one, so a
+// a message, a contact's handshake and updates, a rotation notice, waits here, one row per entry in s2s.db with what it
+// carries sealed (outbox-rows.ts), a message's files sealed beside it, until the far side takes it. Sealed afresh at every attempt with this sandbox's current key and the recipient's currently pinned one, so a
 // rotation on either side between attempts still delivers; the envelope id stays the entry's, so a retry of one already
 // taken is answered as a duplicate. Retried as outbox-rules.ts says, with `?wake=` when the contact gave this sandbox its
 // wake secret; held while the contact's key changed with no proof, or while it has not accepted; let go after a week, or
@@ -45,41 +38,6 @@ const DELIVER_TIMEOUT_MS = 60_000;
 
 // The kinds that go to a contact not accepted yet: the handshake itself and its bookkeeping.
 const HANDSHAKE_KINDS: ReadonlySet<string> = new Set(["contact.request", "contact.accept", "contact.update", "contact.remove", "identity.rotated"]);
-
-const RecipientSchema = z.object({
-    address: S2sAddressSchema,
-    document: SandboxIdentitySchema,
-    as: S2sPersonSchema.optional(),
-});
-export type OutboxRecipient = z.infer<typeof RecipientSchema>;
-
-const OutboxEntrySchema = z.object({
-    contact: S2sRefSchema,
-    // Who it goes to as it was when filed: a removal still reaches a contact whose row is already gone.
-    recipient: RecipientSchema,
-    // The payload, a message's files aside (`staged`); documents and wake secrets are filled in afresh at each seal.
-    payload: S2sPayloadSchema,
-    thread: S2sRefSchema.optional().describe("The thread's id on the wire."),
-    replyTo: S2sEnvelopeIdSchema.optional(),
-    hops: z.number().int().min(0).max(10),
-    staged: z.array(z.string()).optional(),
-    state: z.enum(["waiting", "undelivered"]),
-    firstAt: z.number().int(),
-    attempts: z.number().int().min(0),
-    nextAt: z.number().int(),
-    lastError: z.string().max(500).optional(),
-    endedAt: z.number().int().optional(),
-});
-export type OutboxEntry = z.infer<typeof OutboxEntrySchema> & { readonly id: string };
-
-export const s2sOutboxDocument = defineDocument({
-    root: "history",
-    path: "s2s-outbox/",
-    // Undelivered sends are the sandbox's word to its contacts: a moved sandbox still sends what it owed.
-    portability: "carry",
-    directory: true,
-    schema: OutboxEntrySchema,
-});
 
 // What an entry came to, as its thread shows it.
 export type Settled =
@@ -100,7 +58,7 @@ export interface OutboxDraft {
 }
 
 export interface OutboxDeps {
-    readonly historyRoot: string;
+    readonly store: S2sDb;
     readonly contacts: Pick<ContactsStore, "get" | "list">;
     readonly secrets: Pick<WakeSecrets, "theirs" | "inbound">;
     readonly identity: () => S2sIdentity;
@@ -171,19 +129,17 @@ const post = async (deps: Pick<OutboxDeps, "fetch">, url: string, envelope: S2sE
     }
 };
 
-type OutboxDir = JsonDir<z.infer<typeof OutboxEntrySchema>>;
 type Listener = (entry: OutboxEntry, settled: Settled) => Promise<void>;
 
 // What every attempt works on: the entries, their staged files and who is told what each came to.
 interface OutboxCore {
     readonly deps: OutboxDeps;
-    readonly dir: OutboxDir;
-    readonly stagedRoot: string;
+    readonly rows: OutboxRows;
     readonly listeners: Listener[];
 }
 
-const writeEntry = async (core: OutboxCore, { id, ...entry }: OutboxEntry): Promise<void> => core.dir.write(id, entry);
-const unstage = async (core: OutboxCore, id: string): Promise<void> => rm(join(core.stagedRoot, id), { recursive: true, force: true });
+const writeEntry = async (core: OutboxCore, entry: OutboxEntry): Promise<void> => core.rows.write(entry);
+const unstage = async (core: OutboxCore, id: string): Promise<void> => core.rows.unstage(id);
 
 const tell = async (core: OutboxCore, entry: OutboxEntry, settled: Settled): Promise<void> => {
     for (const listener of core.listeners) {
@@ -216,15 +172,14 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     if (unreachable !== undefined) {
         return endEntry(core, entry, `${recipient.document.host} is no address this sandbox posts to: ${unreachable}`);
     }
-    const envelope = await sealerFor(deps, core.stagedRoot)(entry, recipient, row);
+    const envelope = await sealerFor(deps, core.rows)(entry, recipient, row);
     const secret = await deps.secrets.theirs(entry.contact);
     const query = secret === undefined ? "" : `?${S2S_WAKE_QUERY}=${encodeURIComponent(secret)}`;
     const attempts = entry.attempts + 1;
     const answer = await post(deps, `${deps.urlOf(recipient.document.host)}${rawRouteUrl("POST /s2s/inbox")}${query}`, envelope);
     const verdict = verdictOf(answer, attempts, entry.firstAt, deps.now());
     if (verdict.kind === "delivered") {
-        await core.dir.remove(entry.id);
-        await unstage(core, entry.id);
+        await core.rows.remove(entry.id);
         return tell(core, entry, { state: "sent", attempts });
     }
     if (verdict.kind === "refused") {
@@ -234,48 +189,31 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     await tell(core, entry, { state: "queued", attempts, reason: verdict.reason });
 };
 
-const stage = async (core: OutboxCore, id: string, files: OutboxDraft["files"]): Promise<string[] | undefined> => {
-    if (files === undefined || files.length === 0) {
-        return undefined;
-    }
-    await mkdir(join(core.stagedRoot, id), { recursive: true });
-    for (const file of files) {
-        await writeFile(join(core.stagedRoot, id, file.name), file.bytes);
-    }
-    return files.map((file) => file.name);
-};
-
 export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
-    const { historyRoot } = deps;
-    const core: OutboxCore = {
-        deps,
-        dir: openDirectory(s2sOutboxDocument, join(deps.historyRoot, s2sOutboxDocument.path)),
-        // Spelled where it is joined, as every /history path is, so the state table's coverage test sees it built.
-        stagedRoot: join(historyRoot, "s2s-outbox-staged"),
-        listeners: [],
-    };
+    const core: OutboxCore = { deps, rows: sqliteOutboxRows(deps.store), listeners: [] };
     const serialize = keyedLock<string>();
 
     // One entry, read afresh under its lock, tried when it is still waiting and due.
     const tryEntry = async (id: string, force = false): Promise<void> =>
         serialize(id, async () => {
-            const entry = await core.dir.read(id);
+            const entry = await core.rows.read(id);
             if (entry?.state === "waiting" && (force || entry.nextAt <= deps.now())) {
                 await attemptOne(core, entry);
             }
         });
 
-    const list = async (): Promise<readonly OutboxEntry[]> => (await core.dir.list()).entries.toSorted((a, b) => a.id.localeCompare(b.id));
+    const list = async (): Promise<readonly OutboxEntry[]> => core.rows.list();
 
     return {
         enqueue: async (draft) => {
-            if ((await list()).filter((entry) => entry.state === "waiting").length >= S2S_OUTBOX_MAX) {
+            if (core.rows.waiting() >= S2S_OUTBOX_MAX) {
                 return { refused: `${S2S_OUTBOX_MAX} sends already wait to be delivered: let those land first` };
             }
             const now = deps.now();
             const id = draft.id ?? uuidv7(now, deps.random);
-            const staged = await stage(core, id, draft.files);
-            await writeEntry(core, {
+            const files = draft.files ?? [];
+            const staged = files.length === 0 ? undefined : files.map((file) => file.name);
+            const entry: OutboxEntry = {
                 id,
                 contact: draft.contact.id,
                 recipient: recipientOf(draft.contact),
@@ -288,7 +226,8 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
                 firstAt: now,
                 attempts: 0,
                 nextAt: now,
-            });
+            };
+            await core.rows.insert(entry, files);
             void tryEntry(id, true).catch((error: Error) => deps.logger.warn({ err: error, id }, "s2s outbox: an attempt failed"));
             return { id };
         },
@@ -296,7 +235,7 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
             const now = deps.now();
             for (const entry of await list()) {
                 if (entry.state === "undelivered" && now - (entry.endedAt ?? entry.firstAt) > UNDELIVERED_KEPT_MS) {
-                    await core.dir.remove(entry.id);
+                    await core.rows.remove(entry.id);
                 } else if (entry.state === "waiting" && entry.nextAt <= now) {
                     await tryEntry(entry.id);
                 }
@@ -319,12 +258,12 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
 // The envelope for one attempt: the payload freshened (this sandbox's current document where it carries one, its current
 // wake secret where it hands one over, a message's staged files read back) and sealed now.
 const sealerFor =
-    (deps: OutboxDeps, stagedRoot: string) =>
+    (deps: OutboxDeps, rows: OutboxRows) =>
     async (entry: OutboxEntry, recipient: OutboxRecipient, row: ContactRow | undefined): Promise<S2sEnvelope> => {
         const identity = deps.identity();
         const [sender, document] = await Promise.all([identity.current(), identity.document()]);
         const wake = row?.grants.wake === true ? await deps.secrets.inbound() : undefined;
-        const payload = await freshened(entry, document, wake, stagedRoot);
+        const payload = await freshened(entry, document, wake, rows);
         return sealEnvelope({
             addressing: {
                 id: entry.id,
@@ -344,14 +283,11 @@ const sealerFor =
         });
     };
 
-const stagedFiles = async (stagedRoot: string, id: string, names: readonly string[]): Promise<{ name: string; data: string }[]> =>
-    Promise.all(names.map(async (name) => ({ name, data: (await readFile(join(stagedRoot, id, name))).toString("base64") })));
-
 const freshened = async (
     entry: OutboxEntry,
     document: z.infer<typeof SandboxIdentitySchema>,
     wake: string | undefined,
-    stagedRoot: string,
+    rows: OutboxRows,
 ): Promise<S2sPayload> => {
     const payload = entry.payload;
     switch (payload.kind) {
@@ -366,9 +302,9 @@ const freshened = async (
             // A wake secret handed over is the current one; a null (taken away) stays null.
             return payload.wake === undefined || payload.wake === null || wake === undefined ? payload : { ...payload, wake };
         case "message": {
-            // allow(silent-catch): staged files gone (removed by hand) leave the words alone to send.
-            const names = entry.staged ?? (await readdir(join(stagedRoot, entry.id)).catch(() => []));
-            return names.length === 0 ? payload : { ...payload, attachments: await stagedFiles(stagedRoot, entry.id, names) };
+            // Files gone (let go, or removed by hand) leave the words alone to send.
+            const attachments = await rows.staged(entry.id);
+            return attachments.length === 0 ? payload : { ...payload, attachments };
         }
         default:
             return payload;

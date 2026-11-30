@@ -11,6 +11,7 @@ import { createIgnoreScope, type IgnoreScope } from "@intentic/workspace-ignore"
 import { pack, type Pack } from "tar-stream";
 import type { Services } from "../composition.js";
 import type { SandboxPresentation } from "../system/platform-client.js";
+import { s2sDbPath, snapshotS2sOpened } from "../s2s/store/s2s-db.js";
 import { conversationsDbPath } from "../store/conversations-db.js";
 import { discoverRepos } from "../workspace/layout/repo-discovery.js";
 import { authRootOf } from "../state-paths.js";
@@ -146,8 +147,8 @@ const packTree = async (
     return { files, bytes };
 };
 
-// A consistent copy of the conversations database, packed as one file and gone from disk once packed; nothing at all for
-// a fleet that has never held a row, as a volume nothing has happened on carries no history.
+// A consistent copy of a database (the conversations', the messages'), packed as one file and gone from disk once
+// packed; nothing at all for one that has never held a row, as a volume nothing has happened on carries no history.
 const packSnapshot = async (packer: Pack, name: string, database: Pick<Services["conversationsDb"], "snapshot" | "empty">): Promise<void> => {
     if (database.empty()) {
         return;
@@ -157,11 +158,22 @@ const packSnapshot = async (packer: Pack, name: string, database: Pick<Services[
         const snapshot = join(scratch, "snapshot.db");
         database.snapshot(snapshot);
         if ((await packFile(packer, name, snapshot)) === undefined) {
-            throw new Error("the conversations database snapshot was gone before it could be packed");
+            throw new Error(`the ${name} snapshot was gone before it could be packed`);
         }
     } finally {
         await rm(scratch, { recursive: true, force: true });
     }
+};
+
+// The message store as a bundle carries it: every sealed value opened, since the sandbox it lands in has neither this
+// one's at-rest key nor its identity, and seals it again under its own (s2s/store/s2s-db.ts adoptS2sSnapshot).
+const messagesSnapshot = async (s2s: Services["s2s"]): Promise<Pick<Services["conversationsDb"], "snapshot" | "empty">> => {
+    const sealer = await s2s.store.sealer();
+    const rows = (table: string): number => Number(s2s.store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.["n"] ?? 0);
+    return {
+        empty: () => rows("thread") + rows("outbox") + rows("seen") === 0,
+        snapshot: (target) => snapshotS2sOpened(s2s.store, sealer, target),
+    };
 };
 
 // The auth root when AGENT_AUTH_DIR keeps it outside the workspace, where the walk never reaches it; undefined when it
@@ -275,12 +287,13 @@ export const packBundle = (services: Services, options: { readonly secrets: bool
             // The live database and its WAL are a pair a file copy can tear mid-write; a snapshot taken for this bundle
             // stands in for both, under the database's own name.
             const database = basename(conversationsDbPath(services.config.historyRoot));
+            const messages = basename(s2sDbPath(services.config.historyRoot));
             await packTree(
                 packer,
                 services.config.historyRoot,
                 "history/",
                 {
-                    carry: (relPath) => !relPath.startsWith(database) && carries(historyPortability(relPath), options.secrets),
+                    carry: (relPath) => !relPath.startsWith(database) && !relPath.startsWith(messages) && carries(historyPortability(relPath), options.secrets),
                     enter: (relPath) => historyMayContain(relPath, options.secrets),
                     packing,
                 },
@@ -288,6 +301,8 @@ export const packBundle = (services: Services, options: { readonly secrets: bool
             );
             await packing(`history/${database}`);
             await packSnapshot(packer, `history/${database}`, services.conversationsDb);
+            await packing(`history/${messages}`);
+            await packSnapshot(packer, `history/${messages}`, await messagesSnapshot(services.s2s));
             packer.finalize();
         } catch (error) {
             packer.destroy(error instanceof Error ? error : new Error(String(error)));

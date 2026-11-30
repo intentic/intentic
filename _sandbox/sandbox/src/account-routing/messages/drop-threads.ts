@@ -13,7 +13,8 @@ import { defineStep } from "../../store/evolution/state-steps.js";
  * back over such a thread: an answer goes the old way, `sandboxes send`, as a drop.
  *
  * The drops that waited in `account-inbox/` when this build came are moved into those threads once, at boot
- * (dropsIntoThreadsStep): their manifests become messages, their files move under `s2s-files/` as they are. */
+ * (dropsIntoThreadsStep): their manifests become messages, their files move under `s2s-files/` as they are, and the
+ * step after it (s2s/store/s2s-import.ts) moves both into s2s.db, sealed. */
 
 // The wire id of the one thread each old sender drops into.
 const LEGACY_WIRE = "drops";

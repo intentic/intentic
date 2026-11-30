@@ -124,7 +124,14 @@ export const verifyEnvelope = (envelope: S2sEnvelope, sender: S2sSigningKeys): b
 // payload of its header's kind.
 export type OpenRefusal = "signature" | "recipient" | "decrypt" | "malformed";
 export type Opened =
-    | { readonly ok: true; readonly header: S2sEnvelopeHeader; readonly payload: S2sPayload }
+    | {
+          readonly ok: true;
+          readonly header: S2sEnvelopeHeader;
+          readonly payload: S2sPayload;
+          // The AES-256-GCM key its body opened under, 32 bytes: what a receiver keeps (wrapped) to open the envelope again
+          // as it arrived, after its own key set has rotated away (openSealedBody).
+          readonly key: Uint8Array;
+      }
     | { readonly ok: false; readonly reason: OpenRefusal };
 
 export interface OpenInput {
@@ -134,20 +141,30 @@ export interface OpenInput {
     readonly keys: readonly S2sKeySet[];
 }
 
-const decrypt = (envelope: S2sEnvelope, keySet: S2sKeySet): Uint8Array | undefined => {
+// The body opened under its own key: the canonical header is the associated data, so a body moved under another header
+// does not open.
+const openBody = (envelope: S2sEnvelope, key: Uint8Array): Uint8Array | undefined => {
     const nonce = fromBase64Url(envelope.enc.nonce);
     const body = fromBase64Url(envelope.body);
-    const secret = decapsulate(envelope.enc, secretKeysOf(keySet.secret));
-    if (nonce?.length !== 12 || body === undefined || secret === undefined) {
+    if (nonce?.length !== 12 || body === undefined || key.length !== 32) {
         return undefined;
     }
-    const aad = canonicalBytes(headerOf(envelope));
     try {
-        return gcm(deriveKey(secret, saltOf(headerOf(envelope), envelope.enc), S2S_INFO), nonce, aad).decrypt(body);
+        return gcm(key, nonce, canonicalBytes(headerOf(envelope))).decrypt(body);
     } catch {
         // allow(silent-catch): a tag that does not verify is what a tampered or misaddressed body looks like.
         return undefined;
     }
+};
+
+const decrypt = (envelope: S2sEnvelope, keySet: S2sKeySet): { readonly plain: Uint8Array; readonly key: Uint8Array } | undefined => {
+    const secret = decapsulate(envelope.enc, secretKeysOf(keySet.secret));
+    if (secret === undefined) {
+        return undefined;
+    }
+    const key = deriveKey(secret, saltOf(headerOf(envelope), envelope.enc), S2S_INFO);
+    const plain = openBody(envelope, key);
+    return plain === undefined ? undefined : { plain, key };
 };
 
 const payloadOf = (plain: Uint8Array, kind: string): S2sPayload | undefined => {
@@ -166,12 +183,12 @@ const opened = (envelope: S2sEnvelope, keys: readonly S2sKeySet[]): Opened => {
     if (keySet === undefined) {
         return { ok: false, reason: "recipient" };
     }
-    const plain = decrypt(envelope, keySet);
-    if (plain === undefined) {
+    const opening = decrypt(envelope, keySet);
+    if (opening === undefined) {
         return { ok: false, reason: "decrypt" };
     }
-    const payload = payloadOf(plain, envelope.kind);
-    return payload === undefined ? { ok: false, reason: "malformed" } : { ok: true, header: headerOf(envelope), payload };
+    const payload = payloadOf(opening.plain, envelope.kind);
+    return payload === undefined ? { ok: false, reason: "malformed" } : { ok: true, header: headerOf(envelope), payload, key: opening.key };
 };
 
 // Verifies, then opens with the key set the envelope names (`toFp`), checking the payload is its header's kind.
@@ -191,4 +208,14 @@ export const openSelfSigned = (envelope: S2sEnvelope, keys: readonly S2sKeySet[]
     }
     const signing = signer(open.payload);
     return signing !== undefined && verifyEnvelope(envelope, signing) ? open : { ok: false, reason: "signature" };
+};
+
+/**
+ * The payload of an envelope kept as it arrived, opened again with the body key its first opening answered (Opened `key`):
+ * no key set and no signature, since both were checked when it arrived. Undefined when the key does not open it or it
+ * opens to no payload of its header's kind.
+ */
+export const openSealedBody = (envelope: S2sEnvelope, key: Uint8Array): S2sPayload | undefined => {
+    const plain = openBody(envelope, key);
+    return plain === undefined ? undefined : payloadOf(plain, envelope.kind);
 };

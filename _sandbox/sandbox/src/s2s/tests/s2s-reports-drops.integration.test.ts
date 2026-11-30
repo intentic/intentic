@@ -20,7 +20,9 @@ import type { Caller } from "../../auth/auth.js";
 import { jsonAnswer } from "../../http/cli-answer.js";
 import type { StepPlan } from "../../store/evolution/state-steps.js";
 import type { S2sAsker } from "../askers.js";
-import { fileThreadsStore } from "../messages/threads-store.js";
+import { sqliteThreadsStore } from "../messages/threads-store.js";
+import { openS2sDb } from "../store/s2s-db.js";
+import { s2sIntoDatabaseStep } from "../store/s2s-import.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 
 // REPORTS AND DROPS ONTO CONTACTS AND MESSAGES, two daemons over HTTP: the first report from one of an owner's sandboxes to
@@ -332,7 +334,7 @@ const onDisk = (history: string) => ({
     list: async (dir: string) => (existsSync(dir) ? readdirSync(dir) : []),
     kind: async (path: string) => (existsSync(path) ? (statSync(path).isDirectory() ? ("directory" as const) : ("file" as const)) : undefined),
 });
-const apply = (plan: StepPlan | undefined): void => {
+const apply = async (plan: StepPlan | undefined): Promise<void> => {
     for (const [from, to] of plan?.renames ?? []) {
         mkdirSync(dirname(to), { recursive: true });
         renameSync(from, to);
@@ -345,6 +347,12 @@ const apply = (plan: StepPlan | undefined): void => {
             writeFileSync(path, text);
         }
     }
+    await plan?.effect?.();
+};
+// The drops' step, then the one that moves the threads into s2s.db, as one boot plans them.
+const moveDrops = async (history: string): Promise<void> => {
+    await apply(await dropsIntoThreadsStep.plan(onDisk(history)));
+    await apply(await s2sIntoDatabaseStep.plan(onDisk(history)));
 };
 // A drop as the old inbox kept it: its manifest and its files.
 const waitingDrop = (history: string, drop: ReceivedDrop, bytes: string): void => {
@@ -361,10 +369,9 @@ test("the drops waiting in the old inbox move into their sender's thread once, f
     waitingDrop(history, first, "boom");
     waitingDrop(history, second, "bang");
 
-    const plan = await dropsIntoThreadsStep.plan(onDisk(history));
-    expect(plan?.changes).toEqual(["moves 2 drop(s) from account-inbox/ into 1 Messages thread(s)"]);
-    apply(plan);
-    const threads = fileThreadsStore(history);
+    expect((await dropsIntoThreadsStep.plan(onDisk(history)))?.changes).toEqual(["moves 2 drop(s) from account-inbox/ into 1 Messages thread(s)"]);
+    await moveDrops(history);
+    const threads = sqliteThreadsStore(openS2sDb(history));
     const [thread, ...more] = await threads.list();
     expect(more).toEqual([]);
     expect(thread).toMatchObject({ legacy: { sandboxId: A_ID, sandboxName: "ops", person: ADA } });
@@ -376,10 +383,11 @@ test("the drops waiting in the old inbox move into their sender's thread once, f
     expect(existsSync(join(history, "account-inbox", first.id, "drop.json"))).toBe(false);
     // Moved: nothing is left to move again.
     expect(await dropsIntoThreadsStep.plan(onDisk(history))).toBeUndefined();
+    expect(await s2sIntoDatabaseStep.plan(onDisk(history))).toBeUndefined();
 
     // A drop an older build filed in the old inbox after a rollback joins the same thread, the moved ones once each.
     waitingDrop(history, dropFrom("drop0003", { receivedAt: 1_800_000_120_000 }), "late");
-    apply(await dropsIntoThreadsStep.plan(onDisk(history)));
+    await moveDrops(history);
     const [after, ...extra] = await threads.list();
     expect(extra).toEqual([]);
     expect(after?.id).toBe(thread?.id);

@@ -18,6 +18,13 @@ import { workspacePaths } from "../workspace/workspace.js";
 import { packBundle } from "./bundle.js";
 import { applyBundle, BundleFormatError, bundleItems, dropSpool, spoolBundle } from "./bundle-arrival.js";
 import { conversationsDbPath, openConversationsDb } from "../store/conversations-db.js";
+import { randomBytes } from "node:crypto";
+import { AT_REST_KEY_FILE_ENV } from "@intentic/sandbox-contract/schemas/data-protection";
+import { uuidv7 } from "@intentic/sandbox-contract/s2s";
+import { sqliteThreadsStore } from "../s2s/messages/threads-store.js";
+import type { S2s } from "../s2s/s2s-service.js";
+import { adoptS2sSnapshot, openS2sDb, s2sDbPath } from "../s2s/store/s2s-db.js";
+import { loadAtRestSealer } from "../store/encryption/at-rest.js";
 
 // Exports a sandbox's two volumes into empty ones and checks the result, including deliberate omissions. Arrival is
 // spool->items->apply; a secret needs both the exporter's choice and the receiver's includeSecrets.
@@ -70,6 +77,9 @@ const arrive = async (
         LIMIT,
         async (snapshot) => {
             openConversationsDb(conversationsDbPath(target.history)).adopt(snapshot);
+        },
+        async (snapshot) => {
+            adoptS2sSnapshot(openS2sDb(target.history), await loadAtRestSealer(), snapshot);
         },
     );
     await dropSpool(held.spool);
@@ -272,6 +282,39 @@ test("a conversation travels whole: its rows as a snapshot of the live database,
     expect(sqliteAgentsStore(arrived).load()).toEqual([moved]);
     expect(await sqliteTurnCheckpoints(arrived).all("moved-1")).toEqual(new Map([[0, { kind: "tree", snapshot: "s-0" }]]));
     expect(await readFile(transcriptFile(target.history, "moved-1"), "utf8")).toBe(record);
+    await cleanup();
+});
+
+test("the messages travel opened in a snapshot of their database and land sealed under the target's own key", async () => {
+    const saved = process.env[AT_REST_KEY_FILE_ENV];
+    const source = await makeRoots();
+    process.env[AT_REST_KEY_FILE_ENV] = join(source.history, "..", "source.key");
+    await writeFile(process.env[AT_REST_KEY_FILE_ENV], randomBytes(32));
+    const store = openS2sDb(source.history);
+    const id = uuidv7(1_700_000_000_000);
+    const words = "the merger closes on friday";
+    await sqliteThreadsStore(store).file(
+        { contact: "c-1" },
+        { id, direction: "out", kind: "message", text: words, attachments: [{ name: "terms.txt", size: 5 }], sentAt: 1_700_000_000_000, read: true },
+        [{ name: "terms.txt", bytes: Buffer.from("terms") }],
+    );
+    const bundle = await bundleOf(source, false, [], { s2s: unstubbed<S2s>("s2s", { store }) });
+
+    const target = await makeRoots();
+    process.env[AT_REST_KEY_FILE_ENV] = join(target.history, "..", "target.key");
+    await writeFile(process.env[AT_REST_KEY_FILE_ENV], randomBytes(32));
+    const { report } = await arrive(bundle, target);
+    expect(report.applied.map((entry) => entry.id)).toContain("bundle:history");
+    const arrived = openS2sDb(target.history);
+    expect((await sqliteThreadsStore(arrived).list())[0]?.messages[0]?.text).toBe(words);
+    expect((await sqliteThreadsStore(arrived).fileOf(id, "terms.txt"))?.toString()).toBe("terms");
+    arrived.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    expect((await readFile(s2sDbPath(target.history))).toString("latin1").includes(words)).toBe(false);
+    if (saved === undefined) {
+        delete process.env[AT_REST_KEY_FILE_ENV];
+    } else {
+        process.env[AT_REST_KEY_FILE_ENV] = saved;
+    }
     await cleanup();
 });
 

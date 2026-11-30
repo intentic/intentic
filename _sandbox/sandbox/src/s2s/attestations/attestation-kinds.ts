@@ -28,8 +28,13 @@ const incoming = ({ header, receivedAt }: Pick<S2sReceived, "header" | "received
     read: false,
 });
 
-const fileInThread = async (threads: ThreadsStore, row: ContactRow, { header }: Pick<S2sReceived, "header">, message: NewMessage): Promise<S2sKindOutcome> => {
-    const filed = await threads.file({ contact: row.id, wire: header.thread ?? header.id }, message, []);
+const fileInThread = async (
+    threads: ThreadsStore,
+    row: ContactRow,
+    { header, envelope, key }: Pick<S2sReceived, "header" | "envelope" | "key">,
+    message: NewMessage,
+): Promise<S2sKindOutcome> => {
+    const filed = await threads.file({ contact: row.id, wire: header.thread ?? header.id }, message, [], { envelope, key });
     if (filed.kind !== "filed") {
         return filed.kind === "full" ? { refused: "rate", error: filed.reason } : { refused: "malformed", error: filed.reason };
     }
