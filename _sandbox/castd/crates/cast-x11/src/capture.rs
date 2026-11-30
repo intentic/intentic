@@ -505,12 +505,25 @@ fn find_xvfb_framebuffer(
     let table = std::fs::read_to_string("/proc/sysvipc/shm").ok()?;
     for line in table.lines().skip(1) {
         let f: Vec<&str> = line.split_whitespace().collect();
-        if f.len() < 5 {
+        if f.len() < 7 {
             continue;
         }
-        let (Ok(shmid), Ok(size)) = (f[1].parse::<i32>(), f[3].parse::<usize>()) else {
+        let (Ok(shmid), Ok(size), Ok(creator), Ok(attached)) = (
+            f[1].parse::<i32>(),
+            f[3].parse::<usize>(),
+            f[4].parse::<u32>(),
+            f[6].parse::<u32>(),
+        ) else {
             continue;
         };
+        // A live Xvfb keeps its framebuffer attached. One killed without cleaning up leaves its segment behind with
+        // nothing attached and its creator gone, a picture frozen at its last frame: never the screen asked for.
+        // (The creator reads 0 when it is outside this process's pid namespace.)
+        if attached == 0
+            || (creator != 0 && !std::path::Path::new(&format!("/proc/{creator}")).exists())
+        {
+            continue;
+        }
         // Several Xvfbs can run side by side with similar (or blank) screens, so only look at segments our X server
         // created when we know its pid.
         if server_pid.is_some_and(|pid| f[4].parse::<u32>().ok() != Some(pid)) {
@@ -541,6 +554,8 @@ fn find_xvfb_framebuffer(
         // Compare a strip of real pixels with what the server reports. The screen may be animating between the two
         // reads, so retry and accept a near-total match.
         let (sy, sh) = (height / 2, 16u32.min(height / 2));
+        // Where the server's pid is unknown, a strip of one colour (a screen still black as a VM boots) matches any
+        // other blank framebuffer as well as the right one, so it proves nothing.
         let mut ok = false;
         for _ in 0..10 {
             let Ok(Ok(img)) = conn
@@ -570,7 +585,13 @@ fn find_xvfb_framebuffer(
                     .filter(|(a, c)| a[..3] == c[..3])
                     .count();
             }
-            if same * 100 >= total * 98 {
+            let flat = img
+                .data
+                .as_chunks::<4>()
+                .0
+                .windows(2)
+                .all(|p| p[0][..3] == p[1][..3]);
+            if same * 100 >= total * 98 && !(flat && server_pid.is_none()) {
                 ok = true;
                 break;
             }

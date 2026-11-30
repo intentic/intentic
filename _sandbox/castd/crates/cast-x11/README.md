@@ -18,8 +18,10 @@ Three ways, picked when a capture opens, the same pixels from each (tests/captur
 Xvfb of its own):
 
 - **In place**: an Xvfb started `-shmem` keeps its framebuffer in a SysV segment, which castd attaches read-only and
-  reads with no copy at all. Only looked for when the display's server is an Xvfb (its lock file's pid), and trusted
-  only once a strip of it matches what the server reports.
+  reads with no copy at all. Only looked for when the display's server is an Xvfb (its lock file's pid), never in a
+  segment nothing has attached or whose creator is gone (what a killed Xvfb leaves behind), and trusted only once a
+  strip of it matches what the server reports. Where the lock file is out of sight (an Xvfb in a container, as
+  _hosts/os-image/view.sh runs), a strip of one colour proves nothing and the capture uses MIT-SHM GetImage instead.
 - **MIT-SHM GetImage**: any local X server, a person's own Xorg `:0` among them; each damaged band is fetched into a
   segment castd shares with the server.
 - **Plain GetImage**: a server that cannot attach castd's segment (a display across the network), or `CASTD_NO_SHM`.
