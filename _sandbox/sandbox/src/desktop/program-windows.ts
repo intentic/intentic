@@ -4,6 +4,7 @@ import { errnoCode, isMissing } from "@intentic/base/errors";
 import { desktop, type WindowInfo } from "@intentic/desktop-automation";
 import { displayOf } from "../browser/cast/display.js";
 import { agentDesktop, DESKTOP_KEY, desktopAvailable } from "./agent-desktop.js";
+import { programEnv, screenEnv } from "./desktop-bus.js";
 
 /* THE SANDBOX DESKTOP AS A RUN SEES IT: what a program started from a repository's Start button is handed so that its
    windows open there, and which windows are open with the program behind each, so the panels list can say which
@@ -18,15 +19,15 @@ export interface ProgramWindow {
     readonly cwd: string | undefined;
 }
 
-// What a run's programs need for their windows to open on the sandbox desktop, starting the desktop when it is not up
-// yet. Nothing on a sandbox without one (no browser pack): the run still starts, and a program that wants a window says
-// in its terminal that it has no display.
+// What a run's programs need for their windows to open on the sandbox desktop, and to be read there (its session bus,
+// desktop-bus.ts), starting the desktop when it is not up yet. Nothing on a sandbox without one (no browser pack): the
+// run still starts, and a program that wants a window says in its terminal that it has no display.
 export const desktopEnv = async (): Promise<Record<string, string>> => {
     if (!desktopAvailable()) {
         return {};
     }
     const { display } = await agentDesktop();
-    return { DISPLAY: display.name };
+    return { ...programEnv(display) };
 };
 
 // Where a process runs, or undefined when it has ended since the window list was read (ENOENT) or belongs to a user the
@@ -51,7 +52,7 @@ export const programWindows = async (procRoot = "/proc"): Promise<ProgramWindow[
     }
     let windows: readonly WindowInfo[];
     try {
-        windows = await desktop({ env: { ...process.env, DISPLAY: display.name } }).windows();
+        windows = await desktop({ env: screenEnv(display) }).windows();
     } catch {
         // allow(silent-catch): a desktop with no window manager, or no wmctrl, has no list to give, so no window is anyone's.
         return [];

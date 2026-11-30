@@ -18,3 +18,26 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get update && apt-get install -y --no-install-recommends xvfb ffmpeg xdotool openbox wmctrl xclip x11-utils libxkbcommon-x11-0 fonts-noto-color-emoji fonts-liberation \
         fonts-noto-cjk libyuv0 libopus0 libpulse0 libx264-164 pulseaudio pulseaudio-utils xsettingsd \
     && rm -rf /root/.cache/ms-playwright/chromium_headless_shell-*
+# Accessibility for the sandbox desktop (desktop/agent-desktop.ts), its own layer so a bump never re-fetches Chromium
+# above. dbus-daemon runs the desktop's session bus and at-spi2-core its accessibility bus, which GTK, Qt, Chromium and
+# Electron windows join. cua-driver-rs reads them for the desktop tools (desktop-automation's cua.ts): the release named
+# here, each archive checked against its sha256 (the release's own SHA256SUMS line; the Sigstore bundles were verified
+# with cosign when it was pinned). The same version and sums are desktop-automation's cua-pin.ts, and
+# src/desktop/cua-driver-pin.test.ts holds this block to them, so a bump changes both. Only the driver binary is kept,
+# off PATH: the daemon names it in INTENTIC_CUA_DRIVER, the desktop tools being the way in.
+ARG CUA_DRIVER_VERSION=0.69.0
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends dbus-daemon at-spi2-core \
+    && set -eu; arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) label=linux-x86_64; cua_sha=83103437af93b2b88ed191e4b06babb730ec5183f54da53430e61c5e7257dfee ;; \
+      arm64) label=linux-arm64; cua_sha=5c12fcbc68c249e831fac6f1073afee173ea83990fb7f01a89d72bf848a34dc4 ;; \
+      *) echo "Unsupported architecture for cua-driver: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/trycua/cua/releases/download/cua-driver-rs-v${CUA_DRIVER_VERSION}/cua-driver-rs-${CUA_DRIVER_VERSION}-${label}-binary.tar.gz" -o /tmp/cua-driver.tar.gz; \
+    echo "$cua_sha  /tmp/cua-driver.tar.gz" | sha256sum -c -; \
+    mkdir -p /opt/cua-driver; \
+    tar -xzf /tmp/cua-driver.tar.gz -C /opt/cua-driver cua-driver; \
+    rm /tmp/cua-driver.tar.gz; \
+    /opt/cua-driver/cua-driver --version

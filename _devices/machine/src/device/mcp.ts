@@ -11,6 +11,7 @@ import {
     shoot,
     type Shot,
 } from "@intentic/desktop-automation";
+import { markedShot } from "@intentic/desktop-automation/marks";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { SandboxResourcesAskFieldsSchema, SandboxShapeWhenSchema } from "@intentic/sandbox-contract/schemas/devices";
 import { createMcpServer, type McpTool, textResult, tool } from "@intentic/sandbox-contract/peer-mcp-server";
@@ -70,21 +71,27 @@ const NO_ARGS = z.object({});
 
 // A screenshot as the agent receives it: what it shows and how to read it, then the image. A whole-desktop shot
 // also places each display in it, which is how an agent on a wide multi-monitor desk finds the one to look closer at.
-const shotContent = async (shot: Shot, what: string): Promise<unknown[]> => {
+const shotContent = async (shot: Shot, what: string, legend?: string): Promise<unknown[]> => {
     frames.sent();
     // allow(silent-catch): the display layout only annotates the shot; a desktop that cannot list it still sends the picture
     const displays = what === "the whole desktop" ? await screenOf().displays().catch(() => []) : [];
     const placed = displays.length > 1 ? ` Displays: ${describeDisplays(displays, shot.frame)}.` : "";
     return [
-        { type: "text", text: `${describeShot(shot, what)}${placed}` },
+        { type: "text", text: `${describeShot(shot, what)}${placed}${legend === undefined ? "" : `\n${legend}`}` },
         { type: "image", data: shot.png.toString("base64"), mimeType: "image/png" },
     ];
 };
 
-const screenshotResult = async (scopes: DeviceScopes, target: ScreenshotTarget): Promise<Record<string, unknown>> => {
+// A plain screenshot, or with `marks` one numbering a window's controls, its legend's refs the device tool and ui_act
+// take. Reading the controls is looking, so it needs only `screen`, as ui_elements does.
+const screenshotResult = async (scopes: DeviceScopes, target: ScreenshotTarget, marks = false): Promise<Record<string, unknown>> => {
     assertScope(scopes, "screen");
     const screen = screenOf();
     const { region, what } = await regionFor(screen, frames, target);
+    if (marks) {
+        const marked = await markedShot(screen, frames, elementRefs, target, region, { pointerTool: "device" });
+        return { content: await shotContent(marked.shot, what, marked.legend), isError: false };
+    }
     return { content: await shotContent(await shoot(screen, frames, region), what), isError: false };
 };
 
@@ -352,7 +359,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     programTool({
         name: "device",
         description:
-            "Use this device's mouse and keyboard: click what is on the screen, type into the focused window, press a key combination, scroll, drag. Coordinates are PIXELS IN THE LATEST SCREENSHOT, whatever it showed (the whole desktop, one display, a window or a zoomed region): take one first, read them off it, and pass its id as `frame`. Better still, point at an element ref from ui_elements, which needs no coordinate at all. Every action answers with a fresh screenshot of the same part of the screen, or says the screen did not change. Typing a command that would delete needs the 'Run destructive commands' switch, as running it would, and keys that lock or leave the desktop are refused. Requires the 'Use the mouse and keyboard' permission, which is OFF unless the user turned it on. Prefer a command over the GUI when both would work: a command is exact, and a click is a guess about where something is.",
+            "Use this device's mouse and keyboard: click what is on the screen, type into the focused window, press a key combination, scroll, drag. Coordinates are PIXELS IN THE LATEST SCREENSHOT, whatever it showed (the whole desktop, one display, a window or a zoomed region): take one first, read them off it, and pass its id as `frame`. Better still, point at an element ref from ui_elements or a marked screenshot (screenshot with `marks`), which needs no coordinate at all. Every action answers with a fresh screenshot of the same part of the screen, or says the screen did not change. Typing a command that would delete needs the 'Run destructive commands' switch, as running it would, and keys that lock or leave the desktop are refused. Requires the 'Use the mouse and keyboard' permission, which is OFF unless the user turned it on. Prefer a command over the GUI when both would work: a command is exact, and a click is a guess about where something is.",
         // The owner's own mouse and keyboard: anything they could do at the desk, a terminal included.
         effect: "destructive",
         input: z.object({
@@ -371,7 +378,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
             coordinate: point.optional().describe("[x, y] in pixels of the latest screenshot; every pointer action needs this or `element`."),
             element: required
                 .optional()
-                .describe("An element ref from ui_elements, pointed at instead of a coordinate: exact, wherever the element now is."),
+                .describe("An element ref from ui_elements or a marked screenshot, pointed at instead of a coordinate: exact, wherever the element now is."),
             frame: required
                 .optional()
                 .describe(
@@ -394,7 +401,7 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     tool({
         name: "screenshot",
         description:
-            "Capture what is on this device's screen right now, as an image. Use it to read a dialog, check on a window, or see what the user is describing. A big or multi-monitor desktop is shrunk to fit what you can read whole, so small text may be unreadable: pass `display`, `window` or `region` to look closer at one part, at up to full resolution. Each screenshot has an id; coordinates you send to device are read in the latest one. Requires the 'See the screen' permission.",
+            "Capture what is on this device's screen right now, as an image. Use it to read a dialog, check on a window, or see what the user is describing. A big or multi-monitor desktop is shrunk to fit what you can read whole, so small text may be unreadable: pass `display`, `window` or `region` to look closer at one part, at up to full resolution. Each screenshot has an id; coordinates you send to device are read in the latest one. When what to click is unclear, pass `marks: true`: the window's controls are numbered on the image with a legend of element refs, which device and ui_act take instead of a guessed coordinate. Requires the 'See the screen' permission.",
         effect: "read",
         input: z
             .object({
@@ -404,11 +411,17 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
                     .tuple([z.number(), z.number(), z.number().positive(), z.number().positive()])
                     .optional()
                     .describe("[x, y, width, height] in pixels of the latest screenshot: zoom in on that part of it."),
+                marks: z
+                    .boolean()
+                    .optional()
+                    .describe(
+                        "Draw a numbered box on each control of the window (`window`, or the focused one) and list `[n] role \"name\" ref=…` for each: refs that device (`element`) and ui_act take. Needs the same element reader as ui_elements; without one the screenshot comes unmarked, saying why.",
+                    ),
             })
             .refine((args) => [args.display, args.window, args.region].filter((value) => value !== undefined).length <= 1, {
                 error: "Pass at most one of display, window and region: each names a different part of the screen.",
             }),
-        run: async ({ display, window, region }, scopes) =>
+        run: async ({ display, window, region, marks }, scopes) =>
             await screenshotResult(
                 scopes,
                 display !== undefined
@@ -418,12 +431,13 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
                       : region !== undefined
                         ? { kind: "region", rect: { x: region[0], y: region[1], width: region[2], height: region[3] } }
                         : { kind: "desktop" },
+                marks,
             ),
     }),
     tool({
         name: "ui_elements",
         description:
-            "The controls of a window, read from its accessibility tree: each button, field, checkbox, menu item and link with its role, name, value and a ref like kd12. Clicking by ref is exact where a coordinate read off a shrunk screenshot is a guess, and ui_act works on a window in the background without moving the mouse. Defaults to the focused window. Big windows list their first controls; pass `query` to find one by name or value. On Windows through UI Automation; on Linux and macOS through cua-driver where the owner installed it, and otherwise refused with how to install it, so use screenshot coordinates there. Requires the 'See the screen' permission.",
+            "The controls of a window, read from its accessibility tree: each button, field, checkbox, menu item and link with its role, name, value and a ref like kd12. Clicking by ref is exact where a coordinate read off a shrunk screenshot is a guess, and ui_act works on a window in the background without moving the mouse, so prefer refs to coordinates; screenshot with `marks` shows the same refs on the image. Defaults to the focused window. Big windows list their first controls; pass `query` to find one by name or value. On Windows through UI Automation; on Linux and macOS through cua-driver: the sandbox desktop has it; on a device the owner installs the version Intentic pins with `intentic-machine cua-driver install`, and until then it is refused saying so, so use screenshot coordinates there. Requires the 'See the screen' permission.",
         effect: "read",
         input: z.object({
             window: required.optional().describe("The window's id from list_windows. Default: the one with the keyboard."),
@@ -434,11 +448,11 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
     programTool({
         name: "ui_act",
         description:
-            "Act on an element from ui_elements without the pointer: invoke (press a button, follow a link), set_value (replace a field's text), toggle (a checkbox), expand/collapse (a menu, tree item or combo box), select (a list or tab item), or focus. Works on a background window and leaves the mouse where the user has it. An element offers only the actions ui_elements lists beside it. Answers with a fresh screenshot. Requires the 'Use the mouse and keyboard' permission.",
+            "Act on an element from ui_elements or a marked screenshot without the pointer: invoke (press a button, follow a link), set_value (replace a field's text), toggle (a checkbox), expand/collapse (a menu, tree item or combo box), select (a list or tab item), or focus. Works on a background window and leaves the mouse where the user has it. An element offers only the actions ui_elements lists beside it. Answers with a fresh screenshot. Requires the 'Use the mouse and keyboard' permission.",
         // A press can send, buy or delete as surely as a click.
         effect: "destructive",
         input: z.object({
-            element: required.describe("The element's ref from the latest ui_elements, like kd12."),
+            element: required.describe("The element's ref from the latest ui_elements or marked screenshot, like kd12."),
             action: z.enum(["invoke", "set_value", "toggle", "expand", "collapse", "select", "focus"]),
             value: z.string().optional().describe("The text set_value writes; required for set_value."),
         }),

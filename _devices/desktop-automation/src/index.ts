@@ -1,6 +1,7 @@
 import { linuxApps } from "./linux/apps-linux.js";
 import { windowsApps } from "./windows/apps-windows.js";
-import { CuaClient, cuaDesktop, findCuaDriver } from "./cua.js";
+import { CuaClient, CUA_INSTALL } from "./cua/cua-client.js";
+import { cuaDesktop, findCuaDriver } from "./cua/cua.js";
 import { windowsElements } from "./windows/elements-windows.js";
 import { linuxInput } from "./linux/input-linux.js";
 import { windowsInput } from "./windows/input-windows.js";
@@ -11,7 +12,10 @@ import { type Desktop, DesktopError, type Notice, type NoticeEvents } from "./ty
 
 export { windowsSession } from "./windows/apps-windows.js";
 export { PS_UTF8_OUTPUT, psText } from "./windows/powershell.js";
-export { CuaClient, cuaDesktop, cuaDriverCandidates, cuaKey, findCuaDriver, parseCuaElements, parseCuaWindows } from "./cua.js";
+export { CuaClient, CuaToolError } from "./cua/cua-client.js";
+export { cuaDesktop, cuaDriverCandidates, cuaKey, findCuaDriver, macGrantAdvice, parseCuaWindows } from "./cua/cua.js";
+export { cuaRole, parseCuaElements } from "./cua/cua-elements.js";
+export { CUA_DRIVER_MAC_APP, CUA_DRIVER_SIGNER, CUA_DRIVER_TAG, CUA_DRIVER_VERSION, cuaDriverAsset, type CuaDriverAsset, intenticCuaDriverPath } from "./cua/cua-pin.js";
 export { parseChord, windowsChord, wtypeArgs, xdotoolChord, type Chord, type Modifier } from "./keys.js";
 export { focusRefusal, isWindowId, looksLikeUrl, parseSessionJson, parseSwayTree, parseWindowsJson, parseWmctrl } from "./parse.js";
 export { capture, displays, frame, hasGraphicalSession, isWayland, pngSize } from "./screen.js";
@@ -80,19 +84,13 @@ export {
 // Without cua-driver, macOS and others: capture would work but input would not, so this errors instead of behaving
 // partially.
 const unsupported = async (): Promise<never> => {
-    throw new DesktopError(
-        `Controlling the screen on ${process.platform} needs cua-driver, and none is installed here.`,
-        "Install cua-driver (https://cua.ai/driver): curl -fsSL https://cua.ai/driver/install.sh | bash",
-    );
+    throw new DesktopError(`Controlling the screen on ${process.platform} needs cua-driver, and none is installed here.`, CUA_INSTALL);
 };
 
 // Linux's own tools have no element reader: AT-SPI answers only over D-Bus, which nothing here speaks without a native
 // module. Said as what to do instead, since the screenshot still works.
 const noElements = async (): Promise<never> => {
-    throw new DesktopError(
-        "Reading a window's controls here needs cua-driver, which is not installed. Use a screenshot and its coordinates.",
-        "Install cua-driver (https://cua.ai/driver): curl -fsSL https://cua.ai/driver/install.sh | bash",
-    );
+    throw new DesktopError("Reading a window's controls here needs cua-driver, which is not installed. Use a screenshot and its coordinates.", CUA_INSTALL);
 };
 
 export interface DesktopOptions {
@@ -123,7 +121,9 @@ const cuaClient = (env: NodeJS.ProcessEnv): CuaClient | undefined => {
 const wantsCua = (env: NodeJS.ProcessEnv): boolean => env["INTENTIC_DESKTOP_DRIVER"] === "cua";
 
 // Linux's own backend, reading a window's controls through cua-driver where it is installed. A window id from the
-// native list (an X window id) is matched to the driver's own (pid:window) by the X id they share.
+// native list (an X window id) is matched to the driver's own (pid:window) by the X id they share, and no window named
+// means the one the native list says has the keyboard: the driver's stacking order is not focus. The tree answers in
+// the driver's id, which is what `element` and `elementAct` are then called with.
 const linuxElements = (env: NodeJS.ProcessEnv): Pick<Desktop, "elements" | "element" | "elementAct"> => {
     const client = cuaClient(env);
     if (client === undefined) {
@@ -132,12 +132,13 @@ const linuxElements = (env: NodeJS.ProcessEnv): Pick<Desktop, "elements" | "elem
     const cua = cuaDesktop(client);
     return {
         elements: async (window) => {
-            if (window === undefined) {
-                return await cua.elements();
+            const wanted = window ?? (await linuxApps.windows()).find((candidate) => candidate.focused)?.id;
+            if (wanted === undefined) {
+                throw new DesktopError("No window has the keyboard; name one from the window list.");
             }
-            const matched = (await cua.windows()).find((candidate) => Number(candidate.id.split(":")[1]) === Number(window) || candidate.id === window);
+            const matched = (await cua.windows()).find((candidate) => Number(candidate.id.split(":")[1]) === Number(wanted) || candidate.id === wanted);
             if (matched === undefined) {
-                throw new DesktopError(`cua-driver does not see window ${window}. List the windows again.`);
+                throw new DesktopError(`cua-driver does not see window ${wanted}. List the windows again.`);
             }
             return await cua.elements(matched.id);
         },

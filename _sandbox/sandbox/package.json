@@ -27,6 +27,8 @@
         "e2e:capabilities": "INTENTIC_E2E_CAPABILITIES=1 suites conformance.e2e",
         "eval:automations": "suites --manual automation-requests.eval",
         "bench:agents": "tsx bench/agent-bench.ts",
+        "bench:browser-corpus": "tsx bench/browser-corpus-stats.ts",
+        "bench:browser-cost": "tsx bench/browser-cost.ts",
         "bench:guidance": "tsx bench/guidance-stats.ts",
         "bench:handoff": "tsx bench/handoff-bench.ts",
         "bench:home": "tsx bench/home-cost-stats.ts",

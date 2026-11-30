@@ -16,7 +16,11 @@ import {
 // sentence that gets built from such a read rather than from a list. Pure functions, testable without a desktop.
 
 // wmctrl -lGpx columns: nine fields, then the title is everything remaining on the line. `app` is the part of
-// `instance.Class` after the dot.
+// `instance.Class` after the dot. The class column may hold spaces inside parentheses: Chromium started with
+// --user-data-dir names its instance `chromium-browser (/tmp/profile)`, which split on spaces read the host as part of
+// the title and the app as `chromium-browser (/tmp/profile)` cut short (2026-11-30).
+const WMCTRL_ROW = /^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+((?:[^\s(]|\s*\([^)]*\))+)\s+(\S+)(?:\s+(\S.*))?$/;
+
 export const parseWmctrl = (output: string, focusedId?: string): WindowInfo[] =>
     output
         .split(/\r?\n/)
@@ -24,7 +28,7 @@ export const parseWmctrl = (output: string, focusedId?: string): WindowInfo[] =>
         .filter((line) => line !== "")
         .flatMap((line) => {
             // One regex instead of split-and-rejoin: padded columns cannot be rejoined and titles often contain spaces.
-            const fields = /^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)(?:\s+(\S.*))?$/.exec(line);
+            const fields = WMCTRL_ROW.exec(line);
             if (fields === null) {
                 return [];
             }

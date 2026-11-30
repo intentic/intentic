@@ -388,6 +388,24 @@ pub enum BrowserViewClientMessage {
     /// A fresh `media` now: the viewer must dial its media socket again and the token it holds has lapsed. Answered
     /// only where the window has a castd; elsewhere it is nothing.
     Media,
+    /// What the page shows at a point of the picture, for a person pointing something out to an agent: `x` and `y`
+    /// in the picture's own pixels, as a pointer event's, of a picture `picture` big as the viewer measured them.
+    /// Changes nothing on the page and needs no control of it, so a viewer only watching may ask; answered by
+    /// `inspected` under the same `id`.
+    Inspect {
+        id: u32,
+        x: f64,
+        y: f64,
+        picture: PictureSize,
+    },
+    /// A sharp still of `rect`, in the picture's own pixels of a picture `picture` big; answered by `captured` under
+    /// the same `id`. Grabbed off the display where the window has one, so the page is not touched; a browser with no
+    /// display is asked for the rectangle from its compositor.
+    Capture {
+        id: u32,
+        rect: PictureRect,
+        picture: PictureSize,
+    },
 }
 
 /// Which decoder a picture needs.
@@ -429,6 +447,42 @@ pub struct PictureRect {
     pub y: f64,
     pub width: f64,
     pub height: f64,
+}
+
+/// A width and a height, in whichever pixels the message that carries it names.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[ts(export, export_to = "browser-wire.ts")]
+pub struct PictureSize {
+    pub width: f64,
+    pub height: f64,
+}
+
+/// The element a point of the picture lands on, as an agent would find it again: what it is to a screen reader
+/// (`role`, `name`), what it says (`text`, trimmed), its `tag`, a CSS `selector` that matches it alone in its
+/// document, a Playwright locator (`getByRole`, `getByLabel`, … or `locator(css)`), its border box in the page's
+/// CSS pixels from the top-left of the viewport (`bounds`), and the address of the frame it is in when that is not
+/// the page itself.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[cfg_attr(test, derive(schemars::JsonSchema))]
+#[ts(export, export_to = "browser-wire.ts")]
+pub struct InspectedElement {
+    pub tag: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub role: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text: Option<String>,
+    pub selector: String,
+    pub locator: String,
+    pub bounds: PictureRect,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub frame: Option<String>,
 }
 
 /// What a browser view socket sends as JSON text; the pictures travel as binary messages, each starting with one of
@@ -495,6 +549,29 @@ pub enum BrowserViewServerMessage {
         /// open is not closed by it. A JSON number: milliseconds since the epoch stay far inside a double's exact range.
         #[ts(type = "number")]
         expires_at: u64,
+    },
+    /// What `inspect` found, under its `id`: the page's address and title, its viewport in CSS pixels (what
+    /// `bounds` are in, and what maps them back onto the picture), and the element at the point. No `element` where
+    /// there is none: no page in front, a point off it, a page mid-navigation.
+    Inspected {
+        id: u32,
+        url: String,
+        title: String,
+        viewport: PictureSize,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        element: Option<InspectedElement>,
+    },
+    /// The still `capture` asked for, under its `id`: the image as base64 (`data`) of type `mime`, both absent when
+    /// none could be taken.
+    Captured {
+        id: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        mime: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        data: Option<String>,
     },
 }
 
@@ -1177,6 +1254,59 @@ mod tests {
             })
             .unwrap(),
             r#"{"type":"gone","pageId":"p1"}"#
+        );
+        let inspect: BrowserViewClientMessage = serde_json::from_str(
+            r#"{"type":"inspect","id":4,"x":12,"y":30.5,"picture":{"width":1280,"height":800}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            inspect,
+            BrowserViewClientMessage::Inspect {
+                id: 4,
+                x: 12.0,
+                y: 30.5,
+                picture: PictureSize {
+                    width: 1280.0,
+                    height: 800.0
+                },
+            }
+        );
+        assert_eq!(
+            serde_json::to_string(&BrowserViewServerMessage::Inspected {
+                id: 4,
+                url: "https://a.test/".into(),
+                title: "A".into(),
+                viewport: PictureSize {
+                    width: 640.0,
+                    height: 400.0
+                },
+                element: Some(InspectedElement {
+                    tag: "button".into(),
+                    role: Some("button".into()),
+                    name: Some("Save".into()),
+                    text: None,
+                    selector: "#save".into(),
+                    locator: "getByRole('button', { name: 'Save' })".into(),
+                    bounds: PictureRect {
+                        x: 1.0,
+                        y: 2.0,
+                        width: 30.0,
+                        height: 20.0
+                    },
+                    frame: None,
+                }),
+            })
+            .unwrap(),
+            r##"{"type":"inspected","id":4,"url":"https://a.test/","title":"A","viewport":{"width":640.0,"height":400.0},"element":{"tag":"button","role":"button","name":"Save","selector":"#save","locator":"getByRole('button', { name: 'Save' })","bounds":{"x":1.0,"y":2.0,"width":30.0,"height":20.0}}}"##
+        );
+        assert_eq!(
+            serde_json::to_string(&BrowserViewServerMessage::Captured {
+                id: 5,
+                mime: None,
+                data: None
+            })
+            .unwrap(),
+            r#"{"type":"captured","id":5}"#
         );
     }
 

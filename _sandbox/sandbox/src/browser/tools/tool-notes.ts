@@ -23,24 +23,53 @@ const NAVIGATE_NOTE =
     "file:// URLs are refused. Serve the directory over http instead (for example `python3 -m http.server 8000 --bind " +
     "127.0.0.1` run in it) and open http://localhost:8000/: WASM, module scripts and WebGPU need an http origin anyway.";
 
+// The backends run with the `vision` capability (browser-tools.ts BROWSER_CAPS), and a screenshot taken at the default
+// `scale: "css"` is the viewport in CSS pixels whatever the screen's pixel ratio: the space the mouse tools take, the
+// snapshot's `boxes` are in, and Playwright's page.mouse acts in. Upstream says a screenshot cannot be acted on, which was
+// true only while the coordinate tools were off.
+const SCREENSHOT_NOTE =
+    "A point read off this picture is where browser_mouse_click_xy, browser_mouse_move_xy and browser_mouse_drag_xy act: " +
+    "at the default `scale: \"css\"` its pixels are the viewport's CSS pixels, top-left 0,0, whatever the screen's pixel " +
+    "ratio (not so with `fullPage`, whose y runs down the whole page, or `scale: \"device\"`, which multiplies by the " +
+    "ratio). The answer says the picture's size: if the image reaches you smaller, scale a point up to it. Act by ref " +
+    "(browser_click and the rest, refs from browser_snapshot) whenever the element is in the snapshot: " +
+    "a ref follows the element through layout shifts and scrolling, a coordinate does not. Coordinates are for what no " +
+    "snapshot names: a canvas or WebGL game, a map, a chart, a custom-drawn widget, an element the snapshot misses. " +
+    "`annotate: true` numbers every visible interactive element on the picture and lists each number's role, name, ref " +
+    "and centre.";
+
+const COORDINATES_NOTE =
+    "Coordinates are the viewport's CSS pixels, top-left 0,0: read them off browser_take_screenshot (default scale) or " +
+    "a browser_snapshot `[box=x,y,width,height]`. Prefer browser_click on a ref when the element is in the snapshot; " +
+    "this is for a canvas, WebGL, a map or anything else no ref reaches.";
+
 const NOTES = new Map<string, string>([
     ["browser_navigate", `${NAVIGATE_NOTE} ${SOFTWARE_NOTE}`],
-    ["browser_take_screenshot", SOFTWARE_NOTE],
+    ["browser_take_screenshot", `${SCREENSHOT_NOTE} ${SOFTWARE_NOTE}`],
     ["browser_evaluate", SOFTWARE_NOTE],
     ["browser_run_code_unsafe", RUN_CODE_NOTE],
+    ["browser_mouse_click_xy", COORDINATES_NOTE],
+    ["browser_mouse_move_xy", COORDINATES_NOTE],
+    ["browser_mouse_drag_xy", COORDINATES_NOTE],
 ]);
+
+// Upstream sentences a note contradicts, cut before the note is added: a description saying both "you can't act on the
+// screenshot" and "a point on it is where the mouse tools act" leaves a model to pick one.
+const CONTRADICTED = new Map<string, RegExp>([["browser_take_screenshot", /\s*You can't perform actions based on the screenshot[^.]*\./u]]);
 
 const DescribedSchema = z.looseObject({ description: z.string().min(1) });
 
-/** The listed tools, each one a note answers with that note after upstream's description. */
+/** The listed tools, each one a note answers with that note after upstream's description, less what the note contradicts. */
 export const withSandboxNotes = (tools: readonly McpToolSchema[]): McpToolSchema[] =>
     tools.map((tool) => {
         const note = NOTES.get(tool.name);
         if (note === undefined) {
             return tool;
         }
-        const upstream = DescribedSchema.safeParse(tool);
-        return { ...tool, description: upstream.success ? `${upstream.data.description}\n\n${note}` : note };
+        const upstream = DescribedSchema.safeParse(tool).data?.description ?? "";
+        const contradicted = CONTRADICTED.get(tool.name);
+        const kept = contradicted === undefined ? upstream : upstream.replace(contradicted, "");
+        return { ...tool, description: kept === "" ? note : `${kept}\n\n${note}` };
     });
 
 const FileNavigationSchema = z.looseObject({

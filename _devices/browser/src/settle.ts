@@ -59,9 +59,11 @@ export interface SettleClock {
     readonly sleep: (ms: number) => Promise<void>;
 }
 
-// Evaluates a script in the page, answering what its promise resolved to (a string or a boolean for these scripts).
+// Evaluates a script in the page, answering what its promise resolved to (a string or a boolean for these scripts), or
+// DIALOG_HELD when a JavaScript dialog opened instead: the page is held until it is answered, so there is nothing to wait for.
 export type RunInPage = (script: string) => Promise<PageAnswer>;
 export type PageAnswer = string | boolean | undefined;
+export const DIALOG_HELD = "dialog";
 
 const realClock: SettleClock = { now: Date.now, sleep: async (ms) => await sleep(ms) };
 
@@ -85,7 +87,7 @@ const untilAnswered = async (run: RunInPage, script: (remainingMs: number) => st
 export const settleAfterAction = async (run: RunInPage, clock: SettleClock = realClock): Promise<void> => {
     const deadline = clock.now() + ACTION_SETTLE_MAX_MS;
     const outcome = await untilAnswered(run, quietScript, ACTION_SETTLE_MAX_MS, clock);
-    if (outcome === "quiet" || outcome === "cap") {
+    if (outcome === "quiet" || outcome === "cap" || outcome === DIALOG_HELD) {
         return;
     }
     await untilAnswered(run, parsedScript, deadline - clock.now(), clock);

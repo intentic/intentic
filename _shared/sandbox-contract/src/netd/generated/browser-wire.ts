@@ -37,7 +37,7 @@ export type BrowserViewClientMessage = { "type": "mouse", action: PointerAction,
 /**
  * Which button changed, in DOM numbering (0 left, 1 middle, 2 right, 3 back, 4 forward).
  */
-button?: number, buttons?: number, clickCount?: number, ctrl?: boolean, shift?: boolean, alt?: boolean, deltaX?: number, deltaY?: number, } | { "type": "text", text: string, raw?: boolean, } | { "type": "key", key: string, ctrl?: boolean, shift?: boolean, alt?: boolean, raw?: boolean, } | { "type": "selection" } | { "type": "selectOption", index: number, } | { "type": "bind", pageId: string, } | { "type": "navigate", url: string, pageId?: string, } | { "type": "back" } | { "type": "forward" } | { "type": "reload" } | { "type": "stop" } | { "type": "newTab", url?: string, } | { "type": "closeTab", pageId: string, } | { "type": "resize", width: number, height: number, } | { "type": "keyframe" } | { "type": "emulate", device?: EmulatedDevice, } | { "type": "dialog", accept: boolean, text?: string, } | { "type": "pause" } | { "type": "resume" } | { "type": "done" } | { "type": "ping" } | { "type": "media" };
+button?: number, buttons?: number, clickCount?: number, ctrl?: boolean, shift?: boolean, alt?: boolean, deltaX?: number, deltaY?: number, } | { "type": "text", text: string, raw?: boolean, } | { "type": "key", key: string, ctrl?: boolean, shift?: boolean, alt?: boolean, raw?: boolean, } | { "type": "selection" } | { "type": "selectOption", index: number, } | { "type": "bind", pageId: string, } | { "type": "navigate", url: string, pageId?: string, } | { "type": "back" } | { "type": "forward" } | { "type": "reload" } | { "type": "stop" } | { "type": "newTab", url?: string, } | { "type": "closeTab", pageId: string, } | { "type": "resize", width: number, height: number, } | { "type": "keyframe" } | { "type": "emulate", device?: EmulatedDevice, } | { "type": "dialog", accept: boolean, text?: string, } | { "type": "pause" } | { "type": "resume" } | { "type": "done" } | { "type": "ping" } | { "type": "media" } | { "type": "inspect", id: number, x: number, y: number, picture: PictureSize, } | { "type": "capture", id: number, rect: PictureRect, picture: PictureSize, };
 
 /**
  * What a browser view socket sends as JSON text; the pictures travel as binary messages, each starting with one of
@@ -48,7 +48,7 @@ export type BrowserViewServerMessage = { "type": "ready", kind: PictureKind, wid
  * When the token stops being accepted for a new connection, in milliseconds since the epoch. A socket already
  * open is not closed by it. A JSON number: milliseconds since the epoch stay far inside a double's exact range.
  */
-expiresAt: number, };
+expiresAt: number, } | { "type": "inspected", id: number, url: string, title: string, viewport: PictureSize, element?: InspectedElement, } | { "type": "captured", id: number, mime?: string, data?: string, };
 
 /**
  * What a clipboard holds, either way across a media socket: plain text, HTML, and a PNG (base64), any of them absent.
@@ -65,6 +65,15 @@ export type EdgeVerdict = "no-tunnel" | "unknown-sandbox" | "dropped";
  * the user agent it sends.
  */
 export type EmulatedDevice = { width: number, height: number, mobile: boolean, userAgent?: string, };
+
+/**
+ * The element a point of the picture lands on, as an agent would find it again: what it is to a screen reader
+ * (`role`, `name`), what it says (`text`, trimmed), its `tag`, a CSS `selector` that matches it alone in its
+ * document, a Playwright locator (`getByRole`, `getByLabel`, … or `locator(css)`), its border box in the page's
+ * CSS pixels from the top-left of the viewport (`bounds`), and the address of the frame it is in when that is not
+ * the page itself.
+ */
+export type InspectedElement = { tag: string, role?: string, name?: string, text?: string, selector: string, locator: string, bounds: PictureRect, frame?: string, };
 
 /**
  * Whether a key event presses, releases, or does both.
@@ -97,6 +106,11 @@ export type NodeLink = "starting" | "up" | "restarting";
 export type PictureKind = "video" | "frames";
 
 export type PictureRect = { x: number, y: number, width: number, height: number, };
+
+/**
+ * A width and a height, in whichever pixels the message that carries it names.
+ */
+export type PictureSize = { width: number, height: number, };
 
 /**
  * What a pointer event did.

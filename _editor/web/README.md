@@ -650,6 +650,19 @@ flowchart LR
   library, searchable, each bookmark edited or removed in place and dragged to a new place or folder. They feed the
   address bar: a bookmark is found never visited, ranks above plain history at an equal match, and its icon, or an open
   tab's for the same site, is drawn on its row.
+  Point, beside Take over in a web window's toolbar (`features/browsers/pointing/`), lets the person show the agent
+  something on the page. While it is on the page takes no input: a layer over the picture takes every pointer event,
+  hovering draws the box and the name of the element under the pointer, a click picks that element and a drag picks an
+  area, each numbered, with a note of its own and one for the set. Escape or Done leaves; Point and Take over are never
+  on together (pointing hands a taken-over window back, taking over ends pointing). Send to chat puts the set into the
+  composer of the conversation whose agent opened the window (the chat in focus for the person's own window) through
+  the queue a dropped file takes (`features/chat/drafts/pendingAttachments.ts`, wired in `shell/browserAgents.ts`): one
+  PNG per pick, the element outlined and numbered, and a text block with the page and, per pick, its role and name,
+  text, a CSS selector, a Playwright locator and its box in CSS px. Nothing is sent until the person sends it. The page
+  is read over the window's own socket (`inspect` and `capture`, `pointing/viewAsks.ts`), answered by the daemon's
+  `browser/pointing/` from CDP on the page the picture shows, which changes nothing on the page, so an agent driving the
+  same tab is not disturbed; each pick's still is taken as it is picked, since that agent may change the page before
+  the set is sent.
   _2026-10-08: the Preview and Desktop views became tabs of Browsers. Both had been a screen of their own for one kind
   of live thing, with a picker standing in for tabs; `/preview` and `/desktop` redirect to their tabs._
 - **The browser tab.** `shell/browser-tab/` (its chimes and preferences in `workbench/browser-tab/`) shows the fleet's

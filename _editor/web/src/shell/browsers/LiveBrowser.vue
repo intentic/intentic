@@ -60,6 +60,11 @@ import DownloadsButton from "../../features/browsers/downloads/DownloadsButton.v
 import PageAsks from "../../features/browsers/siteInfo/PageAsks.vue";
 import PageToolsMenu from "../../features/browsers/devtools/PageToolsMenu.vue";
 import DevToolsPanel from "../../features/browsers/devtools/DevToolsPanel.vue";
+import { usePointing } from "../../features/browsers/pointing/usePointing";
+import { chatTarget } from "../../features/browsers/pointing/chatHandoff";
+import PointLayer from "../../features/browsers/pointing/PointLayer.vue";
+import PointPanel from "../../features/browsers/pointing/PointPanel.vue";
+import PointToggle from "../../features/browsers/pointing/PointToggle.vue";
 
 // EVERYTHING LIVE THE SANDBOX SHOWS, AS TABS OF ONE BROWSER: the live apps its dev servers serve (framed straight from
 // them, not streamed), the windows of its own Chromium (streamed), its desktop and each window on that desktop
@@ -133,6 +138,9 @@ const selected = computed<string | undefined>(() => {
     )?.name;
 });
 const view = useBrowserView(selected, { visible: computed(() => seen.value && webInFront.value) });
+// Point mode: the person shows the agent an element or an area of the page (pointing/), which takes no input meanwhile.
+const pictureSize = computed(() => ({ width: view.viewWidth.value, height: view.viewHeight.value }));
+const pointing = usePointing({ view: { inspect: view.inspect, capture: view.capture, size: () => pictureSize.value }, picture: () => shownPicture.value });
 // The window as the newer of its two copies has it: the browsers list's, or the one its own socket sent.
 const current = computed(() => freshestWindow(windows.value.find((session) => session.name === selected.value), view.session.value));
 // Its pages in the strip's order, a tab just dragged already at its new place (tabVerbs.ts).
@@ -151,7 +159,7 @@ watch(agentDriving, (driving, before) => {
     }
 });
 // Everything the person does to the page goes through only when this is true; the view sends nothing otherwise.
-const interactive = computed(() => current.value !== undefined && (!agentDriving.value || tookOver.value));
+const interactive = computed(() => current.value !== undefined && !pointing.on.value && (!agentDriving.value || tookOver.value));
 // Re-said on every window change too: the view resets its own gate whenever it dials another window.
 watch(
     [interactive, () => current.value?.name],
@@ -905,6 +913,7 @@ const tools = useWindowTools({ window: current, page: activePage, usable: intera
 // Stepping in while an agent drives, and handing the window back to it. Escape is not an exit, keyIntent forwards it
 // to the page.
 const takeOver = (): void => {
+    pointing.stop();
     tookOver.value = true;
     watchHint.value = false;
     stageEl.value?.focus();
@@ -912,6 +921,18 @@ const takeOver = (): void => {
 const handBack = (): void => {
     tookOver.value = false;
 };
+// Pointing and taking over are one or the other: pointing hands a window taken over back, taking over ends pointing.
+const togglePointing = (): void => {
+    if (pointing.on.value) {
+        pointing.stop();
+        return;
+    }
+    tookOver.value = false;
+    watchHint.value = false;
+    pointing.start();
+};
+// Where the picks go: the conversation whose agent opened the window, or the chat in focus for the person's own.
+const pointTarget = computed(() => chatTarget(current.value?.owner));
 
 // A click on a page an agent is driving does nothing, which a browser never does; so it says why, once, and offers to
 // step in right where the click landed. Gone by itself, since the click was most likely just a look.
@@ -1000,6 +1021,7 @@ const queueOpen = ref(false);
 watch(selected, () => {
     pickedPage.value = undefined;
     tookOver.value = false;
+    pointing.reset();
     helpNote.value = ``;
     helpOpen.value = true;
     watchHint.value = false;
@@ -1334,6 +1356,8 @@ const { floats } = useBrowsersFloating();
                         </button>
                     </template>
                 </template>
+                <!-- Point mode, beside taking over and never on with it: what is picked here goes to the chat, not the page. -->
+                <PointToggle v-if="current" :pointing="pointing" :compact="compact" @toggle="togglePointing" />
             </template>
 
             <LiveSound v-if="webInFront && view.media?.sound.available.value" :sound="view.media.sound" />
@@ -1487,6 +1511,7 @@ const { floats } = useBrowsersFloating();
                             </div>
                         </template>
                     </PreviewStage>
+                    <PointLayer v-if="pointing.on.value" :pointing="pointing" :picture="pictureEl" :stage="stageEl" :size="pictureSize" />
                     <StreamStats v-if="streamStatsShown && view.kind.value === 'media' && view.media" :media="view.media" />
                     <div v-if="view.status.value" class="absolute inset-0 flex items-center justify-center px-4">
                         <span class="rounded-md bg-card px-2 py-1 text-center text-xs text-muted">{{ view.statusWithElapsed.value }}</span>
@@ -1556,6 +1581,8 @@ const { floats } = useBrowsersFloating();
                 <PageAsks v-if="current" :tools="tools" :dialog="current.dialog" @dialog="view.answerDialog" />
                 <!-- While stepped in, the page rings: a keystroke now lands in the agent's way. -->
                 <div v-if="steppedIn" class="pointer-events-none absolute inset-0 z-[2] ring-2 ring-inset ring-primary-500" />
+                <!-- Pointing: what it is, how to leave, and what is picked so far, over the picture the layer takes. -->
+                <PointPanel v-if="current && pointing.on.value" :pointing="pointing" :target="pointTarget" />
 
                 <!-- Said once on a click that went nowhere: the agent has this window, and the way to step in. -->
                 <Transition

@@ -8,9 +8,12 @@ import { networkCallOf, networkCallRefusal, redactNetworkAnswer } from "./networ
 import { placeArtifact, placedNote, SCREENSHOT_VERB, writesFilename } from "../cast/browser-artifacts.js";
 import { describeBoundedWait, pauseOf, sendBoundingWait } from "./bounded-wait.js";
 import { withSignedInDoor } from "./account-hosts.js";
+import { createPageFeedback, withPageFeedbackSchemas } from "./page/page-feedback.js";
 import { fileUrlRefusal, withSandboxNotes } from "./tool-notes.js";
 import { settleTargets } from "./element-targets.js";
 import { callWebmcp, WEBMCP_CALL_SCHEMA, WEBMCP_CALL_TOOL, type WebmcpTarget, webmcpTargetOf } from "./webmcp-call.js";
+import { appAttachmentOf, type AttachRouter } from "./apps/app-attach.js";
+import { wantsAnnotation, withAnnotatedScreenshots, withAnnotateParameter } from "./vision/annotated-screenshot.js";
 
 // One MCP server standing in for every browser a turn may drive, hosted in this daemon and reached over HTTP, so a
 // session costs no router process of its own. Each tool takes an `account`, resolved through the turn's manifest to an
@@ -62,6 +65,9 @@ export interface RouterManifest {
     // navigation there still runs, and its answer opens by naming the account's own browser, since this one shows that
     // site's login wall and a turn reading the wall concludes the account is signed out.
     readonly coveredHosts?: Readonly<Record<string, string>>;
+    // The credential-free browser's alone: it offers browser_connect, which points its tools at a Chromium-based app in
+    // this sandbox (apps/app-attach.ts). Needs RouterDeps.attach.
+    readonly appAttach?: boolean;
 }
 
 // One screenshot a backend answered for, handed to RouterDeps.screenshotTaken.
@@ -90,6 +96,9 @@ export interface RouterDeps {
     // What a window castd streams answers itself (media/agent-capture.ts, media/agent-recording.ts); absent, every call
     // goes to its backend.
     readonly castd?: RouterCastd;
+    // The backend attached to an app's DevTools browser socket (browser-tools.ts prepareAttachedApp); absent offers no
+    // browser_connect.
+    readonly attach?: (socket: string) => Promise<Prepared>;
 }
 
 // A screenshot of the viewport and a bare pause, answered off castd when the owner's window has one (undefined sends
@@ -113,7 +122,8 @@ const tellBrowsed = (castd: RouterCastd | undefined, open: boolean, owner: strin
 // The answer castd gives a call, or undefined for one it does not take (anything but a viewport screenshot or a bare
 // pause, or a window it does not stream).
 const castdAnswer = async (castd: RouterCastd | undefined, owner: string, params: NonNullable<RpcMessage["params"]>): Promise<RpcMessage | undefined> => {
-    if (castd === undefined) {
+    // A numbered screenshot is the backend's picture of the page its snapshot measured (vision/annotated-screenshot.ts).
+    if (castd === undefined || wantsAnnotation(params)) {
         return undefined;
     }
     const pause = pauseOf(params);
@@ -272,6 +282,17 @@ const forward = async (wire: Wire, backend: Backend, params: NonNullable<RpcMess
     }
 };
 
+// What an attached app (apps/app-attach.ts) reaches of its router: a line to one backend, ending one backend's process (for an
+// attached app its @playwright/mcp, never the app itself), and whether the router is closed.
+const attachRouterOf = (backends: Map<string, Backend>, line: AttachRouter["line"], closed: () => boolean): AttachRouter => ({
+    line,
+    end: (owner) => {
+        backends.get(owner)?.child.kill("SIGTERM");
+        backends.delete(owner);
+    },
+    closed,
+});
+
 export interface BrowserRouter {
     // Answers one client message; undefined for a notification, which expects none. `signal` is the HTTP request's
     // own: a client that hung up takes its in-flight call with it.
@@ -284,12 +305,16 @@ export interface BrowserRouter {
 
 export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps): BrowserRouter => {
     const backends = new Map<string, Backend>();
+    // Snapshots cut as asked, actions answered with what they changed, a covered element refused at once (page/).
+    const pages = createPageFeedback(deps.outputDir);
     // Owner to the bring-up in flight, so two racing first calls prepare, and spawn, once.
     const preparing = new Map<string, Promise<{ readonly backend: Backend } | { readonly refusal: string }>>();
     // Client request id to the backend call it became, so a cancellation chases its call.
     const inflight = new Map<string | number, { readonly backend: Backend; readonly id: number }>();
     let clientInitialize: Record<string, unknown> | undefined;
     let closed = false;
+    // An app browser_connect attached this server to (apps/app-attach.ts): its backend is one more owner here, under its own key.
+    const app = appAttachmentOf(manifest.appAttach === true ? deps.attach : undefined, manifest.conversationId);
 
     const send = (backend: Backend, message: RpcMessage): void => {
         try {
@@ -385,8 +410,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         if (pending !== undefined) {
             return pending;
         }
-        const started = deps
-            .prepare(owner, port)
+        const started = (app.prepare(owner) ?? deps.prepare(owner, port))
             .catch((error: unknown) => ({ refusal: `${owner}: that browser could not be started (${errorMessage(error)})` }))
             .then((prepared) => {
                 if ("refusal" in prepared) {
@@ -414,12 +438,18 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         return { send: (sent: CallParams, bound: AbortSignal | undefined = signal) => forward({ request, send, inflight }, ready.backend, sent, clientId, bound) };
     };
 
+    const attachRouter = attachRouterOf(backends, lineFor, () => closed);
+
     const call = async (message: RpcMessage, signal: AbortSignal | undefined): Promise<RpcMessage> => {
+        const attaching = await app.handle(message, attachRouter, signal);
+        if (attaching !== undefined) {
+            return attaching;
+        }
         // `account` is stripped either way: a sole-owner router never declared it, so one passed anyway is noise the
         // real server would reject.
         const { account, ...rest } = (message.params?.["arguments"] ?? {}) as Record<string, unknown>;
-        const owner = manifest.soleOwner ?? (typeof account === "string" ? manifest.accounts[account] : undefined);
-        const reserved = owner === undefined ? undefined : manifest.owners[owner];
+        const owner = app.owner() ?? manifest.soleOwner ?? (typeof account === "string" ? manifest.accounts[account] : undefined);
+        const reserved = owner === undefined ? undefined : (manifest.owners[owner] ?? app.reserved(owner));
         if (owner === undefined || reserved === undefined) {
             return toolRefusal(
                 message.id,
@@ -455,12 +485,13 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         if ("refusal" in ready) {
             return toolRefusal(message.id, ready.refusal);
         }
-        const toBackend = ready.send;
-        // A page tool is looked up in the page as it stands (webmcp-call.ts); a timed text wait goes as the text wait it
-        // means, answering the moment the text is there (bounded-wait.ts).
+        // A numbered screenshot is several backend calls (vision/annotated-screenshot.ts); a page tool is looked up in the
+        // page as it stands (webmcp-call.ts); a timed text wait answers the moment the text is there (bounded-wait.ts).
+        const toBackend = withAnnotatedScreenshots(ready.send, deps.outputDir);
         const answer =
             webmcp === undefined
-                ? ((await castdAnswer(deps.castd, owner, params)) ?? (await sendBoundingWait(params, signal, toBackend)))
+                ? ((await castdAnswer(deps.castd, owner, params)) ??
+                  (await pages.send(owner, params, (sent) => sendBoundingWait(sent, signal, toBackend), toBackend)))
                 : await callWebmcp(webmcp, params, toBackend, deps.webmcpGraceMs);
         if (webmcp === undefined && message.params?.["name"] === SCREENSHOT_VERB && answer.error === undefined) {
             deps.screenshotTaken?.({ owner, conversationId: manifest.conversationId, params: message.params, answer });
@@ -490,12 +521,12 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
             case "tools/list":
                 try {
                     const probed = await deps.toolSchemas();
-                    const listed = withSandboxNotes(describeBoundedWait(probed));
-                    const tools = listed.some((tool) => tool.name === WEBMCP_CALL_TOOL) ? listed : [...listed, WEBMCP_CALL_SCHEMA];
+                    const listed = withAnnotateParameter(withSandboxNotes(describeBoundedWait(probed)));
+                    const tools = app.tools(listed.some((tool) => tool.name === WEBMCP_CALL_TOOL) ? listed : [...listed, WEBMCP_CALL_SCHEMA]);
                     return {
                         jsonrpc: "2.0",
                         id: message.id ?? null,
-                        result: { tools: manifest.soleOwner !== undefined ? tools : withAccountParameter(tools) },
+                        result: { tools: withPageFeedbackSchemas(manifest.soleOwner !== undefined ? tools : withAccountParameter(tools)) },
                     };
                 } catch (error) {
                     return rpcError(message.id, -32603, `browser tools unavailable: ${errorMessage(error)}`);
@@ -521,6 +552,7 @@ export const createBrowserRouter = (manifest: RouterManifest, deps: RouterDeps):
         handle,
         close: () => {
             closed = true;
+            app.close();
             deps.castd?.closed(manifest.conversationId);
             for (const backend of backends.values()) {
                 backend.child.kill("SIGTERM");

@@ -158,15 +158,25 @@ export const unlistedPhones = (facts: Facts, { unlisted }: OwnPhoneReach): strin
     `${serverPrefix(facts, unlisted[0] ?? "phone")} tools. Tell the owner to scan the code on that phone's capability card with ` +
     `the phone (Connect on the card) rather than looking for another way onto it.`;
 
+// What every sandbox browser answers beyond upstream's tools (browser/tools/page/page-feedback.ts): an action's answer
+// says what it changed, a long page's snapshot comes back as its controls, and a covered element fails at once. Said once
+// here, briefly, since each tool's description says it again where it is called.
+const pageReading =
+    "Each click, type, key or navigation answers with a Changes section saying what appeared, went or changed on the page, " +
+    "by ref, so a new snapshot after one is rarely needed. A long page's `browser_snapshot` comes back as its controls only: " +
+    '`query` finds text anywhere in it, `mode: "full"` returns everything. A click on something a dialog, banner or overlay ' +
+    "covers fails at once naming the cover: clear that first. ";
+
 // The turn's browsers, which are not interchangeable: the credential-free `web` one, the signed-in accounts' `browser`
 // server, and (in its own paragraph) the owner's own. A turn that mixed the first two up met X's login wall in `web`,
 // read it as the account being signed out, and went to the owner's browser next (2026-10-25).
 export const browserFull = (facts: GuidanceFacts): string => {
     const anonymous = facts.anonymousBrowser !== false;
-    const web = anonymous
-        ? `You have a real browser, \`web\`: ${toolsOf(facts, "web", ["browser_navigate", "browser_take_screenshot"])} and the rest.` +
-          `${loadedWith(facts, "it", "+browser")} Use it for pages that need JavaScript and to LOOK at web UI you changed. `
-        : ``;
+    const web =
+        (anonymous
+            ? `You have a real browser, \`web\`: ${toolsOf(facts, "web", ["browser_navigate", "browser_take_screenshot"])} and the rest.` +
+              `${loadedWith(facts, "it", "+browser")} Use it for pages that need JavaScript and to LOOK at web UI you changed. `
+            : ``) + pageReading;
     const accounts = facts.browserAccounts
         ? ` ${anonymous ? "That browser holds no identity. " : ""}To act as one of this sandbox's signed-in accounts, use the ` +
           `\`browser\` server: ${toolName(facts, "browser", "browser_navigate")} and the rest take an \`account\` argument` +
@@ -176,18 +186,34 @@ export const browserFull = (facts: GuidanceFacts): string => {
           `the owner's own browser; a login page in the \`browser\` server means the session expired: ` +
           `${toolName(facts, "accounts", "request_help")}.`
         : ``;
+    // A canvas or WebGL page has nothing in its snapshot to click, and agents fell back to writing Playwright into
+    // browser_run_code_unsafe (2026-11-30); the backends now carry the coordinate tools (browser-tools.ts BROWSER_CAPS).
     return (
         `${web}Screenshots land in ${facts.browserOutputDir ?? ""}. \`browser_evaluate\` waits as long as the page does, ` +
-        `so give an in-page wait its own deadline.${accounts}`
+        `so give an in-page wait its own deadline. On a canvas, WebGL game, map or chart the snapshot cannot name, act at ` +
+        `a point read off \`browser_take_screenshot\` (its pixels are the viewport's CSS pixels) with ` +
+        `\`browser_mouse_click_xy\` and the other \`_xy\` tools; \`annotate: true\` on the screenshot numbers each ` +
+        `interactive element with its ref. Whatever the snapshot does name, click by ref.${accounts}`
     );
 };
+
+// A Chromium-based app (an Electron app on the sandbox's desktop) read and driven by ref through `web`'s own tools once
+// browser_connect attaches them to its DevTools port (browser/tools/apps/app-attach.ts), rather than by screenshot pixels.
+export const appAttachFull = (facts: Facts): string =>
+    "An app built on Chromium, such as an Electron app you build or run on the sandbox's desktop, is driven like a page " +
+    "rather than by screenshot pixels: start it with `--remote-debugging-port=9222` (as root, Electron also needs " +
+    `\`--no-sandbox\`), then ${toolName(facts, "web", "browser_connect")} with that port points the \`web\` tools at its ` +
+    `windows, snapshot and refs included, until ${toolName(facts, "web", "browser_disconnect")} or the end of the turn. ` +
+    "Neither closes the app, and only a port on this sandbox's loopback is accepted.";
 
 export const desktopFull = (facts: Facts): string =>
     "This sandbox has a desktop of its own: a 1280×800 virtual screen for programs with a window and no other " +
     `way in, an app you are building, a GUI tool, an installer.${loadedWith(facts, "it", "+mcp__desktop__")} ` +
     `${toolsOf(facts, "desktop", ["screenshot"])} shows it and the rest of the \`desktop\` tools act on it; start a ` +
     "program there from your own shell with the `DISPLAY` a screenshot names. While the owner drives it your input is " +
-    "refused, so wait and look again. Web pages still belong to the browser tools, which act on named elements.";
+    "refused, so wait and look again. Click a window's controls by ref rather than by guessed pixels: `ui_elements` " +
+    "lists them, `ui_act` or `input` with `element` acts on one, and `marks: true` on a screenshot numbers them. Web " +
+    "pages still belong to the browser tools, which act on named elements.";
 
 export const diagnosticsFull = (facts: Facts): string =>
     "When something about THIS sandbox went wrong (a turn that failed or died, an automation that crashed, the " +

@@ -1471,6 +1471,25 @@
             "toggle": "Phone frame",
             "note": "At a phone's size"
         },
+        "point": {
+            "toggle": "Point",
+            "toggleNote": "Show the agent something",
+            "on": "Pointing",
+            "hint": "Click an element or drag across an area. Esc to stop.",
+            "reading": "Reading the page…",
+            "missed": "Nothing to pick there",
+            "done": "Done",
+            "picked": "{count} picked, not sent yet",
+            "pickNote": "What about it?",
+            "setNote": "A note for the agent (optional)",
+            "area": "Area {width}×{height}",
+            "remove": "Remove",
+            "clear": "Clear",
+            "send": "Send to chat",
+            "goesTo": "Goes to",
+            "thisChat": "the chat in focus",
+            "noChat": "No chat"
+        },
         "window": {
             "dock": "Bring back into this window",
             "popOut": "Move into its own window"

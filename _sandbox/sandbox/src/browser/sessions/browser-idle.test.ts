@@ -69,6 +69,25 @@ test("overlapping browser tools release their holds on success and failure", asy
     }
 });
 
+// A `web` call that attaches an app, or drives one, goes to the app (browser/tools/apps/app-attach.ts): no `web` window is
+// opened for it, which would wait 45 s on a port no Chromium comes up on.
+test("a web call that attaches or drives an app opens no web window; the same call with no app attached does", async () => {
+    const owner = "attach-owner";
+    const hooks = browserSessionHooks({ web: 1 }, {}, {}, owner);
+    const hook = hooks.PreToolUse[0]!.hooks[0]!;
+    const signal = { signal: new AbortController().signal };
+    const call = async (sessionId: string, tool: string): Promise<void> => {
+        await hook({ session_id: sessionId, transcript_path: "unused", cwd: ".", tool_name: `mcp__web__${tool}`, tool_input: {}, hook_event_name: "PreToolUse", tool_use_id: sessionId }, sessionId, signal);
+    };
+    const before = listBrowserSessions().length;
+    await call("a77ac4ed-0001", "browser_connect");
+    await call("a77ac4ed-0002", "browser_disconnect");
+    expect(listBrowserSessions()).toHaveLength(before);
+    await call("a77ac4ed-0003", "browser_snapshot");
+    expect(listBrowserSessions()).toHaveLength(before + 1);
+    await closeBrowserSessionsFor(owner);
+});
+
 const open = (sessionId: string, server: string): string => {
     const name = openBrowserSession({ sessionId, server, port: 1 });
     expect(name).toEqual(expect.any(String));

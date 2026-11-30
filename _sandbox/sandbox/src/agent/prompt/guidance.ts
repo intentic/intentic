@@ -8,6 +8,7 @@ import { EGRESS_FENCE_GUIDANCE, egressFenced } from "./guidance/egress-fence.js"
 import { hostGpu, hostGpuGuidance } from "./guidance/host-gpu.js";
 import { type GuidanceFacts, toolName } from "./guidance/guidance-facts.js";
 import {
+    appAttachFull,
     browserFull,
     desktopFull,
     devicesFull,
@@ -396,6 +397,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
     },
     { id: "browser", when: ({ browserOutputDir }) => browserOutputDir !== undefined, text: browserFull },
     { id: "desktop", when: ({ desktop }) => desktop, text: desktopFull },
+    // Where the `web` browser is: its tools attach to an app's DevTools port (browser/tools/apps/app-attach.ts).
+    { id: "app-attach", when: ({ browserOutputDir, anonymousBrowser }) => browserOutputDir !== undefined && anonymousBrowser !== false, text: appAttachFull },
     { id: "diagnostics", when: ({ diagnostics }) => diagnostics, text: diagnosticsFull },
     { id: "terminal", when: ({ terminal }) => terminal, text: terminalFull },
     { id: "devices", volatile: true, when: hasDevices, text: (facts) => devicesFull(facts, devicesOf(facts)) },

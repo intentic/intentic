@@ -24,6 +24,20 @@ const WMCTRL = [
     "0x01000002  0 999    0    0    400  300  Navigator.Firefox    box  ",
 ].join("\n");
 
+test("a wmctrl class with a parenthesised instance keeps the host out of the title", () => {
+    const [chromium, after] = parseWmctrl(
+        [
+            "0x01e00004  0 812    0    0    1280 800  chromium-browser (/tmp/a11y-test/ch-e2e).Chromium-browser  45e5f100898c Pressed Grace Hopper - Google Chrome for Testing",
+            "0x01a00003  0 700    0    0    400  300  N/A  box  (untitled) notes.txt",
+        ].join("\n"),
+    );
+    expect(chromium?.app).toBe("Chromium-browser");
+    expect(chromium?.title).toBe("Pressed Grace Hopper - Google Chrome for Testing");
+    expect(chromium?.pid).toBe(812);
+    expect(after?.app).toBe("N/A");
+    expect(after?.title).toBe("(untitled) notes.txt");
+});
+
 test("wmctrl rows keep the whole title, spaces, dashes and all", () => {
     const windows = parseWmctrl(WMCTRL);
     expect(windows).toHaveLength(3);

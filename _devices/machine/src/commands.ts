@@ -2,6 +2,7 @@ import { explain, type Ui } from "@intentic/local-agent";
 import { buildRouteMap, type CommandContext } from "@stricli/core";
 import { beforeSignInCommand } from "./autostart/before-sign-in.js";
 import { ciFleetRoutes } from "./ci-fleet/commands.js";
+import { cuaDriverRoutes } from "./cua-driver/commands.js";
 import { buildCommand, machineUi } from "./cli-ui.js";
 import { runLogPath } from "./config.js";
 import { deviceCommands } from "./device/commands.js";
@@ -169,6 +170,8 @@ export const commands = buildRouteMap({
         "wsl-memory": wslMemoryRoutes,
         // The self-hosted CI runners on a Linux computer and the root service that keeps them (ci-fleet/).
         "ci-fleet": ciFleetRoutes,
+        // The cua-driver Intentic pins, installed at the owner's word for ui_elements and ui_act (cua-driver/).
+        "cua-driver": cuaDriverRoutes,
         run,
         "before-sign-in": beforeSignInCommand,
         status,

@@ -8,6 +8,9 @@ Everything a browser sees of a sandbox's netd and of the edge in front of it out
   terminal. Its messages are here already, so the daemon and the editor read one definition: every client message,
   every server message, and the tag byte each picture starts with. Its `state` carries one browser window whole, as
   the contract's `BrowserSession` with its `seq`, which this crate passes through without reading.
+  Point mode's questions ride the same socket, each answered under the id it was asked with: `inspect` (the element
+  at a point of the picture: its role, name, text, selector, locator and box) and `capture` (a still of a rectangle of
+  the picture). Neither needs control of the window, so a viewer only watching may ask.
 - A connected computer's screen and terminals (2026-11-20) are the media socket's and the terminal's own protocols at
   other paths: `/system/device-media/<device>/<session>` and `/system/device-terminal/<device>/<session>`, which netd
   carries down the uplink the computer's `intentic-remoted` dials at `/system/device-uplink`. The paths, the uplink's

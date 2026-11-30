@@ -1471,6 +1471,25 @@
             "toggle": "Marco de teléfono",
             "note": "A tamaño de teléfono"
         },
+        "point": {
+            "toggle": "Señalar",
+            "toggleNote": "Mostrar algo al agente",
+            "on": "Señalando",
+            "hint": "Haz clic en un elemento o arrastra sobre una zona. Esc para salir.",
+            "reading": "Leyendo la página…",
+            "missed": "Ahí no hay nada que elegir",
+            "done": "Listo",
+            "picked": "{count} elegidos, aún sin enviar",
+            "pickNote": "¿Qué pasa con esto?",
+            "setNote": "Una nota para el agente (opcional)",
+            "area": "Zona {width}×{height}",
+            "remove": "Quitar",
+            "clear": "Vaciar",
+            "send": "Enviar al chat",
+            "goesTo": "Va a",
+            "thisChat": "el chat activo",
+            "noChat": "Sin chat"
+        },
         "window": {
             "dock": "Traer de vuelta a esta ventana",
             "popOut": "Mover a su propia ventana"

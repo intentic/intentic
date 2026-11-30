@@ -54,7 +54,7 @@ labels as the fake daemon. A fresh sandbox therefore exercises disconnected brow
 | `src/platform/` | The platform's answers per group (`<group>.handler.ts`), its dispatcher and its unserved list |
 | `src/turn.ts` | Scripted agent turns streamed on `/agent/attach`, parking on plans and questions |
 | `@intentic/contract-serve` | The dispatcher standing in for the daemon's OpenAPI handler, and the event-iterator wire format |
-| `src/terminal.ts`, `src/browser.ts` | Recorded terminal and browser-view sockets |
+| `src/terminal.ts`, `src/browser.ts` | Recorded terminal and browser-view sockets; `src/browserPoint.ts` answers Point mode's `inspect` and `capture` off the recorded drawings |
 | `src/switcher.ts` | The mode buttons, plain DOM, mounted before the app |
 | `src/fixture/` | The data: files, repos, fleet, transcripts, automations, the desk workspace |
 | `vite.config.ts` | Shared app build, base path, port, output directory, the shared optimizer cache, a managed preview's idle stop and the element worker |

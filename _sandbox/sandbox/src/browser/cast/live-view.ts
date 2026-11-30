@@ -1,4 +1,5 @@
 import { errorMessage } from "@intentic/base/errors";
+import type { PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import type { BrowserContext, CDPSession, Page } from "playwright";
 import { type Display, displayOf } from "./display.js";
 import { type Device, PHONE_BOX, type Phone, phoneFor, putPhoneOn, takePhoneOff } from "./emulation.js";
@@ -26,6 +27,7 @@ import { sanitizeUrl } from "../tools/network-redaction.js";
 import { castdAvailable } from "../media/castd.js";
 import { startMediaView } from "../media/media-view.js";
 import { askedDevice, isSteer, openTab, steer } from "./view-steering.js";
+import { captureFromPage, displayRectOf } from "../pointing/element-inspect.js";
 
 // One live browser over one socket; the choice of video vs frames is made once here, not per route. Video grabs the
 // page's viewport off its X display (region.ts): cheaper than frames and showing everything Chromium draws there, a
@@ -58,8 +60,31 @@ export interface LiveView {
     readonly input: (message: ScreencastClientMessage) => Promise<void>;
     readonly selection: () => Promise<string>;
     readonly chooseOption: (index: number) => Promise<void>;
+    // A sharp still of `rect` of the picture, in its own pixels of a picture `picture` big (what a person pointing hands
+    // an agent): off the display where there is one, so the page is not touched, else from the page's compositor.
+    // Undefined when none could be taken.
+    readonly capture: (rect: PictureRect, picture: PictureSize) => Promise<Still | undefined>;
     readonly stop: () => Promise<void>;
 }
+
+// An image and its type.
+export interface Still {
+    readonly bytes: Buffer;
+    readonly mime: string;
+}
+
+// What a pointed-at part of the picture is grabbed at: sharper than the stills that stand in for the video, since an
+// agent reads it once and closely.
+const CAPTURE_QUALITY = 95;
+
+// A still of part of a picture that is `region` of `display`.
+export const captureRegion = async (display: Display, region: Region, rect: PictureRect, picture: PictureSize): Promise<Still | undefined> => {
+    if (picture.width <= 0 || picture.height <= 0) {
+        return undefined;
+    }
+    const bytes = await grabStill(display, displayRectOf(region, rect, picture), CAPTURE_QUALITY);
+    return bytes === undefined ? undefined : { bytes, mime: "image/webp" };
+};
 
 // One message telling the client what it's looking at: `kind` picks the decoder, geometry defines pointer coordinates.
 // Both kinds are the page alone now; video is at the display's device pixels, `scale` of them per CSS pixel.
@@ -371,6 +396,7 @@ const startVideoView = (context: BrowserContext, display: Display, sink: Sink, o
         selection: async () => (current === undefined ? "" : readSelection(current)),
         // The native menu is in the picture and XTEST clicks it, so nothing ever asks for this here.
         chooseOption: async () => {},
+        capture: async (rect, picture) => (region === undefined ? undefined : captureRegion(display, region, rect, picture)),
         stop: async () => {
             stopped = true;
             log(counts, "live view: stopped");
@@ -550,6 +576,12 @@ const startFramesView = async (context: BrowserContext, sink: Sink, onError: (re
             if (page !== undefined) {
                 await applySelect(page, index);
             }
+        },
+        // No display behind this picture: the page's compositor is asked for the rectangle.
+        capture: async (rect: PictureRect, picture: PictureSize) => {
+            const session = cast.attached();
+            const bytes = session === undefined ? undefined : await captureFromPage(session, rect, picture);
+            return bytes === undefined ? undefined : { bytes, mime: "image/png" };
         },
         stop: () => cast.stop(),
     };

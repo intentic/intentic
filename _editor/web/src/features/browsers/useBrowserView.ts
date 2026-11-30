@@ -18,6 +18,7 @@ import type { RunnerOpenViewInput } from "@intentic/sandbox-contract/schemas/run
 import { runnerSocketUrl } from "../../models/runners/runnerViews";
 import { runnerViewOf } from "./browsersQuery";
 import { useLineWithElapsed } from "../../components/progress/useProgress";
+import { viewAsks, type PointQuestions } from "./pointing/viewAsks";
 
 // One live view of the agent's browser over /system/browser-view, with clicks/keys going back. `ready` picks video
 // (H.264 of the page's viewport off the browser's own X display into a canvas, with a sharp still laid over it once
@@ -120,6 +121,11 @@ export interface BrowserView {
     readonly emulate: (device: EmulatedDevice | undefined) => void;
     // Answers the dialog the session lists; `text` is a prompt's reply.
     readonly answerDialog: (accept: boolean, text?: string) => void;
+    // Point mode (pointing/): the element at a point of the picture, and a still of part of it, in the picture's own
+    // pixels; undefined when the sandbox did not answer. Asked whether or not the person drives, since neither touches
+    // the page.
+    readonly inspect: PointQuestions[`inspect`];
+    readonly capture: PointQuestions[`capture`];
 }
 
 // What `emulate` asks the daemon to render as: a phone's CSS viewport in portrait, as a touch screen, under its UA.
@@ -258,6 +264,7 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
     // The screencast below; declared ahead so every verb can say something on it.
     const send = (message: object): void => cast.live.send(message);
     const copy = selectionCopy(send);
+    const asks = viewAsks(send);
     // The element the last keystroke landed on: a copy's clipboard write goes through its window (selectionCopy.ts).
     let keyTarget: Element | undefined;
     const mediaPort = mediaInput((message) => cast.media?.send(message));
@@ -326,7 +333,7 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
         onMediaDrop: () => say(t(`browsers.browserView.reconnecting`), true),
         visible: options.visible,
         holdSize: () => device !== undefined,
-        onMessage,
+        onMessage: (message) => void (asks.answer(message) || onMessage(message)),
         onReady: () => {
             say(t(`browsers.browserView.waiting`), true);
         },
@@ -366,6 +373,7 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
 
     const teardown = (): void => {
         copy.cancel();
+        asks.cancel();
         cast.live.close();
     };
 
@@ -381,8 +389,7 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
             driving.value = false;
             // Nothing of the browser being left carries over: its picture, its decoder, the box asked of it.
             cast.reset();
-            // A shape from the browser being left describes nothing in the next one, which isn't being driven yet
-            // anyway.
+            // A shape from the browser being left describes nothing in the next one, not driven yet anyway.
             cursor.value = `default`;
             // A menu from the browser being left has nothing left to point at.
             select.value = undefined;
@@ -495,5 +502,6 @@ export const useBrowserView = (name: Ref<string | undefined>, options: BrowserVi
             }
         },
         answerDialog: (accept, text) => send(text === undefined ? { type: `dialog`, accept } : { type: `dialog`, accept, text }),
+        ...asks.view,
     };
 };

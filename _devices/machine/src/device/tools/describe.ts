@@ -38,6 +38,7 @@ import { keyringAdvertised } from "../../keyring/feature.js";
 import { remotedAdvertised } from "../remote/remoted-binary.js";
 import { powerFacts } from "../../power/host-power.js";
 import { wslMemoryFacts } from "../../environments/wsl-memory-watch.js";
+import { describeCuaDriver } from "../../cua-driver/cua-driver-describe.js";
 
 // What this device IS: without it an agent guesses (apt-get on Fedora, bash on Windows, paths outside its own
 // boundary) and reports the refusal as a bug. Sent unprompted in the hello frame and on the sandbox's
@@ -304,7 +305,7 @@ export const agentLines = (
 // The agent-facing rendering. Includes the session type on Linux (Wayland vs X11 decides clipboard, screenshot
 // and input idioms) and the machine's own name.
 export const describeText = async (scopes: DeviceScopes): Promise<string> => {
-    const [facts, ic] = await Promise.all([hostFacts(scopes), installedIc()]);
+    const [facts, ic, cuaDriver] = await Promise.all([hostFacts(scopes), installedIc(), describeCuaDriver()]);
     const session = platform() === "linux" ? `\nGraphical session: ${process.env["XDG_SESSION_TYPE"] ?? "none detected (headless)"}` : "";
     return (
         [
@@ -319,6 +320,7 @@ export const describeText = async (scopes: DeviceScopes): Promise<string> => {
             `Permissions: run commands ${scopes.shell}, run destructive commands ${scopes.destructive}, write files ${scopes.write}, see the screen ${scopes.screen}, use the mouse and keyboard ${scopes.control}, manage sandboxes ${scopes.sandboxes}, run programs this sandbox sends ${scopes.programs}${platform() === "win32" ? `, run commands as administrator ${scopes.admin}` : ""}`,
             ...agentLines(ic, icOverrides(process.env), { version: MACHINE_VERSION, startedAt: thisRun()?.startedAt, previous: previousExit() }),
             ...(runningBeforeSignIn() ? [`Session: none yet. ${NO_DESKTOP_YET}`] : []),
+            ...cuaDriver,
             ...powerLines(facts),
             ...wslMemoryLines(facts),
             ...(facts.icOutOfDate === undefined ? [] : [facts.icOutOfDate]),

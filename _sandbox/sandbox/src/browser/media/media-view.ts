@@ -1,10 +1,10 @@
 import type { BrowserContext, CDPSession, Page } from "playwright";
-import type { BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
+import type { BrowserViewServerMessage, PictureRect, PictureSize } from "@intentic/sandbox-contract/browser-wire";
 import { type CastFraming, castdMediaKey } from "./castd.js";
 import { castWindow, type CastWindow } from "./cast-window.js";
 import type { Display } from "../cast/display.js";
 import { phoneFor, putPhoneOn, takePhoneOff, type Device, type Phone } from "../cast/emulation.js";
-import type { LiveView, LiveViewOptions, Sink } from "../cast/live-view.js";
+import { captureRegion, type LiveView, type LiveViewOptions, type Sink, type Still } from "../cast/live-view.js";
 import { mintMediaToken } from "./media-token.js";
 import { readRegion } from "../cast/region.js";
 import { readSelection, type ScreencastClientMessage } from "../cast/screencast.js";
@@ -205,6 +205,13 @@ const handOut = (window: CastWindow, sink: Sink, readOnly: boolean): Tokens => {
     };
 };
 
+// A still of part of castd's picture, which is the shown page's viewport on this display, measured afresh: castd may
+// have moved its crop since.
+const captureShown = async (page: Page | undefined, display: Display, rect: PictureRect, picture: PictureSize): Promise<Still | undefined> => {
+    const read = page === undefined ? undefined : await readRegion(page, { width: display.width, height: display.height });
+    return read === undefined ? undefined : captureRegion(display, read.region, rect, picture);
+};
+
 const mediaView = (context: BrowserContext, window: CastWindow, display: Display, sink: Sink, options: LiveViewOptions, firstFront: Page | undefined): LiveView => {
     let stopped = false;
     let current: Page | undefined;
@@ -286,6 +293,7 @@ const mediaView = (context: BrowserContext, window: CastWindow, display: Display
         selection: async () => (current === undefined ? "" : readSelection(current)),
         // Native menus are in castd's picture and its input picks from them.
         chooseOption: async () => undefined,
+        capture: (rect, picture) => captureShown(current, display, rect, picture),
         stop: async () => {
             stopped = true;
             tokens.stop();

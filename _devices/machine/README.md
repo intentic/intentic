@@ -126,7 +126,25 @@ flowchart LR
   ([`tools/view.ts`](src/device/tools/view.ts)): each screenshot is a frame with an id, shrunk to what a model reads
   whole, and a coordinate is read in the newest frame and mapped back to desktop pixels, so one naming an older frame
   is refused. An action's confirming screenshot re-captures the same part of the screen, and up to two identical ones
-  in a row come back as a sentence instead of the image. Element refs from `ui_elements` hold until the next listing.
+  in a row come back as a sentence instead of the image. Element refs from `ui_elements`, or from a screenshot taken
+  with `marks` (each control numbered on the image, with a legend of refs), hold until the next listing or marked
+  screenshot. The listing, acting and marking are desktop-automation's, shared with the sandbox's own desktop;
+  [`tools/elements.ts`](src/device/tools/elements.ts) holds them to the device's switches.
+- (2026-11-30) **cua-driver, installed at the owner's word** ([`cua-driver/`](src/cua-driver)). On Linux and macOS
+  `ui_elements` and `ui_act` read a window's controls through cua-driver (desktop-automation's `cua.ts`), and on macOS
+  every screen tool but the screenshot goes through it. `intentic-machine cua-driver install` downloads the release
+  desktop-automation's `cua-pin.ts` pins (cua-driver-rs 0.69.0) from GitHub and refuses it unless its sha256 is the
+  pinned one. Where cosign is on PATH it also checks the archive's Sigstore bundle against the release workflow's
+  identity at that tag, as the upstream installer does. On Linux only the binary goes into this agent's `bin/`; on macOS
+  `CuaDriver.app` goes to `/Applications`, after `codesign --verify` and a bundle-id check, with `bin/cua-driver` a link
+  into it. The driver launches its daemon from that one path, and Accessibility and Screen Recording are granted to
+  that app ("CuaDriver" in System Settings › Privacy & Security). `cua-driver status [--json]` and `cua-driver remove`
+  go with it. Nothing installs it on its own: unlike Mutagen, which a sync the owner set up needs, no switch the owner
+  turned on said "download a third-party program". So a tool that needs it is refused naming the command, and
+  `describe` says which cua-driver answers here, or that installing one is the owner's. On macOS it also says which two
+  switches to turn on, and an action is refused before it starts while either is off. Measured on Linux in a temporary
+  home: the real install with and without cosign, and desktop-automation finding it there. The Mac half (the app,
+  codesign, the grants) is untested, for want of a Mac.
 - Input has two rules no switch lifts and one a switch decides ([`tools/device.ts`](src/device/tools/device.ts)):
   keys that lock or leave the desktop (`super+l`, `ctrl+alt+Delete`, a console switch) are refused; text typed,
   pasted or set into a field that the command classifier reads as destructive needs "Run destructive commands",
@@ -164,6 +182,18 @@ flowchart LR
   Looking needs `screen`; a script in the page (`browser_evaluate`, a `until`) needs `control`, as a click does. The
   device skill's recipe opens the sandbox's dev server at its mirrored `http://localhost:<port>`, a secure context,
   so the page is offered WebGPU.
+- (2026-11-30) **One browser vocabulary with the sandbox's** ([`tools/browser/tools.ts`](src/device/tools/browser/tools.ts)).
+  The device's browser tools are `browser_open` (a new tab), `browser_navigate`, `browser_navigate_back`,
+  `browser_snapshot`, `browser_read`, `browser_wait_for`, `browser_tabs`, `browser_click`, `browser_type`,
+  `browser_press_key`, `browser_hover`, `browser_select_option`, `browser_file_upload`, `browser_handle_dialog`, and the
+  four above. An action the sandbox's browser tools (`@playwright/mcp`) also have goes by their name and parameters, the
+  element named by `target` (an `[e…]` ref, or a CSS selector matching one element), so a model drives both the same way.
+  `browser_fill` and `browser_key` became `browser_type` and `browser_press_key`, and `ref` is still read as `target`.
+  Moving through a page or acting on it needs `control`, waiting on it `screen`, and navigating `shell`, since it may
+  start the browser. An upload's paths are held to the allowed folders and the protected places as `read_file`'s are,
+  since the file's bytes go to the site. A dialog or a file chooser an action opened is said first in its answer, naming
+  the tool that answers it, and every read of the page is refused in those words until then. Left out: right and double
+  clicks, drag, `browser_fill_form` and tabs by index, since a click here is run inside the page and tabs are listed by id.
 - An Android phone attached to the machine over adb, by USB or wireless debugging, gets its own tools
   ([`tools/android.ts`](src/device/tools/android.ts), its parsers in `android-parse.ts`): `android_devices`,
   `android_screenshot`, `android_ui_elements`, `android_act`, `android_shell`, `android_install` and

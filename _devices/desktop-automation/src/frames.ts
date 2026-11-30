@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { crop, decodePng, downscale, encodePng } from "./png.js";
+import { crop, decodePng, downscale, encodePng, type Pixels } from "./png.js";
 import { fitSize, type ImageLimits, MODEL_IMAGE_LIMITS } from "@intentic/base/image-fit";
 import { type Desktop, DesktopError, type Point, type Rect } from "./types.js";
 
@@ -144,11 +144,25 @@ const shrunkCapture = async (desktop: Desktop, region: Rect | undefined, limits:
 export const captureDigest = async (desktop: Desktop, region: Rect | undefined, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<string> =>
     (await shrunkCapture(desktop, region, limits)).digest;
 
-// Captures `region` (the whole desktop by default), fits it to `limits`, and records it as a frame.
-export const shoot = async (desktop: Desktop, log: FrameLog, region?: Rect, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<Shot> => {
+// A frame before it is encoded: the pixels the agent will be shown, for a caller that draws on them first (marks.ts).
+// The frame's digest is of the screen as captured, so a drawing never makes an unchanged screen read as changed.
+export interface ShotPixels {
+    readonly frame: Frame;
+    readonly pixels: Pixels;
+    readonly unchanged: boolean;
+}
+
+// Captures `region` (the whole desktop by default), fits it to `limits`, and records it as a frame, unencoded.
+export const shootPixels = async (desktop: Desktop, log: FrameLog, region?: Rect, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<ShotPixels> => {
     const { area, pixels, shown, digest } = await shrunkCapture(desktop, region, limits);
     const { frame, unchanged } = log.record({ ...area, width: pixels.width, height: pixels.height }, shown.width, shown.height, digest);
-    return { frame, png: encodePng(shown), unchanged };
+    return { frame, pixels: shown, unchanged };
+};
+
+// Captures `region` (the whole desktop by default), fits it to `limits`, and records it as a frame.
+export const shoot = async (desktop: Desktop, log: FrameLog, region?: Rect, limits: ImageLimits = MODEL_IMAGE_LIMITS): Promise<Shot> => {
+    const { frame, pixels, unchanged } = await shootPixels(desktop, log, region, limits);
+    return { frame, png: encodePng(pixels), unchanged };
 };
 
 // The frame a point is read in when the agent has not been shown one yet: the whole desktop at the size a

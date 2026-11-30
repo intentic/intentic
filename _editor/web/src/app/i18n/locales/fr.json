@@ -1471,6 +1471,25 @@
             "toggle": "Cadre de téléphone",
             "note": "À la taille d'un téléphone"
         },
+        "point": {
+            "toggle": "Pointer",
+            "toggleNote": "Montrer quelque chose à l'agent",
+            "on": "Pointage",
+            "hint": "Cliquez sur un élément ou tracez une zone. Échap pour arrêter.",
+            "reading": "Lecture de la page…",
+            "missed": "Rien à choisir ici",
+            "done": "Terminé",
+            "picked": "{count} choisis, pas encore envoyés",
+            "pickNote": "Qu'en dire ?",
+            "setNote": "Une note pour l'agent (facultatif)",
+            "area": "Zone {width}×{height}",
+            "remove": "Retirer",
+            "clear": "Vider",
+            "send": "Envoyer au chat",
+            "goesTo": "Va dans",
+            "thisChat": "la discussion active",
+            "noChat": "Aucun chat"
+        },
         "window": {
             "dock": "Ramener dans cette fenêtre",
             "popOut": "Déplacer dans sa propre fenêtre"

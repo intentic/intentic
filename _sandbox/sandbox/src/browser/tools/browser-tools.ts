@@ -131,6 +131,12 @@ export const WEBMCP_LAUNCH_ARG = "--enable-blink-features=WebMCP";
 export const ACTION_TIMEOUT_MS = 30_000;
 export const NAVIGATION_TIMEOUT_MS = 60_000;
 
+// A key or wheel scroll lands before the tool answers, rather than animating for most of a second after it: read at
+// once, `End` on a long page still said scrollY 0 and 800ms later 8713 of 8803, which a benchmark took for keys never
+// reaching the page, and a screenshot right after a scroll caught it mid-way (2026-11-30). Agent-driven browsers only:
+// the person's own windows (owner-browser.ts) keep the scrolling they read the web with.
+const INSTANT_SCROLL_ARG = "--disable-smooth-scrolling";
+
 // A nonce, not owner+port: a port can recur before its old config file expires, and wx would collide on the name.
 // Owner and port stay in the name for reading a directory by eye.
 // `fingerprint` is the device a signed-in profile presents; the credential-free browser has none and runs with the
@@ -163,6 +169,7 @@ export const writeBrowserConfig = async (
                     `--remote-debugging-port=${port}`,
                     ...(display === undefined ? [] : chromiumWindowArgs(display)),
                     ...SOFTWARE_GL_ARGS,
+                    INSTANT_SCROLL_ARG,
                     ...extraArgs,
                 ],
                 ...(exit === undefined ? {} : { proxy: { server: exit.proxy } }),
@@ -185,6 +192,14 @@ export const writeBrowserConfig = async (
     await writeFile(path, JSON.stringify(config), { flag: "wx", mode: 0o600 });
     return path;
 };
+
+// The capabilities every backend runs with beyond upstream's core: `vision` adds the coordinate tools
+// (browser_mouse_click_xy, _move_xy, _drag_xy, _down, _up, _wheel), the only way to act on what a screenshot shows and
+// no snapshot names: a canvas or WebGL game, a map, a chart. Before them, a click there meant writing Playwright into
+// browser_run_code_unsafe (2026-11-30). The probe and its cache key carry the same list (browserToolSchemas), so a
+// list cached before a capability was added is never served.
+export const BROWSER_CAPS = ["vision"] as const;
+const CAPS_ARGS = ["--caps", BROWSER_CAPS.join(",")];
 
 // Points @playwright/mcp at our own installed Chromium via --executable-path, not a pinned dependency version.
 // Headed on Xvfb so it isn't fingerprinted as headless; --no-sandbox since the container is the isolation boundary.
@@ -216,6 +231,7 @@ export const browserServerSpec = (
         stealthPath,
         "--output-dir",
         outputDir,
+        ...CAPS_ARGS,
     ],
     env: { ...softwareRenderingEnv(process.env, executablePath), DISPLAY: display.name },
     timeout: BROWSER_CALL_TIMEOUT_MS,
@@ -248,6 +264,7 @@ export const isolatedBrowserSpec = (
         ...(display === undefined ? ["--headless"] : []),
         "--output-dir",
         outputDir,
+        ...CAPS_ARGS,
     ],
     // DISPLAY is stripped, not left unset, so a headless Chromium can't inherit one pointing at the wrong X server.
     env:
@@ -257,6 +274,29 @@ export const isolatedBrowserSpec = (
     timeout: BROWSER_CALL_TIMEOUT_MS,
     // Not alwaysLoad: tools stay out of the prompt until ToolSearch pulls them in; system append names the server.
 });
+
+// The socket already answered apps/app-attach.ts's probe, so a slow attach is a busy app, not a closed port.
+const APP_ATTACH_TIMEOUT_MS = 15_000;
+
+// A backend attached to a Chromium-based app the agent started in this sandbox (apps/app-attach.ts): --cdp-endpoint to its
+// DevTools browser socket, and none of the launch flags, since it launches nothing. @playwright/mcp then drives the
+// app's own default context (its windows), and its close only disconnects. The config carries the same timeouts as
+// every other backend's; its launch options are read by nothing here.
+const attachedAppSpec = (cli: string, socket: string, outputDir: string, configPath: string): BrowserBackendSpec => ({
+    command: process.execPath,
+    args: [cli, "--config", configPath, "--cdp-endpoint", socket, "--cdp-timeout", String(APP_ATTACH_TIMEOUT_MS), "--output-dir", outputDir],
+    env: Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
+});
+
+/** The backend for one attached app: the @playwright/mcp CLI is all it needs of the browser runtime. */
+export const prepareAttachedApp = async (root: string, socket: string): Promise<BrowserBackendSpec | { readonly refusal: string }> => {
+    const runtime = await browserRuntime();
+    if (runtime === undefined) {
+        return { refusal: "the browser tools are not installed in this sandbox: rebuild it from the Environment card first" };
+    }
+    const port = Number(new URL(socket).port);
+    return attachedAppSpec(runtime.cli, socket, browserOutputDir(root), await writeBrowserConfig("app", port, undefined));
+};
 
 // Bounds browser_evaluate and browser_run_code_unsafe, which await a page promise Playwright never times out on its own.
 // Five minutes, not two: a WebGPU or WebGL game booting on SwiftShader took 30-180s to its first frame, and an evaluate
@@ -313,16 +353,17 @@ export const NO_BROWSER_TOOLS: BrowserTurnTools = { servers: [], accounts: {}, p
 
 const schemaCache = createSchemaCache();
 
-// The tool list every router serves: a property of the @playwright/mcp version and nothing else, so it is probed from
-// an isolated headless server once per version and read from disk by every later daemon.
+// The tool list every router serves: a property of the @playwright/mcp version and the capabilities it runs with, and
+// nothing else, so it is probed from an isolated headless server once per version and capability set, and read from
+// disk by every later daemon.
 export const browserToolSchemas = async (): Promise<readonly McpToolSchema[]> => {
     const runtime = await browserRuntime();
     if (runtime === undefined) {
         throw new Error("no browser is installed in this sandbox");
     }
-    return schemaCache(join(configDir, `tools-${mcpVersion}.json`), {
+    return schemaCache(join(configDir, `tools-${mcpVersion}-${BROWSER_CAPS.join("+")}.json`), {
         command: process.execPath,
-        args: [runtime.cli, "--browser", "chromium", "--executable-path", runtime.executablePath, "--no-sandbox", "--isolated", "--headless"],
+        args: [runtime.cli, "--browser", "chromium", "--executable-path", runtime.executablePath, "--no-sandbox", "--isolated", "--headless", ...CAPS_ARGS],
     });
 };
 
@@ -434,6 +475,7 @@ export const browserServersOf = async (
         // sole-owner manifest is what keeps that parameter off its schemas.
         mount(ANONYMOUS_BROWSER_SERVER, {
             soleOwner: ANONYMOUS_BROWSER_SERVER,
+            appAttach: true,
             accounts: {},
             owners: { [ANONYMOUS_BROWSER_SERVER]: { port: ports[ANONYMOUS_BROWSER_SERVER] } },
             ...opt("coveredHosts", Object.keys(coveredHosts).length > 0 ? coveredHosts : undefined),

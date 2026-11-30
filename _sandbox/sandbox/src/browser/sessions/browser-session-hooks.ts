@@ -1,6 +1,7 @@
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
 import { browserServerOfTool, holdBrowserSession, openBrowserSession } from "./browser-sessions.js";
-import { ROUTED_BROWSER_SERVER } from "../tools/browser-tools.js";
+import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "../tools/browser-tools.js";
+import { drivesApp } from "../tools/apps/app-attach.js";
 import { z } from "zod";
 
 const BrowserCallSchema = z.object({ account: z.string().optional() });
@@ -18,6 +19,14 @@ const holdBrowserCall = (held: Map<string, () => void>, key: string, name: strin
     } else {
         signal.addEventListener("abort", cleanup, { once: true });
     }
+};
+
+// The browser a call drives: its server's, or for the routed server its `account`'s owner. Undefined for a `web` call that
+// attaches or drives an app (apps/app-attach.ts), which has no `web` window to show.
+const serverOfCall = (tool: string, account: string | undefined, accounts: Record<string, string>, owner: string | undefined): string | undefined => {
+    const called = browserServerOfTool(tool);
+    const server = called === ROUTED_BROWSER_SERVER ? (account === undefined ? undefined : accounts[account]) : called;
+    return server === ANONYMOUS_BROWSER_SERVER && drivesApp(owner, tool) ? undefined : server;
 };
 
 // Hooks that register or refresh a browser session: PreToolUse fires before Chromium launches, so the session appears
@@ -44,11 +53,8 @@ export const browserSessionHooks = (
         matcher,
         hooks: [async (input, _toolUseId, { signal }) => {
             if (input.hook_event_name === "PreToolUse" || input.hook_event_name === "PostToolUse" || input.hook_event_name === "PostToolUseFailure") {
-                const called = browserServerOfTool(input.tool_name);
                 const parsed = BrowserCallSchema.safeParse(input.tool_input);
-                const account = parsed.success ? parsed.data.account : undefined;
-                const server = called === ROUTED_BROWSER_SERVER ? (account === undefined ? undefined : accounts[account]) : called;
-                const name = touch(server, input.session_id);
+                const name = touch(serverOfCall(input.tool_name, parsed.success ? parsed.data.account : undefined, accounts, owner), input.session_id);
                 const key = input.tool_use_id;
                 held.get(key)?.();
                 held.delete(key);

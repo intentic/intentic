@@ -1,5 +1,6 @@
 import { openBrowserSession } from "../../browser/sessions/browser-sessions.js";
-import { ROUTED_BROWSER_SERVER } from "../../browser/tools/browser-tools.js";
+import { ANONYMOUS_BROWSER_SERVER, ROUTED_BROWSER_SERVER } from "../../browser/tools/browser-tools.js";
+import { drivesApp } from "../../browser/tools/apps/app-attach.js";
 import type { CodexItem } from "./codex-app-server.js";
 
 export interface CodexBrowserContext {
@@ -26,7 +27,8 @@ export const attachBrowserSession = (
     threadId: string | undefined,
     browser: CodexBrowserContext | undefined,
 ): string | undefined => {
-    if (browser === undefined || !item.tool.startsWith("browser_")) {
+    // A `web` call that attaches or drives an app (apps/app-attach.ts) has no `web` window to show.
+    if (browser === undefined || !item.tool.startsWith("browser_") || (item.server === ANONYMOUS_BROWSER_SERVER && drivesApp(browser.owner, item.tool))) {
         return;
     }
     const profile = item.server === ROUTED_BROWSER_SERVER ? soleRoutedOwner(browser) : item.server;

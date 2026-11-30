@@ -40,7 +40,7 @@ describe.skipIf(!x11.runs)(x11.title("the sandbox's desktop"), () => {
     test("lists its tools, every one with an object schema", async () => {
         const answer = await router.handle({ jsonrpc: "2.0", id: 0, method: "tools/list" });
         const { tools } = z.object({ tools: z.array(z.object({ name: z.string(), inputSchema: z.object({ type: z.string() }) })) }).parse(answer?.result);
-        expect(tools.map((entry) => entry.name)).toEqual(["screenshot", "input", "list_windows", "focus_window", "open", "clipboard"]);
+        expect(tools.map((entry) => entry.name)).toEqual(["screenshot", "list_windows", "ui_elements", "ui_act", "input", "focus_window", "open", "clipboard"]);
         expect(tools.every((entry) => entry.inputSchema.type === "object")).toBe(true);
     });
 

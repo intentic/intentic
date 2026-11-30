@@ -1471,6 +1471,25 @@
             "toggle": "Handyrahmen",
             "note": "In Handygröße"
         },
+        "point": {
+            "toggle": "Zeigen",
+            "toggleNote": "Dem Agenten etwas zeigen",
+            "on": "Zeigen",
+            "hint": "Element anklicken oder einen Bereich aufziehen. Esc beendet.",
+            "reading": "Seite wird gelesen…",
+            "missed": "Dort ist nichts zu wählen",
+            "done": "Fertig",
+            "picked": "{count} gewählt, noch nicht gesendet",
+            "pickNote": "Was ist damit?",
+            "setNote": "Notiz für den Agenten (optional)",
+            "area": "Bereich {width}×{height}",
+            "remove": "Entfernen",
+            "clear": "Leeren",
+            "send": "In den Chat",
+            "goesTo": "Geht an",
+            "thisChat": "dem Chat im Fokus",
+            "noChat": "Kein Chat"
+        },
         "window": {
             "dock": "In dieses Fenster zurückholen",
             "popOut": "In ein eigenes Fenster verschieben"

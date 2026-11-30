@@ -14,6 +14,7 @@ import { streamWindow, watchWindow } from "../state/window-feed.js";
 import type { BrowserViewServerMessage } from "@intentic/sandbox-contract/browser-wire";
 import { OWN_BROWSER_SESSION } from "../sessions/own-browser.js";
 import { startLiveView, type LiveView } from "./live-view.js";
+import { createPointer, inspectAt, type Pointer } from "../pointing/element-inspect.js";
 import type { ScreencastClientMessage } from "./screencast.js";
 import type { Services } from "../../composition.js";
 import { redeemTicket } from "../../auth/tokens/ws-tickets.js";
@@ -59,12 +60,54 @@ const answerSession = async (session: string, message: ScreencastClientMessage):
     }
 };
 
+// The half of a view socket that asks the page shown and changes nothing about the view: what it has selected (Ctrl+C
+// over the picture), the entry picked from a drop-down the CLIENT drew (frames path only), and Point mode's element at a
+// point and still of a part. Each asking frame is answered even with nothing found, since the editor waits on it.
+// Returns whether it handled the frame.
+export const answerView = async (
+    view: LiveView | undefined,
+    pointer: Pointer | undefined,
+    message: ScreencastClientMessage,
+    send: (data: string) => void,
+): Promise<boolean> => {
+    switch (message.type) {
+        case "selection":
+            send(JSON.stringify({ type: "selection", text: (await view?.selection()) ?? "" }));
+            return true;
+        case "selectOption":
+            await view?.chooseOption(message.index);
+            return true;
+        case "inspect": {
+            const page = view?.page();
+            const cdp = page === undefined ? undefined : await pointer?.session(page);
+            const found = cdp === undefined ? { url: "", title: "", viewport: { width: 0, height: 0 } } : await inspectAt(cdp, message.x, message.y, message.picture);
+            send(JSON.stringify({ type: "inspected", id: message.id, ...found } satisfies BrowserViewServerMessage));
+            return true;
+        }
+        case "capture": {
+            // allow(silent-catch): a page closing under the grab gives no still, which the answer says by having none.
+            const still = await view?.capture(message.rect, message.picture).catch(() => undefined);
+            const answer: BrowserViewServerMessage = { type: "captured", id: message.id };
+            if (still !== undefined) {
+                answer.mime = still.mime;
+                answer.data = still.bytes.toString("base64");
+            }
+            send(JSON.stringify(answer));
+            return true;
+        }
+        default:
+            return false;
+    }
+};
+
 // /system/browser-view: watches the agent's browser, and lets the user take the wheel. Same wire and pictures as
 // /system/browser-profile, pointed at a different browser. Read-only only because the client sends no input until the
 // user takes over; closing the socket stops the picture, not the turn's browser.
 export const createBrowserViewRoute = (services: Services) =>
     upgradeWebSocket((c) => {
         let view: LiveView | undefined;
+        // The CDP sessions the person's pointing reads the page through (Point mode), opened on the first point.
+        let pointer: Pointer | undefined;
         let closed = false;
         let unregisterAccess: (() => void) | undefined;
         let releaseBrowser: (() => void) | undefined;
@@ -98,6 +141,8 @@ export const createBrowserViewRoute = (services: Services) =>
             stopState = undefined;
             releaseBrowser?.();
             releaseBrowser = undefined;
+            await pointer?.stop();
+            pointer = undefined;
             await view?.stop();
             if (view !== undefined) {
                 debug({ openMs: Date.now() - openedAt }, "browser-view: closed");
@@ -115,12 +160,6 @@ export const createBrowserViewRoute = (services: Services) =>
             }
             debug({ pageId }, "browser-view: tab picked");
             await view?.bind(page);
-        };
-
-        // Ctrl+C over the picture: returns what the page selected so the client can put it on the local clipboard.
-        // Answered even when empty, since the client waits on it before releasing the keystroke.
-        const onSelection = async (ws: Socket): Promise<void> => {
-            ws.send(JSON.stringify({ type: "selection", text: (await view?.selection()) ?? "" }));
         };
 
         // Conversation-level half of this socket (keepalive, streaming, selection, visibility), split from the input
@@ -143,20 +182,13 @@ export const createBrowserViewRoute = (services: Services) =>
                 case "bind":
                     await onBind(message.pageId, ws);
                     return true;
-                case "selection":
-                    await onSelection(ws);
-                    return true;
-                case "selectOption":
-                    // The owner picked from a menu the CLIENT drew, which only ever happens on the frames path.
-                    await view?.chooseOption(message.index);
-                    return true;
                 default:
                     return false;
             }
         };
 
         const handleControl = async (message: ScreencastClientMessage, ws: Socket): Promise<boolean> =>
-            (await handleView(message, ws)) || answerSession(session, message);
+            (await handleView(message, ws)) || (await answerView(view, pointer, message, (data) => ws.send(data))) || answerSession(session, message);
 
         // Redeems the ticket and attaches the view: onOpen's whole body, apart so onOpen can settle `attached` on every
         // way out of it.
@@ -190,6 +222,7 @@ export const createBrowserViewRoute = (services: Services) =>
                 ws.close(1000, "no session");
                 return;
             }
+            pointer = createPointer(context);
             try {
                 // Display key decides the picture: castd's media socket where castd serves the display (this socket then
                 // sends `media` and no picture), video off the display otherwise, and frames for a headless session.

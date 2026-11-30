@@ -27,6 +27,28 @@
                 "@intentic/src": "./src/index.ts",
                 "default": "./dist/index.js"
             }
+        },
+        "./elements": {
+            "types": "./dist/elements.d.ts",
+            "import": {
+                "@intentic/src": "./src/elements.ts",
+                "default": "./dist/elements.js"
+            },
+            "require": {
+                "@intentic/src": "./src/elements.ts",
+                "default": "./dist/elements.js"
+            }
+        },
+        "./marks": {
+            "types": "./dist/marks.d.ts",
+            "import": {
+                "@intentic/src": "./src/marks.ts",
+                "default": "./dist/marks.js"
+            },
+            "require": {
+                "@intentic/src": "./src/marks.ts",
+                "default": "./dist/marks.js"
+            }
         }
     },
     "scripts": {

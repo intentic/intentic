@@ -12,7 +12,7 @@ import { castdControlOf, castdPause, castdScreenshot } from "../media/agent-capt
 import { type TurnRecordingDeps, turnBrowsed, turnEnded } from "../media/agent-recording.js";
 import { keepRecording, pruneTurnRecordings } from "../media/recordings.js";
 import { castdOf, ensureCastd } from "../media/castd.js";
-import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareBrowserOwner } from "./browser-tools.js";
+import { ANONYMOUS_BROWSER_SERVER, browserToolSchemas, prepareAttachedApp, prepareBrowserOwner } from "./browser-tools.js";
 
 // The daemon's side of every turn's browser routers: bringing one owner up on the first call that names it. The routers
 // run here rather than as a process per session since display allocation, fingerprints, exits and profile locks are all
@@ -111,6 +111,7 @@ export const createBrowserRouters = (services: () => RouterServices): BrowserRou
             ...deps,
             outputDir: browserOutputDir(root),
             castd: routerCastd(services),
+            attach: (socket) => prepareAttachedApp(root, socket),
         });
     };
 };

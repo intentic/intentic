@@ -1,18 +1,26 @@
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
+import type { TurnTools } from "../src/agent/providers/agent-request.js";
+import { browserOutputDir } from "../src/browser/cast/browser-artifacts.js";
+import { ANONYMOUS_BROWSER_SERVER } from "../src/browser/tools/browser-servers.js";
+import { serveRouter, startBenchBrowser } from "./browser-bench-router.js";
+import { startFixtureSite, writeUploadFile } from "./browser-fixture-site.js";
+import { FIXTURE_TASKS, fixtureTask } from "./browser-fixture-tasks.js";
 
-// Tasks agent-bench runs and grades mechanically (exact grid or integer, never an LLM judge). Two tasks:
+// Tasks agent-bench runs and grades mechanically (exact grid or integer, never an LLM judge). Among them:
 // - arc: an ARC-AGI-2 puzzle (Apache-2.0, fetched by id); needs guessing the rule, then writing and running code
 //   against the training pairs
 // - sweep: count an identifier across a real TypeScript tree, excluding comments; naive grepping gets it wrong, so it
 //   needs a small program
+// - browser:<id>: one of the fixture site's browser tasks (browser-fixture-tasks.ts), driven through the sandbox's own
+//   `web` browser and graded by what the site recorded
 
 const HERE = import.meta.dirname;
 const SANDBOX_SRC = resolve(HERE, "../src");
 const CONTRACT_SRC = resolve(HERE, "../../../_shared/sandbox-contract/src");
 
-interface Graded {
+export interface Graded {
     // The headline pass/fail the solved-rate is computed from.
     readonly solved: boolean;
     // Partial credit in [0,1], so a near-miss is visible instead of reading the same as a total failure.
@@ -25,6 +33,10 @@ interface PreparedTask {
     readonly prompt: string;
     // Deterministic grading over the workspace the run left behind.
     readonly grade: () => Promise<Graded>;
+    // Tools the turn gets beyond the harness's own (a browser task's `web` server); none by default.
+    readonly tools?: TurnTools;
+    // Stops what prepare started (a site, a browser), however the run ended.
+    readonly dispose?: () => Promise<void>;
 }
 
 export interface BenchTask {
@@ -444,6 +456,41 @@ const sweepTask: BenchTask = {
     },
 };
 
+// browser:<id>: a fixture site task in the sandbox's own browser.
+
+// As long as a turn's browser mount gives one call (browser-tools.ts BROWSER_CALL_TIMEOUT_MS).
+const BROWSER_CALL_TIMEOUT_MS = 300_000;
+
+const browserTask = (id: string): BenchTask => {
+    const task = fixtureTask(id);
+    return {
+        id: `browser:${id}`,
+        title: `browser: ${task.title}`,
+        prepare: async (dir) => {
+            // Under the task's own browser output directory, which is where @playwright/mcp lets a page upload from.
+            const site = await startFixtureSite({ uploadFile: await writeUploadFile(join(browserOutputDir(dir), "fixtures")) });
+            const browser = await startBenchBrowser(dir);
+            const door = await serveRouter(browser.router);
+            return {
+                prompt: [task.prompt(site.urls), "Use the `web` browser tools. Do not ask the user anything."].join("\n\n"),
+                // The `web` mount as a turn gets it: the router behind an HTTP door, and the two facts the system prompt
+                // reads to describe the browser.
+                tools: {
+                    remote: [{ name: ANONYMOUS_BROWSER_SERVER, url: door.url, timeoutMs: BROWSER_CALL_TIMEOUT_MS }],
+                    browserOutputDir: browserOutputDir(dir),
+                    browserPorts: { [ANONYMOUS_BROWSER_SERVER]: 0 },
+                },
+                grade: async () => site.grade(id),
+                dispose: async () => {
+                    browser.close();
+                    await door.close();
+                    await site.close();
+                },
+            };
+        },
+    };
+};
+
 // Registry.
 
 // The default ARC task; pass `arc:<id>` to check a result is about imp mode and not one puzzle.
@@ -465,5 +512,10 @@ export const taskFor = (spec: string): BenchTask => {
     if (spec.startsWith("arc:")) {
         return arcTask(spec.slice("arc:".length));
     }
-    throw new Error(`unknown task "${spec}", expected: sweep, deps, defects, arc, or arc:<task-id>`);
+    if (spec.startsWith("browser:")) {
+        return browserTask(spec.slice("browser:".length));
+    }
+    throw new Error(
+        `unknown task "${spec}", expected: sweep, deps, defects, arc, arc:<task-id>, or browser:<id> (${FIXTURE_TASKS.map((each) => each.id).join(", ")})`,
+    );
 };

@@ -2,6 +2,7 @@ import type { BrowserSession, OpenBrowserResult } from "@intentic/sandbox-contra
 import { FEATURED_AGENT_ID } from "./fixture/fleet";
 import { checkoutPage, DOC_STEPS, docsPage, pricingPage, visitedPage } from "./fixture/storefront";
 import type { DemoSession, DemoSocket } from "./transport";
+import { answerPoint } from "./browserPoint";
 
 // Recorded browser session for the demo. `/system/browser-view` carries binary frames (one format byte, then the
 // image); a stream of drawn SVGs looks like a real screencast to the <img> view. `bind` from the view plays that page's
@@ -139,8 +140,12 @@ const ownBrowserSession: DemoSession = (socket: DemoSocket) => {
     const repaint = (): void => paint();
     ownWatchers.add(repaint);
     socket.addEventListener(`client`, (event) => {
-        const message = JSON.parse(String((event as MessageEvent).data)) as { type?: string; pageId?: string; url?: string };
+        const message = JSON.parse(String((event as MessageEvent).data)) as Parameters<typeof answerPoint>[1] & { pageId?: string; url?: string };
         const active = own.tabs.find((tab) => tab.id === own.active);
+        // Point mode: the element at a point of the drawing in front, and a still of part of it (browserPoint.ts).
+        if (answerPoint(socket, message, () => ({ svg: visitedPage(active?.url ?? ``), url: active?.url ?? ``, title: active?.title ?? `` }))) {
+            return;
+        }
         if (message.type === `bind` && message.pageId !== undefined) {
             if (!own.tabs.some((tab) => tab.id === message.pageId)) {
                 socket.emit(JSON.stringify({ type: `gone`, pageId: message.pageId }));
@@ -198,9 +203,12 @@ export const browserSession: DemoSession = (socket: DemoSocket) => {
     let step = 0;
     let timer: number | undefined;
 
+    // The drawing last sent, which a point is read off.
+    let shown = ``;
     const paint = (): void => {
         const draw = LOOPS[pageId] ?? LOOPS[FOLLOWING];
-        socket.emit(encode(draw!(step)));
+        shown = draw!(step);
+        socket.emit(encode(shown));
         step = (step + 1) % (STEPS[pageId] ?? 1);
     };
 
@@ -215,7 +223,11 @@ export const browserSession: DemoSession = (socket: DemoSocket) => {
     play();
 
     socket.addEventListener(`client`, (event) => {
-        const message = JSON.parse(String((event as MessageEvent).data)) as { type?: string; pageId?: string };
+        const message = JSON.parse(String((event as MessageEvent).data)) as Parameters<typeof answerPoint>[1] & { pageId?: string };
+        const page = BROWSER_SESSIONS(Date.now())[0]?.pages.find((candidate) => candidate.id === pageId);
+        if (answerPoint(socket, message, () => ({ svg: shown, url: page?.url ?? ``, title: page?.title ?? `` }))) {
+            return;
+        }
         if (message.type === `bind` && message.pageId !== undefined) {
             // Unknown page answers `gone`; the view drops the pin and follows the agent again, as for a closed tab.
             if (LOOPS[message.pageId] === undefined) {

@@ -1471,6 +1471,25 @@
             "toggle": "Ramka telefonu",
             "note": "W rozmiarze telefonu"
         },
+        "point": {
+            "toggle": "Wskaż",
+            "toggleNote": "Pokaż coś agentowi",
+            "on": "Wskazywanie",
+            "hint": "Kliknij element albo zaznacz obszar. Esc kończy.",
+            "reading": "Odczytuję stronę…",
+            "missed": "Tu nie ma czego wybrać",
+            "done": "Gotowe",
+            "picked": "Wybrano {count}, jeszcze niewysłane",
+            "pickNote": "Co z tym?",
+            "setNote": "Notatka dla agenta (opcjonalnie)",
+            "area": "Obszar {width}×{height}",
+            "remove": "Usuń",
+            "clear": "Wyczyść",
+            "send": "Wyślij do czatu",
+            "goesTo": "Trafi do",
+            "thisChat": "czat, który masz otwarty",
+            "noChat": "Brak czatu"
+        },
         "window": {
             "dock": "Przywróć do tego okna",
             "popOut": "Przenieś do osobnego okna"

@@ -73,6 +73,9 @@ interface RunResult {
     readonly errors: number;
     // The first error the run reported, verbatim; otherwise every failure reads as "something went wrong".
     readonly error: string | undefined;
+    // Tool calls that ended failed, and the start of the first one's answer: a browser task's misses show here.
+    readonly toolFailures: number;
+    readonly toolFailure: string | undefined;
     readonly timedOut: boolean;
     readonly wallMs: number;
 }
@@ -116,13 +119,11 @@ const parseArgs = (argv: readonly string[]): Options => {
     };
 };
 
-// One run: fresh workspace, one turn, mechanical grade. A crashed or timed-out run scores 0 rather than aborting the
-// sweep.
-const runOnce = async (task: BenchTask, arm: Arm, index: number, options: Options): Promise<RunResult> => {
-    const dir = await mkdtemp(join(tmpdir(), `agent-bench-${task.id.replace(/[^a-z0-9]+/gi, "-")}-`));
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
-    const started = Date.now();
+// What one run's event stream adds up to, everything RunResult reports but the grade and the clock.
+type Tally = Omit<RunResult, "task" | "arm" | "run" | "solved" | "score" | "detail" | "timedOut" | "wallMs">;
+
+// Folds a run's events as they arrive; `timedOut` says whether an error was the bench's own timeout.
+const eventTally = (timedOut: () => boolean, timeoutMs: number) => {
     let usage: UsageFrame | undefined;
     let toolCalls = 0;
     let errors = 0;
@@ -130,10 +131,70 @@ const runOnce = async (task: BenchTask, arm: Arm, index: number, options: Option
     let contextPeak = 0;
     let error: string | undefined;
     const toolsByName: Record<string, number> = {};
+    // Each call's name by id, so a failure reported on a later update is named.
+    const callNames = new Map<string, string>();
+    const failedCalls = new Set<string>();
+    let toolFailure: string | undefined;
+    const noteFailure = (id: string, content: readonly { readonly type: string; readonly text?: string }[] | undefined): void => {
+        if (failedCalls.has(id)) {
+            return;
+        }
+        failedCalls.add(id);
+        const text = content?.map((block) => block.text ?? "").join(" ").trim() ?? "";
+        toolFailure ??= `${callNames.get(id) ?? "a tool"}: ${text.slice(0, 200)}`;
+    };
+    const observe = (event: AgentEvent): void => {
+        if (event.kind === "usage") {
+            usage = sumUsage(usage, event);
+        } else if (event.kind === "tool_call") {
+            toolCalls += 1;
+            toolsByName[event.name] = (toolsByName[event.name] ?? 0) + 1;
+            callNames.set(event.id, event.server === undefined ? event.name : `${event.server}.${event.name}`);
+            if (event.status === "failed") {
+                noteFailure(event.id, event.content);
+            }
+        } else if (event.kind === "tool_call_update" && event.status === "failed") {
+            noteFailure(event.id, event.content);
+        } else if (event.kind === "context_usage") {
+            contextPeak = Math.max(contextPeak, event.tokens);
+        } else if (event.kind === "compact") {
+            compactions += 1;
+        } else if (event.kind === "error") {
+            errors += 1;
+            error ??= timedOut() ? `bench timeout after ${timeoutMs / 1000}s (${event.message})` : event.message;
+        }
+    };
+    const tally = (): Tally => ({
+        inputTokens: usage?.inputTokens ?? 0,
+        outputTokens: usage?.outputTokens ?? 0,
+        cacheReadTokens: usage?.cacheReadTokens ?? 0,
+        cacheCreationTokens: usage?.cacheCreationTokens ?? 0,
+        costUsd: usage?.costUsd ?? 0,
+        toolCalls,
+        compactions,
+        contextPeak,
+        toolsByName,
+        errors,
+        error,
+        toolFailures: failedCalls.size,
+        toolFailure,
+    });
+    return { observe, tally };
+};
+
+// One run: fresh workspace, one turn, mechanical grade. A crashed or timed-out run scores 0 rather than aborting the
+// sweep.
+const runOnce = async (task: BenchTask, arm: Arm, index: number, options: Options): Promise<RunResult> => {
+    const dir = await mkdtemp(join(tmpdir(), `agent-bench-${task.id.replace(/[^a-z0-9]+/gi, "-")}-`));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), options.timeoutMs);
+    const started = Date.now();
+    const events = eventTally(() => controller.signal.aborted, options.timeoutMs);
     const frames: AgentEvent[] = [];
     let lease: AgentExecutionLease | undefined;
+    let prepared: Awaited<ReturnType<BenchTask["prepare"]>> | undefined;
     try {
-        const prepared = await task.prepare(dir);
+        prepared = await task.prepare(dir);
         // The bench runs as the daemon's root-mode turn does: no execution domain, the task's directory as the view.
         lease = rootExecution({ localCwd: dir });
         const request: HarnessRequest = {
@@ -146,7 +207,7 @@ const runOnce = async (task: BenchTask, arm: Arm, index: number, options: Option
             },
             // Nothing here can answer a card; an agent that asks for a plan or permission just parks until the timeout.
             policy: { permissionMode: "bypassPermissions", unattended: true },
-            tools: {},
+            tools: prepared.tools ?? {},
             // The token main() left in this process's env, which the harness inherits.
             credential: { kind: "container" },
             hooks: { cards },
@@ -156,19 +217,7 @@ const runOnce = async (task: BenchTask, arm: Arm, index: number, options: Option
             if (options.transcripts !== undefined) {
                 frames.push(event);
             }
-            if (event.kind === "usage") {
-                usage = sumUsage(usage, event);
-            } else if (event.kind === "tool_call") {
-                toolCalls += 1;
-                toolsByName[event.name] = (toolsByName[event.name] ?? 0) + 1;
-            } else if (event.kind === "context_usage") {
-                contextPeak = Math.max(contextPeak, event.tokens);
-            } else if (event.kind === "compact") {
-                compactions += 1;
-            } else if (event.kind === "error") {
-                errors += 1;
-                error ??= controller.signal.aborted ? `bench timeout after ${options.timeoutMs / 1000}s (${event.message})` : event.message;
-            }
+            events.observe(event);
         }
         const graded = await prepared.grade();
         // The whole event stream, so a surprising result can be read back instead of re-run.
@@ -184,23 +233,14 @@ const runOnce = async (task: BenchTask, arm: Arm, index: number, options: Option
             solved: graded.solved,
             score: graded.score,
             detail: graded.detail,
-            inputTokens: usage?.inputTokens ?? 0,
-            outputTokens: usage?.outputTokens ?? 0,
-            cacheReadTokens: usage?.cacheReadTokens ?? 0,
-            cacheCreationTokens: usage?.cacheCreationTokens ?? 0,
-            costUsd: usage?.costUsd ?? 0,
-            toolCalls,
-            compactions,
-            contextPeak,
-            toolsByName,
-            errors,
-            error,
+            ...events.tally(),
             timedOut: controller.signal.aborted,
             wallMs: Date.now() - started,
         };
     } finally {
         clearTimeout(timer);
         lease?.release();
+        await prepared?.dispose?.();
         if (!options.keep) {
             await rm(dir, { recursive: true, force: true });
         }
@@ -231,19 +271,21 @@ const report = (results: readonly RunResult[]): void => {
         groups.set(key, [...(groups.get(key) ?? []), result]);
     }
     process.stdout.write(
-        `\n${pad("task", 18)}${pad("arm", 10)}${pad("solved", 9)}${pad("score", 8)}${pad("fed", 9)}${pad("peak", 8)}${pad("out", 8)}${pad("$", 9)}${pad("tools", 7)}${pad("cmpct", 7)}${pad("t/o", 5)}${pad("wall", 8)}\n`,
+        `\n${pad("task", 24)}${pad("arm", 10)}${pad("solved", 9)}${pad("score", 8)}${pad("fed", 9)}${pad("peak", 8)}${pad("out", 8)}${pad("$", 9)}${pad("tools", 7)}${pad("tfail", 7)}${pad("cmpct", 7)}${pad("t/o", 5)}${pad("wall", 8)}\n`,
     );
-    process.stdout.write(`${"-".repeat(106)}\n`);
+    process.stdout.write(`${"-".repeat(119)}\n`);
     for (const [, runs] of groups) {
         const { task, arm } = runs[0]!;
         const solved = runs.filter((result) => result.solved).length;
         process.stdout.write(
             [
-                pad(task, 18),
+                pad(task, 24),
                 pad(arm, 10),
                 pad(`${solved}/${runs.length}`, 9),
                 pad(mean(runs.map((result) => result.score)).toFixed(2), 8),
                 pad(orDash(meanOfFinished(runs, context), short), 9),
+                // Under the header's `peak`, which the row used to skip, shifting every later figure one column left.
+                pad(short(mean(runs.map((result) => result.contextPeak))), 8),
                 pad(
                     orDash(
                         meanOfFinished(runs, (result) => result.outputTokens),
@@ -259,6 +301,7 @@ const report = (results: readonly RunResult[]): void => {
                     9,
                 ),
                 pad(mean(runs.map((result) => result.toolCalls)).toFixed(1), 7),
+                pad(mean(runs.map((result) => result.toolFailures)).toFixed(1), 7),
                 pad(mean(runs.map((result) => result.compactions)).toFixed(1), 7),
                 pad(`${runs.filter((result) => result.timedOut).length}/${runs.length}`, 5),
                 pad(`${(mean(runs.map((result) => result.wallMs)) / 1000).toFixed(0)}s`, 8),
@@ -281,7 +324,7 @@ const report = (results: readonly RunResult[]): void => {
             .toSorted((a, b) => b[1] - a[1])
             .map(([name, count]) => `${name} ${(count / runs.length).toFixed(1)}`)
             .join(", ");
-        process.stdout.write(`  ${pad(task, 18)}${pad(arm, 10)}${mix === "" ? "(no tool calls)" : mix}\n`);
+        process.stdout.write(`  ${pad(task, 24)}${pad(arm, 10)}${mix === "" ? "(no tool calls)" : mix}\n`);
     }
 
     // Per-task deltas, computed only where both arms actually ran.
@@ -397,6 +440,19 @@ const promptForToken = async (): Promise<string> => {
     return cleanToken(token);
 };
 
+// One run's line under its task, and why it went wrong when it did.
+const printRun = (result: RunResult, label: string): void => {
+    process.stdout.write(
+        `\r  ${pad(label, 12)}${result.solved ? "PASS" : "FAIL"} · ${result.detail} · ${result.timedOut ? `TIMED OUT, context reached ${short(result.contextPeak)}` : `${short(context(result))} ctx / ${short(result.outputTokens)} out`} · ${result.toolCalls} tools${result.compactions > 0 ? ` · ${result.compactions} compactions` : ""}\n`,
+    );
+    if (result.error !== undefined) {
+        process.stdout.write(`             ↳ ${result.errors > 1 ? `${result.errors} errors, first: ` : ""}${result.error}\n`);
+    }
+    if (result.toolFailure !== undefined) {
+        process.stdout.write(`             ↳ ${result.toolFailures} failed tool call(s), first: ${result.toolFailure}\n`);
+    }
+};
+
 const main = async (): Promise<void> => {
     const options = parseArgs(process.argv.slice(2));
     if (process.env["CLAUDE_CODE_OAUTH_TOKEN"] === undefined && process.env["ANTHROPIC_API_KEY"] === undefined) {
@@ -433,12 +489,7 @@ const main = async (): Promise<void> => {
                 process.stdout.write(`  ${pad(`${arm.name} #${index}`, 12)}running…`);
                 const result = await runOnce(task, arm, index, options);
                 results.push(result);
-                process.stdout.write(
-                    `\r  ${pad(`${arm.name} #${index}`, 12)}${result.solved ? "PASS" : "FAIL"} · ${result.detail} · ${result.timedOut ? `TIMED OUT, context reached ${short(result.contextPeak)}` : `${short(context(result))} ctx / ${short(result.outputTokens)} out`} · ${result.toolCalls} tools${result.compactions > 0 ? ` · ${result.compactions} compactions` : ""}\n`,
-                );
-                if (result.error !== undefined) {
-                    process.stdout.write(`             ↳ ${result.errors > 1 ? `${result.errors} errors, first: ` : ""}${result.error}\n`);
-                }
+                printRun(result, `${arm.name} #${index}`);
             }
         }
     }

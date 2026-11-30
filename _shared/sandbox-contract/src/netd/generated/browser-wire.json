@@ -855,6 +855,51 @@
           ],
           "type": "object"
         },
+        "PictureRect": {
+          "properties": {
+            "height": {
+              "format": "double",
+              "type": "number"
+            },
+            "width": {
+              "format": "double",
+              "type": "number"
+            },
+            "x": {
+              "format": "double",
+              "type": "number"
+            },
+            "y": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
+          "type": "object"
+        },
+        "PictureSize": {
+          "description": "A width and a height, in whichever pixels the message that carries it names.",
+          "properties": {
+            "height": {
+              "format": "double",
+              "type": "number"
+            },
+            "width": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "width",
+            "height"
+          ],
+          "type": "object"
+        },
         "PointerAction": {
           "description": "What a pointer event did.",
           "enum": [
@@ -1320,6 +1365,66 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "What the page shows at a point of the picture, for a person pointing something out to an agent: `x` and `y`\nin the picture's own pixels, as a pointer event's, of a picture `picture` big as the viewer measured them.\nChanges nothing on the page and needs no control of it, so a viewer only watching may ask; answered by\n`inspected` under the same `id`.",
+          "properties": {
+            "id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "picture": {
+              "$ref": "#/$defs/PictureSize"
+            },
+            "type": {
+              "const": "inspect",
+              "type": "string"
+            },
+            "x": {
+              "format": "double",
+              "type": "number"
+            },
+            "y": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "x",
+            "y",
+            "picture"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A sharp still of `rect`, in the picture's own pixels of a picture `picture` big; answered by `captured` under\nthe same `id`. Grabbed off the display where the window has one, so the page is not touched; a browser with no\ndisplay is asked for the rectangle from its compositor.",
+          "properties": {
+            "id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "picture": {
+              "$ref": "#/$defs/PictureSize"
+            },
+            "rect": {
+              "$ref": "#/$defs/PictureRect"
+            },
+            "type": {
+              "const": "capture",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "rect",
+            "picture"
+          ],
+          "type": "object"
         }
       ],
       "title": "BrowserViewClientMessage"
@@ -1336,6 +1441,54 @@
     "path": "/system/browser-view",
     "server": {
       "$defs": {
+        "InspectedElement": {
+          "description": "The element a point of the picture lands on, as an agent would find it again: what it is to a screen reader\n(`role`, `name`), what it says (`text`, trimmed), its `tag`, a CSS `selector` that matches it alone in its\ndocument, a Playwright locator (`getByRole`, `getByLabel`, … or `locator(css)`), its border box in the page's\nCSS pixels from the top-left of the viewport (`bounds`), and the address of the frame it is in when that is not\nthe page itself.",
+          "properties": {
+            "bounds": {
+              "$ref": "#/$defs/PictureRect"
+            },
+            "frame": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "locator": {
+              "type": "string"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "role": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "selector": {
+              "type": "string"
+            },
+            "tag": {
+              "type": "string"
+            },
+            "text": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "tag",
+            "selector",
+            "locator",
+            "bounds"
+          ],
+          "type": "object"
+        },
         "PictureKind": {
           "description": "Which decoder a picture needs.",
           "oneOf": [
@@ -1373,6 +1526,24 @@
           "required": [
             "x",
             "y",
+            "width",
+            "height"
+          ],
+          "type": "object"
+        },
+        "PictureSize": {
+          "description": "A width and a height, in whichever pixels the message that carries it names.",
+          "properties": {
+            "height": {
+              "format": "double",
+              "type": "number"
+            },
+            "width": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
             "width",
             "height"
           ],
@@ -1616,6 +1787,78 @@
             "path",
             "token",
             "expiresAt"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "What `inspect` found, under its `id`: the page's address and title, its viewport in CSS pixels (what\n`bounds` are in, and what maps them back onto the picture), and the element at the point. No `element` where\nthere is none: no page in front, a point off it, a page mid-navigation.",
+          "properties": {
+            "element": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/InspectedElement"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "type": "string"
+            },
+            "type": {
+              "const": "inspected",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "viewport": {
+              "$ref": "#/$defs/PictureSize"
+            }
+          },
+          "required": [
+            "type",
+            "id",
+            "url",
+            "title",
+            "viewport"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The still `capture` asked for, under its `id`: the image as base64 (`data`) of type `mime`, both absent when\nnone could be taken.",
+          "properties": {
+            "data": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "mime": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "captured",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
           ],
           "type": "object"
         }

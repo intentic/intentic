@@ -1,21 +1,46 @@
+import type { HoverPoint, TextWait } from "./actions.js";
 import type { ConsoleRead } from "./console.js";
 import type { FramesOptions, RawFrames } from "./frames.js";
 import type { PageState } from "./page.js";
+import type { FileChooser, PageDialog } from "./watch.js";
 
 // Drives a browser by what's on the page, not pixel coordinates, which break on scroll/resize; acting by
 // reference works at any window size. Knows nothing about agents, scopes, or sandboxes; whether an action is
-// allowed is decided before this is called.
+// allowed is decided before this is called. A `target` is an [e…] ref from the last snapshot or a CSS selector that
+// matches one element (actions.ts). While a JavaScript dialog holds the page, every call that runs in it throws
+// DialogOpenError, and an action during which one opens returns as soon as it does: `dialog()` says which.
 
 export interface Browser {
-    // Ensures a browser is running and, given a URL, showing it; returns the page as it then stands.
+    // Ensures a browser is running and, given a URL, showing it in a new tab; returns the page as it then stands.
     readonly open: (url?: string) => Promise<PageState>;
+    // The tab these calls act on goes to `url`; with no browser or no tab open yet, it is `open`.
+    readonly navigate: (url: string) => Promise<void>;
+    // One step back in the tab's history, once the page it goes to has committed; false when there is no earlier page.
+    readonly back: () => Promise<boolean>;
     // What the page shows right now, with fresh refs. Call it after anything that might have changed the page.
     readonly snapshot: () => Promise<PageState>;
-    readonly click: (ref: string) => Promise<void>;
+    readonly click: (target: string) => Promise<void>;
     // Focus the element and enter text. `submit` presses Enter afterwards, the ordinary end of filling a field.
-    readonly fill: (ref: string, text: string, submit?: boolean) => Promise<void>;
-    // A key for the page as a whole, in @intentic/desktop-automation's vocabulary ("Return", "Escape", "ctrl+f").
+    readonly fill: (target: string, text: string, submit?: boolean) => Promise<void>;
+    // A key for the page as a whole, in Playwright's vocabulary or @intentic/desktop-automation's (keys.ts).
     readonly press: (combo: string) => Promise<void>;
+    // The mouse over the element's centre, as a pointer would be: :hover styles, mouseover and mouseenter all follow.
+    readonly hover: (target: string) => Promise<HoverPoint>;
+    // Picks options of a <select> by value or label; answers the labels picked.
+    readonly selectOption: (target: string, values: readonly string[]) => Promise<readonly string[]>;
+    // Puts files (paths on this machine) into the file input `target` names, or, without one, the input whose chooser
+    // is waiting (`fileChooser()`); the page hears input and change as from a person's pick.
+    readonly setFiles: (target: string | undefined, paths: readonly string[]) => Promise<void>;
+    // Lets go of a waiting chooser without files; false when none was waiting.
+    readonly cancelFileChooser: () => boolean;
+    // Until `text` is on the page and `textGone` is off it, within `timeoutMs`; answers how things stood when it ended.
+    readonly waitForText: (text: string | undefined, textGone: string | undefined, timeoutMs: number) => Promise<TextWait & { readonly waitedMs: number }>;
+    // The JavaScript dialog holding the page, if one is.
+    readonly dialog: () => PageDialog | undefined;
+    // A file chooser a click or key opened, intercepted rather than shown, waiting for setFiles.
+    readonly fileChooser: () => FileChooser | undefined;
+    // Accepts or dismisses the open dialog (a prompt's answer in `promptText`); answers the dialog it closed.
+    readonly handleDialog: (accept: boolean, promptText?: string) => Promise<PageDialog>;
     // The page as readable text, what a person would get by selecting all of it, minus the chrome.
     readonly text: () => Promise<string>;
     // The visible page, or the visible part of the element `selector` names (a game's canvas), as its GPU composited it.
@@ -64,5 +89,16 @@ export class BrowserError extends Error {
         super(message);
         this.name = "BrowserError";
         this.hint = hint;
+    }
+}
+
+// A call that cannot run in the page while a JavaScript dialog holds it: the page's main thread is stopped until the
+// dialog is answered.
+export class DialogOpenError extends BrowserError {
+    readonly dialog: PageDialog;
+    constructor(dialog: PageDialog) {
+        super(`A ${dialog.type} dialog is open on this page${dialog.message.length > 0 ? ` ("${dialog.message}")` : ""}, and the page can do nothing until it is answered.`, "Accept or dismiss it first.");
+        this.name = "DialogOpenError";
+        this.dialog = dialog;
     }
 }

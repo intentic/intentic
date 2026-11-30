@@ -8,6 +8,7 @@ import { type Desktop, DesktopError, desktop } from "@intentic/desktop-automatio
 import type { DesktopState, DesktopWindow } from "@intentic/sandbox-contract/schemas/terminal";
 import { adoptDisplay, type Display, displayOf, ensureDisplay } from "../browser/cast/display.js";
 import { publishRuntimeChange } from "../seams/runtime-feed.js";
+import { desktopShellPrefix, ensureDesktopBus, screenEnv } from "./desktop-bus.js";
 
 /* The sandbox's own desktop: one virtual X display beside the browsers' (display.ts), with a window manager on it, that
    an agent drives through the `desktop` tools and the owner can watch and take over. For whatever has a window and no
@@ -126,7 +127,9 @@ const watchWindows = (display: Display): void => {
 // yet, or there is no window manager), which is not the same as gone.
 export const windowListed = (id: string): boolean | undefined => (clients === undefined ? undefined : clients.includes(Number(id)));
 
-const screenOn = (display: Display): Desktop => desktop({ env: { ...process.env, DISPLAY: display.name } });
+// The desktop as desktop-automation drives it: its display, its session bus and the image's cua-driver, which together
+// give `elements`, `element` and `elementAct` a window's accessibility tree (desktop-bus.ts).
+const screenOn = (display: Display): Desktop => desktop({ env: screenEnv(display) });
 
 // Each window as the contract names it, read the way the agent's list_windows reads it. Undefined where there is no
 // window manager to ask, or no wmctrl to ask it with.
@@ -220,6 +223,9 @@ export const readWindowPlace = async (display: Display, id: string): Promise<Ret
 export interface AgentDesktop {
     readonly display: Display;
     readonly screen: Desktop;
+    // What goes before a command in the agent's own shell for its window to open here and be readable: the display, and
+    // the session bus when one runs ("DISPLAY=:99 DBUS_SESSION_BUS_ADDRESS=unix:path=…").
+    readonly shellPrefix: string;
 }
 
 /* A window mapped while openbox is still taking the screen is never managed: it stays unmapped and off the client list
@@ -245,10 +251,11 @@ export const agentDesktop = async (): Promise<AgentDesktop> => {
     startWindowManager(display);
     watchWindows(display);
     await managerUp(display);
+    await ensureDesktopBus(display);
     if (before?.name !== display.name) {
         publishRuntimeChange("desktop");
     }
-    return { display, screen: screenOn(display) };
+    return { display, screen: screenOn(display), shellPrefix: desktopShellPrefix(display) };
 };
 
 // Asked once per daemon life: after that a desktop this process does not know of is one nobody has started.

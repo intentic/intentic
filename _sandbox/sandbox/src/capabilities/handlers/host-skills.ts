@@ -36,10 +36,14 @@ Then:
 | \`mcp__devices__focus_window\` | Bring a window to the front and give it the keyboard. |
 | \`mcp__devices__open\` | Start an app, or open a URL or file with its default handler. |
 | \`mcp__devices__clipboard\` | Read or replace the clipboard. |
-| \`mcp__devices__browser_open\` | Open a page in a browser and get back everything on it, each with a \`[e…]\` ref. |
+| \`mcp__devices__browser_open\` | Open a page in a new tab of a browser and get back everything on it, each with a \`[e…]\` ref. |
+| \`mcp__devices__browser_navigate\` / \`browser_navigate_back\` | Go to a URL in the same tab, or back. |
 | \`mcp__devices__browser_snapshot\` | What the current page shows now, with fresh refs. |
 | \`mcp__devices__browser_read\` | The page as readable text: for answering questions about it. |
-| \`mcp__devices__browser_click\` / \`browser_fill\` / \`browser_key\` | Act on the page by ref. |
+| \`mcp__devices__browser_click\` / \`browser_type\` / \`browser_press_key\` / \`browser_hover\` / \`browser_select_option\` | Act on the page, the element named by \`target\` (a ref, or a CSS selector matching one), as the sandbox's own browser tools take it. |
+| \`mcp__devices__browser_file_upload\` | Give the page files from this machine, answering the chooser a click opened. |
+| \`mcp__devices__browser_wait_for\` | Wait for text to appear or go (up to 30 s), or pause. |
+| \`mcp__devices__browser_handle_dialog\` | Answer the alert, confirm or prompt an action opened: the page waits on it. |
 | \`mcp__devices__browser_tabs\` | List the browser's tabs, or switch to one. |
 | \`mcp__devices__browser_screenshot\` | The page, or one element (\`selector: "canvas"\`), as this machine's GPU drew it, WebGL and WebGPU canvases included. |
 | \`mcp__devices__browser_console\` | What the page logged, threw and had the browser log about it since the tools attached to its tab. |
@@ -139,13 +143,14 @@ browser_open  { url: "example.com/login" }
                 [e0] textbox "Email"
                 [e1] textbox "Password"
                 [e2] button "Sign in"
-browser_fill  { ref: "e0", text: "someone@example.com" }
-browser_fill  { ref: "e1", text: "…", submit: true }
+browser_type  { target: "e0", text: "someone@example.com" }
+browser_type  { target: "e1", text: "…", submit: true }
               → the page as it stands after submitting
 \`\`\`
 
 - **Every action answers with the page afterwards**, so you rarely need a separate snapshot. Read what came back
-  before deciding the next step.
+  before deciding the next step. A dialog or a file chooser the action opened is said first: the page waits on it until
+  \`browser_handle_dialog\` or \`browser_file_upload\` answers it.
 - **Refs die with the page.** \`[e4]\` from an older snapshot is refused rather than clicking whatever now sits in
   that slot: take a fresh \`browser_snapshot\` after anything that navigated or re-rendered.
 - **\`browser_read\` to answer, \`browser_snapshot\` to act.** One gives you the prose, the other the controls.

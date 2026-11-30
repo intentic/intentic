@@ -796,6 +796,25 @@ flowchart LR
 - A plugin connection is pinned like an extension: its install resolves the branch or tag it names to a full commit,
   stored as `commit` (`CapabilityHandler.installed`), and re-applying the stored entry checks that commit out again.
   Adding it anew is the update.
+- The agents' browser router (the next item) reads the page around each call as well as relaying it
+  (`browser/tools/page/page-feedback.ts`), so a step costs less of the agent's context and says what it did.
+  `browser_snapshot` takes `mode` (`interactive`: only controls, with refs, names and values, under the headings,
+  dialogs, forms and frames that tell them apart; `full`: everything), `query` (the lines holding a text, under their
+  ancestors) and `maxChars`, all cut in the router from the YAML upstream returns (`snapshot-views.ts`). A plain
+  snapshot over 30,000 characters answers with its interactive form, cut at 30,000, and the whole tree is saved beside
+  the screenshots: Wikipedia's "Computer" article went from 539 KB to 30 KB, a GitHub repository page from 52 KB to 12
+  KB, Hacker News from 44 KB to 8 KB. Every action (click, type, form fill, select, key, hover, navigation, drag,
+  drop, upload, dialog answer) gains a `### Changes` section that compares the snapshot after it with the router's
+  last one of that tab, ref by ref (`snapshot-changes.ts`): what appeared (a dialog with its text and buttons), what
+  went, what changed name, value or state, elements re-rendered under new refs, where focus went, or one sentence
+  saying nothing changed; a new document is outlined by what can be acted on instead. Upstream takes no snapshot after
+  a plain type, a form fill or a key other than Enter, so the router takes one. A click, hover or drag on an element
+  something covers fails in about a second naming the cover, where it used to wait out the 30 s action timeout
+  (`covered-click.ts`): the router hit-tests the element's centre through `browser_evaluate` first, and a cover that
+  moves, animates or looks like a loading screen still gets the action's own wait. (2026-11-30: @playwright/mcp 0.0.83
+  has no incremental snapshot to use instead, its `--snapshot-mode` is only `full` or `none`. The hit test reports by
+  throwing, because upstream waits its 350 ms settle after a function that returns and none after one that throws, so
+  a click on an uncovered element costs what it did before, about 380 ms.)
 - The agents' browsers (`browser/tools/`) are Microsoft's @playwright/mcp behind two routers in the daemon: `web`,
   credential-free (`--isolated`, no profile), and `browser`, one backend per signed-in profile owner. Each backend is
   headed on an X display of its own (`browser/cast/display.ts`) and holds it for its whole life, not its Chromium's: a
@@ -813,6 +832,29 @@ flowchart LR
   http instead. (2026-11-03: `web` used to carry the stealth script, and agents read its seeded GPU name as the hardware
   a game ran on. `file://` stays off rather than turning on @playwright/mcp's `allowUnrestrictedFileAccess`, which has no
   `/work` scope and lifts its limits on uploads and written files too; WASM and WebGPU need an http origin anyway.)
+  Every backend runs with `--caps vision` (`BROWSER_CAPS`, which the tool-list probe and its cache key carry too), so the
+  mouse tools that take viewport CSS pixels (`browser_mouse_click_xy`, `_move_xy`, `_drag_xy`, `_down`, `_up`,
+  `_wheel`) sit beside the ref-based ones: a canvas, a WebGL game, a map or a chart has nothing in its snapshot to
+  click. A screenshot at its default `scale: "css"` is in that same space whatever the screen's pixel ratio, so the
+  router replaces upstream's "you can't perform actions based on the screenshot" with when to use coordinates and when
+  refs, and says each viewport shot's size beside it, since a window on a large screen reaches a model scaled down.
+  `annotate: true` on `browser_take_screenshot` (`browser/tools/vision/annotated-screenshot.ts`) takes the backend's
+  snapshot with `boxes: true`, measures elements inside iframes with Playwright's `boundingBox` (the snapshot's boxes
+  are in each frame's own viewport), takes the screenshot and paints a numbered outline on each visible interactive
+  element onto the picture itself (`label-painter.ts`, in the privacy mask's 5x7 lettering), with a legend line per number:
+  `[n] role "name" ref=eN @x,y`, the centre in viewport CSS pixels. (2026-11-30: before, clicking a canvas meant
+  writing Playwright into `browser_run_code_unsafe`. The labels are painted on the PNG rather than drawn in the page as
+  agent-browser's `screenshot --annotate` does, so a page's CSP, a top-layer dialog or a call that fails midway can
+  neither hide them nor leave them behind.)
+- `web` also drives a Chromium-based app the agent started in this sandbox, such as an Electron app on its desktop
+  (`browser/tools/apps/app-attach.ts`). `browser_connect` with the app's DevTools port (it was started with
+  `--remote-debugging-port`) brings up one more backend, `--cdp-endpoint` to the app's browser socket, and every
+  `browser_*` call on `web` goes there, so the app is read as a snapshot and acted on by ref. `browser_disconnect`, a
+  `browser_close` or the turn's end ends that backend and never the app: an attached @playwright/mcp only disconnects
+  from a browser it did not launch. Only loopback is accepted, and never a port of the sandbox's own browsers (an
+  owner's window, or a Chromium an @playwright/mcp backend launched, told by the listener's process ancestry): a
+  signed-in profile's DevTools port is on loopback too, and `web` attached to it would act as an account no grant gave
+  the turn.
 - Every browser window the daemon lists, an agent's or the person's own, is one record (`browser/state/`), and each
   change to it raises its `seq` and goes two ways: to the browsers list on the runtime feed's beat, and at once, whole,
   to that window's view sockets as `state` (browser-wire), so the tabs a viewer draws and the picture it shows agree.
@@ -886,12 +928,26 @@ flowchart LR
   (its `browser` and `shell` powers: `open` starts any program) mounts it as the `desktop` server beside the browser
   routers (`browserServersOf`), and drives it through
   [desktop-automation](../../_devices/desktop-automation)'s frames, the same code a connected machine's screenshots go
-  through. The owner watches and drives it at `GET /system/desktop-view` (video and XTEST, as the browser view, or
+  through. Its controls are read by name as a device's are: `ui_elements` lists a window's controls with refs, `ui_act`
+  acts on one without the pointer, `input` clicks one by its ref (`element`), and `screenshot` with `marks` numbers the
+  window's controls on the image with a legend of those refs, all through cua-driver over AT-SPI; where the desktop
+  has no reader they say so, and coordinates still work. The owner watches and drives it at `GET /system/desktop-view` (video and XTEST, as the browser view, or
   castd's media socket for a viewer that asks with `media=1`, docs/architecture/sandbox.md's media plane);
   driving it holds it, and the agent's input is refused until they hand it back or stop for 20 s. `GET /system/desktop`
   says whether it is up and how many windows are open on it, counted off openbox's client list by one `xprop -spy` and
   pushed as the `desktop` runtime domain: the editor tiles it while a window is open, and says an empty desktop is empty
   rather than showing a black screen that looks like a broken stream.
+- (2026-11-30) **A window's controls on that desktop, not only its pixels** ([`desktop/desktop-bus.ts`](src/desktop/desktop-bus.ts)).
+  With the display come a session D-Bus and the AT-SPI accessibility bus, in `/tmp/.intentic-desktop-<N>/`, under one
+  supervising shell that waits on the X server and takes them all down when the display goes. The desktop's own
+  `Desktop` gets the image's cua-driver (`/opt/cua-driver/cua-driver`, pinned by the browser pack) as
+  `INTENTIC_CUA_DRIVER`, so its `elements`, `element` and `elementAct` read and act through AT-SPI. GTK 3 and 4,
+  Chromium and Electron need nothing but `DISPLAY` to be read, since the bus's address is on the root window. Qt joins
+  only with `DBUS_SESSION_BUS_ADDRESS`, so `open` and a repository's run pass it, and the tool text gives the agent's
+  shell the same prefix (`desktopShellPrefix`). Rejected: dbus-x11's autolaunch, which would have given every display a
+  bus, the browsers' included, and which in a test started a second accessibility-bus launcher that took over the
+  first's socket. A program started before the bus came up, such as one left on a desktop adopted from an older
+  daemon, stays unreadable until it is started again.
 - On Intentic OS desktop edition, `on-screen <command>` can also show native Wayland apps on the owner's physical
   screen through `/run/intentic/screen/wayland-0`, once the owner has allowed this sandbox to (This computer's Sandbox
   windows card). The host mounts its per-sandbox security-context directory read-only when creating or recreating a

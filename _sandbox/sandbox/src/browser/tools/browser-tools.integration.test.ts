@@ -8,6 +8,7 @@ import { createTurnMounts, type TurnLease } from "../../agent/tools/turn-mounts.
 import type { BrowserRouterFactory, RouterManifest } from "./browser-router.js";
 import {
     ACTION_TIMEOUT_MS,
+    BROWSER_CAPS,
     browserServerSpec,
     browserServersOf,
     isolatedBrowserSpec,
@@ -249,6 +250,20 @@ test("every browser server bounds a single tool call", () => {
         expect(spec.timeout).toBeGreaterThanOrEqual(180_000); // a game booting on SwiftShader took up to 180s
         expect(spec.timeout).toBeLessThanOrEqual(300_000); // still ends a wedged call within a turn
     }
+});
+
+// The coordinate tools are what reach a canvas, a map or a game; every browser, signed in or not, headed or not, has them.
+test("every browser server runs with the vision capability", () => {
+    // SAFETY: both builders return a stdio server config, whose argv is `args`.
+    const specs = [
+        browserServerSpec("cli.js", "/ms/chrome", "/profile", "/stealth.js", DISPLAY, "/tmp/cfg.json", "/out"),
+        isolatedBrowserSpec("cli.js", "/ms/chrome", "/out", DISPLAY, "/tmp/cfg.json"),
+        isolatedBrowserSpec("cli.js", "/ms/chrome", "/out", undefined, "/tmp/cfg.json"),
+    ] as { args: string[] }[];
+    for (const { args } of specs) {
+        expect(args.slice(args.indexOf("--caps"), args.indexOf("--caps") + 2)).toEqual(["--caps", BROWSER_CAPS.join(",")]);
+    }
+    expect(BROWSER_CAPS).toContain("vision");
 });
 
 // A `--gpus` sandbox's environment points loaders at the host's GPU; no browser here may inherit it.

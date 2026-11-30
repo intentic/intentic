@@ -1,6 +1,6 @@
 # browser
 
-Drives a Chromium-family browser from Node over the DevTools protocol: opens pages, lists what can be clicked as numbered refs, clicks and types by ref, and captures, reads the console of and times the frames of what the GPU drew.
+Drives a Chromium-family browser from Node over the DevTools protocol: opens pages, lists what can be clicked as numbered refs, clicks, types, hovers, selects and uploads by ref, answers dialogs, and captures, reads the console of and times the frames of what the GPU drew.
 
 ```mermaid
 flowchart LR
@@ -19,9 +19,22 @@ flowchart LR
   whatever else answers on a debugging port, 9222 included, may be somebody's own Chrome and is never adopted. Edge
   ranks below any Chromium browser someone installed by choice (`pickBrowser`).
 - A snapshot (`SNAPSHOT_SCRIPT`) lists visible interactive elements as refs `e0`, `e1`, … A ref lives until the next
-  snapshot, and a stale one fails with a message instead of clicking whatever sits there now.
-- Clicks and fills run as DOM calls inside the page and fire `input` and `change`, so they survive scrolling and
-  reach a framework's state. Key presses go through `Input.dispatchKeyEvent`, since pages ignore synthetic keyboard events.
+  snapshot, and a stale one fails with a message instead of clicking whatever sits there now. Every action takes a
+  `target`, as the sandbox's browser tools do: a ref, or a CSS selector that matches exactly one element
+  ([`src/actions.ts`](src/actions.ts)).
+- Clicks, fills and selects run as DOM calls inside the page and fire `input` and `change`, so they survive scrolling
+  and reach a framework's state. A click focuses its element first and runs with a user gesture, which a page needs
+  before it opens a file chooser or a popup. Key presses go through `Input.dispatchKeyEvent`, since pages ignore
+  synthetic keyboard events, in Playwright's key names or the desktop tools' ([`src/keys.ts`](src/keys.ts)). A hover is
+  the one pointer event, `Input.dispatchMouseEvent` at the element's centre, since CSS `:hover` answers to nothing else.
+- (2026-11-30) **What the page waits on** ([`src/watch.ts`](src/watch.ts)). A JavaScript dialog stops the page's main
+  thread, so every script run in it hung for 30 s behind one. The `Page` domain is enabled on attach, its dialog events
+  are kept per tab, and each call into the page races the dialog opening: an action returns the moment one opens,
+  `dialog()` says which, and every read throws `DialogOpenError` until `handleDialog` answers it. A file chooser that a
+  click or key opens is intercepted for that action only, kept for `setFiles`, which answers it through
+  `DOM.setFileInputFiles`. A person using the window between actions gets the browser's own chooser. `navigate` and
+  `back` wait for the main frame to commit before reading the page, so they never read the document being left.
+  `waitForText` matches what the page shows, without case.
 - (2026-11-03) **What the page looks like, logs and costs to draw**, for a web game on the device's own GPU
   ([`src/measure.ts`](src/measure.ts)). `screenshot(selector?)` captures from the compositor's surface (`fromSurface`),
   clipped to the visible page or one element and scaled by the browser to `MODEL_IMAGE_LIMITS`, after bringing the tab
@@ -39,7 +52,7 @@ flowchart LR
 
 ## Key files
 
-- [src/index.ts](src/index.ts) — `browser()`: one CDP session per object, and every page action.
+- [src/index.ts](src/index.ts) — `browser()`: every page action, over the one tab and session of [src/tab.ts](src/tab.ts).
 - [src/launch.ts](src/launch.ts) — which binary to start, its flags, its profile directory and how its endpoint is recognised.
 - [src/snapshot.ts](src/snapshot.ts) — the in-page script that numbers the elements.
 - [src/page.ts](src/page.ts) — `PageState`, `renderPage` and ref parsing, shared with the extension.

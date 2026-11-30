@@ -179,6 +179,15 @@ test("the browsers are told apart, and a site with a sandbox account goes to tha
     expect(accountsOnly).toContain("mcp__browser__browser_navigate");
 });
 
+// An Electron app on the sandbox's desktop is driven by ref through `web`'s own tools (browser/tools/apps/app-attach.ts),
+// which a turn without `web` lacks.
+test("an app built on Chromium is attached to through the web tools, said only where they are mounted", () => {
+    expect(guidanceBlock(EVERYTHING_MOUNTED)).toContain("`--remote-debugging-port=9222`");
+    expect(guidanceBlock(EVERYTHING_MOUNTED)).toContain("`mcp__web__browser_connect` with that port");
+    expect(guidanceBlock({ ...EVERYTHING_MOUNTED, anonymousBrowser: false })).not.toContain("browser_connect");
+    expect(guidanceBlock(NOTHING_MOUNTED)).not.toContain("browser_connect");
+});
+
 // Its cards wait for the owner rather than being refused, so an unattended turn keeps the ask guidance and is told that
 // nobody is watching right now.
 test("an unattended turn is told its cards wait for the owner, and keeps the ask guidance", () => {

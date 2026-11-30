@@ -17,6 +17,25 @@ describe("the sandbox notes on the browser tools", () => {
         expect(tools[3]).toEqual({ name: "browser_click", description: "Perform click on a web page" });
     });
 
+    it("say a screenshot's pixels are where the mouse tools act, in place of upstream's 'you can't act on it'", () => {
+        const [screenshot, click, drag, wheel] = withSandboxNotes([
+            {
+                name: "browser_take_screenshot",
+                description: "Take a screenshot of the current page. You can't perform actions based on the screenshot, use browser_snapshot for actions.",
+            },
+            { name: "browser_mouse_click_xy", description: "Click mouse button at a given position" },
+            { name: "browser_mouse_drag_xy", description: "Drag left mouse button to a given position" },
+            { name: "browser_mouse_wheel", description: "Scroll mouse wheel" },
+        ]);
+        expect(screenshot?.["description"]).toMatch(/^Take a screenshot of the current page\.\n\nA point read off this picture is where browser_mouse_click_xy/u);
+        expect(screenshot?.["description"]).not.toContain("can't perform actions");
+        expect(screenshot?.["description"]).toContain("Act by ref");
+        expect(screenshot?.["description"]).toContain("`annotate: true`");
+        expect(click?.["description"]).toMatch(/^Click mouse button at a given position\.?\n\nCoordinates are the viewport's CSS pixels/u);
+        expect(drag?.["description"]).toContain("Prefer browser_click on a ref");
+        expect(wheel).toEqual({ name: "browser_mouse_wheel", description: "Scroll mouse wheel" });
+    });
+
     it("refuse a file:// navigation with the way to serve it, and nothing else", () => {
         expect(fileUrlRefusal({ name: "browser_navigate", arguments: { url: "file:///work/game/dist/index.html" } })).toContain(
             "python3 -m http.server",

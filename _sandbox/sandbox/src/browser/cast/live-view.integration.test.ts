@@ -159,6 +159,18 @@ const expectStillUnfelt = (wire: Wire): void => {
     expect(after.filter(({ bytes }) => bytes > QUIET_BYTES)).toEqual([]);
 };
 
+// Point mode's still of part of the picture (`capture`) is that rectangle of the display, at the display's own pixels:
+// the picture's pixels are the display's on this path, so a rectangle asked is the rectangle grabbed.
+const expectCaptured = async (view: LiveView, wire: Wire): Promise<void> => {
+    const ready = readies(wire)[0];
+    if (ready === undefined) {
+        throw new Error("no picture to take part of");
+    }
+    const still = await view.capture({ x: 10, y: 20, width: 200, height: 100 }, { width: ready.width, height: ready.height });
+    expect(still?.mime).toBe("image/webp");
+    expect(webpSize(new Uint8Array(still?.bytes ?? Buffer.alloc(0)))).toEqual({ width: 200, height: 100 });
+};
+
 // A resize from the client's box is a fresh stream at that size, and the page's viewport is that size.
 const expectResized = async (view: LiveView, wire: Wire, page: Page, scale: number): Promise<void> => {
     await view.input({ type: "resize", width: 900, height: 600 });
@@ -268,6 +280,7 @@ test(
                 await expectSharpened(wire);
                 await settle(() => wire.tags.length > wire.tags.indexOf(FRAME_WEBP) + 30);
                 expectStillUnfelt(wire);
+                await expectCaptured(view, wire);
                 await expectResized(view, wire, page, scale);
                 await expectSteered(view, page);
                 expect(errors).toEqual([]);

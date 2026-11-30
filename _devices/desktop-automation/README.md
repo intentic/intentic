@@ -35,14 +35,61 @@ flowchart LR
   Chromium and Electron windows build their tree only once asked, so a bare first read is read again. An element is
   found again by its runtime id; `elementAct` invokes, sets, toggles, expands, collapses, selects or focuses it through
   its pattern, without the pointer, on a thread given 4 s, since an Invoke that opens a modal dialog does not return.
+- What an agent reads of a window's controls (`elements.ts`, exported as `@intentic/desktop-automation/elements`):
+  the operable ones, each with a short ref minted into an `ElementRefs` (view.ts), and one accessibility action on one
+  of them. Shared by the machine's device tools and the sandbox's desktop, each of which checks what its agent may do
+  first. A set-of-marks screenshot (`marks.ts`, `@intentic/desktop-automation/marks`) reads one window's controls,
+  captures the frame, and draws a numbered box on each visible one with a legend of `[n] role "name" ref=…`; the boxes
+  are drawn on the frame's pixels after it was cut and shrunk, by `draw.ts`: outlines and labels from a built-in 3×5
+  digit font, placed so labels do not cover each other where a spot allows. Where the controls cannot be read, the
+  screenshot still comes, saying why. (2026-11-30) Exported as subpaths rather than from `index.ts`, which the
+  cua-driver refresh was rewriting at the time.
 - `desktop({ env })` runs every program with that environment, so one process can drive a display of its own (the
   sandbox's agent desktop) without writing `DISPLAY` into its own `process.env`.
-- [cua-driver](https://github.com/trycua/cua), where the owner installed it (`cua.ts`), is driven over its own MCP
-  server on stdio, never loaded into this process: it is the whole backend on macOS, where this package has no input of
-  its own (without it every input method there throws, naming how to install it); on Linux it reads a window's controls
-  through AT-SPI, which nothing here speaks without a native module; and `INTENTIC_DESKTOP_DRIVER=cua` puts every
-  platform on it, for its background delivery. It is found at `INTENTIC_CUA_DRIVER`, on PATH, or where its installers
-  put it. Measured against cua-driver 0.33.4 on Linux/X11 (2026-10-05); macOS is untested.
+- [cua-driver](https://github.com/trycua/cua) (cua-driver-rs) is driven over its own MCP server on stdio
+  (`src/cua/`: `cua-client.ts`, `cua.ts`), never loaded into this process. It is the whole backend on macOS, where this package
+  has no input of its own: without it every input method there throws, naming how to install it. On Linux it reads a
+  window's controls through AT-SPI, which nothing here speaks without a native module. `INTENTIC_DESKTOP_DRIVER=cua`
+  puts every platform on it, for its background delivery.
+- (2026-11-30) **Intentic provides one release of it.** `cua-pin.ts` names cua-driver-rs 0.69.0 and the sha256 of
+  each archive Intentic installs. The sandbox image's browser pack installs the Linux binaries at those sums (the
+  sandbox's `desktop/cua-driver-pin.test.ts` holds the Dockerfile to them), and `intentic-machine cua-driver install`
+  puts the same release on a device, at the owner's word. It is looked for at `INTENTIC_CUA_DRIVER`, then where
+  intentic-machine installs it (`~/.intentic/machine/bin/cua-driver`), then on PATH, then where its own installers put
+  it.
+- What its answers become (`cua-elements.ts`): roles in UI Automation's words, as the Windows backend gives them
+  (`push button` and `AXButton` both read `button`, `entry` reads `edit`, `link` reads `hyperlink`). Static text the
+  driver lists apart from controls comes back as `text` elements with no actions. A container with no name, no value
+  and nothing to do is left out, and so is text that only repeats its control's name. GTK 4 reports every control
+  at its window's top-left corner, so such a control's place reads as unknown rather than as a corner to click.
+- Acting goes by the driver's tokens, which hold only until the same window is read again. (2026-11-30) A window's
+  latest listing is kept per driver session, not per `Desktop`, because the sandbox's desktop tools build a new
+  `Desktop` for every call: a marked screenshot's refs reached a click through another instance, which had never seen
+  them. `element()` reads the window again for fresh places, finds each listed control in that read (same role and
+  depth, then same name, or the same row where GTK 3 renamed a field after its text), and acts by the new token. A
+  control the read no longer has is refused, and so is any ref from before the latest listing. `set_value` and a press
+  go in the background first. Where the driver answers that only the foreground gets through, the adapter tries once more in
+  the foreground, and the window comes forward for that one action: Chromium and Electron fields have no accessibility
+  write route on Linux, and a GTK 3 tab only takes the real pointer. `focus` is not offered. On macOS a missing
+  Accessibility or Screen Recording grant is refused before any action, naming the switch and where it is.
+- Measured against cua-driver-rs 0.69.0 on the sandbox desktop (Xvfb, openbox, AT-SPI 2.56, 2026-11-30):
+
+  | Window | Elements | Read, warm (cold) |
+  | --- | --- | --- |
+  | zenity 4.1 (GTK 4) | 11 | 70-90 ms (210 ms) |
+  | yad 0.40 (GTK 3) | 6 | 25-40 ms |
+  | gtk3-demo (GTK 3) | 172 | 245-280 ms |
+  | Chromium 156 | 43 | 440-450 ms (920 ms) |
+  | Electron 45 | 19 | 65-90 ms (550 ms) |
+  | FeatherPad (Qt 6.8) | 29 | 200-210 ms |
+
+  `set_value` wrote a GTK field in 7-30 ms, a Chromium field in 1.1-2 s (typed in the foreground). A press by token
+  took 0.3-1 s. Pointer, keys, text, scroll, drag, the clipboard and the screenshot all answered on the desktop
+  target. Two driver faults: `set_value` on a GTK 3 entry also fires the entry's `activate` action, which in a dialog
+  presses its default button (yad submitted its form); and asked about a program that never joined the accessibility
+  bus, the driver answered with another process's tree of the same program. That second one is caught here, since
+  none of the controls lie inside the window asked about, and refused. The driver's own cursor overlay is turned off
+  (`--no-overlay`), because it showed in every capture of the display but the driver's own. macOS is untested.
 - On Wayland, window listing works only under sway.
 - (2026-11-24) A window id is one of the spellings the lists hand out (`isWindowId` in `parse.ts`: decimal for an HWND
   or a sway container, wmctrl's hex, cua-driver's `pid:window`), and each backend checks its own before the id reaches
