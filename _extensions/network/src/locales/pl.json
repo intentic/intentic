@@ -1,25 +1,30 @@
 {
     "title": "Sieć",
+    "feedTitle": "Kanał",
     "tabs": {
-        "feed": "Kanał",
         "sources": "Źródła",
-        "settings": "Ustawienia",
+        "peers": "Sieć",
         "published": "Opublikowane",
-        "peers": "Sieć"
+        "curation": "Kurator"
     },
     "view": {
         "refresh": "Odczytaj wszystko teraz",
+        "sources": "Źródła",
         "couldNotRead": "Nie udało się odczytać Sieci.",
-        "pressFailed": "To się nie udało."
+        "pressFailed": "To się nie udało.",
+        "failing": "{count} źródła nie da się odczytać | {count} źródeł nie da się odczytać | {count} źródeł nie da się odczytać",
+        "openSources": "Otwórz źródła"
     },
     "feed": {
-        "title": "Kanał",
+        "fromSources": "Z {count} źródła | Z {count} źródeł | Z {count} źródeł",
         "curate": "Oceń {count} nowy | Oceń {count} nowe | Oceń {count} nowych",
         "untitled": "(bez tytułu)",
-        "empty": "Na razie pusto. Dodaj źródło w zakładce Źródła i odczytaj je.",
+        "reading": "Odczytuję {count} źródło… | Odczytuję {count} źródła… | Odczytuję {count} źródeł…",
+        "noSources": "Na razie nie ma czego czytać.",
+        "empty": "Nic jeszcze nie odczytano. Twoje źródła mogą być wyłączone albo zawodzić.",
+        "chooseSources": "Wybierz źródła",
         "signed": "podpisane",
-        "invalid": "nieważny podpis",
-        "unsigned": "bez podpisu"
+        "invalid": "nieważny podpis"
     },
     "sources": {
         "add": "Dodaj źródło",
@@ -53,15 +58,11 @@
         "readNow": "Odczytaj teraz",
         "enabled": "Odczytuj to źródło",
         "remove": "Usuń razem z wpisami",
-        "empty": "Brak źródeł."
-    },
-    "settings": {
-        "title": "Ustawienia",
-        "rules": "Zasady kuratora",
-        "rulesHint": "Twoimi słowami: co jest dla Ciebie ważne, co odrzucać, jak etykietować. Czyta je agent-kurator.",
-        "autoCurate": "Oceniaj nowe wpisy po każdym zaplanowanym odczycie",
-        "relays": "Relaye Nostr (jeden adres wss:// w wierszu)",
-        "save": "Zapisz"
+        "empty": "Brak źródeł.",
+        "starter": "Dodaj źródła startowe",
+        "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, autor z Nostr i kilka innych, na początek.",
+        "relays": "Relaye Nostr",
+        "relaysHint": "Jeden adres wss:// w wierszu. Z nich odczytywane jest każde źródło Nostr."
     },
     "published": {
         "compose": "Napisz",
@@ -121,5 +122,11 @@
             "articles": "Artykuły",
             "blogPosts": "Wpisy blogowe"
         }
-    }
+    },
+    "curation": {
+        "rules": "Zasady kuratora",
+        "rulesHint": "Twoimi słowami: co jest dla Ciebie ważne, co odrzucać, jak etykietować. Czyta je agent-kurator.",
+        "autoCurate": "Oceniaj nowe wpisy po każdym zaplanowanym odczycie"
+    },
+    "save": "Zapisz"
 }

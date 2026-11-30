@@ -13,9 +13,18 @@ flowchart LR
     curator -->|"score / summary / labels"| sqlite
 ```
 
-The built-in view and backend use extension API 2.59.0. Add sources on the Sources tab, then press Refresh now.
-For recurring reads, enable **Read Network sources** in Automations. It checks every five minutes; each source's
-poll interval and exponential backoff decide when it is due. Curation starts only when requested from the view.
+Two views over one backend (extension API 2.59.0): **Feed**, a tile on the rail (`/ext/network`), is the feed and nothing
+else; **Network**, a section of the sandbox's Settings (`settings/network`), holds what it reads (Sources, with the Nostr
+relays), the sandboxes it follows (Peers), this sandbox's own log (Published) and the curator's rules (Curation).
+
+A new store starts with nine starter sources (`src/server/starter.ts`): Hacker News, Lobsters, Simon Willison, GitHub
+Blog, Ars Technica and Hugging Face over RSS, `bsky.app` and `atproto.com` on Bluesky, and fiatjaf on Nostr, all public
+and read without signing in. They are seeded once (the `starter-seeded` flag): a starter the owner removes stays
+removed, a store that already had sources keeps exactly those, and the Sources tab offers the starters again only when
+no source is left. Opening the feed reads whatever sources are due by their poll interval, in the background, and the
+feed says it is reading until the first items land. To read while nobody looks, enable **Read Network sources** in
+Automations. It checks every five minutes; each source's poll interval and exponential backoff decide when it is due.
+Curation starts only when requested from the feed, or after a scheduled read with `autoCurate` on.
 
 ## Record model
 
@@ -37,7 +46,7 @@ An author's display name is a claim even when the signing key verifies.
 | Bridge | What is read | What is verified |
 | --- | --- | --- |
 | RSS | RSS 2.0, Atom, JSON Feed | HTTP transport only; records are unsigned |
-| Bluesky | Public AppView author feed, without login | AppView response only; no repository proof verification |
+| Bluesky | Public AppView author feed, without login: posts and reposts, no replies | AppView response only; no repository proof verification |
 | Nostr | NIP-01 kinds 1 and 30023 from configured relays | Serialized event SHA-256 id and BIP-340 Schnorr signature |
 | Atlas | Registry `/envelopes/type/<SchemaType>` | Canonical envelope BLAKE3 hash and Falcon-1024 signature |
 
@@ -57,14 +66,15 @@ compatibility with Atlas. Encrypted envelopes are unsupported.
 ## Storage and controls
 
 `network.sqlite` lives under `api.stateDir`. Migration 1 creates `sources`, `items`, and, where SQLite supplies
-FTS5, `item_search` with insert/update/delete triggers. Search falls back to escaped LIKE if FTS5 is unavailable.
+FTS5, `item_search` with insert/update/delete triggers; migration 4 creates `flags`, what the store did once (seeding
+the starters). Search falls back to escaped LIKE if FTS5 is unavailable.
 Migrations use `PRAGMA user_version` and transactions; a newer database is refused. Retention removes items by age
 and then count. Removing a source removes its items. Refetched unchanged items retain curation; changed records clear it.
 
 Settings are `curationRules`, `pollMinutes` (5–1440), `retentionDays` (1–3650), `maxItems` (100–100000),
 `nostrRelays` (up to eight `wss://` addresses), `autoCurate` (start a curator run after a scheduled read that brought
 new items; off by default) and `curateBatches` (1–20 rounds of 50 items per run). Settings are stored by the extension
-host; the view's Settings tab edits the rules, the switch and the relays.
+host; the Settings section's Curation tab edits the rules and the switch, and its Sources tab the relays.
 
 Tools: `network_search` (`query`, `type`, `source`, `since`, `limit`, `uncurated`), `network_feed` (`limit`, ordered
 by score then recency), `network_item` (`id`), `network_sources` (`action`: list/add/remove/enable, with source
@@ -74,8 +84,9 @@ marked as carrying outside words: it reads with `network_search` and writes with
 (`src/server/curator.ts`). A press of Curate starts it as whoever pressed; a scheduled read starts it only with
 `autoCurate` on, and one run at a time.
 
-The view's doors under `/x/<id>`: `GET /snapshot` for anyone who reaches the view; `POST /refresh`, `POST /sources`,
-`POST /sources/<id>/enable`, `DELETE /sources/<id>` and `POST /curate` for a maintainer or the owner.
+The views' doors under `/x/<id>`: `GET /snapshot` for anyone who reaches a view (it also starts a read of the sources
+already due, and says `reading` while one runs); `POST /refresh`, `POST /sources`, `POST /sources/<id>/enable`,
+`DELETE /sources/<id>`, `POST /starter` (the starters missing, added back) and `POST /curate` for a maintainer or the owner.
 
 
 Run `pnpm --filter @intentic/ext-network test` and `pnpm --filter @intentic/ext-network build` from the repository
@@ -179,4 +190,6 @@ content means for moderation (the EU Digital Services Act's hosting duties).
 - [src/server/server.ts](src/server/server.ts): activation, automation fire and tools.
 - [src/server/fence.ts](src/server/fence.ts): how network text reaches an agent, fenced as outside data.
 - [src/log/verify.ts](src/log/verify.ts): what a reader checks about a log, without trusting its host.
-- [src/NetworkView.vue](src/NetworkView.vue): feed, sources and settings.
+- [src/server/starter.ts](src/server/starter.ts): the starter sources, and when they are seeded.
+- [src/NetworkView.vue](src/NetworkView.vue): the feed, on the rail.
+- [src/NetworkSettingsView.vue](src/NetworkSettingsView.vue): sources, peers, publishing and curation, on Settings.

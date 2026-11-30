@@ -11,6 +11,7 @@ import { createPublisher } from "./publisher.js";
 import type { BridgeItem } from "./records.js";
 import { routesOf } from "./routes.js";
 import { createService } from "./service.js";
+import { seedStarter, STARTER_SOURCES } from "./starter.js";
 import { NetworkStore } from "./store.js";
 import { toolsOf } from "./tools.js";
 import type { HttpRead, Transport } from "./transport.js";
@@ -74,6 +75,54 @@ const harness = (): Harness => {
         },
     };
 };
+
+describe(`the starter sources`, () => {
+    it(`seed a new store once, and stay removed once the owner removes them`, () => {
+        const h = harness();
+        try {
+            expect(seedStarter(h.store, NOW)).toBe(STARTER_SOURCES.length);
+            expect(h.store.sources().map((source) => source.label)).toEqual(STARTER_SOURCES.map((source) => source.label));
+            for (const source of h.store.sources()) {
+                h.store.remove(source.id);
+            }
+            expect(seedStarter(h.store, NOW)).toBe(0);
+            expect(h.store.sources()).toEqual([]);
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`leave a store that already reads something as its owner set it`, async () => {
+        const h = harness();
+        try {
+            await h.service.addSource({ kind: `rss`, address: `https://example.com/feed.xml`, label: `Mine` });
+            expect(seedStarter(h.store, NOW)).toBe(0);
+            expect(h.store.sources().map((source) => source.label)).toEqual([`Mine`]);
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`come back on request, only the missing ones, and are read when the feed is opened`, async () => {
+        const h = harness();
+        try {
+            seedStarter(h.store, NOW);
+            const [first] = h.store.sources();
+            h.store.remove(first?.id ?? ``);
+            expect(h.service.addStarter()).toBe(1);
+            expect(h.service.addStarter()).toBe(0);
+            const reader = routesOf(h.service, () => undefined);
+            const opened = await reader(new Request(`http://x/snapshot`));
+            expect(await opened?.json()).toMatchObject({ reading: true });
+            await h.service.refresh();
+            const rss = STARTER_SOURCES.filter((source) => source.kind === `rss`).map((source) => source.address);
+            expect(h.reads.filter((url) => rss.includes(url)).toSorted()).toEqual(rss.toSorted());
+            expect(h.reads.some((url) => url.includes(`filter=posts_no_replies`))).toBe(true);
+        } finally {
+            h.close();
+        }
+    });
+});
 
 describe(`the Network service`, () => {
     it(`reads a source when it is added, and searches it in full text`, async () => {

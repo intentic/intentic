@@ -45,6 +45,8 @@ const MIGRATIONS = [
         PRIMARY KEY (sourceId, seq)
     );
     CREATE TABLE witness_state (origin TEXT PRIMARY KEY, size INTEGER NOT NULL, root TEXT NOT NULL, checkpoint TEXT NOT NULL, at INTEGER NOT NULL);`,
+    // 2026-11-30: what this store has done once and must not do again (starter.ts: the starter sources were seeded).
+    `CREATE TABLE flags (name TEXT PRIMARY KEY, at INTEGER NOT NULL);`,
 ] as const;
 
 type Row = Record<string, SQLOutputValue>;
@@ -106,6 +108,8 @@ export class NetworkStore {
         return this.source(id)!;
     }
     remove(id: string): void { this.db.prepare("DELETE FROM sources WHERE id = ?").run(id); }
+    flag(name: string): boolean { return this.db.prepare("SELECT 1 FROM flags WHERE name = ?").get(name) !== undefined; }
+    setFlag(name: string, now = Date.now()): void { this.db.prepare("INSERT OR IGNORE INTO flags(name, at) VALUES (?, ?)").run(name, now); }
     // An item its source withdrew (a peer's tombstone): it leaves this store too.
     forget(sourceId: string, nativeIds: readonly string[]): void {
         for (const nativeId of nativeIds) {this.db.prepare("DELETE FROM items WHERE id = ?").run(itemId(sourceId, nativeId));}

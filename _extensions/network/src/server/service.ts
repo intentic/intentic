@@ -4,6 +4,7 @@ import type { AddSourceSchema, CurateSchema, DiscoverHitView, Item, PeerView, Se
 import type { Poller } from "./poller.js";
 import type { DraftInput, Publisher } from "./publisher.js";
 import { sourceInput } from "./poller.js";
+import { addStarter } from "./starter.js";
 import type { NetworkStore } from "./store.js";
 
 /* WHAT THE VIEW, THE TOOLS AND THE POLL HANDLER SHARE: the store, the poller and the settings, behind one object a test
@@ -43,8 +44,21 @@ export const createService = (deps: NetworkServiceDeps) => {
                 uncurated: store.uncuratedCount(),
                 publishing: await deps.publisher.overview(),
                 peers: deps.peers.views(settings),
+                reading: poller.reading(),
             };
         },
+        // Someone opened the feed: the sources due by their own interval are read now, in the background, so what they
+        // see is as fresh as the owner's poll interval allows without anyone switching an automation on. Nothing due,
+        // nothing read; a read already running is left to finish.
+        readDue: (): void => {
+            const now = deps.now();
+            if (poller.reading() || !store.sources().some((source) => source.enabled && source.nextPollAt <= now)) {
+                return;
+            }
+            poller.refresh(false).catch((error: Error) => deps.log(`reading due sources failed: ${error.message}`));
+        },
+        // The starter sources a person asked for again (starter.ts), read when the feed is next opened.
+        addStarter: (): number => addStarter(store, deps.now()),
         // A held peer a person looked at and lets run again; its evidence stays on record.
         releasePeer: (sourceId: string): void => deps.peers.release(sourceId),
         discover: async (query: { readonly type?: string | undefined; readonly keyword?: string | undefined }, signal: AbortSignal) => deps.peers.discover(await deps.settings(), query, signal),

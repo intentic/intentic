@@ -1,25 +1,30 @@
 {
     "title": "Red",
+    "feedTitle": "Feed",
     "tabs": {
-        "feed": "Feed",
         "sources": "Fuentes",
-        "settings": "Ajustes",
+        "peers": "Pares",
         "published": "Publicado",
-        "peers": "Pares"
+        "curation": "Curación"
     },
     "view": {
         "refresh": "Leer todo ahora",
+        "sources": "Fuentes",
         "couldNotRead": "No se pudo leer la Red.",
-        "pressFailed": "No se pudo hacer."
+        "pressFailed": "No se pudo hacer.",
+        "failing": "{count} fuente no se puede leer | {count} fuentes no se pueden leer",
+        "openSources": "Abrir fuentes"
     },
     "feed": {
-        "title": "Feed",
+        "fromSources": "De {count} fuente | De {count} fuentes",
         "curate": "Valorar {count} nuevo | Valorar {count} nuevos",
         "untitled": "(sin título)",
-        "empty": "Aún nada. Añade una fuente en la pestaña Fuentes y léela.",
+        "reading": "Leyendo {count} fuente… | Leyendo {count} fuentes…",
+        "noSources": "Aún no hay nada que leer.",
+        "empty": "Aún no se ha leído nada. Puede que tus fuentes estén apagadas o fallando.",
+        "chooseSources": "Elegir fuentes",
         "signed": "firmado",
-        "invalid": "firma no válida",
-        "unsigned": "sin firmar"
+        "invalid": "firma no válida"
     },
     "sources": {
         "add": "Añadir una fuente",
@@ -53,15 +58,11 @@
         "readNow": "Leer ahora",
         "enabled": "Leer esta fuente",
         "remove": "Quitar con sus elementos",
-        "empty": "Aún no hay fuentes."
-    },
-    "settings": {
-        "title": "Ajustes",
-        "rules": "Reglas de curación",
-        "rulesHint": "Con tus palabras: qué te importa, qué descartar, cómo etiquetar. Las lee el agente curador.",
-        "autoCurate": "Valorar los elementos nuevos tras cada lectura programada",
-        "relays": "Relays de Nostr (una dirección wss:// por línea)",
-        "save": "Guardar"
+        "empty": "Aún no hay fuentes.",
+        "starter": "Añadir fuentes iniciales",
+        "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, un autor de Nostr y algunas más, para empezar.",
+        "relays": "Relays de Nostr",
+        "relaysHint": "Una dirección wss:// por línea. Cada fuente de Nostr se lee desde estos."
     },
     "published": {
         "compose": "Escribir",
@@ -121,5 +122,11 @@
             "articles": "Artículos",
             "blogPosts": "Entradas de blog"
         }
-    }
+    },
+    "curation": {
+        "rules": "Reglas de curación",
+        "rulesHint": "Con tus palabras: qué te importa, qué descartar, cómo etiquetar. Las lee el agente curador.",
+        "autoCurate": "Valorar los elementos nuevos tras cada lectura programada"
+    },
+    "save": "Guardar"
 }

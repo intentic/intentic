@@ -3,11 +3,14 @@ import { host } from "./host";
 import { type AddSourceSchema, type DiscoverHitView, type PublishRequestSchema, routes, type Snapshot } from "./wire";
 import type { z } from "zod";
 
-/* THE VIEW'S DATA: the backend's snapshot (sources, the curated feed, settings, whether the reader may change things)
-   and the presses, each answering the snapshot as it stands after it, so one press refreshes the whole view. */
+/* THE VIEWS' DATA: the backend's snapshot (sources, the curated feed, settings, whether the reader may change things),
+   shared by the feed on the rail and the configuration on Settings, and the presses, each answering the snapshot as it
+   stands after it, so one press refreshes both. */
 
-// The backend reads on its own schedule; a minute here is only how soon a poll the reader did not press shows.
+// The backend reads on its own schedule; a minute here is only how soon a poll the reader did not press shows. While it
+// reads (the feed opened with sources due, the first open above all), items land source by source, so they show sooner.
 const POLL_MS = 60_000;
+const READING_MS = 3_000;
 
 const snapshotKey = () => host().sandbox.key(`network`, `snapshot`);
 
@@ -21,7 +24,7 @@ export const useNetwork = () => {
     const snapshot = useQuery({
         queryKey: snapshotKey(),
         queryFn: (): Promise<Snapshot> => host().backend.json<Snapshot>(routes.snapshot),
-        refetchInterval: POLL_MS,
+        refetchInterval: (query) => (query.state.data?.reading === true ? READING_MS : POLL_MS),
     });
     const settle = (next: Snapshot): void => {
         client.setQueryData(snapshotKey(), next);
@@ -34,6 +37,8 @@ export const useNetwork = () => {
         onSuccess: settle,
     });
     const curate = useMutation({ mutationFn: () => send<{ conversationId: string }>(routes.curate, `POST`) });
+    // The starter sources back, when none is left (server/starter.ts).
+    const starter = useMutation({ mutationFn: () => send<Snapshot>(routes.starter, `POST`), onSuccess: settle });
     // A publication or a withdrawal goes to Approvals; the snapshot shows it waiting there.
     const afterFiling = (): Promise<void> => client.invalidateQueries({ queryKey: snapshotKey() });
     const publish = useMutation({ mutationFn: (input: z.input<typeof PublishRequestSchema>) => send<{ approval: string }>(routes.publish, `POST`, input), onSuccess: afterFiling });
@@ -52,5 +57,5 @@ export const useNetwork = () => {
             return (await host().backend.json<{ hits: DiscoverHitView[] }>(`${routes.discover}?${params}`)).hits;
         },
     });
-    return { snapshot, refresh, add, remove, toggle, curate, publish, withdraw, release, discover };
+    return { snapshot, refresh, add, remove, toggle, curate, starter, publish, withdraw, release, discover };
 };

@@ -1,25 +1,30 @@
 {
     "title": "Network",
+    "feedTitle": "Feed",
     "tabs": {
-        "feed": "Feed",
         "sources": "Sources",
-        "settings": "Settings",
+        "peers": "Peers",
         "published": "Published",
-        "peers": "Peers"
+        "curation": "Curation"
     },
     "view": {
         "refresh": "Read all now",
+        "sources": "Sources",
         "couldNotRead": "Couldn't read the Network.",
-        "pressFailed": "That didn't go through."
+        "pressFailed": "That didn't go through.",
+        "failing": "{count} source can't be read | {count} sources can't be read",
+        "openSources": "Open sources"
     },
     "feed": {
-        "title": "Feed",
+        "fromSources": "From {count} source | From {count} sources",
         "curate": "Curate {count} new | Curate {count} new",
         "untitled": "(untitled)",
-        "empty": "Nothing yet. Add a source on the Sources tab and read it.",
+        "reading": "Reading {count} source… | Reading {count} sources…",
+        "noSources": "Nothing to read yet.",
+        "empty": "Nothing read yet. Your sources may be off or failing.",
+        "chooseSources": "Choose sources",
         "signed": "signed",
-        "invalid": "signature invalid",
-        "unsigned": "unsigned"
+        "invalid": "signature invalid"
     },
     "sources": {
         "add": "Add a source",
@@ -53,15 +58,11 @@
         "readNow": "Read now",
         "enabled": "Read this source",
         "remove": "Remove with its items",
-        "empty": "No sources yet."
-    },
-    "settings": {
-        "title": "Settings",
-        "rules": "Curation rules",
-        "rulesHint": "In your own words: what matters to you, what to drop, how to label. The curator agent reads these.",
-        "autoCurate": "Curate new items after each scheduled read",
-        "relays": "Nostr relays (one wss:// address per line)",
-        "save": "Save"
+        "empty": "No sources yet.",
+        "starter": "Add starter sources",
+        "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, a Nostr author and a few more, to start from.",
+        "relays": "Nostr relays",
+        "relaysHint": "One wss:// address per line. Every Nostr source is read from these."
     },
     "published": {
         "compose": "Write",
@@ -121,5 +122,11 @@
             "articles": "Articles",
             "blogPosts": "Blog posts"
         }
-    }
+    },
+    "curation": {
+        "rules": "Curation rules",
+        "rulesHint": "In your own words: what matters to you, what to drop, how to label. The curator agent reads these.",
+        "autoCurate": "Curate new items after each scheduled read"
+    },
+    "save": "Save"
 }

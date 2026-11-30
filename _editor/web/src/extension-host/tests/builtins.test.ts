@@ -224,10 +224,17 @@ describe(`ext-network`, () => {
         expect(context.subscriptions).toEqual([]);
     });
 
-    it(`offers the Network view on the rail whenever its backend runs`, () => {
-        const view = activateAndCapture(network);
-        expect(view.surface).toBe(`rail`);
-        expect(view.detect(noRepos, [])).toEqual([{ key: `network`, title: `Network`, icon: `globe` }]);
+    it(`offers the feed on the rail and its configuration on the sandbox's Settings whenever its backend runs`, () => {
+        const { api, views } = capture();
+        network.activate(api, { extensionId: `intentic.network`, subscriptions: [] });
+        expect(views.map((view) => [view.id, view.surface])).toEqual([
+            [`network`, `rail`],
+            [`network-settings`, `sandbox`],
+        ]);
+        expect(views.map((view) => view.detect(noRepos, []))).toEqual([
+            [{ key: `network`, title: `Feed`, icon: `globe` }],
+            [{ key: `network`, title: `Network`, icon: `globe` }],
+        ]);
     });
 });
 

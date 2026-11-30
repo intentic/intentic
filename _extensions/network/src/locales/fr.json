@@ -1,25 +1,30 @@
 {
     "title": "Réseau",
+    "feedTitle": "Fil",
     "tabs": {
-        "feed": "Fil",
         "sources": "Sources",
-        "settings": "Réglages",
+        "peers": "Pairs",
         "published": "Publié",
-        "peers": "Pairs"
+        "curation": "Curation"
     },
     "view": {
         "refresh": "Tout lire maintenant",
+        "sources": "Sources",
         "couldNotRead": "Impossible de lire le Réseau.",
-        "pressFailed": "Cela n'a pas abouti."
+        "pressFailed": "Cela n'a pas abouti.",
+        "failing": "{count} source ne peut pas être lue | {count} sources ne peuvent pas être lues",
+        "openSources": "Ouvrir les sources"
     },
     "feed": {
-        "title": "Fil",
+        "fromSources": "De {count} source | De {count} sources",
         "curate": "Évaluer {count} nouveau | Évaluer {count} nouveaux",
         "untitled": "(sans titre)",
-        "empty": "Rien pour l'instant. Ajoutez une source dans l'onglet Sources et lisez-la.",
+        "reading": "Lecture de {count} source… | Lecture de {count} sources…",
+        "noSources": "Rien à lire pour l'instant.",
+        "empty": "Rien de lu pour l'instant. Vos sources sont peut-être désactivées ou en échec.",
+        "chooseSources": "Choisir les sources",
         "signed": "signé",
-        "invalid": "signature invalide",
-        "unsigned": "non signé"
+        "invalid": "signature invalide"
     },
     "sources": {
         "add": "Ajouter une source",
@@ -53,15 +58,11 @@
         "readNow": "Lire maintenant",
         "enabled": "Lire cette source",
         "remove": "Retirer avec ses éléments",
-        "empty": "Aucune source pour l'instant."
-    },
-    "settings": {
-        "title": "Réglages",
-        "rules": "Règles de curation",
-        "rulesHint": "Avec vos mots : ce qui compte pour vous, ce qu'il faut écarter, comment étiqueter. L'agent curateur les lit.",
-        "autoCurate": "Évaluer les nouveaux éléments après chaque lecture planifiée",
-        "relays": "Relais Nostr (une adresse wss:// par ligne)",
-        "save": "Enregistrer"
+        "empty": "Aucune source pour l'instant.",
+        "starter": "Ajouter les sources de départ",
+        "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, un auteur Nostr et quelques autres, pour commencer.",
+        "relays": "Relais Nostr",
+        "relaysHint": "Une adresse wss:// par ligne. Chaque source Nostr est lue depuis ces relais."
     },
     "published": {
         "compose": "Écrire",
@@ -121,5 +122,11 @@
             "articles": "Articles",
             "blogPosts": "Billets de blog"
         }
-    }
+    },
+    "curation": {
+        "rules": "Règles de curation",
+        "rulesHint": "Avec vos mots : ce qui compte pour vous, ce qu'il faut écarter, comment étiqueter. L'agent curateur les lit.",
+        "autoCurate": "Évaluer les nouveaux éléments après chaque lecture planifiée"
+    },
+    "save": "Enregistrer"
 }

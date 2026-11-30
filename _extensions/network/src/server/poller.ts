@@ -32,7 +32,8 @@ export const settingsOf = (values: Readonly<Record<string, string | number | boo
 const backoffMs = (failures: number, minutes: number): number => Math.min(86400000, minutes * 60000 * 2 ** Math.min(failures, 10));
 
 const httpAddress = (source: Source): string => {
-    if (source.kind === "bluesky") {return `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(source.address)}&limit=100`;}
+    // The account's own posts and what it reposts, without its replies, which read as half a conversation out of context.
+    if (source.kind === "bluesky") {return `https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=${encodeURIComponent(source.address)}&limit=100&filter=posts_no_replies`;}
     if (source.kind === "atlas") {return `${source.address.replace(/\/$/u, "")}/envelopes/type/${encodeURIComponent(source.schemaType)}`;}
     return source.address;
 };
@@ -106,6 +107,8 @@ export const createPoller = (store: NetworkStore, transport: Transport, getSetti
             running = once(force, only, signal).finally(() => { running = undefined; });
             return running;
         },
+        // Whether a read is in flight now, as the feed says while its first items arrive.
+        reading(): boolean { return running !== undefined; },
         // allow(silent-catch): a read that ends in error while stopping is the stop itself; nothing is left to report
         async stop(): Promise<void> { controller.abort(); await running?.catch(() => {}); },
     };

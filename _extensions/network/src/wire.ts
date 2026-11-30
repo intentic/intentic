@@ -84,8 +84,10 @@ export const SnapshotSchema = z.object({
     uncurated: z.number().int().min(0),
     publishing: PublishingSchema,
     peers: z.array(PeerViewSchema),
+    // Whether sources are being read right now: the feed says so rather than showing an empty list while they arrive.
+    reading: z.boolean(),
 });
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 export const SourceToggleSchema = z.object({ enabled: z.boolean() });
 export const RefreshSchema = z.object({ source: z.string().max(100).optional() });
-export const routes = { snapshot: "/snapshot", refresh: "/refresh", sources: "/sources", curate: "/curate", publish: "/publish", withdraw: "/withdraw", peers: "/peers", discover: "/discover" } as const;
+export const routes = { snapshot: "/snapshot", refresh: "/refresh", sources: "/sources", curate: "/curate", publish: "/publish", withdraw: "/withdraw", peers: "/peers", discover: "/discover", starter: "/starter" } as const;

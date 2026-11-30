@@ -2,9 +2,10 @@ import type { ExtensionCaller } from "@intentic/extension-api";
 import { AddSourceSchema, type DiscoverHitView, PublishRequestSchema, RefreshSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
 import type { NetworkService } from "./service.js";
 
-/* THE VIEW'S DOORS, under /x/<id>: the snapshot is a read anyone who reaches the view may make; adding, removing or
-   switching a source, reading now and starting the curator change what the sandbox fetches and spends, so they are held
-   to a maintainer or the owner (or nobody signed in, on a sandbox that runs without sign-in). */
+/* THE VIEW'S DOORS, under /x/<id>: the snapshot is a read anyone who reaches the view may make, and it reads the sources
+   already due by the owner's own interval (service.readDue); adding, removing or switching a source, reading now and
+   starting the curator change what the sandbox fetches and spends, so they are held to a maintainer or the owner (or
+   nobody signed in, on a sandbox that runs without sign-in). */
 
 type Answer = Snapshot | { readonly error: string } | { readonly conversationId: string } | { readonly approval: string } | { readonly hits: readonly DiscoverHitView[] };
 const json = (body: Answer, status = 200): Response => Response.json(body, { status });
@@ -64,6 +65,11 @@ const pressesOf = (service: NetworkService) =>
         }
         return json(await service.snapshot(true));
     },
+    "POST starter": async () => {
+        service.addStarter();
+        service.readDue();
+        return json(await service.snapshot(true));
+    },
     "POST curate": async ({ caller }) => json({ conversationId: await service.curateNow(caller) }),
         // Files the draft in the approvals queue and answers its id: the person approves it there.
         "POST publish": async ({ request }) => {
@@ -103,6 +109,7 @@ export const routesOf = (service: NetworkService, callerOf: (request: Request) =
             .map((segment) => decodeURIComponent(segment));
         const caller = callerOf(request);
         if (request.method === `GET` && segments.length === 1 && segments[0] === `snapshot`) {
+            service.readDue();
             return json(await service.snapshot(mayWrite(caller)));
         }
         if (request.method === `GET` && segments.length === 1 && segments[0] === `discover`) {

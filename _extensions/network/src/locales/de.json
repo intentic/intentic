@@ -1,25 +1,30 @@
 {
     "title": "Netzwerk",
+    "feedTitle": "Feed",
     "tabs": {
-        "feed": "Feed",
         "sources": "Quellen",
-        "settings": "Einstellungen",
+        "peers": "Peers",
         "published": "Veröffentlicht",
-        "peers": "Peers"
+        "curation": "Kuration"
     },
     "view": {
         "refresh": "Jetzt alle lesen",
+        "sources": "Quellen",
         "couldNotRead": "Das Netzwerk konnte nicht gelesen werden.",
-        "pressFailed": "Das hat nicht geklappt."
+        "pressFailed": "Das hat nicht geklappt.",
+        "failing": "{count} Quelle kann nicht gelesen werden | {count} Quellen können nicht gelesen werden",
+        "openSources": "Quellen öffnen"
     },
     "feed": {
-        "title": "Feed",
+        "fromSources": "Aus {count} Quelle | Aus {count} Quellen",
         "curate": "{count} neuen bewerten | {count} neue bewerten",
         "untitled": "(ohne Titel)",
-        "empty": "Noch nichts. Füge im Tab Quellen eine Quelle hinzu und lies sie.",
+        "reading": "{count} Quelle wird gelesen … | {count} Quellen werden gelesen …",
+        "noSources": "Noch nichts zu lesen.",
+        "empty": "Noch nichts gelesen. Deine Quellen sind vielleicht aus oder schlagen fehl.",
+        "chooseSources": "Quellen wählen",
         "signed": "signiert",
-        "invalid": "Signatur ungültig",
-        "unsigned": "unsigniert"
+        "invalid": "Signatur ungültig"
     },
     "sources": {
         "add": "Quelle hinzufügen",
@@ -53,15 +58,11 @@
         "readNow": "Jetzt lesen",
         "enabled": "Diese Quelle lesen",
         "remove": "Mit ihren Einträgen entfernen",
-        "empty": "Noch keine Quellen."
-    },
-    "settings": {
-        "title": "Einstellungen",
-        "rules": "Kurationsregeln",
-        "rulesHint": "In deinen Worten: was dir wichtig ist, was wegfällt, wie gelabelt wird. Der Kurator-Agent liest sie.",
-        "autoCurate": "Neue Einträge nach jedem geplanten Lesen bewerten",
-        "relays": "Nostr-Relays (eine wss://-Adresse pro Zeile)",
-        "save": "Speichern"
+        "empty": "Noch keine Quellen.",
+        "starter": "Startquellen hinzufügen",
+        "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, ein Nostr-Autor und ein paar mehr, zum Einstieg.",
+        "relays": "Nostr-Relays",
+        "relaysHint": "Eine wss://-Adresse pro Zeile. Jede Nostr-Quelle wird über diese gelesen."
     },
     "published": {
         "compose": "Schreiben",
@@ -121,5 +122,11 @@
             "articles": "Artikel",
             "blogPosts": "Blogbeiträge"
         }
-    }
+    },
+    "curation": {
+        "rules": "Kurationsregeln",
+        "rulesHint": "In deinen Worten: was dir wichtig ist, was wegfällt, wie gelabelt wird. Der Kurator-Agent liest sie.",
+        "autoCurate": "Neue Einträge nach jedem geplanten Lesen bewerten"
+    },
+    "save": "Speichern"
 }

@@ -13,19 +13,25 @@ import { discover, peerViewOf } from "../peers/peer-view.js";
 import { syncPeer } from "../peers/sync.js";
 import { routesOf } from "./routes.js";
 import { createService } from "./service.js";
+import { seedStarter } from "./starter.js";
 import { NetworkStore } from "./store.js";
 import { toolsOf } from "./tools.js";
 import { createTransport } from "./transport.js";
 
 /* THE BACKEND'S ACTIVATION (dist/server.js, run by the daemon's extension host): opens the store in the extension's own
    state directory, serves the view under /x/<id>, the agent's tools, and the `poll` handler the "Read Network sources"
-   automation fires. Nothing is read until the owner adds a source; nothing is read on a schedule until they switch the
+   automation fires. A new store starts with the starter sources (starter.ts), so the feed is not empty on first open. They
+   are read when someone opens the feed and they are due; nothing is read while nobody looks until the owner switches the
    automation on. */
 
 export const DATABASE_FILE = `network.sqlite`;
 
 export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const store = new NetworkStore(join(api.stateDir, DATABASE_FILE));
+    const seeded = seedStarter(store, Date.now());
+    if (seeded > 0) {
+        api.log(`added ${seeded} starter sources`);
+    }
     const settings = async () => settingsOf(await api.settings.get());
     const list = (text: string): readonly string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
     const peers = new PeerStore(store.db);

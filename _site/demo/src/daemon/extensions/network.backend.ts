@@ -192,12 +192,75 @@ const settings = {
     guideMode: false,
 };
 
-const snapshot = () => ({ sources, items: items(), settings, canWrite: true, uncurated: 1, publishing: publishing(), peers: peers() });
+// The starters' first read, as the backend does it on the feed's open: a few seconds of "reading", then what it brought.
+let readingUntil = 0;
+const starterItems = () =>
+    now() < readingUntil
+        ? []
+        : [
+              item({
+                  id: `i-hn`,
+                  sourceId: `s-hn`,
+                  verification: `unsigned`,
+                  score: null,
+                  summary: null,
+                  labels: [],
+                  record: record(`Article`, `Show HN: A spreadsheet that compares AI models side by side`, ``, `rss`, `tmslnz`, 20 * MINUTE, `https://news.ycombinator.com/`),
+                  ago: 20 * MINUTE,
+              }),
+              item({
+                  id: `i-bsky`,
+                  sourceId: `s-bsky`,
+                  verification: `unsigned`,
+                  score: null,
+                  summary: null,
+                  labels: [],
+                  record: record(`SocialMediaPosting`, `The quiet posters feed is really good: your quieter follows, in one place.`, ``, `bluesky`, `Bluesky`, 3 * HOUR),
+                  ago: 3 * HOUR,
+              }),
+              item({
+                  id: `i-fiatjaf`,
+                  sourceId: `s-fiatjaf`,
+                  verification: `signature-valid`,
+                  verifiedBy: `nostr-schnorr`,
+                  score: null,
+                  summary: null,
+                  labels: [],
+                  record: record(`SocialMediaPosting`, `relays that gossip are relays that survive`, ``, `nostr`, `3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d`, 5 * HOUR),
+                  ago: 5 * HOUR,
+              }),
+          ];
+
+// A removed source takes its items with it, as in the backend.
+const kept = () => [...items(), ...starterItems()].filter((entry) => sources.some((known) => known.id === entry.sourceId));
+
+const snapshot = () => ({ sources, items: kept(), settings, canWrite: true, uncurated: kept().filter((entry) => entry.score === null).length, publishing: publishing(), peers: peers(), reading: now() < readingUntil });
 
 export const networkBackend = {
     [`GET ${NETWORK}/snapshot`]: () => json(snapshot()),
     [`POST ${NETWORK}/refresh`]: () => json(snapshot()),
     [`POST ${NETWORK}/curate`]: () => json({ conversationId: `network-curate-demo` }),
+    // The starter sources back (the backend's server/starter.ts), once every source was removed.
+    [`POST ${NETWORK}/starter`]: () => {
+        sources = [
+            source(`s-hn`, `rss`, `https://hnrss.org/frontpage`, `Hacker News`, 0),
+            source(`s-bsky`, `bluesky`, `bsky.app`, `Bluesky`, 0),
+            source(`s-fiatjaf`, `nostr`, `3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d`, `fiatjaf`, 0),
+        ];
+        readingUntil = now() + 5 * 1000;
+        return json(snapshot());
+    },
+    // Removing one of the fixture's own sources (the demo routes by exact path, so each id is a route of its own); with
+    // all of them gone the views show their empty states and offer the starters.
+    ...Object.fromEntries(
+        sources.map((entry) => [
+            `DELETE ${NETWORK}/sources/${entry.id}`,
+            () => {
+                sources = sources.filter((other) => other.id !== entry.id);
+                return json(snapshot());
+            },
+        ]),
+    ),
     [`POST ${NETWORK}/sources`]: async (context: RawContext) => {
         // SAFETY: the demo's own view sends this body; every field is optional and read with a fallback.
         const body = (await context.request.json()) as { kind?: string; address?: string; label?: string };

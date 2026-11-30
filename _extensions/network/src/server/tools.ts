@@ -73,7 +73,7 @@ export const toolsOf = (service: NetworkService): readonly ToolDefinition[] => [
     },
     {
         name: `network_sources`,
-        description: `List, add, remove, enable or disable the sources the Network extension reads. Adding reads it at once. Every change shows on the Network view's Sources tab for the owner.`,
+        description: `List, add, remove, enable or disable the sources the Network extension reads. Adding reads it at once. Every change shows for the owner in the sandbox's Settings, under Network, on the Sources tab.`,
         effect: `write`,
         inputSchema: z.toJSONSchema(SourcesArgsSchema),
         call: async (args) => {
