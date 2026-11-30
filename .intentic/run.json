@@ -33,6 +33,19 @@
             },
             "program": "intentic-desktop.exe",
             "isolated": true
+        },
+        {
+            "name": "os",
+            "description": "Intentic OS (desktop edition, :stable) in a VM on the computer: its screen is that computer's screen in Devices, the log is its serial console, Stop powers it off. Needs /dev/kvm and Docker.",
+            "device": "z440",
+            "artifact": {
+                "view-run.sh": "_hosts/os-image/view-run.sh",
+                "view.sh": "_hosts/os-image/view.sh",
+                "view-qmp.py": "_hosts/os-image/view-qmp.py",
+                "disk.sh": "_hosts/os-image/disk.sh"
+            },
+            "program": "view-run.sh",
+            "stopGraceSeconds": 120
         }
     ]
 }

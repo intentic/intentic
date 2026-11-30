@@ -178,6 +178,11 @@ bash _hosts/os-image/view.sh ssh journalctl -b -u greetd
 bash _hosts/os-image/view.sh down
 ```
 
+- **The editor's Run view starts it too.** The `os` target in the repository's `.intentic/run.json` carries
+  [view-run.sh](view-run.sh) and view.sh to a computer (z440 unless another is picked) and runs `view.sh up` there; the
+  run's log follows the VM's serial console, and Stop powers it off with `view.sh down`. Its disk and overlay stay in
+  `~/.local/state/intentic-os-view` on that computer (`OS_VIEW_OUT`), since each run's own folder is new, so to drive
+  that VM from a shell there, pass `--out ~/.local/state/intentic-os-view` to view.sh.
 - **The screen is streamed by remoted, not served by view.sh.** QEMU's window fills an Xvfb of its own in the runner
   container, sized to the VM's screen, and the computer's [intentic-remoted](../../_devices/remoted/README.md) finds
   that display through QEMU's environment (`DISPLAY`, `XAUTHORITY`) as it would a person's X11 session, then streams it
@@ -257,6 +262,7 @@ console.
 - [rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules) — what the `intentic` user may change without an administrator: Wi-Fi, removable drives.
 - [build.sh](build.sh), [disk.sh](disk.sh), [smoke.sh](smoke.sh) — build an image, make a disk or installer, boot and check it.
 - [view.sh](view.sh), [view-qmp.py](view-qmp.py) — an edition in a VM whose screen is the computer's screen in the editor, with screenshots, typing and clicks from a shell.
+- [view-run.sh](view-run.sh) — that VM as the Run view's `os` target: up on Run, its serial console as the log, down on Stop.
 - [install-test.sh](install-test.sh) — the installer end to end, with a software TPM and Secure Boot.
 - [metal.sh](metal.sh), [metal-box.sh](metal-box.sh), [Containerfile.dev](Containerfile.dev), [checks.sh](checks.sh) — install, update and check a physical test machine, with the dev layer its images carry and the checks it shares with smoke.sh.
 - [publish-download.sh](publish-download.sh) — a release's ISO and VM disk, up to the R2 bucket intentic.dev/os serves.
