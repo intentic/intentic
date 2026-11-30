@@ -12457,7 +12457,9 @@
                 "refused": "Non envoyé",
                 "asked": "Attend l'accord d'une personne avant de partir",
                 "tooManyFiles": "Au plus {max} fichiers par message",
-                "tooLarge": "Au plus {max} de fichiers par message"
+                "tooLarge": "Au plus {max} de fichiers par message",
+                "keys": "Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne",
+                "dropHere": "Déposez des fichiers pour les envoyer à {name}"
             },
             "grants": {
                 "message": "Envoyer des messages",
@@ -12730,7 +12732,8 @@
                 "topicPlaceholder": "Quel est le nouveau sujet ?",
                 "noTopic": "Sans sujet",
                 "newTopic": "Nouveau sujet",
-                "writeTo": "Message à {name}"
+                "writeTo": "Message à {name}",
+                "toNewest": "Derniers messages"
             },
             "info": {
                 "noContact": "Ce n'est plus un contact. Ses messages restent ici jusqu'à ce que vous les supprimiez.",

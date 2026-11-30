@@ -11768,7 +11768,9 @@
                 "refused": "Nie wysłano",
                 "asked": "Czeka na zgodę osoby przed wysłaniem",
                 "tooManyFiles": "Najwyżej {max} plików w jednej wiadomości",
-                "tooLarge": "Najwyżej {max} plików w jednej wiadomości"
+                "tooLarge": "Najwyżej {max} plików w jednej wiadomości",
+                "keys": "Enter, by wysłać · Shift+Enter, by zacząć nową linię",
+                "dropHere": "Upuść pliki, by wysłać je do {name}"
             },
             "grants": {
                 "message": "Wysyłanie wiadomości",
@@ -12041,7 +12043,8 @@
                 "topicPlaceholder": "Jaki jest nowy temat?",
                 "noTopic": "Bez tematu",
                 "newTopic": "Nowy temat",
-                "writeTo": "Wiadomość do {name}"
+                "writeTo": "Wiadomość do {name}",
+                "toNewest": "Najnowsze wiadomości"
             },
             "info": {
                 "noContact": "To już nie jest kontakt. Jego wiadomości zostają tutaj, dopóki ich nie usuniesz.",

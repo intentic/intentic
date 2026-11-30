@@ -12457,7 +12457,9 @@
                 "refused": "Nicht gesendet",
                 "asked": "Wartet vor dem Senden auf die Zustimmung einer Person",
                 "tooManyFiles": "Höchstens {max} Dateien pro Nachricht",
-                "tooLarge": "Höchstens {max} an Dateien pro Nachricht"
+                "tooLarge": "Höchstens {max} an Dateien pro Nachricht",
+                "keys": "Enter zum Senden · Umschalt+Enter für eine neue Zeile",
+                "dropHere": "Dateien hier ablegen, um sie an {name} zu senden"
             },
             "grants": {
                 "message": "Nachrichten senden",
@@ -12730,7 +12732,8 @@
                 "topicPlaceholder": "Was ist das neue Thema?",
                 "noTopic": "Kein Thema",
                 "newTopic": "Neues Thema",
-                "writeTo": "Nachricht an {name}"
+                "writeTo": "Nachricht an {name}",
+                "toNewest": "Neueste Nachrichten"
             },
             "info": {
                 "noContact": "Kein Kontakt mehr. Seine Nachrichten bleiben hier, bis du sie löschst.",

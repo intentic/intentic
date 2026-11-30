@@ -12457,7 +12457,9 @@
                 "refused": "Not sent",
                 "asked": "Waiting for a person's yes before it goes",
                 "tooManyFiles": "At most {max} files in one message",
-                "tooLarge": "At most {max} of files in one message"
+                "tooLarge": "At most {max} of files in one message",
+                "keys": "Enter to send · Shift+Enter for a new line",
+                "dropHere": "Drop files to send to {name}"
             },
             "grants": {
                 "message": "Send messages",
@@ -12730,7 +12732,8 @@
                 "topicPlaceholder": "What's the new topic?",
                 "noTopic": "No topic",
                 "newTopic": "New topic",
-                "writeTo": "Message {name}"
+                "writeTo": "Message {name}",
+                "toNewest": "Latest messages"
             },
             "info": {
                 "noContact": "Not a contact any more. Its messages stay here until you delete them.",

@@ -1,6 +1,7 @@
 import type { S2sMessageSendOutcome } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2S_MESSAGE_BYTES_MAX, S2S_MESSAGE_FILES_MAX } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
+import { nextTick } from "vue";
 import { inSetup, provided } from "../../../testing/inSetup";
 import { MESSAGES_API, type MessagesApi, type S2sMessageSendInput } from "../../../models/messages/messagesApi";
 import { type ComposerTarget, base64Of, filesProblem, useComposer } from "./useComposer";
@@ -10,7 +11,7 @@ import { type ComposerTarget, base64Of, filesProblem, useComposer } from "./useC
 
 const THREAD = `t-research`;
 
-const composerWith = (answer: (message: S2sMessageSendInput) => S2sMessageSendOutcome, target: ComposerTarget = { to: `c-research`, thread: undefined }) => {
+const composerWith = (answer: (message: S2sMessageSendInput) => S2sMessageSendOutcome, target: ComposerTarget = { to: `c-research`, thread: undefined }, draft?: string) => {
     const sent: S2sMessageSendInput[] = [];
     const api = unstubbed<MessagesApi>(`messages`, {
         send: async (message) => {
@@ -18,7 +19,7 @@ const composerWith = (answer: (message: S2sMessageSendInput) => S2sMessageSendOu
             return answer(message);
         },
     });
-    const { result } = inSetup(() => useComposer(target), { provides: [provided(MESSAGES_API, api)] });
+    const { result } = inSetup(() => useComposer(target, draft), { provides: [provided(MESSAGES_API, api)] });
     return { composer: result, sent };
 };
 
@@ -48,6 +49,21 @@ it(`keeps the draft when the send is refused, and says why`, async () => {
     composer.text.value = `Hello?`;
     expect(await composer.send()).toEqual({ state: `refused`, reason: `They no longer take messages from this sandbox.` });
     expect(composer.text.value).toBe(`Hello?`);
+});
+
+it(`keeps an unsent draft and its files for the next composer of the same name, and forgets it once sent`, async () => {
+    const first = composerWith(queued, undefined, `box/c-research`);
+    first.composer.text.value = `Half a thought`;
+    first.composer.subject.value = `Pricing`;
+    first.composer.addFiles([new File([`a`], `events.csv`)]);
+    await nextTick();
+    const back = composerWith(queued, undefined, `box/c-research`);
+    expect([back.composer.text.value, back.composer.subject.value, back.composer.files.value.map((file) => file.name)]).toEqual([`Half a thought`, `Pricing`, [`events.csv`]]);
+    // Another contact's composer starts empty.
+    expect(composerWith(queued, undefined, `box/c-billing`).composer.text.value).toBe(``);
+    await back.composer.send();
+    await nextTick();
+    expect(composerWith(queued, undefined, `box/c-research`).composer.text.value).toBe(``);
 });
 
 it(`sends nothing with no contact, no words and no files`, async () => {

@@ -519,7 +519,9 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   moment they were asked, with Allow and Decline on one that waits. A sent message shows a clock while queued, one tick
   once delivered and two once read (the thread's `readAt`, from the contact's receipt), a by-line when an agent or another
   person here sent it (its `by`), and Send again for words that were not delivered. The composer at the foot replies into
-  the latest thread (Enter sends); New topic starts a thread with a subject. **Info** (`?info`) holds the contact's
+  the latest thread (Enter sends, Shift+Enter breaks the line); New topic starts a thread with a subject. It is drawn as
+  the agent composer is, grows with a long message, takes files by the paperclip, a paste or a drop on the conversation,
+  and keeps an unsent draft per contact while the page lives. **Info** (`?info`) holds the contact's
   identity, key status and notices, Trust new key, its grants, what it lets this sandbox do there, its pinned key, Vouch,
   Delete history and Remove. A request opens its answer in the same pane; Add contact (`?add`) pairs with one of your
   sandboxes or sends a request by address.

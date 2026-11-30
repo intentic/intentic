@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { Button, Notice, type NoticeModel, ui } from "@intentic/ui";
+import { Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
+import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { useComposer } from "./useComposer";
 
-// WRITING TO A CONTACT, at the foot of its conversation as a chat app has it: one line that grows with what is written,
-// Enter to send and Shift+Enter for a new line, a paperclip for files. What is written goes on in the conversation's
-// latest thread; New topic starts a thread of its own with a subject, which the timeline then heads with a topic line.
+// WRITING TO A CONTACT, at the foot of its conversation as a chat app has it, and drawn as the agent composer is (one
+// rounded `composer-frame` with its tools in a row along its foot), so the two places a person writes in read as one
+// product. The field grows with what is written up to a good part of the pane, so a long message can be read back
+// before it goes, then scrolls inside. Enter sends and Shift+Enter breaks the line (on a phone Enter is the newline and
+// the round send button submits, as its keyboard has no Shift+Enter). Files come by the paperclip, by pasting, or by a
+// drop on the conversation (Conversation hands them here). What is written goes on in the conversation's latest thread;
+// New topic heads the box with a subject line and starts a thread of its own, which the timeline then heads with a topic
+// line. A draft is kept per contact while the page lives, so looking at another conversation does not throw it away.
 // Sending files it in the outbox and answers at once, so the message appears marked as waiting until the far side takes it.
 
 const props = defineProps<{
@@ -20,34 +26,66 @@ const props = defineProps<{
 const emit = defineEmits<{ sent: [] }>();
 
 const t = useT();
+const { mobile } = useDevice();
+const scope = useSandboxScope();
 const topical = ref(false);
 const target = computed(() => ({ to: props.to, thread: topical.value ? undefined : props.thread }));
-const { text, subject, files, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(target);
+const { text, subject, files, sending, result, failure, problem, ready, addFiles, removeFile, send } = useComposer(target, `${scope.id.value ?? ``}/${props.to}`);
+// A kept draft that had a topic opens with its subject line.
+topical.value = subject.value !== ``;
 
 const picker = useTemplateRef<HTMLInputElement>(`picker`);
 const field = useTemplateRef<HTMLTextAreaElement>(`field`);
+const subjectField = useTemplateRef<HTMLInputElement>(`subjectField`);
 const pick = (event: Event): void => {
     const input = event.target instanceof HTMLInputElement ? event.target : undefined;
     addFiles([...(input?.files ?? [])]);
     if (input !== undefined) {
         input.value = ``;
     }
+    field.value?.focus();
+};
+// A picture or a file on the clipboard joins the message instead of pasting its name; words paste as words.
+const paste = (event: ClipboardEvent): void => {
+    const pasted = [...(event.clipboardData?.files ?? [])];
+    if (pasted.length === 0) {
+        return;
+    }
+    event.preventDefault();
+    addFiles(pasted);
 };
 
-// The field grows with its words up to a few lines, then scrolls inside.
-const MAX_FIELD_PX = 160;
+// The field grows with its words up to its CSS cap (a share of the window), then scrolls inside.
 const fit = async (): Promise<void> => {
     await nextTick();
     const element = field.value;
     if (element !== null) {
         element.style.height = `auto`;
-        element.style.height = `${Math.min(element.scrollHeight, MAX_FIELD_PX)}px`;
+        element.style.height = `${element.scrollHeight}px`;
         // A scrollbar only once it has stopped growing; below that every line is in sight.
-        element.style.overflowY = element.scrollHeight > MAX_FIELD_PX ? `auto` : `hidden`;
+        element.style.overflowY = element.scrollHeight > element.clientHeight + 1 ? `auto` : `hidden`;
     }
 };
 watch(text, () => void fit());
-onMounted(() => void fit());
+onMounted(() => {
+    void fit();
+    // Opening a conversation is opening it to write in, as in any chat; not on a phone, where focus raises its keyboard over
+    // what the reader came to read.
+    if (!mobile.value) {
+        field.value?.focus({ preventScroll: true });
+    }
+});
+
+const openTopic = async (): Promise<void> => {
+    topical.value = true;
+    await nextTick();
+    subjectField.value?.focus();
+};
+const closeTopic = (): void => {
+    topical.value = false;
+    subject.value = ``;
+    field.value?.focus();
+};
 
 const submit = async (): Promise<void> => {
     const ended = await send();
@@ -59,12 +97,16 @@ const submit = async (): Promise<void> => {
 };
 // Enter sends, as in any chat; Shift+Enter is a new line, and a key that ends an input method's composition is the IME's.
 const onEnter = (event: KeyboardEvent): void => {
-    if (event.shiftKey || event.isComposing) {
+    if (event.shiftKey || event.isComposing || mobile.value) {
         return;
     }
     event.preventDefault();
     void submit();
 };
+
+// The keys, said while the field is in use on a keyboard: where Shift+Enter lives is the one thing nobody can guess.
+const focused = ref(false);
+const hinted = computed(() => focused.value && !mobile.value);
 
 // What the send ended on, when it did not simply go: refused in words, or held for a person's yes.
 const notice = computed((): NoticeModel | undefined => {
@@ -82,64 +124,91 @@ const notice = computed((): NoticeModel | undefined => {
         ? { tone: `danger`, title: t(`sandbox.messages.composer.refused`), detail: ended.reason }
         : { tone: `info`, title: t(`sandbox.messages.composer.asked`), detail: ended.reason };
 });
+
+defineExpose({ addFiles });
 </script>
 
 <template>
-    <form class="flex flex-col gap-2 border-t border-line-subtle pt-3" data-composer @submit.prevent="submit">
+    <div class="@container flex flex-col gap-2">
         <Notice v-if="notice" :of="notice" />
-        <div v-if="topical" class="flex items-center gap-2">
-            <input
-                v-model="subject"
-                type="text"
-                autocomplete="off"
-                maxlength="200"
-                :placeholder="t(`sandbox.messages.chat.topicPlaceholder`)"
-                :aria-label="t(`sandbox.messages.composer.subject`)"
-                :class="ui.input({ size: `sm` }, `min-w-0 flex-1`)"
-                data-topic-field
-            />
-            <Button :label="t(`sandbox.messages.chat.noTopic`)" size="small" tier="quiet" @click="topical = false">
-                <template #icon><Icon name="times" /></template>
-            </Button>
-        </div>
-        <ul v-if="files.length > 0" class="flex flex-wrap gap-1.5">
-            <li v-for="file in files" :key="file.name" class="flex max-w-64 items-center gap-1.5 rounded-lg bg-overlay py-0.5 pl-2 pr-0.5 text-xs text-content">
-                <Icon name="paperclip" class="size-3.5 shrink-0 text-muted" />
-                <span class="truncate">{{ file.name }}</span>
-                <span class="shrink-0 tabular-nums text-subtle">{{ formatBytes(file.size) }}</span>
-                <button type="button" :class="ui.iconButton({ size: `xs` })" :aria-label="t(`sandbox.messages.composer.removeFile`, { name: file.name })" @click="removeFile(file.name)">
-                    <Icon name="times" class="size-3" />
+        <form class="ui-field-shell composer-frame relative flex flex-col rounded-2xl border-line-strong bg-overlay shadow-sm" data-composer @submit.prevent="submit">
+            <!-- A new topic heads the box: its subject is the first thing the contact reads of the thread it starts. -->
+            <div v-if="topical" class="flex items-center gap-2 border-b border-line-subtle py-1 pl-4 pr-1.5" data-topic-line>
+                <span class="shrink-0 text-2xs font-medium text-muted">{{ t(`sandbox.messages.chat.newTopic`) }}</span>
+                <input
+                    ref="subjectField"
+                    v-model="subject"
+                    type="text"
+                    autocomplete="off"
+                    maxlength="200"
+                    :placeholder="t(`sandbox.messages.chat.topicPlaceholder`)"
+                    :aria-label="t(`sandbox.messages.composer.subject`)"
+                    class="field-bare min-w-0 flex-1 py-1.5 font-medium"
+                    data-topic-field
+                    @keydown.enter.prevent="field?.focus()"
+                    @keydown.esc.prevent="closeTopic"
+                />
+                <button
+                    type="button"
+                    class="composer-ghost size-7 shrink-0"
+                    :aria-label="t(`sandbox.messages.chat.noTopic`)"
+                    v-tooltip.top="t(`sandbox.messages.chat.noTopic`)"
+                    @click="closeTopic"
+                >
+                    <Icon name="times" class="text-xs" />
                 </button>
-            </li>
-        </ul>
-        <div class="flex items-end gap-2">
-            <input ref="picker" type="file" multiple class="hidden" @change="pick" />
-            <button type="button" :class="ui.iconButton({ size: `md` }, `shrink-0`)" :aria-label="t(`sandbox.messages.composer.attach`)" v-tooltip.top="t(`sandbox.messages.composer.attach`)" @click="picker?.click()">
-                <Icon name="paperclip" />
-            </button>
-            <button
-                v-if="!topical"
-                type="button"
-                :class="ui.iconButton({ size: `md` }, `shrink-0`)"
-                :aria-label="t(`sandbox.messages.chat.newTopic`)"
-                v-tooltip.top="t(`sandbox.messages.chat.newTopic`)"
-                data-new-topic
-                @click="topical = true"
-            >
-                <Icon name="plus" />
-            </button>
+            </div>
+            <ul v-if="files.length > 0" class="flex flex-wrap gap-1.5 px-3 pt-3" data-composer-files>
+                <li v-for="file in files" :key="file.name" class="flex max-w-64 items-center gap-1.5 rounded-lg border border-line-subtle bg-card py-1 pl-2 pr-0.5 text-xs text-content">
+                    <Icon name="paperclip" class="size-3.5 shrink-0 text-muted" />
+                    <span class="truncate">{{ file.name }}</span>
+                    <span class="shrink-0 tabular-nums text-subtle">{{ formatBytes(file.size) }}</span>
+                    <button type="button" :class="ui.iconButton({ size: `xs` })" :aria-label="t(`sandbox.messages.composer.removeFile`, { name: file.name })" @click="removeFile(file.name)">
+                        <Icon name="times" class="size-3" />
+                    </button>
+                </li>
+            </ul>
             <textarea
                 ref="field"
                 v-model="text"
                 rows="1"
                 :placeholder="t(`sandbox.messages.chat.writeTo`, { name: contactName })"
                 :aria-label="t(`sandbox.messages.composer.message`)"
-                :class="ui.input({ size: `sm` }, `min-w-0 flex-1 resize-none leading-relaxed`)"
+                class="field-bare block max-h-[45vh] min-h-11 w-full resize-none px-4 pb-1 pt-3 leading-relaxed"
                 @keydown.enter="onEnter"
+                @paste="paste"
+                @focus="focused = true"
+                @blur="focused = false"
             />
-            <Button tier="accent" type="submit" size="small" :label="t(`sandbox.messages.composer.send`)" :loading="sending" :disabled="!ready || sending" class="shrink-0">
-                <template #icon><Icon name="send" /></template>
-            </Button>
-        </div>
-    </form>
+            <div class="flex items-center gap-1 px-2 pb-2">
+                <input ref="picker" type="file" multiple class="hidden" @change="pick" />
+                <button type="button" class="composer-ghost size-8 shrink-0" :aria-label="t(`sandbox.messages.composer.attach`)" v-tooltip.top="t(`sandbox.messages.composer.attach`)" @click="picker?.click()">
+                    <Icon name="paperclip" class="text-sm" />
+                </button>
+                <button
+                    v-if="!topical"
+                    type="button"
+                    class="composer-ghost h-8 shrink-0 gap-1.5 px-2.5 text-2xs font-medium"
+                    :aria-label="t(`sandbox.messages.chat.newTopic`)"
+                    data-new-topic
+                    @click="openTopic"
+                >
+                    <Icon name="comments" class="text-xs" />
+                    <span class="@max-sm:hidden">{{ t(`sandbox.messages.chat.newTopic`) }}</span>
+                </button>
+                <span v-if="hinted" class="ml-auto truncate pl-2 text-2xs text-subtle @max-md:hidden" data-composer-hint>{{ t(`sandbox.messages.composer.keys`) }}</span>
+                <button
+                    type="submit"
+                    class="composer-send shrink-0"
+                    :class="hinted ? `ml-2` : `ml-auto`"
+                    :disabled="!ready || sending"
+                    :aria-label="t(`sandbox.messages.composer.send`)"
+                    v-tooltip.top="t(`sandbox.messages.composer.send`)"
+                    data-send
+                >
+                    <Icon :name="sending ? `spinner` : `send`" class="text-sm" :class="sending ? `animate-spin` : ``" />
+                </button>
+            </div>
+        </form>
+    </div>
 </template>

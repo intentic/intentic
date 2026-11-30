@@ -3,7 +3,7 @@ import type { S2sAttachment } from "@intentic/sandbox-contract/schemas/s2s";
 import { errorMessage } from "@intentic/base/errors";
 import { formatBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
-import { computed, type MaybeRefOrGetter, ref, shallowRef, toValue } from "vue";
+import { computed, type MaybeRefOrGetter, ref, shallowRef, toValue, watch } from "vue";
 import { type S2sMessageSendInput, useMessagesApi } from "../../../models/messages/messagesApi";
 import { threadsChanged } from "../../../models/messages/useMessages";
 
@@ -41,11 +41,31 @@ export const filesProblem = (files: readonly Pick<File, `size`>[]): string | und
     return total > S2S_MESSAGE_BYTES_MAX ? t(`sandbox.messages.composer.tooLarge`, { max: formatBytes(S2S_MESSAGE_BYTES_MAX) }) : undefined;
 };
 
-export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>) => {
+// What was being written and not sent, by the draft's name (a contact in a sandbox), kept while the page lives: looking at
+// another conversation and coming back finds the words, the subject and the files picked where they were left, as in any chat.
+interface Draft {
+    readonly text: string;
+    readonly subject: string;
+    readonly files: readonly File[];
+}
+const drafts = new Map<string, Draft>();
+
+/** One message being written; `draft` names where its unsent words are kept between visits, none keeps nothing. */
+export const useComposer = (target: MaybeRefOrGetter<ComposerTarget>, draft?: string) => {
     const api = useMessagesApi();
-    const text = ref(``);
-    const subject = ref(``);
-    const files = shallowRef<readonly File[]>([]);
+    const kept = draft === undefined ? undefined : drafts.get(draft);
+    const text = ref(kept?.text ?? ``);
+    const subject = ref(kept?.subject ?? ``);
+    const files = shallowRef<readonly File[]>(kept?.files ?? []);
+    if (draft !== undefined) {
+        watch([text, subject, files], ([words, titled, picked]) => {
+            if (words === `` && titled === `` && picked.length === 0) {
+                drafts.delete(draft);
+            } else {
+                drafts.set(draft, { text: words, subject: titled, files: picked });
+            }
+        });
+    }
     const sending = ref(false);
     const result = shallowRef<SendResult>();
     const failure = ref<string>();

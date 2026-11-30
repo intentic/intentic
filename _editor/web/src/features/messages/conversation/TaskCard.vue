@@ -33,7 +33,7 @@ const STATES = {
 
 <template>
     <article
-        class="mr-auto my-1 flex w-full max-w-[85%] flex-col gap-2 rounded-xl border bg-card px-3.5 py-3"
+        class="mr-auto flex w-full max-w-[85%] flex-col gap-2 rounded-xl border bg-card px-3.5 py-3"
         :class="held ? toneRim(`warning`) : `border-line-subtle`"
         :data-contact-task="task.requestId"
     >
