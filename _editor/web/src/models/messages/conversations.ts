@@ -1,0 +1,173 @@
+import type { S2sContact, S2sContactTask, S2sThread, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
+import { noticeTone } from "./messagesView";
+
+// THE MESSAGES PAGE AS A MESSENGER (docs/architecture/messages.md, "The editor"): one conversation per contact, the way
+// a chat app lists people rather than threads. The daemon keeps threads, each with an optional subject; here every thread
+// with a contact is merged into one timeline, a subject drawn as a topic line where its thread takes over, and the tasks
+// the contact handed this sandbox stand in it as cards at the moment they were asked. Pure, so each rule is tested by
+// value (conversations.test.ts).
+
+/** Someone this sandbox talks with: a contact, or the sender a thread names that is no contact (one from before contacts, or removed). */
+export interface ChatPartner {
+    /** The contact's id here, which is also what a thread names it by. */
+    readonly id: string;
+    readonly name: string;
+    /** The contact row, when there is one: what a reply needs, and what its Info shows. */
+    readonly contact: S2sContact | undefined;
+    /** When anything last happened with it: a message either way, a task asked or moved, or the contact made. */
+    readonly lastAt: number;
+    /** The last thing said, and by which side, for the row's second line. */
+    readonly last: S2sThreadSummary[`last`] | undefined;
+    readonly unread: number;
+    readonly undelivered: number;
+    /** Tasks it handed this sandbox that wait for the owner's Allow. */
+    readonly waiting: number;
+    /** Its key changed with no proof, or a notice nobody read asks for a look (a key vouched only by DNS, a removal). */
+    readonly attention: boolean;
+}
+
+export interface ChatList {
+    /** Sandboxes asking to be a contact, oldest first: the longest kept waiting leads. */
+    readonly requests: readonly S2sContact[];
+    /** Everyone else, the most recently active first; blocked contacts are Settings' to list. */
+    readonly partners: readonly ChatPartner[];
+}
+
+const groupBy = <T>(items: readonly T[], keyOf: (item: T) => string): ReadonlyMap<string, readonly T[]> => {
+    const groups = new Map<string, T[]>();
+    for (const item of items) {
+        const key = keyOf(item);
+        groups.set(key, [...(groups.get(key) ?? []), item]);
+    }
+    return groups;
+};
+
+const newest = (...moments: readonly (number | undefined)[]): number => Math.max(0, ...moments.filter((at) => at !== undefined));
+
+/** The contacts page's list: requests first, then each partner by its latest activity. */
+export const chatList = (contacts: readonly S2sContact[], threads: readonly S2sThreadSummary[], tasks: readonly S2sContactTask[]): ChatList => {
+    const byPartner = groupBy(threads, (thread) => thread.contact);
+    const tasksBy = groupBy(tasks, (task) => task.contact);
+    const partnerOf = (id: string, name: string, contact: S2sContact | undefined): ChatPartner => {
+        const own = byPartner.get(id) ?? [];
+        const latest = own.toSorted((a, b) => b.last.at - a.last.at)[0];
+        const handed = tasksBy.get(id) ?? [];
+        return {
+            id,
+            name,
+            contact,
+            lastAt: newest(latest?.last.at, ...handed.map((task) => task.updatedAt), contact?.createdAt),
+            last: latest?.last,
+            unread: own.reduce((sum, thread) => sum + thread.unread, 0),
+            undelivered: own.reduce((sum, thread) => sum + thread.undelivered, 0),
+            waiting: handed.filter((task) => task.state === `held`).length,
+            attention: contact !== undefined && (contact.state === `key-changed` || contact.notices.some((notice) => !notice.seen && noticeTone(notice) === `warning`)),
+        };
+    };
+    const known = new Set(contacts.map((contact) => contact.id));
+    const listed = contacts.filter((contact) => contact.state !== `pending-in` && contact.state !== `blocked`).map((contact) => partnerOf(contact.id, contact.name, contact));
+    // A thread whose sender is no contact row still has a conversation: a sender from before contacts, or one removed.
+    const strangers = [...byPartner.entries()]
+        .filter(([id]) => !known.has(id))
+        .map(([id, own]) => partnerOf(id, own[0]?.contactName ?? id, undefined));
+    return {
+        requests: contacts.filter((contact) => contact.state === `pending-in`).toSorted((a, b) => a.createdAt - b.createdAt),
+        partners: [...listed, ...strangers].toSorted((a, b) => b.lastAt - a.lastAt || a.name.localeCompare(b.name)),
+    };
+};
+
+/** The partners whose name or address holds the words typed, every one for none. */
+export const findPartners = (partners: readonly ChatPartner[], words: string): readonly ChatPartner[] => {
+    const wanted = words.trim().toLowerCase();
+    return wanted === `` ? partners : partners.filter((partner) => [partner.name, partner.contact?.address ?? ``].some((field) => field.toLowerCase().includes(wanted)));
+};
+
+/** What waits on the reader in one conversation: its unread messages and the tasks waiting for an Allow. */
+export const partnerBadge = (partner: Pick<ChatPartner, `unread` | `waiting`>): number => partner.unread + partner.waiting;
+
+// ONE CONTACT'S TIMELINE.
+
+export type TimelineEntry =
+    | { readonly kind: `day`; readonly key: string; readonly day: number }
+    /** Where another thread takes over: its subject, or none when one without a subject follows one with. */
+    | { readonly kind: `topic`; readonly key: string; readonly subject: string | undefined }
+    | {
+          readonly kind: `message`;
+          readonly key: string;
+          readonly message: S2sThreadMessage;
+          /** It opens a run from its side: the run's by-line, when it has one, is said here. */
+          readonly opens: boolean;
+          /** For one sent: the contact has read it, or a later one. */
+          readonly read: boolean;
+      }
+    | { readonly kind: `task`; readonly key: string; readonly task: S2sContactTask };
+
+/** When a message happened, for the order it is read in: when it arrived here, or, for one sent, when it was sent. */
+const momentOf = (message: S2sThreadMessage): number => message.receivedAt ?? message.sentAt;
+const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
+// Two messages from one side this close together, by the same sender, read as one run.
+const RUN_GAP_MS = 10 * 60_000;
+
+const sameSender = (a: S2sThreadMessage, b: S2sThreadMessage): boolean =>
+    a.direction === b.direction && a.as === b.as && JSON.stringify(a.by ?? null) === JSON.stringify(b.by ?? null);
+
+/**
+ * Every thread with one contact and the tasks it handed this sandbox, as one timeline, oldest first: a day heading where
+ * the day changes, a topic line where another thread takes over (its subject, or none after one with), and each message marked as opening
+ * a run (its side, sender and thread changed, or ten minutes passed) and, for one sent, as read once the contact read it.
+ */
+export const timelineOf = (threads: readonly S2sThread[], tasks: readonly S2sContactTask[]): TimelineEntry[] => {
+    const subjects = new Map(threads.map((thread) => [thread.thread.id, thread.thread.subject]));
+    type Moment = { readonly at: number; readonly message: S2sThreadMessage } | { readonly at: number; readonly task: S2sContactTask };
+    const moments: Moment[] = [
+        ...threads.flatMap((thread) => thread.messages.map((message) => ({ at: momentOf(message), message }))),
+        ...tasks.map((task) => ({ at: task.askedAt, task })),
+    ].toSorted((a, b) => a.at - b.at);
+
+    const entries: TimelineEntry[] = [];
+    let day: number | undefined;
+    let previous: S2sThreadMessage | undefined;
+    let thread: string | undefined;
+    for (const moment of moments) {
+        const today = midnight(moment.at);
+        if (today !== day) {
+            day = today;
+            previous = undefined;
+            entries.push({ kind: `day`, key: `day-${today}`, day: today });
+        }
+        if (`task` in moment) {
+            previous = undefined;
+            entries.push({ kind: `task`, key: `task-${moment.task.contact}/${moment.task.requestId}`, task: moment.task });
+            continue;
+        }
+        const { message } = moment;
+        const subject = subjects.get(message.thread);
+        if (message.thread !== thread) {
+            // A thread with a subject is headed by it; one without is headed only when it follows one with, so its
+            // messages are not read as that topic's.
+            if (subject !== undefined || (thread !== undefined && subjects.get(thread) !== undefined)) {
+                entries.push({ kind: `topic`, key: `topic-${message.id}`, subject });
+            }
+            thread = message.thread;
+            previous = undefined;
+        }
+        const opens = previous === undefined || !sameSender(previous, message) || momentOf(message) - momentOf(previous) >= RUN_GAP_MS;
+        entries.push({ kind: `message`, key: message.id, message, opens, read: message.direction === `out` && message.readAt !== undefined });
+        previous = message;
+    }
+    return entries;
+};
+
+/** Who here sent a run of messages, said over it: an agent (linked to its conversation) or another person. */
+export interface ByLine {
+    readonly text: string;
+    /** The agent's own page, for one an agent's turn sent. */
+    readonly to?: string;
+}
+
+/** The thread a reply goes into: the one with the latest activity, so a conversation carries on where it was. */
+export const replyThread = (threads: readonly S2sThreadSummary[]): string | undefined => threads.toSorted((a, b) => b.last.at - a.last.at)[0]?.id;
+
+/** The contact's threads with something unread: what opening its conversation marks read. */
+export const unreadThreadsOf = (threads: readonly S2sThread[]): string[] =>
+    threads.filter((thread) => thread.messages.some((message) => message.direction === `in` && !message.read)).map((thread) => thread.thread.id);

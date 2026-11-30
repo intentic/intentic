@@ -1,31 +1,23 @@
-import type { S2sContact, S2sContactTask, S2sOutboxEntry, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sContact, S2sContactTask, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import {
     contactSections,
     contactsBadge,
     deliveryMark,
     fingerprintGroups,
-    hasUnread,
-    messageable,
     messagesBadge,
     noticeTone,
-    outboxLine,
     shortFingerprint,
     taskName,
     tasksOfContact,
-    threadDays,
-    threadsInOrder,
     unreadThreads,
     waitingTasks,
 } from "./messagesView";
 
-// What the Messages tab works out from the daemon's answers before drawing anything: its badge, the order of threads and
-// contacts, a thread's days and runs, how a sent message stands, the outbox's one line, and a fingerprint read aloud.
+// What the Messages page works out from the daemon's answers before drawing anything: its badge, a contact's tasks, how a
+// sent message stands, the order of contacts, and a fingerprint read aloud.
 
 const FP = `isk1:${`abcd`.repeat(13)}`;
-const DAY = 24 * 3_600_000;
-// Noon on a fixed day, local time, so a run of messages never straddles a midnight by accident.
-const NOON = new Date(2026, 10, 20, 12, 0, 0).getTime();
 
 const summary = (id: string, unread: number, at: number): S2sThreadSummary => ({
     id,
@@ -132,71 +124,12 @@ it(`names a task by its title, else its first line of words, else not at all`, (
     expect(taskName(task(`e`, `running`, 1))).toBeUndefined();
 });
 
-it(`lists threads newest first`, () => {
-    expect(threadsInOrder([summary(`old`, 0, 10), summary(`new`, 0, 30), summary(`mid`, 0, 20)]).map((thread) => thread.id)).toEqual([`new`, `mid`, `old`]);
-});
-
-it(`reads a thread oldest first, in days, saying a sender once per run`, () => {
-    const days = threadDays([
-        message(`out`, NOON + 2 * 60_000),
-        message(`in`, NOON - DAY),
-        message(`in`, NOON),
-        message(`in`, NOON + 60_000),
-        // Past the run's ten minutes from the one before: names its sender again.
-        message(`out`, NOON + 30 * 60_000),
-    ]);
-    expect(days.map((day) => day.messages.map((each) => [each.direction, each.sentAt - NOON]))).toEqual([
-        [[`in`, -DAY]],
-        [
-            [`in`, 0],
-            [`in`, 60_000],
-            [`out`, 2 * 60_000],
-            [`out`, 30 * 60_000],
-        ],
-    ]);
-    expect(days.map((day) => day.opens)).toEqual([[true], [true, false, true, true]]);
-    expect(days[1]?.day).toBe(new Date(2026, 10, 20).getTime());
-});
-
-it(`orders a received message by when it arrived, not when its sender stamped it`, () => {
-    const late = message(`in`, NOON - 60 * 60_000, { receivedAt: NOON + 5 * 60_000 });
-    const days = threadDays([late, message(`out`, NOON)]);
-    expect(days[0]?.messages.map((each) => each.direction)).toEqual([`out`, `in`]);
-});
-
-it(`marks read on open only while a received message is unread`, () => {
-    expect(hasUnread([message(`in`, 1, { read: false })])).toBe(true);
-    expect(hasUnread([message(`out`, 1, { read: false }), message(`in`, 2)])).toBe(false);
-});
-
 it(`marks a sent message by its delivery, and a received one not at all`, () => {
     expect(deliveryMark(message(`out`, 1, { delivery: { state: `queued`, attempts: 2 } }))).toBe(`queued`);
     expect(deliveryMark(message(`out`, 1, { delivery: { state: `undelivered`, attempts: 9, reason: `refused` } }))).toBe(`undelivered`);
     // A sent message the daemon gave no delivery for was taken: nothing waits on it.
     expect(deliveryMark(message(`out`, 1))).toBe(`sent`);
     expect(deliveryMark(message(`in`, 1))).toBeUndefined();
-});
-
-it(`says how many wait in the outbox, why the oldest waits, and when the next try is`, () => {
-    const entry = (id: string, state: S2sOutboxEntry[`state`], firstAt: number, more: Partial<S2sOutboxEntry> = {}): S2sOutboxEntry => ({
-        id: `0190a5b2-0000-7000-8000-00000000000${id}`,
-        contact: `c1`,
-        contactName: `research`,
-        kind: `message`,
-        state,
-        attempts: 3,
-        firstAt,
-        ...more,
-    });
-    expect(outboxLine([])).toBeUndefined();
-    expect(
-        outboxLine([
-            entry(`1`, `waiting`, 20, { nextAt: 900, lastError: `asleep` }),
-            entry(`2`, `waiting`, 10, { nextAt: 500, lastError: `no answer` }),
-            entry(`3`, `undelivered`, 5),
-        ]),
-    ).toEqual({ waiting: 2, undelivered: 1, reason: `no answer`, next: 500 });
-    expect(outboxLine([entry(`4`, `undelivered`, 1)])).toEqual({ waiting: 0, undelivered: 1, reason: undefined, next: undefined });
 });
 
 it(`puts requests waiting on a person first, oldest first, then contacts by name, blocked ones last`, () => {
@@ -213,7 +146,6 @@ it(`puts requests waiting on a person first, oldest first, then contacts by name
         [`ada`, `bob`, `zed`],
         [`spam`],
     ]);
-    expect(messageable([contact(`a`, `accepted`), contact(`b`, `key-changed`), contact(`c`, `pending-out`)]).map((each) => each.name)).toEqual([`a`]);
 });
 
 it(`warns of a key vouched for only by its domain, and of a removal; tells of the rest`, () => {

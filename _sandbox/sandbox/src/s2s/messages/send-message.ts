@@ -1,5 +1,5 @@
 import { type RandomBytes, uuidv7 } from "@intentic/sandbox-contract/s2s";
-import { S2S_MESSAGE_BYTES_MAX, type S2sMessageSend, type S2sMessageSendOutcome } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_MESSAGE_BYTES_MAX, type S2sMessageSend, type S2sMessageSendOutcome, type S2sSentBy } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../../opt.js";
 import { mayUse, type S2sAsker } from "../askers.js";
 import type { ContactsStore } from "../contacts/contacts-store.js";
@@ -34,6 +34,10 @@ const filesOf = (input: S2sMessageSend): readonly StoredFile[] | SendRefusal => 
     return files.reduce((sum, file) => sum + file.bytes.byteLength, 0) > S2S_MESSAGE_BYTES_MAX ? { error: TOO_MUCH, status: 400 } : files;
 };
 
+// Who here sent it, kept on the message so its thread can say so: the conversation whose turn sent it, or the person.
+const sentBy = (asker: S2sAsker): S2sSentBy | undefined =>
+    asker.kind === "turn" ? { kind: "conversation", id: asker.conversationId } : asker.kind === "person" ? { kind: "person", email: asker.email } : undefined;
+
 /** Files one message in its thread and the outbox, or answers why not. */
 export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMessageSend): Promise<S2sMessageSendOutcome | SendRefusal> => {
     const row = await deps.contacts.get(input.to);
@@ -67,6 +71,7 @@ export const sendMessage = async (deps: SendDeps, asker: S2sAsker, input: S2sMes
             sentAt,
             read: true,
             delivery: { state: "queued", attempts: 0 },
+            ...opt("by", sentBy(asker)),
         },
         files,
     );

@@ -39,7 +39,7 @@ asleep), and once that exists the other two are kinds and grants on top of it:
 | Link records `/link/records/*` | `records.*` calls under the `records` grant |
 | Link operate `/link/operate/*` | `operate.*` calls under the `operate` grant |
 | `/account/report` (pass) | a `report` message, handed to the issues extension's `account-report` fire as before |
-| `/account/drop` + Received card | a `message` with attachments, read on the Messages tab |
+| `/account/drop` + Received card | a `message` with attachments, read on the Messages page |
 | `/account/read/*` (pass + pairing) | `records.*` calls under a person-scoped contact |
 | `/account/task*` (pass + pairing) | `task.*` messages under a person-scoped contact |
 | `ilk_` link pairing, `route` pairing card | one contact pairing (editor, both sides signed in) or one handshake (anyone) |
@@ -97,7 +97,7 @@ in 0.7 ms and verifies in 0.13 ms; the noble implementation is slower and still 
 
 **Addresses.** A contact is addressed by a sandbox host (`<id>.<zone>`, what every sandbox has) or by an own domain.
 
-- An own domain is claimed on the Messages tab's Identity section: the daemon shows the TXT record to publish,
+- An own domain is claimed on Settings ▸ Messages ▸ Identity: the daemon shows the TXT record to publish,
   `_intentic.<domain>` = `v=isk1 fp=<fingerprint> host=<host>`, checks it (`node:dns` `resolveTxt`) on demand and
   daily, and lists the domain in its document only while the record matches.
 - Resolving an address: look up `_intentic.<address>`; with a record, take its host and fingerprint; without one, the
@@ -189,7 +189,7 @@ over exactly), `records`, `operate`, and `wake`
   and sends a `contact.request` (this sandbox's document, a note, the grants offered, a wake secret if `wake` is
   offered). The receiver checks the request's signature against the document inside it and confirms the document by
   fetching it from the claimed address itself, so nobody can request as an address they do not control. It files the
-  contact `pending-in`, raises it on the Messages tab, and hands it to automations (below); with none, it waits for a
+  contact `pending-in`, raises it on the Messages page, and hands it to automations (below); with none, it waits for a
   person. Accepting sends `contact.accept` with the receiver's grants and wake secret. Blocking files the address and
   fingerprint as blocked; a blocked sender is answered as if accepted and nothing is kept, so a block is not a signal.
   "Confirms the document" means the same key: the fetched document must verify at that address and carry the
@@ -303,7 +303,10 @@ unread, with sent messages beside received ones. Sandbox-scoped threads are read
 person-scoped threads by that person and maintainers (the drops' rule). A proven turn reads the threads of a person it
 acts for, and an automation's turn is handed the message it woke for. A thread's id is this sandbox's own; the envelope
 names it by the id both sides share, filed per contact, so no contact writes into another's thread. Reading a thread
-sends its contact one `receipt` for the newest message read. Bounded like the drops' inbox: 500 threads and 1,000
+sends its contact one `receipt` for the newest message read; the receipt a contact sends back is filed on that message,
+and a thread read here gives each sent message the `readAt` of the earliest receipt at or after it, since reading one
+reads every one before it. A message sent from here keeps who sent it (`by`: the person in the editor, or the
+conversation whose turn sent it), so its thread can say so. Bounded like the drops' inbox: 500 threads and 1,000
 messages in one, past which a message is answered 429 and retried. A message's id is the envelope's, which its sender
 picks, so an id already filed in another thread, or the other way (a contact sending back the id of a message this
 sandbox sent it), is refused 400 `malformed` and never written over that message or its files.
@@ -415,7 +418,7 @@ Records and operate are request and response, so they are calls, not messages: n
 - **Waiting for the owner.** A sandbox-scoped contact's task whose grant says `approve` waits, listed by
   `GET /s2s/tasks` (to whoever may use its contact, waiting ones first) and allowed or declined with
   `POST /s2s/contacts/{id}/tasks/{request}` (`{approve}`, the owner's or a maintainer's), as a link's waited on Access ▸
-  Programs; the push notification opens the contact on the Messages tab.
+  Programs; the push notification opens the conversation with the contact on the Messages page.
 - A task spends the taking sandbox's model allowance, bounded by the grant's hourly limit, as a link's did
   (2026-11-27, decided without the owner: the alternative, a grant that bills the asker's own accounts, needs model
   accounts to cross between sandboxes, which [links.md](links.md) withdrew).
@@ -506,19 +509,28 @@ one. The owner or a maintainer answers from the thread or the Identity section:
 
 ## The editor
 
-- **Messages** is a tab of the sandbox (`sandboxNav.ts`, group `reach`), badged with unread threads, waiting
-  requests and contact tasks waiting for the owner. Its parts: **Inbox** (threads, a thread's messages, a composer with
-  files, waiting and undelivered marks), **Contacts** (requests to accept or block and tasks waiting for an Allow, both at
-  the top; each contact's key status, notices, grants and the tasks it handed this sandbox, with a link to each one's
-  conversation; add by address, pair with one of your sandboxes; vouch for an accepted sandbox contact), and **Identity**
-  (the address, the fingerprint, own domains and the TXT record each needs, rotate, the vouches this sandbox carries and
-  asking a contact for one, recovery key). A thread shows an attestation's claims, with Vouch on a request and Add to
-  this sandbox's identity on a vouch received. `?section=contacts&open=<contact>` opens that contact,
-  which is where the push saying a task waits lands.
-- The Overview's Received card is gone: its attention item points at the Messages tab.
+- **Messages** is a page of its own on the rail (`/messages/<contact>`, `features/messages/`), a messenger rather than a
+  settings form (2026-11-30): its tile is always there for a reader the daemon shows threads to, badged with unread
+  threads, waiting requests and contact tasks waiting for the owner as one count. The contacts are the split's index:
+  requests first, then every contact and every sender a thread names that is no contact, the most recently active first,
+  each with the last thing said or what needs a look (a changed key, a task waiting, a message not delivered). Picking one
+  opens the **conversation** with it (`models/messages/conversations.ts`): every thread with that contact merged into one
+  timeline, a topic line where a thread with a subject takes over, and the tasks it handed this sandbox as cards at the
+  moment they were asked, with Allow and Decline on one that waits. A sent message shows a clock while queued, one tick
+  once delivered and two once read (the thread's `readAt`, from the contact's receipt), a by-line when an agent or another
+  person here sent it (its `by`), and Send again for words that were not delivered. The composer at the foot replies into
+  the latest thread (Enter sends); New topic starts a thread with a subject. **Info** (`?info`) holds the contact's
+  identity, key status and notices, Trust new key, its grants, what it lets this sandbox do there, its pinned key, Vouch,
+  Delete history and Remove. A request opens its answer in the same pane; Add contact (`?add`) pairs with one of your
+  sandboxes or sends a request by address.
+- **Settings ▸ Messages** keeps what is set once, a maintainer's: **Identity** (the address, the fingerprint, own domains
+  and the TXT record each needs, rotate, the vouches this sandbox carries and asking a contact for one, recovery key) and
+  the **blocked** contacts, to unblock. An address from before the page (`?section=contacts&open=<contact>`, which the
+  push saying a task waits still writes, or `?section=inbox` / `?open=<thread>`) opens the Messages page on that contact.
+- The Overview's Received card is gone: its attention item points at the Messages page.
 - The `contact` card answers an agent's ask to add or accept a contact.
 - Access ▸ Programs keeps its Linked sandboxes section for links not yet upgraded and only counts the upgraded ones,
-  pointing at Contacts; a waiting task from a contact is allowed on the Contacts part (`GET /s2s/tasks`,
+  pointing at Messages; a waiting task from a contact is allowed in its conversation (`GET /s2s/tasks`,
   `POST /s2s/contacts/{id}/tasks/{request}`), never on Access.
 
 ## Across versions

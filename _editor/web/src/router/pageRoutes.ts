@@ -12,6 +12,7 @@ import {
 import { useDevice } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { Component } from "vue";
+import { z } from "zod";
 import type { NavigationGuardWithThis, RouteLocationNormalized, RouteLocationRaw, RouteRecordRaw } from "vue-router";
 import { asyncView } from "../components/asyncView";
 import { heldView } from "../components/heldPlace";
@@ -56,6 +57,22 @@ const mobileOnly = (to: RouteLocationNormalized): boolean | RouteLocationRaw => 
 const formerSection = (to: RouteLocationNormalized): boolean | RouteLocationRaw =>
     to.params[`tab`] === `personas` ? { name: to.name ?? undefined, params: { ...to.params, tab: `roles` }, query: to.query, hash: to.hash } : true;
 
+const FORMER_OPEN = z.string().min(1);
+
+// Settings ▸ Messages held the inbox and the contacts until 2026-11-30; they are the Messages page now. An address from
+// before (a bookmark, a push saying a contact's task waits, an older daemon's link) opens the page, on the contact it named.
+// Bare, the address is Settings ▸ Messages itself, which the hub's row links to; only the inbox's and the contacts' parts
+// (`?section=inbox|contacts`) and an open thread (`?open=`) were the conversations.
+const formerMessages = (to: RouteLocationNormalized): boolean | RouteLocationRaw => {
+    const section = to.query[`section`];
+    const open = FORMER_OPEN.safeParse(to.query[`open`]).data;
+    if (to.params[`tab`] !== `messages` || (section !== `contacts` && section !== `inbox` && open === undefined)) {
+        return true;
+    }
+    // A contact the contacts part named is the conversation with it; a thread the inbox named has no contact in its address.
+    return here(page.messages(section === `contacts` ? open : undefined), to);
+};
+
 // The Agents board: its own page, and where a desktop's /chat lands.
 const agentsView = asyncView(() => import(`../features/agents/fleet/Agents.vue`));
 
@@ -88,6 +105,9 @@ const SANDBOX_VIEWS = {
     // The machines this sandbox reaches, a view of their own beside the hub rather than a section of it: the rail tiles it
     // as Devices is tiled in a local window.
     devices: { title: () => t(`sandbox.words.devicesSection`), component: asyncView(() => import(`../features/sandbox/devices/DevicesView.vue`)) },
+    // The contacts and the conversation with one of them (`messages/<contact>`), a messenger beside the agents: its contact
+    // list is the split's index, the conversation its document.
+    messages: { title: () => t(`sandbox.messages.view.title`), component: asyncView(() => import(`../features/messages/MessagesView.vue`)) },
     capabilities: {
         title: () => t(`shared.capabilities`),
         // Title and description mirror the page's own copy, so the outline wears the real heading immediately. Held for
@@ -109,7 +129,7 @@ const SANDBOX_VIEWS = {
     // hub retitles itself with the sandbox's name once mounted; the outline just says what the page is.
     sandboxSettings: {
         title: () => t(`shared.sandboxHub`),
-        beforeEnter: [formerSection],
+        beforeEnter: [formerSection, formerMessages],
         component: asyncView(
             () => import(`../features/sandbox/SandboxHub.vue`),
             hubOutline(

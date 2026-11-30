@@ -15,11 +15,12 @@ import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import { holdBytes } from "../workspace/bytes";
 import { contactOf, contactsList } from "./s2sContacts";
 import { fingerprintOf, keysOf, SIG } from "./s2sIdentity";
+import { FEATURED_AGENT_ID } from "../../fixture/fleet";
 
 // This sandbox's inbox, as the daemon's threads keep it: a research sandbox's churn figures with their spreadsheets (the
 // newest reply unread, a question of ours still waiting in the outbox because the research machine sleeps), the owner's
 // logos sent over from their laptop, a problem report, an invoice summary whose answer could not be delivered once the
-// billing sandbox's key changed, and vouches: ours asked of the research sandbox, its vouch back (not yet added to this
+// billing sandbox's key changed (each sent message saying who here sent it and, once read, when), and vouches: ours asked of the research sandbox, its vouch back (not yet added to this
 // identity) and its own ask. Sending, reading, deleting and taking files write here, and so do asking and vouching.
 
 const MINUTE = 60_000;
@@ -81,13 +82,18 @@ const seed = (): Held[] => [
             message(`t-churn`, `research`, `in`, 2 * DAY + 3 * HOUR, `Here is the churn breakdown you asked for. Starter is steady; Pro jumped, which I did not expect. Cohorts are in the picture.`, {
                 attachments: files(`churn-october.csv`, `cohorts.png`),
             }),
-            message(`t-churn`, `research`, `out`, 2 * DAY + HOUR, `Thanks. Can you split it by plan tier against September?`),
+            message(`t-churn`, `research`, `out`, 2 * DAY + HOUR, `Thanks. Can you split it by plan tier against September?`, {
+                by: { kind: `person`, email: DEMO_USER.email },
+                readAt: Date.now() - 2 * DAY + 20 * MINUTE,
+            }),
             message(`t-churn`, `research`, `in`, 52 * MINUTE, `Split by tier attached. Pro is the outlier: +3.7 points month on month, most of it in the second week.`, {
                 attachments: files(`churn-by-tier.csv`),
                 read: false,
             }),
             message(`t-churn`, `research`, `out`, 11 * MINUTE, `Could you also send the raw cancellation events for Pro, so we can line them up with the pricing change?`, {
                 delivery: { state: `queued`, attempts: 3, reason: `research-desk is asleep: its machine did not answer` },
+                // Asked by the agent working on the pricing change, through `messages send` with its turn proof.
+                by: { kind: `conversation`, id: FEATURED_AGENT_ID },
             }),
         ],
     },
@@ -186,6 +192,7 @@ export const send = (input: S2sMessageSend) => {
     const made = message(thread, contact.id, `out`, 0, input.text, {
         attachments: input.files.map((file) => ({ name: file.name, size: Math.floor((file.data.length * 3) / 4) })),
         delivery: { state: `queued`, attempts: 0 },
+        by: { kind: `person`, email: DEMO_USER.email },
     });
     held.messages.push(made);
     threads.set(thread, held);

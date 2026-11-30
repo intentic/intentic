@@ -4,10 +4,10 @@ import { Button, InfoHint, Notice, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
-import ClaimsFields from "../../../../parts/messages/ClaimsFields.vue";
-import { claimsFrom, defaultUntilDate, earliestUntilDate, fieldsFrom, latestUntilDate, validUntilOf } from "../../../../models/messages/attestations";
-import { type S2sAttestationIssueInput, useMessagesApi } from "../../../../models/messages/messagesApi";
-import { threadsChanged } from "../../../../models/messages/useMessages";
+import ClaimsFields from "../../../parts/messages/ClaimsFields.vue";
+import { claimsFrom, defaultUntilDate, earliestUntilDate, fieldsFrom, latestUntilDate, validUntilOf } from "../../../models/messages/attestations";
+import { type S2sAttestationIssueInput, useMessagesApi } from "../../../models/messages/messagesApi";
+import { threadsChanged } from "../../../models/messages/useMessages";
 
 // VOUCH FOR A CONTACT: what this sandbox checked about it, signed now with this sandbox's key for the key the contact is
 // pinned under, valid until the date picked (a year at most), and sent to it, where a person there may add it to their

@@ -1,0 +1,183 @@
+import type { S2sContact, S2sContactTask, S2sThread, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sGrantsSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { chatList, findPartners, replyThread, timelineOf, unreadThreadsOf } from "./conversations";
+
+// The Messages page as a messenger: one row per contact, the most recent first, and one timeline per contact merging its
+// threads and the tasks it handed this sandbox.
+
+const FP = `isk1:${`abcd`.repeat(13)}`;
+const MIN = 60_000;
+// Noon on a fixed day, local time, so a run of messages never straddles a midnight by accident.
+const NOON = new Date(2026, 10, 20, 12, 0, 0).getTime();
+
+const contact = (id: string, extra: Partial<S2sContact> = {}): S2sContact => ({
+    id,
+    address: `${id}.example.com`,
+    name: id,
+    host: `${id}.example.com`,
+    domains: [],
+    fingerprint: FP,
+    scope: { kind: `sandbox` },
+    state: `accepted`,
+    grants: S2sGrantsSchema.parse({}),
+    holdsWake: false,
+    notices: [],
+    origin: `request`,
+    createdAt: 0,
+    updatedAt: 0,
+    ...extra,
+});
+
+const summary = (id: string, partner: string, at: number, extra: Partial<S2sThreadSummary> = {}): S2sThreadSummary => ({
+    id,
+    contact: partner,
+    contactName: partner,
+    scope: { kind: `sandbox` },
+    last: { at, direction: `in`, preview: `said at ${at}` },
+    unread: 0,
+    messages: 1,
+    undelivered: 0,
+    ...extra,
+});
+
+const task = (partner: string, requestId: string, askedAt: number, state: S2sContactTask[`state`] = `held`): S2sContactTask => ({
+    contact: partner,
+    contactName: partner,
+    requestId,
+    conversationId: `link-${requestId}`,
+    state,
+    askedAt,
+    updatedAt: askedAt,
+});
+
+let ids = 0;
+const message = (thread: string, direction: `in` | `out`, at: number, extra: Partial<S2sThreadMessage> = {}): S2sThreadMessage => ({
+    id: `0190a5b2-0000-7000-8000-${String((ids += 1)).padStart(12, `0`)}`,
+    thread,
+    contact: `c1`,
+    direction,
+    kind: `message`,
+    text: `at ${at}`,
+    attachments: [],
+    sentAt: at,
+    read: true,
+    ...extra,
+});
+
+const thread = (id: string, messages: readonly S2sThreadMessage[], subject?: string): S2sThread => {
+    const head = summary(id, `c1`, messages.at(-1)?.sentAt ?? 0);
+    if (subject !== undefined) {
+        head.subject = subject;
+    }
+    return { thread: head, messages: [...messages] };
+};
+
+describe(`chatList`, () => {
+    it(`puts requests first, oldest first, and leaves blocked contacts to Settings`, () => {
+        const list = chatList([contact(`late`, { state: `pending-in`, createdAt: 9 }), contact(`early`, { state: `pending-in`, createdAt: 1 }), contact(`gone`, { state: `blocked` })], [], []);
+        expect(list.requests.map((each) => each.id)).toEqual([`early`, `late`]);
+        expect(list.partners).toEqual([]);
+    });
+
+    it(`orders partners by their latest activity, a message or a task, and counts what waits in each`, () => {
+        const list = chatList(
+            [contact(`quiet`, { createdAt: 5 }), contact(`chatty`), contact(`asking`)],
+            [summary(`t1`, `chatty`, 100, { unread: 2 }), summary(`t2`, `chatty`, 300, { unread: 1, undelivered: 1 })],
+            [task(`asking`, `r1`, 200)],
+        );
+        expect(list.partners.map((partner) => [partner.id, partner.lastAt, partner.unread, partner.undelivered, partner.waiting])).toEqual([
+            [`chatty`, 300, 3, 1, 0],
+            [`asking`, 200, 0, 0, 1],
+            [`quiet`, 5, 0, 0, 0],
+        ]);
+        expect(list.partners[0]?.last?.preview).toBe(`said at 300`);
+    });
+
+    it(`keeps a conversation with a sender that is no contact`, () => {
+        const list = chatList([], [summary(`t1`, `legacy-box`, 50, { contactName: `Old box` })], []);
+        expect(list.partners).toMatchObject([{ id: `legacy-box`, name: `Old box`, contact: undefined, lastAt: 50 }]);
+    });
+
+    it(`marks a changed key, or a notice that asks for a look, and not a rotation its old key vouched for`, () => {
+        const list = chatList(
+            [contact(`a`, { state: `key-changed` }), contact(`b`, { notices: [{ kind: `rekeyed-by-domain`, at: 1, seen: false }] }), contact(`c`, { notices: [{ kind: `rotated`, at: 1, seen: false }] })],
+            [],
+            [],
+        );
+        expect(list.partners.map((partner) => [partner.id, partner.attention])).toEqual([
+            [`a`, true],
+            [`b`, true],
+            [`c`, false],
+        ]);
+    });
+});
+
+describe(`findPartners`, () => {
+    it(`matches the name or the address, ignoring case`, () => {
+        const { partners } = chatList([contact(`alpha`), contact(`beta`, { name: `Research` })], [], []);
+        expect(findPartners(partners, `RESEAR`).map((partner) => partner.id)).toEqual([`beta`]);
+        expect(findPartners(partners, `alpha.example`).map((partner) => partner.id)).toEqual([`alpha`]);
+        expect(findPartners(partners, `  `)).toHaveLength(2);
+    });
+});
+
+describe(`timelineOf`, () => {
+    it(`merges threads by time, with a topic line where a thread with a subject takes over`, () => {
+        const plain = thread(`t1`, [message(`t1`, `in`, NOON), message(`t1`, `out`, NOON + 30 * MIN)]);
+        const topical = thread(`t2`, [message(`t2`, `in`, NOON + 10 * MIN)], `Invoices`);
+        const entries = timelineOf([plain, topical], []);
+        expect(entries.map((entry) => (entry.kind === `message` ? `${entry.kind}:${entry.message.thread}` : entry.kind === `topic` ? `topic:${entry.subject ?? `none`}` : entry.kind))).toEqual([
+            `day`,
+            `message:t1`,
+            `topic:Invoices`,
+            `message:t2`,
+            `topic:none`,
+            `message:t1`,
+        ]);
+    });
+
+    it(`heads a thread without a subject only where it follows one with`, () => {
+        const plain = thread(`t1`, [message(`t1`, `in`, NOON), message(`t1`, `in`, NOON + 20 * MIN)]);
+        const topical = thread(`t2`, [message(`t2`, `in`, NOON + 10 * MIN)], `Invoices`);
+        const topics = timelineOf([plain, topical], []).flatMap((entry) => (entry.kind === `topic` ? [entry.subject] : []));
+        expect(topics).toEqual([`Invoices`, undefined]);
+    });
+
+    it(`places a task at the moment it was asked, breaking the run around it`, () => {
+        const entries = timelineOf([thread(`t1`, [message(`t1`, `in`, NOON), message(`t1`, `in`, NOON + 2 * MIN)])], [task(`c1`, `r1`, NOON + MIN)]);
+        expect(entries.map((entry) => (entry.kind === `message` ? [entry.kind, entry.opens] : [entry.kind]))).toEqual([[`day`], [`message`, true], [`task`], [`message`, true]]);
+    });
+
+    it(`opens a new run on another side, another sender, or ten minutes later`, () => {
+        const agent = { kind: `conversation`, id: `brave-otter` } as const;
+        const entries = timelineOf(
+            [
+                thread(`t1`, [
+                    message(`t1`, `out`, NOON),
+                    message(`t1`, `out`, NOON + MIN),
+                    message(`t1`, `out`, NOON + 2 * MIN, { by: agent }),
+                    message(`t1`, `out`, NOON + 15 * MIN, { by: agent }),
+                    message(`t1`, `in`, NOON + 16 * MIN),
+                ]),
+            ],
+            [],
+        );
+        expect(entries.flatMap((entry) => (entry.kind === `message` ? [entry.opens] : []))).toEqual([true, false, true, true, true]);
+    });
+
+    it(`heads each day, and says which sent messages were read`, () => {
+        const entries = timelineOf([thread(`t1`, [message(`t1`, `out`, NOON, { readAt: NOON + MIN }), message(`t1`, `out`, NOON + 24 * 60 * MIN)])], []);
+        expect(entries.map((entry) => (entry.kind === `message` ? entry.read : entry.kind))).toEqual([`day`, true, `day`, false]);
+    });
+});
+
+describe(`replyThread and unreadThreadsOf`, () => {
+    it(`replies into the most recently active thread`, () => {
+        expect(replyThread([summary(`old`, `c1`, 1), summary(`new`, `c1`, 9)])).toBe(`new`);
+        expect(replyThread([])).toBeUndefined();
+    });
+
+    it(`names the threads with something received and unread`, () => {
+        expect(unreadThreadsOf([thread(`a`, [message(`a`, `in`, 1, { read: false })]), thread(`b`, [message(`b`, `out`, 1, { read: false })]), thread(`c`, [message(`c`, `in`, 1)])])).toEqual([`a`]);
+    });
+});

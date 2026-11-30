@@ -216,6 +216,14 @@ export const S2sAttachmentMetaSchema = z.object({
 });
 export type S2sAttachmentMeta = z.infer<typeof S2sAttachmentMetaSchema>;
 
+export const S2sSentBySchema = z
+    .discriminatedUnion("kind", [
+        z.object({ kind: z.literal("conversation"), id: z.string().min(1).max(200).describe("The conversation here whose turn sent it.") }),
+        z.object({ kind: z.literal("person"), email: S2sPersonSchema.describe("The person who sent it from the editor.") }),
+    ])
+    .describe("Who here sent it: a person from the editor, or an agent's turn.");
+export type S2sSentBy = z.infer<typeof S2sSentBySchema>;
+
 export const S2sThreadMessageSchema = z.object({
     id: S2sEnvelopeIdSchema,
     thread: S2sRefSchema,
@@ -240,6 +248,12 @@ export const S2sThreadMessageSchema = z.object({
         })
         .optional()
         .describe("A sent message's delivery; absent on one received."),
+    by: S2sSentBySchema.optional().describe("For one sent from here: who sent it. Absent on one received, and on one sent before this was kept."),
+    readAt: z
+        .number()
+        .int()
+        .optional()
+        .describe("For one sent: when the contact said it read it. A receipt names the newest message read, so it covers every one sent before."),
 });
 export type S2sThreadMessage = z.infer<typeof S2sThreadMessageSchema>;
 

@@ -57,7 +57,30 @@ const summaryOf = (thread: ThreadRecord, party: Party | undefined): S2sThreadSum
     };
 };
 
-const messageOf = (thread: ThreadRecord, { theyReadAt: _read, ...message }: StoredMessage): S2sThreadMessage => ({ ...message, thread: thread.id, contact: thread.contact });
+// When the contact read each message sent to it. A receipt names only the newest message it read, which is filed on that one
+// (`theyReadAt`), so every message sent before it in the thread was read by then too: walked from the newest back, each
+// sent message takes the earliest receipt at or after it.
+const readTimes = (messages: readonly StoredMessage[]): ReadonlyMap<string, number> => {
+    const times = new Map<string, number>();
+    let earliest: number | undefined;
+    for (const message of messages.toReversed()) {
+        if (message.direction !== "out") {
+            continue;
+        }
+        if (message.theyReadAt !== undefined) {
+            earliest = earliest === undefined ? message.theyReadAt : Math.min(earliest, message.theyReadAt);
+        }
+        if (earliest !== undefined) {
+            times.set(message.id, earliest);
+        }
+    }
+    return times;
+};
+
+const messagesOf = (thread: ThreadRecord): S2sThreadMessage[] => {
+    const read = readTimes(thread.messages);
+    return thread.messages.map(({ theyReadAt: _read, ...message }) => ({ ...message, thread: thread.id, contact: thread.contact, ...opt("readAt", read.get(message.id)) }));
+};
 
 const readable = (asker: S2sAsker, party: Party | undefined): boolean => (party === undefined ? asker.kind === "person" && asker.maintainer : mayRead(asker, party.scope));
 
@@ -106,7 +129,7 @@ export const messagesRoutesOf = (s2s: S2s, deps: MessagesRouteDeps) => {
             const thread = await threadParam(c);
             return thread instanceof Response
                 ? thread
-                : c.json({ thread: summaryOf(thread, partyOf(thread, await s2s.contacts.get(thread.contact))), messages: thread.messages.map((message) => messageOf(thread, message)) });
+                : c.json({ thread: summaryOf(thread, partyOf(thread, await s2s.contacts.get(thread.contact))), messages: messagesOf(thread) });
         },
         "DELETE /s2s/threads/{id}": async (c: Context<AppEnv>) => {
             const thread = await threadParam(c);

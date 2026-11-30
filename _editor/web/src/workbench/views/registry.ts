@@ -94,6 +94,8 @@ const signal = (id: string): RailItem => ({ id, policy: `signal` });
 const WORKSPACE_VIEW_ID = `workspace`;
 // The Sandbox hub's Devices section, tiled by the shell itself (ShellDesktop.vue) rather than by a view.
 export const DEVICES_VIEW_ID = `devices`;
+// The contacts and the conversation with each, tiled by the shell itself (sectionTiles.ts), a page of its own (/messages).
+export const MESSAGES_VIEW_ID = `messages`;
 // What runs where, and what can be started where: the sandbox and each of the owner's computers as lanes, a built-in view
 // (core-views/coreViews.ts).
 export const RUN_VIEW_ID = `run`;
@@ -125,7 +127,9 @@ const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), it
 // turning mark) or stopped with an error (its count in danger, held until it is run again: runLanes.ts), which is when
 // it is worth a look. Starting one is asked where the files are, by the ▷ on a repository's row in the Workspace tree and
 // the Preview tab's Run on computer; a reader who opens it all day pins it. A workspace of documents alone detects no Run
-// tile at all (core-views/coreViews.ts). Devices closes the band: the machines this sandbox reaches, a place to go as This computer is in a local
+// tile at all (core-views/coreViews.ts). Messages stands after the Workspace, always there (2026-11-30, the owner's call):
+// the contacts and a conversation with each, a messenger rather than a settings page, badged with what waits on the reader.
+// Devices closes the band: the machines this sandbox reaches, a place to go as This computer is in a local
 // window. A signal tile a reader pins to keep: it comes onto the rail by itself while one of the machines is being worked
 // on (its turning mark) or a port is held, which is exactly when it has to be in sight. The live app, Browsers and the
 // sandbox's own Desktop are not in any band: they are live surfaces, not places, so they are behind the one Browsers tool
@@ -136,7 +140,7 @@ const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), it
 const work = (): RailGroup => ({
     id: `work`,
     label: t(`views.registry.work`),
-    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), signal(RUN_VIEW_ID), signal(`pipelines`), signal(DEVICES_VIEW_ID)],
+    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), always(MESSAGES_VIEW_ID), signal(RUN_VIEW_ID), signal(`pipelines`), signal(DEVICES_VIEW_ID)],
 });
 
 // One table per audience, the same for both today: a maker reads the same rail in plainer words (useVocabulary), with

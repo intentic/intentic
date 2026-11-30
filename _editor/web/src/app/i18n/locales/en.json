@@ -12416,35 +12416,8 @@
             "off": "Off"
         },
         "messages": {
-            "badge": "{count} unread thread, contact request or waiting task | {count} unread threads, contact requests and waiting tasks",
             "tooOld": "This sandbox runs a build from before messages: update it to send and receive them.",
-            "partsLabel": "Part of Messages",
-            "parts": {
-                "inbox": "Inbox",
-                "contacts": "Contacts",
-                "identity": "Identity"
-            },
-            "inbox": {
-                "threads": "Threads",
-                "about": "What arrives here",
-                "aboutBody": "Messages other sandboxes sent this one, and what it sent them, by thread. Nothing runs because one arrived unless an automation was set up for it.",
-                "newMessage": "New message",
-                "outboxWaiting": "{count} message waits to be delivered | {count} messages wait to be delivered",
-                "outboxReason": "last try: {reason}",
-                "outboxNext": "next try {when}",
-                "outboxUndelivered": "{count} not delivered | {count} not delivered",
-                "youSaid": "You: {text}",
-                "undelivered": "{count} not delivered | {count} not delivered",
-                "unread": "{count} unread | {count} unread",
-                "empty": "No messages yet. What your contacts send arrives here.",
-                "pickOne": "Pick a thread to read it.",
-                "forPerson": "for {person}"
-            },
             "thread": {
-                "back": "Threads",
-                "noSubject": "No subject",
-                "delete": "Delete thread",
-                "deleteAsk": "Delete this thread?",
                 "deleteWhat": "Its messages and files go from this sandbox. The contact keeps its own copy.",
                 "deleteFailed": "Couldn't delete the thread",
                 "cantReply": "{name} is not an accepted contact now, so nothing can be sent to it.",
@@ -12465,7 +12438,8 @@
                 "queued": "Waiting to be delivered",
                 "attempts": "tried once | tried {count} times",
                 "sent": "Delivered",
-                "undelivered": "Not delivered"
+                "undelivered": "Not delivered",
+                "read": "Read"
             },
             "take": {
                 "folder": "Folder to take the files into",
@@ -12474,20 +12448,14 @@
                 "failed": "Couldn't take the files"
             },
             "composer": {
-                "to": "To",
-                "pickContact": "Pick a contact",
                 "subject": "Subject",
                 "message": "Message",
-                "placeholder": "Write a message",
-                "replyTo": "Reply to {name}",
                 "attach": "Attach files",
                 "removeFile": "Remove {name}",
                 "send": "Send",
                 "failed": "Couldn't send",
                 "refused": "Not sent",
                 "asked": "Waiting for a person's yes before it goes",
-                "noContacts": "No contact can take a message yet. Add one by its address, or pair with one of your sandboxes.",
-                "openContacts": "Open Contacts",
                 "tooManyFiles": "At most {max} files in one message",
                 "tooLarge": "At most {max} of files in one message"
             },
@@ -12520,21 +12488,15 @@
                 }
             },
             "contacts": {
-                "title": "Contacts",
-                "about": "What a contact is",
-                "aboutBody": "Another sandbox this one exchanges signed, encrypted messages with, directly. Each is pinned to the key it showed; what it may do here are its grants, set here and only told to it.",
                 "addByAddress": "Add by address",
                 "pair": "Pair with your sandbox",
                 "asSandbox": "as a sandbox",
                 "forPerson": "for {person}",
-                "may": "may: {grants}",
                 "state": {
                     "pendingOut": "Waiting for their accept",
                     "keyChanged": "Key changed"
                 },
-                "heard": "heard {ago}",
                 "pinnedKey": "Key pinned for it",
-                "theyLet": "There, it lets this sandbox: {grants}",
                 "mayHere": "What it may do here",
                 "remove": "Remove",
                 "removeAsk": "Remove {name}?",
@@ -12547,13 +12509,11 @@
                 "trustAsk": "Trust {name}'s new key?",
                 "trustWhat": "Only once its owner read you the same fingerprint, by a way you already trust. Messages then flow again both ways.",
                 "trustFailed": "Couldn't trust the new key",
-                "empty": "No contacts yet. Add a sandbox by its address, or pair with one of yours.",
                 "blocked": "Blocked",
                 "unblock": "Unblock",
                 "unblockFailed": "Couldn't unblock it"
             },
             "requests": {
-                "title": "Asking to be a contact",
                 "asked": "asked {ago}",
                 "noNote": "No note.",
                 "itsKey": "Its key",
@@ -12658,17 +12618,12 @@
                 "removed": "Removed this sandbox as a contact on {date}: nothing goes to it now."
             },
             "tasks": {
-                "waitingTitle": "Tasks waiting for your Allow",
                 "aTask": "A task",
-                "from": "From {name}",
-                "asked": "asked {ago}",
                 "allow": "Allow",
                 "decline": "Decline",
                 "allowFailed": "Couldn't allow the task",
                 "declineFailed": "Couldn't decline the task",
                 "maintainerAnswers": "Waiting for a maintainer: only they allow tasks for this sandbox.",
-                "onContact": "Tasks it handed this sandbox",
-                "waitingOn": "{count} task waiting | {count} tasks waiting",
                 "state": {
                     "held": "Waiting for you",
                     "running": "Running",
@@ -12730,6 +12685,66 @@
                 "addToIdentity": "Add to this sandbox's identity",
                 "added": "In this sandbox's identity",
                 "addFailed": "Couldn't add the vouch"
+            },
+            "view": {
+                "title": "Messages",
+                "waiting": "{count} thing waits for you | {count} things wait for you",
+                "add": "Add contact",
+                "pickOne": "Pick a contact to talk with",
+                "gone": "That contact isn't here any more",
+                "noneYet": "Contacts are other sandboxes, and people's own, that this one exchanges messages and tasks with."
+            },
+            "list": {
+                "label": "Contacts",
+                "filter": "Find a contact",
+                "requests": "Asking to connect",
+                "conversations": "Contacts",
+                "wantsToConnect": "Wants to be a contact",
+                "waitsOnYou": "Waits for your answer",
+                "keyChanged": "Its key changed: check it before you trust it",
+                "taskWaiting": "A task waits for your Allow | {count} tasks wait for your Allow",
+                "undelivered": "A message wasn't delivered | {count} messages weren't delivered",
+                "pendingOut": "Hasn't accepted yet",
+                "youSaid": "You: {text}",
+                "waitingCount": "{count} waits for you | {count} wait for you",
+                "lookAtIt": "Something about it needs a look",
+                "empty": "No contacts yet.",
+                "noMatch": "No contact matches."
+            },
+            "chat": {
+                "back": "Contacts",
+                "info": "Info",
+                "forPerson": "for {person}",
+                "heard": "heard from {ago}",
+                "anAgent": "an agent",
+                "byAgent": "Sent by {name}",
+                "byPerson": "Sent by {person}",
+                "checkKey": "Check the key",
+                "topic": "Topic: {subject}",
+                "empty": "Nothing said yet. Write to {name} below.",
+                "nothing": "Nothing here yet.",
+                "notYet": "{name} hasn't accepted yet. You can write once it does.",
+                "resend": "Send again",
+                "taskForUs": "Task for this sandbox",
+                "openTask": "Open its conversation",
+                "topicPlaceholder": "What's the new topic?",
+                "noTopic": "No topic",
+                "newTopic": "New topic",
+                "writeTo": "Message {name}"
+            },
+            "info": {
+                "noContact": "Not a contact any more. Its messages stay here until you delete them.",
+                "theyLet": "What it lets this sandbox do there",
+                "clear": "Delete history",
+                "clearAsk": "Delete your history with {name}?"
+            },
+            "blocked": {
+                "about": "A blocked sandbox is answered as if it were accepted, and nothing it sends is kept, so it never learns it was blocked. Unblocking forgets it, and it may ask again.",
+                "none": "No sandbox is blocked."
+            },
+            "settings": {
+                "movedNote": "Conversations and contacts are on the Messages page now.",
+                "open": "Open Messages"
             }
         }
     },

@@ -1,39 +1,46 @@
 <script setup lang="ts">
 import { attestationText, type S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import { Notice, ui } from "@intentic/ui";
+import { Button, Notice, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBytes, formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
-import { useTier } from "../../../../client/sandbox/useTier";
-import { useMessagesApi } from "../../../../models/messages/messagesApi";
-import { vouchFacts } from "../../../../models/messages/attestations";
-import { deliveryMark } from "../../../../models/messages/messagesView";
+import { RouterLink } from "vue-router";
+import { useTier } from "../../../client/sandbox/useTier";
+import type { ByLine } from "../../../models/messages/conversations";
+import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { vouchFacts } from "../../../models/messages/attestations";
+import { deliveryMark } from "../../../models/messages/messagesView";
 import AttestationMessage from "./AttestationMessage.vue";
 import TakeFiles from "./TakeFiles.vue";
 
-// ONE MESSAGE in its thread: received ones on the reading edge, sent ones tinted on the far edge, the way a conversation is
-// read. A run's first message names its sender; a report, a task or a contact's own message says what kind it is. The words
-// are another sandbox's, drawn as plain text, never as markup. Files download one by one, and a received message's files
-// can be copied into a folder of the workspace (a collaborator's, as the daemon floors the take). An attestation asked for or
-// sent shows its claims (AttestationMessage.vue), and its words only when they are a person's note rather than the claims
-// again. A sent message says how its delivery stands.
+// ONE MESSAGE in a conversation: received ones on the reading edge, sent ones tinted on the far edge. In a conversation
+// with one contact nobody's name is needed, so a sent run says only who here sent it when that was not the reader (an
+// agent, linked to its conversation, or another person); a report, a key change or an attestation says what kind it is.
+// The words are another sandbox's, drawn as plain text, never as markup. Files download one by one, and a received
+// message's files can be copied into a folder of the workspace (a collaborator's, as the daemon floors the take). Under a
+// sent one, its time and a mark of how it stands: a clock while it waits to be delivered, one tick once the contact's
+// sandbox took it, two once the contact read it, and in words what went wrong when it was not delivered, with Send again
+// for words alone (files are not kept to send twice).
 
 const props = defineProps<{
     message: S2sThreadMessage;
+    /** For one sent: the contact has read it, or one after it. */
+    read: boolean;
+    /** Who here sent the run it opens, when that is worth saying. */
+    by: ByLine | undefined;
     contactName: string;
-    sandboxName: string;
-    /** It opens a run from its side, so its sender is named. */
-    opens: boolean;
+    /** The contact still takes messages, so one not delivered can be sent again. */
+    canResend: boolean;
 }>();
+const emit = defineEmits<{ resent: [] }>();
 
 const t = useT();
 const api = useMessagesApi();
 const { tier } = useTier();
 
 const out = computed(() => props.message.direction === `out`);
-const sender = computed(() => (out.value ? props.sandboxName : props.contactName));
 const at = computed(() => formatClock(props.message.receivedAt ?? props.message.sentAt));
 // What else than a message it is, by the kind's family: a report, a task's traffic, a contact's own, a key change, a receipt.
 const kindWord = computed((): string | undefined => {
@@ -64,7 +71,8 @@ const words = computed((): string => {
 });
 
 const mark = computed(() => deliveryMark(props.message));
-const deliveryLine = computed((): string | undefined => {
+// The state in words: always for one waiting or not delivered, which the reader may act on; as the ticks' label otherwise.
+const deliveryWords = computed((): string | undefined => {
     const delivery = props.message.delivery;
     switch (mark.value) {
         case `queued`:
@@ -72,7 +80,7 @@ const deliveryLine = computed((): string | undefined => {
         case `undelivered`:
             return [t(`sandbox.messages.delivery.undelivered`), ...(delivery?.reason === undefined ? [] : [delivery.reason])].join(` · `);
         case `sent`:
-            return t(`sandbox.messages.delivery.sent`);
+            return props.read ? t(`sandbox.messages.delivery.read`) : t(`sandbox.messages.delivery.sent`);
         default:
             return undefined;
     }
@@ -100,17 +108,40 @@ const download = async (name: string): Promise<void> => {
 };
 
 const takes = computed(() => !out.value && props.message.attachments.length > 0 && tierAtLeast(tier.value, `collaborator`));
+
+// Words not delivered go again as a new message in the same thread; the one that failed stays, marked, as it happened.
+const resendable = computed(() => mark.value === `undelivered` && props.canResend && props.message.kind === `message` && props.message.attachments.length === 0);
+const resending = ref(false);
+const resend = async (): Promise<void> => {
+    if (resending.value) {
+        return;
+    }
+    resending.value = true;
+    notice.value = undefined;
+    try {
+        const outcome = await api.send({ to: props.message.contact, thread: props.message.thread, text: props.message.text, files: [] });
+        if (outcome.state !== `queued`) {
+            notice.value = { tone: `danger`, title: t(`sandbox.messages.composer.refused`), detail: outcome.reason };
+            return;
+        }
+        emit(`resent`);
+    } catch (error) {
+        notice.value = noticeFrom(error, t(`sandbox.messages.composer.failed`));
+    } finally {
+        resending.value = false;
+    }
+};
 </script>
 
 <template>
-    <article class="flex max-w-[88%] flex-col gap-1" :class="out ? `ml-auto items-end` : `mr-auto items-start`" :data-message="message.id" :data-direction="message.direction">
-        <p v-if="opens" class="flex items-baseline gap-1.5 px-1 text-2xs text-subtle">
-            <span class="font-medium text-muted">{{ sender }}</span>
+    <article class="flex max-w-[85%] flex-col gap-1" :class="out ? `ml-auto items-end` : `mr-auto items-start`" :data-message="message.id" :data-direction="message.direction">
+        <p v-if="by || message.as || kindWord" class="flex items-baseline gap-1.5 px-1 text-2xs text-subtle">
+            <RouterLink v-if="by?.to" :to="by.to" class="font-medium text-muted hover:text-content hover:underline" data-by>{{ by.text }}</RouterLink>
+            <span v-else-if="by" class="font-medium text-muted" data-by>{{ by.text }}</span>
             <span v-if="message.as">{{ t(`sandbox.messages.thread.as`, { person: message.as }) }}</span>
             <span v-if="kindWord" class="rounded bg-overlay px-1 text-muted">{{ kindWord }}</span>
         </p>
-        <div class="flex flex-col gap-2 rounded-2xl px-3.5 py-2.5" :class="out ? `rounded-br-md bg-primary-tint` : `rounded-bl-md border border-line-subtle bg-card`">
-            <p v-if="message.subject" class="text-xs font-semibold text-content">{{ message.subject }}</p>
+        <div class="flex flex-col gap-2 rounded-2xl px-3.5 py-2" :class="out ? `rounded-br-md bg-primary-tint` : `rounded-bl-md border border-line-subtle bg-card`">
             <p v-if="words" class="whitespace-pre-wrap break-words text-sm leading-relaxed text-content">{{ words }}</p>
             <AttestationMessage v-if="attestation" :message="message" :contact-name="contactName" />
             <ul v-if="message.attachments.length > 0" class="flex flex-wrap gap-1.5">
@@ -130,14 +161,21 @@ const takes = computed(() => !out.value && props.message.attachments.length > 0 
                 </li>
             </ul>
             <TakeFiles v-if="takes" :message="message.id" :contact-name="contactName" />
+            <!-- Its time and how it stands, inside the bubble's corner as a chat app has them. -->
+            <p class="-mt-1 flex items-center justify-end gap-1 text-2xs tabular-nums" :class="mark === `undelivered` ? `text-danger` : `text-subtle`" :data-delivery="read ? `read` : mark">
+                <span v-if="mark === `queued` || mark === `undelivered`" class="text-left">{{ deliveryWords }}</span>
+                <span>{{ at }}</span>
+                <Icon v-if="mark === `undelivered`" name="exclamation-triangle" class="size-3" />
+                <Icon v-else-if="mark === `queued`" name="clock" class="size-3" />
+                <span v-else-if="mark === `sent`" v-tooltip.bottom="deliveryWords" class="inline-flex items-center" :class="read ? `text-primary` : ``" :aria-label="deliveryWords">
+                    <Icon name="check" class="size-3" />
+                    <Icon v-if="read" name="check" class="-ml-1.5 size-3" />
+                </span>
+            </p>
         </div>
-        <p class="flex items-center gap-1 px-1 text-2xs tabular-nums" :class="mark === `undelivered` ? `text-danger` : `text-subtle`" :data-delivery="mark">
-            <Icon v-if="mark === `undelivered`" name="exclamation-triangle" class="size-3" />
-            <Icon v-else-if="mark === `queued`" name="clock" class="size-3" />
-            <Icon v-else-if="mark === `sent`" name="check" class="size-3" />
-            <span>{{ at }}</span>
-            <span v-if="deliveryLine">· {{ deliveryLine }}</span>
-        </p>
+        <Button v-if="resendable" :label="t(`sandbox.messages.chat.resend`)" size="small" tier="quiet" :loading="resending" data-resend @click="resend">
+            <template #icon><Icon name="refresh" /></template>
+        </Button>
         <Notice v-if="notice" :of="notice" />
     </article>
 </template>

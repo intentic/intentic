@@ -5,11 +5,11 @@ import { noticeFrom } from "@intentic/ui/async";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
-import { useTier } from "../../../../client/sandbox/useTier";
-import ClaimsList from "../../../../parts/messages/ClaimsList.vue";
-import { carriedFrom, vouchFacts } from "../../../../models/messages/attestations";
-import { useMessagesApi } from "../../../../models/messages/messagesApi";
-import { identityChanged, useAttestations } from "../../../../models/messages/useMessages";
+import { useTier } from "../../../client/sandbox/useTier";
+import ClaimsList from "../../../parts/messages/ClaimsList.vue";
+import { carriedFrom, vouchFacts } from "../../../models/messages/attestations";
+import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { identityChanged, useAttestations } from "../../../models/messages/useMessages";
 import VouchForm from "../contacts/VouchForm.vue";
 
 // AN ATTESTATION IN A THREAD, inside its message: what a request asks to be vouched for, or what a vouch says and until

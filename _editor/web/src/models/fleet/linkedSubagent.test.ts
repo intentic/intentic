@@ -20,12 +20,10 @@ describe(`linkedConversationHref`, () => {
         );
     });
 
-    // 2026-11-27: a task handed to a contact waits on the far sandbox's Messages ▸ Contacts; its Linked sandboxes no longer lists it.
-    it(`opens the far sandbox's Contacts while a task handed to a contact waits for its owner's Allow`, () => {
+    // 2026-11-27: a task handed to a contact waits on the far sandbox's Messages page; its Linked sandboxes no longer lists it.
+    it(`opens the far sandbox's Messages while a task handed to a contact waits for its owner's Allow`, () => {
         const viaContact = { ...linked, contact: `c-ops` };
-        expect(linkedConversationHref({ kind: `linked`, status: `pending`, linked: viaContact })).toBe(
-            insidePath(`sbx 1`, page.sandboxSettings(`messages`, { query: { section: `contacts` } })),
-        );
+        expect(linkedConversationHref({ kind: `linked`, status: `pending`, linked: viaContact })).toBe(insidePath(`sbx 1`, page.messages()));
         expect(linkedConversationHref({ kind: `linked`, status: `running`, linked: viaContact })).toBe(`/?sandbox=sbx+1&conversation=link-brave-otter-1`);
     });
 

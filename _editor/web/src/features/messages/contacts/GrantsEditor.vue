@@ -5,8 +5,8 @@ import { InfoHint, Picker, type PickerOption, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
-import { useRoles } from "../../../../models/sandbox/roles/useRoles";
-import { grantLabel } from "../../../../models/messages/grantWords";
+import { useRoles } from "../../../models/sandbox/roles/useRoles";
+import { grantLabel } from "../../../models/messages/grantWords";
 
 // WHAT A CONTACT MAY DO HERE, one switch per grant, each its label and its control, what it lets the contact do behind
 // its (i). A task grant opens its own terms under it, the link terms under their own names: whether each task waits for

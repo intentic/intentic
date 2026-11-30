@@ -11727,35 +11727,8 @@
             "off": "Wyłączona"
         },
         "messages": {
-            "badge": "{count} nieprzeczytany wątek, prośba lub czekające zadanie | {count} nieprzeczytane wątki, prośby i czekające zadania | {count} nieprzeczytanych wątków, próśb i czekających zadań",
             "tooOld": "Ten sandbox działa na wersji sprzed wiadomości: zaktualizuj go, aby je wysyłać i odbierać.",
-            "partsLabel": "Część wiadomości",
-            "parts": {
-                "inbox": "Skrzynka",
-                "contacts": "Kontakty",
-                "identity": "Tożsamość"
-            },
-            "inbox": {
-                "threads": "Wątki",
-                "about": "Co tu trafia",
-                "aboutBody": "Wiadomości, które inne sandboxy wysłały temu, i to, co on wysłał im, w wątkach. Nic się nie uruchamia z powodu nowej wiadomości, chyba że ustawiono do tego automatyzację.",
-                "newMessage": "Nowa wiadomość",
-                "outboxWaiting": "{count} wiadomość czeka na doręczenie | {count} wiadomości czekają na doręczenie | {count} wiadomości czeka na doręczenie",
-                "outboxReason": "ostatnia próba: {reason}",
-                "outboxNext": "następna próba {when}",
-                "outboxUndelivered": "{count} niedoręczona | {count} niedoręczone | {count} niedoręczonych",
-                "youSaid": "Ty: {text}",
-                "undelivered": "{count} niedoręczona | {count} niedoręczone | {count} niedoręczonych",
-                "unread": "{count} nieprzeczytana | {count} nieprzeczytane | {count} nieprzeczytanych",
-                "empty": "Brak wiadomości. To, co wyślą twoje kontakty, trafi tutaj.",
-                "pickOne": "Wybierz wątek, aby go przeczytać.",
-                "forPerson": "dla {person}"
-            },
             "thread": {
-                "back": "Wątki",
-                "noSubject": "Bez tematu",
-                "delete": "Usuń wątek",
-                "deleteAsk": "Usunąć ten wątek?",
                 "deleteWhat": "Jego wiadomości i pliki znikną z tego sandboxa. Kontakt zachowa własną kopię.",
                 "deleteFailed": "Nie udało się usunąć wątku",
                 "cantReply": "{name} nie jest teraz zaakceptowanym kontaktem, więc nie można mu nic wysłać.",
@@ -11776,7 +11749,8 @@
                 "queued": "Czeka na doręczenie",
                 "attempts": "jedna próba | {count} próby | {count} prób",
                 "sent": "Doręczono",
-                "undelivered": "Nie doręczono"
+                "undelivered": "Nie doręczono",
+                "read": "Przeczytano"
             },
             "take": {
                 "folder": "Folder na pliki",
@@ -11785,20 +11759,14 @@
                 "failed": "Nie udało się zapisać plików"
             },
             "composer": {
-                "to": "Do",
-                "pickContact": "Wybierz kontakt",
                 "subject": "Temat",
                 "message": "Wiadomość",
-                "placeholder": "Napisz wiadomość",
-                "replyTo": "Odpowiedz {name}",
                 "attach": "Załącz pliki",
                 "removeFile": "Usuń {name}",
                 "send": "Wyślij",
                 "failed": "Nie udało się wysłać",
                 "refused": "Nie wysłano",
                 "asked": "Czeka na zgodę osoby przed wysłaniem",
-                "noContacts": "Żaden kontakt nie może jeszcze odebrać wiadomości. Dodaj go po adresie albo sparuj jeden ze swoich sandboxów.",
-                "openContacts": "Otwórz kontakty",
                 "tooManyFiles": "Najwyżej {max} plików w jednej wiadomości",
                 "tooLarge": "Najwyżej {max} plików w jednej wiadomości"
             },
@@ -11831,21 +11799,15 @@
                 }
             },
             "contacts": {
-                "title": "Kontakty",
-                "about": "Czym jest kontakt",
-                "aboutBody": "Inny sandbox, z którym ten wymienia bezpośrednio podpisane, zaszyfrowane wiadomości. Każdy jest przypięty do klucza, który pokazał; to, co może tutaj robić, to jego uprawnienia, ustalane tutaj i tylko mu przekazywane.",
                 "addByAddress": "Dodaj po adresie",
                 "pair": "Sparuj ze swoim sandboxem",
                 "asSandbox": "jako sandbox",
                 "forPerson": "dla {person}",
-                "may": "może: {grants}",
                 "state": {
                     "pendingOut": "Czeka na przyjęcie",
                     "keyChanged": "Klucz zmieniony"
                 },
-                "heard": "ostatnio {ago}",
                 "pinnedKey": "Przypięty klucz",
-                "theyLet": "Tam pozwala temu sandboxowi: {grants}",
                 "mayHere": "Co może tutaj robić",
                 "remove": "Usuń",
                 "removeAsk": "Usunąć {name}?",
@@ -11858,13 +11820,11 @@
                 "trustAsk": "Zaufać nowemu kluczowi {name}?",
                 "trustWhat": "Tylko gdy właściciel przeczyta ci ten sam odcisk drogą, której już ufasz. Wtedy wiadomości znów popłyną w obie strony.",
                 "trustFailed": "Nie udało się zaufać nowemu kluczowi",
-                "empty": "Brak kontaktów. Dodaj sandbox po adresie albo sparuj jeden ze swoich.",
                 "blocked": "Zablokowane",
                 "unblock": "Odblokuj",
                 "unblockFailed": "Nie udało się odblokować"
             },
             "requests": {
-                "title": "Proszą o dodanie do kontaktów",
                 "asked": "prośba {ago}",
                 "noNote": "Brak notatki.",
                 "itsKey": "Jego klucz",
@@ -11969,17 +11929,12 @@
                 "removed": "Usunął ten sandbox z kontaktów {date}: nic już do niego nie trafia."
             },
             "tasks": {
-                "waitingTitle": "Zadania czekające na Twoją zgodę",
                 "aTask": "Zadanie",
-                "from": "Od {name}",
-                "asked": "zlecone {ago}",
                 "allow": "Zezwól",
                 "decline": "Odrzuć",
                 "allowFailed": "Nie udało się zezwolić na zadanie",
                 "declineFailed": "Nie udało się odrzucić zadania",
                 "maintainerAnswers": "Czeka na opiekuna: tylko opiekunowie zezwalają na zadania w tym sandboxie.",
-                "onContact": "Zadania, które zlecił temu sandboxowi",
-                "waitingOn": "{count} zadanie czeka | {count} zadania czekają | {count} zadań czeka",
                 "state": {
                     "held": "Czeka na Ciebie",
                     "running": "W toku",
@@ -12041,6 +11996,66 @@
                 "addToIdentity": "Dodaj do tożsamości tego sandboxa",
                 "added": "W tożsamości tego sandboxa",
                 "addFailed": "Nie udało się dodać poręczenia"
+            },
+            "view": {
+                "title": "Wiadomości",
+                "waiting": "{count} rzecz czeka na ciebie | {count} rzeczy czekają na ciebie | {count} rzeczy czeka na ciebie",
+                "add": "Dodaj kontakt",
+                "pickOne": "Wybierz kontakt, z którym chcesz rozmawiać",
+                "gone": "Tego kontaktu już tu nie ma",
+                "noneYet": "Kontakty to inne sandboxy, także należące do osób, z którymi ten wymienia wiadomości i zadania."
+            },
+            "list": {
+                "label": "Kontakty",
+                "filter": "Znajdź kontakt",
+                "requests": "Chcą się połączyć",
+                "conversations": "Kontakty",
+                "wantsToConnect": "Chce zostać kontaktem",
+                "waitsOnYou": "Czeka na twoją odpowiedź",
+                "keyChanged": "Jego klucz się zmienił: sprawdź go, zanim mu zaufasz",
+                "taskWaiting": "Zadanie czeka na twoją zgodę | {count} zadania czekają na twoją zgodę | {count} zadań czeka na twoją zgodę",
+                "undelivered": "Wiadomość nie została doręczona | {count} wiadomości nie zostały doręczone | {count} wiadomości nie zostało doręczonych",
+                "pendingOut": "Jeszcze nie przyjął",
+                "youSaid": "Ty: {text}",
+                "waitingCount": "{count} czeka na ciebie | {count} czekają na ciebie | {count} czeka na ciebie",
+                "lookAtIt": "Coś w nim wymaga uwagi",
+                "empty": "Nie ma jeszcze kontaktów.",
+                "noMatch": "Żaden kontakt nie pasuje."
+            },
+            "chat": {
+                "back": "Kontakty",
+                "info": "Informacje",
+                "forPerson": "dla {person}",
+                "heard": "ostatnio {ago}",
+                "anAgent": "agent",
+                "byAgent": "Wysłane przez {name}",
+                "byPerson": "Wysłane przez {person}",
+                "checkKey": "Sprawdź klucz",
+                "topic": "Temat: {subject}",
+                "empty": "Nic jeszcze nie napisano. Napisz do {name} poniżej.",
+                "nothing": "Nic tu jeszcze nie ma.",
+                "notYet": "{name} jeszcze nie przyjął. Napiszesz, gdy to zrobi.",
+                "resend": "Wyślij ponownie",
+                "taskForUs": "Zadanie dla tego sandboxa",
+                "openTask": "Otwórz jego rozmowę",
+                "topicPlaceholder": "Jaki jest nowy temat?",
+                "noTopic": "Bez tematu",
+                "newTopic": "Nowy temat",
+                "writeTo": "Wiadomość do {name}"
+            },
+            "info": {
+                "noContact": "To już nie jest kontakt. Jego wiadomości zostają tutaj, dopóki ich nie usuniesz.",
+                "theyLet": "Na co pozwala temu sandboxowi u siebie",
+                "clear": "Usuń historię",
+                "clearAsk": "Usunąć twoją historię z {name}?"
+            },
+            "blocked": {
+                "about": "Zablokowanemu sandboxowi odpowiada się tak, jakby był przyjęty, a nic, co wysyła, nie jest zachowywane, więc nigdy nie dowie się o blokadzie. Odblokowanie go zapomina i może poprosić ponownie.",
+                "none": "Żaden sandbox nie jest zablokowany."
+            },
+            "settings": {
+                "movedNote": "Rozmowy i kontakty są teraz na stronie Wiadomości.",
+                "open": "Otwórz Wiadomości"
             }
         }
     },

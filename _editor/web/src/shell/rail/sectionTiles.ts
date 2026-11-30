@@ -17,12 +17,14 @@ import { usePanels } from "../../models/extensions/usePanels";
 import { agentsBadge } from "../../models/fleet/board/agentsTile";
 import { RUNS_RAIL_POLL_MS } from "../../models/runs/useRunTargets";
 import { useSyncHealth } from "../../models/sandbox/devices/useDevices";
+import { messagesServed, useMessagesBadges } from "../../models/messages/useMessages";
 import { outgoingMark, outgoingSummary } from "../../models/workspace/push/outgoingWork";
 import {
     type ActiveExtension,
     activationBadge,
     DEVICES_VIEW_ID,
     detectActivations,
+    MESSAGES_VIEW_ID,
     extensionPath,
     railRank,
     RUN_VIEW_ID,
@@ -120,6 +122,23 @@ function useDevicesTile(): ComputedRef<SectionTile> {
     });
 }
 
+// THE CONVERSATIONS WITH OTHER SANDBOXES AND PEOPLE (features/messages/), a messenger's tile: always there for a reader the
+// daemon shows threads to, badged with what waits on them, unread messages, contact requests and contacts' tasks waiting
+// for an Allow, as one count. A guest is shown no thread, and a daemon from before contacts serves none: no tile then.
+function useMessagesTile(): ComputedRef<SectionTile | undefined> {
+    const t = useT();
+    const { isGuest } = useTier();
+    const { tab } = useMessagesBadges();
+    return computed<SectionTile | undefined>(() => {
+        if (isGuest.value || !messagesServed()) {
+            return undefined;
+        }
+        const tile: SectionTile = { id: MESSAGES_VIEW_ID, to: here(page.messages()), label: t(`sandbox.messages.view.title`), icon: `users` };
+        const waiting = tab.value;
+        return waiting === 0 ? tile : { ...tile, badge: { count: waiting, tooltip: t(`sandbox.messages.view.waiting`, { count: waiting }, waiting) } };
+    });
+}
+
 // THE RUN TILE'S BADGE (runBadge.ts): what runs, and what stopped with an error, read off the Run view's own lanes for a
 // reader who may run things, whether the tile is on the rail or behind More: Run is a signal tile (registry.ts), so this
 // badge is what brings it onto the rail. The computers asked seldom (RUNS_RAIL_POLL_MS), and as often as the view asks
@@ -129,7 +148,7 @@ function useRunBadge(shown: Ref<boolean>): ComputedRef<ViewBadge | undefined> {
     return computed(() => (shown.value ? runBadgeOf(lanes.value) : undefined));
 }
 
-// EVERY SECTION TILE, ranked by RAIL_GROUPS: the core sections (Agents, the Workspace, Devices for a shipping tier), then
+// EVERY SECTION TILE, ranked by RAIL_GROUPS: the core sections (Agents, the Workspace, Messages, Devices for a shipping tier), then
 // one tile per rail-surface extension activation, less whatever this reader cannot open. `leading` is a shell's own
 // extra (the desktop's docked Chat tile), ranked with the rest. Which of these a rail draws is the rail's business: the
 // desktop's and the phone's both keep only what is pinned, permanent or badging (railSplit.ts), the rest behind More.
@@ -142,6 +161,7 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
     const words = useVocabulary();
     const workspaceBadge = useWorkspaceBadge();
     const devicesTile = useDevicesTile();
+    const messagesTile = useMessagesTile();
     const activations = computed(() => detectActivations(panels.value, capabilities.value));
     // Run is ship-tier work (it starts programs on the owner's computers), so only that tier pays for its count.
     const runShown = computed(() => canShip.value && activations.value.some(({ extension }) => extension.id === RUN_VIEW_ID));
@@ -163,6 +183,7 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
                 ...leading(),
                 agents,
                 workspaceBadge.value === undefined ? workspace : { ...workspace, badge: workspaceBadge.value },
+                ...(messagesTile.value === undefined ? [] : [messagesTile.value]),
                 ...(canShip.value ? [devicesTile.value] : []),
                 ...activations.value
                     // Only rail-surface extensions get a tile; per-repo panels open from the Workspace tree instead.

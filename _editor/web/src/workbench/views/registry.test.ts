@@ -266,10 +266,11 @@ describe(`rail order`, () => {
         }
     });
 
-    it(`keeps Run beside Workspace in the work band, and Pipelines after it, tiles that hold their place only while they have news`, () => {
-        // Run with nothing running says nothing: it waits behind More, and comes onto the rail while a program runs,
-        // starts or stopped with an error (runBadge.ts).
-        expect(railRank(`run`)).toBe(railRank(`workspace`) + 1);
+    it(`keeps Messages after Workspace, then Run, and Pipelines after it, tiles that hold their place only while they have news`, () => {
+        // Messages is the owner's messenger, always there (2026-11-30); Run with nothing running says nothing: it waits
+        // behind More, and comes onto the rail while a program runs, starts or stopped with an error (runBadge.ts).
+        expect(railRank(`messages`)).toBe(railRank(`workspace`) + 1);
+        expect(railRank(`run`)).toBe(railRank(`messages`) + 1);
         expect(railPolicy(`run`)).toBe(`signal`);
         const resting = { pinned: false, active: false };
         expect(onRail({ id: `run` }, resting)).toBe(false);
@@ -413,7 +414,8 @@ describe(`rail tiles`, () => {
             .flatMap((group) => group.items)
             .filter((item) => item.policy === `always`)
             .map((item) => item.id);
-        expect(permanent).toEqual([`chat`, `agents`, `workspace`]);
+        // Messages joined them on 2026-11-30, the owner's call: a messenger is somewhere one goes, not a tile that waits for news.
+        expect(permanent).toEqual([`chat`, `agents`, `workspace`, `messages`]);
         // Devices is pinned to keep, and tiles itself while a machine is being worked on.
         expect(railPolicy(`devices`)).toBe(`signal`);
         expect(onRail({ id: `devices`, badge: { running: `Updating a machine's agents on rog` } }, resting)).toBe(true);
@@ -484,7 +486,7 @@ describe(`the work band`, () => {
             .flatMap((group) => group.items)
             .filter((item) => item.policy === `always`)
             .map((item) => item.id);
-        expect(permanent).toEqual([`chat`, `agents`, `workspace`]);
+        expect(permanent).toEqual([`chat`, `agents`, `workspace`, `messages`]);
     });
 
     // THE RAIL IS WHAT THIS BANDING DRAWS: a band that matches nothing renders an empty column, which is what the

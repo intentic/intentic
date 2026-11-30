@@ -12416,35 +12416,8 @@
             "off": "Aus"
         },
         "messages": {
-            "badge": "{count} ungelesener Verlauf, Kontaktanfrage oder wartende Aufgabe | {count} ungelesene Verläufe, Kontaktanfragen und wartende Aufgaben",
             "tooOld": "Diese Sandbox läuft mit einer Version von vor Nachrichten: aktualisiere sie, um welche zu senden und zu empfangen.",
-            "partsLabel": "Teil von Nachrichten",
-            "parts": {
-                "inbox": "Posteingang",
-                "contacts": "Kontakte",
-                "identity": "Identität"
-            },
-            "inbox": {
-                "threads": "Verläufe",
-                "about": "Was hier ankommt",
-                "aboutBody": "Nachrichten, die andere Sandboxes dieser geschickt haben, und was sie ihnen geschickt hat, nach Verlauf. Nichts startet, weil eine ankam, außer eine Automatisierung ist dafür eingerichtet.",
-                "newMessage": "Neue Nachricht",
-                "outboxWaiting": "{count} Nachricht wartet auf Zustellung | {count} Nachrichten warten auf Zustellung",
-                "outboxReason": "letzter Versuch: {reason}",
-                "outboxNext": "nächster Versuch {when}",
-                "outboxUndelivered": "{count} nicht zugestellt | {count} nicht zugestellt",
-                "youSaid": "Du: {text}",
-                "undelivered": "{count} nicht zugestellt | {count} nicht zugestellt",
-                "unread": "{count} ungelesen | {count} ungelesen",
-                "empty": "Noch keine Nachrichten. Was deine Kontakte senden, kommt hier an.",
-                "pickOne": "Wähle einen Verlauf, um ihn zu lesen.",
-                "forPerson": "für {person}"
-            },
             "thread": {
-                "back": "Verläufe",
-                "noSubject": "Kein Betreff",
-                "delete": "Verlauf löschen",
-                "deleteAsk": "Diesen Verlauf löschen?",
                 "deleteWhat": "Seine Nachrichten und Dateien verschwinden aus dieser Sandbox. Der Kontakt behält seine eigene Kopie.",
                 "deleteFailed": "Verlauf konnte nicht gelöscht werden",
                 "cantReply": "{name} ist gerade kein angenommener Kontakt, daher kann nichts dorthin gesendet werden.",
@@ -12465,7 +12438,8 @@
                 "queued": "Wartet auf Zustellung",
                 "attempts": "einmal versucht | {count}-mal versucht",
                 "sent": "Zugestellt",
-                "undelivered": "Nicht zugestellt"
+                "undelivered": "Nicht zugestellt",
+                "read": "Gelesen"
             },
             "take": {
                 "folder": "Ordner für die Dateien",
@@ -12474,20 +12448,14 @@
                 "failed": "Dateien konnten nicht übernommen werden"
             },
             "composer": {
-                "to": "An",
-                "pickContact": "Kontakt wählen",
                 "subject": "Betreff",
                 "message": "Nachricht",
-                "placeholder": "Nachricht schreiben",
-                "replyTo": "Antwort an {name}",
                 "attach": "Dateien anhängen",
                 "removeFile": "{name} entfernen",
                 "send": "Senden",
                 "failed": "Senden fehlgeschlagen",
                 "refused": "Nicht gesendet",
                 "asked": "Wartet vor dem Senden auf die Zustimmung einer Person",
-                "noContacts": "Noch kann kein Kontakt eine Nachricht empfangen. Füge einen über seine Adresse hinzu oder verbinde eine deiner Sandboxes.",
-                "openContacts": "Kontakte öffnen",
                 "tooManyFiles": "Höchstens {max} Dateien pro Nachricht",
                 "tooLarge": "Höchstens {max} an Dateien pro Nachricht"
             },
@@ -12520,21 +12488,15 @@
                 }
             },
             "contacts": {
-                "title": "Kontakte",
-                "about": "Was ein Kontakt ist",
-                "aboutBody": "Eine andere Sandbox, mit der diese direkt signierte, verschlüsselte Nachrichten austauscht. Jede ist an den Schlüssel gebunden, den sie gezeigt hat; was sie hier darf, sind ihre Freigaben, hier festgelegt und ihr nur mitgeteilt.",
                 "addByAddress": "Per Adresse hinzufügen",
                 "pair": "Mit deiner Sandbox verbinden",
                 "asSandbox": "als Sandbox",
                 "forPerson": "für {person}",
-                "may": "darf: {grants}",
                 "state": {
                     "pendingOut": "Wartet auf Annahme",
                     "keyChanged": "Schlüssel geändert"
                 },
-                "heard": "zuletzt {ago}",
                 "pinnedKey": "Angehefteter Schlüssel",
-                "theyLet": "Dort erlaubt es dieser Sandbox: {grants}",
                 "mayHere": "Was es hier darf",
                 "remove": "Entfernen",
                 "removeAsk": "{name} entfernen?",
@@ -12547,13 +12509,11 @@
                 "trustAsk": "Dem neuen Schlüssel von {name} vertrauen?",
                 "trustWhat": "Nur wenn der Eigentümer dir denselben Fingerabdruck auf einem Weg vorgelesen hat, dem du schon vertraust. Danach fließen Nachrichten wieder in beide Richtungen.",
                 "trustFailed": "Dem neuen Schlüssel konnte nicht vertraut werden",
-                "empty": "Noch keine Kontakte. Füge eine Sandbox über ihre Adresse hinzu oder verbinde eine deiner eigenen.",
                 "blocked": "Blockiert",
                 "unblock": "Freigeben",
                 "unblockFailed": "Konnte nicht freigegeben werden"
             },
             "requests": {
-                "title": "Möchten Kontakt werden",
                 "asked": "angefragt {ago}",
                 "noNote": "Keine Notiz.",
                 "itsKey": "Sein Schlüssel",
@@ -12658,17 +12618,12 @@
                 "removed": "Hat diese Sandbox am {date} als Kontakt entfernt: Nichts geht mehr dorthin."
             },
             "tasks": {
-                "waitingTitle": "Aufgaben, die auf Ihre Freigabe warten",
                 "aTask": "Eine Aufgabe",
-                "from": "Von {name}",
-                "asked": "angefragt {ago}",
                 "allow": "Erlauben",
                 "decline": "Ablehnen",
                 "allowFailed": "Die Aufgabe konnte nicht erlaubt werden",
                 "declineFailed": "Die Aufgabe konnte nicht abgelehnt werden",
                 "maintainerAnswers": "Wartet auf einen Maintainer: Nur Maintainer erlauben Aufgaben für diese Sandbox.",
-                "onContact": "Aufgaben, die er dieser Sandbox übergeben hat",
-                "waitingOn": "{count} Aufgabe wartet | {count} Aufgaben warten",
                 "state": {
                     "held": "Wartet auf Sie",
                     "running": "Läuft",
@@ -12730,6 +12685,66 @@
                 "addToIdentity": "Zur Identität dieser Sandbox hinzufügen",
                 "added": "In der Identität dieser Sandbox",
                 "addFailed": "Die Bürgschaft konnte nicht hinzugefügt werden"
+            },
+            "view": {
+                "title": "Nachrichten",
+                "waiting": "{count} Sache wartet auf dich | {count} Sachen warten auf dich",
+                "add": "Kontakt hinzufügen",
+                "pickOne": "Wähle einen Kontakt zum Schreiben",
+                "gone": "Diesen Kontakt gibt es hier nicht mehr",
+                "noneYet": "Kontakte sind andere Sandboxen und die von Personen, mit denen diese Sandbox Nachrichten und Aufgaben austauscht."
+            },
+            "list": {
+                "label": "Kontakte",
+                "filter": "Kontakt suchen",
+                "requests": "Möchten sich verbinden",
+                "conversations": "Kontakte",
+                "wantsToConnect": "Möchte Kontakt werden",
+                "waitsOnYou": "Wartet auf deine Antwort",
+                "keyChanged": "Sein Schlüssel hat sich geändert: prüfe ihn, bevor du ihm vertraust",
+                "taskWaiting": "Eine Aufgabe wartet auf dein Erlauben | {count} Aufgaben warten auf dein Erlauben",
+                "undelivered": "Eine Nachricht wurde nicht zugestellt | {count} Nachrichten wurden nicht zugestellt",
+                "pendingOut": "Hat noch nicht angenommen",
+                "youSaid": "Du: {text}",
+                "waitingCount": "{count} wartet auf dich | {count} warten auf dich",
+                "lookAtIt": "Etwas daran braucht deinen Blick",
+                "empty": "Noch keine Kontakte.",
+                "noMatch": "Kein Kontakt passt."
+            },
+            "chat": {
+                "back": "Kontakte",
+                "info": "Info",
+                "forPerson": "für {person}",
+                "heard": "zuletzt gehört {ago}",
+                "anAgent": "ein Agent",
+                "byAgent": "Gesendet von {name}",
+                "byPerson": "Gesendet von {person}",
+                "checkKey": "Schlüssel prüfen",
+                "topic": "Thema: {subject}",
+                "empty": "Noch nichts geschrieben. Schreib {name} unten.",
+                "nothing": "Hier ist noch nichts.",
+                "notYet": "{name} hat noch nicht angenommen. Du kannst schreiben, sobald es das tut.",
+                "resend": "Erneut senden",
+                "taskForUs": "Aufgabe für diese Sandbox",
+                "openTask": "Ihre Unterhaltung öffnen",
+                "topicPlaceholder": "Was ist das neue Thema?",
+                "noTopic": "Kein Thema",
+                "newTopic": "Neues Thema",
+                "writeTo": "Nachricht an {name}"
+            },
+            "info": {
+                "noContact": "Kein Kontakt mehr. Seine Nachrichten bleiben hier, bis du sie löschst.",
+                "theyLet": "Was es dieser Sandbox dort erlaubt",
+                "clear": "Verlauf löschen",
+                "clearAsk": "Deinen Verlauf mit {name} löschen?"
+            },
+            "blocked": {
+                "about": "Einer blockierten Sandbox wird geantwortet, als wäre sie angenommen, und nichts, was sie sendet, wird behalten, sodass sie nie erfährt, dass sie blockiert ist. Entsperren vergisst sie, und sie kann erneut anfragen.",
+                "none": "Keine Sandbox ist blockiert."
+            },
+            "settings": {
+                "movedNote": "Unterhaltungen und Kontakte sind jetzt auf der Seite Nachrichten.",
+                "open": "Nachrichten öffnen"
             }
         }
     },

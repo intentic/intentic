@@ -5,16 +5,16 @@ import { useTier } from "../../client/sandbox/useTier";
 import { S2S_ATTESTATIONS, S2S_CONTACTS, S2S_ME, S2S_OUTBOX, S2S_TASKS, S2S_THREAD, S2S_THREADS } from "../../lib/queryKeys";
 import { queryClient } from "../../lib/queryPersistence";
 import { useMessagesApi } from "./messagesApi";
-import { contactsBadge, messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
+import { messagesBadge, unreadThreads, waitingTasks } from "./messagesView";
 
-// The Messages tab's reads, each one shared cache entry: the hub's badge, the sandbox's attention and the Inbox read the
-// same threads. No push says a message arrived yet, so the threads are read again every half minute while anything draws
+// The Messages page's reads, each one shared cache entry: the rail tile's badge, the sandbox's attention and the page read
+// the same threads. No push says a message arrived yet, so the threads are read again every half minute while anything draws
 // them. A guest is never shown a thread (the daemon floors them at viewer), and a daemon from before contacts serves
 // none of these routes, which leaves the tab out rather than drawing it broken.
 
 const THREADS_REFRESH_MS = 30_000;
 
-/** Whether the daemon serves the Messages tab at all: an older one leaves the tab out. */
+/** Whether the daemon serves messages at all: an older one leaves the Messages page and its tile out. */
 export const messagesServed = (): boolean => supportsRoute(`GET /s2s/threads`);
 
 /** The threads the daemon shows the reader, and the contact requests waiting on a person. */
@@ -57,26 +57,31 @@ export const useContactTasks = (enabled: MaybeRefOrGetter<boolean> = true) => {
     return { loaded, tasks, waiting: computed(() => waitingTasks(tasks.value)) };
 };
 
-/** What the tab and its parts are badged with: unread threads on the Inbox; waiting requests and tasks on Contacts; all of it on the tab. */
+/** What the Messages tile is badged with: threads with something unread, contact requests and contacts' tasks waiting. */
 export const useMessagesBadges = () => {
-    const { list, unread, requests } = useThreads();
+    const { list } = useThreads();
     const { tasks } = useContactTasks();
-    return {
-        tab: computed(() => messagesBadge(list.value, tasks.value)),
-        inbox: unread,
-        contacts: computed(() => contactsBadge(requests.value, tasks.value)),
-    };
+    return { tab: computed(() => messagesBadge(list.value, tasks.value)) };
 };
 
-/** One thread, with its messages, while it is open. */
-export const useThread = (id: MaybeRefOrGetter<string | undefined>) => {
+/**
+ * Every thread with one contact, each with its messages, while its conversation is open: the Messages page's timeline
+ * (conversations.ts `timelineOf`). Keyed by the threads it reads, so a thread the contact or a send opened is read in
+ * with the rest; what was drawn stays until then, for the same contact only.
+ */
+export const useConversation = (partner: MaybeRefOrGetter<string | undefined>) => {
     const api = useMessagesApi();
-    return useSandboxQuery({
-        queryKey: computed(() => S2S_THREAD.of(toValue(id))),
-        queryFn: () => api.thread(toValue(id) ?? ``),
-        enabled: computed(() => toValue(id) !== undefined),
+    const { threads, list } = useThreads();
+    const summaries = computed(() => threads.value.filter((thread) => thread.contact === toValue(partner)));
+    const ids = computed(() => summaries.value.map((thread) => thread.id).toSorted());
+    const { query, loaded } = useSandboxQuery({
+        queryKey: computed(() => S2S_THREAD.of(`partner`, toValue(partner), ids.value.join(`,`))),
+        queryFn: () => Promise.all(ids.value.map((id) => api.thread(id))),
+        enabled: computed(() => toValue(partner) !== undefined && list.value !== undefined),
         refetchInterval: THREADS_REFRESH_MS,
+        placeholderData: (previous, previousQuery) => (previousQuery?.queryKey[2] === toValue(partner) ? previous : undefined),
     });
+    return { loaded, summaries, threads: computed(() => query.data.value ?? []) };
 };
 
 export const useContacts = (enabled: MaybeRefOrGetter<boolean> = true) => {
@@ -116,18 +121,6 @@ export const useAttestations = (enabled: MaybeRefOrGetter<boolean>) => {
 
 /** Whether the daemon carries attestations at all. */
 export const attestationsServed = (): boolean => supportsRoute(`GET /s2s/me/attestations`);
-
-/** What waits in the outbox, read only by a maintainer, whom the daemon answers it to. */
-export const useOutbox = (enabled: MaybeRefOrGetter<boolean>) => {
-    const api = useMessagesApi();
-    const { query } = useSandboxQuery({
-        queryKey: S2S_OUTBOX.of(),
-        queryFn: async () => (await api.outbox()).entries,
-        enabled: computed(() => toValue(enabled) && supportsRoute(`GET /s2s/outbox`)),
-        refetchInterval: THREADS_REFRESH_MS,
-    });
-    return computed(() => query.data.value ?? []);
-};
 
 // By the family's own prefix: a thread's key carries its id before the sandbox's, so `of()` would not reach it. Only the
 // entries something draws are read again, which is the active sandbox's.

@@ -162,3 +162,18 @@ describe(`the table's own records`, () => {
         expect(router.resolve(homePath(BOX)).name).toBe(`home`);
     });
 });
+
+// 2026-11-30: Settings ▸ Messages kept the inbox and the contacts until they became the Messages page; their addresses (a
+// bookmark, a push saying a contact's task waits) open the page, and the bare address is still Settings ▸ Messages.
+describe(`Settings ▸ Messages' former parts`, () => {
+    it.each([
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts`, open: `c-ops` } })), insidePath(BOX, page.messages(`c-ops`))],
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts` } })), insidePath(BOX, page.messages())],
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { open: `t-1` } })), insidePath(BOX, page.messages())],
+        [insidePath(BOX, page.sandboxSettings(`messages`)), insidePath(BOX, page.sandboxSettings(`messages`))],
+        [insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } })), insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `identity` } }))],
+    ])(`%s lands on %s`, async (old, landing) => {
+        const router = await routerAt(old);
+        expect(router.currentRoute.value.fullPath).toBe(landing);
+    });
+});

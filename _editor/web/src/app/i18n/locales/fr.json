@@ -12416,35 +12416,8 @@
             "off": "Désactivé"
         },
         "messages": {
-            "badge": "{count} fil non lu, demande de contact ou tâche en attente | {count} fils non lus, demandes de contact et tâches en attente",
             "tooOld": "Ce sandbox exécute une version antérieure aux messages : mettez-le à jour pour en envoyer et en recevoir.",
-            "partsLabel": "Inclus dans Messages",
-            "parts": {
-                "inbox": "Boîte de réception",
-                "contacts": "Contacts",
-                "identity": "Identité"
-            },
-            "inbox": {
-                "threads": "Fils",
-                "about": "Ce qui arrive ici",
-                "aboutBody": "Les messages que d'autres sandboxes ont envoyés à celui-ci, et ce qu'il leur a envoyé, par fil. Rien ne s'exécute à leur arrivée, sauf si une automatisation est prévue pour cela.",
-                "newMessage": "Nouveau message",
-                "outboxWaiting": "{count} message attend d'être remis | {count} messages attendent d'être remis",
-                "outboxReason": "dernier essai : {reason}",
-                "outboxNext": "prochain essai {when}",
-                "outboxUndelivered": "{count} non remis | {count} non remis",
-                "youSaid": "Vous : {text}",
-                "undelivered": "{count} non remis | {count} non remis",
-                "unread": "{count} non lu | {count} non lus",
-                "empty": "Aucun message pour l'instant. Ce que vos contacts envoient arrive ici.",
-                "pickOne": "Choisissez un fil pour le lire.",
-                "forPerson": "pour {person}"
-            },
             "thread": {
-                "back": "Fils",
-                "noSubject": "Sans objet",
-                "delete": "Supprimer le fil",
-                "deleteAsk": "Supprimer ce fil ?",
                 "deleteWhat": "Ses messages et fichiers quittent ce sandbox. Le contact garde sa propre copie.",
                 "deleteFailed": "Impossible de supprimer le fil",
                 "cantReply": "{name} n'est plus un contact accepté : rien ne peut lui être envoyé.",
@@ -12465,7 +12438,8 @@
                 "queued": "En attente de remise",
                 "attempts": "essayé une fois | essayé {count} fois",
                 "sent": "Remis",
-                "undelivered": "Non remis"
+                "undelivered": "Non remis",
+                "read": "Lu"
             },
             "take": {
                 "folder": "Dossier où placer les fichiers",
@@ -12474,20 +12448,14 @@
                 "failed": "Impossible de placer les fichiers"
             },
             "composer": {
-                "to": "À",
-                "pickContact": "Choisir un contact",
                 "subject": "Objet",
                 "message": "Message",
-                "placeholder": "Écrire un message",
-                "replyTo": "Répondre à {name}",
                 "attach": "Joindre des fichiers",
                 "removeFile": "Retirer {name}",
                 "send": "Envoyer",
                 "failed": "Impossible d'envoyer",
                 "refused": "Non envoyé",
                 "asked": "Attend l'accord d'une personne avant de partir",
-                "noContacts": "Aucun contact ne peut encore recevoir de message. Ajoutez-en un par son adresse, ou associez l'un de vos sandboxes.",
-                "openContacts": "Ouvrir Contacts",
                 "tooManyFiles": "Au plus {max} fichiers par message",
                 "tooLarge": "Au plus {max} de fichiers par message"
             },
@@ -12520,21 +12488,15 @@
                 }
             },
             "contacts": {
-                "title": "Contacts",
-                "about": "Ce qu'est un contact",
-                "aboutBody": "Un autre sandbox avec lequel celui-ci échange directement des messages signés et chiffrés. Chacun est épinglé à la clé qu'il a montrée ; ce qu'il peut faire ici, ce sont ses autorisations, décidées ici et seulement communiquées.",
                 "addByAddress": "Ajouter par adresse",
                 "pair": "Associer à votre sandbox",
                 "asSandbox": "en tant que sandbox",
                 "forPerson": "pour {person}",
-                "may": "peut : {grants}",
                 "state": {
                     "pendingOut": "En attente d'acceptation",
                     "keyChanged": "Clé changée"
                 },
-                "heard": "entendu {ago}",
                 "pinnedKey": "Clé épinglée",
-                "theyLet": "Là-bas, il permet à ce sandbox : {grants}",
                 "mayHere": "Ce qu'il peut faire ici",
                 "remove": "Retirer",
                 "removeAsk": "Retirer {name} ?",
@@ -12547,13 +12509,11 @@
                 "trustAsk": "Faire confiance à la nouvelle clé de {name} ?",
                 "trustWhat": "Seulement une fois que son propriétaire vous a lu la même empreinte, par un moyen auquel vous faites déjà confiance. Les messages circulent alors à nouveau dans les deux sens.",
                 "trustFailed": "Impossible de faire confiance à la nouvelle clé",
-                "empty": "Aucun contact pour l'instant. Ajoutez un sandbox par son adresse, ou associez l'un des vôtres.",
                 "blocked": "Bloqués",
                 "unblock": "Débloquer",
                 "unblockFailed": "Impossible de débloquer"
             },
             "requests": {
-                "title": "Demandent à devenir contact",
                 "asked": "demandé {ago}",
                 "noNote": "Pas de note.",
                 "itsKey": "Sa clé",
@@ -12658,17 +12618,12 @@
                 "removed": "A retiré ce sandbox de ses contacts le {date} : plus rien ne lui parvient."
             },
             "tasks": {
-                "waitingTitle": "Tâches qui attendent votre accord",
                 "aTask": "Une tâche",
-                "from": "De {name}",
-                "asked": "demandée {ago}",
                 "allow": "Autoriser",
                 "decline": "Refuser",
                 "allowFailed": "Impossible d'autoriser la tâche",
                 "declineFailed": "Impossible de refuser la tâche",
                 "maintainerAnswers": "En attente d'un mainteneur : seuls eux autorisent les tâches de ce sandbox.",
-                "onContact": "Tâches qu'il a confiées à ce sandbox",
-                "waitingOn": "{count} tâche en attente | {count} tâches en attente",
                 "state": {
                     "held": "Vous attend",
                     "running": "En cours",
@@ -12730,6 +12685,66 @@
                 "addToIdentity": "Ajouter à l'identité de ce sandbox",
                 "added": "Dans l'identité de ce sandbox",
                 "addFailed": "Impossible d'ajouter la garantie"
+            },
+            "view": {
+                "title": "Messages",
+                "waiting": "{count} chose vous attend | {count} choses vous attendent",
+                "add": "Ajouter un contact",
+                "pickOne": "Choisissez un contact à qui parler",
+                "gone": "Ce contact n'est plus ici",
+                "noneYet": "Les contacts sont d'autres sandboxes, et celles des personnes, avec lesquelles celle-ci échange messages et tâches."
+            },
+            "list": {
+                "label": "Contacts",
+                "filter": "Trouver un contact",
+                "requests": "Demandent à se connecter",
+                "conversations": "Contacts",
+                "wantsToConnect": "Veut devenir un contact",
+                "waitsOnYou": "Attend votre réponse",
+                "keyChanged": "Sa clé a changé : vérifiez-la avant de lui faire confiance",
+                "taskWaiting": "Une tâche attend votre autorisation | {count} tâches attendent votre autorisation",
+                "undelivered": "Un message n'a pas été remis | {count} messages n'ont pas été remis",
+                "pendingOut": "N'a pas encore accepté",
+                "youSaid": "Vous : {text}",
+                "waitingCount": "{count} vous attend | {count} vous attendent",
+                "lookAtIt": "Quelque chose à son sujet demande votre attention",
+                "empty": "Aucun contact pour l'instant.",
+                "noMatch": "Aucun contact ne correspond."
+            },
+            "chat": {
+                "back": "Contacts",
+                "info": "Infos",
+                "forPerson": "pour {person}",
+                "heard": "dernières nouvelles {ago}",
+                "anAgent": "un agent",
+                "byAgent": "Envoyé par {name}",
+                "byPerson": "Envoyé par {person}",
+                "checkKey": "Vérifier la clé",
+                "topic": "Sujet : {subject}",
+                "empty": "Rien n'a encore été dit. Écrivez à {name} ci-dessous.",
+                "nothing": "Rien ici pour l'instant.",
+                "notYet": "{name} n'a pas encore accepté. Vous pourrez écrire dès que ce sera fait.",
+                "resend": "Renvoyer",
+                "taskForUs": "Tâche pour cette sandbox",
+                "openTask": "Ouvrir sa conversation",
+                "topicPlaceholder": "Quel est le nouveau sujet ?",
+                "noTopic": "Sans sujet",
+                "newTopic": "Nouveau sujet",
+                "writeTo": "Message à {name}"
+            },
+            "info": {
+                "noContact": "Ce n'est plus un contact. Ses messages restent ici jusqu'à ce que vous les supprimiez.",
+                "theyLet": "Ce qu'il permet à cette sandbox là-bas",
+                "clear": "Supprimer l'historique",
+                "clearAsk": "Supprimer votre historique avec {name} ?"
+            },
+            "blocked": {
+                "about": "Une sandbox bloquée reçoit des réponses comme si elle était acceptée, et rien de ce qu'elle envoie n'est conservé : elle ne sait donc jamais qu'elle a été bloquée. La débloquer l'oublie, et elle peut redemander.",
+                "none": "Aucune sandbox n'est bloquée."
+            },
+            "settings": {
+                "movedNote": "Les conversations et les contacts sont désormais sur la page Messages.",
+                "open": "Ouvrir Messages"
             }
         }
     },

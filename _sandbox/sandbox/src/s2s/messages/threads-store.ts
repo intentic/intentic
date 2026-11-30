@@ -21,7 +21,7 @@ import type { JsonDir } from "../../store/plain-files/json-dir.js";
 const S2S_THREADS_MAX = 500;
 const S2S_THREAD_MESSAGES_MAX = 1000;
 
-const StoredMessageSchema = S2sThreadMessageSchema.omit({ thread: true, contact: true }).extend({
+const StoredMessageSchema = S2sThreadMessageSchema.omit({ thread: true, contact: true, readAt: true }).extend({
     // When the contact said it read it (a `receipt`), for a sent one.
     theyReadAt: z.number().int().optional(),
 });

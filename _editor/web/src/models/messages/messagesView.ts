@@ -4,15 +4,15 @@ import type {
     S2sContact,
     S2sContactNotice,
     S2sContactTask,
-    S2sOutboxEntry,
     S2sThreadMessage,
     S2sThreadsList,
     S2sThreadSummary,
 } from "@intentic/sandbox-contract/schemas/s2s";
 
-// What the Messages tab draws, worked out from what the daemon answers, with nothing of Vue in it: the tab's badge, the
-// order threads and contacts are listed in, a thread's messages in days, and a fingerprint in groups a person can read
-// aloud. Pure, so each rule is tested by value (messagesView.test.ts).
+// What the Messages page and Settings ▸ Messages draw, worked out from what the daemon answers, with nothing of Vue in it:
+// the rail tile's badge, a contact's tasks, how a sent message stands, the blocked contacts, and a fingerprint in groups a
+// person can read aloud. The conversations themselves are conversations.ts. Pure, so each rule is tested by value
+// (messagesView.test.ts).
 
 /** Threads with something unread in them: what the tab's badge and the sandbox's attention count, not the messages. */
 export const unreadThreads = (threads: readonly S2sThreadSummary[]): number => threads.filter((thread) => thread.unread > 0).length;
@@ -48,71 +48,9 @@ export const taskName = (task: S2sContactTask): string | undefined => {
 };
 const TASK_NAME_MAX = 120;
 
-/** Newest first, by the last thing that happened in each. */
-export const threadsInOrder = (threads: readonly S2sThreadSummary[]): S2sThreadSummary[] => threads.toSorted((a, b) => b.last.at - a.last.at);
-
-/** When a message happened, for the order it is read in: when it arrived here, or, for one sent, when it was sent. */
-const momentOf = (message: S2sThreadMessage): number => message.receivedAt ?? message.sentAt;
-
-export interface MessageDay {
-    /** Midnight of the day, local time: the key, and what the heading is written from. */
-    readonly day: number;
-    readonly messages: readonly S2sThreadMessage[];
-    /** Per message: whether it opens a run from one side, so the run's sender is said once. */
-    readonly opens: readonly boolean[];
-}
-
-const midnight = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
-
-/**
- * A thread's messages oldest first, in days, each day's messages in the order they happened; a message from the same
- * side as the one before it, within ten minutes, continues that run rather than naming its sender again.
- */
-export const threadDays = (messages: readonly S2sThreadMessage[]): MessageDay[] => {
-    const ordered = messages.toSorted((a, b) => momentOf(a) - momentOf(b));
-    const days: { day: number; messages: S2sThreadMessage[]; opens: boolean[] }[] = [];
-    let previous: S2sThreadMessage | undefined;
-    for (const message of ordered) {
-        const day = midnight(momentOf(message));
-        let current = days.at(-1);
-        if (current?.day !== day) {
-            current = { day, messages: [], opens: [] };
-            days.push(current);
-            previous = undefined;
-        }
-        const continues = previous !== undefined && previous.direction === message.direction && momentOf(message) - momentOf(previous) < RUN_GAP_MS;
-        current.messages.push(message);
-        current.opens.push(!continues);
-        previous = message;
-    }
-    return days;
-};
-const RUN_GAP_MS = 10 * 60_000;
-
-/** The thread's received messages not yet read: what opening it marks read. */
-export const hasUnread = (messages: readonly S2sThreadMessage[]): boolean => messages.some((message) => message.direction === `in` && !message.read);
-
 /** How a sent message stands, as the mark under it says: the daemon's own state, or none for one received. */
 export type DeliveryMark = `queued` | `sent` | `undelivered` | undefined;
 export const deliveryMark = (message: S2sThreadMessage): DeliveryMark => (message.direction === `out` ? (message.delivery?.state ?? `sent`) : undefined);
-
-/** What the outbox's quiet line says: how many wait, and the one reason the oldest gave, if it gave one. */
-export interface OutboxLine {
-    readonly waiting: number;
-    readonly undelivered: number;
-    readonly reason: string | undefined;
-    readonly next: number | undefined;
-}
-export const outboxLine = (entries: readonly S2sOutboxEntry[]): OutboxLine | undefined => {
-    const waiting = entries.filter((entry) => entry.state === `waiting`).toSorted((a, b) => a.firstAt - b.firstAt);
-    const undelivered = entries.length - waiting.length;
-    if (waiting.length === 0 && undelivered === 0) {
-        return undefined;
-    }
-    const reason = waiting[0]?.lastError;
-    const next = waiting.map((entry) => entry.nextAt).filter((at) => at !== undefined);
-    return { waiting: waiting.length, undelivered, reason, next: next.length === 0 ? undefined : Math.min(...next) } satisfies OutboxLine;
-};
 
 export interface ContactSections {
     readonly waiting: S2sContact[];
@@ -129,9 +67,6 @@ export const contactSections = (contacts: readonly S2sContact[]): ContactSection
         blocked: contacts.filter((contact) => contact.state === `blocked`).toSorted(byName),
     };
 };
-
-/** Contacts a message can go to now: accepted, and allowed to send messages back is theirs to say, not ours. */
-export const messageable = (contacts: readonly S2sContact[]): S2sContact[] => contacts.filter((contact) => contact.state === `accepted`);
 
 /** The notices a person has not read, newest first: what a contact's row raises. */
 export const unseenNotices = (contact: S2sContact): S2sContactNotice[] => contact.notices.filter((notice) => !notice.seen).toSorted((a, b) => b.at - a.at);

@@ -82,7 +82,7 @@ const stopScroll = watch(
 const replaced = shallowRef<Readonly<Record<string, InboundLinkSummary>>>({});
 const shown = computed<readonly InboundLinkSummary[]>(() => links.value.filter((link) => link.upgraded === undefined).map((link) => replaced.value[link.id] ?? link));
 const becameContacts = computed(() => links.value.length - shown.value.length);
-const contactsHref = computed(() => messagesPath(`contacts`));
+const contactsHref = computed(() => messagesPath());
 const rowNotice = shallowRef<ReturnType<typeof noticeFrom>>();
 const settle = async (id: string, answer: () => Promise<InboundLinkSummary>, failed: string): Promise<void> => {
     rowNotice.value = undefined;

@@ -3,20 +3,20 @@ import { Button, InfoHint, Notice, Picker, type PickerOption, SegmentedControl }
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
-import { useSandbox } from "../../../../client/sandbox/useSandbox";
-import { useSandboxScope } from "../../../../client/sandbox/scope/useSandboxScope";
-import { useTier } from "../../../../client/sandbox/useTier";
-import { farSandboxNote, pairableSandboxes } from "../../../../components/linkPairing";
-import { pairContact } from "../../../../components/contactPairing";
-import { useMessagesApi } from "../../../../models/messages/messagesApi";
-import { contactsChanged } from "../../../../models/messages/useMessages";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { useTier } from "../../../client/sandbox/useTier";
+import { farSandboxNote, pairableSandboxes } from "../../../components/linkPairing";
+import { pairContact } from "../../../components/contactPairing";
+import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { contactsChanged } from "../../../models/messages/useMessages";
 
 // PAIR WITH ONE OF YOUR SANDBOXES: the editor is signed in to both, so it carries each one's document to the other and
 // both pin each other's key with no message crossing (contactPairing.ts). As this sandbox (a maintainer's, on both sides)
 // or as the reader's own route between the two, which anyone may make for themselves. Messages both ways to start; each
 // side changes what the other may do on its own Contacts.
 
-const emit = defineEmits<{ done: []; cancel: [] }>();
+const emit = defineEmits<{ done: [contact: string]; cancel: [] }>();
 
 const t = useT();
 const api = useMessagesApi();
@@ -48,14 +48,14 @@ const pair = async (): Promise<void> => {
     pairing.value = true;
     notice.value = undefined;
     try {
-        await pairContact(
+        const paired = await pairContact(
             api,
             { far: { id: far.id, name: far.name }, scope: scope.value, here: { message: true }, there: { message: true } },
             canShip.value,
             { tooOld: t(`sandbox.messages.pair.tooOld`, { name: far.name }) },
         );
         await contactsChanged();
-        emit(`done`);
+        emit(`done`, paired.id);
     } catch (error) {
         notice.value = noticeFrom(error, t(`sandbox.messages.pair.failed`, { name: far.name }));
     } finally {

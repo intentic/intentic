@@ -4,13 +4,13 @@ import { Button, InfoHint, Notice, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { ref, shallowRef } from "vue";
-import { useMessagesApi } from "../../../../models/messages/messagesApi";
-import { contactsChanged } from "../../../../models/messages/useMessages";
+import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { contactsChanged } from "../../../models/messages/useMessages";
 
 // ADD BY ADDRESS, the handshake: the address is resolved (its domain's record, else the host itself), its key pinned
 // provisionally, and a request sent with the note, offering messages. The contact appears waiting for their accept.
 
-const emit = defineEmits<{ done: []; cancel: [] }>();
+const emit = defineEmits<{ done: [contact: string]; cancel: [] }>();
 
 const t = useT();
 const api = useMessagesApi();
@@ -29,9 +29,9 @@ const submit = async (): Promise<void> => {
     notice.value = undefined;
     try {
         const said = note.value.trim();
-        await api.addContact(said === `` ? { address: typed, grants: {} } : { address: typed, note: said, grants: {} });
+        const added = await api.addContact(said === `` ? { address: typed, grants: {} } : { address: typed, note: said, grants: {} });
         await contactsChanged();
-        emit(`done`);
+        emit(`done`, added.id);
     } catch (error) {
         notice.value = noticeFrom(error, t(`sandbox.messages.add.failed`, { address: typed }));
     } finally {

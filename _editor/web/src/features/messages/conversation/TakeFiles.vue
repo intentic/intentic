@@ -3,8 +3,8 @@ import { Button, Notice, type NoticeModel, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { ref, shallowRef } from "vue";
-import { useMessagesApi } from "../../../../models/messages/messagesApi";
-import { threadsChanged } from "../../../../models/messages/useMessages";
+import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { threadsChanged } from "../../../models/messages/useMessages";
 
 // TAKE INTO A FOLDER: a received message's files copied into a folder of the workspace, never over a file already there.
 // By default a folder named for where they came from, editable. What the Overview's Received card did for a drop, which

@@ -239,13 +239,13 @@ it(`points an extension that moved out at the Extension tile's prefilled install
 it(`counts unread threads and points at the Messages tab's Inbox`, async () => {
     unreadThreads.value = 2;
     const row = (await attention()).needs.value.find((item) => item.icon === `envelope`);
-    expect([row?.count, row?.to, row?.message]).toEqual([2, settingsAt(`messages`), `2 unread message threads`]);
+    expect([row?.count, row?.to, row?.message]).toEqual([2, insidePath(BOX, page.messages()), `2 unread message threads`]);
 });
 
-it(`counts contact requests waiting on a maintainer and points at Contacts`, async () => {
+it(`counts contact requests waiting on a maintainer and points at Messages`, async () => {
     contactRequests.value = 1;
     const row = (await attention()).needs.value.find((item) => item.icon === `users`);
-    expect([row?.count, row?.to, row?.message]).toEqual([1, insidePath(BOX, page.sandboxSettings(`messages`, { query: { section: `contacts` } })), `1 sandbox asks to be a contact`]);
+    expect([row?.count, row?.to, row?.message]).toEqual([1, insidePath(BOX, page.messages()), `1 sandbox asks to be a contact`]);
 });
 
 it(`says nothing of messages while none waits`, async () => {

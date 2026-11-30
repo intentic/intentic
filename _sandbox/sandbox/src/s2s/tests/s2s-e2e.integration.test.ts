@@ -142,6 +142,11 @@ test("messages both ways in one thread, with a file, its read state and a receip
     expect((await b.http(OWNER_B, "POST", `/s2s/threads/${summary?.id ?? ""}/read`)).status).toBe(200);
     expect((await threadsOf(b, OWNER_B)).threads[0]?.unread).toBe(0);
     await until("a hears b read it", async () => (await a.s2s.threads.get(sent.thread))?.messages[0]?.theyReadAt !== undefined);
+    // a's thread says who sent it and when b read it; b's copy carries neither, as nobody there sent it.
+    const [mine] = (await threadOf(a, OWNER_A, sent.thread)).messages;
+    expect(mine).toMatchObject({ direction: "out", by: { kind: "person", email: OWNER_A }, readAt: expect.any(Number) });
+    expect(mine).not.toHaveProperty("theyReadAt");
+    expect((await threadOf(b, OWNER_B, summary?.id ?? "")).messages[0]).not.toHaveProperty("by");
 
     const taken = await b.http(OWNER_B, "POST", `/s2s/messages/${sent.id}/take`, { dest: "from-a" });
     expect(taken).toEqual({ status: 200, body: { dest: "from-a", files: ["log.txt"] } });

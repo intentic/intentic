@@ -1,0 +1,136 @@
+<script setup lang="ts">
+import type { S2sContact } from "@intentic/sandbox-contract/schemas/s2s";
+import type { Loaded } from "@intentic/extension-api";
+import { Avatar, Await, NavRail, type NavGroup, Row, RowNote } from "@intentic/ui";
+import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
+import { timeAgo } from "@intentic/ui/format";
+import { useT } from "@intentic/ui/i18n";
+import { computed, ref } from "vue";
+import { identityHue } from "../../../lib/identityHue";
+import { type ChatList, type ChatPartner, findPartners, partnerBadge } from "../../../models/messages/conversations";
+
+// THE CONTACTS, as a messenger lists them (the Messages page's index): sandboxes asking to be one first, since they wait on
+// a person, then everyone this sandbox talks with, the most recently active first. Each row is a face and a name, the
+// last thing said (or what about it needs a look: a key that changed, a task waiting for an Allow, a message not
+// delivered), when it last moved, and a count of what waits on the reader there. The filter matches a name or an address.
+
+const props = defineProps<{
+    list: ChatList;
+    /** The contact whose conversation is open. */
+    picked: string | undefined;
+    loaded: Loaded<unknown>;
+}>();
+const emit = defineEmits<{ open: [contact: string] }>();
+
+const t = useT();
+const query = ref(``);
+
+type Item = { readonly kind: `request`; readonly contact: S2sContact } | { readonly kind: `partner`; readonly partner: ChatPartner };
+
+const groups = computed((): NavGroup<Item>[] => {
+    const wanted = query.value.trim().toLowerCase();
+    const requests = props.list.requests.filter((contact) => wanted === `` || `${contact.name} ${contact.address}`.toLowerCase().includes(wanted));
+    const partners = findPartners(props.list.partners, query.value);
+    const shown: NavGroup<Item>[] = [];
+    if (requests.length > 0) {
+        shown.push({ key: `requests`, label: t(`sandbox.messages.list.requests`), items: requests.map((contact): Item => ({ kind: `request`, contact })) });
+    }
+    if (partners.length > 0) {
+        const items = partners.map((partner): Item => ({ kind: `partner`, partner }));
+        // With no requests above, one group of rows needs no heading over it.
+        shown.push(requests.length === 0 ? { key: `partners`, items } : { key: `partners`, label: t(`sandbox.messages.list.conversations`), items });
+    }
+    return shown;
+});
+
+// The row's second line: what about it needs a look first, else the last thing said, else its address.
+interface RowLine {
+    readonly text: string;
+    readonly tone: `danger` | `warning` | ``;
+}
+const lineOf = (partner: ChatPartner): RowLine => {
+    if (partner.contact?.state === `key-changed`) {
+        return { text: t(`sandbox.messages.list.keyChanged`), tone: `danger` };
+    }
+    if (partner.waiting > 0) {
+        return { text: t(`sandbox.messages.list.taskWaiting`, { count: partner.waiting }, partner.waiting), tone: `warning` };
+    }
+    if (partner.undelivered > 0) {
+        return { text: t(`sandbox.messages.list.undelivered`, { count: partner.undelivered }, partner.undelivered), tone: `danger` };
+    }
+    if (partner.contact?.state === `pending-out`) {
+        return { text: t(`sandbox.messages.list.pendingOut`), tone: `` };
+    }
+    const last = partner.last;
+    if (last === undefined) {
+        return { text: partner.contact?.address ?? ``, tone: `` };
+    }
+    return { text: last.direction === `out` ? t(`sandbox.messages.list.youSaid`, { text: last.preview }) : last.preview, tone: `` };
+};
+const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as const;
+</script>
+
+<template>
+    <NavRail v-model="query" :groups="groups" filterable :placeholder="t(`sandbox.messages.list.filter`)" :aria-label="t(`sandbox.messages.list.label`)">
+        <template #row="{ item }">
+            <Row
+                v-if="item.kind === `request`"
+                as="button"
+                lead="face"
+                density="dense"
+                :title="item.contact.name"
+                :description="t(`sandbox.messages.list.wantsToConnect`)"
+                :selected="item.contact.id === picked"
+                class="rounded-md"
+                :data-request="item.contact.id"
+                @click="emit(`open`, item.contact.id)"
+            >
+                <template #lead="{ mark }">
+                    <Avatar :size="mark" :name="item.contact.name" :hue="identityHue(item.contact.id)" />
+                </template>
+                <template #meta>
+                    <span class="inline-flex size-2 rounded-full bg-primary" :aria-label="t(`sandbox.messages.list.waitsOnYou`)" />
+                </template>
+            </Row>
+            <Row
+                v-else
+                as="button"
+                lead="face"
+                density="dense"
+                :title="item.partner.name"
+                :selected="item.partner.id === picked"
+                class="rounded-md"
+                :data-partner="item.partner.id"
+                @click="emit(`open`, item.partner.id)"
+            >
+                <template #lead="{ mark }">
+                    <Avatar :size="mark" :name="item.partner.name" :hue="identityHue(item.partner.id)" />
+                </template>
+                <template v-if="partnerBadge(item.partner) > 0" #title>
+                    <span class="font-semibold">{{ item.partner.name }}</span>
+                </template>
+                <template #description>
+                    <span class="block truncate" :class="TONES[lineOf(item.partner).tone]">{{ lineOf(item.partner).text }}</span>
+                </template>
+                <template #meta>
+                    <span class="flex shrink-0 flex-col items-end gap-0.5 text-2xs text-subtle">
+                        <span v-if="item.partner.lastAt > 0" class="tabular-nums">{{ timeAgo(item.partner.lastAt, { days: true }) }}</span>
+                        <span
+                            v-if="partnerBadge(item.partner) > 0"
+                            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
+                            :class="countBadgePlate()"
+                            :aria-label="t(`sandbox.messages.list.waitingCount`, { count: partnerBadge(item.partner) }, partnerBadge(item.partner))"
+                            >{{ countBadgeText(partnerBadge(item.partner)) }}</span
+                        >
+                        <Icon v-else-if="item.partner.attention" name="exclamation-circle" class="size-3 text-warning" :aria-label="t(`sandbox.messages.list.lookAtIt`)" />
+                    </span>
+                </template>
+            </Row>
+        </template>
+        <template #empty>
+            <Await :of="loaded">
+                <RowNote variant="empty">{{ query.trim() === `` ? t(`sandbox.messages.list.empty`) : t(`sandbox.messages.list.noMatch`) }}</RowNote>
+            </Await>
+        </template>
+    </NavRail>
+</template>

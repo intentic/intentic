@@ -221,6 +221,8 @@ const AREA_ICONS: Readonly<Record<string, IconName>> = {
     access: `shield`,
     roles: `user`,
     devices: `desktop`,
+    // The people and sandboxes this one talks with: the Messages page, a messenger's contact list (`chat` is the agent's).
+    messages: `users`,
     // A local folder's way to a sandbox of its own (the desktop app's folder windows): the box it goes into.
     "sandbox-setup": `box`,
     // Repair, the desktop app's agent outside every sandbox: on the rail only while it is open or working (LocalShell.vue).

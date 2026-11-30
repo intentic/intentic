@@ -24,6 +24,8 @@ export const SANDBOX_PAGES = {
     browsers: `browsers/:tab(.*)?`,
     /** The machines the sandbox reaches. */
     devices: `devices`,
+    /** The sandbox's contacts, and the conversation with one of them open. */
+    messages: `messages/:contact?`,
     /** The catalog of what the sandbox can connect to, one entry open. */
     capabilities: `capabilities/:entry?`,
     /** An extension's own view, one of its activations named. */
@@ -90,6 +92,8 @@ export const page = {
     workspace: (path?: string, extras?: LinkExtras) => link(`workspace`, { path }, extras),
     browsers: (tab?: string, extras?: LinkExtras) => link(`browsers`, { tab }, extras),
     devices: (extras?: LinkExtras) => link(`devices`, {}, extras),
+    /** The contacts, with the conversation with one of them open, by the contact's id here. */
+    messages: (contact?: string, extras?: LinkExtras) => link(`messages`, { contact }, extras),
     capabilities: (entry?: string, extras?: LinkExtras) => link(`capabilities`, { entry }, extras),
     extension: (ext: string, key?: string, extras?: LinkExtras) => link(`extension`, { ext, key }, extras),
     sandboxSettings: (tab?: string, extras?: LinkExtras) => link(`sandboxSettings`, { tab }, extras),

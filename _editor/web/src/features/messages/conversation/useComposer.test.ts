@@ -1,8 +1,8 @@
 import type { S2sMessageSendOutcome } from "@intentic/sandbox-contract/schemas/s2s";
 import { S2S_MESSAGE_BYTES_MAX, S2S_MESSAGE_FILES_MAX } from "@intentic/sandbox-contract/schemas/s2s";
 import { unstubbed } from "@intentic/testing";
-import { inSetup, provided } from "../../../../testing/inSetup";
-import { MESSAGES_API, type MessagesApi, type S2sMessageSendInput } from "../../../../models/messages/messagesApi";
+import { inSetup, provided } from "../../../testing/inSetup";
+import { MESSAGES_API, type MessagesApi, type S2sMessageSendInput } from "../../../models/messages/messagesApi";
 import { type ComposerTarget, base64Of, filesProblem, useComposer } from "./useComposer";
 
 // One message being written: held to the drops' limits before anything is sent, its files carried as base64 under their

@@ -1,25 +1,31 @@
 <script setup lang="ts">
 import { type S2sContact, S2sGrantsSchema, type S2sGrantsUpdate } from "@intentic/sandbox-contract/schemas/s2s";
-import { Avatar, Button, ConfirmDialog, Notice, Row, ui } from "@intentic/ui";
+import { Avatar, Button, ConfirmDialog, Notice, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { ref, shallowRef } from "vue";
-import { identityHue } from "../../../../lib/identityHue";
-import Fingerprint from "../../../../parts/messages/Fingerprint.vue";
-import { grantsLine } from "../../../../models/messages/grantWords";
-import { useMessagesApi } from "../../../../models/messages/messagesApi";
-import { withGrants } from "../../../../models/messages/messagesView";
-import { contactsChanged } from "../../../../models/messages/useMessages";
+import { identityHue } from "../../../lib/identityHue";
+import Fingerprint from "../../../parts/messages/Fingerprint.vue";
+import { grantsLine } from "../../../models/messages/grantWords";
+import { useMessagesApi } from "../../../models/messages/messagesApi";
+import { withGrants } from "../../../models/messages/messagesView";
+import { contactsChanged } from "../../../models/messages/useMessages";
 import GrantsEditor from "./GrantsEditor.vue";
 
-// A SANDBOX ASKING TO BE A CONTACT, waiting on a person here: who it says it is (its name and the address its document
-// was fetched from, so it cannot claim one it does not control), the key it showed, its note in its own words (plain text),
-// and what it offers this sandbox there. Accept takes it with the grants set here, messages alone unless more are turned on;
+// A SANDBOX ASKING TO BE A CONTACT, waiting on a person here, opened from the top of the Messages page's list: who it
+// says it is (its name and the address its document was fetched from, so it cannot claim one it does not control), the key
+// it showed, its note in its own words (plain text), and what it offers this sandbox there. Accept takes it with the grants set here, messages alone unless more are turned on;
 // Block files its address and key, and from then on it is answered as if accepted and nothing it sends is kept, so the
 // block tells it nothing. Both are a maintainer's, as the daemon floors them.
 
-const props = defineProps<{ contact: S2sContact; manages: boolean }>();
+const props = defineProps<{
+    contact: S2sContact;
+    manages: boolean;
+    /** The pane is folded to one column: the way back to the list is drawn here. */
+    compact?: boolean;
+}>();
+const emit = defineEmits<{ closed: [] }>();
 
 const t = useT();
 const api = useMessagesApi();
@@ -52,18 +58,24 @@ const blocking = ref(false);
 const block = async (): Promise<void> => {
     if (await answer(() => api.blockContact(props.contact.id), t(`sandbox.messages.requests.blockFailed`))) {
         blocking.value = false;
+        emit(`closed`);
     }
 };
 </script>
 
 <template>
-    <Row lead="face" :title="contact.name" :description="contact.address" :data-request="contact.id">
-        <template #lead="{ mark }">
-            <Avatar :size="mark" :name="contact.name" :hue="identityHue(contact.id)" />
-        </template>
-        <template #meta>{{ t(`sandbox.messages.requests.asked`, { ago: timeAgo(contact.createdAt, { days: true }) }) }}</template>
-        <template #below>
-            <div class="flex flex-col gap-3">
+    <section class="flex flex-col gap-4 overflow-y-auto" :data-request="contact.id">
+        <header class="flex items-center gap-3 border-b border-line-subtle pb-3">
+            <button v-if="compact" type="button" :class="ui.iconButton({ size: `md` }, `-ml-1 shrink-0`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`closed`)">
+                <Icon name="arrow-left" />
+            </button>
+            <Avatar :size="36" :name="contact.name" :hue="identityHue(contact.id)" />
+            <div class="min-w-0 flex-1">
+                <h2 class="truncate text-sm font-semibold text-content">{{ contact.name }}</h2>
+                <p class="truncate text-xs text-muted">{{ contact.address }} · {{ t(`sandbox.messages.requests.asked`, { ago: timeAgo(contact.createdAt, { days: true }) }) }}</p>
+            </div>
+        </header>
+            <div class="flex max-w-xl flex-col gap-3">
                 <blockquote class="whitespace-pre-wrap break-words border-l-2 border-line-strong pl-3 text-sm text-content">
                     {{ contact.note ?? t(`sandbox.messages.requests.noNote`) }}
                 </blockquote>
@@ -92,8 +104,7 @@ const block = async (): Promise<void> => {
                 </template>
                 <p v-else class="text-xs text-subtle">{{ t(`sandbox.messages.requests.maintainerAnswers`) }}</p>
             </div>
-        </template>
-    </Row>
+    </section>
 
     <ConfirmDialog
         :open="blocking"

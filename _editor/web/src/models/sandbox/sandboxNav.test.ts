@@ -58,8 +58,9 @@ it(`leaves every other name to whichever extension asks`, () => {
 
 it(`lists the built-in sections a reader can open`, () => {
     expect(sandboxSections(true).map((section) => section.slug)).toContain(`activity`);
-    // Below maintainer: Activity is their own turns; every privacy and safety page is refused by the daemon.
-    expect(sandboxSections(false).map((section) => section.slug)).toEqual([`overview`, `environment`, `extensions`, `access`, `messages`, `activity`]);
+    // Below maintainer: Activity is their own turns; every privacy and safety page is refused by the daemon, and Messages'
+    // settings (the identity, the blocked contacts) are a maintainer's, the conversations being the rail's Messages page.
+    expect(sandboxSections(false).map((section) => section.slug)).toEqual([`overview`, `environment`, `extensions`, `access`, `activity`]);
     expect(sandboxSections(false, true).map((section) => section.slug)).toEqual([`access`]);
 });
 
@@ -82,17 +83,15 @@ it(`leaves out what an organisation hides`, () => {
     expect(slugs).toContain(`privacy-shield`);
 });
 
-// Messages is a person's own threads as well as the sandbox's, so it opens below maintainer; it is drawn from the threads
-// route, which a daemon from before contacts does not serve, and the hub leaves it out there.
-it(`files Messages under Reach, below maintainer too, drawn from the threads route`, () => {
-    expect(sandboxSectionOf(`messages`)).toMatchObject({ slug: `messages`, icon: `envelope`, route: `GET /s2s/threads` });
-    expect(sandboxSectionOf(`messages`)?.maintainer).toBeUndefined();
+// Settings ▸ Messages keeps what is a maintainer's (the identity, the blocked contacts) since the conversations moved to the
+// rail's Messages page; it is drawn from the threads route, which a daemon from before contacts does not serve.
+it(`files Messages under Reach for maintainers, drawn from the threads route`, () => {
+    expect(sandboxSectionOf(`messages`)).toMatchObject({ slug: `messages`, icon: `envelope`, maintainer: true, route: `GET /s2s/threads` });
     expect(sandboxKeyAllowed(`messages`)).toBe(false);
 });
 
-it(`addresses Messages' parts and an open thread in the query, the Inbox writing no part`, () => {
+it(`addresses the Messages page, with the conversation with one contact open`, () => {
     activeSandboxId.value = `sbx1`;
-    expect(messagesPath()).toBe(insidePath(`sbx1`, page.sandboxSettings(`messages`)));
-    expect(messagesPath(`contacts`)).toBe(insidePath(`sbx1`, page.sandboxSettings(`messages`, { query: { section: `contacts` } })));
-    expect(messagesPath(`inbox`, `t-1`)).toBe(insidePath(`sbx1`, page.sandboxSettings(`messages`, { query: { open: `t-1` } })));
+    expect(messagesPath()).toBe(insidePath(`sbx1`, page.messages()));
+    expect(messagesPath(`c-1`)).toBe(insidePath(`sbx1`, page.messages(`c-1`)));
 });

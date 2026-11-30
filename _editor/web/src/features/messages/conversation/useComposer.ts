@@ -4,8 +4,8 @@ import { errorMessage } from "@intentic/base/errors";
 import { formatBytes } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { computed, type MaybeRefOrGetter, ref, shallowRef, toValue } from "vue";
-import { type S2sMessageSendInput, useMessagesApi } from "../../../../models/messages/messagesApi";
-import { threadsChanged } from "../../../../models/messages/useMessages";
+import { type S2sMessageSendInput, useMessagesApi } from "../../../models/messages/messagesApi";
+import { threadsChanged } from "../../../models/messages/useMessages";
 
 // ONE MESSAGE BEING WRITTEN: its words, an optional subject (a new thread's only; a reply keeps its thread's), and the
 // files picked for it, held to the drops' limits before anything is sent (S2S_MESSAGE_FILES_MAX files, S2S_MESSAGE_BYTES_MAX

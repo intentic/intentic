@@ -86,7 +86,6 @@ import { useModelSources } from "./models/useModelSources";
 import { providerDisplayLabel } from "../../models/providers/providerCatalog";
 import { useChat } from "../../models/conversations/run/useChat";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
-import { useMessagesBadges } from "../../models/messages/useMessages";
 import { toListing, updateCount } from "../../models/sandbox/discoverListing";
 import OrgHeldSection from "../organisations/OrgHeldSection.vue";
 import { useOrgPolicy } from "../organisations/useOrgPolicy";
@@ -121,7 +120,6 @@ interface Counts {
     readonly updates: number;
     readonly models: number;
     readonly wants: number;
-    readonly messages: number;
 }
 const countOf = (slug: string, counts: Counts): number => {
     switch (slug) {
@@ -131,8 +129,6 @@ const countOf = (slug: string, counts: Counts): number => {
             return counts.models;
         case `secrets`:
             return counts.wants;
-        case `messages`:
-            return counts.messages;
         default:
             return 0;
     }
@@ -151,9 +147,6 @@ const sectionBadge = (slug: string, counts: Counts, running: string | undefined)
         }
         if (slug === `secrets`) {
             badge.tooltip = t(`sandbox.sandboxSecrets.wantsBadge`, { count }, count);
-        }
-        if (slug === `messages`) {
-            badge.tooltip = t(`sandbox.messages.badge`, { count }, count);
         }
     }
     if (running !== undefined) {
@@ -214,10 +207,6 @@ const secretsOpen = computed(() => {
 const { needs: wantNeeds } = useWants(secretsOpen);
 const wantsWaiting = computed(() => wantNeeds.value.filter((need) => need.state === `pending`).length);
 
-// What Messages' row says without being opened: threads with something unread, contact requests waiting on a person, and
-// contacts' tasks waiting for the owner's Allow.
-const { tab: messagesWaiting } = useMessagesBadges();
-
 // The environment build the platform runs for a hosted sandbox: minutes long, server-side, and followed here rather
 // than by the section, since the row has to keep saying so while the section is closed. Everything else a section
 // starts reports itself through the ledger as it runs (hubWork.ts).
@@ -274,7 +263,7 @@ const sectionOf = (row: SandboxSection): readonly HubTab[] => {
             ...row,
             badge: sectionBadge(
                 row.slug,
-                { updates: updatable.value, models: modelsNeedingSomeone.value, wants: wantsWaiting.value, messages: messagesWaiting.value },
+                { updates: updatable.value, models: modelsNeedingSomeone.value, wants: wantsWaiting.value },
                 runningIn(row.slug),
             ),
         },
@@ -347,7 +336,7 @@ useSectionWarmup(() => groups.value.flatMap((group) => group.items.flatMap(hubRo
                 <SandboxMap v-else-if="slug === `map`" :models="sources" />
                 <SandboxAccess v-else-if="slug === `access`" :open="openRole" />
                 <SandboxRoles v-else-if="slug === `roles`" :open="openRole" />
-                <SandboxMessages v-else-if="slug === `messages`" :open="openRole" />
+                <SandboxMessages v-else-if="slug === `messages`" />
                 <SandboxModels v-else-if="slug === `models`" />
                 <SandboxAgent v-else-if="slug === `agent`" />
                 <SandboxExtensions v-else-if="slug === `extensions`" />

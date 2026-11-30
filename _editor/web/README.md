@@ -185,16 +185,19 @@ flowchart LR
   rail tile, the page or the control itself, the closest one on screen leading (`features/tour/`). The list is never
   offered on a sandbox where work has already landed, so nobody who is past their first run meets it. `?mode=fresh`
   in `_site/demo` shows it.
-- **Messages.** `/sandbox/messages` (`features/sandbox/messages/`, docs/architecture/messages.md) sits in the hub's
-  Reach group, badged with unread threads and waiting contact requests: the Inbox (threads, each read and answered in
-  place, files downloaded or taken into a folder), Contacts (requests first, then each contact's key, notices and
-  grants, added by address or by pairing two of the reader's sandboxes, which this editor does since it is signed in to
-  both, and vouched for) and Identity (address, fingerprint, own domains and their TXT records, rotation, the vouches it
-  carries and asking a contact for one, the owner's recovery key); a thread offers to vouch back for a request and to add a
-  vouch received. Its reads,
-  derivations and words live in `models/messages/` (the `contact` need card reads them too), every call through
-  `messagesApi.ts`, injected (`MESSAGES_API`) so its suites hand it a fake; a daemon that serves no `/s2s/threads`
-  leaves the row out. It replaced the Overview's Received card.
+- **Messages.** A page of its own on the rail, `/messages/<contact>` (`features/messages/`, docs/architecture/messages.md),
+  drawn as a messenger: its tile (`sectionTiles.ts`, always on the rail) is badged with unread threads, waiting contact
+  requests and contact tasks waiting for an Allow; the contacts are the split's index, the most recently active first, and
+  one opens as a conversation (every thread with it merged into one timeline by `models/messages/conversations.ts`, task
+  cards with Allow and Decline, read ticks, who here sent each run, a composer that replies into the latest thread or
+  starts a topic) with its Info beside it (grants, key, notices, vouch, delete history, remove). Add contact pairs two of
+  the reader's sandboxes, which this editor does since it is signed in to both, or sends a request by address.
+  `/sandbox/messages` in the hub's Reach group keeps a maintainer's settings, Identity (address, fingerprint, own domains
+  and their TXT records, rotation, the vouches it carries, the owner's recovery key) and the blocked contacts; its older
+  inbox and contacts addresses redirect to the page (`router/pageRoutes.ts`). Its reads, derivations and words live in
+  `models/messages/` (the `contact` need card reads them too), every call through `messagesApi.ts`, injected
+  (`MESSAGES_API`) so its suites hand it a fake; a daemon that serves no `/s2s/threads` leaves the tile and the row out.
+  It replaced the Overview's Received card.
 - **Map.** `/sandbox/map` (`features/sandbox/map/`, maintainer and up) closes the hub's Reach group and draws Access and
   Roles, the rows that set who gets in and what the box reaches, as one picture. On the left are the ways in: people, control tokens and other sandboxes' links. In the
   middle is the box, with its areas, roles and secrets. On the right is everything it reaches: services, accounts
