@@ -5,6 +5,7 @@ import { z } from "zod";
 import { compileFraction, type DevRebuildStage, rebuildFraction, readRebuildProgress, stageStart } from "./devRebuildStages";
 import { type DevRebuildPhase, type DevRebuildRun, idleRun, liveOnMachine, rebuildRunning } from "./devRebuildRun";
 import { keepRebuild, pastRebuild } from "./rebuildHistory";
+import { forgetRetirement, retireLater } from "./rebuildRetirement";
 import { runDeviceCommand } from "../../../../models/sandbox/devices/useDevices";
 import { SandboxHttpError } from "../../../../client/sandbox/sandboxHttpError";
 import { useSandbox } from "../../../../client/sandbox/useSandbox";
@@ -112,8 +113,6 @@ const restartOf = (slug: string, startedAt: number): RestartRecord | undefined =
     return { heardAt: record.heardAt, stageAt, assumed: record.assumed ?? false };
 };
 
-
-
 const runs = new Map<string, DevRebuildRun>();
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // Which follow owns a slug's polls. `stop` can clear a pending timer but not a read already awaiting its answer; the
@@ -170,7 +169,9 @@ const runFor = (slug: string): DevRebuildRun => {
     return fresh;
 };
 
+// Ends the follow, and any countdown to clearing the last ending: a new follow or a new ending replaces both.
 const stop = (slug: string): void => {
+    forgetRetirement(slug);
     generations.set(slug, (generations.get(slug) ?? 0) + 1);
     const timer = timers.get(slug);
     if (timer !== undefined) {
@@ -251,6 +252,9 @@ const settle = (run: DevRebuildRun, slug: string, phase: DevRebuildPhase, troubl
     removeStoredValue(restartKey(slug));
     stop(slug);
     unmark(slug);
+    if (phase === `done` || phase === `cancelled`) {
+        retireLater(run, slug);
+    }
 };
 
 // A DAEMON GOING QUIET IS NOT ALWAYS THE SWAP. On rog, 2026-10-15, the machine's network dropped in the middle of the
@@ -442,7 +446,7 @@ export interface DevRebuildFollower {
     start: (hostId: string) => Promise<void>;
     /** Picks up a rebuild already running out there: one this tab never started, or one it started before a reload. */
     adopt: (hostId: string) => void;
-    /** Clears a settled run off the card. A live one is left alone — a build doesn't stop because the reader looked away. */
+    /** Clears a settled run off the card now (a quiet ending also clears itself: rebuildRetirement.ts); never a live one. */
     dismiss: () => void;
     /** Holds the restart at the swap gate until `release`. Answers the machine's sentence when it refused. */
     hold: (hostId: string) => Promise<string | undefined>;
@@ -586,6 +590,7 @@ export function useDevRebuild(slug: string): DevRebuildFollower {
         cancel: (hostId) => cancelRun(run, slug, hostId),
         dismiss: () => {
             if (!rebuildRunning(run.phase)) {
+                forgetRetirement(slug);
                 Object.assign(run, idleRun());
             }
         },

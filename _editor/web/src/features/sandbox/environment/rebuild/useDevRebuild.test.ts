@@ -25,6 +25,7 @@ const { OUT_OF_CONTACT_MS, outOfContact, rebuildRunning, useDevRebuild: followRe
 // The same module evaluated a second time: the page after a reload, its memory gone and this browser's storage intact.
 // Imported here rather than inside the test that reloads, so the load is not charged to that test's clock.
 const { pastRebuild } = await import("./rebuildHistory");
+const { SETTLED_FRESH_MS } = await import("./rebuildRetirement");
 const reloaded = await freshImport<typeof import("./useDevRebuild")>(`./useDevRebuild`, import.meta.url);
 
 const HOST = `laptop`;
@@ -516,6 +517,49 @@ it(`keeps a settled run until it is dismissed, and refuses to dismiss a live one
     follower.dismiss();
     expect(follower.run.phase).toBe(`idle`);
     expect(follower.run.lines).toEqual([]);
+});
+
+// AN ENDING THAT ASKS NOTHING CLEARS ITSELF. The owner came back to the settings an hour after a rebuild and still had to
+// press Dismiss before the card stopped drawing it. A success is news for minutes; a failure keeps its log and its fix.
+it(`clears a finished rebuild by itself once it is ten minutes old, and not a moment before`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`0`, `built`, `${DEV_REBUILD_EXIT_MARK} 0`));
+    const { run } = useDevRebuild(slug);
+    await useDevRebuild(slug).start(HOST);
+    await nextPoll(1);
+    expect(run.phase).toBe(`done`);
+
+    // Counted from the moment it ended, not from the read that happened to be the last one.
+    await advanceTimersByTimeAsync(SETTLED_FRESH_MS - (Date.now() - (run.endedAt ?? 0)) - 1);
+    expect(run.phase).toBe(`done`);
+    await advanceTimersByTimeAsync(1);
+    expect(run.phase).toBe(`idle`);
+});
+
+it(`keeps a failed rebuild until it is dismissed, however old it gets`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`0`, `error: boom`, `${DEV_REBUILD_EXIT_MARK} 1`));
+    const { run } = useDevRebuild(slug);
+    await useDevRebuild(slug).start(HOST);
+    await nextPoll(1);
+
+    await advanceTimersByTimeAsync(SETTLED_FRESH_MS * 6);
+    expect(run.phase).toBe(`failed`);
+});
+
+it(`never clears a rebuild started after the one whose clock ran out`, async () => {
+    const slug = nextSlug();
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValueOnce(log(`0`, `built`, `${DEV_REBUILD_EXIT_MARK} 0`));
+    const follower = useDevRebuild(slug);
+    await follower.start(HOST);
+    await nextPoll(1);
+    expect(follower.run.phase).toBe(`done`);
+
+    await advanceTimersByTimeAsync(SETTLED_FRESH_MS / 2);
+    runDeviceCommand.mockResolvedValueOnce(started).mockResolvedValue(log(`0`, `#9 [builder 5/9] RUN cargo build`));
+    await follower.start(HOST);
+    await advanceTimersByTimeAsync(SETTLED_FRESH_MS / 2 + POLL_MS);
+    expect(follower.run.phase).toBe(`building`);
 });
 
 // THE RESTART STEP GONE SILENT. The swap takes down the daemon every read rides, so a silence there is the sandbox's own,
