@@ -39,7 +39,8 @@ export interface LandStandings {
     readonly of: (id: string) => LandStanding;
     // Which causes of a refused land still hold, in report order; empty for every standing but `conflict`.
     readonly causesOf: (id: string) => readonly LandConflictReason[];
-    // An archived agent keeps whatever it was probed at while live, so refreshing a fleet of them costs nothing.
+    // Fed the board alone: an archived agent's standing is stamped on its record as it is filed away (registry
+    // archivedStanding), since this cache is memory and a restart empties it, so refreshing a fleet of them costs nothing.
     // Branch-backed only: a workspace conversation owns no ref, so it rests at `idle`. `missing` says whose landed work
     // has since left the main tree (landed-presence.ts): what a refused Land again is about (awayRefused).
     readonly refresh: (entries: readonly IsolatedAgent[], missing?: (id: string) => boolean) => Promise<boolean>;

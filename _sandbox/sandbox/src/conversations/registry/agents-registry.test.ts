@@ -2598,6 +2598,37 @@ describe("agents registry", () => {
         expect(second.listArchived().map((agent) => agent.id)).toEqual(["c2", "c1"]);
     });
 
+    // The probe reads the board alone and keeps its verdicts in memory, so a restart used to read every archived card as
+    // idle, landed or not (shinobi-society, 2026-11-30). The standing is stamped as it is filed away; a row archived
+    // before the stamp is read off its record, landed when a land of its went through.
+    it("an archived card keeps its land standing across a restart", async () => {
+        const repo = { repo: "root", base: "b0" };
+        const store = memoryStore([
+            isolatedAgent([repo], { id: "landed" }),
+            isolatedAgent([repo], { id: "held" }),
+            isolatedAgent([repo], { id: "empty" }),
+            isolatedAgent([{ ...repo, landedTip: "t1" }], { id: "old-landed", archivedAt: 1_000 }),
+            isolatedAgent([repo], { id: "old-empty", archivedAt: 1_000 }),
+        ]);
+        const verdicts = standings();
+        verdicts.set("landed", "landed");
+        verdicts.set("held", "ready");
+        const { agents: first } = createFleet(store, verdicts, presences());
+        await first.init();
+        await first.setArchived(["landed", "held", "empty"], 5_000);
+
+        const { agents: second } = createFleet(store, standings(), presences());
+        await second.init();
+        const statuses = Object.fromEntries(second.listArchived().map((agent) => [agent.id, agent.status]));
+        expect(statuses).toEqual({ landed: "landed", held: "ready", empty: "idle", "old-landed": "landed", "old-empty": "idle" });
+        expect(second.standingOf("held")).toBe("ready");
+
+        // Back on the board, the live probe answers for it again.
+        await second.clearArchived(["landed"]);
+        expect(store.saved().find((entry) => entry.id === "landed")?.archivedStanding).toBeUndefined();
+        expect(second.get("landed")?.status).toBe("idle");
+    });
+
     it("remove drops the entry and rehydration restores persisted entries", async () => {
         const store = memoryStore();
         const { agents: first, conversations: firstConversations } = createFleet(store, standings(), presences());

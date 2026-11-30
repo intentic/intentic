@@ -307,6 +307,11 @@ export const PersistedAgentSchema = z.object({
     answeredAt: z.number().optional(),
     // When archived: off the board, checkout retired, branch kept. The record itself survives untouched.
     archivedAt: z.number().optional(),
+    // Its land standing (land/standing.ts) as read the moment it was archived. The live probe reads only the board and
+    // keeps its verdicts in memory, so without this every archived card read `idle` after a restart, landed or not
+    // (2026-11-30). Cleared when it is restored. Added 2026-11-30, optional: a row archived before it is read off its
+    // record (registry archivedStanding).
+    archivedStanding: z.enum(["conflict", "ready", "landed", "idle"]).optional(),
     // What waits for its next turn, as its actor last wrote it (conversation-queue.ts); a restart keeps every word of it.
     queue: TurnQueueSchema.optional(),
     // The turn a spent allowance holds, unfired, as its actor last wrote it (actor/limit-hold.ts): what lets a booked

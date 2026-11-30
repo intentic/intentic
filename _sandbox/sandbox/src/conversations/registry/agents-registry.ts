@@ -203,12 +203,31 @@ const openedEntry = (
 const bookedEntry = (turn: BeginTurn, entryOf: (id: string) => PersistedAgent | undefined, now: number): PersistedAgent | undefined =>
     entryOf(turn.conversationId) === undefined ? { ...openedEntry(undefined, turn, entryOf, now), ending: { kind: "idle" } } : undefined;
 
+// An archived conversation's standing, which the live probe never reads (it probes the board alone) and whose verdict
+// it held only in memory: what was stamped as it was filed away, else, for a row archived before the stamp, the one
+// fact its record keeps without git, whether a land of its ever went through. Work held unlanded, or landed then added
+// to, reads as idle or landed there; only a probe could tell, and an archive of thousands is not worth one per restart.
+const archivedStanding = (entry: PersistedAgent): LandStanding =>
+    entry.archivedStanding ?? (isIsolated(entry) && entry.placement.repos.some((repo) => repo.landedTip !== undefined) ? "landed" : "idle");
+
+// A conversation's land standing: none for a workspace one, the record's for an archived one, else the live probe's.
+const standingOfEntry = (entry: PersistedAgent, standings: LandStandings): LandStanding =>
+    entry.placement.kind === "main" ? "idle" : entry.archivedAt !== undefined ? archivedStanding(entry) : standings.of(entry.id);
+
+// The entry as `setArchived` files it away, stamped with the standing just probed of what its branch now holds; cheap,
+// since a probe re-reads git only for agents whose shas moved since the last one.
+const filedAway = (entry: PersistedAgent, now: number, standings: LandStandings): PersistedAgent => ({
+    ...entry,
+    archivedAt: now,
+    ...opt("archivedStanding", isIsolated(entry) ? standingOfEntry(entry, standings) : undefined),
+});
+
 // The registry's `standingOf`, over the fleet's own reader and the live probe.
 const standingIn =
     (entryOf: (id: string) => PersistedAgent | undefined, standings: LandStandings): AgentsRegistry["standingOf"] =>
     (id) => {
         const entry = entryOf(id);
-        return entry === undefined || entry.placement.kind === "main" ? "idle" : standings.of(id);
+        return entry === undefined ? "idle" : standingOfEntry(entry, standings);
     };
 
 // A reach with one stranded clone taken off it; undefined once nothing is left in it to say.
@@ -874,7 +893,7 @@ export const createFleet = (
         const state = conversations.state(entry.id);
         // A turn holding any unanswered card reads as `awaiting`, whatever else is in flight beside it.
         const parked = parkedKinds(state);
-        const standing = entry.placement.kind === "main" ? "idle" : standings.of(entry.id);
+        const standing = standingOfEntry(entry, standings);
         const coming = turnComing(conversations, entry.id);
         const status = conversationStatus(state, endingStatus(entry.ending), standing, coming);
         const card: AgentSummary = {
@@ -1234,7 +1253,12 @@ export const createFleet = (
         },
         setArchived: async (ids, now) => {
             const targets = new Set(ids);
-            replaceMany(entries.filter((candidate) => targets.has(candidate.id)).map((entry) => ({ ...entry, archivedAt: now })));
+            const filing = entries.filter((candidate) => targets.has(candidate.id));
+            // Probed while still on the board, the only place the probe looks, and after their checkouts were retired.
+            if (filing.some((entry) => isIsolated(entry) && entry.archivedAt === undefined)) {
+                await reprobe();
+            }
+            replaceMany(filing.map((entry) => filedAway(entry, now, standings)));
             await persist();
             // Excluding them from this broadcast's roster is how every connected surface learns the cards left the
             // board.
@@ -1242,7 +1266,8 @@ export const createFleet = (
         },
         clearArchived: async (ids) => {
             const targets = new Set(ids);
-            replaceMany(entries.filter((candidate) => targets.has(candidate.id)).map(({ archivedAt: _archived, ...live }) => live));
+            // The stamp goes with the marker: back on the board, the live probe answers for it again.
+            replaceMany(entries.filter((candidate) => targets.has(candidate.id)).map(({ archivedAt: _archived, archivedStanding: _stamped, ...live }) => live));
             await persist();
             broadcast();
         },
