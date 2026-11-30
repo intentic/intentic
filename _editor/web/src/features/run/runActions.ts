@@ -5,6 +5,8 @@ import type { Router } from "vue-router";
 import type { AgentFix } from "../../models/fixes/agentFix";
 import type { PreviewTarget } from "../../models/preview/previewModel";
 import { startRefusedFix } from "../../models/runs/runFixes";
+import { screenRoute } from "../../models/sandbox/devices/deviceLinks";
+import { openScreenBeside } from "../../models/sandbox/devices/remote/screenPlaces";
 import { useRunLog, useRunPresses } from "../../models/runs/useRunTargets";
 import { openPreviewBeside } from "../../workbench/browsers/browsersSurface";
 import type { RunItem, RunLane } from "./runLanes";
@@ -37,6 +39,16 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
     const show = (row: RunRow): void => {
         if (row.sandboxId !== undefined) {
             openPreviewBeside(router, row.sandboxId);
+        }
+    };
+
+    // A program on a computer shows on that computer's screen (a window it opens, a VM's display), so seeing it is
+    // that screen, live, beside the section as Browsers shows a sandbox app; a window with no side panel opens its full
+    // page in Devices. A run lane's place is the device card's id, which is both its machine's key and its native side's
+    // connection, the side whose screen it is.
+    const showScreen = (device: string): void => {
+        if (!openScreenBeside({ machine: device, device, name: device })) {
+            void router.push(screenRoute(device, device));
         }
     };
 
@@ -88,7 +100,7 @@ export function useRunActions(router: Router, live: Live, lanes: Ref<readonly Ru
         computed(() => visible.value && logRun.value !== undefined),
     );
 
-    return { ...presses, starting, sandboxFailure, show, runInSandbox, stopInSandbox, isOpen, setOpen, logRun, log };
+    return { ...presses, starting, sandboxFailure, show, showScreen, runInSandbox, stopInSandbox, isOpen, setOpen, logRun, log };
 }
 
 export type RunActions = ReturnType<typeof useRunActions>;

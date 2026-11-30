@@ -15624,6 +15624,8 @@
             "stopTip": "Zatrzymuje go na {device} razem ze wszystkim, co uruchomił, i zamyka otwarte dla niego porty",
             "terminal": "Terminal",
             "terminalTip": "Śledzi go w terminalu: to, co wypisuje na {device}. Ctrl+C w nim go zatrzymuje, Ctrl+D zostawia go uruchomionego",
+            "screen": "Ekran",
+            "screenTip": "Pokazuje {target} na ekranie {device}, na żywo obok tego, co robisz",
             "fileUnreadable": "Nie udało się odczytać pliku z celami uruchomienia",
             "title": "Uruchom",
             "runningCount": "{count} działa | {count} działają | {count} działa",

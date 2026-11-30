@@ -15624,6 +15624,8 @@
             "stopTip": "L'arrête sur {device} avec tout ce qu'il a lancé et ferme les ports ouverts pour lui",
             "terminal": "Terminal",
             "terminalTip": "Le suit dans un terminal : ce qu'il affiche sur {device}. Ctrl+C dans ce terminal l'arrête, Ctrl+D le laisse tourner",
+            "screen": "Écran",
+            "screenTip": "Affiche {target} sur l'écran de {device}, en direct à côté de ce que vous faites",
             "fileUnreadable": "Le fichier des cibles d'exécution n'a pas pu être lu",
             "title": "Exécuter",
             "runningCount": "{count} en cours | {count} en cours",

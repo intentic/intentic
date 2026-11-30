@@ -15624,6 +15624,8 @@
             "stopTip": "Stops it on {device} with everything it started, and closes the ports opened for it",
             "terminal": "Terminal",
             "terminalTip": "Follows it in a terminal: what it prints on {device}. Ctrl+C there stops it, Ctrl+D leaves it running",
+            "screen": "Screen",
+            "screenTip": "Shows {target} on {device}'s screen, live beside what you are doing",
             "fileUnreadable": "The run targets file could not be read",
             "title": "Run",
             "runningCount": "{count} running | {count} running",

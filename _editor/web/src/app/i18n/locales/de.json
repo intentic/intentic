@@ -15624,6 +15624,8 @@
             "stopTip": "Stoppt es auf {device} mit allem, was es gestartet hat, und schließt die dafür geöffneten Ports",
             "terminal": "Terminal",
             "terminalTip": "Verfolgt es in einem Terminal: was es auf {device} ausgibt. Strg+C dort stoppt es, Strg+D lässt es weiterlaufen",
+            "screen": "Bildschirm",
+            "screenTip": "Zeigt {target} auf dem Bildschirm von {device}, live neben dem, was du gerade tust",
             "fileUnreadable": "Die Datei mit den Laufzielen konnte nicht gelesen werden",
             "title": "Ausführen",
             "runningCount": "{count} läuft | {count} laufen",

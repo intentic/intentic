@@ -210,8 +210,20 @@ const STATE = `inline-flex shrink-0 items-center gap-1 text-2xs font-normal`;
                     <template #icon><Icon name="play" class="mr-1.5 text-2xs" /></template>
                 </Button>
             </template>
-            <!-- On a computer: Run, or once it runs there, Stop and Restart; the terminal it runs in, while there is one. -->
+            <!-- On a computer: Run, or once it runs there, its screen, Stop and Restart; the terminal it runs in, while there
+                 is one. -->
             <template v-else-if="!inSandbox">
+                <button
+                    v-if="up"
+                    v-tooltip="t(`run.view.screen`)"
+                    type="button"
+                    :class="ui.iconButton()"
+                    :aria-label="t(`run.view.screenTip`, { target: name, device: place })"
+                    :disabled="block !== undefined"
+                    @click="actions.showScreen(place)"
+                >
+                    <Icon name="screen" class="text-xs" />
+                </button>
                 <button
                     v-if="hasTerminal"
                     v-tooltip="t(`run.view.terminal`)"

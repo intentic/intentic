@@ -15624,6 +15624,8 @@
             "stopTip": "Lo detiene en {device} con todo lo que inició y cierra los puertos abiertos para él",
             "terminal": "Terminal",
             "terminalTip": "Lo sigue en una terminal: lo que imprime en {device}. Ctrl+C allí lo detiene, Ctrl+D lo deja en marcha",
+            "screen": "Pantalla",
+            "screenTip": "Muestra {target} en la pantalla de {device}, en directo junto a lo que estás haciendo",
             "fileUnreadable": "No se pudo leer el archivo de objetivos de ejecución",
             "title": "Ejecutar",
             "runningCount": "{count} en marcha | {count} en marcha",
