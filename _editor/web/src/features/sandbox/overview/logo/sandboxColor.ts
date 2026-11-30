@@ -45,3 +45,17 @@ export const sandboxColor = (sandbox: ColoredSandbox): string => {
     const preset = readLogoStyle(sandbox.image);
     return preset === undefined ? seeded(sandbox.id) : nearestSwatch(preset.color);
 };
+
+/** The hue of the sandbox's colour, in degrees: what an `Avatar` fills a face with, for a list that names it among people. */
+export const sandboxHue = (sandbox: ColoredSandbox): number => {
+    const hex = sandboxColor(sandbox);
+    const channel = (at: number): number => Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+    const [red, green, blue] = [channel(1), channel(3), channel(5)];
+    const high = Math.max(red, green, blue);
+    const span = high - Math.min(red, green, blue);
+    if (span === 0) {
+        return 0;
+    }
+    const sixth = high === red ? ((green - blue) / span) % 6 : high === green ? (blue - red) / span + 2 : (red - green) / span + 4;
+    return Math.round((sixth * 60 + 360) % 360);
+};

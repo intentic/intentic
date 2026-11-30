@@ -11801,8 +11801,6 @@
                 }
             },
             "contacts": {
-                "addByAddress": "Dodaj po adresie",
-                "pair": "Sparuj ze swoim sandboxem",
                 "asSandbox": "jako sandbox",
                 "forPerson": "dla {person}",
                 "state": {
@@ -11842,25 +11840,33 @@
                 "change": "Zmień"
             },
             "add": {
-                "address": "Adres",
-                "addressHint": "Host sandboxa, jak pokazuje go pasek adresu, albo domena opublikowana dla niego przez właściciela.",
                 "note": "Notatka",
-                "noteHint": "Kim jesteś i dlaczego, w kilku słowach: pokazuje się z prośbą.",
                 "send": "Wyślij prośbę",
-                "failed": "Nie udało się wysłać prośby do {address}"
+                "failed": "Nie udało się wysłać prośby do {address}",
+                "search": "Znajdź swój sandbox albo wpisz adres",
+                "searchOwn": "Znajdź swój sandbox",
+                "how": "Twoje własne sandboxy łączą się od razu, bo jesteś zalogowany w obu. Każdy inny dostaje prośbę z twoją notatką, a rozmawiacie, gdy ją przyjmie.",
+                "howOwn": "Twoje własne sandboxy łączą się od razu, bo jesteś zalogowany w obu.",
+                "to": "Do",
+                "notePlaceholder": "Przedstaw się: kim jesteś i dlaczego piszesz. Przeczytają to, zanim przyjmą.",
+                "left": "Został {count} znak | Zostały {count} znaki | Zostało {count} znaków",
+                "maintainersOnly": "Tylko opiekun może wysłać prośbę na adres."
             },
             "pair": {
-                "which": "Sandbox",
-                "pickOne": "Wybierz jeden ze swoich sandboxów",
-                "speaksAs": "Mówi jako",
-                "speaksAsHint": "Ten sandbox: oba sandboxy jako takie, dla wszystkich w nich; decyzja opiekuna po obu stronach. Tylko ja: twoja własna trasa między nimi, używana tylko dla ciebie.",
-                "asSandbox": "Ten sandbox",
-                "asSandboxHeld": "Tylko opiekunowie",
-                "forMe": "Tylko ja",
-                "pair": "Sparuj",
+                "speaksAs": "Połącz jako",
+                "asSandbox": "Jako ten sandbox",
+                "forMe": "Tylko dla mnie",
                 "noOthers": "Żadnego z twoich innych sandboxów nie można stąd sparować: musisz jakimś zarządzać, a on musi mieć adres.",
                 "tooOld": "{name} działa na wersji sprzed kontaktów: najpierw go zaktualizuj.",
-                "failed": "Nie udało się sparować z {name}"
+                "failed": "Nie udało się sparować z {name}",
+                "yours": "Twoje sandboxy",
+                "asSandboxHint": "Oba sandboxy jako takie, dla wszystkich w nich. Decyzja opiekuna po obu stronach.",
+                "forMeHint": "Twoja własna trasa między nimi, używana tylko dla ciebie.",
+                "connect": "Połącz",
+                "open": "Otwórz",
+                "already": "Już jest kontaktem",
+                "blocked": "Zablokowany",
+                "noMatch": "Żaden z twoich sandboxów nie pasuje do „{query}”"
             },
             "identity": {
                 "title": "Ten sandbox",

@@ -12490,8 +12490,6 @@
                 }
             },
             "contacts": {
-                "addByAddress": "Add by address",
-                "pair": "Pair with your sandbox",
                 "asSandbox": "as a sandbox",
                 "forPerson": "for {person}",
                 "state": {
@@ -12531,25 +12529,33 @@
                 "change": "Change"
             },
             "add": {
-                "address": "Address",
-                "addressHint": "A sandbox's host, as its address bar shows it, or a domain its owner published for it.",
                 "note": "Note",
-                "noteHint": "Who you are and why, in a few words: it is shown with the request.",
                 "send": "Send request",
-                "failed": "Couldn't send a request to {address}"
+                "failed": "Couldn't send a request to {address}",
+                "search": "Find your sandbox, or type an address",
+                "searchOwn": "Find your sandbox",
+                "how": "Your own sandboxes connect at once, since you are signed in to both. Anyone else's gets a request with your note, and you talk once they accept.",
+                "howOwn": "Your own sandboxes connect at once, since you are signed in to both.",
+                "to": "To",
+                "notePlaceholder": "Introduce yourself: who you are and why. They read it before they accept.",
+                "left": "{count} character left | {count} characters left",
+                "maintainersOnly": "Only a maintainer can send a request to an address."
             },
             "pair": {
-                "which": "Sandbox",
-                "pickOne": "Pick one of your sandboxes",
-                "speaksAs": "Speaks as",
-                "speaksAsHint": "This sandbox: the two sandboxes as themselves, for everyone in them; a maintainer's choice on both sides. Just me: your own route between the two, used only for you.",
-                "asSandbox": "This sandbox",
-                "asSandboxHeld": "Maintainers only",
-                "forMe": "Just me",
-                "pair": "Pair",
+                "speaksAs": "Connect as",
+                "asSandbox": "As this sandbox",
+                "forMe": "Just for me",
                 "noOthers": "None of your other sandboxes can be paired from here: you need to manage one, and it needs an address.",
                 "tooOld": "{name} runs a build from before contacts: update it first.",
-                "failed": "Couldn't pair with {name}"
+                "failed": "Couldn't pair with {name}",
+                "yours": "Your sandboxes",
+                "asSandboxHint": "The two sandboxes as themselves, for everyone in them. A maintainer's choice on both sides.",
+                "forMeHint": "Your own route between the two, used only for you.",
+                "connect": "Connect",
+                "open": "Open",
+                "already": "Already a contact",
+                "blocked": "Blocked",
+                "noMatch": "None of your sandboxes matches “{query}”"
             },
             "identity": {
                 "title": "This sandbox",

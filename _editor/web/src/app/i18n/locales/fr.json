@@ -12490,8 +12490,6 @@
                 }
             },
             "contacts": {
-                "addByAddress": "Ajouter par adresse",
-                "pair": "Associer à votre sandbox",
                 "asSandbox": "en tant que sandbox",
                 "forPerson": "pour {person}",
                 "state": {
@@ -12531,25 +12529,33 @@
                 "change": "Modifier"
             },
             "add": {
-                "address": "Adresse",
-                "addressHint": "L'hôte d'un sandbox, tel que sa barre d'adresse l'affiche, ou un domaine que son propriétaire a publié pour lui.",
                 "note": "Note",
-                "noteHint": "Qui vous êtes et pourquoi, en quelques mots : affiché avec la demande.",
                 "send": "Envoyer la demande",
-                "failed": "Impossible d'envoyer une demande à {address}"
+                "failed": "Impossible d'envoyer une demande à {address}",
+                "search": "Trouvez votre sandbox, ou saisissez une adresse",
+                "searchOwn": "Trouvez votre sandbox",
+                "how": "Vos propres sandboxes se connectent aussitôt, puisque vous êtes connecté aux deux. Tout autre reçoit une demande avec votre note, et vous échangez dès qu'il l'accepte.",
+                "howOwn": "Vos propres sandboxes se connectent aussitôt, puisque vous êtes connecté aux deux.",
+                "to": "À",
+                "notePlaceholder": "Présentez-vous : qui vous êtes et pourquoi. Ils le lisent avant d'accepter.",
+                "left": "{count} caractère restant | {count} caractères restants",
+                "maintainersOnly": "Seul un mainteneur peut envoyer une demande à une adresse."
             },
             "pair": {
-                "which": "Sandbox",
-                "pickOne": "Choisissez l'un de vos sandboxes",
-                "speaksAs": "Parle en tant que",
-                "speaksAsHint": "Ce sandbox : les deux sandboxes en tant que tels, pour tous ceux qui y sont ; un choix de mainteneur des deux côtés. Moi seul : votre propre route entre les deux, utilisée pour vous seul.",
-                "asSandbox": "Ce sandbox",
-                "asSandboxHeld": "Mainteneurs uniquement",
-                "forMe": "Moi seul",
-                "pair": "Associer",
+                "speaksAs": "Se connecter en tant que",
+                "asSandbox": "En tant que ce sandbox",
+                "forMe": "Pour moi seul",
                 "noOthers": "Aucun de vos autres sandboxes ne peut être associé d'ici : il faut en gérer un, et qu'il ait une adresse.",
                 "tooOld": "{name} exécute une version antérieure aux contacts : mettez-le d'abord à jour.",
-                "failed": "Impossible d'associer {name}"
+                "failed": "Impossible d'associer {name}",
+                "yours": "Vos sandboxes",
+                "asSandboxHint": "Les deux sandboxes en tant que tels, pour tous ceux qui y sont. Un choix de mainteneur des deux côtés.",
+                "forMeHint": "Votre propre route entre les deux, utilisée pour vous seul.",
+                "connect": "Connecter",
+                "open": "Ouvrir",
+                "already": "Déjà un contact",
+                "blocked": "Bloqué",
+                "noMatch": "Aucun de vos sandboxes ne correspond à « {query} »"
             },
             "identity": {
                 "title": "Ce sandbox",

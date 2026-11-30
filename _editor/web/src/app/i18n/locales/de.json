@@ -12490,8 +12490,6 @@
                 }
             },
             "contacts": {
-                "addByAddress": "Per Adresse hinzufügen",
-                "pair": "Mit deiner Sandbox verbinden",
                 "asSandbox": "als Sandbox",
                 "forPerson": "für {person}",
                 "state": {
@@ -12531,25 +12529,33 @@
                 "change": "Ändern"
             },
             "add": {
-                "address": "Adresse",
-                "addressHint": "Der Host einer Sandbox, wie ihre Adressleiste ihn zeigt, oder eine Domain, die ihr Eigentümer für sie veröffentlicht hat.",
                 "note": "Notiz",
-                "noteHint": "Wer du bist und warum, in wenigen Worten: wird mit der Anfrage angezeigt.",
                 "send": "Anfrage senden",
-                "failed": "Anfrage an {address} konnte nicht gesendet werden"
+                "failed": "Anfrage an {address} konnte nicht gesendet werden",
+                "search": "Finde deine Sandbox oder gib eine Adresse ein",
+                "searchOwn": "Finde deine Sandbox",
+                "how": "Deine eigenen Sandboxes verbinden sich sofort, da du in beiden angemeldet bist. Alle anderen bekommen eine Anfrage mit deiner Notiz, und ihr schreibt euch, sobald sie annehmen.",
+                "howOwn": "Deine eigenen Sandboxes verbinden sich sofort, da du in beiden angemeldet bist.",
+                "to": "An",
+                "notePlaceholder": "Stell dich vor: wer du bist und warum. Sie lesen es, bevor sie annehmen.",
+                "left": "{count} Zeichen übrig | {count} Zeichen übrig",
+                "maintainersOnly": "Nur ein Maintainer kann eine Anfrage an eine Adresse senden."
             },
             "pair": {
-                "which": "Sandbox",
-                "pickOne": "Wähle eine deiner Sandboxes",
-                "speaksAs": "Spricht als",
-                "speaksAsHint": "Diese Sandbox: die beiden Sandboxes als sie selbst, für alle darin; eine Entscheidung der Maintainer auf beiden Seiten. Nur ich: deine eigene Route zwischen beiden, nur für dich.",
-                "asSandbox": "Diese Sandbox",
-                "asSandboxHeld": "Nur Maintainer",
-                "forMe": "Nur ich",
-                "pair": "Verbinden",
+                "speaksAs": "Verbinden als",
+                "asSandbox": "Als diese Sandbox",
+                "forMe": "Nur für mich",
                 "noOthers": "Keine deiner anderen Sandboxes kann von hier verbunden werden: Du musst eine verwalten, und sie braucht eine Adresse.",
                 "tooOld": "{name} läuft mit einer Version von vor Kontakten: aktualisiere sie zuerst.",
-                "failed": "Verbindung mit {name} fehlgeschlagen"
+                "failed": "Verbindung mit {name} fehlgeschlagen",
+                "yours": "Deine Sandboxes",
+                "asSandboxHint": "Die beiden Sandboxes als sie selbst, für alle darin. Eine Entscheidung der Maintainer auf beiden Seiten.",
+                "forMeHint": "Deine eigene Route zwischen beiden, nur für dich.",
+                "connect": "Verbinden",
+                "open": "Öffnen",
+                "already": "Schon ein Kontakt",
+                "blocked": "Blockiert",
+                "noMatch": "Keine deiner Sandboxes passt zu „{query}“"
             },
             "identity": {
                 "title": "Diese Sandbox",

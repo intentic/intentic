@@ -127,8 +127,10 @@ const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), it
 // turning mark) or stopped with an error (its count in danger, held until it is run again: runLanes.ts), which is when
 // it is worth a look. Starting one is asked where the files are, by the ▷ on a repository's row in the Workspace tree and
 // the Preview tab's Run on computer; a reader who opens it all day pins it. A workspace of documents alone detects no Run
-// tile at all (core-views/coreViews.ts). Messages stands after the Workspace, always there (2026-11-30, the owner's call):
-// the contacts and a conversation with each, a messenger rather than a settings page, badged with what waits on the reader.
+// tile at all (core-views/coreViews.ts). Messages stands after the Workspace: the contacts and a conversation with each, a
+// messenger rather than a settings page. A signal tile like Run (2026-11-30, the owner's call: always there for a few hours
+// before): a reader who messages all day pins it, and it comes onto the rail by itself while something waits on the reader
+// there (an unread message, a contact request, a contact's task waiting for an Allow), which is its badge.
 // Devices closes the band: the machines this sandbox reaches, a place to go as This computer is in a local
 // window. A signal tile a reader pins to keep: it comes onto the rail by itself while one of the machines is being worked
 // on (its turning mark) or a port is held, which is exactly when it has to be in sight. The live app, Browsers and the
@@ -140,7 +142,7 @@ const know = (): RailGroup => ({ id: `know`, label: t(`views.registry.know`), it
 const work = (): RailGroup => ({
     id: `work`,
     label: t(`views.registry.work`),
-    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), always(MESSAGES_VIEW_ID), signal(RUN_VIEW_ID), signal(`pipelines`), signal(DEVICES_VIEW_ID)],
+    items: [always(`chat`), always(`agents`), always(WORKSPACE_VIEW_ID), signal(MESSAGES_VIEW_ID), signal(RUN_VIEW_ID), signal(`pipelines`), signal(DEVICES_VIEW_ID)],
 });
 
 // One table per audience, the same for both today: a maker reads the same rail in plainer words (useVocabulary), with

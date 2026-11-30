@@ -510,8 +510,9 @@ one. The owner or a maintainer answers from the thread or the Identity section:
 ## The editor
 
 - **Messages** is a page of its own on the rail (`/messages/<contact>`, `features/messages/`), a messenger rather than a
-  settings form (2026-11-30): its tile is always there for a reader the daemon shows threads to, badged with unread
-  threads, waiting requests and contact tasks waiting for the owner as one count. The contacts are the split's index:
+  settings form (2026-11-30), for a reader the daemon shows threads to. Its tile is pinned like any other (right-click it,
+  or from More), and comes onto the rail by itself while it badges: unread threads, waiting requests and contact tasks
+  waiting for the owner, as one count. The contacts are the split's index:
   requests first, then every contact and every sender a thread names that is no contact, the most recently active first,
   each with the last thing said or what needs a look (a changed key, a task waiting, a message not delivered). Picking one
   opens the **conversation** with it (`models/messages/conversations.ts`): every thread with that contact merged into one
@@ -523,8 +524,10 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   the agent composer is, grows with a long message, takes files by the paperclip, a paste or a drop on the conversation,
   and keeps an unsent draft per contact while the page lives. **Info** (`?info`) holds the contact's
   identity, key status and notices, Trust new key, its grants, what it lets this sandbox do there, its pinned key, Vouch,
-  Delete history and Remove. A request opens its answer in the same pane; Add contact (`?add`) pairs with one of your
-  sandboxes or sends a request by address.
+  Delete history and Remove. A request opens its answer in the same pane. Add contact (`?add`) is one field, as a
+  messenger starts a new chat: it filters your own sandboxes, listed under it with a Connect each (paired at once, as
+  this sandbox or just for you), and an address typed into it opens the request right there, a note in the composer's
+  frame sent with Enter. An address that already is a contact offers its conversation instead.
 - **Settings ▸ Messages** keeps what is set once, a maintainer's: **Identity** (the address, the fingerprint, own domains
   and the TXT record each needs, rotate, the vouches this sandbox carries and asking a contact for one, recovery key) and
   the **blocked** contacts, to unblock. An address from before the page (`?section=contacts&open=<contact>`, which the

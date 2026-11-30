@@ -122,9 +122,10 @@ function useDevicesTile(): ComputedRef<SectionTile> {
     });
 }
 
-// THE CONVERSATIONS WITH OTHER SANDBOXES AND PEOPLE (features/messages/), a messenger's tile: always there for a reader the
-// daemon shows threads to, badged with what waits on them, unread messages, contact requests and contacts' tasks waiting
-// for an Allow, as one count. A guest is shown no thread, and a daemon from before contacts serves none: no tile then.
+// THE CONVERSATIONS WITH OTHER SANDBOXES AND PEOPLE (features/messages/), a messenger's tile for a reader the daemon shows
+// threads to, badged with what waits on them, unread messages, contact requests and contacts' tasks waiting for an Allow,
+// as one count. A signal tile (registry.ts): kept by a pin, and on the rail by itself while that count is above zero. A
+// guest is shown no thread, and a daemon from before contacts serves none: no tile then.
 function useMessagesTile(): ComputedRef<SectionTile | undefined> {
     const t = useT();
     const { isGuest } = useTier();
