@@ -39,6 +39,19 @@ done
 
 s3() { aws s3 --endpoint-url "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com" "$@"; }
 
+# An upload R2 drops now and then (AWS_ERROR_HTTP_RESPONSE_FIRST_BYTE_TIMEOUT on one part of a multi-GB ISO) fails the
+# whole release job after the build and install test passed, so each copy gets three tries. Rewriting the same key is
+# harmless: nothing names a version's files until os/stable.json does, and that is written last.
+put() {
+    local try
+    for try in 1 2 3; do
+        s3 cp "$@" --no-progress && return 0
+        [ "$try" -lt 3 ] && { echo "publish-download.sh: upload of $1 failed (try $try of 3), retrying in $((try * 20))s" >&2; sleep $((try * 20)); }
+    done
+    echo "publish-download.sh: upload of $1 failed three times" >&2
+    return 1
+}
+
 iso_name="intentic-os-${VERSION}-x86_64.iso"
 qcow2_name="intentic-os-${VERSION}-x86_64.qcow2"
 prefix="os/${VERSION}"
@@ -51,9 +64,9 @@ printf '%s  %s\n%s  %s\n' "$iso_sha" "$iso_name" "$qcow2_sha" "$qcow2_name" > "$
 
 # Immutable: a version's files never change once written, so browsers and Cloudflare may keep them for good.
 immutable="public, max-age=31536000, immutable"
-s3 cp "$ISO" "s3://${BUCKET}/${prefix}/${iso_name}" --content-type application/x-iso9660-image --cache-control "$immutable" --no-progress
-s3 cp "$QCOW2" "s3://${BUCKET}/${prefix}/${qcow2_name}" --content-type application/octet-stream --cache-control "$immutable" --no-progress
-s3 cp "$work/SHA256SUMS" "s3://${BUCKET}/${prefix}/SHA256SUMS" --content-type "text/plain; charset=utf-8" --cache-control "$immutable" --no-progress
+put "$ISO" "s3://${BUCKET}/${prefix}/${iso_name}" --content-type application/x-iso9660-image --cache-control "$immutable"
+put "$QCOW2" "s3://${BUCKET}/${prefix}/${qcow2_name}" --content-type application/octet-stream --cache-control "$immutable"
+put "$work/SHA256SUMS" "s3://${BUCKET}/${prefix}/SHA256SUMS" --content-type "text/plain; charset=utf-8" --cache-control "$immutable"
 
 jq -n \
     --arg version "$VERSION" \
@@ -70,7 +83,7 @@ jq -n \
             qcow2: { name: $qcow2, size: $qcow2Size, sha256: $qcow2Sha }
         }
     }' > "$work/stable.json"
-s3 cp "$work/stable.json" "s3://${BUCKET}/os/stable.json" --content-type application/json --cache-control "no-cache" --no-progress
+put "$work/stable.json" "s3://${BUCKET}/os/stable.json" --content-type application/json --cache-control "no-cache"
 echo "publish-download.sh: os/stable.json now names ${VERSION}"
 
 # Older versions: everything past the newest $KEEP, by version order. The one just written is always kept.
