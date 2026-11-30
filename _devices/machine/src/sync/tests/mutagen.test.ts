@@ -6,6 +6,7 @@ import {
     conflictsFrom,
     convergePlan,
     forwardSessionName,
+    healConflictOf,
     labelArgs,
     listedSessions,
     type LiveSession,
@@ -19,10 +20,12 @@ import {
     startsDaemonFor,
     terminateTargetsIn,
     terminationTargets,
+    untrackedOf,
     parseForwardNames,
     parseForwardPorts,
     parseOrphanForwardNames,
     parseOrphanSyncNames,
+    sessionCycled,
     sessionMatchesSpec,
     sessionName,
     sessionSpec,
@@ -402,6 +405,56 @@ describe("conflictsFrom", () => {
         const read = conflictsFrom({ conflicts });
         expect(read?.paths).toHaveLength(CONFLICT_PATHS_MAX);
         expect(read?.count).toBe(CONFLICT_PATHS_MAX + 12);
+    });
+});
+
+// (2026-11-30) What the heal reads beside the row, and when a listing's conflicts can be believed at all.
+describe("healConflictOf and sessionCycled", () => {
+    const untracked = { kind: "untracked" };
+    const directory = { kind: "directory", contents: null };
+
+    // As Mutagen 0.18.1 listed the owner's `site/` after the sandbox deleted it: the bridge's clone held it back.
+    it("names every path the device holds when all of them are content the session ignores, a clone included", () => {
+        const conflict = {
+            root: "site",
+            alphaChanges: [
+                { path: "site/.git", old: null, new: untracked },
+                { path: "site/node_modules", new: untracked },
+            ],
+            betaChanges: [{ path: "site", old: directory, new: null }],
+        };
+        expect(healConflictOf(conflict)).toEqual({
+            path: "site",
+            local: "created",
+            sandbox: "deleted",
+            nature: "both-edited",
+            untracked: ["site/.git", "site/node_modules"],
+        });
+    });
+
+    it("names nothing once one real change sits among them", () => {
+        const conflict = {
+            root: "site",
+            alphaChanges: [
+                { path: "site/.git", new: untracked },
+                { path: "site/notes.md", new: { kind: "file" } },
+            ],
+            betaChanges: [{ path: "site", old: directory }],
+        };
+        expect(untrackedOf(conflict)).toBeUndefined();
+        expect(healConflictOf(conflict)).not.toHaveProperty("untracked");
+        expect(untrackedOf({ root: "site", alphaChanges: [{ path: "site/x", old: { kind: "file" }, new: untracked }] })).toBeUndefined();
+        expect(untrackedOf({ root: "site" })).toBeUndefined();
+    });
+
+    // Mutagen empties a session's state when it disconnects or is paused; an empty list then means "not looked yet".
+    it("believes a listing only from a running session that has reconciled since it connected", () => {
+        expect(sessionCycled({ paused: false, successfulCycles: 3 })).toBe(true);
+        expect(sessionCycled({ successfulCycles: 1 })).toBe(true);
+        // Protobuf leaves the zero out, which is what a paused or reconnecting session prints.
+        expect(sessionCycled({ paused: true })).toBe(false);
+        expect(sessionCycled({})).toBe(false);
+        expect(sessionCycled({ paused: true, successfulCycles: 5 })).toBe(false);
     });
 });
 

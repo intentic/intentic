@@ -336,9 +336,18 @@ flowchart LR
 - Only the resident agent creates Mutagen sessions: `setup` records the pairing and waits for the session to
   appear, since two creators racing left one name holding two identical sessions. The agent keeps one session per
   name, terminating any extras, and recreates a session whose rules drifted (its ignores, its folders, its sync mode,
-  its symlink mode, how often it scans the sandbox). A two-way session replaced by another waits until no conflicts
-  are left and has its derived residue swept first; every other replacement happens as soon as the sandbox answers
-  (`settlesFirst` in [`sync/mutagen.ts`](src/sync/mutagen.ts) says why for each). Every session and forward is created
+  its symlink mode, how often it scans the sandbox). A two-way session replaced by another over the same folders waits
+  until it has finished a cycle since it last connected (Mutagen lists no conflicts for a paused or reconnecting
+  session, which is not the same as having none), until no conflicts are left and until the deletions its heal just
+  unblocked have landed, and has its derived residue swept first; every other replacement happens as soon as the sandbox
+  answers (`settlesFirst` in [`sync/mutagen.ts`](src/sync/mutagen.ts) says why for each). _(2026-11-30) Without the
+  first wait, a release's new rules recreated sessions seconds after the agent restarted, and a repository the sandbox
+  had deleted (the starter `site/`) was copied back into /work from this device's folder._
+- **A repository deleted in the sandbox** leaves the git bridge's clone in this device's copy of its folder. File sync
+  ignores `.git`, so Mutagen holds the whole deletion back as a conflict. The heal (`sync/ignores/residue.ts`, also
+  `sync clean`) moves that clone into this agent's trash, with any build output beside it, once the bridge finds that it
+  holds nothing the sandbox did not have: no other remote, no commit on any ref missing from the sandbox's history,
+  nothing staged. Mutagen then deletes the remaining files, as long as they are unchanged here. Every session and forward is created
   with three Mutagen labels, `intentic-owner=<machineId>-<environment>`, `intentic-sandbox=<sanitized id>` and
   `intentic-kind=sync|state|forward`; see [What folder sync owns](#what-folder-sync-owns).
 - **Each folder has a sandbox of its own** (`sync setup --project`, see [Copy-first projects](#copy-first-projects)):

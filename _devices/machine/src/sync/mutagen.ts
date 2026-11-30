@@ -15,7 +15,8 @@ import { mutagenEnv } from "./mutagen-env.js";
 import { allowNote, deniedByThePc } from "../release/security-hint.js";
 import { projectShell, realProjectRunner, sandboxCopy } from "./project/project-remote.js";
 import { reportRepoIgnoreProblems } from "./ignores/repo-ignores.js";
-import { clearConflictResidue, type ResidueOutcome, sweepDerivedResidue } from "./ignores/residue.js";
+import { type BridgeClones, clearConflictResidue, type HealConflict, type ResidueOutcome, sweepDerivedResidue } from "./ignores/residue.js";
+import { bridgeClones } from "./bridge/git-bridge.js";
 import { BACKUP_IGNORES, ignoresFor, mutagenSshPath, sanitizeId, sshTransportAnswers } from "./ssh.js";
 import { deviceSymlinks, type SymlinkMode } from "./symlinks.js";
 
@@ -519,6 +520,10 @@ export interface LiveSession {
     readonly symlink?: { readonly mode?: string };
     readonly paused?: boolean;
     readonly status?: string;
+    // Cycles finished since the session last connected. Mutagen resets its whole state (conflicts included) whenever a
+    // session disconnects or is paused, and fills the conflicts in again only when a cycle reconciles, so until this is
+    // above zero an empty `conflicts` means "not known yet", never "none".
+    readonly successfulCycles?: number;
     readonly conflicts?: readonly LiveConflict[];
     // Conflicts left out of the list above; the list is capped for display, never the true count.
     readonly excludedConflicts?: number;
@@ -659,8 +664,31 @@ const conflictedPath = (conflict: LiveConflict): DeviceConflict => {
 // it at creation, so a session made by an older agent decides what "ignored" means by the rules it was born with.
 export interface SessionConflicts {
     readonly ignores: readonly string[];
-    readonly conflicts: readonly DeviceConflict[];
+    readonly conflicts: readonly HealConflict[];
+    // Whether the list is the session's own verdict: running, and reconciled at least once since it last connected.
+    // A paused or reconnecting session lists no conflicts because it has not looked yet (successfulCycles).
+    readonly cycled: boolean;
 }
+
+// Every path this device's side holds at a conflict, when ALL it did there was hold content the session ignores (a
+// `.git` included: Mutagen scans a repository as untracked, whatever the row calls it). Undefined when one real change
+// sits among them. Read by the heal only, never put in a report.
+export const untrackedOf = (conflict: LiveConflict): readonly string[] | undefined => {
+    const changes = conflict.alphaChanges ?? [];
+    const untracked = changes.every((change) => (change.old === undefined || change.old === null) && change.new?.kind === UNTRACKED);
+    const paths = changes.flatMap((change) => (change.path === undefined ? [] : [change.path]));
+    return untracked && paths.length > 0 && paths.length === changes.length ? paths : undefined;
+};
+
+export const healConflictOf = (conflict: LiveConflict): HealConflict => {
+    const row: HealConflict = conflictedPath(conflict);
+    const untracked = untrackedOf(conflict);
+    return untracked === undefined ? row : { ...row, untracked };
+};
+
+// Whether a listed session's conflicts can be believed: see `successfulCycles`.
+export const sessionCycled = (session: Pick<LiveSession, "paused" | "successfulCycles">): boolean =>
+    session.paused !== true && Number(session.successfulCycles ?? 0) > 0;
 
 // Undefined for no session of that name, "unanswered" when Mutagen did not say: a heal skips both, a replacement waiting
 // to settle must not read the second as "nothing standing".
@@ -670,7 +698,9 @@ export const readSessionConflicts = (mutagen: string, name: string): SessionConf
         return "unanswered";
     }
     const session = sessions[0];
-    return session === undefined ? undefined : { ignores: session.ignore.paths ?? [], conflicts: (session.conflicts ?? []).map(conflictedPath) };
+    return session === undefined
+        ? undefined
+        : { ignores: session.ignore.paths ?? [], conflicts: (session.conflicts ?? []).map(healConflictOf), cycled: sessionCycled(session) };
 };
 
 // Asks for a cycle now rather than at the watcher's leisure. Always `--skip-wait`: this is called from the resident
@@ -860,8 +890,9 @@ export const ensureSyncSession = async (
     // since that's what the user is waiting on. An unreachable sandbox leaves both alone, never half-converged.
     let converged = true;
     const answers = transportAnswers(pairing);
+    const clones = bridgeClones(pairing);
     for (const spec of sessionSpecs(placed, symlinks.mode, sessionOwner())) {
-        converged = (await convergeSession(mutagen, spec, { log, answers, relabels, held })) && converged;
+        converged = (await convergeSession(mutagen, spec, { log, answers, relabels, held, clones })) && converged;
     }
     retireStrayBackup(mutagen, pairing, log);
     return converged;
@@ -983,7 +1014,22 @@ export const settlesFirst = (spec: Pick<SyncSessionSpec, "mode">, live: readonly
 // two-way-safe can never settle — so a session is replaced only from a settled state, and residue is swept first so it
 // is not propagated back to the sandbox as empty directories by a sync with nothing to compare against.
 // That is a rule about a TWO-WAY session replaced by another, the only replacement that settles first (settlesFirst).
-const readyForReplacement = async (mutagen: string, spec: SyncSessionSpec, live: readonly LiveSession[], log: Log): Promise<boolean> => {
+//
+// NOT KNOWN IS NOT SETTLED (2026-11-30). Mutagen empties a session's state whenever it disconnects or is paused and
+// lists its conflicts again only once a cycle has reconciled, so a session paused for a hold, or reconnecting because
+// this agent just restarted for its own update (its transport goes with it), lists none. Read as "nothing standing",
+// that let a release's new rules recreate a session over a standing conflict seconds after the agent came back: the
+// sandbox's deletion of `site/`, held back on this device by the git bridge's clone, became a fresh session's
+// "this device has it, the sandbox does not" and was copied back into /work, on every sandbox paired here. Over the same
+// two folders the replacement now waits for a session that has looked; one moving to another folder has nothing of
+// this to inherit, and may never connect again where it was.
+const readyForReplacement = async (
+    mutagen: string,
+    spec: SyncSessionSpec,
+    live: readonly LiveSession[],
+    log: Log,
+    clones: BridgeClones | undefined,
+): Promise<boolean> => {
     if (!settlesFirst(spec, live)) {
         return true;
     }
@@ -993,20 +1039,33 @@ const readyForReplacement = async (mutagen: string, spec: SyncSessionSpec, live:
     if (held === "unanswered") {
         return false;
     }
-    const cleared =
+    const sameFolder = live.every((session) => sameEnds(session, spec));
+    if (held !== undefined && sameFolder && !held.cycled) {
+        log(
+            `${spec.name}: its sync session has not finished a cycle since it last connected (it is paused, reconnecting or still scanning), so what it disagrees about is not known yet; it is recreated on this build's rules once it has looked, never on a list of conflicts it has not filled in.`,
+        );
+        return false;
+    }
+    const cleared: ResidueOutcome =
         held === undefined || held.conflicts.length === 0
-            ? { standing: 0 }
-            : await clearConflictResidue({ root: spec.localDir, conflicts: held.conflicts, ignores: held.ignores, log });
+            ? { removed: [], standing: 0 }
+            : await clearConflictResidue({ root: spec.localDir, conflicts: held.conflicts, ignores: held.ignores, log, clones });
     if (cleared.standing > 0) {
         log(
             `${spec.name}: ${plural(cleared.standing, "conflict")} still standing, so this session keeps the rules it was created with rather than being recreated on top of them — a fresh session has no record of what the two ends last agreed on, which would turn every one of those into a collision neither side can win. Settle them and this converges by itself.`,
         );
         return false;
     }
+    // What was just cleared was holding deletions back, and only this session knows to carry them here: the files of a
+    // repository whose clone went are still on this device until it does. Replaced on a later pass, once it has.
+    if (cleared.removed.length > 0) {
+        await flushSession(mutagen, spec.name);
+        return false;
+    }
     // The sweep below reads "absent in the sandbox" as "deleted there", true only of the folder this device has been
     // syncing with. A session moving to another folder would read everything the new one lacks as deleted, and remove
     // this device's build output for it; an empty directory pushed back there costs nothing by comparison.
-    if (!live.every((session) => sameEnds(session, spec))) {
+    if (!sameFolder) {
         return true;
     }
     // Residue nobody has flagged yet matters here for a reason of its own: with no history to compare against, a fresh
@@ -1050,7 +1109,20 @@ export const terminationTargets = (sessions: readonly Pick<LiveSession, "identif
 const convergeSession = async (
     mutagen: string,
     spec: SyncSessionSpec,
-    { log, answers, relabels, held }: { readonly log: Log; readonly answers: () => Promise<boolean>; readonly relabels: RelabelBudget; readonly held: boolean },
+    {
+        log,
+        answers,
+        relabels,
+        held,
+        clones,
+    }: {
+        readonly log: Log;
+        readonly answers: () => Promise<boolean>;
+        readonly relabels: RelabelBudget;
+        readonly held: boolean;
+        // The git bridge's clones in this folder, which a replacement waiting to settle may retire (ignores/residue.ts).
+        readonly clones?: BridgeClones | undefined;
+    },
 ): Promise<boolean> => {
     const listed = readSessions(mutagen, spec.name);
     if (listed === undefined) {
@@ -1097,7 +1169,7 @@ const convergeSession = async (
             );
             return false;
         }
-        if (!(await readyForReplacement(mutagen, spec, sessions, log))) {
+        if (!(await readyForReplacement(mutagen, spec, sessions, log, clones))) {
             return false;
         }
         log(
@@ -1116,12 +1188,12 @@ const convergeSession = async (
 // so a hung transport cannot wedge the pass that was about to replace a session.
 const SWEEP_TIMEOUT_MS = 60_000;
 
-// THE HEAL: read this pairing's conflicts, clear the ones that are only this device's build output standing in the way
-// of a deletion, and ask for a cycle so the deletions it was blocking can land. Everything else is left exactly where it
-// is. `autoHealOff` is the owner's switch over the watcher doing this unprompted, not a fallback for uncertainty —
-// uncertainty is handled by refusing to remove, inside `clearConflictResidue`. `asked` is somebody pressing the button
-// or typing the command, which the switch does not govern: turning off a standing habit is not withholding consent for
-// the thing itself.
+// THE HEAL: read this pairing's conflicts, clear the ones that are only this device's build output (or the git bridge's
+// clone of a repository the sandbox deleted) standing in the way of a deletion, and ask for a cycle so the deletions it
+// was blocking can land. Everything else is left exactly where it is. `autoHealOff` is the owner's switch over the
+// watcher doing this unprompted, not a fallback for uncertainty — uncertainty is handled by refusing to remove, inside
+// `clearConflictResidue`. `asked` is somebody pressing the button or typing the command, which the switch does not
+// govern: turning off a standing habit is not withholding consent for the thing itself.
 export const healDerivedConflicts = async (mutagen: string, pairing: Pairing, log: Log, asked = false): Promise<ResidueOutcome> => {
     const idle = { removed: [], standing: 0 } as const;
     // A copy-first project never has anything removed here on the sandbox's say-so; its deletions are not carried back
@@ -1136,7 +1208,7 @@ export const healDerivedConflicts = async (mutagen: string, pairing: Pairing, lo
     if (held === undefined || held === "unanswered" || held.conflicts.length === 0) {
         return idle;
     }
-    const outcome = await clearConflictResidue({ root: pairing.localDir, conflicts: held.conflicts, ignores: held.ignores, log });
+    const outcome = await clearConflictResidue({ root: pairing.localDir, conflicts: held.conflicts, ignores: held.ignores, log, clones: bridgeClones(pairing) });
     if (outcome.removed.length > 0) {
         await flushSession(mutagen, sessionName(pairingKey(pairing)));
     }

@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import { readdir, rm, stat } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { HISTORY_ROOT, STATE_DIR } from "@intentic/constants";
 import { GIT_GLOBAL_ARGS } from "@intentic/base/git";
@@ -11,6 +11,9 @@ import { type BridgeHold, type BridgeHoldReason, isProjectPairing, type Pairing,
 import { runProcess, runWatched } from "../exec.js";
 import { cutBeyondClone } from "./shallow-sandbox.js";
 import { sshAlias } from "../ssh.js";
+import type { BridgeClones } from "../ignores/residue.js";
+import { baseDir } from "../../config.js";
+import { moveToTrash } from "../../upkeep/trash.js";
 
 // Moves git state, not worktree files, which file sync owns, from the sandbox's real git dirs to the local clone:
 // fetch, then fast-forward. One-way only: local commits or staged work the sandbox lacks freeze the bridge rather
@@ -445,10 +448,13 @@ const fetchFromSandbox = async (
     return false;
 };
 
+// Where a clone's `sandbox` remote points: this repo's git dir in the sandbox, through the pairing's ssh alias.
+const cloneUrl = (alias: string, repo: string): string => `${alias}:${HISTORY_ROOT}/gits/${encodeURIComponent(repo)}`;
+
 // The local clone made ready to follow the sandbox: a git repo, reading modes the sandbox's way, with a `sandbox` remote
 // at this repo's git dir. False when one of those could not be done this pass.
 const prepareClone = async (exec: BridgeExec, alias: string, dir: string, repo: string, log: Log): Promise<boolean> => {
-    const url = `${alias}:/history/gits/${encodeURIComponent(repo)}`;
+    const url = cloneUrl(alias, repo);
     if (!exec.exists(join(dir, ".git"))) {
         // A repo born in the sandbox: file sync delivered its files, this delivers its git-ness.
         if ((await exec.run("git", ["init", "-q"], dir)) === undefined) {
@@ -701,6 +707,62 @@ export const runGitBridge = async (
         await bridgeRepo(exec, alias, pairing.localDir, repo, log, { ...rest, memory, advertised: tip });
     }
     return repos;
+};
+
+/* A CLONE FOR A REPOSITORY THE SANDBOX DELETED (2026-11-30). File sync ignores `.git`, so when the sandbox deletes a
+   repository Mutagen meets this bridge's clone in the folder it was told to remove, scans it as content it never
+   carried, and holds the whole deletion back: the repo's files stay on this device for good, and the next session made
+   from scratch copies them back into /work (ignores/residue.ts says how the heal clears it). A clone may go, into this
+   agent's trash, only while it is plainly the bridge's and holds nothing the sandbox did not have:
+
+   - its `.git` is a directory of its own, not a pointer into a git dir elsewhere;
+   - its one remote is `sandbox`, pointing at this repo in this pairing's sandbox, as `prepareClone` set it: a clone the
+     owner gave a remote of their own (an `origin`) is theirs too;
+   - no ref (a branch, a tag, a stash) holds a commit missing from what it fetched from the sandbox or what the bridge
+     installed, which is where a commit made on this device would be;
+   - nothing is staged, which is a commit being composed (`installFetched` leaves one alone for the same reason).
+
+   Anything git cannot answer reads as "keep". */
+export const retirableClone = async (exec: BridgeExec, alias: string, localDir: string, repo: string): Promise<boolean> => {
+    if (!isSafeRepoId(repo)) {
+        return false;
+    }
+    const dir = join(localDir, repo);
+    if (statOf(join(dir, ".git"))?.isDirectory() !== true) {
+        return false;
+    }
+    const remotes = (await exec.run("git", ["remote"], dir))?.split("\n").filter((line) => line.trim() !== "");
+    if (remotes?.length !== 1 || remotes[0]?.trim() !== "sandbox") {
+        return false;
+    }
+    if ((await exec.run("git", ["remote", "get-url", "sandbox"], dir))?.trim() !== cloneUrl(alias, repo)) {
+        return false;
+    }
+    const own = await exec.run("git", ["rev-list", "--count", "--all", "--not", "--remotes=sandbox", "--glob=refs/intentic/bridged"], dir);
+    if (own?.trim() !== "0") {
+        return false;
+    }
+    return (await exec.run("git", ["diff", "--cached", "--quiet"], dir)) !== undefined;
+};
+
+// The clones in a workspace pairing's folder, for the heal; undefined for a pairing the bridge never runs for (a
+// mirror-only one, a project folder, whose `.git` is the owner's own). A retired clone's `.git` is named in the trash
+// for its folder and repo, so whoever looks there can tell what it was.
+export const bridgeClones = (
+    pairing: Pairing,
+    seams: { readonly exec?: BridgeExec; readonly trash?: (path: string, name: string) => Promise<string> } = {},
+): BridgeClones | undefined => {
+    const { localDir } = pairing;
+    if (pairing.mode !== "sync" || localDir === undefined || isProjectPairing(pairing)) {
+        return undefined;
+    }
+    const exec = seams.exec ?? realBridgeExec;
+    const trash = seams.trash ?? (async (path, name) => await moveToTrash(baseDir, path, Date.now(), name));
+    const alias = sshAlias(pairing.sandboxId);
+    return {
+        retirable: async (repo) => await retirableClone(exec, alias, localDir, repo),
+        retire: async (repo) => await trash(join(localDir, repo, ".git"), `${basename(localDir)}-${repo.replaceAll("/", "-")}.git`),
+    };
 };
 
 // UNDOING THE BRIDGE, for a pairing retired because its sandbox is gone (retire.ts). The bridge added a `sandbox` remote

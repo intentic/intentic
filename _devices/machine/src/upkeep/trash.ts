@@ -24,17 +24,18 @@ export const trashedAt = (name: string): number | undefined => {
 
 export const trashDirOf = (base: string): string => join(base, "trash");
 
-// Moves `path` into the trash as `<stamp>-<name>`, answering where it went. A rename only: a copy across drives would
-// turn "moved" into "duplicated, then deleted", so a path on another drive is refused, and a file Windows holds open
-// (a running binary inside a folder) fails here too, which is what keeps a live program's folder where it is.
-export const moveToTrash = async (base: string, path: string, at: number): Promise<string> => {
+// Moves `path` into the trash as `<stamp>-<name>` (its own name unless one that says more is given), answering where it
+// went. A rename only: a copy across drives would turn "moved" into "duplicated, then deleted", so a path on another
+// drive is refused, and a file Windows holds open (a running binary inside a folder) fails here too, which is what
+// keeps a live program's folder where it is.
+export const moveToTrash = async (base: string, path: string, at: number, name: string = basename(path)): Promise<string> => {
     const trash = trashDirOf(base);
     await mkdir(trash, { recursive: true, mode: 0o700 });
     // Two things of one name moved in one pass (a timer and its `wants` link) must not land on each other.
-    let destination = join(trash, `${trashStamp(at)}-${basename(path)}`);
+    let destination = join(trash, `${trashStamp(at)}-${name}`);
     // one stat per name taken, almost always none
     for (let n = 2; await exists(destination); n += 1) {
-        destination = join(trash, `${trashStamp(at)}-${basename(path)}-${n}`);
+        destination = join(trash, `${trashStamp(at)}-${name}-${n}`);
     }
     try {
         await rename(path, destination);

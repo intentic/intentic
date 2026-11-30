@@ -1,15 +1,19 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
+import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { IGNORES } from "../ssh.js";
+import { basename, join } from "node:path";
+import type { Pairing } from "../config.js";
+import { bridgeClones, realBridgeExec, retirableClone } from "../bridge/git-bridge.js";
+import { IGNORES, sshAlias } from "../ssh.js";
 import { carryState } from "../mutagen-move.js";
 import {
     absentInSandbox,
     absentProbeArgv,
     clearConflictResidue,
     findDerivedHusks,
+    type HealConflict,
     ignoreMatcher,
     isDerivedHusk,
     isSafeRelativePath,
@@ -333,5 +337,207 @@ describe("carryState", () => {
         } finally {
             await rm(root, { recursive: true, force: true });
         }
+    });
+});
+
+// (2026-11-30) A repository deleted in the sandbox kept coming back. The git bridge keeps a clone in every repository
+// folder on this device, file sync ignores `.git`, and so Mutagen held the whole deletion back as a conflict: every file
+// stayed here, and the next session made from scratch copied them all into /work again. These hold the heal to the one
+// way out it is given: the clone goes to the trash only while it is plainly the bridge's and holds nothing the sandbox
+// did not have, and the synced files are left for Mutagen. Real git, on throwaway folders.
+
+const SANDBOX = "sandbox-0738cd6b5027-intentic-dev";
+const ALIAS = sshAlias(SANDBOX);
+const silent = (): void => {};
+
+const git = (dir: string, ...args: string[]): string =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+        cwd: dir,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+    });
+
+// A synced folder holding `site/` as the bridge leaves it: the repo's files, and a clone whose `sandbox` remote points at
+// the sandbox's git dir and whose remote-tracking ref is where the sandbox's history last was.
+const bridgedFolder = async (): Promise<{ readonly root: string; readonly site: string }> => {
+    const root = await mkdtemp(join(tmpdir(), "deleted-repo-"));
+    scratch = root;
+    const site = join(root, "site");
+    await mkdir(join(site, "_apps", "landing"), { recursive: true });
+    await writeFile(join(site, "package.json"), `{"name":"site"}\n`);
+    await writeFile(join(site, "_apps", "landing", "index.astro"), `<h1>hi</h1>\n`);
+    git(site, "init", "-q", "-b", "main");
+    git(site, "remote", "add", "sandbox", `${ALIAS}:/history/gits/site`);
+    git(site, "add", "-A");
+    git(site, "commit", "-qm", "chore: starter site");
+    git(site, "update-ref", "refs/remotes/sandbox/main", "HEAD");
+    git(site, "update-ref", "refs/intentic/bridged/main", "HEAD");
+    return { root, site };
+};
+
+describe("retirableClone", () => {
+    it("is true for a clone that holds only what it fetched from the sandbox", async () => {
+        const { root } = await bridgedFolder();
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(true);
+    });
+
+    it("is false once the clone carries a commit made on this device", async () => {
+        const { root, site } = await bridgedFolder();
+        await writeFile(join(site, "mine.md"), "mine\n");
+        git(site, "add", "mine.md");
+        git(site, "commit", "-qm", "mine");
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);
+    });
+
+    it("is false for a stash, a tag on local work, or something staged", async () => {
+        const { root, site } = await bridgedFolder();
+        await writeFile(join(site, "package.json"), `{"name":"site","edited":true}\n`);
+        git(site, "stash", "-q");
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);
+        git(site, "stash", "drop", "-q");
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(true);
+        await writeFile(join(site, "tagged.md"), "kept by a tag\n");
+        git(site, "add", "tagged.md");
+        git(site, "commit", "-qm", "tagged");
+        git(site, "tag", "mine");
+        git(site, "reset", "-q", "--hard", "refs/remotes/sandbox/main");
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);
+        git(site, "tag", "-d", "mine");
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(true);
+        await writeFile(join(site, "staged.md"), "half a commit\n");
+        git(site, "add", "staged.md");
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);
+    });
+
+    it("is false for a clone the owner gave a remote of their own, or one pointing at another sandbox", async () => {
+        const { root, site } = await bridgedFolder();
+        git(site, "remote", "add", "origin", "https://example.com/site.git");
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);
+        git(site, "remote", "remove", "origin");
+        expect(await retirableClone(realBridgeExec, sshAlias("sandbox-other-intentic-dev"), root, "site")).toBe(false);
+    });
+
+    it("is false where `.git` is a pointer into a git dir elsewhere", async () => {
+        const { root, site } = await bridgedFolder();
+        await rename(join(site, ".git"), join(root, "moved.git"));
+        await writeFile(join(site, ".git"), `gitdir: ${join(root, "moved.git")}\n`);
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "site")).toBe(false);
+    });
+
+    it("refuses a repository id that could leave the folder", async () => {
+        const { root } = await bridgedFolder();
+        expect(await retirableClone(realBridgeExec, ALIAS, root, "../site")).toBe(false);
+    });
+});
+
+describe("the heal, for a repository the sandbox deleted", () => {
+    const pairing = (localDir: string, extra: Partial<Pairing> = {}): Pairing => ({
+        sandboxUrl: "https://sandbox-0738cd6b5027.intentic.dev",
+        sandboxId: SANDBOX,
+        mode: "sync",
+        localDir,
+        ...extra,
+    });
+
+    // Moves into a trash beside the folder, as the agent's own trash would, and records the name it was given.
+    const trashBeside = (root: string) => {
+        const names: string[] = [];
+        const trash = async (path: string, name: string): Promise<string> => {
+            names.push(name);
+            const destination = join(root, "..", `${basename(root)}-trash-${name}`);
+            await rename(path, destination);
+            return destination;
+        };
+        return { names, trash };
+    };
+
+    // The conflict as Mutagen 0.18.1 reported it on the owner's PC: the device holds `site/.git` (untracked), the
+    // sandbox deleted `site`. The row calls the repository a creation (mutagen.ts changeKind), so it reads as two copies.
+    const siteConflict = (untracked: readonly string[] = ["site/.git"]): HealConflict => ({
+        path: "site",
+        local: "created",
+        sandbox: "deleted",
+        nature: "both-edited",
+        untracked,
+    });
+
+    it("moves the clone and the build output out of the deletion's way, and leaves the synced files to Mutagen", async () => {
+        const { root, site } = await bridgedFolder();
+        await mkdir(join(site, "_apps", "landing", "node_modules", "astro"), { recursive: true });
+        await writeFile(join(site, "_apps", "landing", "node_modules", "astro", "index.js"), "1\n");
+        const { names, trash } = trashBeside(root);
+        const said: string[] = [];
+        const outcome = await clearConflictResidue({
+            root,
+            ignores: IGNORES,
+            log: (line) => said.push(line),
+            conflicts: [siteConflict(["site/.git", "site/_apps/landing/node_modules"])],
+            clones: bridgeClones(pairing(root), { trash }),
+        });
+        expect(outcome).toEqual({ removed: ["site/.git", "site/_apps/landing/node_modules"], standing: 0 });
+        expect(existsSync(join(site, ".git"))).toBe(false);
+        expect(existsSync(join(site, "_apps", "landing", "node_modules"))).toBe(false);
+        // Mutagen's to delete, only as it still finds them unmodified.
+        expect(existsSync(join(site, "package.json"))).toBe(true);
+        expect(names).toEqual([`${basename(root)}-site.git`]);
+        expect(said.join("\n")).toContain("site: the sandbox deleted it");
+    });
+
+    it("moves nothing when the clone holds work of this device's, and leaves the conflict standing", async () => {
+        const { root, site } = await bridgedFolder();
+        await writeFile(join(site, "mine.md"), "mine\n");
+        git(site, "add", "mine.md");
+        git(site, "commit", "-qm", "mine");
+        await mkdir(join(site, "node_modules"), { recursive: true });
+        const { names, trash } = trashBeside(root);
+        const outcome = await clearConflictResidue({
+            root,
+            ignores: IGNORES,
+            log: silent,
+            conflicts: [siteConflict(["site/.git", "site/node_modules"])],
+            clones: bridgeClones(pairing(root), { trash }),
+        });
+        expect(outcome).toEqual({ removed: [], standing: 1 });
+        expect(names).toEqual([]);
+        expect(existsSync(join(site, ".git"))).toBe(true);
+        expect(existsSync(join(site, "node_modules"))).toBe(true);
+    });
+
+    it("leaves it standing when something private or unknown sits beside the clone", async () => {
+        const { root, site } = await bridgedFolder();
+        await writeFile(join(site, ".env.local"), "API_KEY=secret\n");
+        const { names, trash } = trashBeside(root);
+        for (const untracked of [
+            ["site/.git", "site/.env.local"],
+            ["site/.git", "site/.git/hooks"],
+            ["elsewhere/.git"],
+        ]) {
+            const outcome = await clearConflictResidue({ root, ignores: IGNORES, log: silent, conflicts: [siteConflict(untracked)], clones: bridgeClones(pairing(root), { trash }) });
+            expect(outcome).toEqual({ removed: [], standing: 1 });
+        }
+        expect(names).toEqual([]);
+        expect(existsSync(join(site, ".git"))).toBe(true);
+    });
+
+    it("leaves it standing when the sandbox did not delete the folder, or a real change sits among the device's", async () => {
+        const { root } = await bridgedFolder();
+        const { names, trash } = trashBeside(root);
+        const kept = [
+            { ...siteConflict(), sandbox: "modified" as const },
+            // `untracked` is absent whenever one of the device's changes is real (mutagen.ts untrackedOf).
+            { path: "site", local: "modified" as const, sandbox: "deleted" as const, nature: "both-edited" as const },
+        ];
+        const outcome = await clearConflictResidue({ root, ignores: IGNORES, log: silent, conflicts: kept, clones: bridgeClones(pairing(root), { trash }) });
+        expect(outcome).toEqual({ removed: [], standing: 2 });
+        expect(names).toEqual([]);
+    });
+
+    it("never touches a project folder's repository, which is the owner's own", async () => {
+        const { root } = await bridgedFolder();
+        expect(bridgeClones(pairing(root, { project: true }))).toBeUndefined();
+        expect(bridgeClones(pairing(root, { mode: "mirror" }))).toBeUndefined();
+        const outcome = await clearConflictResidue({ root, ignores: IGNORES, log: silent, conflicts: [siteConflict()], clones: undefined });
+        expect(outcome).toEqual({ removed: [], standing: 1 });
+        expect(await readdir(join(root, "site"))).toContain(".git");
     });
 });

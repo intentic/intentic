@@ -1,4 +1,5 @@
 import { readdir, rm } from "node:fs/promises";
+import { errorMessage } from "@intentic/base/errors";
 import { join, posix } from "node:path";
 import type { Log } from "@intentic/local-agent";
 import { clearableOnDevice, type DeviceConflict } from "@intentic/sandbox-contract/schemas/devices";
@@ -168,42 +169,137 @@ export interface ResidueOutcome {
     readonly standing: number;
 }
 
-// THE HEAL. Clears the residue behind every conflict that is derived-leftover on this device's side, and leaves every
-// other conflict exactly where it is. Mutagen's own report says which is which, but it is not taken at its word: each
-// path is re-read from disk here, so a report that has gone stale between the read and the removal costs nothing.
+// What the heal reads of a conflict: the row a report shows, and, when ALL this device's side did there was hold content
+// the session ignores, every such path Mutagen named (mutagen.ts untrackedOf). Never put in a report.
+export interface HealConflict extends DeviceConflict {
+    readonly untracked?: readonly string[];
+}
+
+// THE GIT BRIDGE'S CLONES in a workspace pairing's folder (bridge/git-bridge.ts), by repository id relative to the sync
+// root. Absent where nothing in the folder is the bridge's: a project pairing's folder is the owner's own repository.
+export interface BridgeClones {
+    // Whether the clone is plainly the bridge's and holds nothing the sandbox did not have.
+    readonly retirable: (repo: string) => Promise<boolean>;
+    // Its `.git` out of the folder and into this agent's trash; answers where it went.
+    readonly retire: (repo: string) => Promise<string>;
+}
+
+// A REPOSITORY THE SANDBOX DELETED (2026-11-30). The bridge keeps a clone in every repository folder, file sync ignores
+// `.git`, and so Mutagen scans the clone as untracked and holds the WHOLE deletion back as a conflict: every file of the
+// repo stays on this device, and nothing settles it. A session made from scratch afterwards (a release's new rules)
+// has no record of the deletion and copies the repo back into /work, which is how a starter `site/` an owner deleted
+// kept coming back after updates. The clone is this agent's own doing, though, like a build's `node_modules`: so where
+// a repository folder (or a folder holding repository folders) is gone from the sandbox and all this device holds there
+// besides its synced files is bridge clones and build output, those go: each clone only once the bridge says it holds
+// nothing the sandbox did not have, and into the trash rather than deleted. The synced files stay for Mutagen, which
+// deletes them only as it still finds them, unmodified since the two ends last agreed: an edit made here keeps them.
+// Undefined when the conflict is not that shape, which leaves it to a person.
+const deletedRepoBlockers = (
+    conflict: HealConflict,
+    ignored: (path: string) => boolean,
+): { readonly clones: readonly string[]; readonly derived: readonly string[] } | undefined => {
+    const { path: root, untracked } = conflict;
+    if (conflict.sandbox !== "deleted" || !isSafeRelativePath(root) || untracked === undefined) {
+        return undefined;
+    }
+    const clones: string[] = [];
+    const derived: string[] = [];
+    for (const path of untracked) {
+        if (!isSafeRelativePath(path) || !(path === root || path.startsWith(`${root}/`))) {
+            return undefined;
+        }
+        const segments = path.split("/");
+        const repository = segments.indexOf(REPOSITORY);
+        if (repository === segments.length - 1 && repository > 0) {
+            clones.push(segments.slice(0, -1).join("/"));
+        } else if (repository === -1 && ignored(path)) {
+            derived.push(path);
+        } else {
+            return undefined;
+        }
+    }
+    return clones.length === 0 ? undefined : { clones, derived };
+};
+
+// The blockers of one deleted repository gone, all or nothing as far as this agent can tell beforehand: every clone is
+// asked first, and none moves unless all may. Answers what went, each named in the log; empty when nothing did.
+const retireDeletedRepo = async (
+    root: string,
+    blockers: { readonly clones: readonly string[]; readonly derived: readonly string[] },
+    clones: BridgeClones,
+    log: Log,
+): Promise<string[]> => {
+    for (const repo of blockers.clones) {
+        // asked one at a time, as the bridge runs its git
+        if (!(await clones.retirable(repo))) {
+            return [];
+        }
+    }
+    const gone: string[] = [];
+    for (const repo of blockers.clones) {
+        try {
+            // sequenced so a failure names one repository
+            const where = await clones.retire(repo);
+            gone.push(posix.join(repo, REPOSITORY));
+            log(
+                `  ${repo}: the sandbox deleted it, and the git bridge's clone here was all that held that deletion back on this device; it held nothing the sandbox did not have, so its history went to ${where} and file sync can remove the rest`,
+            );
+        } catch (error) {
+            log(`  ${repo}: the sandbox deleted it, but the git bridge's clone here could not be moved out of the way (${errorMessage(error)}); left as it is`);
+            return gone;
+        }
+    }
+    for (const path of blockers.derived) {
+        // sequenced so a failure names one path
+        if (await removeResidue(root, path)) {
+            gone.push(path);
+        }
+    }
+    return gone;
+};
+
+// A derived-leftover conflict's directory removed, when the disk agrees it holds nothing but build output: true when it
+// went. One path at a time, so a stale report cannot remove the next one.
+const clearHusk = async (root: string, path: string, ignored: (path: string) => boolean): Promise<boolean> =>
+    // The report said residue and the disk says otherwise: something real arrived since. Left for a person.
+    (await isDerivedHusk(root, path, ignored)) && (await removeResidue(root, path));
+
+// THE HEAL. Clears the residue behind every conflict that is derived-leftover on this device's side, and the bridge's
+// clone of a repository the sandbox deleted, and leaves every other conflict exactly where it is. Mutagen's own report
+// says which is which, but it is not taken at its word: each path is re-read from disk here (and each clone asked of
+// git), so a report that has gone stale between the read and the removal costs nothing.
 export const clearConflictResidue = async (args: {
     readonly root: string;
-    readonly conflicts: readonly DeviceConflict[];
+    readonly conflicts: readonly HealConflict[];
     readonly ignores: readonly string[];
     readonly log: Log;
+    readonly clones?: BridgeClones | undefined;
 }): Promise<ResidueOutcome> => {
+    const { root, clones, log } = args;
     const ignored = ignoreMatcher(args.ignores);
-    const removed: string[] = [];
+    const husks: string[] = [];
+    const retired: string[] = [];
     let standing = 0;
     for (const conflict of args.conflicts) {
-        if (!clearableOnDevice(conflict) || !isSafeRelativePath(conflict.path)) {
-            standing += 1;
-            continue;
-        }
-        // one path at a time, and a stale report must not remove the next one
-        if (!(await isDerivedHusk(args.root, conflict.path, ignored))) {
-            // The report said residue and the disk says otherwise: something real arrived since. Left for a person.
-            standing += 1;
-            continue;
-        }
-        // sequenced so a failure names one path
-        if (await removeResidue(args.root, conflict.path)) {
-            removed.push(conflict.path);
+        const clearable = clearableOnDevice(conflict) && isSafeRelativePath(conflict.path);
+        const blockers = clearable || clones === undefined ? undefined : deletedRepoBlockers(conflict, ignored);
+        // sequenced: one path, or one repository, at a time
+        if (clearable && (await clearHusk(root, conflict.path, ignored))) {
+            husks.push(conflict.path);
+        } else if (blockers !== undefined && clones !== undefined) {
+            const gone = await retireDeletedRepo(root, blockers, clones, log);
+            retired.push(...gone);
+            standing += gone.length === 0 ? 1 : 0;
         } else {
             standing += 1;
         }
     }
-    if (removed.length > 0) {
-        args.log(
-            `  cleared build output this device had left in ${removed.length} director${removed.length === 1 ? "y" : "ies"} the sandbox deleted, which was holding those deletions back: ${removed.join(", ")}`,
+    if (husks.length > 0) {
+        log(
+            `  cleared build output this device had left in ${husks.length} director${husks.length === 1 ? "y" : "ies"} the sandbox deleted, which was holding those deletions back: ${husks.join(", ")}`,
         );
     }
-    return { removed, standing };
+    return { removed: [...husks, ...retired], standing };
 };
 
 // THE SWEEP. The same removal, found by walking rather than by waiting for Mutagen to flag it. Run where a session is
