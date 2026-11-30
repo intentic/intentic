@@ -64,6 +64,8 @@ import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
 import { useT } from "@intentic/ui/i18n";
 import OsBar from "./os/OsBar.vue";
 import { osShell } from "./os/osShell";
+import { useAuth } from "../client/auth/useAuth";
+import { activeSandboxId } from "../app/storage/activeSandbox";
 
 // The tiles themselves, and every badge on them, are rail/sectionTiles.ts's, shared with the phone's rail.
 const t = useT();
@@ -75,6 +77,13 @@ const os = osShell();
 if (!os) {
     useHomeCommand(true);
 }
+// Whether the rail has a sandbox's apps to hold. Off Intentic OS always: with no sandbox open the rail unrolls onto the
+// sandboxes (MasterRail.vue) instead. On it the rail never unrolls, so signed out, or before a sandbox is open, every
+// section's address falls back to Home (lib/routes/links.ts `here`), and all of them lit up at once as the page on
+// screen (2026-11-30). With no sandbox there are no apps: the rail keeps only what is the reader's own (a sign-in under
+// way, this device's signals).
+const { user } = useAuth();
+const sandboxApps = computed(() => !os || (user.value !== null && activeSandboxId.value !== undefined));
 
 // The hover: the name alone, or the name as a card's headline over what the tile is carrying. A warning or danger badge
 // lends the headline its dot, since that tone marks a standing state rather than a count.
@@ -325,7 +334,7 @@ useGettingStarted();
                 <span v-if="!os || presenceOthers.length > 0" class="my-1 icon-rail-divider h-px bg-line"></span>
 
                 <!-- Bands (Work/Judge/Know) are separated by whitespace, not lines: the one hairline marks the real boundary, identity above the sections. What the sandbox is running is the tools' at the foot, not a band's. -->
-                <div class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">
+                <div v-if="sandboxApps" class="icon-rail-nav scrollbar-none flex flex-col items-center overflow-y-auto overscroll-contain">
                     <template v-for="(band, at) in tileBands" :key="band.group.id">
                         <!-- Air where a hairline used to be; aria-hidden, since the tiles already carry their own labels. -->
                         <span v-if="at > 0" class="icon-rail-band" aria-hidden="true"></span>
@@ -397,36 +406,38 @@ useGettingStarted();
                  long as any of that is left (gettingStarted/). -->
                 <!-- What runs for the reader meanwhile (a sign-in, this PC's setup, a sandbox's): Home holds their pages. -->
                 <RailProcesses v-if="!isGuest" sandbox-rail />
-                <GettingStartedRing v-if="!isGuest" />
-                <RailMore v-if="!isGuest" :tiles="moreTiles" />
+                <template v-if="sandboxApps">
+                    <GettingStartedRing v-if="!isGuest" />
+                    <RailMore v-if="!isGuest" :tiles="moreTiles" />
 
-                <!-- Every "add" here writes to the sandbox's own configuration or clones into /work, never platform storage. A
+                    <!-- Every "add" here writes to the sandbox's own configuration or clones into /work, never platform storage. A
                  guest or anyone below a maintainer connects nothing: what this box can reach is the operator's decision. -->
-                <button
-                    v-if="!isGuest && maker"
-                    type="button"
-                    :class="ui.addTile(`icon-rail-tile rounded-lg hover:bg-overlay`)"
-                    data-rail-key="rail:new-agent"
-                    :aria-label="words.newAgent"
-                    v-tooltip.right="words.newAgent"
-                    @click="startAgent()"
-                >
-                    <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
-                </button>
-                <RouterLink
-                    v-else-if="connects"
-                    :to="here(page.capabilities())"
-                    :class="[
-                        ui.addTile(`icon-rail-tile ui-row-select-horizontal rounded-lg hover:bg-overlay`),
-                        { 'ui-row-select-on text-link': isPage(route, `capabilities`) },
-                    ]"
-                    data-rail-key="section:capabilities"
-                    data-rail-into="sections"
-                    :aria-label="t(`shell.words.addCapability`)"
-                    v-tooltip.right="t(`shell.words.addCapability`)"
-                >
-                    <RailIcon section="capabilities" class="icon-rail-glyph" />
-                </RouterLink>
+                    <button
+                        v-if="!isGuest && maker"
+                        type="button"
+                        :class="ui.addTile(`icon-rail-tile rounded-lg hover:bg-overlay`)"
+                        data-rail-key="rail:new-agent"
+                        :aria-label="words.newAgent"
+                        v-tooltip.right="words.newAgent"
+                        @click="startAgent()"
+                    >
+                        <Icon name="plus" class="icon-rail-glyph" aria-hidden="true" />
+                    </button>
+                    <RouterLink
+                        v-else-if="connects"
+                        :to="here(page.capabilities())"
+                        :class="[
+                            ui.addTile(`icon-rail-tile ui-row-select-horizontal rounded-lg hover:bg-overlay`),
+                            { 'ui-row-select-on text-link': isPage(route, `capabilities`) },
+                        ]"
+                        data-rail-key="section:capabilities"
+                        data-rail-into="sections"
+                        :aria-label="t(`shell.words.addCapability`)"
+                        v-tooltip.right="t(`shell.words.addCapability`)"
+                    >
+                        <RailIcon section="capabilities" class="icon-rail-glyph" />
+                    </RouterLink>
+                </template>
 
                 <!-- The foot, held together at the bottom and growing upward: what this device and Intentic are doing, the
                  sandbox's tools (the terminal and Browsers fixed, a standing state over them only while it holds), then the
@@ -434,7 +445,7 @@ useGettingStarted();
                 <div class="mt-auto flex flex-col items-center" style="gap: var(--icon-rail-gap)">
                     <div class="flex flex-col items-center" style="gap: var(--icon-rail-gap)">
                         <RailSignals />
-                        <RailTools />
+                        <RailTools v-if="sandboxApps" />
                     </div>
                     <!-- On Intentic OS the account stands at the bar's right end instead (os/OsBar.vue). -->
                     <AccountPanel v-if="!os" />
