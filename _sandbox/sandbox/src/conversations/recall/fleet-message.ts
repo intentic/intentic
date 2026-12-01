@@ -204,7 +204,10 @@ const deliveredAs = (services: Services, to: string, from: string | undefined, s
 const deliver = async (services: Services, entry: PersistedAgent, from: string | undefined, message: string, starts: StartWindow, waiting: boolean): Promise<MessageOutcome> => {
     const sender = from ?? UNSTAMPED;
     const outside = messageTaint({ entry: (id) => services.agents.entry(id), taintOf: conversationTaintSource }, from, entry.id);
-    const text = peerMessagePrompt({ from: sender, title: entry.social.title?.text, message });
+    // The sender's own title, not the target's: `entry` is who it is said to, and its title read as the sender's until
+    // 2026-12-01, so each side of an exchange saw the other's words under its own task.
+    const title = from === undefined ? undefined : services.agents.entry(from)?.social.title?.text;
+    const text = peerMessagePrompt({ from: sender, title, message });
     // A live turn takes it between tool calls, which costs nothing and lands sooner than a turn of its own would.
     if ((await services.turns.steer(entry.id, { text, voice: "agent", ...opt("outside", outside) })) === true) {
         services.logger.info({ from, to: entry.id }, "fleet message: steered into the live turn");

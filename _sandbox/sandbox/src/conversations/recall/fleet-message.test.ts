@@ -142,6 +142,23 @@ describe("the answer a message gets", () => {
         expect(started).toEqual([]);
     });
 
+    // On 2026-12-01 a camera task's question reached the CI fixer under the CI fixer's own title, and its answer came
+    // back under the camera task's: the label is who said it, never who hears it.
+    test("the words carry the sender's own title, not the target's", async () => {
+        const fleet = await idleTarget();
+        await beginTurn(fleet.conversations, { conversationId: "sender", isolated: false, prompt: "Port the parser", profile: { agent: "claude", harness: "native" } }, 3);
+        const steers: string[] = [];
+        const { services } = messageDaemon(fleet);
+        const steer = async (_id: string, words: { readonly text: string }): Promise<boolean> => {
+            steers.push(words.text);
+            return true;
+        };
+        await messageConversation({ ...services, turns: { ...services.turns, steer } }, "sender", "target", "the lockfile is mine", { spend: async () => false });
+        const sender = fleet.agents.entry("sender")?.social.title?.text ?? "";
+        expect(sender).not.toBe(fleet.agents.entry("target")?.social.title?.text);
+        expect(steers[0]?.split("\n")[0]).toBe(`Message from another conversation in this workspace: \`sender\` ("${sender}").`);
+    });
+
     // A spent allowance whose window is known shut refuses any turn at the door within seconds: the message waits for
     // the reopen instead of opening a turn that cannot run, and says so.
     test("a target held behind a spent allowance queues the message and says what it waits for", async () => {
