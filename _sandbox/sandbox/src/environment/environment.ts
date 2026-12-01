@@ -2,15 +2,23 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { queueOnFile } from "@intentic/base/fs";
-import type { Environment, EnvironmentRecurring, EnvironmentRuntimeDecision } from "@intentic/sandbox-contract/schemas/environment";
+import type {
+    Environment,
+    EnvironmentRecurring,
+    EnvironmentRuntimeDecision,
+    InstallOwner,
+    RuntimeInstall,
+} from "@intentic/sandbox-contract/schemas/environment";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Services } from "../composition.js";
 import { cacheProblem } from "./apt-cache-rule.js";
 import { AUTO_MARKER, autoDraftedTools, draftContent, draftFileName, named, stepFor } from "./auto-drafts.js";
 import { containerBornAtMs, installLive } from "./drift.js";
+import { adviseInstall, groupInstalls, isStale } from "./advice/install-advice.js";
 import { composeEnvironment, containerFacts, customPath, runningBuild, writeComposed } from "./overlay.js";
 import { type OverlayBlock, renderBlocks, splitBlocks, uniqueBlocks } from "./overlay-blocks.js";
 import { statePath } from "../state-paths.js";
+import { opt } from "../opt.js";
 
 // Overlay Dockerfile composed from the pinned FROM, each capability's fragment, and the owner-approved custom section.
 // Agents propose custom-section content only; the owner-gated approve route stores it as custom. An outside executor
@@ -131,6 +139,8 @@ const runtimeAttention = async (services: Services, baked: string): Promise<Pick
     const born = await containerBornAtMs().catch(() => undefined);
     const drift = ledger.drift !== undefined && born !== undefined && Math.abs(ledger.drift.bornAt - born) < SAME_BIRTH_MS ? ledger.drift : undefined;
     const drafted = new Set(await autoDraftedTools(services));
+    const owners = new Map((ledger.owners?.found ?? []).map((owner) => [owner.tool, owner]));
+    const now = Date.now();
     const recurring: EnvironmentRecurring[] = [];
     for (const entry of ledger.installs) {
         if (named(baked, entry.tool)) {
@@ -140,26 +150,57 @@ const runtimeAttention = async (services: Services, baked: string): Promise<Pick
         if (entry.sessions.length < 2 && !live) {
             continue;
         }
-        const step = stepFor(entry);
-        recurring.push({
-            tool: entry.tool,
-            kind: entry.kind,
-            sessions: entry.sessions.length,
-            sessionIds: entry.sessions,
-            commands: entry.commands,
-            lastAt: entry.lastAt,
-            live,
-            ...(drafted.has(entry.tool) ? { drafted: true } : {}),
-            ...(entry.declinedAt !== undefined ? { declined: true } : {}),
-            ...(step === undefined ? {} : { step }),
-        });
+        recurring.push(recurringRow(entry, { live, drafted: drafted.has(entry.tool), owner: owners.get(entry.tool), now, titles: sessionTitles(services, entry.sessions) }));
     }
-    // Answered entries sink before the cap: a dismissal must not spend a slot an undecided install still needs.
-    recurring.sort((left, right) => Number(left.declined ?? false) - Number(right.declined ?? false) || right.lastAt - left.lastAt);
+    // Answered entries sink before the cap, and stale ones with them: neither must spend a slot an undecided install
+    // still needs.
+    const sunk = (entry: EnvironmentRecurring): number => (entry.declined === true ? 2 : entry.stale === true ? 1 : 0);
+    recurring.sort((left, right) => sunk(left) - sunk(right) || right.lastAt - left.lastAt);
+    const shown = recurring.slice(0, RECURRING_SHOWN);
+    // Grouped after the cap, so a batch is only what the card actually carries.
+    const groups = groupInstalls(shown.map((entry) => ({ tool: entry.tool, commands: entry.commands ?? [] })));
     return {
-        ...(drift !== undefined ? { drift } : {}),
-        ...(recurring.length > 0 ? { recurring: recurring.slice(0, RECURRING_SHOWN) } : {}),
+        ...opt("drift", drift),
+        ...opt("recurring", shown.length === 0 ? undefined : shown.map((entry) => ({ ...entry, ...opt("group", groups.get(entry.tool)) }))),
     };
+};
+
+interface RowFacts {
+    readonly live: boolean;
+    readonly drafted: boolean;
+    readonly owner: InstallOwner | undefined;
+    readonly now: number;
+    readonly titles: Record<string, string> | undefined;
+}
+
+// One ledger entry as the card shows it: its evidence, its answer if it has one, and the advice if it has none.
+const recurringRow = (entry: RuntimeInstall, { live, drafted, owner, now, titles }: RowFacts): EnvironmentRecurring => {
+    const answered = drafted || entry.declinedAt !== undefined;
+    const facts = { sessions: entry.sessions.length, live, lastAt: entry.lastAt, answered, owner };
+    return {
+        tool: entry.tool,
+        kind: entry.kind,
+        sessions: entry.sessions.length,
+        sessionIds: entry.sessions,
+        commands: entry.commands,
+        lastAt: entry.lastAt,
+        live,
+        ...opt("drafted", drafted ? true : undefined),
+        ...opt("declined", entry.declinedAt === undefined ? undefined : true),
+        ...opt("step", stepFor(entry)),
+        ...opt("advice", adviseInstall(facts, now)),
+        ...opt("stale", !answered && isStale(facts, now) ? true : undefined),
+        ...opt("sessionTitles", titles),
+    };
+};
+
+// The installing sessions by the titles the board shows them under, archived ones included; none known reads as absent.
+const sessionTitles = (services: Services, ids: readonly string[]): Record<string, string> | undefined => {
+    const titled = ids.flatMap((id) => {
+        const title = services.agents.get(id)?.title;
+        return title === undefined || title === "" ? [] : [[id, title] as const];
+    });
+    return titled.length === 0 ? undefined : Object.fromEntries(titled);
 };
 
 export const readEnvironment = async (services: Services): Promise<Environment> => {
@@ -179,9 +220,9 @@ export const readEnvironment = async (services: Services): Promise<Environment> 
     // Approved contains custom by composition, so one string answers "already baked or already approved".
     const attention = await runtimeAttention(services, `${custom?.content ?? ""}\n${approved?.content ?? ""}`);
     return {
-        ...(proposal !== undefined ? { proposal } : {}),
-        ...(custom !== undefined ? { custom } : {}),
-        ...(approved !== undefined ? { approved } : {}),
+        ...opt("proposal", proposal),
+        ...opt("custom", custom),
+        ...opt("approved", approved),
         ...containerFacts(services.config.sandbox),
         ...attention,
     };

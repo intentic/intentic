@@ -45,11 +45,18 @@ const offered = demoEnvironment({ proposal: true }).proposal;
 
 const proposalShown = (): boolean => !demoQuiet(`proposal`) && !state.approved && !state.rejected;
 
-// Each runtime install with the owner's answer on it: adopted is drafted, dismissed is declined until restored.
+// Each runtime install with the owner's answer on it: adopted is drafted, dismissed is declined until restored, and an
+// answered one is advised no further and no longer folded as stale, as the daemon does.
 const withDecisions = (recurring: Environment[`recurring`]): Environment[`recurring`] =>
     recurring?.map((install) => {
         const decision = state.decisions.get(install.tool);
-        return { ...install, drafted: decision === `adopt` || install.drafted, declined: decision === `dismiss` || undefined };
+        const drafted = decision === `adopt` || install.drafted;
+        const declined = decision === `dismiss` || undefined;
+        if (drafted !== true && declined !== true) {
+            return { ...install, drafted, declined };
+        }
+        const { advice: _advice, stale: _stale, ...answered } = install;
+        return { ...answered, drafted, declined };
     });
 
 export const environmentNow = (): Environment => {

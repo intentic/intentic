@@ -2055,6 +2055,10 @@
     {
       "type": "{ compositions?: { at: number; blocks: { hash: string; name: string }[]; hash: string }[]; drift?: { apt: string[]; at: number; bornAt: number; paths: string[] }; installs: ({ commands: string[]; count: number; declinedAt?: number; firstAt: number; kind: \"apt\" | \"pip\" | \"cargo\" | \"npm\" | \"rustup-target\" | \"playwright\" | \"gem\" | \"pipx\" | \"go\" | \"other\"; lastAt: number; sessions: string[]; tool: string })[]; offered?: { at: number; hash: string; install?: string; tool: string }[]; settled?: { at: number; hash: string; tool: string }[] }",
       "since": "v1.332.0"
+    },
+    {
+      "type": "{ compositions?: { at: number; blocks: { hash: string; name: string }[]; hash: string }[]; drift?: { apt: string[]; at: number; bornAt: number; paths: string[] }; installs: ({ commands: string[]; count: number; declinedAt?: number; firstAt: number; kind: \"apt\" | \"pip\" | \"cargo\" | \"npm\" | \"rustup-target\" | \"playwright\" | \"gem\" | \"pipx\" | \"go\" | \"other\"; lastAt: number; sessions: string[]; tool: string })[]; offered?: { at: number; hash: string; install?: string; tool: string }[]; owners?: { at: number; found: { image: boolean; path: string; tool: string }[] }; settled?: { at: number; hash: string; tool: string }[] }",
+      "since": "unreleased"
     }
   ],
   "workspace:.intentic/records/secret-uses.json": [

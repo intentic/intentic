@@ -65,8 +65,18 @@ export const EnvironmentOfferSchema = z.object({
     install: z.string().optional(),
 });
 export type EnvironmentOffer = z.infer<typeof EnvironmentOfferSchema>;
+// A file in the workspace that installs a ledger tool itself, found by the drift sweep (install-owners.ts): a script
+// (`image: false`), which puts it back whenever a run needs it, or a project's own Dockerfile (`image: true`), which
+// installs it for that project's image rather than this sandbox's. `path` is workspace-relative.
+export const InstallOwnerSchema = z.object({ tool: z.string(), path: z.string(), image: z.boolean() });
+export type InstallOwner = z.infer<typeof InstallOwnerSchema>;
+// The sweep's last look for those files, replaced whole each pass: the repo can drop an install as well as add one.
+export const InstallOwnersSchema = z.object({ at: z.number(), found: z.array(InstallOwnerSchema) });
+export type InstallOwners = z.infer<typeof InstallOwnersSchema>;
 export const RuntimeInstallsFileSchema = z.object({
     installs: z.array(RuntimeInstallSchema),
+    // Absent on a ledger written before the sweep looked for them.
+    owners: InstallOwnersSchema.optional(),
     // The last drift snapshot, persisted so a daemon restart does not blank the card until the next sweep.
     drift: EnvironmentDriftSchema.optional(),
     // Drafts already answered, newest last and capped; absent on a ledger written before removal existed.
@@ -77,6 +87,19 @@ export const RuntimeInstallsFileSchema = z.object({
     offered: z.array(EnvironmentOfferSchema).optional(),
 });
 export type RuntimeInstallsFile = z.infer<typeof RuntimeInstallsFileSchema>;
+// What the daemon advises for a row nobody has answered yet, and the one fact it rests on (install-advice.ts):
+// add: sessions keep needing it and the container has it now (`recurring`).
+// dismiss: a repo script puts it back whenever a run needs it (`repo-script`), a project's own Dockerfile installs it for
+//   that image (`project-image`), or nobody has installed it in weeks (`unused`; such a row is `stale` too).
+// wait: nothing to decide yet: one session so far (`one-session`), or the container was rebuilt since and nobody has
+//   needed it again (`gone`).
+// `path` is the workspace file a repo-script or project-image reason names.
+export const InstallAdviceSchema = z.object({
+    verdict: z.enum(["add", "dismiss", "wait"]),
+    reason: z.enum(["recurring", "repo-script", "project-image", "unused", "one-session", "gone"]),
+    path: z.string().optional(),
+});
+export type InstallAdvice = z.infer<typeof InstallAdviceSchema>;
 // Ledger entry as the Environment card shows it: recurrence joined with whether it's present in the live container
 // (drift-corroborated), drafted, or declined.
 export const EnvironmentRecurringSchema = z.object({
@@ -94,6 +117,15 @@ export const EnvironmentRecurringSchema = z.object({
     declined: z.boolean().optional(),
     // Step that would bake this tool; absent means the fix needs judgement and the card offers an agent instead.
     step: z.string().optional(),
+    // Absent once the row is answered (drafted or declined), and from a daemon released before advice.
+    advice: InstallAdviceSchema.optional(),
+    // Nobody has installed it in weeks and the container lacks it: the card folds it away with the dismissed rows, and
+    // it comes back by itself the next time a session installs it.
+    stale: z.boolean().optional(),
+    // Rows installed by one shared command carry the same id, so the card answers a batch once; absent on a row alone.
+    group: z.string().optional(),
+    // What each installing session was about, by the title the board shows it under, keyed by its id in `sessionIds`.
+    sessionTitles: z.record(z.string(), z.string()).optional(),
 });
 export type EnvironmentRecurring = z.infer<typeof EnvironmentRecurringSchema>;
 // Owner's decision on one recurring-install entry:

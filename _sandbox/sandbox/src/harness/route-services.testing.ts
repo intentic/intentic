@@ -111,6 +111,7 @@ const inertOwnMembers = () =>
             read: async () => ({ installs: [] }),
             record: async () => {},
             saveDrift: async () => {},
+            saveOwners: async () => {},
             decline: async () => {},
             settle: async () => {},
             unsettle: async () => {},

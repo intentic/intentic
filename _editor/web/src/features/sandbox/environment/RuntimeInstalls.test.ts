@@ -59,7 +59,7 @@ const mount = (entries: EnvironmentRecurring[], canOperate = true): HTMLElement 
                 entries,
                 canOperate,
                 busy: false,
-                onDecide: (tool: string, decision: string) => decisions.push([tool, decision]),
+                onDecide: (tools: readonly string[], decision: string) => decisions.push(...tools.map((tool): [string, string] => [tool, decision])),
             }),
     });
     app.component(`Icon`, IconStub);
@@ -203,4 +203,56 @@ it(`offers a member the agent but none of the owner's decisions`, async () => {
     expect(verbs(el)).not.toContain(`Add to the image`);
     expect(verbs(el)).not.toContain(`Dismiss`);
     expect(verbs(el).some((label) => label.includes(`Ask an agent`))).toBe(true);
+});
+
+// The press labelled `label`, wherever it sits.
+const press = (el: HTMLElement, label: string): void => {
+    [...el.querySelectorAll(`button`)].find((button) => button.textContent?.trim() === label)?.click();
+};
+
+it(`says the daemon's advice under the headline, without opening the row`, () => {
+    const el = mount([{ ...TEMPLATABLE, advice: { verdict: `dismiss`, reason: `repo-script`, path: `scripts/build-ic.sh` } }, { ...HUMAN, advice: { verdict: `add`, reason: `recurring` } }]);
+    const lines = [...el.querySelectorAll(`[data-install-advice]`)].map((line) => line.textContent?.replace(/\s+/g, ` `).trim());
+    expect(lines).toEqual([
+        `Safe to dismiss · scripts/build-ic.sh installs it whenever a run needs it, so the image does not have to.`,
+        `Worth keeping · 3 sessions needed it, and the container has it now.`,
+    ]);
+});
+
+it(`answers a batch one command installed as one row, and opens it on its members`, async () => {
+    const gone = { verdict: `wait`, reason: `gone` } as const;
+    const meson = entry({ tool: `meson`, kind: `apt`, group: `meson`, live: false, advice: gone });
+    const ninja = entry({ tool: `ninja-build`, kind: `apt`, group: `meson`, live: false, advice: gone });
+    const el = mount([meson, ninja, HUMAN]);
+    expect(el.querySelectorAll(`button[aria-expanded]`)).toHaveLength(2);
+    expect(el.textContent).toContain(`meson, ninja-build`);
+    expect(el.textContent).toContain(`2 installed together`);
+    // The members agree, so the batch says it once.
+    expect(el.querySelectorAll(`[data-install-advice]`)).toHaveLength(1);
+
+    press(el, `Dismiss all`);
+    expect(decisions).toEqual([
+        [`meson`, `dismiss`],
+        [`ninja-build`, `dismiss`],
+    ]);
+
+    await openRow(el, 0);
+    expect(el.querySelectorAll(`[data-runtime-install-batch] [data-runtime-install]`)).toHaveLength(2);
+    // Opened, the members do not repeat what the batch already said.
+    expect(el.querySelectorAll(`[data-install-advice]`)).toHaveLength(1);
+});
+
+it(`folds a row nobody has installed in weeks away with the dismissed, and counts it apart`, async () => {
+    const el = mount([TEMPLATABLE, { ...HUMAN, stale: true, advice: { verdict: `dismiss`, reason: `unused` } }, { ...DRAFTED, declined: true }]);
+    expect(el.textContent).not.toContain(`zizmor`);
+    expect(el.textContent).toContain(`1 unused · 1 dismissed`);
+    await unfold(el);
+    expect(el.textContent).toContain(`zizmor`);
+    expect(el.textContent).toContain(`Last installed`);
+});
+
+it(`names each installing session by what it was about, and by its handle where it has no title`, async () => {
+    const el = mount([{ ...SPIKE, sessionTitles: { "keen-anchor-eq06": `Try the opencode CLI` } }]);
+    await openRow(el);
+    expect([...el.querySelectorAll(`a`)].map((link) => link.textContent?.trim())).toEqual([`Try the opencode CLI`, `ci-fix-attempt41`]);
 });

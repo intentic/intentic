@@ -1,3 +1,4 @@
+import { opt } from "./opt.js";
 import { OPENCODE_GEMINI_PROVIDER } from "@intentic/sandbox-contract/models/provider-specs";
 import { queueWhole } from "./agent/tools/agent-terminals.js";
 import { join } from "node:path";
@@ -506,7 +507,7 @@ const createDaemonMembers = (
             statePath(workspace.root, ".intentic/config/safety.md"),
             commandPolicyLines(ownerGrants, (message) => logger.warn(message)),
         ),
-        driftSweep: createDriftSweep({ workspace, runtimeInstalls, conversations, logger }),
+        driftSweep: createDriftSweep({ workspace, runtimeInstalls, conversations, logger, ...opt("rgPath", config.rgPath === "" ? undefined : config.rgPath) }),
         // Reads live sockets through the shared scan rather than the assigned port, since a monorepo can pin its own.
         panelUpstreamOf: createPanelUpstreamResolver({
             workspaceRoot: workspace.root,

@@ -91,6 +91,8 @@ const world = (): World => {
         files: unstubbed<Services["files"]>("files", { read: readWorkspaceFile, write: writeWorkspaceFile, remove: removeWorkspacePath }),
         runtimeInstalls: fileRuntimeInstallsStore(ledgerPath),
         logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined, info: () => undefined }),
+        // The card names installing sessions by their titles; none is known here.
+        agents: unstubbed<Services["agents"]>("agents", { get: () => undefined }),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => capabilities }),
         authRoot: mkdtempSync(join(tmpdir(), "lifecycle-auth-")),
         // Composing reads the shield's policy for its readers' pack (privacy-pack.ts): the default, off, so none rides along.

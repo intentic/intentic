@@ -72,6 +72,11 @@ const stubServices = (environmentHashApplied = "", capabilities: Capability[] = 
         // Real store on the throwaway root; readEnvironment folds the ledger in, so a stub would throw immediately.
         runtimeInstalls: fileRuntimeInstallsStore(join(tmpdir(), `runtime-installs-${Math.random().toString(36).slice(2)}.json`)),
         logger: unstubbed<Services["logger"]>("logger", { warn: () => undefined }),
+        // Titles the card names installing sessions by; s1 is known, every other id is not.
+        agents: unstubbed<Services["agents"]>("agents", {
+            get: (id: string) =>
+                id === "s1" ? unstubbed<NonNullable<ReturnType<Services["agents"]["get"]>>>("summary", { title: "Cross-build the ic binaries" }) : undefined,
+        }),
         capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => capabilities }),
         // Empty auth dir plus no xAI sign-in means compose carries no provider fragments, which these tests assume.
         authRoot: mkdtempSync(join(tmpdir(), "environment-auth-")),
@@ -493,6 +498,38 @@ test("the payload carries recurring runtime installs, and drops the ones the cus
     expect(recurring?.[0]).toMatchObject({ kind: "cargo", sessions: 2 });
     // The evidence travels with the count, so the card can say who installed it and how.
     expect(recurring?.[0]).toMatchObject({ sessionIds: ["s1", "s2"], commands: ["cargo install --locked cargo-xwin"] });
+});
+
+test("each unanswered row carries its advice, the titles of the sessions behind it, and its batch", async () => {
+    const services = stubServices();
+    const now = Date.now();
+    const batch = "apt-get install -y meson ninja-build";
+    await services.runtimeInstalls.record([{ kind: "cargo", tool: "cargo-zigbuild" }], "cargo install --locked cargo-zigbuild", "s1", now - 1_000);
+    await services.runtimeInstalls.record([{ kind: "cargo", tool: "cargo-zigbuild" }], "cargo install --locked cargo-zigbuild", "s2", now);
+    for (const session of ["s1", "s2"]) {
+        await services.runtimeInstalls.record([{ kind: "apt", tool: "meson" }, { kind: "apt", tool: "ninja-build" }], batch, session, now);
+    }
+    await services.runtimeInstalls.record([{ kind: "apt", tool: "nasm" }], "apt-get install -y nasm", "s1", 1_000);
+    await services.runtimeInstalls.record([{ kind: "apt", tool: "nasm" }], "apt-get install -y nasm", "s2", 2_000);
+    await services.runtimeInstalls.saveOwners({ at: now, found: [{ tool: "cargo-zigbuild", path: "scripts/build-ic.sh", image: false }] });
+
+    const rows = new Map(((await readEnvironment(services)).recurring ?? []).map((entry) => [entry.tool, entry]));
+    // A script that installs it whenever a run needs it outranks two sessions' worth of history.
+    expect(rows.get("cargo-zigbuild")).toMatchObject({ advice: { verdict: "dismiss", reason: "repo-script", path: "scripts/build-ic.sh" } });
+    expect(rows.get("cargo-zigbuild")?.sessionTitles).toEqual({ s1: "Cross-build the ic binaries" });
+    expect(rows.get("cargo-zigbuild")?.group).toBeUndefined();
+    // Not live here (no drift snapshot), installed recently: a rebuild cleared it and nobody has needed it since.
+    expect(rows.get("meson")).toMatchObject({ advice: { verdict: "wait", reason: "gone" }, group: "meson" });
+    expect(rows.get("ninja-build")?.group).toBe("meson");
+    // Nobody has installed it since 1970: folded away, and sunk below every row still asking.
+    expect(rows.get("nasm")).toMatchObject({ advice: { verdict: "dismiss", reason: "unused" }, stale: true });
+    expect([...rows.keys()].at(-1)).toBe("nasm");
+
+    await decideRuntimeInstall(services, { tool: "meson", decision: "dismiss" });
+    const meson = (await readEnvironment(services)).recurring?.find((entry) => entry.tool === "meson");
+    // An answered row is advised no further.
+    expect(meson?.advice).toBeUndefined();
+    expect(meson?.declined).toBe(true);
 });
 
 test("a one-session install that is not live in this container stays off the card", async () => {

@@ -254,18 +254,24 @@ const withRuntimeInstalls = (shown: boolean, environment: Environment): Environm
     return environment;
 };
 
-// What sessions keep installing that the image lacks, one of each kind of answer: a step that follows from the package
-// name, one that takes judgement, and a scratch-folder spike whose commands are the tell that nothing needed it.
+// What sessions keep installing that the image lacks, one of each kind of answer and of advice: a step that follows
+// from the package name and is worth keeping, one that takes judgement, a scratch-folder spike a rebuild cleared, a tool
+// a repo script installs by itself, a batch one command installed for a project's own image, and one nobody has
+// installed in weeks (folded away). The advice is what the daemon would say of each (install-advice.ts).
+const HOUR = 60 * 60_000;
+const ENCODER_BATCH = `DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends meson ninja-build libpixman-1-dev`;
 const DEMO_RUNTIME_INSTALLS: NonNullable<Environment[`recurring`]> = [
     {
         tool: `tsx`,
         kind: `npm`,
         sessions: 3,
         sessionIds: [`cnv_triage_am`, `wf-a3f19c22-review-perf`, `cnv_busy_draft_deploy`],
+        sessionTitles: { cnv_triage_am: `Triage the morning's checkout errors`, "wf-a3f19c22-review-perf": `Review: product page performance` },
         commands: [`npm install -g tsx`, `cd web && npm i -g tsx@4.19.2 && tsx scripts/seed.ts`],
-        lastAt: Date.now() - 3 * 60 * 60_000,
+        lastAt: Date.now() - 3 * HOUR,
         live: true,
         step: `RUN --mount=type=cache,target=/root/.npm \\\n    npm install -g tsx`,
+        advice: { verdict: `add`, reason: `recurring` },
     },
     {
         tool: `zizmor`,
@@ -273,8 +279,21 @@ const DEMO_RUNTIME_INSTALLS: NonNullable<Environment[`recurring`]> = [
         sessions: 2,
         sessionIds: [`wf-a3f19c22-review-security`, `cnv_uptime_blip`],
         commands: [`pip install --quiet zizmor 2>&1 | tail -3`],
-        lastAt: Date.now() - 26 * 60 * 60_000,
+        lastAt: Date.now() - 26 * HOUR,
         live: true,
+        advice: { verdict: `add`, reason: `recurring` },
+    },
+    {
+        tool: `cargo-zigbuild`,
+        kind: `cargo`,
+        sessions: 2,
+        sessionIds: [`cnv_release_cli`, `cnv_busy_draft_deploy`],
+        sessionTitles: { cnv_release_cli: `Cut the 2.4 release of the shop CLI` },
+        commands: [`cd cli && ./scripts/build-release.sh linux-musl 2>&1 | tail -5`],
+        lastAt: Date.now() - 13 * HOUR,
+        live: false,
+        step: `RUN cargo install --locked cargo-zigbuild`,
+        advice: { verdict: `dismiss`, reason: `repo-script`, path: `cli/scripts/build-release.sh` },
     },
     {
         tool: `@opencode/cli`,
@@ -285,9 +304,35 @@ const DEMO_RUNTIME_INSTALLS: NonNullable<Environment[`recurring`]> = [
             `cd /tmp && npm install -g --prefix /tmp/oc2spike/gtest --no-audit --no-fund @opencode/cli@2.0.26 >/dev/null 2>&1`,
             `npm install --global --prefix /tmp/intentic-opencode-global --foreground-scripts @opencode/cli@2.1.4`,
         ],
-        lastAt: Date.now() - 2 * 24 * 60 * 60_000,
+        lastAt: Date.now() - 2 * 24 * HOUR,
         live: false,
         step: `RUN --mount=type=cache,target=/root/.npm \\\n    npm install -g @opencode/cli`,
+        advice: { verdict: `wait`, reason: `gone` },
+    },
+    ...[`meson`, `ninja-build`, `libpixman-1-dev`].map((tool) => ({
+        tool,
+        kind: `apt` as const,
+        sessions: 2,
+        sessionIds: [`cnv_thumbnailer`, `cnv_triage_am`],
+        sessionTitles: { cnv_thumbnailer: `Build the image thumbnailer locally`, cnv_triage_am: `Triage the morning's checkout errors` },
+        commands: [ENCODER_BATCH],
+        lastAt: Date.now() - 4 * 24 * HOUR,
+        live: true,
+        step: `RUN apt-get update \\\n    && apt-get install -y --no-install-recommends ${tool}`,
+        advice: { verdict: `dismiss` as const, reason: `project-image` as const, path: `services/thumbnailer/Dockerfile` },
+        group: `meson`,
+    })),
+    {
+        tool: `valgrind`,
+        kind: `apt`,
+        sessions: 2,
+        sessionIds: [`cnv_uptime_blip`, `keen-anchor-eq06`],
+        commands: [`(apt-get update && apt-get install -y --no-install-recommends valgrind) >/tmp/apt.log 2>&1`],
+        lastAt: Date.now() - 40 * 24 * HOUR,
+        live: false,
+        step: `RUN apt-get update \\\n    && apt-get install -y --no-install-recommends valgrind`,
+        advice: { verdict: `dismiss`, reason: `unused` },
+        stale: true,
     },
 ];
 

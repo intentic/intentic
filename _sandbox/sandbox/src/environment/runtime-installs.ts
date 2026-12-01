@@ -2,6 +2,7 @@ import {
     type EnvironmentComposition,
     type EnvironmentDrift,
     type EnvironmentOffer,
+    type InstallOwners,
     type RuntimeInstall,
     type RuntimeInstallKind,
     type RuntimeInstallsFile,
@@ -45,6 +46,8 @@ export interface RuntimeInstallsStore {
     // Merges one command's installs by (kind, tool); a missing `session` still records but can't add recurrence.
     readonly record: (installs: readonly ClassifiedInstall[], command: string, session: string | undefined, at: number) => Promise<void>;
     readonly saveDrift: (drift: EnvironmentDrift) => Promise<void>;
+    // Replaces the sweep's last look for workspace files that install ledger tools themselves (install-owners.ts).
+    readonly saveOwners: (owners: InstallOwners) => Promise<void>;
     // Tombstones tools the owner declined so the sweep won't redraft them. `at: undefined` clears the tombstone: a
     // dismiss that can't be undone is a dismiss nobody presses.
     readonly decline: (tools: readonly string[], at: number | undefined) => Promise<void>;
@@ -108,6 +111,9 @@ export const fileRuntimeInstallsStore = (path: string): RuntimeInstallsStore => 
         },
         saveDrift: async (drift) => {
             await file.update((current) => ({ ...current, drift }));
+        },
+        saveOwners: async (owners) => {
+            await file.update((current) => ({ ...current, owners }));
         },
         decline: async (tools, at) => {
             if (tools.length === 0) {

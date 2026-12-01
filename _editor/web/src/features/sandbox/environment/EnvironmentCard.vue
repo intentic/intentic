@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Environment, EnvironmentItem } from "@intentic/sandbox-contract/schemas/environment";
+import type { Environment, EnvironmentItem, EnvironmentRuntimeDecision } from "@intentic/sandbox-contract/schemas/environment";
 import { Button, Code, ConfirmDialog, formatList, Notice, type NoticeModel, RowGroup, RowNote, SegmentedControl, StatusBadge, ui } from "@intentic/ui";
 import { useQueryClient } from "@tanstack/vue-query";
 import { computed, nextTick, ref, watch } from "vue";
@@ -138,8 +138,9 @@ const load = async (): Promise<void> => {
     await query.refetch();
 };
 
-// Entries not yet dismissed; a dismissed install is a decided one and no longer a reason to show this card.
-const awaiting = computed(() => recurring.value.filter((entry) => entry.declined !== true));
+// Entries still asking: a dismissed install is a decided one, and a stale one (unused for weeks) asks nothing now, so
+// neither is a reason to show this card.
+const awaiting = computed(() => recurring.value.filter((entry) => entry.declined !== true && entry.stale !== true));
 
 // Where the last decision was pressed, so a refusal is said beside that button: the proposal's decision is on the
 // card's first row, a runtime install's at the foot of its own list, and one spot for both is far from one of them.
@@ -192,6 +193,15 @@ const removeWords = computed(() => {
 });
 // One block after another, never at once: each rewrite reads the section the one before it left.
 const removeBlock = (block: string): Promise<Environment> => sandboxRaw(`POST /environment/remove`, { input: { block } });
+// A batch's answer, one install after another for the same reason as removals: each decision rewrites the ledger.
+type InstallAnswer = EnvironmentRuntimeDecision[`decision`];
+const decideInstall = (tool: string, answer: InstallAnswer): Promise<Environment> => sandboxRaw(`POST /environment/runtime-install`, { input: { tool, decision: answer } });
+const decideInstalls = (tools: readonly string[], answer: InstallAnswer): Promise<void> => {
+    const [first, ...rest] = tools;
+    return first === undefined
+        ? Promise.resolve()
+        : decide(`installs`, () => rest.reduce((previous, tool) => previous.then(() => decideInstall(tool, answer)), decideInstall(first, answer)));
+};
 const remove = (): Promise<void> => {
     const [first, ...rest] = removing.value.flatMap((item) => (item.block === undefined ? [] : [item.block]));
     removing.value = [];
@@ -394,7 +404,7 @@ watch(
                 :entries="recurring"
                 :can-operate="canOperate"
                 :busy="busy"
-                @decide="(tool, decision) => decide(`installs`, () => sandboxRaw(`POST /environment/runtime-install`, { input: { tool, decision } }))"
+                @decide="decideInstalls"
             />
 
             <Notice v-if="actionNotice && decidedAt === `installs`" :of="actionNotice" />
