@@ -3,7 +3,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import { type Capability, CapabilitySchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { unstubbed } from "@intentic/testing";
 import { Hono } from "hono";
 import { createTurnMounts } from "../../agent/tools/turn-mounts.js";
@@ -22,15 +22,19 @@ import { createExtensionMcpEndpoint, createExtensionToolsEndpoint, extensionMcpT
 
 const HOST_TOKEN = "host-token";
 
+// The rest of an extension's manifest, by its name, for those serving tools of their own that say more than that.
+type OwnManifests = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+
 // One baked extension on disk: a cli card `acme` serving MCP at `mcp`, and a plain cli card `plain` that serves none.
-const extensionsDir = (ownServers: readonly string[] = []): string => {
+const extensionsDir = (ownServers: readonly string[] = [], manifests: OwnManifests = {}): string => {
     const root = mkdtempSync(join(tmpdir(), "ext-mcp-"));
     // Extensions serving tools of their own, no card: one server each, named by the extension's `name`.
     for (const name of ownServers) {
+        const manifest = manifests[name] ?? {};
         mkdirSync(join(root, name), { recursive: true });
         writeFileSync(
             join(root, name, "intentic-extension.json"),
-            JSON.stringify({ publisher: "test", name, version: "1.0.0", engines: { intentic: "^2.0.0" }, server: "server.js", contributes: { tools: {} } }),
+            JSON.stringify({ publisher: "test", name, version: "1.0.0", engines: { intentic: "^2.0.0" }, server: "server.js", contributes: { tools: {} }, ...manifest }),
         );
     }
     const dir = join(root, "acme");
@@ -58,12 +62,12 @@ const extensionsDir = (ownServers: readonly string[] = []): string => {
     return root;
 };
 
-const hostFor = (capabilities: Capability[], ownServers: readonly string[] = []) =>
+const hostFor = (capabilities: Capability[], ownServers: readonly string[] = [], manifests: OwnManifests = {}) =>
     ({
         workspace: { root: mkdtempSync(join(tmpdir(), "ext-mcp-ws-")) },
         files: { read: readWorkspaceFile },
         capabilities: { list: async () => capabilities },
-        config: { extensionsDir: extensionsDir(ownServers), historyRoot: mkdtempSync(join(tmpdir(), "ext-mcp-history-")) },
+        config: { extensionsDir: extensionsDir(ownServers, manifests), historyRoot: mkdtempSync(join(tmpdir(), "ext-mcp-history-")) },
     }) satisfies ExtensionHost;
 
 const mountsAt = () => createTurnMounts({ baseUrl: () => "http://127.0.0.1:8787/mcp" });
@@ -104,6 +108,38 @@ test("an extension's card-less server mounts only into a turn whose role's exten
     expect(await names([])).toEqual(["billing"]);
     // Naming the extension that serves the card grants nothing extra: the card comes from `granted` alone.
     expect(await names(["test.acme"])).toEqual(["billing"]);
+});
+
+// (2026-12-01) A card-less server naming what it `needs` mounts only into a turn holding one of them: ChatGPT's kit, which
+// runs in a sandbox browser account or the owner's own browser, and a kit whose tools read its own card's service.
+test("an extension's card-less server that needs a holding mounts only into a turn holding one", async () => {
+    const healthCard = {
+        id: "health",
+        kind: "cli",
+        catalog: { name: "Health", icon: "plug", description: "health", category: "business" },
+        fields: [{ key: "token", label: "Token", secret: true }],
+        env: { HEALTH_TOKEN: "${token}" },
+        skill: "SKILL.md",
+    };
+    const host = hostFor([], ["chat", "kit", "plain-own"], {
+        chat: { permissions: { turn: ["browser", "owner-browser"] }, contributes: { tools: { needs: ["browser", "owner-browser"] } } },
+        kit: { contributes: { capabilities: [healthCard], tools: { needs: ["health"] } } },
+    });
+    const account: Capability = { id: "chatgpt", kind: "browser", config: { platform: "chatgpt" } };
+    const identity = CapabilitySchema.parse({ id: "me", kind: "identity", config: { email: "me@gmail.com", openAccounts: "off" } });
+    const ownBrowser = CapabilitySchema.parse({ id: "chrome", kind: "webext", config: { platform: "chrome" } });
+    const health: Capability = { id: "probe", kind: "cli", config: { provider: "health" } };
+    const names = async (granted: readonly Capability[]): Promise<string[]> =>
+        (await extensionMcpToolsOf(host, granted, mountsAt().lease("conv-a"), undefined)).map((tool) => tool.name).toSorted();
+    // A fresh sandbox holds none of it: only the server that needs nothing.
+    expect(await names([])).toEqual(["plain-own"]);
+    // Any one of what it names will do: a browser account, an identity, the owner's own browser.
+    expect(await names([account])).toEqual(["chat", "plain-own"]);
+    expect(await names([identity])).toEqual(["chat", "plain-own"]);
+    expect(await names([ownBrowser])).toEqual(["chat", "plain-own"]);
+    // A card of the extension's own kind, and of no other kind: acme's card brings acme's server, not the kit.
+    expect(await names([health])).toEqual(["kit", "plain-own"]);
+    expect(await names([acme])).toEqual(["billing", "plain-own"]);
 });
 
 // The backend host stand-in: records what arrived and answers 200.

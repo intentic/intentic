@@ -272,3 +272,23 @@ test("the hot set compares its arms on opening prompt, tool lookups and failed c
     expect(toolHotSet?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 30_000 }, off: { turns: 40, mean: 39_000 } });
     expect(toolHotSet?.metrics[1]).toMatchObject({ on: { turns: 40, mean: 1 }, off: { turns: 40, mean: 0 } });
 });
+
+// The on-demand guidance judged on what it takes out of every request, and on what a whole-block short form once cost:
+// more calls before the file a turn went on to edit.
+test("the on-demand guidance compares its arms on opening prompt, calls before the edited file and failed calls", async () => {
+    const rows = [
+        ...Array.from({ length: 40 }, (_, i) =>
+            turn({ conversationId: `on-${i}`, guidanceOnDemandArm: true, openingCacheReadTokens: 30_000, openingCacheCreationTokens: 0, callsBeforeTarget: 6, failedCalls: 0 }),
+        ),
+        ...Array.from({ length: 40 }, (_, i) =>
+            turn({ conversationId: `off-${i}`, guidanceOnDemandArm: false, openingCacheReadTokens: 31_000, openingCacheCreationTokens: 0, callsBeforeTarget: 5, failedCalls: 0 }),
+        ),
+        // A turn outside the experiment reads in neither arm.
+        turn({ conversationId: "out", openingCacheReadTokens: 999_999, callsBeforeTarget: 99 }),
+    ];
+    const { guidanceOnDemand } = await readTurnExperiments(storeOf(rows), {});
+    expect(guidanceOnDemand?.sampleUnit).toBe("conversations");
+    expect(guidanceOnDemand?.metrics.map(({ metric }) => metric)).toEqual(["openingPrompt", "callsBeforeTarget", "failedCalls"]);
+    expect(guidanceOnDemand?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 30_000 }, off: { turns: 40, mean: 31_000 } });
+    expect(guidanceOnDemand?.metrics[1]).toMatchObject({ on: { turns: 40, mean: 6 }, off: { turns: 40, mean: 5 } });
+});

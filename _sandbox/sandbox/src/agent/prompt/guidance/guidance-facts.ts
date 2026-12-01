@@ -76,6 +76,12 @@ export const otherRuntime = (secrets: "masked" | "shell" | "none", toolPrefix?: 
 export interface GuidanceFacts {
     readonly runtime: RuntimeFacts;
     readonly unattended: boolean;
+    // A turn of a conversation another one spawned (TurnSpec.spawnDepth above 0): its parent briefed the task, answers its
+    // questions and reads its final report, and no person reads along. Absent reads as not spawned.
+    readonly spawned?: boolean;
+    // The on-demand arm (decide/experiments.ts guidanceOnDemand): the paragraphs about a mounted capability a turn
+    // rarely needs say it exists in one line and point at the intentic skill's reference for the rest. Absent reads as off.
+    readonly onDemand?: boolean;
     // The owner's night hours, where they are in force as the turn starts (agent/night/night-hours.ts).
     readonly night?: NightNow | undefined;
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): carry on rather than stop to ask.
@@ -104,6 +110,10 @@ export interface GuidanceFacts {
     // Set only while this sandbox is full and a runner is calm (runners/fleet-advice.ts fleetPressure).
     readonly fleetPressure?: FleetPressure | undefined;
 }
+
+// Where the image bakes the product's own guide (Dockerfile: seed-skills → /root/.claude/skills): its SKILL.md, and the
+// references/ beside it that the guidance points a turn at.
+export const PRODUCT_GUIDE_DIR = "/root/.claude/skills/intentic";
 
 // One MCP tool as this turn's tool list spells it, in backticks.
 export const toolName = ({ runtime }: Pick<GuidanceFacts, "runtime">, server: string, name: string): string =>

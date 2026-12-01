@@ -1,3 +1,6 @@
+import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { RolePowers } from "@intentic/sandbox-contract/schemas/roles";
+
 // The Claude Code built-ins withheld from every turn on that loop, ahead of what the turn's own policy withholds.
 
 // CLI scheduling tools are dead here (the process dies at turn end); automations and the watch tools replace them.
@@ -36,6 +39,65 @@ const REVIEW_TOOLS = ["ReportFindings"];
 export const HIDDEN_SKILLS: Readonly<Record<string, "off">> = Object.fromEntries(
     ["loop", "schedule", "keybindings-help", "update-config", "plugin-authoring", "fewer-permission-prompts", "init"].map((name) => [name, "off"]),
 );
+
+/* THE PRODUCT'S OWN SKILLS, LISTED ONLY WHERE THEY CAN WORK (2026-12-01). The seeded skills (seed-skills, baked to
+   ~/.claude/skills) ride every request's skills list, and several are about something a sandbox may not have: a fresh one
+   with no account carried `links`, `wallet` and `fleet` (~1.2k characters) in every request, none of which could do
+   anything there. Each is decided per turn from what the daemon already holds (the harness arm denies the ones out of
+   reach, harness-plan.ts, and the runner hides every seeded skill denied), so one hidden here is listed again on the
+   first turn after its capability appears. Every fact read is one the owner changes (a card added, the sandbox connected
+   to its account) or the role decides, never who is watching, so a conversation's list does not flap between turns, and
+   a change costs only the CLI's skill-listing attachment, which sits after the system prompt. */
+
+// What a turn holds, as the seeded skills need it.
+export interface SkillReach {
+    // The capability cards this turn was granted: the role's narrowed manifest (roles.ts roleCapabilities).
+    readonly granted: readonly Pick<Capability, "kind">[];
+    readonly powers: Pick<RolePowers, "shell" | "files" | "delegate" | "sandbox">;
+    // Whether this sandbox is connected to its owner's account (a platform and a connect token): a person signs in, so
+    // work may be handed on as them, contacts and links can be made, and the owner's card can mint a fleet token.
+    readonly platform: boolean;
+    // Whether this turn mounted a linked sandbox's or a contact's tool server (agent/tools/turn-tools.ts).
+    readonly guests: boolean;
+}
+
+const holds = (reach: SkillReach, kind: Capability["kind"]): boolean => reach.granted.some((capability) => capability.kind === kind);
+
+// Each seeded skill that needs something, and what. `capabilities`, `environment`, `wallet` and `fleet` are driven by a
+// command (`capabilities request`, `environment propose`, `wallet`, `sandboxes`), so a role without the shell has no use
+// for them; `panels` writes a repo's run targets and operator app. A skill not named here is listed on every turn.
+const SKILL_NEEDS = {
+    capabilities: (reach) => reach.powers.shell,
+    environment: (reach) => reach.powers.shell,
+    panels: (reach) => reach.powers.files === "write",
+    // A linked sandbox or a contact to hand work to, or an account to hand it on as the person (or redirect them).
+    links: (reach) => reach.powers.delegate && (reach.guests || reach.platform || holds(reach, "link")),
+    // The fleet card's provisioning token, or the account whose owner can mint one (the skill teaches asking for it).
+    fleet: (reach) => reach.powers.shell && reach.powers.sandbox && (reach.platform || holds(reach, "fleet")),
+    // A wallet the owner added: without one, every `wallet fetch` refuses before it pays anything.
+    wallet: (reach) => reach.powers.shell && holds(reach, "wallet"),
+} as const satisfies Readonly<Record<string, (reach: SkillReach) => boolean>>;
+
+const isSeeded = (name: string): name is keyof typeof SKILL_NEEDS => Object.hasOwn(SKILL_NEEDS, name);
+
+/** The seeded skills this turn has no use for, as the denials the harness arm adds to its policy (`Skill(<name>)`). */
+export const skillsOutOfReach = (reach: SkillReach): string[] =>
+    Object.entries(SKILL_NEEDS)
+        .filter(([, needs]) => !needs(reach))
+        .map(([name]) => `Skill(${name})`);
+
+// The seeded skills a turn's denied list names, whoever denied them: this reach, its role (a wallet or fleet card it was
+// not given) or the reach of what it acts for. Each is left out of the list rather than offered and refused. Only the
+// seeded ones: an account's skill, denied to the No accounts role an unwatched turn wears, would come and go between a
+// conversation's watched and unwatched turns, rewriting the listing each time.
+export const seededSkillsDenied = (denied: readonly string[] = []): string[] =>
+    denied.flatMap((rule) => /^Skill\((.+)\)$/.exec(rule)?.slice(1, 2) ?? []).filter(isSeeded);
+
+/** The CLI's per-skill listing overrides for a turn: the skills hidden from every turn, and the seeded ones it may not use. */
+export const skillOverridesOf = (denied: readonly string[] = []) => ({
+    ...HIDDEN_SKILLS,
+    ...Object.fromEntries(denied.map((name) => [name, "off" as const])),
+});
 
 // Plan tools and the question card stay, on an unattended turn too: their cards wait for the owner like every other.
 export const withheldTools = (policyDisallowed: readonly string[] = [], review = false): string[] => [

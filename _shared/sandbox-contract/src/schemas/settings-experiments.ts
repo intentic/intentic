@@ -63,6 +63,24 @@ export const claudeExperimentSettings = {
         .describe(
             "What share of conversations to run with every Intentic tool loaded up front, so the two can be compared. Whole conversations rather than individual turns, because switching mid-conversation would rewrite the prompt the cache holds.",
         ),
+    // 2026-12-01: the guidance block was about 12-13K characters of every request, and five of its paragraphs (the
+    // browsers, an app attached through them, the desktop, the daemon's records, the terminal hand-off: about 4.3K) are
+    // about mounted capabilities most turns never touch. Held out by conversation rather than assumed: a whole-block short
+    // form lost before (+79% calls to the edited file, +44% cost; guidance.ts), so each moved paragraph is measured.
+    guidanceOnDemand: z
+        .boolean()
+        .default(true)
+        .describe(
+            "Say the agent's rarely needed capabilities (its browsers, the desktop, an Electron app, the sandbox's own records, handing you a terminal prompt) in one line each, and have it read the full instructions from the intentic skill when it uses one. Applies to the Claude Code loop.",
+        ),
+    guidanceOnDemandHoldout: z
+        .number()
+        .min(0)
+        .max(1)
+        .default(0.5)
+        .describe(
+            "What share of conversations to run with those instructions in full, so the two can be compared. Whole conversations rather than individual turns, because changing them mid-conversation would rewrite the prompt the cache holds.",
+        ),
     coldTrim: z
         .boolean()
         .default(true)

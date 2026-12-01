@@ -95,7 +95,8 @@ flowchart LR
   and `hold`.
 - `toolServersOf` is the one reading of which MCP servers a manifest serves the agent: `contributes.tools`, or a cli
   card's `mcp`, its alias for one release. A `superRefine` on the envelope says what no single field can: tools need
-  a `server` bundle or a declared process to serve them.
+  a `server` bundle or a declared process to serve them, and what a card-less server `needs` a turn to hold is a browser
+  `permissions.turn` declares or one of the extension's own cli cards.
 - `HOST_PUBLISHED_SPECIFIERS` lists the only bare imports a published bundle may use: the modules the shell's import
   map provides. `bundleProblem` finds a bundle's imports with a small tokenizer rather than a line regex, since a
   minified bundle puts them all on one line and a string or comment may spell the word.

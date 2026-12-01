@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { repoRoot } from "@intentic/constants/node";
 import { docker } from "./docker.js";
+import type { Json } from "./score.js";
 
 // Runs the Intentic arm on code built from this checkout instead of the image's own, the way a dev sandbox does
 // (scripts/dev-mounts.mjs binds each compiled dist over the copy baked in the image, and the entrypoint's
@@ -66,11 +67,18 @@ const manifestFiles = async (root: string): Promise<string[]> => {
     return files;
 };
 
-// A package that exports source modules (`"default": "./src/memory-room.mjs"`, @intentic/constants) runs that source,
-// not its dist, so its `.mjs` files travel with the dist: a dist-only copy kept the image's own and measured the old code.
+// A package whose runtime exports point into src (`"default": "./src/memory-room.mjs"`, @intentic/constants) runs that
+// source, not its dist, so its `.mjs` files travel with the dist: a dist-only copy kept the image's own and measured the
+// old code. The same rule as scripts/dev-mounts.mjs: `types` and the workspace's `@intentic/*` source conditions don't count.
+// Each `"condition": "./src/…"` leaf of a manifest's `exports`, read off its JSON text.
+const SOURCE_LEAF = /"([^"]+)"\s*:\s*"\.\/src\//g;
+const runtimeSourceExports = (exportsField: Json): boolean =>
+    [...JSON.stringify(exportsField).matchAll(SOURCE_LEAF)].some(([, key = ""]) => key !== "types" && !key.startsWith("@intentic/"));
+
 const sourceModules = async (packageDir: string): Promise<string[]> => {
     const manifest = await readFile(join(packageDir, "package.json"), "utf8").catch(undefinedIfMissing);
-    if (manifest === undefined || !manifest.includes('"./src/') || !(await exists(join(packageDir, "src")))) {
+    const parsed: { readonly exports?: Json } = manifest === undefined ? {} : JSON.parse(manifest);
+    if (parsed.exports === undefined || !runtimeSourceExports(parsed.exports) || !(await exists(join(packageDir, "src")))) {
         return [];
     }
     const found: string[] = [];

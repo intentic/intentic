@@ -1,7 +1,44 @@
-import { childOpening } from "../child-spec.js";
+import { childOpening, onOwnLane, ownLaneOf, parentLaneOf } from "../child-spec.js";
 
 test("a child's opening turn carries its checkout scope to the conversation identity", () => {
     expect(childOpening({ prompt: "read files", provider: "claude", model: "opus", paths: ["FIRMA/KADRY"] }, "move")).toMatchObject({
         checkoutPaths: ["FIRMA/KADRY"],
+    });
+});
+
+/* A lead told to "name your own" provider guessed `anthropic` for this sandbox's `claude`, and all four of its children
+   were refused (2026-12-01): a spawn now takes what it leaves out from the turn that spawns it. */
+describe("a spawn on its parent's own lane", () => {
+    const OWN = { provider: "claude", model: "claude-opus-5-5" };
+
+    test("a spawn naming neither runs on the parent's provider and model", () => {
+        expect(onOwnLane({ prompt: "port it" }, OWN)).toEqual({ prompt: "port it", provider: "claude", model: "claude-opus-5-5" });
+    });
+
+    test("what a spawn names wins, and a model alone stays on the parent's provider", () => {
+        expect(onOwnLane({ prompt: "p", provider: "codex", model: "gpt-6" }, OWN)).toMatchObject({ provider: "codex", model: "gpt-6" });
+        expect(onOwnLane({ prompt: "p", model: "claude-sonnet-4-6" }, OWN)).toMatchObject({ provider: "claude", model: "claude-sonnet-4-6" });
+        // A runtime's alias for a provider is the provider it is, so the parent's model still goes with it.
+        expect(onOwnLane({ prompt: "p", provider: "intentic-gemini" }, { provider: "gemini", model: "gemini-3-pro" })).toMatchObject({ provider: "gemini", model: "gemini-3-pro" });
+    });
+
+    test("another provider named without a model is refused, since a model is its own provider's word", () => {
+        expect(onOwnLane({ prompt: "p", provider: "codex" }, OWN)).toEqual({ refused: expect.stringContaining("Name a model of codex too") });
+    });
+
+    test("with no lane known, or no model for it, the refusal says what to name", () => {
+        expect(onOwnLane({ prompt: "p" }, undefined)).toEqual({ refused: expect.stringContaining("Name a provider and a model") });
+        expect(onOwnLane({ prompt: "p" }, { provider: "claude" })).toEqual({ refused: expect.stringContaining("Name a model of claude") });
+    });
+
+    test("the parent's lane is its live turn's, with the model its record keeps where that turn named none", () => {
+        const agents = { entry: (id: string) => (id === "lead" ? { profile: { provider: "claude", model: "claude-opus-5-5" } } : undefined) };
+        expect(parentLaneOf(agents, "lead", { provider: "claude" })).toEqual(OWN);
+        expect(parentLaneOf(agents, "lead", { provider: "codex", model: "gpt-6" })).toEqual({ provider: "codex", model: "gpt-6" });
+        // Another provider's record lends this turn no model.
+        expect(parentLaneOf(agents, "lead", { provider: "codex" })).toEqual({ provider: "codex" });
+        expect(parentLaneOf(agents, "lead", undefined)).toEqual(OWN);
+        expect(parentLaneOf(agents, "nobody", undefined)).toBeUndefined();
+        expect(ownLaneOf({ agent: "claude", model: "" })).toEqual({ provider: "claude" });
     });
 });

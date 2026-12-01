@@ -20,6 +20,7 @@ import type { TurnContext } from "../../providers/adapter.js";
 import type { TurnTools } from "../../providers/agent-request.js";
 import { type SubagentToolsWrap, subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
 import { childResultDoor } from "../../subagents/child-records.js";
+import { ownLaneOf, parentLaneOf } from "../../subagents/child-spec.js";
 import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
 import { parentSubagentsWrap } from "../../subagents/waiting/parent-forward.js";
 import type { SecretAccess, SecretLane } from "../../../secrets/secret-access.js";
@@ -269,7 +270,7 @@ const withoutDelegate =
 // withheld without the delegate shelf and full agency, and the workflow tools and `delegate` from a spawned child.
 // On a runner, the tools that touch children are run by the parent for a conversation it placed here
 // (agent/subagents/waiting/parent-forward.ts); the same tools are offered either way.
-export const subagentsServerFor = (deps: HarnessServersDeps, { context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance => {
+export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance => {
     const conversationId = context.base.spec.conversationId;
     const logsDir = join(deps.config.historyRoot, "logs");
     const spawned = spawnedTurn(context);
@@ -285,6 +286,8 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { context, role }: 
             // A spawned child its parent gave a result schema hands its value back here, whatever its role's shelves.
             ...opt("result", childResultDoor(deps, conversationId)),
             loading: toolLoadingOf(context.toolHotSet),
+            // What a child naming no provider or model runs on, as the spawn's words name it.
+            lane: conversationId === undefined ? ownLaneOf(input) : parentLaneOf(deps.agents, conversationId, ownLaneOf(input)),
         },
         spawned ? withoutDelegate(toParent) : toParent,
     );

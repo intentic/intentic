@@ -8,7 +8,7 @@ import { type AgentHarness, AgentHarnessSchema, type AgentProvider, AgentProvide
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { z } from "zod";
-import { type ChildRehome, type ChildSpawnSpec, type ChildSupervisor, spawnedNote } from "../children.js";
+import { type ChildRehome, type ChildSpawnAsk, type ChildSupervisor, type OwnLane, spawnedNote } from "../children.js";
 import { workspacePaths } from "./workspace-paths.js";
 import type { ChildResultDoor } from "../child-records.js";
 import { ResultSchemaSchema, ResultValueSchema, resultValidator } from "../child-result.js";
@@ -48,6 +48,9 @@ export interface SubagentWaitDeps {
     readonly wholeReports?: boolean;
     // Which of the server's tools ride every request (engines/tool-loading.ts); absent loads them all.
     readonly loading?: ToolLoading;
+    // The provider and model this turn runs on (child-spec.ts parentLaneOf), which the spawn's words name as what a child
+    // naming neither runs on; absent, they ask for both.
+    readonly lane?: OwnLane | undefined;
 }
 
 // How much of one report a wait hands over whole: its head and its tail, the rest kept behind a retrieval handle.
@@ -192,6 +195,16 @@ const resultTool = (door: ChildResultDoor) =>
         { annotations: toolAnnotations("write") },
     );
 
+// The merge door's words. Loaded on every request of a turn that may delegate since 2026-12-01 (engines/tool-loading.ts),
+// so they say only when it applies and what it writes: the order to merge in is the spawn's to say, where `after` is.
+// Rebasing a held branch onto what landed before merging it would leave the same markers: the merge is already git's
+// three-way one from the branch's own anchor (land/patch/three-way.ts), and what clashes is two children's edits to the
+// same lines, which only an order (`after`) or a person resolves.
+const MERGE_WORDS =
+    "Bring a subagent's work held on its branch into your checkout, with conflict markers where it clashes, to resolve as " +
+    "you would a branch's. Work is held when it clashed with your edits, you cancelled it, or you judge your subagents' " +
+    "work before taking it (wait's `landing` says); otherwise it reaches your checkout by itself.";
+
 // The parent's word that a held child's work is in its checkout already (child-held.ts settleHeldChild).
 const settleTool = (children: ChildSupervisor) =>
     sdk().tool(
@@ -204,16 +217,29 @@ const settleTool = (children: ChildSupervisor) =>
 
 // What the spawn tool tells the model, kept outside the server it is mounted on. Cut by half on 2026-11-30, since a
 // delegating turn sends it with every request: what the answer, the wait tool and each field already say is theirs.
-// `providers` is named only for another model or a large fan-out: a lead that kept every child on its own model still
-// called it first, one more round trip before each fan-out.
-const SPAWN_WORDS =
-    "Start a subagent: a full agent on any connected provider, as its own conversation in a worktree cut from your current " +
-    "work. It keeps working after your turn ends, and its finished work comes back into your checkout, or is held for merge " +
-    "where it clashes with your edits. Returns its id at once: `wait` on it; if your turn ends first, its report or question " +
-    `wakes this conversation. Write a self-contained prompt: it sees none of this conversation. ${CHILD_BRIEF_WORDS} ` +
-    "Provider and model are never chosen for you: name your own unless the task needs another, and call `providers` only " +
-    "to choose another model or to check room before a large fan-out. Where items share a file, chain them with `after` " +
-    "and merge held work in the order it builds, rather than resolving markers by hand.";
+// 2026-12-01, ADEMark C1: it names the turn's own provider and model, which a child naming neither runs on (child-spec.ts
+// onOwnLane), since a lead told only to "name your own" guessed `anthropic` for `claude` and lost its whole first fan-out;
+// it asks for the spawn before any survey (a lead spent a minute on four commands exploring the sandbox first), for tests
+// in proportion (children wrote 131K output tokens against Claude Code's 86K, briefed to test "every bullet"), and for
+// merging as each child ends, in the order shared files build.
+const ownLaneWords = (own: OwnLane | undefined): string => {
+    if (own === undefined) {
+        return "Name its `provider` and `model`; `providers` lists them.";
+    }
+    if (own.model === undefined) {
+        return `Left out, \`provider\` is your own, \`${own.provider}\`; name a \`model\`, which \`providers\` lists.`;
+    }
+    return `Left out, \`provider\` and \`model\` are your own, \`${own.provider}\` and \`${own.model}\`: name them only for another model, which \`providers\` lists.`;
+};
+
+const spawnWords = (own: OwnLane | undefined): string =>
+    "Start a subagent: a full agent, as its own conversation in a worktree cut from your current work. It keeps working after " +
+    "your turn ends, and its finished work comes back into your checkout, or is held for merge where it clashes with your " +
+    "edits. Returns its id at once: `wait` on it; if your turn ends first, its report or question wakes this conversation. " +
+    `Write a self-contained prompt: it sees none of this conversation. ${CHILD_BRIEF_WORDS} ${ownLaneWords(own)} ` +
+    "When the task already names the items, spawn them first, before surveying the repository or the sandbox: each " +
+    "child reads the code it needs. Merge held work as each child finishes; where items share a file, chain them with " +
+    "`after` or merge in the order they build on each other.";
 
 // One more child a spawn starts beside the first: its own task, and its own description, folders, provider and model
 // where it names them; every other field is the call's.
@@ -229,8 +255,8 @@ const MORE_CHILD = z.object({
 const SPAWN_FIELDS = {
     prompt: z.string().min(1).describe("The subagent's whole task, self-contained."),
     description: z.string().max(200).optional().describe("One line naming the task, for the board."),
-    provider: AgentProviderSchema.describe("Which provider serves it: your own unless the task needs another."),
-    model: z.string().min(1).describe("One of that provider's models."),
+    provider: AgentProviderSchema.optional().describe("Which provider serves it; left out, your own."),
+    model: z.string().min(1).optional().describe("One of that provider's models; left out, your own."),
     harness: AgentHarnessSchema.optional().describe(SPAWN_HARNESS_WORDS),
     effort: z.string().optional().describe("How hard it thinks; left out, xhigh where offered."),
     on: z.string().optional().describe('Leave it out for the fleet to place it. A runner, or "here", only when the task needs that machine.'),
@@ -256,15 +282,15 @@ const SPAWN_FIELDS = {
 type SpawnArgs = z.infer<z.ZodObject<typeof SPAWN_FIELDS>>;
 
 // The spawn the tool's arguments ask for, each knob only where named, or why its result schema is no JSON object.
-const spawnAsked = (args: SpawnArgs): ChildSpawnSpec | { readonly refused: string } => {
+const spawnAsked = (args: SpawnArgs): ChildSpawnAsk | { readonly refused: string } => {
     const schema = args.schema === undefined ? undefined : ResultSchemaSchema.safeParse(args.schema);
     if (schema !== undefined && !schema.success) {
         return { refused: "The result schema must be a JSON object: a JSON Schema describing the value you want back." };
     }
     return {
         prompt: args.prompt,
-        provider: args.provider,
-        model: args.model,
+        ...opt("provider", args.provider),
+        ...opt("model", args.model),
         ...opt("description", args.description),
         ...opt("harness", args.harness),
         ...opt("effort", args.effort),
@@ -369,7 +395,7 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
             "how much allowance each still has and in which pool (a five-hour window, a weekly one), how many of " +
             "this sandbox's agents already run on each provider, and when each last ran out, how far into its " +
             "window and under how many agents. Call it to choose a model other than your own, or to check room before " +
-            "a large fan-out; a child on your own provider and model needs no call. Models the records call spent are " +
+            "a large fan-out: a spawn naming no provider or model runs on your own, and needs no call. Models the records call spent are " +
             "left out of this list, and a spawn naming one is refused before it takes a seat. What it shows is what " +
             "is not known to be spent, which is weaker than a promise: a provider publishing no allowance reads as " +
             "not metered, and the only thing that ever measures one of those is a turn it has already refused. Each " +
@@ -393,7 +419,7 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
     ),
     sdk().tool(
         "spawn",
-        SPAWN_WORDS,
+        spawnWords(deps.lane),
         SPAWN_FIELDS,
         async (args) => {
             const children = deps.children;
@@ -507,12 +533,7 @@ const steeringTools = (children: ChildSupervisor): ServerTool[] => [
     ),
     sdk().tool(
         "merge",
-        "Bring a subagent's work into your own checkout when it was held on its branch: its changes clashed " +
-            "with your edits, you cancelled it before it finished, or you are a conversation that judges its " +
-            "subagents' work before taking it (a home conversation holds all of it), as its report or wait's " +
-            "`landing` says. Writes them with " +
-            "conflict markers where they clash, for you to resolve, as you would merge a branch yourself. " +
-            "Otherwise its work reaches your checkout by itself.",
+        MERGE_WORDS,
         { child: z.string().min(1).describe("The subagent's id, from spawn.") },
         async (args) => {
             return answer(await children.merge(args.child));

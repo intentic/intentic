@@ -2,7 +2,7 @@
 
 The daemon writes everything down. Ask the records instead of re-instrumenting code or reproducing. Load the tools
 with `ToolSearch` `+diagnostics`; they read `/history/logs`, `/history/activity.jsonl` and the spend ledger over a
-window you choose. They cannot write, and nothing in this playbook restarts anything.
+window you choose and answer newest first. They cannot write, and nothing in this playbook restarts anything.
 
 The same queries answer from a shell as the `diagnostics` command (`diagnostics errors|timeline|turns|restarts|slow|resources|failures|tools`,
 `--help` for the flags), for every runtime and for a person in a terminal. `errors --from <ISO> --until <ISO>` (`--to` is `--until`) reads the

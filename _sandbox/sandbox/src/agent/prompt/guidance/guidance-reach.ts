@@ -2,7 +2,7 @@ import { windowsPathOf, wslPathOf } from "@intentic/sandbox-contract/schemas/hos
 import type { EnvironmentReach, HostDeviceReach, MachineReach } from "../../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../../phones/phone-peer.js";
-import { type GuidanceFacts, loadedWith, serverPrefix, toolName, toolsOf } from "./guidance-facts.js";
+import { type GuidanceFacts, loadedWith, PRODUCT_GUIDE_DIR, serverPrefix, toolName, toolsOf } from "./guidance-facts.js";
 
 // The paragraphs about what a turn reached: its browsers, its desktop, the daemon's records, the owner's computers,
 // browsers and phones. Each is written once for every runtime from the turn's facts (guidance-facts.ts): the tools by
@@ -234,3 +234,48 @@ export const terminalFull = (facts: Facts): string =>
     "command out for them to run in their own shell next to a pane that is already waiting for them. A command's " +
     "stdin is empty, so a prompt that reads stdin ends at once instead of waiting: run one the owner should answer " +
     "(npm's one-time password) with `</dev/tty`.";
+
+/* THE SAME CAPABILITIES IN ONE LINE EACH, FOR THE ON-DEMAND ARM (decide/experiments.ts guidanceOnDemand).
+
+   The five paragraphs above about a mounted capability most turns never touch (the browsers, an app attached through
+   them, the desktop, the daemon's records, the terminal hand-off) were about 4.3K characters of every request of every
+   turn. The arm keeps one line each, so the turn still knows the capability is there and how to load its tools, and
+   points at the intentic skill's reference that holds the paragraph whole: `references/sandbox-tools.md` for all but
+   the records, whose playbook is `references/diagnostics.md`. Those files say everything the paragraphs say
+   (guidance.test.ts reads them for it), so a change to a paragraph above is a change to its reference too. A whole-block
+   short form lost before (guidance.ts), which is why this one is held out and measured rather than assumed. */
+
+const reference = (file: string): string => `\`${PRODUCT_GUIDE_DIR}/references/${file}\``;
+const SANDBOX_TOOLS = reference("sandbox-tools.md");
+
+// Where a server's tools wait behind ToolSearch, the query that loads them, in the parenthesis the line already opens.
+const hint = ({ runtime }: Facts, query: string): string => (runtime.deferredTools ? `; ToolSearch \`${query}\`` : "");
+
+export const browserPointer = (facts: GuidanceFacts): string => {
+    const web = facts.anonymousBrowser !== false;
+    const accounts = facts.browserAccounts;
+    const anonymous = web ? `a real browser, \`web\` (${toolName(facts, "web", "browser_navigate")} and the rest${hint(facts, "+browser")})` : "";
+    const signedIn = accounts
+        ? `the \`browser\` server, whose tools take an \`account\` to act as one of this sandbox's signed-in accounts ` +
+          `(${toolName(facts, "accounts", "roster")} names them${hint(facts, "+mcp__browser__")})`
+        : "";
+    const both = web && accounts;
+    return `You have ${[anonymous, signedIn].filter((part) => part !== "").join(", and ")}. Read ${SANDBOX_TOOLS} before using ${both ? "either" : "it"}.`;
+};
+
+export const appAttachPointer = (facts: Facts): string =>
+    `An Electron or other Chromium app is driven by ref through ${toolName(facts, "web", "browser_connect")}, not by ` +
+    `screenshot pixels: ${SANDBOX_TOOLS} says how.`;
+
+export const desktopPointer = (facts: Facts): string =>
+    "This sandbox has a desktop of its own, a 1280×800 virtual screen for programs with a window " +
+    `(${toolName(facts, "desktop", "screenshot")} and the rest${hint(facts, "+mcp__desktop__")}). Read ${SANDBOX_TOOLS} before driving it.`;
+
+export const diagnosticsPointer = (facts: Facts): string =>
+    "When something about THIS sandbox went wrong (a turn that failed or died, a crashed automation, slowness, memory), " +
+    `ask the daemon's own records before re-instrumenting code or reproducing it: the \`diagnostics\` tools` +
+    `${facts.runtime.deferredTools ? " (ToolSearch `+diagnostics`)" : ""}, with ${reference("diagnostics.md")} for which answers what.`;
+
+export const terminalPointer = (facts: Facts): string =>
+    `A command of yours sitting at a prompt only a person can answer goes to the owner with ${toolName(facts, "terminal", "request_help")}` +
+    `${facts.runtime.deferredTools ? " (ToolSearch `+terminal`)" : ""}: read ${SANDBOX_TOOLS} first.`;

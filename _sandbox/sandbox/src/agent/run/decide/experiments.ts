@@ -20,6 +20,8 @@ export interface ExperimentReadings {
     readonly coldTrim: { readonly arm: boolean | undefined; readonly cleared?: number | undefined } | undefined;
     // Undefined where the turn has no tool search to defer the daemon's own tools behind (decide/turn-premise.ts).
     readonly toolHotSet: { readonly arm: boolean | undefined };
+    // Undefined outside the Claude Code loop, whose guidance alone draws it (decide/turn-premise.ts).
+    readonly guidanceOnDemand: { readonly arm: boolean | undefined };
 }
 
 interface Experiment<Reading> {
@@ -81,6 +83,14 @@ export const EXPERIMENTS: { readonly [K in keyof ExperimentReadings]: Experiment
         on: (settings) => settings.toolHotSet,
         holdout: (settings) => settings.toolHotSetHoldout,
         stamps: ({ arm }) => opt("toolHotSetArm", arm),
+    },
+    // The guidance's paragraphs about a rarely needed capability as one line pointing at the intentic skill's reference
+    // (the arm), against each paragraph in full (the holdout). The Claude Code loop only (prompt/guidance/guidance-reach.ts).
+    guidanceOnDemand: {
+        salt: "guidance-on-demand",
+        on: (settings) => settings.guidanceOnDemand,
+        holdout: (settings) => settings.guidanceOnDemandHoldout,
+        stamps: ({ arm }) => opt("guidanceOnDemandArm", arm),
     },
 };
 

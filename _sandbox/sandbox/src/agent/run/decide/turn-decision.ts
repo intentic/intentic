@@ -187,6 +187,7 @@ const experimentsOf = (
         stablePrompt: { arm: premise.arms.stablePrompt },
         coldTrim: undefined,
         toolHotSet: { arm: premise.arms.toolHotSet },
+        guidanceOnDemand: { arm: premise.arms.guidanceOnDemand },
     });
 
 // What the turn does not reach, and why: the role holds back the accounts it does not speak through and what its

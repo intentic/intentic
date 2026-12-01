@@ -1,5 +1,17 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
-import { CLAUDE_CODE_RUNTIME, claudeCodeRuntime, GUIDANCE_HEADER, type GuidanceFacts, guidanceBlock, otherRuntime } from "./guidance.js";
+import { packageRoot } from "@intentic/constants/node";
+import {
+    CLAUDE_CODE_RUNTIME,
+    claudeCodeRuntime,
+    GUIDANCE_HEADER,
+    type GuidanceFacts,
+    guidanceBlock,
+    guidanceParagraphs,
+    otherRuntime,
+    surroundingsText,
+} from "./guidance.js";
 
 // The registry as the model reads it: one heading, and the entries a turn's mounts and runtime allow, for every runtime.
 
@@ -262,4 +274,160 @@ test("only a turn planned with the owner's go-ahead is told to proceed without a
     expect(other).toContain("End your final message with what you decided for them");
     expect(other).not.toContain("plan mode");
     expect(guidanceBlock({ ...OTHER_MOUNTED, proceed: true, subagents: false })).not.toContain("Subagents you spawn");
+});
+
+// A SPAWNED CHILD: its parent briefed the task and reads its report, and no person reads along.
+
+const idsOf = (facts: GuidanceFacts): string[] => guidanceParagraphs(facts).map(({ id }) => id);
+const textsOf = (facts: GuidanceFacts): ReadonlyMap<string, string> => new Map(guidanceParagraphs(facts).map(({ id, text }) => [id, text]));
+
+// Everything a turn can hold at once, unattended and with the page tools, so every gated entry would otherwise apply.
+const TOP_LEVEL: GuidanceFacts = { ...EVERYTHING_MOUNTED, unattended: true, pages: true, proceed: true };
+
+// What only a person at the composer can be the subject of: a card they answer, the note that nobody is at it, whose
+// sandbox their message belongs in, and a rule they state.
+const PERSON_FACING = ["interactive", "unwatched", "redirect", "remember"];
+
+test("a spawned child's guidance omits exactly the entries written for a person, and tells it its questions go to its parent", () => {
+    for (const top of [TOP_LEVEL, { ...OTHER_MOUNTED, unattended: true, pages: true }]) {
+        const child = { ...top, spawned: true };
+        expect(idsOf(top).filter((id) => !idsOf(child).includes(id))).toEqual(PERSON_FACING);
+        expect(idsOf(child).filter((id) => !idsOf(top).includes(id))).toEqual(["parent-ask"]);
+        // Every entry both hold reads the same: the work itself is told to a child as to anyone.
+        const topTexts = textsOf(top);
+        for (const [id, text] of textsOf(child)) {
+            if (id !== "parent-ask") {
+                expect(topTexts.get(id)).toBe(text);
+            }
+        }
+    }
+    const claude = guidanceBlock({ ...TOP_LEVEL, spawned: true });
+    expect(claude).toContain("The conversation that spawned you briefed this task and reads your final report");
+    expect(claude).toContain("ask it with the AskUserQuestion tool only what is genuinely its call");
+    // A child's plan would wait for the owner's approval, not its parent's (child-gates.ts unanswerableWhy).
+    expect(claude).toContain("Do not enter plan mode: a plan's approval waits for the owner, not your parent.");
+    for (const gone of ["clickable card in the chat", "Nobody is watching this turn right now", "agents redirect", "instructions propose"]) {
+        expect(claude).not.toContain(gone);
+    }
+    // What makes the work good stays: search, batching, context reuse, deliverables, the stash, walks, outside content,
+    // secrets and waiting.
+    for (const kept of [
+        "Search code with `rg`",
+        "ORIENTING",
+        "already read this session",
+        "Only what the task asks for goes into a repository",
+        "Leave `git stash` alone",
+        "Never walk the filesystem",
+        "<untrusted-content",
+        "Stored secrets show as",
+        "Never wait with `sleep N`",
+    ]) {
+        expect(claude).toContain(kept);
+    }
+    const other = guidanceBlock({ ...OTHER_MOUNTED, spawned: true });
+    expect(other).toContain("ask it with `mcp__ui__ask` only what is genuinely its call.");
+    expect(other).not.toContain("plan mode");
+});
+
+// The child profile is a fact a turn carries, never a default: a turn nobody spawned reads the block it always did.
+test("a top-level turn's guidance is the same with the child fact false or absent", () => {
+    for (const facts of [NOTHING_MOUNTED, TOP_LEVEL, OTHER_MOUNTED]) {
+        expect(guidanceBlock({ ...facts, spawned: false })).toBe(guidanceBlock(facts));
+    }
+    expect(idsOf(TOP_LEVEL)).toEqual(expect.arrayContaining(PERSON_FACING));
+    expect(idsOf(TOP_LEVEL)).not.toContain("parent-ask");
+});
+
+// Under a stable prompt "nobody is watching" rides the message (surroundings.ts); a child's says nothing of it.
+test("a spawned child's message carries no note that nobody is watching", () => {
+    const base = { runtime: CLAUDE_CODE_RUNTIME, unattended: true, hostDevices: undefined, ownBrowsers: undefined } as const;
+    expect(surroundingsText(base)).toContain("Nobody is watching this turn right now");
+    expect(surroundingsText({ ...base, spawned: true })).toBeUndefined();
+});
+
+// THE ON-DEMAND ARM: a rarely needed capability in one line pointing at the intentic skill's reference.
+
+const MOVED = new Set(["browser", "desktop", "app-attach", "diagnostics", "terminal"]);
+const SKILL = "/root/.claude/skills/intentic";
+
+test("the on-demand arm tells each rarely needed capability in one line, and leaves every other entry as it was", () => {
+    for (const control of [EVERYTHING_MOUNTED, OTHER_MOUNTED, { ...EVERYTHING_MOUNTED, spawned: true }]) {
+        const arm = { ...control, onDemand: true };
+        expect(idsOf(arm)).toEqual(idsOf(control));
+        const controlTexts = textsOf(control);
+        for (const [id, text] of textsOf(arm)) {
+            if (MOVED.has(id)) {
+                expect(text.length).toBeLessThan(controlTexts.get(id)?.length ?? 0);
+                expect(text).toContain(`\`${SKILL}/references/`);
+            } else {
+                expect(controlTexts.get(id)).toBe(text);
+            }
+        }
+        expect(guidanceBlock({ ...control, onDemand: false })).toBe(guidanceBlock(control));
+    }
+});
+
+test("each pointer says the capability is there, how to load its tools and where its paragraph is", () => {
+    const arm = guidanceBlock({ ...EVERYTHING_MOUNTED, onDemand: true });
+    expect(arm).toContain(
+        "You have a real browser, `web` (`mcp__web__browser_navigate` and the rest; ToolSearch `+browser`), and the `browser` server, whose tools " +
+            "take an `account` to act as one of this sandbox's signed-in accounts (`mcp__accounts__roster` names them; ToolSearch `+mcp__browser__`). " +
+            `Read \`${SKILL}/references/sandbox-tools.md\` before using either.`,
+    );
+    expect(arm).toContain("An Electron or other Chromium app is driven by ref through `mcp__web__browser_connect`");
+    expect(arm).toContain(
+        "This sandbox has a desktop of its own, a 1280×800 virtual screen for programs with a window (`mcp__desktop__screenshot` and the rest; ToolSearch `+mcp__desktop__`).",
+    );
+    expect(arm).toContain(`the \`diagnostics\` tools (ToolSearch \`+diagnostics\`), with \`${SKILL}/references/diagnostics.md\` for which answers what.`);
+    expect(arm).toContain("goes to the owner with `mcp__terminal__request_help` (ToolSearch `+terminal`)");
+    // The paragraphs themselves are gone from the block.
+    for (const whole of ["Changes section", "`--remote-debugging-port=9222`", "`ui_elements` lists them", "is memory, OOM kills", "`</dev/tty`", "login wall"]) {
+        expect(guidanceBlock(EVERYTHING_MOUNTED)).toContain(whole);
+        expect(arm).not.toContain(whole);
+    }
+    // One browser, said as one: the accounts' server alone, or `web` alone.
+    expect(guidanceBlock({ ...EVERYTHING_MOUNTED, onDemand: true, anonymousBrowser: false })).toContain("You have the `browser` server, whose tools take an `account`");
+    expect(guidanceBlock({ ...EVERYTHING_MOUNTED, onDemand: true, browserAccounts: false })).toContain("ToolSearch `+browser`). Read");
+    // A loop with every tool loaded is sent to no ToolSearch.
+    expect(guidanceBlock({ ...EVERYTHING_MOUNTED, onDemand: true, runtime: claudeCodeRuntime(false) })).not.toContain("ToolSearch");
+});
+
+// The arm drops the paragraphs only because the skill holds them: every fact each one states is in the reference it
+// points at, read here from the files the image bakes in (Dockerfile: seed-skills).
+const referenceText = (file: string): string => readFileSync(join(packageRoot(import.meta.url), "seed-skills", "intentic", "references", file), "utf8");
+
+test("the references the arm points at hold every fact of the paragraphs it moved", () => {
+    const tools = referenceText("sandbox-tools.md");
+    for (const fact of [
+        "`web`**, a real browser that holds no identity",
+        "Use it for pages that need JavaScript and to LOOK at web UI you changed.",
+        "`mcp__browser__browser_navigate` and the rest take an `account`",
+        "`+accounts`",
+        "ALWAYS driven there",
+        "login wall that says nothing about the account",
+        "`mcp__accounts__request_help`",
+        "answers with a Changes section",
+        '`query` finds text anywhere in it,\n  `mode: "full"` returns everything',
+        "fails at once naming the cover",
+        `\`${WORKSPACE_ROOT}/${STATE_DIR}/records/artifacts/browser\``,
+        "`browser_evaluate` waits as long as the page does",
+        "`browser_mouse_click_xy`",
+        "`annotate: true`",
+        "`--remote-debugging-port=9222`",
+        "`--no-sandbox`",
+        "`mcp__web__browser_disconnect`",
+        "only a port\non this sandbox's loopback is accepted",
+        "1280×800 virtual screen",
+        "the `DISPLAY` a\nscreenshot names",
+        "While the owner drives it your input is refused",
+        "`ui_elements` lists them, `ui_act` or `input` with `element` acts on one, and\n`marks: true`",
+        "`mcp__terminal__request_help`",
+        "`</dev/tty`",
+    ]) {
+        expect(tools).toContain(fact);
+    }
+    const diagnostics = referenceText("diagnostics.md");
+    for (const fact of ['`source: "browser"`', "mcp__diagnostics__turns", "mcp__diagnostics__slow", "mcp__diagnostics__resources", "newest first", "cannot write"]) {
+        expect(diagnostics).toContain(fact);
+    }
 });

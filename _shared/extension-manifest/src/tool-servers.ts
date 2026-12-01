@@ -16,8 +16,14 @@ export interface ToolServer {
     // The cli card kind whose every granted card gets a server named by the card's id; absent, one server for the
     // extension named by its `name`.
     readonly perCard?: string;
+    // What a turn must hold, any one of, for a server with no card to mount into it (`contributes.tools.needs`):
+    // `browser`, `owner-browser`, or one of the extension's own cli card ids. Absent mounts it into every turn.
+    readonly needs?: readonly string[];
     readonly serve: ToolServe;
 }
+
+// One server as it is put together, a field at a time.
+type ToolServerDraft = { -readonly [K in keyof ToolServer]: ToolServer[K] };
 
 export const toolServersOf = (manifest: ExtensionManifest): ToolServer[] => {
     const servers: ToolServer[] = [];
@@ -29,7 +35,14 @@ export const toolServersOf = (manifest: ExtensionManifest): ToolServer[] => {
                 : tools.path !== undefined
                   ? { by: "backend", path: tools.path }
                   : { by: "host" };
-        servers.push({ ...(tools.perCard === undefined ? {} : { perCard: tools.perCard }), serve });
+        const server: ToolServerDraft = { serve };
+        if (tools.perCard !== undefined) {
+            server.perCard = tools.perCard;
+        }
+        if (tools.needs !== undefined) {
+            server.needs = tools.needs;
+        }
+        servers.push(server);
     }
     for (const card of manifest.contributes?.capabilities ?? []) {
         // `tools` naming the same card wins: a manifest may keep `mcp` for a host older than `tools`.

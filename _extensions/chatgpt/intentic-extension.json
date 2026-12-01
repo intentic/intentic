@@ -12,6 +12,6 @@
         "turn": ["browser", "owner-browser", "jobs"]
     },
     "contributes": {
-        "tools": {}
+        "tools": { "needs": ["browser", "owner-browser"] }
     }
 }

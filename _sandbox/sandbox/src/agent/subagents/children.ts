@@ -42,7 +42,7 @@ import {
 } from "./subagents.js";
 import { childLandingWords, sayToParent } from "../../conversations/land/child-lands.js";
 import { endPause, pauseChild } from "./paused-children.js";
-import { FAN_OUT, type Lane, siblingNewsWords } from "./fan-out-governor.js";
+import { FAN_OUT, type Lane, sameLane, siblingNewsWords } from "./fan-out-governor.js";
 import { waitForWork, type WorkWaitOutcome } from "./waiting/work-wait.js";
 import { deliverWake } from "../../seams/wake-delivery.js";
 import { spokenBy } from "../../seams/turn-speaker.js";
@@ -54,7 +54,7 @@ import { RUNNER_PREP_FAILED } from "../../runners/runner-dispatch.js";
 import { childPlacementRefusal, placeStartingChild } from "./child-placement-live.js";
 import type { DelegateAsk } from "../../links/linked-children.js";
 import type { LinkListing } from "../../links/link-listing.js";
-import { type ChildRehome, canonicalRehome, canonicalSpawn, childOpening, childRecordOf, childRouting, failedOnCapacity, movesOn, onceOnly, pendingOf, providerRefusal, rehomeChild, rehomedSpec, repointedNote, taskLine, wearingParent, withRun } from "./child-spec.js";
+import { type ChildRehome, type ChildSpawnAsk, canonicalRehome, canonicalSpawn, childOpening, childRecordOf, childRouting, failedOnCapacity, movesOn, onceOnly, onOwnLane, type OwnLane, parentLaneOf, pendingOf, providerRefusal, rehomeChild, rehomedSpec, repointedNote, taskLine, wearingParent, withRun } from "./child-spec.js";
 import { LINKED_MERGE, LINKED_REHOME, NOT_STARTED, START_SUMMARY, carryOnWords, heldAnswer, heldMessage, heldStart, movedWords, headingsOf, nowhereToAsk, questionWords, quoted, startedWhy } from "./child-words.js";
 import { childEnding, spentAsked, takeServedModel } from "./child-listing.js";
 import { type HeldChild, heldChildrenOf, mergeChild, noSuchChild, settleHeldChild } from "./child-held.js";
@@ -73,7 +73,7 @@ import { ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { spawnCheckoutCostNote } from "./starting/spawn-checkout-note.js";
 import { quietLaneSpawnNote } from "./quiet-lane-words.js";
 import { retryLink } from "./retries/retry-chains.js";
-export type { ChildRehome } from "./child-spec.js";
+export type { ChildRehome, ChildSpawnAsk, OwnLane } from "./child-spec.js";
 
 // Spawns, steers and answers full agents from inside a turn, on any connected provider; a child is an ordinary
 // conversation on the same turn pump, queued until the box has memory for it. A parked question is the parent's to
@@ -97,8 +97,9 @@ export interface ChildSpawnSpec {
     // Shown on the roster row and as the child's title, which the naming pass keeps; falls back to the prompt's head,
     // which it names, if omitted.
     readonly description?: string;
-    // Required with `model`, taken verbatim — except for a model spawn-catalog.ts measures as spent, which is refused
-    // before a seat is taken (spentAsked). It gates nothing else: an unmeasured model is asked as named.
+    // Required with `model` once a door's ask is filled from its parent's own lane (child-spec.ts onOwnLane), taken
+    // verbatim — except for a model spawn-catalog.ts measures as spent, which is refused before a seat is taken
+    // (spentAsked). It gates nothing else: an unmeasured model is asked as named.
     readonly provider: AgentProvider;
     readonly model: string;
     readonly harness?: AgentHarness;
@@ -139,6 +140,9 @@ export interface ChildParent {
     readonly conversationId: string;
     // Parent turn's working tree path, as the roster handle sees it.
     readonly cwd: string;
+    // The provider and model the parent's live turn runs on: what a spawn naming neither runs on, and a lane its own
+    // answers prove (governedStart). Absent for a parent rebuilt off a record, which spawns nothing new.
+    readonly lane?: OwnLane | undefined;
 }
 
 export type ChildSpawnResult =
@@ -551,6 +555,9 @@ const settleChildTurn = async (
     kid: ChildRecord | undefined,
     tally: ChildTurnTally,
 ): Promise<void> => {
+    // What the room admitted for this turn goes back first: one refused or cancelled before it ran never showed in a
+    // reading, and its reservation held its siblings' retries for room nothing used (2026-12-01, ADEMark C1).
+    services.resources.release(childId);
     const whole = (tally.bubble.trim() !== "" ? tally.bubble : tally.report).trim();
     const closing = whole.slice(0, REPORT_KEPT);
     // Read while the record still says running, so a `send` cannot start a follow-up this settle then overwrites.
@@ -902,6 +909,11 @@ type GovernedStart = ChildStart & { readonly spec: ChildSpawnSpec; readonly repo
 // either. A held one is filed as a waiting child, and its result says why and that it starts by itself.
 const governedStart = async (services: Services, parent: ChildParent, start: GovernedStart, seat: Seat): Promise<ChildSpawnResult | Placed> => {
     const lane: Lane = { provider: start.spec.provider, model: start.spec.model };
+    // The parent's live turn was answered on its own lane to ask for this spawn: siblings there wait for no canary.
+    const own = parent.lane === undefined ? undefined : parentLaneOf(services.agents, parent.conversationId, parent.lane);
+    if (own?.model !== undefined && liveRunOf(services.conversations, parent.conversationId) !== undefined && sameLane(lane, { provider: own.provider, model: own.model })) {
+        FAN_OUT.served(lane);
+    }
     const gate = await startGate(services, start.id, start.spec, lane);
     if (!("held" in gate)) {
         return gate;
@@ -1511,7 +1523,8 @@ export const childReportOf = (actors: Actors, childId: string): string | undefin
 
 // Everything a parent may do about its children, as one object shared by every door (tool mounts, CLI arm).
 export interface ChildSupervisor {
-    readonly spawn: (spec: ChildSpawnSpec) => Promise<ChildSpawnResult>;
+    // `provider` and `model` left out are the parent's own (child-spec.ts onOwnLane).
+    readonly spawn: (spec: ChildSpawnAsk) => Promise<ChildSpawnResult>;
     // Read at call time, never snapshotted: an allowance can empty while a turn runs.
     readonly providers: () => Promise<readonly SpawnableProvider[]>;
     // `rehome` moves a settled or paused child onto another provider and model for this turn, in its own worktree.
@@ -1546,7 +1559,10 @@ export const childSupervisor = (services: Services, parent: ChildParent): ChildS
     const linked = services.linkedChildren;
     const ownChild = (childId: string): boolean => services.conversations.holdings(CHILDREN).get(childId)?.parent === parent.conversationId;
     return {
-        spawn: (spec) => spawnChild(services, parent, canonicalSpawn(spec)),
+        spawn: (ask) => {
+            const spec = onOwnLane(ask, parentLaneOf(services.agents, parent.conversationId, parent.lane));
+            return "refused" in spec ? Promise.resolve({ ok: false, message: spec.refused }) : spawnChild(services, parent, canonicalSpawn(spec));
+        },
         providers: () => spawnableProviders(services),
         send: (childId, message, rehome) => {
             if (!linked.owns(childId)) {

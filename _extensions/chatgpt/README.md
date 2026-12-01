@@ -52,6 +52,9 @@ flowchart LR
   switch it off, or leave it out of a role's `extensions`, where nobody uses ChatGPT. A role that names its `extensions`
   gets the kit only once it names `intentic.chatgpt`: before, the `browser` router listed it to any turn holding a
   chatgpt.com account.
+- 2026-12-01: mounted only into a turn holding a sandbox browser account or one of the owner's own browsers
+  (`contributes.tools.needs`), the only places its calls can run: a fresh sandbox's every request named the three tools.
+  Any account counts, not only one on chatgpt.com: with none there, a call's refusal says how to connect one.
 - Not carried: the daemon cut `chatgpt_send`'s and `chatgpt_read`'s `wait` to fit a runtime whose MCP client gives up
   sooner (Cursor, 60 s), and refused `chatgpt_image` there. An extension's tool is not told its client's ceiling, so on
   such a runtime a long wait is cut off by the client; the prompt was sent, and `chatgpt_read` collects the answer.

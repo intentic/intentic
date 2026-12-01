@@ -3,6 +3,8 @@ import type { Services } from "../../composition.js";
 import { services as routeServices } from "../../harness/route-services.testing.js";
 import * as titles from "../models/title-namer.js";
 import * as transcripts from "../../sessions/turn-transcript.js";
+import { CHILDREN } from "../subagents/child-records.js";
+import { childRecordOf } from "../subagents/child-spec.js";
 import {
     agentInvocation, assertAgentExecutionContext, createAgentExecutionService,
     type AgentExecutionAdmission, type AgentExecutionContext, type AgentExecutionService,
@@ -106,4 +108,32 @@ test.each(["answer", "reject"] as const)("early title owns its issued context be
         expect(() => assertAgentExecutionContext(contexts[0]!)).toThrow("Agent execution context is not registered or has been released.");
         expect(warnings).toEqual(ending === "reject" ? [[{ err: titleFailure }, "agents: title naming failed"]] : []);
     } finally { finishTitle.resolve(); }
+});
+
+// A spawned child is named by its parent's words already (its spawn's description, child-spec.ts childOpening): its turn
+// asks no model to name it, and holds no execution for a namer (2026-12-01, ADEMark C1).
+test("a spawned child's turn starts no title namer", async () => {
+    const issuer = createAgentExecutionService(async () => ({ agentDomain: "root" }));
+    const lifecycle: string[] = [];
+    const failure = new Error("synthetic composition preflight failure");
+    const execution: AgentExecutionService = {
+        admit: async () => { lifecycle.push("admit"); return issuer.admit(); },
+        acquire: (admission, placement) => { lifecycle.push("acquire-title"); return issuer.acquire(admission, placement); },
+        close: (admission) => { lifecycle.push("close-parent"); issuer.close(admission); },
+        borrow: issuer.borrow,
+    };
+    const services = routeServices({ agentExecution: execution });
+    const kid = childRecordOf({ conversationId: "lead", cwd: services.workspace.root }, { prompt: "port the parser", description: "Port the parser", provider: "claude", model: "claude-opus-5-5" }, 1);
+    services.conversations.holdings(CHILDREN).hold("lead", "sub-named-by-parent", kid, "sub-named-by-parent");
+    fixtures.set(services, {
+        title: async () => { lifecycle.push("title-start"); },
+        index: () => { lifecycle.push("before-composition"); throw failure; },
+    });
+    try {
+        const stream = streamAgent(services, { conversationId: "sub-named-by-parent", prompt: "port the parser", isolated: true }, undefined);
+        await expect(stream.next()).rejects.toBe(failure);
+        expect(lifecycle).toEqual(["admit", "before-composition", "close-parent"]);
+    } finally {
+        services.conversations.holdings(CHILDREN).drop("sub-named-by-parent");
+    }
 });

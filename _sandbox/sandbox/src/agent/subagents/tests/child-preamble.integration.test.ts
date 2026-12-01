@@ -70,10 +70,12 @@ describe("the note's text", () => {
                 "  - `quiet -- <command>` for anything you time: benchmarks, profiles, steady captures. It runs one at a time sandbox-wide, each after every running build ends: build first, then time all cases in one `quiet` run.",
                 "  - `base run <command>` runs a command at the commit your work started from: your before, beside your after.",
                 "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too. Report that; check one it could not place, or one it says load may explain, with `base run` before calling it yours.",
-                "- Report: your final message is what your parent reads; keep it to a few lines: what changed, checks run and their results (a failure new, also failing at main, or not checked there), decisions the task left open, what you did not verify.",
+                "- Tests: in proportion to the change, its behaviour and edge cases, not one per sentence of the task.",
+                "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their results (a failure new, also failing at main, or not checked there), decisions the task left open, what you did not verify.",
             ].join("\n"),
         );
-        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(350);
+        // 350 until 2026-12-01, when the tests line (19 words) asked for tests in proportion to the change.
+        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(366);
     });
 
     // 2026-11-30: children told of a folder wrote evidence files for coding items nobody asked to see. The guidance every

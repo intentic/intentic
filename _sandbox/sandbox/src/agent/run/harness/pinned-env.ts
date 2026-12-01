@@ -16,3 +16,15 @@ const REFUSAL_ENV = { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1" } as const;
 const REVIEW_ENV = { CLAUDE_CODE_REPORT_FINDINGS: "1" } as const;
 
 export const PINNED_ENV = { ...CHECKLIST_ENV, ...REFUSAL_ENV, ...REVIEW_ENV } as const;
+
+// The CLI's nudges to a person-facing session, off for a spawned child (TurnSpec.spawnDepth above 0), which nobody
+// watches and whose parent reads only its final report. Both were found on children's requests (2026-12-01), named in
+// the bundled CLI 2.1.332: "The user hasn't heard from you in a while…" is the `silent_turn_reminder` attachment, whose
+// model gate the tri-state CLAUDE_CODE_SILENT_TURN_REMINDER overrides ("0" is off); "The task tools haven't been used
+// recently…" is the `task_reminder` attachment (and `todo_reminder` beside it), skipped while
+// CLAUDE_CODE_TODO_REMINDER_MODE is "off" (it takes "baseline" or "off"). The Task tools themselves stay on
+// (CHECKLIST_ENV): a child's checklist is still read off its card on the board. A top-level conversation keeps both.
+const SPAWNED_CHILD_ENV = { CLAUDE_CODE_SILENT_TURN_REMINDER: "0", CLAUDE_CODE_TODO_REMINDER_MODE: "off" } as const;
+
+// What a turn's CLI pins for how deep its conversation sits under the spawns above it (TurnSpec.spawnDepth).
+export const spawnedChildEnv = (spawnDepth: number | undefined): Readonly<Record<string, string>> => ((spawnDepth ?? 0) > 0 ? SPAWNED_CHILD_ENV : {});

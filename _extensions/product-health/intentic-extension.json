@@ -144,7 +144,7 @@
                 "badge": true
             }
         ],
-        "tools": {},
+        "tools": { "needs": ["posthog"] },
         "modelRoles": [
             {
                 "id": "product-health-fix",

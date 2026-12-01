@@ -121,5 +121,6 @@ export const SavingsReportSchema = z.object({
     stablePrompt: TurnExperimentSchema.optional(),
     coldTrim: TurnExperimentSchema.optional(),
     toolHotSet: TurnExperimentSchema.optional(),
+    guidanceOnDemand: TurnExperimentSchema.optional(),
 });
 export type SavingsReport = z.infer<typeof SavingsReportSchema>;

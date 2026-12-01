@@ -12,6 +12,7 @@ import { createTurnTaint } from "../../guard/turn-taint.js";
 import type { CursorGuard } from "./cursor-tools.js";
 import { cursorCustomTools } from "./cursor-tools.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { opt } from "../../opt.js";
 
 // One fleet's actors, and the cards a turn here parks in them.
 const actors = memoryFleet().conversations;
@@ -24,10 +25,11 @@ const request = (
         readonly policy?: Pick<TurnPolicy, "unattended">;
         readonly tools?: Pick<TurnTools, "jsExecution">;
         readonly hooks?: Pick<TurnHooks, "children" | "result">;
+        readonly model?: string;
     } = {},
 ): AgentRequest => ({
     execution: unstubbed("execution", {}),
-    spec: { prompt: "do the thing", cwd: "/work", conversationId: "conv-cursor" },
+    spec: { prompt: "do the thing", cwd: "/work", conversationId: "conv-cursor", ...opt("model", over.model) },
     policy: { ...over.policy },
     tools: { ...over.tools },
     credential: { kind: "cursor-key", apiKey: "key" },
@@ -87,7 +89,7 @@ describe("which tools mount", () => {
         expect(Object.keys(cursorCustomTools(request({ policy: { unattended: true } }), guard(allowing()), push()))).toEqual(["ask"]);
     });
 
-    /* `providers` rides with `spawn` and is never separated from it: the spawn door requires a provider and a model. */
+    /* `providers` rides with `spawn` and is never separated from it: another model than the turn's own is named off it. */
     it("the engine brings the supervision set, attended or not", () => {
         const children = supervisor();
         expect(Object.keys(cursorCustomTools(request({ hooks: { children } }), guard(allowing()), push()))).toEqual([
@@ -203,6 +205,25 @@ describe("what the pair does", () => {
         expect(answer.ok).toBe(true);
         expect(answer.child).toBe("sub-brave-otter-a1b2");
         expect(answer.note).toContain("wait");
+    });
+
+    // A lead told to "name your own" guessed a provider id and lost its first fan-out (2026-12-01): the words name the
+    // turn's own ids, and a spawn naming neither leaves both to the engine, which runs it on the parent's lane.
+    it("spawn names the turn's own provider and model, and passes a spawn naming neither on without them", async () => {
+        const specs: unknown[] = [];
+        const children = supervisor({
+            spawn: async (spec) => {
+                specs.push(spec);
+                return { ok: true, id: "sub-x" };
+            },
+        });
+        const tools = cursorCustomTools(request({ hooks: { children }, model: "composer-2.5" }), guard(allowing()), push());
+        expect(tools["spawn"]?.description).toContain("your own, cursor and composer-2.5");
+        // SAFETY: the tool never reads the SDK's call context, so an empty one stands in for it.
+        await tools["spawn"]?.execute?.({ prompt: "port the parser" }, {} as never);
+        expect(specs).toEqual([{ prompt: "port the parser" }]);
+        const unnamed = cursorCustomTools(request({ hooks: { children } }), guard(allowing()), push());
+        expect(unnamed["spawn"]?.description).toContain("Name the provider and the model");
     });
 
     it("spawn without a prompt refuses without calling the engine", async () => {

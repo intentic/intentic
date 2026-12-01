@@ -1,5 +1,5 @@
 import { mergeHooks, namedHooks, timedHooks } from "../hook-timing.js";
-import { HIDDEN_SKILLS, withheldTools } from "./withheld-tools.js";
+import { seededSkillsDenied, skillOverridesOf, withheldTools } from "./withheld-tools.js";
 import type {
     CanUseTool,
     EffortLevel,
@@ -67,7 +67,7 @@ import { defaultQuery, promptInput, type QueryFn, streamSdk, type TurnPosture } 
 import { checklistCloseHooks } from "../checklist-close.js";
 import { heldChildrenHooks } from "../../subagents/held-children-close.js";
 import { commandNotesHooks, commandWire } from "../command-turn.js";
-import { PINNED_ENV } from "./pinned-env.js";
+import { PINNED_ENV, spawnedChildEnv } from "./pinned-env.js";
 import { reviewHooks, reviewTurn } from "./review-findings.js";
 import { turnCheckHooks } from "../turn-checks.js";
 import { catchUpHooks, stopCatchUp } from "../main-catch-up.js";
@@ -169,10 +169,6 @@ const subagentEnv = (request: HarnessRequest): Record<string, string> => ({
     ...opt("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH", request.policy.subagentDepth?.toString()),
 });
 
-// Hides the CLI skills with no daemon equivalent (withheld-tools.ts HIDDEN_SKILLS). Keeps the CLI's built-in AGENTS.md
-// loader out of a turn the daemon composes AGENTS.md for (claude-builtins.ts).
-const HEADLESS_SETTINGS: Exclude<NonNullable<Options["settings"]>, string> = { skillOverrides: HIDDEN_SKILLS, ...CLAUDE_INSTRUCTION_FILES };
-
 // The env keys that decide where the CLI sends a model request: its base URLs, the cloud-provider switches that send
 // it to Bedrock, Vertex or Foundry instead, the unix socket it may dial, and the proxies that see every byte of it.
 // A settings file's `env` overrides the process env the daemon hands the CLI, and the user's and the project's
@@ -259,6 +255,8 @@ const turnEnv = (request: HarnessRequest) => ({
     // The CLI features the prompt and the chat depend on: the checklist tools, no model swapped in for a response the
     // safety classifier stopped (its one retry on the same model stays), and typed review findings (pinned-env.ts).
     ...PINNED_ENV,
+    // A spawned child's CLI leaves out the nudges written for a person reading along (pinned-env.ts).
+    ...spawnedChildEnv(request.spec.spawnDepth),
     // Where tmux-run talks to tmux: the daemon's namespace, not the turn's, so it starts a server there if
     // needed. A fenced turn's sandbox has a tmux server of its own instead, and its own temp and log dirs.
     ...anchorEnv(request.spec.isolation?.anchor),
@@ -271,7 +269,10 @@ const turnEnv = (request: HarnessRequest) => ({
 // plugin hook; the gate and the per-edit checks wired below are SDK callbacks, which still run. Where model requests go
 // and which helper commands run are pinned whatever the files say (pinnedRouting).
 const turnSettings = (request: HarnessRequest): Exclude<NonNullable<Options["settings"]>, string> => ({
-    ...HEADLESS_SETTINGS,
+    // The CLI skills with no daemon equivalent, and the seeded ones this turn may not use (withheld-tools.ts). The CLI's
+    // own AGENTS.md loader stays out of a turn the daemon composes AGENTS.md for (claude-builtins.ts).
+    skillOverrides: skillOverridesOf(seededSkillsDenied(request.policy.disallowedTools)),
+    ...CLAUDE_INSTRUCTION_FILES,
     ...pinnedRouting(turnEnv(request)),
     ...(request.spec.fast === true ? { fastMode: true, fastModePerSessionOptIn: true } : {}),
     ...(request.policy.settingsHooks?.held === true ? { disableAllHooks: true } : {}),

@@ -60,6 +60,7 @@ export interface TurnPremise {
         readonly toolSearch: boolean | undefined;
         readonly stablePrompt: boolean | undefined;
         readonly toolHotSet: boolean | undefined;
+        readonly guidanceOnDemand: boolean | undefined;
     };
     // Whether the CLI defers connected tools' schemas behind its tool search; undefined leaves the CLI's own rule, on a
     // turn the switch does not reach.
@@ -70,6 +71,9 @@ export interface TurnPremise {
     // Whether only the hot tools of the daemon's own servers stay loaded, the rest deferred behind the CLI's tool search
     // (engines/tool-loading.ts); undefined loads them all, on a turn with no tool search to defer them behind.
     readonly toolHotSet: boolean | undefined;
+    // Whether the guidance says a rarely needed capability in one line pointing at the intentic skill's reference rather
+    // than in full; the Claude Code loop only, the one whose guidance draws the arm.
+    readonly guidanceOnDemand: boolean | undefined;
     // Workspace-relative: the card's own folder, else the one the conversation latched at its first turn.
     readonly startIn: string | undefined;
     readonly send: { readonly map: boolean; readonly landingChecks: boolean };
@@ -105,6 +109,36 @@ const landingChecksDue = (input: AgentTurn, entry: ConversationEntry | undefined
 // beta. A translator or minted endpoint wears Anthropic's wire over a vendor that may not.
 const toolSearchReaches = (runtime: TurnRuntime): boolean => providerHas(runtime.provider, "firstPartyAnthropic") && runtime.capabilities.runtime === "claude-code";
 
+// The prompt and tool-loading experiments' arms for one conversation on one runtime, and the switch each decides: a
+// conversation a switch never reaches is out of its experiment, not in its control group.
+const loadingOf = (
+    settings: SandboxSettings,
+    conversationId: string | undefined,
+    runtime: TurnRuntime,
+): Omit<TurnPremise["arms"], "map"> & { readonly switches: Pick<TurnPremise, "toolSearch" | "stablePrompt" | "toolHotSet" | "guidanceOnDemand"> } => {
+    const reaches = toolSearchReaches(runtime);
+    const toolSearchArm = reaches ? armOf(EXPERIMENTS.toolSearch, settings, conversationId) : undefined;
+    const loop = runtime.capabilities.runtime === "claude-code";
+    const stableArm = loop ? armOf(EXPERIMENTS.stablePrompt, settings, conversationId) : undefined;
+    // The Claude Code loop's guidance alone: the references the arm points at spell its tools.
+    const onDemandArm = loop ? armOf(EXPERIMENTS.guidanceOnDemand, settings, conversationId) : undefined;
+    const toolSearch = reaches ? (toolSearchArm ?? EXPERIMENTS.toolSearch.on(settings)) : undefined;
+    // Out of the experiment, not in its control group, where nothing is deferred anyway: no tool search, every tool loads.
+    const hotSetArm = toolSearch === true ? armOf(EXPERIMENTS.toolHotSet, settings, conversationId) : undefined;
+    return {
+        toolSearch: toolSearchArm,
+        stablePrompt: stableArm,
+        toolHotSet: hotSetArm,
+        guidanceOnDemand: onDemandArm,
+        switches: {
+            toolSearch,
+            stablePrompt: loop ? (stableArm ?? EXPERIMENTS.stablePrompt.on(settings)) : undefined,
+            toolHotSet: toolSearch === true ? (hotSetArm ?? EXPERIMENTS.toolHotSet.on(settings)) : undefined,
+            guidanceOnDemand: loop ? (onDemandArm ?? EXPERIMENTS.guidanceOnDemand.on(settings)) : undefined,
+        },
+    };
+};
+
 export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRuntime): TurnPremise => {
     const { settings, entry } = facts;
     // The fence goes through the area manifest every turn, not frozen at birth, so editing an area moves its conversations.
@@ -123,26 +157,12 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
     // A conversation the map never reaches is out of the experiment, not in its control group.
     const sendsMap = mapped(briefing, entry);
     const map = sendsMap ? armOf(EXPERIMENTS.workspaceMap, settings, input.conversationId) : undefined;
-    // A conversation the switch never reaches is out of the experiment, not in its control group.
-    const reaches = toolSearchReaches(runtime);
-    const toolSearchArm = reaches ? armOf(EXPERIMENTS.toolSearch, settings, input.conversationId) : undefined;
-    const loop = runtime.capabilities.runtime === "claude-code";
-    const stableArm = loop ? armOf(EXPERIMENTS.stablePrompt, settings, input.conversationId) : undefined;
-    const toolSearch = reaches ? (toolSearchArm ?? EXPERIMENTS.toolSearch.on(settings)) : undefined;
-    // Out of the experiment, not in its control group, where nothing is deferred anyway: no tool search, every tool loads.
-    const hotSetArm = toolSearch === true ? armOf(EXPERIMENTS.toolHotSet, settings, input.conversationId) : undefined;
+    const { switches, ...arms } = loadingOf(settings, input.conversationId, runtime);
     return {
         role,
         briefing,
-        arms: {
-            map,
-            toolSearch: toolSearchArm,
-            stablePrompt: stableArm,
-            toolHotSet: hotSetArm,
-        },
-        toolSearch,
-        stablePrompt: loop ? (stableArm ?? EXPERIMENTS.stablePrompt.on(settings)) : undefined,
-        toolHotSet: toolSearch === true ? (hotSetArm ?? EXPERIMENTS.toolHotSet.on(settings)) : undefined,
+        arms: { map, ...arms },
+        ...switches,
         startIn: role.workspace?.startIn ?? entry?.identity.startIn ?? input.startIn,
         send: {
             map: sendsMap && mapDue(settings, map, input, runtime.conversationTurns),

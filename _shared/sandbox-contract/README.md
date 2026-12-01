@@ -214,7 +214,10 @@ The cold-session trim settings (`coldTrim`, `coldTrimHoldout`, `coldTrimMinToken
 (`coldTrimArm`, `coldTrimmed`) support comparing eligible Claude Code follow-ups. `SavingsReport.coldTrim` holds
 the reading when either arm has samples. The hot-set settings (`toolHotSet`, `toolHotSetHoldout`) and the usage stamps
 `toolHotSetArm` and `toolLookups` (a turn's ToolSearch calls) do the same for which of the daemon's own tools stay
-loaded; `SavingsReport.toolHotSet` holds that reading.
+loaded; `SavingsReport.toolHotSet` holds that reading. The on-demand guidance settings (`guidanceOnDemand`,
+`guidanceOnDemandHoldout`) and the usage stamp `guidanceOnDemandArm` do the same for whether the guidance says a rarely
+needed capability in full or in one line pointing at the intentic skill; `SavingsReport.guidanceOnDemand` holds that
+reading.
 
 New sandbox settings store no `roleSetups` map: every model job runs on its suggested Low, Medium or High setup, the
 sandbox's own from `CORE_MODEL_ROLES` (`src/models/model-roles.ts`), an extension's from its manifest's

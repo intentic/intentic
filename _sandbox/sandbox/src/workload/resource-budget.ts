@@ -175,6 +175,11 @@ export interface ResourceBudget {
     // Something that held memory let it go (a turn settled, a job or child ended): held work looks again now rather than
     // at its next interval. Cheap when nothing is held.
     readonly changed: () => void;
+    // The agent turn admitted for this owner ended, or never began: what its admission still reserves is handed back at
+    // once, and held work looks again. A turn refused or cancelled before its runtime ran never shows in a reading or a
+    // lease, so its reservation held RESERVATION_MS of room nothing used (2026-12-01, ADEMark C1: four children refused
+    // at their start held 3 GiB, and their four retries waited for memory behind them).
+    readonly release: (owner: string) => void;
     readonly stop: () => void;
 }
 
@@ -235,6 +240,21 @@ const supersede = (reservations: Map<string, Reservation>, leased: ReadonlySet<s
         }
     }
 };
+
+// Drops what an owner's agent turns still reserve: the turn ended, or never began (ResourceBudget.release). Whether any was held.
+const dropTurnOf = (reservations: Map<string, Reservation>, owner: string): boolean => {
+    let dropped = false;
+    for (const [id, held] of reservations) {
+        if (held.owner === owner && held.workload === "agentRuntime") {
+            dropped = reservations.delete(id);
+        }
+    }
+    return dropped;
+};
+
+// Whether any reading since `from` had no room for work nobody waits on, by the sandbox's own room alone.
+const shortSince = (recent: readonly Taken[], from: number): boolean =>
+    recent.some((taken) => taken.at >= from && judge({ ...taken.reading, host: undefined }, { workload: "agentRuntime", attended: false, reservedBytes: 0 }).verdict !== "run");
 
 // The snapshot of one reading with what admitted work still holds off it.
 const snapshotFrom = (taken: Taken, reservedBytes: number): BudgetSnapshot => {
@@ -484,14 +504,7 @@ export const createResourceBudget = ({
     return {
         snapshot: async (maxAgeMs) => snapshotOf(await reading(maxAgeMs)),
         admit,
-        shortRecently: async (windowMs = RECENT_MS) => {
-            const at = (await reading(0)).at;
-            return recent.some(
-                (taken) =>
-                    taken.at >= at - windowMs &&
-                    judge({ ...taken.reading, host: undefined }, { workload: "agentRuntime", attended: false, reservedBytes: 0 }).verdict !== "run",
-            );
-        },
+        shortRecently: async (windowMs = RECENT_MS) => shortSince(recent, (await reading(0)).at - windowMs),
         // Every reading is judged against what admitted work holds now, so work let go a moment ago counts against the
         // whole run of readings rather than only the newest.
         roomSince: async () => {
@@ -511,6 +524,11 @@ export const createResourceBudget = ({
             return since;
         },
         changed: () => holds.look(true),
+        release: (owner) => {
+            if (dropTurnOf(reservations, owner)) {
+                holds.look(true);
+            }
+        },
         stop: () => {
             clearInterval(timer);
             holds.stop();

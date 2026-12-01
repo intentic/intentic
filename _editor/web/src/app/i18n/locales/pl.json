@@ -6342,7 +6342,12 @@
             "hotSet": "Ładuj tylko podstawowe narzędzia Intentic",
             "hotSetDescription": "Wysyłaj z każdym zapytaniem tylko te narzędzia Intentic, po które agent sięga sam (uruchamianie subagentów i czekanie na nie, uruchamianie kodu, zadanie ci pytania). Reszta (strony, obserwacje, sterowanie subagentami) ładuje się, gdy agent jej poszuka.",
             "hotSetShort": "Tylko podstawowe",
-            "ofConversationsLoadAllIntentic": "rozmów ładuje od razu wszystkie narzędzia Intentic"
+            "ofConversationsLoadAllIntentic": "rozmów ładuje od razu wszystkie narzędzia Intentic",
+            "guidanceOnDemand": "Opisuj rzadko używane możliwości w jednej linii",
+            "guidanceOnDemandDescription": "Mów agentowi o jego przeglądarkach, pulpicie, aplikacjach Electron, własnych zapisach sandboksa i przekazywaniu ci monitu terminala w jednej linii każde. Pełne instrukcje czyta w skillu intentic, gdy z któregoś korzysta.",
+            "guidanceOnDemandShort": "Jedna linia",
+            "guidanceInFull": "W całości",
+            "ofConversationsTellInFull": "rozmów dostaje te instrukcje w całości"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Wprowadzaj skończoną pracę wprost do przestrzeni roboczej jako niezacommitowane zmiany.",

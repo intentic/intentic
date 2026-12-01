@@ -6,7 +6,8 @@ import { AREA_GOOD, LANE, SEGMENT } from "../../../../../components/explainerAto
 
 // Token savings, drawn: one request as a stacked bar of what it carries, then the same bar under each switch. On
 // demand shrinks the tool descriptions; stable instructions turn the instructions into a cache read; trimming after a
-// pause clears old tool output from a conversation whose cache expired; core tools only shrinks Intentic's own. Widths are a sketch, not a measurement.
+// pause clears old tool output from a conversation whose cache expired; core tools only shrinks Intentic's own; one line
+// per rarely used capability shrinks the instructions. Widths are a sketch, not a measurement.
 
 const t = useT();
 
@@ -77,6 +78,11 @@ const ROWS = computed(
                     { part: `history`, width: 40 },
                     { part: `message`, width: 12 },
                 ],
+            },
+            {
+                key: `guidanceOnDemand`,
+                label: t(`sandbox.agentToolLoading.guidanceOnDemand`),
+                segments: [{ part: `instructions`, width: 16, effect: `shrunk` }, ...BASE.slice(1)],
             },
         ] satisfies { key: string; label: string; segments: readonly Segment[] }[],
 );

@@ -147,6 +147,12 @@ export interface SdkSystemPromptInput {
     readonly append: string | undefined;
     // Nobody is watching: drop the interactive guidance, which describes widgets such a turn cannot use.
     readonly unattended: boolean;
+    // A turn of a conversation another one spawned (TurnSpec.spawnDepth above 0): told it answers to its parent, and not
+    // what only a person at the composer can be the subject of.
+    readonly spawned?: boolean;
+    // The on-demand guidance arm (decide/experiments.ts guidanceOnDemand): a rarely needed capability's paragraph is one
+    // line pointing at the intentic skill's reference.
+    readonly onDemand?: boolean;
     // The owner's night hours, where they were in force as the turn was planned (agent/night).
     readonly night?: NightNow | undefined;
     // The owner's standing go-ahead, where the turn was planned with it (decide/proceed.ts).
@@ -191,7 +197,10 @@ export interface SdkSystemPromptInput {
 // The turn fields the composed prompt reads, in the groups the request holds them in, so both readers — the adapter that
 // sends the prompt and the disclosure that shows it (prompt-disclosure.ts) — map a request one way.
 export interface PromptRequest {
-    readonly spec: Pick<TurnSpec, "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt">;
+    readonly spec: Pick<
+        TurnSpec,
+        "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt" | "guidanceOnDemand" | "spawnDepth"
+    >;
     readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "toolSearch">;
     readonly tools: Pick<
         TurnTools,
@@ -214,6 +223,8 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     custom: spec.systemPrompt,
     append: spec.systemAppend,
     unattended: policy.unattended === true,
+    ...opt("spawned", (spec.spawnDepth ?? 0) > 0 ? true : undefined),
+    ...opt("onDemand", spec.guidanceOnDemand),
     ...opt("night", policy.night),
     ...opt("proceed", policy.proceed),
     browserOutputDir: tools.browserOutputDir,
@@ -241,6 +252,8 @@ export const harnessGuidance = ({
     append,
     trim,
     unattended,
+    spawned,
+    onDemand,
     night,
     proceed,
     browserOutputDir,
@@ -265,6 +278,8 @@ export const harnessGuidance = ({
                   {
                       runtime: claudeCodeRuntime(deferredTools),
                       unattended,
+                      ...opt("spawned", spawned),
+                      ...opt("onDemand", onDemand),
                       night,
                       ...opt("proceed", proceed),
                       browserOutputDir,

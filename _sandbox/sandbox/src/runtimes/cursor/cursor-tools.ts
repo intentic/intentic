@@ -9,6 +9,7 @@ import { formatAnswers } from "../../sessions/vocabulary/question-answers.js";
 import type { SubagentWaitUntil } from "../../agent/subagents/subagents.js";
 import { workWaitAnswer } from "../../agent/subagents/waiting/work-wait.js";
 import { spawnedNote } from "../../agent/subagents/children.js";
+import { type OwnLane, ownLaneOf } from "../../agent/subagents/child-spec.js";
 import { ResultValueSchema } from "../../agent/subagents/child-result.js";
 import { type CommandGuard, consultWith, JS_SUBJECT } from "../../guard/command-guard.js";
 import { outsideSourceOf, sealResult } from "../../guard/outside-results.js";
@@ -93,9 +94,15 @@ const askTool = (request: AgentRequest, push: (event: AgentEvent) => void): SDKC
 // Only askQuestion; task stays, a subagent the daemon can't see inside beats one removed.
 export const TOOLS_WITHHELD: readonly ToolName[] = ["askQuestion"];
 
+// What a spawn naming no provider or model runs on: the turn's own, named so a guess is never needed (2026-12-01).
+const ownLaneWords = (own: OwnLane | undefined): string =>
+    own?.model === undefined
+        ? "Name the provider and the model; the providers tool lists them."
+        : `Left out, the provider and model are your own, ${own.provider} and ${own.model}: name them only for another model, which the providers tool lists with the room each has.`;
+
 // Same supervision calls the Claude Code loop mounts as an SDK MCP server (agent/subagents/waiting/subagent-wait.ts), through Cursor's
 // own seam. The gate arrives already set on the request, so children are indistinguishable across runtimes.
-const spawnTool = (children: NonNullable<TurnHooks["children"]>): SDKCustomTool => ({
+const spawnTool = (children: NonNullable<TurnHooks["children"]>, own: OwnLane | undefined): SDKCustomTool => ({
     description:
         "Spawn a subagent: a full agent on any connected provider (claude, codex, grok, kimi, gemini, cursor) to " +
         "work on a task of its own. It runs as a separate conversation in its own isolated worktree, cut from your own " +
@@ -105,25 +112,23 @@ const spawnTool = (children: NonNullable<TurnHooks["children"]>): SDKCustomTool 
         "immediately: supervise it with the wait tool (target: that id); if your turn ends first, its report wakes " +
         "this conversation when it finishes. Give it a self-contained prompt with " +
         `every path, requirement, and constraint — it sees none of this conversation. ${CHILD_BRIEF_WORDS} To have it ` +
-        "start only once other subagents of yours are done and their work is in your checkout, name them in `after`. You must name the provider " +
-        "AND the model: this spends a real allowance and nothing is chosen for you. Name your own unless the task needs " +
-        "another; call the providers tool only to choose another model or to check room before a large fan-out.",
+        `start only once other subagents of yours are done and their work is in your checkout, name them in \`after\`. ${ownLaneWords(own)}`,
     inputSchema: {
         type: "object",
         properties: {
             prompt: { type: "string", description: "The subagent's whole task, self-contained." },
             description: { type: "string", description: "One line naming the task, for the board and the roster." },
-            provider: { type: "string", description: "Which provider serves it: your own unless the task needs another." },
+            provider: { type: "string", description: "Which provider serves it; left out, your own." },
             model: {
                 type: "string",
                 description:
-                    "Which of its models, e.g. composer-2.5 on cursor. Required, and it must be one that provider serves: a model name " +
-                    "only means anything to the provider that vends it.",
+                    "Which of its models, e.g. composer-2.5 on cursor; left out, your own. A model name only means anything to the " +
+                    "provider that vends it.",
             },
             effort: { type: "string", description: "How hard it should think, where the provider offers a choice. Left out: extra-high (xhigh) where its model offers that, else the model's own default." },
             after: { type: "array", items: { type: "string" }, description: AFTER_WORDS },
         },
-        required: ["prompt", "provider", "model"],
+        required: ["prompt"],
     },
     execute: async (args) => {
         const text = (key: string): string | undefined => (typeof args[key] === "string" && args[key] !== "" ? (args[key] as string) : undefined);
@@ -137,20 +142,13 @@ const spawnTool = (children: NonNullable<TurnHooks["children"]>): SDKCustomTool 
         if (prompt === undefined) {
             return JSON.stringify({ ok: false, message: "A subagent needs a task: pass `prompt`." });
         }
-        // Refusal carries the catalogue too (children.routes.ts): finding what's reachable must not be a guess.
-        if (provider === undefined || model === undefined) {
-            return JSON.stringify({
-                ok: false,
-                message: "A spawn needs a provider and a model: this spends a real allowance and nothing is chosen for you.",
-                providers: await children.providers(),
-            });
-        }
         // Ids only, as the spawn tool's own schema takes them (subagent-wait.ts): anything else names no sibling.
         const after = AfterSchema.safeParse(args["after"]);
+        // What it leaves out is the parent's own (child-spec.ts onOwnLane); a refusal says which to name.
         const result = await children.spawn({
             prompt,
-            provider,
-            model,
+            ...opt("provider", provider),
+            ...opt("model", model),
             ...opt("after", after.success ? after.data : undefined),
             ...(description !== undefined ? { description } : {}),
             ...(effort !== undefined ? { effort } : {}),
@@ -159,7 +157,7 @@ const spawnTool = (children: NonNullable<TurnHooks["children"]>): SDKCustomTool 
     },
 });
 
-// Catalogue as its own tool, beside spawn: a required field is only fair if its answer is one call away.
+// Catalogue as its own tool, beside spawn: another model than the turn's own is one call away.
 const providersTool = (children: NonNullable<TurnHooks["children"]>): SDKCustomTool => ({
     description:
         "What a subagent could be spawned on right now: every provider this sandbox has connected, its " +
@@ -457,7 +455,7 @@ export const cursorCustomTools = (
     ...(request.tools.jsExecution === undefined ? {} : { code: codeTool(request, request.tools.jsExecution, guard, push, owner) }),
     ...(request.hooks.children !== undefined
         ? {
-              spawn: asked(spawnTool(request.hooks.children), childAsk("spawn", "Spawn this subagent?"), owner),
+              spawn: asked(spawnTool(request.hooks.children, ownLaneOf({ agent: "cursor", model: request.spec.model })), childAsk("spawn", "Spawn this subagent?"), owner),
               providers: providersTool(request.hooks.children),
               wait: waitTool(request, request.hooks.children),
               send: asked(sendTool(request.hooks.children), childAsk("send", "Send this subagent a message?"), owner),

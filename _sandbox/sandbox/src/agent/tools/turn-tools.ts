@@ -18,6 +18,8 @@ export interface TurnRemoteTools {
     readonly browser: BrowserTurnTools;
     // Whether the sandbox's own desktop (desktop/desktop-tools.ts) is mounted, so the prompt names it only then.
     readonly desktop: boolean;
+    // Whether a linked sandbox's or a contact's server is mounted, so the `links` skill is listed (withheld-tools.ts).
+    readonly guests: boolean;
     // The turn's lease, so the daemon's own servers (daemon-servers.ts) ride the same bearer and end with the same release,
     // and hand it the turn's watchdog hold once their relay exists.
     readonly lease: Pick<TurnLease, "open" | "holdWith">;
@@ -102,6 +104,7 @@ export const turnToolsOf = async (
             tools: [...own, ...links, ...contacts, ...extension, ...browser.servers, ...desktop],
             browser,
             desktop: desktop.length > 0,
+            guests: links.length + contacts.length > 0,
             lease: { open: lease.open, holdWith: lease.holdWith },
             release: lease.release,
         };

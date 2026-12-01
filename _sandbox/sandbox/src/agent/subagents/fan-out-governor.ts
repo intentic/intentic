@@ -1,8 +1,14 @@
 import { dropClaim, resetBudgetPlanner } from "../run/spend/budget-planner.js";
+import { sameModel } from "./child-spec.js";
 
 /* An unproven provider/model gets one canary child; siblings wait for acceptance/refusal or CANARY_PATIENCE_MS, then recheck records.
  * Each released child claims an account through budget-planner; insufficient room waits for completion, readings or retryAt.
- * Spawn results expose sibling refusals promptly. Proof is in memory only, so a daemon restart requires a fresh canary. */
+ * Spawn results expose sibling refusals promptly. Proof is in memory only, so a daemon restart requires a fresh canary.
+ *
+ * Any answered turn in this sandbox proves its lane, not only a child's (`served`), and it proves a lane however the
+ * model is spelled (sameModel: "opus" asked of what answered as "claude-opus-5-5"). 2026-12-01, ADEMark C1: a lead's
+ * children on its own model were held behind a canary although the lead's own turn had just been answered on it; a
+ * parent's live lane is now said to prove itself as its children start (children.ts governedStart). */
 
 // How long one answered child proves a provider and model: past this, conditions may have changed (a window ran out, an
 // account was switched off), and the next fan-out probes again.
@@ -55,6 +61,8 @@ export interface SiblingNews {
 }
 
 interface LaneState {
+    // The lane as its first spelling named it.
+    readonly lane: Lane;
     // When a child on it was last answered.
     provenAt: number | undefined;
     // The child that went first and has not been answered yet, and when it started.
@@ -112,7 +120,7 @@ const stateOf = (governor: Governor, lane: Lane): LaneState => {
     const key = keyOf(lane);
     let state = governor.lanes.get(key);
     if (state === undefined) {
-        state = { provenAt: undefined, canary: undefined, patience: undefined, held: [], retry: undefined };
+        state = { lane, provenAt: undefined, canary: undefined, patience: undefined, held: [], retry: undefined };
         governor.lanes.set(key, state);
     }
     return state;
@@ -121,11 +129,21 @@ const stateOf = (governor: Governor, lane: Lane): LaneState => {
 const runningOn = (governor: Governor, provider: string): number =>
     [...governor.running.values()].filter((lane) => lane.provider === provider).length;
 
-const proven = (governor: Governor, state: LaneState): boolean => state.provenAt !== undefined && governor.now() - state.provenAt < PROVEN_FOR_MS;
+/** Whether two lanes are one provider's one model, however each spells it. */
+export const sameLane = (one: Lane, other: Lane): boolean =>
+    one.provider === other.provider && one.model !== "" && other.model !== "" && (sameModel(one.model, other.model) || sameModel(other.model, one.model));
+
+// Each lane's standing that speaks for this one: its own, and any other spelling of its model.
+const standingsOf = (governor: Governor, lane: Lane): LaneState[] =>
+    [...governor.lanes.values()].filter((state) => keyOf(state.lane) === keyOf(lane) || sameLane(state.lane, lane));
+
+// Proven where any spelling of the lane was answered within PROVEN_FOR_MS.
+const proven = (governor: Governor, lane: Lane): boolean =>
+    standingsOf(governor, lane).some((state) => state.provenAt !== undefined && governor.now() - state.provenAt < PROVEN_FOR_MS);
 
 const decide = (governor: Governor, childId: string, lane: Lane): Admission => {
     const state = stateOf(governor, lane);
-    if (!proven(governor, state) && state.canary !== undefined && state.canary.childId !== childId) {
+    if (!proven(governor, lane) && state.canary !== undefined && state.canary.childId !== childId) {
         return {
             go: false,
             reason: `it waits for \`${state.canary.childId}\`, the first child on ${keyOf(lane)} since nothing answered on it lately, to be answered: a provider nothing has proven is tried with one child before the rest, so a refusal costs one start instead of all of them`,
@@ -145,7 +163,7 @@ const dropCanary = (state: LaneState): void => {
 const go = (governor: Governor, childId: string, lane: Lane): void => {
     governor.running.set(childId, lane);
     const state = stateOf(governor, lane);
-    if (proven(governor, state) || state.canary !== undefined) {
+    if (proven(governor, lane) || state.canary !== undefined) {
         return;
     }
     state.canary = { childId, at: governor.now() };
@@ -247,10 +265,11 @@ const withdraw = (governor: Governor, childId: string): boolean => {
     return false;
 };
 
+// Proven by an answer on it, whoever's: what waits on any spelling of it goes, a canary still out or not, since the lane
+// it was to probe already answered.
 const served = (governor: Governor, lane: Lane): void => {
-    const state = stateOf(governor, lane);
-    state.provenAt = governor.now();
-    if (state.canary === undefined) {
+    stateOf(governor, lane).provenAt = governor.now();
+    for (const state of standingsOf(governor, lane)) {
         release(governor, state);
     }
 };
@@ -265,9 +284,11 @@ const ended = (governor: Governor, childId: string, ending: { readonly answered:
     if (ending.failure !== undefined && !ending.answered) {
         governor.recent.unshift({ childId, lane, at: governor.now(), failure: ending.failure });
         governor.recent.splice(20);
-        // Refused before it answered: whatever proved the lane (an answer, a canary's patience running out) no longer
-        // does, and the next start on it goes first again.
-        stateOf(governor, lane).provenAt = undefined;
+        // Refused before it answered: whatever proved the lane, under any spelling (an answer, a canary's patience
+        // running out), no longer does, and the next start on it goes first again until something answers on it.
+        for (const state of standingsOf(governor, lane)) {
+            state.provenAt = undefined;
+        }
     }
     // A seat freed on the provider may let a start the budget held go, whatever lane it is on.
     reconsider(governor, lane.provider);

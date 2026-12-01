@@ -93,9 +93,9 @@ test("the control arm keeps every tool of the daemon's servers in every request"
     });
 });
 
-test("the hot arm keeps spawn, wait, the question card and code.run, and defers every other tool", async () => {
+test("the hot arm keeps spawn, merge, settle, wait, the question card and code.run, and defers every other tool", async () => {
     const servers = await listed("hot");
-    expect(alwaysLoaded(servers)).toEqual({ subagents: ["spawn", "wait"], ui: ["ask"], code: ["run"], watch: [] });
+    expect(alwaysLoaded(servers)).toEqual({ subagents: ["spawn", "merge", "settle", "wait"], ui: ["ask"], code: ["run"], watch: [] });
     // Deferred, not withheld: every tool is still listed, for ToolSearch to load.
     expect(Object.values(servers).flat()).toHaveLength(20);
 });
@@ -105,12 +105,14 @@ test("the hot arm keeps wait loaded on a turn that may not delegate", async () =
     expect(alwaysLoaded(await listed("hot", false))).toEqual({ subagents: ["wait"], ui: ["ask"], code: ["run"], watch: [] });
 });
 
-// The hot arm's point: a third of the control's prefix at most. Measured 2026-11-30 on this fixture, after the four
-// longest descriptions were cut: the control loads about 29.2K characters (37.6K before the cut), the hot arm about 9.3K.
-test("the hot arm's always-loaded tools cost under a third of the control's", async () => {
+// The hot arm's point: a small part of the control's prefix. Measured 2026-11-30 on this fixture, after the four longest
+// descriptions were cut: the control loads about 29.2K characters (37.6K before the cut), the hot arm about 9.3K, under a
+// third. 2026-12-01: `merge` and `settle` joined the hot set, their words cut to about 300 characters each, since every
+// multi-child orchestration loaded both through ToolSearch: the hot arm about 10.5K of the control's 29.0K.
+test("the hot arm's always-loaded tools cost under three eighths of the control's", async () => {
     const all = loadedChars(await listed("all"));
     const hot = loadedChars(await listed("hot"));
-    expect(hot * 3).toBeLessThan(all);
+    expect(hot * 8).toBeLessThan(all * 3);
 });
 
 // Each loaded tool's description is paid on every request of every turn. Budgets in characters of the tool's JSON as the

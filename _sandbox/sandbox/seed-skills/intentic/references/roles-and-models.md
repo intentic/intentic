@@ -138,8 +138,9 @@ on, not an instruction in the prompt. It is a default, though, and a model chose
 
 "An orchestrator on one model that delegates to cheaper subagents": the orchestrator is whatever its conversation
 runs on (the pill, or the role's **Runs on**). A spawned subagent's provider and model are named by the parent
-on each spawn: both are required, and no setting picks them. So "spawn the cheap work on model X", written into
-`AGENTS.md` or the role's `PROMPT.md`, is followed by the model, not enforced. What is enforced:
+on each spawn, and one that names neither runs on the parent's own; no setting picks them. So "spawn the cheap work
+on model X", written into `AGENTS.md` or the role's `PROMPT.md`, is followed by the model, not enforced. What is
+enforced:
 
 - **Spawn subagents** on Sandbox ▸ Guardrails: **Default** (runs, asks after outside content), **Always
   allow**, **Ask me**, **Never** (`actionRules["agents.spawn"]` in settings.json). The same group sets, per

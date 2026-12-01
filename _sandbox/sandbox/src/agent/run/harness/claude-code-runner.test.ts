@@ -407,6 +407,29 @@ test("a spawned child's turn tells the CLI to write five-minute cache entries, a
     expect(captured.at(-1)?.env?.["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBe(ambient("CLAUDE_CODE_PROMPT_CACHE_TTL"));
 });
 
+// "The user hasn't heard from you in a while…" and "The task tools haven't been used recently…" reached children nobody
+// reads along with (2026-12-01); a conversation nobody spawned keeps both, whatever the credential.
+test("a spawned child's turn switches off the CLI's silent-turn and task reminders, and a top-level turn does not", async () => {
+    const captured: Options[] = [];
+    const capture: QueryFn = async function* (args) {
+        captured.push(args.options);
+        // SAFETY: a bare success result is all the stream reads to end the turn; its other fields are never consulted.
+        yield { type: "result", subtype: "success" } as SDKMessage;
+    };
+
+    await collect({ ...request, spec: { ...request.spec, spawnDepth: 2 } }, capture);
+    expect(captured.at(-1)?.env?.["CLAUDE_CODE_SILENT_TURN_REMINDER"]).toBe("0");
+    expect(captured.at(-1)?.env?.["CLAUDE_CODE_TODO_REMINDER_MODE"]).toBe("off");
+    // The checklist tools stay on for a child: only the nudge to use them goes.
+    expect(captured.at(-1)?.env?.["CLAUDE_CODE_ENABLE_TASKS"]).toBe("1");
+
+    for (const spec of [{ ...request.spec, spawnDepth: 0 }, request.spec]) {
+        await collect({ ...request, spec }, capture);
+        expect(captured.at(-1)?.env?.["CLAUDE_CODE_SILENT_TURN_REMINDER"]).toBe(ambient("CLAUDE_CODE_SILENT_TURN_REMINDER"));
+        expect(captured.at(-1)?.env?.["CLAUDE_CODE_TODO_REMINDER_MODE"]).toBe(ambient("CLAUDE_CODE_TODO_REMINDER_MODE"));
+    }
+});
+
 // Claude Code hides the Task* tools unless CLAUDE_CODE_ENABLE_TASKS is set, while CHECKLIST_GUIDANCE still tells the
 // model to look for them; both halves are asserted together.
 test("every turn pins the checklist tools on, and says so in the prompt it pins them for", async () => {
@@ -2862,6 +2885,23 @@ test("the bundled CLI-only skills and AGENTS.md loader are off on every turn, fa
         fastMode: true,
         fastModePerSessionOptIn: true,
     });
+});
+
+// (2026-12-01) A seeded skill the turn may not use is off in its listing rather than offered and refused; an account's
+// skill denied to the role stays listed, since it comes and goes with who is watching (withheld-tools.ts).
+test("a seeded skill the policy denies is off in the turn's skills list, and an account's denied skill is not", async () => {
+    const captured: Options[] = [];
+    const capture: QueryFn = async function* (args) {
+        captured.push(args.options);
+        // SAFETY: a bare success result is all the stream reads to end the turn; its other fields are never consulted.
+        yield { type: "result", subtype: "success" } as SDKMessage;
+    };
+    await collect({ ...request, policy: { ...request.policy, disallowedTools: ["Skill(links)", "Skill(wallet)", "Skill(reddit)", "Bash"] } }, capture);
+    const options = captured.at(-1);
+    expect(options?.settings).toMatchObject({ skillOverrides: { links: "off", wallet: "off", loop: "off" } });
+    expect(options?.settings).not.toHaveProperty("skillOverrides.reddit");
+    expect(options?.settings).not.toHaveProperty("skillOverrides.fleet");
+    expect(options?.disallowedTools).toEqual(expect.arrayContaining(["Skill(links)", "Skill(wallet)", "Skill(reddit)"]));
 });
 
 // The flag layer is the one place the CLI takes disableAllHooks from without the workspace's own files overriding it;

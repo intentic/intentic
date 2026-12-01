@@ -88,11 +88,12 @@ const checked: AgentEvent = {
 const windows: UsageWindow[] = [{ kind: "five_hour", utilization: 42, resetsAt: 1_900_000_000, gates: "all" }];
 
 
-// The stable-prompt arm a conversation draws under the default settings (decide/experiments.ts). Tool search has no
-// holdout by default, so its experiment is closed and the row carries no tool-search arm.
+// The arms a conversation draws under the default settings (decide/experiments.ts). Tool search has no holdout by
+// default, so its experiment is closed and the row carries no tool-search arm.
 const armsOf = (conversationId: string) => ({
     stablePromptArm: experimentArm("stable-system-prompt", conversationId, 0.5),
     toolHotSetArm: experimentArm("tool-hot-set", conversationId, 0.5),
+    guidanceOnDemandArm: experimentArm("guidance-on-demand", conversationId, 0.5),
 });
 
 test("a clean turn streams every frame once, stamps the ones that name an account, and settles into every store", async () => {

@@ -49,7 +49,7 @@ import { withBrief } from "../starting/child-brief.js";
 import { ROOM_CEILING_MS } from "../starting/child-room.js";
 import { progressOf } from "../waiting/wait-progress.js";
 import { budgetOn } from "../../run/turn/turn-plan.testing.js";
-import { turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { type LiveRun, RUNS, turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { recordTurnStanding, type TurnStanding } from "../../../conversations/actor/turn-standing.js";
 import { RolePowersSchema } from "@intentic/sandbox-contract/schemas/roles";
 import { parkedCards } from "../../../conversations/actor/parked-cards.js";
@@ -2461,6 +2461,39 @@ describe("on a box short of memory", () => {
     // Each child's row reads off the line of children waiting for room.
     const rowOf = (id: string): SubagentSession | undefined => listSubagentSessions(actors).find((session) => session.id === id);
 
+    // 2026-12-01, ADEMark C1: four children refused as their turns began kept the room their starts were admitted with for
+    // ninety seconds, and the lead's four retries waited for memory behind them ("4.1 GiB held for work that just
+    // started"). A child's turn hands its room back as it ends, whether or not it ever ran.
+    it("four children refused as their turns begin hand their room back, so four retries start at once", async () => {
+        const turns: AgentTurn[] = [];
+        const refusingFirst = async function* (input: AgentTurn): AsyncGenerator<AgentEvent> {
+            turns.push(input);
+            yield input.prompt.startsWith("refused")
+                ? { kind: "error", code: "privacy-unshielded", message: "The privacy shield refuses this provider for subagents." }
+                : { kind: "delta", text: "On it." };
+            yield { kind: "done" };
+        };
+        // Room for four children of a parent nobody watches (0.75 GiB each, a person's 1 GiB beside the last), not five.
+        const services = drivenBy(spawnServices({}, [], actors, () => box(4)()), refusingFirst);
+        const lane = { provider: "claude", model: "claude-sonnet-4-6" } as const;
+        const fourOf = async (prefix: string): Promise<string[]> => {
+            // The parent's own turn answers on the lane between its spawns, so no canary holds any of them.
+            FAN_OUT.served(lane);
+            const spawned = await Promise.all([1, 2, 3, 4].map((n) => spawnChild(services, parent, { prompt: `${prefix} ${String(n)}`, ...lane })));
+            expect(spawned.map((each) => (each.ok ? (each.held ?? false) : each.message))).toEqual([false, false, false, false]);
+            return spawned.map((each) => (each.ok ? each.id : ""));
+        };
+        for (const id of await fourOf("refused")) {
+            await settled(id);
+        }
+        expect((await services.resources.snapshot()).reservedBytes).toBe(0);
+        for (const id of await fourOf("retry")) {
+            await settled(id);
+        }
+        expect(turns.map((turn) => turn.prompt).filter((prompt) => prompt.startsWith("retry"))).toHaveLength(4);
+    });
+
+
     // (2026-11-30, ADEMark C1) A lead's fourth child waited minutes for memory while its spawn had answered "Started" and
     // its wait read it as running with no tool calls, so the lead only waited longer.
     it("a child held for memory is not answered as started: its spawn and its wait say it waits, with what is free and what it needs", async () => {
@@ -2950,6 +2983,34 @@ describe("the fan-out governor", () => {
         await settled(first.id);
         await settled(second.id);
         expect(turns.map((turn) => turn.prompt)).toEqual(["ws1", "ws2"]);
+    });
+
+    // 2026-12-01, ADEMark C1: a lead's children on its own model waited behind a canary, although its own turn had just
+    // been answered on that model to ask for them. The lane a parent's live turn runs on proves itself.
+    it("starts every child a live parent spawns on its own lane at once, with no canary", async () => {
+        const turns: TurnInput[] = [];
+        const gate = Promise.withResolvers<void>();
+        const answeringLater = async function* (input: TurnInput): AsyncGenerator<AgentEvent> {
+            turns.push(input);
+            await gate.promise;
+            yield { kind: "delta", text: "On it." };
+            yield { kind: "done" };
+        };
+        const services = drivenBy(spawnServices({}, [], actors), answeringLater);
+        actors.holdings(RUNS).hold(parent.conversationId, parent.conversationId, unstubbed<LiveRun>("run", { done: false, expired: () => false, push: () => undefined, note: () => undefined }));
+        try {
+            const lead = { ...parent, lane: { provider: "cursor", model: "opus" } };
+            const first = await spawnChild(services, lead, { prompt: "ws1", ...opus });
+            const second = await spawnChild(services, lead, { prompt: "ws2", ...opus });
+            expect([first, second]).toEqual([expect.objectContaining({ ok: true }), expect.objectContaining({ ok: true })]);
+            expect(second).not.toHaveProperty("held");
+            // Both started before either answered: neither waited on the other as a canary.
+            await waitFor(() => expect(turns).toHaveLength(2), SETTLES);
+        } finally {
+            gate.resolve();
+            actors.holdings(RUNS).drop(parent.conversationId);
+        }
+        expect(turns.map((turn) => turn.prompt).toSorted()).toEqual(["ws1", "ws2"]);
     });
 
     it("tells the next spawn on the provider what its sibling was just refused with", async () => {

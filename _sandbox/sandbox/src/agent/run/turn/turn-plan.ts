@@ -39,6 +39,7 @@ export type TurnExperimentStamps = Partial<
         | "coldTrimArm"
         | "coldTrimmed"
         | "toolHotSetArm"
+        | "guidanceOnDemandArm"
         | "homeFresh"
     >
 >;

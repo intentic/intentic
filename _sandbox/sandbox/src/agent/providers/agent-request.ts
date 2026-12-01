@@ -99,6 +99,10 @@ export interface TurnSpec {
     // The guidance that moves between turns (who is watching, which of the owner's machines are online) rides the
     // message as a note sent when it changed, so the system block stays the same for the whole session.
     readonly stablePrompt?: boolean;
+    // The paragraphs about a mounted capability a turn rarely needs (its browsers, desktop, an Electron app, the daemon's
+    // records, the terminal hand-off) say it exists in one line and point at the intentic skill's reference for the rest
+    // (decide/experiments.ts guidanceOnDemand); absent tells them in full.
+    readonly guidanceOnDemand?: boolean;
     // Mid-turn steering queue; when present the turn streams input and pushed messages inject between tool calls.
     readonly steering?: SteeringQueue;
 }

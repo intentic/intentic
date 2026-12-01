@@ -113,8 +113,8 @@ export const heldChildrenOf = (services: HeldWorkDeps, parentId: string): HeldCh
         .map((entry) => ({ id: entry.id, title: entry.social.title?.text }));
 
 /** The settle door's description, the same on every runtime that mounts it (the subagents MCP server, Cursor's tools). */
+// Loaded on every request of a turn that may delegate since 2026-12-01 (engines/tool-loading.ts), so cut to what decides a call.
 export const SETTLE_WORDS =
-    "Record that a subagent's work, held on its branch because it clashed with your edits, is already in your checkout: " +
-    "you brought it in yourself (a patch you applied, changes you ported or adapted by hand) instead of with merge. Its " +
-    "card then files as landed rather than calling the owner about a land conflict; nothing is written, and its branch " +
-    "keeps every commit. Only for work that really is in: one you are keeping back on purpose stays held, and your report says why.";
+    "Record that a subagent's held work is already in your checkout, brought in by hand (a patch, a port) instead of with " +
+    "merge: its card files as landed, nothing is written, and its branch keeps every commit. Not for work you keep back " +
+    "on purpose, which stays held and your report says why.";

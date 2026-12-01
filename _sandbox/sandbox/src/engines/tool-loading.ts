@@ -25,11 +25,13 @@ const META = "_meta";
 
 // The hot set, by server: `spawn` where the turn may delegate, and `wait` on every turn, since a turn that may not still
 // collects its background commands with it and the note a long command comes back with calls it "the `wait` tool", a
-// name ToolSearch's `select:` does not answer to (agent-terminals.ts overrunNote). `ask` because the built-in
-// AskUserQuestion is routed onto it (claude-code-runner.ts toolAliases), so the model's trained call site must find it
-// loaded; `code.run` because a mode the model must go looking for gets replaced by its shell habit.
+// name ToolSearch's `select:` does not answer to (agent-terminals.ts overrunNote). `merge` and `settle` beside `spawn`,
+// since every multi-child orchestration reaches for them as held work comes back, and a lead loaded both through
+// ToolSearch in every one (2026-12-01, ADEMark C1); a turn that may not delegate is offered neither. `ask` because the
+// built-in AskUserQuestion is routed onto it (claude-code-runner.ts toolAliases), so the model's trained call site must
+// find it loaded; `code.run` because a mode the model must go looking for gets replaced by its shell habit.
 const HOT = {
-    subagents: ["spawn", "wait"],
+    subagents: ["spawn", "merge", "settle", "wait"],
     ui: ["ask"],
     code: ["run"],
     watch: [],

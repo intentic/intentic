@@ -83,7 +83,7 @@ and, on OpenCode, Pi, Cursor and ACP, the list of skills (those runtimes cannot 
 skills folder themselves). The map lists every area of the project with its size and purpose;
 `workspaceMapHoldout` is the share of conversations that open without it. The comparison shares
 (`workspaceMapHoldout`, `toolSearchHoldout`, `stableSystemPromptHoldout`,
-`coldTrimHoldout`, `toolHotSetHoldout`) assign whole conversations, not turns.
+`coldTrimHoldout`, `toolHotSetHoldout`, `guidanceOnDemandHoldout`) assign whole conversations, not turns.
 
 `toolSearch` (on by default) keeps the descriptions of connected tools (browsers, devices, accounts, phones) out of
 every request until the agent looks one up with ToolSearch; the tools it uses every turn stay loaded. It applies to
@@ -109,6 +109,18 @@ starting and waiting on subagents, running code, and the question card. The rest
 workflows) load when the agent looks one up with ToolSearch, as a connected tool does. It applies where `toolSearch`
 does. `toolHotSetHoldout` (half by default) loads every Intentic tool up front for that share of conversations; the
 Tools page compares prompt size per request, ToolSearch lookups per turn and failed calls on both sides.
+
+`guidanceOnDemand` (on by default) says the capabilities most turns never touch (the browsers, an Electron app driven
+through them, the sandbox's desktop, the daemon's own records, handing the owner a terminal prompt) in one line each
+in the instructions, naming the tools and pointing at the reference of this skill that holds the rest
+(`sandbox-tools.md`, `diagnostics.md`). It applies to the Claude Code loop. `guidanceOnDemandHoldout` (half by default)
+tells them in full for that share of conversations; the Tools page compares prompt size per request, steps before the
+file a turn edited, and failed calls on both sides.
+
+A conversation another one spawned is told only what applies to a turn nobody reads along with: its questions go to
+the conversation that spawned it, and the lines about a person at the composer (the question card's, "nobody is
+watching", redirecting a message to another sandbox, keeping a rule the owner states) are left out. Its Claude Code
+loop also runs without the CLI's reminders that the user has not heard from it and that the task tools went unused.
 
 Changing the model within the same provider keeps the conversation's session. Changing the provider, the loop
 (harness) or the account starts a fresh session on the next turn, handed the conversation's record and a "Where the

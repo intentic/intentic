@@ -13,12 +13,13 @@ import TokenSavingsExplainer from "./explainers/TokenSavingsExplainer.vue";
 import { type ResultTable, tableOf } from "../models/experimentReadings";
 import { useT } from "@intentic/ui/i18n";
 
-// What every request of a turn carries before the agent's own words, and so what every call of it pays again. Four
+// What every request of a turn carries before the agent's own words, and so what every call of it pays again. Five
 // switches: connected tools' descriptions kept out until the agent looks one up; the instructions kept identical
 // between turns so the provider's cache holds them, with what moves between turns said on the message instead; a
 // large conversation whose cache already expired resumed with older tool output cleared, when re-reading it is paid in
-// full anyway; and Intentic's own tools cut to the few every turn reaches for, the rest looked up like a connected one. Each measured like the other composing settings: a share of conversations runs without it, and the table
-// says what it costs. Simple says each one's finding as a chip; Advanced draws the tables and the comparison groups.
+// full anyway; Intentic's own tools cut to the few every turn reaches for, the rest looked up like a connected one; and
+// the instructions about rarely used capabilities cut to a line each, the rest read from the intentic skill. Each
+// measured like the other composing settings: a share of conversations runs without it, and the table says what it costs. Simple says each one's finding as a chip; Advanced draws the tables and the comparison groups.
 
 const t = useT();
 const level = useDetailLevel(`token-savings`);
@@ -42,6 +43,10 @@ const coldTable = computed<ResultTable | undefined>(() => tableOf(savings.value?
 // Whole conversations too: a tool's schema moving in or out of the prompt mid-conversation rewrites what the cache holds.
 const hotSetHoldoutPercent = computed<number>(() => asPercent(settings.value?.toolHotSetHoldout));
 const hotSetTable = computed<ResultTable | undefined>(() => tableOf(savings.value?.toolHotSet));
+
+// Whole conversations too: a paragraph moving in or out of the instructions mid-conversation rewrites what the cache holds.
+const onDemandGuidanceHoldoutPercent = computed<number>(() => asPercent(settings.value?.guidanceOnDemandHoldout));
+const onDemandGuidanceTable = computed<ResultTable | undefined>(() => tableOf(savings.value?.guidanceOnDemand));
 </script>
 
 <template>
@@ -131,6 +136,27 @@ const hotSetTable = computed<ResultTable | undefined>(() => tableOf(savings.valu
                     :on-label="t(`sandbox.agentToolLoading.hotSetShort`)"
                     :off-label="t(`sandbox.agentToolLoading.allLoaded`)"
                     @commit="(toolHotSetHoldout: number) => patch({ toolHotSetHoldout })"
+                />
+            </template>
+        </Row>
+        <Row spine icon="book" :title="t(`sandbox.agentToolLoading.guidanceOnDemand`)" :description="t(`sandbox.agentToolLoading.guidanceOnDemandDescription`)">
+            <template #control>
+                <ToggleSwitch
+                    :model-value="settings?.guidanceOnDemand ?? true"
+                    :disabled="settings === undefined"
+                    @update:model-value="(value: boolean) => patch({ guidanceOnDemand: value })"
+                />
+            </template>
+            <template v-if="settings?.guidanceOnDemand === true" #below>
+                <ResultChip v-if="!advanced" :table="onDemandGuidanceTable" />
+                <MeasurementPanel
+                    v-else
+                    :table="onDemandGuidanceTable"
+                    :percent="onDemandGuidanceHoldoutPercent"
+                    :note="t(`sandbox.agentToolLoading.ofConversationsTellInFull`)"
+                    :on-label="t(`sandbox.agentToolLoading.guidanceOnDemandShort`)"
+                    :off-label="t(`sandbox.agentToolLoading.guidanceInFull`)"
+                    @commit="(guidanceOnDemandHoldout: number) => patch({ guidanceOnDemandHoldout })"
                 />
             </template>
         </Row>

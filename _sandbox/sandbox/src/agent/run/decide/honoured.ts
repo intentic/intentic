@@ -276,6 +276,7 @@ export const honoured = (
             ...opt("systemPrompt", placement.systemPrompt),
             ...opt("systemAppend", placement.systemAppend),
             ...opt("stablePrompt", premise.stablePrompt),
+            ...opt("guidanceOnDemand", premise.guidanceOnDemand),
             ...opt("reviewScope", facts.fresh?.review),
             sessionStore: facts.sessionStore,
             turnCapMs: settings.turnCapMinutes * 60_000,

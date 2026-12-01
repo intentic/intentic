@@ -21,11 +21,11 @@ const settle = async (): Promise<void> => {
 };
 
 // A held start that records what became of it; `spent` makes its own preflight refuse it, as the records would.
-const held = (governor: ReturnType<typeof createFanOutGovernor>, childId: string, spent = false) => {
+const held = (governor: ReturnType<typeof createFanOutGovernor>, childId: string, spent = false, lane: Lane = OPUS) => {
     const fate: string[] = [];
     const start: HeldStart = {
         childId,
-        lane: OPUS,
+        lane,
         start: async () => {
             if (spent) {
                 fate.push("abandoned");
@@ -172,5 +172,37 @@ test("a lane any turn was just answered on needs no canary", () => {
     governor.served(OPUS);
     expect(governor.admit("sub-1", OPUS)).toEqual({ go: true });
     expect(governor.admit("sub-2", OPUS)).toEqual({ go: true });
+    governor.reset();
+});
+
+/* 2026-12-01, ADEMark C1: a lead's four children on its own model waited behind a canary, although the lead's own turn
+   had just been answered on that model. Any answer proves a lane, under whatever spelling of its model. */
+test("an answer on a lane proves every spelling of its model, and releases what waited on it", async () => {
+    const governor = createFanOutGovernor(now);
+    const ALIAS: Lane = { provider: "cursor", model: "opus" };
+    expect(governor.admit("sub-1", ALIAS)).toEqual({ go: true });
+    expect(governor.admit("sub-2", ALIAS)).toMatchObject({ go: false });
+    const fate = held(governor, "sub-2", false, ALIAS);
+    // The parent's own turn is answered on the model as served: the canary still out holds nobody.
+    governor.served(OPUS);
+    await settle();
+    expect(fate).toEqual(["started"]);
+    expect(governor.admit("sub-3", ALIAS)).toEqual({ go: true });
+    // Another provider's model of the same name is another lane.
+    governor.admit("sub-4", { provider: "claude", model: "opus" });
+    expect(governor.admit("sub-5", { provider: "claude", model: "opus" })).toMatchObject({ go: false });
+    governor.reset();
+});
+
+test("a refusal before answering un-proves every spelling of the lane, until something answers on it again", () => {
+    const governor = createFanOutGovernor(now);
+    governor.served(OPUS);
+    const ALIAS: Lane = { provider: "cursor", model: "opus" };
+    governor.admit("sub-1", ALIAS);
+    governor.ended("sub-1", { answered: false, failure: "Cloud Agent is not available." });
+    governor.admit("sub-2", OPUS);
+    expect(governor.admit("sub-3", OPUS)).toMatchObject({ go: false });
+    governor.served(OPUS);
+    expect(governor.admit("sub-3", OPUS)).toEqual({ go: true });
     governor.reset();
 });

@@ -1,4 +1,5 @@
-// Measures the context mechanisms (the project map, tool search, the stable prompt, cold trim, the hot set) off rows of turns rather
+// Measures the context mechanisms (the project map, tool search, the stable prompt, cold trim, the hot set, the on-demand
+// guidance) off rows of turns rather
 // than asserting their value: each mechanism holds a share of conversations out as a control, and this compares the two
 // arms. A mechanism that applies every turn averages a conversation's turns into one sample; the map applies once, so
 // its sample is the opening turn alone. A delta is shown only once both arms reach MIN_ARM_TURNS and the margin excludes
@@ -229,6 +230,10 @@ export const MECHANISMS = {
     // Tool search again, one level down: the daemon's own tools outside the hot set leave the prompt, and a turn that
     // needs one looks it up first, which the lookups count and a call made without one fails.
     hotSet: { metrics: [OPENING_PROMPT, TOOL_LOOKUPS, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
+    // A rarely needed capability's guidance as one line pointing at the skill's reference: what it takes out of every
+    // request, against what a whole-block short form once cost (more calls before the file the turn edited) and a model
+    // reaching for a tool it was told less about.
+    guidanceOnDemand: { metrics: [OPENING_PROMPT, CALLS_BEFORE_TARGET, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
 } as const satisfies Record<string, Mechanism>;
 
 // One experiment: a mechanism, plus where a row says which arm it ran and which revision of the treatment it saw.

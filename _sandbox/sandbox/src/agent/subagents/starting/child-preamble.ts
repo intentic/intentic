@@ -39,7 +39,7 @@ import type { SubagentRecord } from "../subagents.js";
    artifacts folder wrote evidence files nobody asked for, and the four-part report ran long, 116K output tokens against
    Claude Code's 86K on the same items. The folder is named only where the brief asks for evidence (screenshots,
    recordings, artifacts), and the report is asked for in a few lines. Where evidence goes otherwise is already in every
-   turn's guidance. */
+   turn's guidance. 2026-12-01: tests are asked for in proportion to the change, on both sides (TESTS_LINE). */
 
 // How many siblings the note names, and how many of each one's changed files.
 const SIBLINGS_NAMED = 5;
@@ -55,7 +55,8 @@ export const CHILD_BRIEF_WORDS =
     "commit and where its work lands, a folder for any evidence you ask it for, your other subagents with the files each " +
     "is changing, the build and test tools installed here (the queue sets build parallelism, so no `-j`), and a final " +
     "report of a few lines (what changed, checks run and their results, decisions taken, what is unverified). " +
-    "Write the task itself: what to do, where, and how you will judge it done.";
+    "Write the task itself: what to do, where, and how you will judge it done. Ask for tests in proportion to the change, " +
+    "covering its behaviour and edge cases, not one per sentence of the task.";
 
 // Where a subagent's finished work goes, as the registry reads it now (land-target.ts): into its parent's checkout, held
 // for a parent that judges its children first, into the main tree its parent works in, or onto the main tree by the
@@ -146,8 +147,12 @@ const toolLines = ({ tools }: ChildPreambleFacts): string[] => {
     return lines.length === 0 ? [] : ["- Builds and tests:", ...lines];
 };
 
+// Tests in proportion to the change (2026-12-01, ADEMark C1): briefed to test "every bullet above", four children wrote
+// 131K output tokens against Claude Code's 86K on the same items, and output is most of a child's wall time and cost.
+const TESTS_LINE = "- Tests: in proportion to the change, its behaviour and edge cases, not one per sentence of the task.";
+
 const REPORT_LINE =
-    "- Report: your final message is what your parent reads; keep it to a few lines: what changed, checks run and their " +
+    "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their " +
     "results (a failure new, also failing at main, or not checked there), decisions the task left open, what you did not verify.";
 
 // A brief asking for something to look at or keep beside the work, rather than the work itself.
@@ -172,6 +177,7 @@ export const childPreambleText = (facts: ChildPreambleFacts): string =>
         ...siblingLines(facts),
         ...(facts.scope === undefined ? [] : [`- Checkout scope: only ${listed(facts.scope)} and repository root-level files are present. Keep your changes within those folders; work outside them does not belong to this child.`]),
         ...toolLines(facts),
+        TESTS_LINE,
         REPORT_LINE,
     ].join("\n");
 

@@ -360,6 +360,35 @@ test("an unattended turn keeps them: a wake nobody watches is where polling cost
     expect(text).toMatch(/already read/i);
 });
 
+// The request's own fields decide the child profile and the on-demand arm, so the prompt sent and the one disclosed agree.
+test("a spawned child's turn composes the child profile, and the on-demand arm its one-line capabilities", async () => {
+    const request = (spec: { readonly spawnDepth?: number; readonly guidanceOnDemand?: boolean }) => ({
+        spec: { systemPromptMode: "intentic" as const, systemPrompt: "", ...spec },
+        policy: { unattended: true, toolSearch: true },
+        tools: { browserOutputDir: "/w/.intentic/records/artifacts/browser", diagnostics: true },
+    });
+    expect(promptInputOf(request({ spawnDepth: 1 }), true).spawned).toBe(true);
+    expect(promptInputOf(request({ spawnDepth: 0 }), true).spawned).toBeUndefined();
+    expect(promptInputOf(request({}), true).spawned).toBeUndefined();
+    expect(promptInputOf(request({ guidanceOnDemand: true }), true).onDemand).toBe(true);
+    expect(promptInputOf(request({ guidanceOnDemand: false }), true).onDemand).toBe(false);
+    expect(promptInputOf(request({}), true).onDemand).toBeUndefined();
+
+    // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
+    const child = (await systemPromptOf(promptInputOf(request({ spawnDepth: 2, guidanceOnDemand: true }), true))) as string;
+    expect(child).toContain("The conversation that spawned you briefed this task");
+    expect(child).not.toContain("Nobody is watching this turn right now");
+    expect(child).not.toContain("agents redirect");
+    expect(child).toContain("references/sandbox-tools.md");
+    expect(child).not.toContain("`--remote-debugging-port=9222`");
+    // SAFETY: as above, a string.
+    const top = (await systemPromptOf(promptInputOf(request({}), true))) as string;
+    expect(top).toContain("Nobody is watching this turn right now");
+    expect(top).toContain("agents redirect");
+    expect(top).toContain("`--remote-debugging-port=9222`");
+    expect(top).not.toContain("references/sandbox-tools.md");
+});
+
 // A spawned child's Claude Code turn mounts no watch server (harness-servers.ts watchServerFor), so its prompt names none.
 test("a Claude Code turn without the watch server is not told to arm one", async () => {
     const request = { spec: { systemPromptMode: "intentic" as const, systemPrompt: "" }, policy: { unattended: true }, tools: { watch: false } };

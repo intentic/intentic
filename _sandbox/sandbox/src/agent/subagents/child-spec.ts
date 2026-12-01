@@ -79,9 +79,67 @@ export const onceOnly = (run: () => void): (() => void) => {
     };
 };
 
-// `provider` and `model` are required, with no fallback default. `harness` still defaults to "native" (the provider's
-// own loop), which spends no extra allowance and needs no account; a loop the provider doesn't offer reads as that too,
-// so the child is placed and floored for the loop that will actually run it.
+/* A CHILD THAT NAMES NO PROVIDER OR MODEL RUNS ON ITS PARENT'S OWN (2026-12-01, ADEMark C1). Both were required, and the
+   spawn's words said only "name your own": a lead guessed `anthropic` for this sandbox's `claude`, all four of its
+   children were refused, and it loaded `providers`, read it and spawned each again, about 0.8 min lost. A spawn now
+   takes what it leaves out from the turn that spawns, as Claude Code's own subagents inherit their parent's model, and
+   the spawn's words name that turn's own ids (subagent-wait.ts). A named provider or model still wins. */
+
+/** The provider and model the spawning turn runs on: what a spawn naming neither runs on too. */
+export interface OwnLane {
+    readonly provider: AgentProvider;
+    // Undefined where the turn named none: a spawn on its provider must then name one.
+    readonly model?: string | undefined;
+}
+
+/** A spawn as a door takes it: `provider` and `model` may be left out, for the spawning turn's own. */
+export type ChildSpawnAsk = Omit<ChildSpawnSpec, "provider" | "model"> & {
+    readonly provider?: AgentProvider | undefined;
+    readonly model?: string | undefined;
+};
+
+/** The spawning turn's own lane, as its routed turn names it; undefined for a turn routed nowhere yet. */
+export const ownLaneOf = (turn: { readonly agent?: AgentProvider | undefined; readonly model?: string | undefined }): OwnLane | undefined =>
+    turn.agent === undefined ? undefined : { provider: canonicalProvider(turn.agent), ...opt("model", turn.model === "" ? undefined : turn.model) };
+
+/** The lane a parent's spawns default to: its live turn's, with the model its record keeps where that turn named none
+ *  (the registry keeps a provider's last model, agents-registry.ts settingsOf), or the record's alone with no live turn
+ *  handed over (a runner's forwarded call). One reading for the spawn's words and the spawn itself. */
+export const parentLaneOf = (
+    agents: { readonly entry: (id: string) => { readonly profile: { readonly provider: AgentProvider; readonly model?: string | undefined } } | undefined },
+    conversationId: string,
+    live: OwnLane | undefined,
+): OwnLane | undefined => {
+    const profile = agents.entry(conversationId)?.profile;
+    const recorded = profile === undefined ? undefined : ownLaneOf({ agent: profile.provider, model: profile.model });
+    const turn = live === undefined ? undefined : ownLaneOf({ agent: live.provider, model: live.model });
+    if (turn === undefined) {
+        return recorded;
+    }
+    return turn.model === undefined && recorded?.provider === turn.provider ? recorded : turn;
+};
+
+// Why a spawn could not be placed on a lane: what it left out is not known, so the parent names it.
+const laneMissingWords = (provider: AgentProvider | undefined): string =>
+    provider === undefined
+        ? "Name a provider and a model: this turn's own are not known here. `providers` lists what is connected."
+        : `Name a model of ${provider} too: this turn's own is not one of ${provider}'s, or is not known here. \`providers\` lists ${provider}'s models.`;
+
+/** A spawn with what it left out taken from the spawning turn's lane: its provider, and its model on that provider alone. */
+export const onOwnLane = (ask: ChildSpawnAsk, own: OwnLane | undefined): ChildSpawnSpec | { readonly refused: string } => {
+    const provider = ask.provider === undefined ? own?.provider : canonicalProvider(ask.provider);
+    // A model is a provider's own word: the turn's model goes with a child only onto the turn's provider.
+    const model = ask.model ?? (provider !== undefined && provider === own?.provider ? own.model : undefined);
+    if (provider === undefined || model === undefined) {
+        return { refused: laneMissingWords(provider) };
+    }
+    return { ...ask, provider, model };
+};
+
+// `provider` and `model` are filled from the spawning turn where a spawn leaves them out (onOwnLane), and required past
+// it. `harness` still defaults to "native" (the provider's own loop), which spends no extra allowance and needs no
+// account; a loop the provider doesn't offer reads as that too, so the child is placed and floored for the loop that
+// will actually run it.
 /** Where a child's turns run: its provider, the loop that runs it, and its model. */
 export interface ChildRoute {
     readonly provider: AgentProvider;

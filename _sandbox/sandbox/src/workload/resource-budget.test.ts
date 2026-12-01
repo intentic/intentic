@@ -377,6 +377,36 @@ describe("a lead's fan-out in a 7 GiB sandbox", () => {
         expect(await fitting(leadLeased(), true)).toBe(4);
     });
 
+    // 2026-12-01, ADEMark C1: a lead's four children were refused as their turns began, and its four retries waited for
+    // memory "held for work that just started" for the ninety seconds the refused ones' reservations stood.
+    test("four children refused before their turns ran hand their room back, and four retries start at once", async () => {
+        const budget = leadLeased();
+        for (const id of ["refused-1", "refused-2", "refused-3", "refused-4"]) {
+            expect(await budget.admit(child(id, true))).toEqual({ verdict: "run", waitedMs: 0 });
+        }
+        // Held, they leave no room for a fifth.
+        expect((await budget.admit(child("retry-0", true))).verdict).toBe("refuse");
+        for (const id of ["refused-1", "refused-2", "refused-3", "refused-4"]) {
+            budget.release(id);
+        }
+        expect((await budget.snapshot()).reservedBytes).toBe(0);
+        const retries = [];
+        for (const id of ["retry-1", "retry-2", "retry-3", "retry-4"]) {
+            retries.push(await budget.admit(child(id, true)));
+        }
+        expect(retries).toEqual(Array.from({ length: 4 }, () => ({ verdict: "run", waitedMs: 0 })));
+    });
+
+    test("a release hands back only that owner's turn, and nothing of another's or of other work", async () => {
+        const budget = leadLeased();
+        expect((await budget.admit({ workload: "toolchain", attended: false, owner: "child-1" })).verdict).toBe("run");
+        expect((await budget.admit(child("child-1", true))).verdict).toBe("run");
+        expect((await budget.admit(child("child-2", true))).verdict).toBe("run");
+        budget.release("child-1");
+        // child-2's turn and child-1's build are still held: 0.75 GiB and 1 GiB.
+        expect((await budget.snapshot()).reservedBytes).toBe(1.75 * GIB);
+    });
+
     test("heavy work still waits for a person's turn beside its own cost once the children hold the room", async () => {
         const budget = leadLeased();
         for (const id of ["child-1", "child-2", "child-3", "child-4"]) {

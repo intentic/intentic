@@ -6,8 +6,9 @@ import type { SavingsReport } from "@intentic/sandbox-contract/schemas/settings"
 import { opt } from "../opt.js";
 import type { UsageStore } from "./usage-store.js";
 
-// The mechanism experiments (project map, tool search, stable prompt, cold trim, hot set) measured off the usage ledger. The iq
-// search teaching was one until iq was removed (2026-11-18); its rows stay in the ledger and nothing reads them.
+// The mechanism experiments (project map, tool search, stable prompt, cold trim, hot set, on-demand guidance) measured off
+// the usage ledger. The iq search teaching was one until iq was removed (2026-11-18); its rows stay in the ledger and
+// nothing reads them.
 // What each is judged on and the arithmetic over its two arms are @intentic/agent-context's, shared with the Claude Code
 // plugin's stats; this module only says where a ledger row keeps each experiment's arm and treatment revision.
 
@@ -29,6 +30,8 @@ const STABLE_PROMPT_DESIGN: Design<UsageTurn> = { ...MECHANISMS.stablePrompt, ar
 const COLD_TRIM_DESIGN: Design<UsageTurn> = { ...MECHANISMS.coldTrim, arm: (turn) => turn.coldTrimArm, cohort: () => undefined };
 // No revisions yet: the hot set is one table (engines/tool-loading.ts), and a change to it starts a cohort here.
 const HOT_SET_DESIGN: Design<UsageTurn> = { ...MECHANISMS.hotSet, arm: (turn) => turn.toolHotSetArm, cohort: () => undefined };
+// No revisions yet: the moved paragraphs are one list (prompt/guidance.ts), and a change to it starts a cohort here.
+const ON_DEMAND_DESIGN: Design<UsageTurn> = { ...MECHANISMS.guidanceOnDemand, arm: (turn) => turn.guidanceOnDemandArm, cohort: () => undefined };
 
 const measurable = (turn: UsageTurn): boolean => turn.outcome !== "error" && turn.outcome !== "cancelled";
 
@@ -61,7 +64,7 @@ const withinOneLoop = (turns: readonly UsageTurn[], design: Design<UsageTurn>): 
 export const readTurnExperiments = async (
     usage: UsageStore,
     window: DayWindowQuery,
-): Promise<Pick<SavingsReport, "map" | "toolSearch" | "stablePrompt" | "coldTrim" | "toolHotSet">> => {
+): Promise<Pick<SavingsReport, "map" | "toolSearch" | "stablePrompt" | "coldTrim" | "toolHotSet" | "guidanceOnDemand">> => {
     const turns = (await usage.turns(window)).filter(measurable);
     return {
         ...opt("map", measureExperiment(withinOneLoop(turns, MAP_DESIGN), MAP_DESIGN)),
@@ -69,5 +72,6 @@ export const readTurnExperiments = async (
         ...opt("stablePrompt", measureExperiment(turns, STABLE_PROMPT_DESIGN)),
         ...opt("coldTrim", measureExperiment(turns, COLD_TRIM_DESIGN)),
         ...opt("toolHotSet", measureExperiment(turns, HOT_SET_DESIGN)),
+        ...opt("guidanceOnDemand", measureExperiment(turns, ON_DEMAND_DESIGN)),
     };
 };

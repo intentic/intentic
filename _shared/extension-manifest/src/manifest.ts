@@ -250,6 +250,31 @@ const servedTools = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementC
     if (tools.perCard !== undefined && !cards.some((card) => card.kind === "cli" && card.id === tools.perCard)) {
         ctx.addIssue({ code: "custom", path: ["contributes", "tools", "perCard"], message: `tools.perCard must name one of this extension's cli cards` });
     }
+    neededHoldings(manifest, ctx);
+};
+
+// (2026-12-01) What a server needs a turn to hold is something its tools can use: a browser its `permissions.turn` lets
+// them drive, or a card of the extension's own kinds; and a per-card server needs nothing more than its card.
+const neededHoldings = (manifest: z.infer<typeof ManifestShape>, ctx: z.RefinementCtx): void => {
+    const tools = manifest.contributes?.tools;
+    const needs = tools?.needs ?? [];
+    if (needs.length > 0 && tools?.perCard !== undefined) {
+        ctx.addIssue({ code: "custom", path: ["contributes", "tools", "needs"], message: "tools.needs is for a server with no card: a perCard server mounts only with its card already" });
+    }
+    const cards = new Set((manifest.contributes?.capabilities ?? []).filter((card) => card.kind === "cli").map((card) => card.id));
+    const turn = new Set<string>(manifest.permissions?.turn ?? []);
+    for (const [index, need] of needs.entries()) {
+        const browser = need === "browser" || need === "owner-browser";
+        if (browser ? !turn.has(need) : !cards.has(need)) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["contributes", "tools", "needs", index],
+                message: browser
+                    ? `tools.needs names "${need}", which permissions.turn must declare for the tools to use it`
+                    : `tools.needs entry "${need}" is neither browser, owner-browser nor one of this extension's cli cards`,
+            });
+        }
+    }
 };
 
 export const ExtensionManifestSchema = ManifestShape.superRefine(servedTools);

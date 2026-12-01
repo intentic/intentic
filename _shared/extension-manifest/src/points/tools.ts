@@ -25,6 +25,13 @@ export const ToolsContributionSchema = z
             .describe(
                 'A process from `contributes.processes`, declared with `port: "auto"`, that answers MCP over Streamable HTTP at `path` on its port. Absent ⇒ your `server` bundle serves the tools.',
             ),
+        needs: z
+            .array(z.string().regex(/^[a-z0-9][a-z0-9-]*$/))
+            .min(1)
+            .optional()
+            .describe(
+                "What a turn must hold for the server to mount into it, any one of: `browser`, a sandbox browser account (a browser card or an identity); `owner-browser`, one of the owner's own browsers; or the id of one of this extension's own `cli` cards, a card of that kind. For tools that can do nothing without one: a turn holding none never sees them, so their names cost its requests nothing. Absent ⇒ every turn. Not with `perCard`, whose server already mounts only with its card.",
+            ),
         path: z
             .string()
             .regex(TOOL_PATH)

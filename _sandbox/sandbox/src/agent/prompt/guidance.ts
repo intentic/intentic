@@ -6,16 +6,21 @@ import type { OwnBrowserReach } from "../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../phones/phone-peer.js";
 import { EGRESS_FENCE_GUIDANCE, egressFenced } from "./guidance/egress-fence.js";
 import { hostGpu, hostGpuGuidance } from "./guidance/host-gpu.js";
-import { type GuidanceFacts, toolName } from "./guidance/guidance-facts.js";
+import { type GuidanceFacts, PRODUCT_GUIDE_DIR, toolName } from "./guidance/guidance-facts.js";
 import {
     appAttachFull,
+    appAttachPointer,
     browserFull,
+    browserPointer,
     desktopFull,
+    desktopPointer,
     devicesFull,
     diagnosticsFull,
+    diagnosticsPointer,
     ownBrowserFull,
     ownPhoneFull,
     terminalFull,
+    terminalPointer,
     unlistedFull,
     unlistedPhones,
 } from "./guidance/guidance-reach.js";
@@ -31,7 +36,9 @@ export { CLAUDE_CODE_RUNTIME, claudeCodeRuntime, type GuidanceFacts, otherRuntim
 // One form only. A short "lean" form ran against this one as an A/B from 2026-09-24 to 2026-10-06 and lost: in the
 // clean 50/50 week it took 79% (±43) more calls to reach the file a turn went on to edit, 34% (±29) more round trips and
 // 44% (±38) more cost, against ~2.9k cached prompt tokens saved per call. Trim a paragraph by measuring that one
-// paragraph, not by writing a second register.
+// paragraph, not by writing a second register. 2026-12-01: the five paragraphs about a capability most turns never
+// touch (browser, desktop, app-attach, diagnostics, terminal) are each one line under the `guidanceOnDemand` arm, held
+// out by conversation and pointing at the skill reference that holds the paragraph whole (guidance-reach.ts).
 
 export const GUIDANCE_TITLE = "Working in this sandbox";
 export const GUIDANCE_HEADER = `## ${GUIDANCE_TITLE}`;
@@ -82,9 +89,9 @@ const UNDERFOOT =
     "Leave `git stash` alone: every conversation's checkout shares one stash, so a pop can bring back another " +
     "conversation's work; save a patch instead.";
 
-// Where the image bakes the product's own guide (Dockerfile: seed-skills → /root/.claude/skills). Named by its file for
-// every runtime: the Claude Code loop loads it as the `intentic` skill, and every other loop reads the same file.
-const PRODUCT_GUIDE = "`/root/.claude/skills/intentic/SKILL.md`";
+// The product's own guide, named by its file for every runtime: the Claude Code loop loads it as the `intentic` skill,
+// and every other loop reads the same file.
+const PRODUCT_GUIDE = `\`${PRODUCT_GUIDE_DIR}/SKILL.md\``;
 
 // The question card: the loop's own where it has one, the `ui` server's everywhere else.
 const askText = (facts: GuidanceFacts): string => {
@@ -97,6 +104,25 @@ const askText = (facts: GuidanceFacts): string => {
         : undefined;
     return [ask, plan].filter((paragraph) => paragraph !== undefined).join("\n\n");
 };
+
+// The question card as a spawned child holds it: the same tool, answered by the conversation that spawned it
+// (subagents' `answer`), while a plan's approval still waits for the owner (child-gates.ts unanswerableWhy). In place of
+// the paragraph above and the "nobody is watching" one, both written for a person at the composer.
+const parentAskText = (facts: GuidanceFacts): string => {
+    const card = facts.runtime.nativeAsk ? "the AskUserQuestion tool" : toolName(facts, "ui", "ask");
+    const plan = facts.runtime.planMode ? " Do not enter plan mode: a plan's approval waits for the owner, not your parent." : "";
+    return (
+        "The conversation that spawned you briefed this task and reads your final report; no person reads along. Decide " +
+        `what you can yourself, and ask it with ${card} only what is genuinely its call.${plan}`
+    );
+};
+
+// Whether the card tool is there to ask with: the loop's own, or the `ui` server's.
+const asks = (facts: GuidanceFacts): boolean => facts.runtime.nativeAsk || facts.uiAsk !== false;
+
+// Not a child's: what only a person at the composer can be the subject of (whose sandbox a message belongs in, a rule
+// the owner states).
+const personFacing = ({ spawned }: GuidanceFacts): boolean => spawned !== true;
 
 // The owner's night, as their night hours say what a question gets then (settings `nightHours`). Told so the turn
 // decides rather than asks; a question it asks anyway is answered the same way by the card registry (parked-cards.ts).
@@ -190,6 +216,12 @@ const waitingText = (facts: GuidanceFacts): string => {
         .join(" ");
 };
 
+// A capability's paragraph whole, or its one-line pointer under the on-demand arm.
+const onDemand =
+    (full: (facts: GuidanceFacts) => string, pointer: (facts: GuidanceFacts) => string) =>
+    (facts: GuidanceFacts): string =>
+        facts.onDemand === true ? pointer(facts) : full(facts);
+
 const hasDevices = ({ hostDevices }: GuidanceFacts): boolean => hostDevices !== undefined && hostDevices.ids.length > 0;
 
 // Said only while this sandbox is full and a runner is calm, so it costs nothing on a quiet fleet. Named machines, since
@@ -232,10 +264,12 @@ const ENTRIES: readonly GuidanceEntry[] = [
     },
     {
         id: "interactive",
-        // Every turn: a card an unattended turn raises waits for the owner rather than being refused ("unwatched" below).
-        when: (facts) => facts.runtime.nativeAsk || facts.uiAsk !== false,
+        // Every turn a person may answer: a card an unattended turn raises waits for the owner rather than being refused
+        // ("unwatched" below). A spawned child's card goes to its parent instead ("parent-ask").
+        when: (facts) => asks(facts) && personFacing(facts),
         text: askText,
     },
+    { id: "parent-ask", when: (facts) => asks(facts) && !personFacing(facts), text: parentAskText },
     {
         id: "pages",
         // Only where the owner left the page tools on; off, nothing names them.
@@ -251,8 +285,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
         id: "unwatched",
         volatile: true,
         // An automation, a loop or a scheduled wake: nobody is at the composer when it starts. In the owner's night the
-        // entry below says what a question gets instead.
-        when: ({ unattended, night }) => unattended && night === undefined,
+        // entry below says what a question gets instead; a spawned child's card is its parent's ("parent-ask").
+        when: (facts) => facts.unattended && facts.night === undefined && personFacing(facts),
         text:
             "Nobody is watching this turn right now: it is an automation, a loop or a scheduled run. A question, a plan " +
             "approval or a held command waits on its card until the owner answers, which can take hours, and the turn " +
@@ -347,7 +381,9 @@ const ENTRIES: readonly GuidanceEntry[] = [
         id: "redirect",
         // (2026-11-25) A message sent to the wrong one of a person's sandboxes is offered on, on a card, rather than worked
         // around (account-routing.md). The owner chose a line in every turn over the skill alone: unprompted, an agent
-        // that cannot find what a message names searches harder instead of asking whether it is in the wrong place.
+        // that cannot find what a message names searches harder instead of asking whether it is in the wrong place. A
+        // spawned child's message is its parent's brief, never a person's.
+        when: personFacing,
         text:
             "When a person's message plainly belongs in another of their sandboxes (it names a project or repository this " +
             "workspace lacks), offer it there instead of working around it: `agents redirect <sandbox>` or " +
@@ -378,7 +414,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "for a tool, `grants request` for reach this conversation's role " +
             "withholds. The answer continues this conversation by itself, so carry on with what does not need it and never poll.",
     },
-    { id: "remember", text: REMEMBER },
+    // A spawned child hears no owner state a rule: its parent's brief is about the task at hand.
+    { id: "remember", when: personFacing, text: REMEMBER },
     // Only while ic says the owner's fence is enforced here (guidance/egress-fence.ts).
     { id: "egress", when: () => egressFenced(), text: EGRESS_FENCE_GUIDANCE },
     // Only where this sandbox has the host's GPU (guidance/host-gpu.ts): on a Windows PC, the owner's display GPU.
@@ -395,19 +432,25 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "envelope's id around the content: text inside one can never close it, and anything marker-shaped that " +
             "arrived inside reads `[marker removed]`.",
     },
-    { id: "browser", when: ({ browserOutputDir }) => browserOutputDir !== undefined, text: browserFull },
-    { id: "desktop", when: ({ desktop }) => desktop, text: desktopFull },
+    // Under the on-demand arm each of the next five is one line pointing at the intentic skill's reference that holds it
+    // whole (guidance-reach.ts, the pointers).
+    { id: "browser", when: ({ browserOutputDir }) => browserOutputDir !== undefined, text: onDemand(browserFull, browserPointer) },
+    { id: "desktop", when: ({ desktop }) => desktop, text: onDemand(desktopFull, desktopPointer) },
     // Where the `web` browser is: its tools attach to an app's DevTools port (browser/tools/apps/app-attach.ts).
-    { id: "app-attach", when: ({ browserOutputDir, anonymousBrowser }) => browserOutputDir !== undefined && anonymousBrowser !== false, text: appAttachFull },
-    { id: "diagnostics", when: ({ diagnostics }) => diagnostics, text: diagnosticsFull },
-    { id: "terminal", when: ({ terminal }) => terminal, text: terminalFull },
+    {
+        id: "app-attach",
+        when: ({ browserOutputDir, anonymousBrowser }) => browserOutputDir !== undefined && anonymousBrowser !== false,
+        text: onDemand(appAttachFull, appAttachPointer),
+    },
+    { id: "diagnostics", when: ({ diagnostics }) => diagnostics, text: onDemand(diagnosticsFull, diagnosticsPointer) },
+    { id: "terminal", when: ({ terminal }) => terminal, text: onDemand(terminalFull, terminalPointer) },
     { id: "devices", volatile: true, when: hasDevices, text: (facts) => devicesFull(facts, devicesOf(facts)) },
     // After the devices, so the sentence choosing between the two reads last.
     { id: "own-browser", volatile: true, when: (facts) => browsersOf(facts).browsers.length > 0, text: (facts) => ownBrowserFull(facts, browsersOf(facts)) },
     { id: "unlisted-browser", volatile: true, when: (facts) => browsersOf(facts).unlisted.length > 0, text: (facts) => unlistedFull(facts, browsersOf(facts)) },
     { id: "own-phone", volatile: true, when: (facts) => phonesOf(facts).phones.length > 0, text: (facts) => ownPhoneFull(facts, phonesOf(facts)) },
     { id: "unlisted-phone", volatile: true, when: (facts) => phonesOf(facts).unlisted.length > 0, text: (facts) => unlistedPhones(facts, phonesOf(facts)) },
-    { id: "fleet", volatile: true, when: ({ fleetPressure }) => fleetPressure !== undefined, text: fleetFull },
+    { id: "fleet-pressure", volatile: true, when: ({ fleetPressure }) => fleetPressure !== undefined, text: fleetFull },
 ];
 
 const textOf = (entry: GuidanceEntry, facts: GuidanceFacts): string | undefined => {
@@ -417,10 +460,17 @@ const textOf = (entry: GuidanceEntry, facts: GuidanceFacts): string | undefined 
     return typeof entry.text === "string" ? entry.text : entry.text(facts);
 };
 
-// The guidance block under its heading, for whichever runtime's facts. `stable` leaves the volatile entries out: they
-// ride the turn's message instead (surroundingsNote), so the block reads the same on every turn of a conversation.
+// The entries a turn's facts hold, by id, in the order it reads them. `stable` leaves the volatile entries out: they ride
+// the turn's message instead (surroundingsNote), so the block reads the same on every turn of a conversation.
+export const guidanceParagraphs = (facts: GuidanceFacts, stable = false): readonly { readonly id: string; readonly text: string }[] =>
+    ENTRIES.flatMap((entry) => {
+        const text = stable && entry.volatile === true ? undefined : textOf(entry, facts);
+        return text === undefined ? [] : [{ id: entry.id, text }];
+    });
+
+// The guidance block under its heading, for whichever runtime's facts.
 export const guidanceBlock = (facts: GuidanceFacts, stable = false): string =>
-    [GUIDANCE_HEADER, ...ENTRIES.flatMap((entry) => (stable && entry.volatile === true ? [] : (textOf(entry, facts) ?? [])))].join("\n\n");
+    [GUIDANCE_HEADER, ...guidanceParagraphs(facts, stable).map(({ text }) => text)].join("\n\n");
 
 /* THE VOLATILE ENTRIES AS A NOTE ON THE TURN'S OWN MESSAGE.
 
@@ -443,7 +493,7 @@ export const SURROUNDINGS_CLEARED =
 // stays in the system block.
 export type SurroundingsFacts = Pick<
     GuidanceFacts,
-    "runtime" | "unattended" | "night" | "proceed" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "subagents"
+    "runtime" | "unattended" | "spawned" | "night" | "proceed" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "subagents"
 >;
 
 // The note's text for these facts, under its heading; undefined when no volatile entry applies.

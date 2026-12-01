@@ -101,6 +101,10 @@ export const UsageTurnSchema = z.object({
     // Arm of the hot-set experiment, stable per conversation: true keeps only the hot daemon tools loaded and defers the
     // rest of their servers behind ToolSearch, false loads every one. Absent where the turn had no tool search.
     toolHotSetArm: z.boolean().optional(),
+    // Arm of the on-demand guidance experiment, stable per conversation: true says the rarely needed capabilities (the
+    // browsers, the desktop, an attached app, the daemon's records, the terminal hand-off) in one line each, pointing at
+    // the intentic skill's references; false tells them in full. Absent outside the Claude Code loop.
+    guidanceOnDemandArm: z.boolean().optional(),
     // Assigned on cold-eligible follow-ups only, including controls; cleared results only when a copy was resumed.
     coldTrimArm: z.boolean().optional(),
     coldTrimmed: z.number().int().min(0).optional(),

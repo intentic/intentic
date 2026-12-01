@@ -7031,7 +7031,12 @@
             "hotSet": "Nur die wichtigsten Intentic-Tools geladen halten",
             "hotSetDescription": "Mit jeder Anfrage nur die Intentic-Tools senden, zu denen der Agent von selbst greift (Subagenten starten und auf sie warten, Code ausführen, dir eine Frage stellen). Der Rest (Seiten, Beobachtungen, Subagenten steuern) wird geladen, sobald der Agent danach sucht.",
             "hotSetShort": "Nur Kern",
-            "ofConversationsLoadAllIntentic": "der Unterhaltungen laden jedes Intentic-Tool vorab"
+            "ofConversationsLoadAllIntentic": "der Unterhaltungen laden jedes Intentic-Tool vorab",
+            "guidanceOnDemand": "Selten genutzte Fähigkeiten in einer Zeile beschreiben",
+            "guidanceOnDemandDescription": "Dem Agenten seine Browser, den Desktop, Electron-Apps, die eigenen Aufzeichnungen der Sandbox und das Übergeben einer Terminal-Eingabe an dich in je einer Zeile nennen. Die vollständige Anleitung liest er im intentic-Skill nach, wenn er eine davon nutzt.",
+            "guidanceOnDemandShort": "Eine Zeile",
+            "guidanceInFull": "Vollständig",
+            "ofConversationsTellInFull": "der Unterhaltungen erhalten diese Anleitung vollständig"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Fertige Arbeit direkt als nicht committete Änderungen in den Workspace übernehmen.",

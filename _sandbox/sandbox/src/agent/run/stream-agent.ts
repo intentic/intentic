@@ -303,9 +303,10 @@ async function* runConversationTurn(
         // Acquire before dispatch and worktree composition, not after the helper's asynchronous gates: the title owns
         // its view independently until its whole detached call settles, even if this turn closes admission first.
         // A plain workspace placement refuses unprivileged execution until a helper-domain placement exists.
-        withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
+        // A spawned child is named by its parent's words already (its spawn's description): no side call names it (2026-12-01).
+        (spawnDepthOf(services.conversations, conversationId) > 0 ? Promise.resolve() : withAdmittedAgentExecution(services.agentExecution, admission, { localCwd: services.workspace.root },
             (execution) => nameAgentTitle(services, execution, conversationId, input.prompt),
-        ).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
+        )).catch((error: unknown) => services.logger.warn({ err: error }, "agents: title naming failed"));
         // Read once above the placement, so every placement checkpoints under the same index.
         const snapshot: SnapshotTurn = { conversationId, index: await turnStartIndex(services, { ...input, conversationId }) };
         const placed = placedTurn(
@@ -509,7 +510,7 @@ const baseRequestOf = (
 export const maySpawn = <T extends Pick<RoutedTurn, "conversationId" | "outsideWake">>(actors: Pick<Services["conversations"], "holdings">, input: T, depthLimit: number): input is T & { readonly conversationId: string } =>
     input.conversationId !== undefined && input.outsideWake === undefined && spawnDepthOf(actors, input.conversationId) < depthLimit;
 const childrenOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ChildSupervisor | undefined =>
-    maySpawn(services.conversations, input, depthLimit) ? childSupervisor(services, { conversationId: input.conversationId, cwd }) : undefined;
+    maySpawn(services.conversations, input, depthLimit) ? childSupervisor(services, { conversationId: input.conversationId, cwd, lane: { provider: input.agent, model: input.model } }) : undefined;
 const workflowsOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ScriptRunDoor | undefined =>
     maySpawn(services.conversations, input, depthLimit) ? scriptRunDoor(services, { conversationId: input.conversationId, cwd }) : undefined;
 

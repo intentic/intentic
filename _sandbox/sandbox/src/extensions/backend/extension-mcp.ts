@@ -1,5 +1,6 @@
 import { pollUntil } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
+import { isKindOf, SANDBOX_BROWSER_KINDS } from "@intentic/sandbox-contract/policy/capabilities/capability-kinds";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
 import { RESERVED_MCP_SERVER_NAMES } from "@intentic/sandbox-contract/policy/reserved-servers";
 import { type ToolServer, toolServerForCard, toolServersOf } from "@intentic/extension-manifest";
@@ -56,10 +57,40 @@ const cardServerOf = async (
     return server !== undefined && servable(resolved.extension, server) ? { extension: resolved.extension, server } : undefined;
 };
 
+// What this turn holds, in the words an extension's card-less server says it needs one of (`contributes.tools.needs`):
+// `browser` for a sandbox browser account, `owner-browser` for one of the owner's own browsers, and
+// `<extension id>/<card id>` for each granted card of an extension's own cli kinds. Cards, not whether a browser is
+// online now, so a conversation's tool list does not come and go with a laptop's lid.
+const holdingsOf = async (host: ExtensionHost, granted: readonly Capability[]): Promise<ReadonlySet<string>> => {
+    const held = new Set<string>();
+    if (granted.some((capability) => isKindOf(capability, SANDBOX_BROWSER_KINDS))) {
+        held.add("browser");
+    }
+    if (granted.some((capability) => capability.kind === "webext")) {
+        held.add("owner-browser");
+    }
+    const cards = granted.filter((capability) => capability.kind === "cli");
+    const registry = cards.length === 0 ? undefined : await contributionRegistry(host);
+    for (const capability of cards) {
+        const resolved = registry === undefined ? undefined : contributionFor(registry, "cli", capability.config);
+        if (resolved !== undefined) {
+            held.add(`${resolved.extension.id}/${resolved.spec.id}`);
+        }
+    }
+    return held;
+};
+
+// (2026-12-01) A card-less server whose tools can do nothing without something this turn lacks is left out of it: a
+// fresh sandbox's every request named ChatGPT's three tools, with no account on chatgpt.com and no browser of the
+// owner's to run them in.
+const needsHeld = (server: ToolServer, extension: InstalledExtension, held: ReadonlySet<string>): boolean =>
+    server.needs === undefined || server.needs.some((need) => held.has(need === "browser" || need === "owner-browser" ? need : `${extension.id}/${need}`));
+
 // One server per granted card whose kind serves tools, named by the card's id like mcp-kind cards and peers, and one per
 // enabled extension serving tools of its own that the role's `extensions` shelf grants (absent: every one), named by
-// the extension's `name`. The card is the grant for the first, the extension for the second, so neither mounts into a
-// turn whose role was not given it. A server named after a daemon server is skipped rather than allowed to shadow it.
+// the extension's `name`, where the turn holds what it needs. The card is the grant for the first, the extension for the
+// second, so neither mounts into a turn whose role was not given it. A server named after a daemon server is skipped
+// rather than allowed to shadow it.
 export const extensionMcpToolsOf = async (
     services: ExtensionHost,
     granted: readonly Capability[],
@@ -76,13 +107,14 @@ export const extensionMcpToolsOf = async (
             tools.push(lease.open({ name: capability.id, target: targetOf(served.extension, served.server, capability.id) }));
         }
     }
+    const held = await holdingsOf(services, granted);
     for (const extension of await cachedEnabledExtensions(services)) {
         if (!extensionGranted(extensions, extension.id)) {
             continue;
         }
         const name = extension.manifest.name;
         for (const server of toolServersOf(extension.manifest)) {
-            if (server.perCard === undefined && servable(extension, server) && !RESERVED_MCP_SERVER_NAMES.has(name)) {
+            if (server.perCard === undefined && servable(extension, server) && !RESERVED_MCP_SERVER_NAMES.has(name) && needsHeld(server, extension, held)) {
                 tools.push(lease.open({ name, target: targetOf(extension, server, undefined) }));
             }
         }

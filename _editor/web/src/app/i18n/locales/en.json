@@ -7031,7 +7031,12 @@
             "hotSet": "Keep only the core Intentic tools loaded",
             "hotSetDescription": "Send only the Intentic tools the agent reaches for unprompted (starting and waiting on subagents, running code, asking you a question) with every request. The rest (pages, watches, steering subagents) load when the agent looks one up.",
             "hotSetShort": "Core only",
-            "ofConversationsLoadAllIntentic": "of conversations load every Intentic tool up front"
+            "ofConversationsLoadAllIntentic": "of conversations load every Intentic tool up front",
+            "guidanceOnDemand": "Describe rarely used capabilities in one line",
+            "guidanceOnDemandDescription": "Tell the agent about its browsers, the desktop, Electron apps, the sandbox's own records and handing you a terminal prompt in one line each. It reads the full instructions from the intentic skill when it uses one.",
+            "guidanceOnDemandShort": "One line",
+            "guidanceInFull": "In full",
+            "ofConversationsTellInFull": "of conversations get those instructions in full"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Apply completed work directly to workspace as uncommitted changes.",

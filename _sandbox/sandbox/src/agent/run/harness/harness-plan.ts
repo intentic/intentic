@@ -28,6 +28,7 @@ import { releasingMounts } from "../../tools/turn-mounts.js";
 import { turnToolsOf, type TurnToolsDeps } from "../../tools/turn-tools.js";
 import { opt } from "../../../opt.js";
 import { agentMounts } from "./agent-mounts.js";
+import { skillsOutOfReach } from "./withheld-tools.js";
 import { harnessHooks, type HarnessHooksDeps } from "./harness-hooks.js";
 import { harnessAccounts, harnessServers, type HarnessServersDeps, pagesOffered, turnSecretAccess } from "./harness-servers.js";
 import { surroundingsNote } from "../../prompt/surroundings.js";
@@ -141,16 +142,27 @@ const delegationCaps = (settings: SandboxSettings): Pick<TurnPolicy, "subagentsA
     ...(settings.subagentDepth !== SETTINGS_DEFAULTS.subagentDepth ? { subagentDepth: settings.subagentDepth } : {}),
 });
 
-const harnessPolicy = (base: TurnPolicy, settings: SandboxSettings, context: TurnContext): TurnPolicy => ({
+// What this arm denies beside what planning denied, never in its place: replacing the list once dropped every role and
+// `Skill(<id>)` denial whenever hashlineEdits was on (2026-10-25). hashlineEdits owns file mutation via its own MCP
+// server, so native Edit/Write go (Read stays, for viewing images/PDFs); the seeded skills out of this turn's reach go
+// too, which also leaves them out of its skills list (withheld-tools.ts).
+const disallowedOf = (base: TurnPolicy, settings: SandboxSettings, outOfReach: readonly string[]): Pick<TurnPolicy, "disallowedTools"> => {
+    const added = [...(settings.hashlineEdits ? ["Edit", "Write"] : []), ...outOfReach];
+    return added.length === 0 ? {} : { disallowedTools: [...new Set([...(base.disallowedTools ?? []), ...added])] };
+};
+
+const harnessPolicy = (base: TurnPolicy, settings: SandboxSettings, context: TurnContext, outOfReach: readonly string[]): TurnPolicy => ({
     ...base,
     ...opt("toolSearch", context.toolSearch),
     ...opt("toolHotSet", context.toolHotSet),
-    // hashlineEdits owns file mutation via its own MCP server, so native Edit/Write are dropped (Read stays, for viewing
-    // images/PDFs). Added to what planning denied, never in its place: replacing the list once dropped every role
-    // and `Skill(<id>)` denial whenever the setting was on (2026-10-25).
-    ...(settings.hashlineEdits ? { disallowedTools: [...new Set([...(base.disallowedTools ?? []), "Edit", "Write"])] } : {}),
+    ...disallowedOf(base, settings, outOfReach),
     ...delegationCaps(settings),
 });
+
+// The seeded skills this turn has no use for: what its role holds and may do, whether this sandbox is connected to its
+// owner's account, and whether it mounted a linked sandbox or a contact.
+const skillReachOf = (deps: HarnessPlanDeps, granted: readonly Capability[], role: TurnRole, guests: boolean): string[] =>
+    skillsOutOfReach({ granted, powers: role.powers, platform: deps.config.platform.url !== "" && deps.config.connectToken !== "", guests });
 
 // The Bash pipeline's filters: the output-cleaner spec (empty lets the filter's own default apply), the holdout fraction,
 // and where heavy work may go instead. The heavy-command table itself rides every runtime's base (turn-safety.ts).
@@ -176,6 +188,7 @@ const surroundingsOf = (
               {
                   runtime: claudeCodeRuntime(context.toolSearch === true),
                   unattended: context.base.policy.unattended === true,
+                  spawned: (context.base.spec.spawnDepth ?? 0) > 0,
                   night: context.base.policy.night,
                   proceed: context.base.policy.proceed === true,
                   hostDevices: tools.hostDevices,
@@ -272,7 +285,7 @@ export const planHarnessTurn = async (
             input.conversationId,
             {
                 spec: harnessSpec(deps, input, context, resolved.credentials, surroundings),
-                policy: harnessPolicy(context.base.policy, settings, context),
+                policy: harnessPolicy(context.base.policy, settings, context, skillReachOf(deps, granted, role, mounted.guests)),
             },
             gatedPlugins(mounts),
         ),

@@ -4,7 +4,7 @@ import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-
 import { unstubbed } from "@intentic/testing";
 import type { ConversationActors } from "../../../../conversations/actor/conversation-actors.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
-import { type ChildSpawnSpec, type ChildSupervisor, spawnedNote } from "../../children.js";
+import { type ChildSpawnAsk, type ChildSupervisor, type OwnLane, spawnedNote } from "../../children.js";
 import { subagentWaitServer } from "../subagent-wait.js";
 import { AFTER_WORDS } from "../../starting/child-after.js";
 import { CHILD_BRIEF_WORDS } from "../../starting/child-preamble.js";
@@ -47,12 +47,13 @@ const connect = async (server: McpSdkServerConfigWithInstance): Promise<(method:
         });
 };
 
-const serverWith = (children: ChildSupervisor | undefined): McpSdkServerConfigWithInstance =>
+const serverWith = (children: ChildSupervisor | undefined, lane?: OwnLane): McpSdkServerConfigWithInstance =>
     subagentWaitServer({
         conversationId: "parent",
         conversations: unstubbed<ConversationActors>("conversations", {}),
         signal: new AbortController().signal,
         ...(children === undefined ? {} : { children }),
+        lane,
     });
 
 const toolNames = async (server: McpSdkServerConfigWithInstance): Promise<readonly string[] | string> => {
@@ -246,7 +247,7 @@ test("spawn says what every child is given already, and passes the siblings name
 // A fan-out went out one spawn call per round trip, about 9 s apart (2026-11-30): `more` starts the rest in the same call,
 // all at once, each on the call's fields with its own over them, and the answer still reports every child.
 test("one spawn with more starts every child at once and reports each, one refused not undoing the rest", async () => {
-    const asked: ChildSpawnSpec[] = [];
+    const asked: ChildSpawnAsk[] = [];
     let running = 0;
     let most = 0;
     const children = unstubbed<ChildSupervisor>("children", {
@@ -292,6 +293,30 @@ test("one spawn with more starts every child at once and reports each, one refus
             ],
         },
     ]);
+});
+
+// A lead told only to "name your own" guessed `anthropic` for `claude` and lost its first fan-out (2026-12-01): the words
+// name this turn's own ids, and a spawn naming neither goes to the engine without them, which runs it on that lane.
+test("spawn's words name the turn's own provider and model, and a spawn naming neither leaves both to the engine", async () => {
+    const asked: ChildSpawnAsk[] = [];
+    const children = unstubbed<ChildSupervisor>("children", {
+        spawn: async (spec) => {
+            asked.push(spec);
+            return { ok: true, id: `sub-${asked.length}` };
+        },
+    });
+    const descriptionOf = async (lane?: OwnLane): Promise<string | undefined> => {
+        const listed = await (await connect(serverWith(children, lane)))("tools/list", {});
+        // SAFETY: tools/list answers each tool's name and description; only those two fields are read.
+        return (listed.result?.tools as readonly { name: string; description: string }[] | undefined)?.find((tool) => tool.name === "spawn")?.description;
+    };
+    expect(await descriptionOf({ provider: "claude", model: "claude-opus-5-5" })).toContain("are your own, `claude` and `claude-opus-5-5`");
+    expect(await descriptionOf({ provider: "claude" })).toContain("`provider` is your own, `claude`; name a `model`");
+    expect(await descriptionOf()).toContain("Name its `provider` and `model`");
+
+    const call = await connect(serverWith(children, { provider: "claude", model: "claude-opus-5-5" }));
+    await call("tools/call", { name: "spawn", arguments: { prompt: "Port the API", more: [{ prompt: "Port the CLI", provider: "codex", model: "gpt-6" }] } });
+    expect(asked).toEqual([{ prompt: "Port the API" }, { prompt: "Port the CLI", provider: "codex", model: "gpt-6" }]);
 });
 
 // The single-child form answers exactly as it did before `more`.

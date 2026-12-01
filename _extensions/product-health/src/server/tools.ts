@@ -5,10 +5,10 @@ import { type Finding, FindingLaneSchema } from "../wire.js";
 import { briefOf, impactWords } from "./brief.js";
 import type { Service } from "./service.js";
 
-/* THE AGENT'S TWO TOOLS, mounted into every turn (`contributes.tools`): what PostHog says is wrong right now, as the
-   board shows it, and one finding's whole brief, the same words Fix with agent opens a conversation with. Both read
-   the backend's last round and never ask PostHog, so they cost no PostHog budget and answer in milliseconds; the
-   `posthog` skill is how an agent digs further. */
+/* THE AGENT'S TWO TOOLS, mounted into every turn holding a PostHog card (`contributes.tools` with `needs`): what PostHog
+   says is wrong right now, as the board shows it, and one finding's whole brief, the same words Fix with agent opens a
+   conversation with. Both read the backend's last round and never ask PostHog, so they cost no PostHog budget and answer
+   in milliseconds; the `posthog` skill is how an agent digs further. */
 
 const FindingsArgsSchema = z.object({
     lane: FindingLaneSchema.optional().describe(`Only findings in this lane: fix, step, decide, setup or watch.`),
