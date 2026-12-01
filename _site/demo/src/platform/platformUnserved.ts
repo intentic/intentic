@@ -19,6 +19,9 @@ const NO_GOOGLE_CLIENT = `The demo platform holds no Google OAuth client, so it 
 const PLATFORM_UNSERVED = {
     "admin.attention": OPERATORS,
     "admin.costs": OPERATORS,
+    "admin.directory": OPERATORS,
+    "admin.directoryHide": OPERATORS,
+    "admin.directoryUnhide": OPERATORS,
     "admin.funnel": OPERATORS,
     "admin.machineStop": OPERATORS,
     "admin.overview": OPERATORS,

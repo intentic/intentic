@@ -15,6 +15,7 @@ import { needsSlice, type NeedsSlice } from "../../needs/needs-slice.js";
 import { phonesSlice, type PhonesSlice } from "../../phones/phone-slice.js";
 import { rulesSlice, type RulesSlice } from "../../rules/rules-slice.js";
 import { runnersSlice, type RunnersSlice } from "../../runners/runners-slice.js";
+import { s2sDirectorySlice, type S2sDirectorySlice } from "../../s2s/directory/directory-slice.js";
 import { s2sIdentitySlice, type S2sIdentitySlice } from "../../s2s/identity/identity-slice.js";
 import { s2sSlice, type S2sSlice } from "../../s2s/s2s-slice.js";
 import { safetySlice, type SafetySlice } from "../../safety/safety-slice.js";
@@ -34,6 +35,7 @@ export type LeafMembers = TranslatorGatewaySlice &
     PhonesSlice &
     RulesSlice &
     RunnersSlice &
+    S2sDirectorySlice &
     S2sIdentitySlice &
     S2sSlice &
     SafetySlice &
@@ -56,6 +58,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         phonesSlice: phonesSlice.build(core),
         rulesSlice: rulesSlice.build(core),
         runnersSlice: runnersSlice.build(core),
+        s2sDirectorySlice: s2sDirectorySlice.build(core),
         s2sIdentitySlice: s2sIdentitySlice.build(core),
         s2sSlice: s2sSlice.build(core),
         safetySlice: safetySlice.build(core),
@@ -80,6 +83,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         ...built.phonesSlice,
         ...built.rulesSlice,
         ...built.runnersSlice,
+        ...built.s2sDirectorySlice,
         ...built.s2sIdentitySlice,
         ...built.s2sSlice,
         ...built.safetySlice,
@@ -103,6 +107,7 @@ export const leafTeardown = (services: Services): readonly (() => SliceStopped)[
     ...stopsOf(phonesSlice, services),
     ...stopsOf(rulesSlice, services),
     ...stopsOf(runnersSlice, services),
+    ...stopsOf(s2sDirectorySlice, services),
     ...stopsOf(s2sIdentitySlice, services),
     ...stopsOf(s2sSlice, services),
     ...stopsOf(safetySlice, services),

@@ -29,7 +29,7 @@ import { type S2sKeySetV2, suiteKeysOf } from "./keys.js";
 // s2s/1 signed Ed25519 and ML-DSA-65 over "intentic-s2s/1 <domain>\n" ‖ message (hybridSign): kept to verify what it
 // made, and for the one vouch an s2s/1 key set (or recovery key) makes for the s2s/2 key set that follows it.
 
-export const SIGN_DOMAINS = ["identity", "identity-prev", "envelope", "session", "attestation"] as const;
+export const SIGN_DOMAINS = ["identity", "identity-prev", "envelope", "session", "attestation", "card"] as const;
 export type SignDomain = (typeof SIGN_DOMAINS)[number];
 
 // The secret signing keys of s2s/1, raw: an Ed25519 seed and an expanded ML-DSA-65 secret key (keys.ts secretKeysOf, or an

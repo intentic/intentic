@@ -46,6 +46,7 @@ import { fleetHttpRoutes } from "./fleet/fleet.routes.js";
 import { orgPolicyHttpRoutes } from "./org/org-policy-http.js";
 import { walletHttpRoutes } from "./wallet/wallet.routes.js";
 import { projectsHttpRoutes } from "./projects/projects.routes.js";
+import { directoryHttpRoutes } from "./directory/directory.routes.js";
 import { poolSignalsHttpRoutes } from "./pool-signals/pool-signals.routes.js";
 import { googleConnectHttpRoutes } from "./google-connect/google-connect.routes.js";
 import { trialRoutes } from "./trial/trial.routes.js";
@@ -80,13 +81,7 @@ const keepMachineChangesOpen: MiddlewareHandler<AppEnv> = async (c, next) => {
     await next();
 };
 
-const hostOf = (url: string): string | undefined => {
-    try {
-        return new URL(url).host;
-    } catch {
-        return undefined;
-    }
-};
+const hostOf = (url: string): string | undefined => (URL.canParse(url) ? new URL(url).host : undefined);
 
 // Derives the address a sandbox may announce, from its connect token, when the platform handed the row a grant (setup
 // payload or hosted machine); an attach-only row has no derivation and pins on whatever announce first records.
@@ -572,10 +567,11 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
     // The hosted plan's one non-browser route, Stripe's webhook; off (404s) unless its Stripe keys are set.
     app.route(`/hosted-plan`, hostedPlanHttpRoutes({ config, prisma }));
 
-    // Sandbox doors: the wallet (caps re-checked), Connect Google, report passes (projects/), shared run-outs (pool-signals/).
+    // Sandbox doors: wallet (caps re-checked), Connect Google, report passes (projects/), the directory, shared run-outs.
     app.route(`/wallet`, walletHttpRoutes({ config, prisma }));
     app.route(`/google-connect`, googleConnectHttpRoutes({ config, prisma }));
     app.route(`/projects`, projectsHttpRoutes({ config, prisma }));
+    app.route(`/directory`, directoryHttpRoutes({ prisma }));
     app.route(`/pool-signals`, poolSignalsHttpRoutes({ prisma }));
 
     // The provisioning door: an account-scoped API token rather than a session; rows and claims only, never a hosted machine.

@@ -38,6 +38,7 @@ import { reportIntakeOf } from "../account-routing/messages/report-intake.js";
 import { startIdentityDomainChecks } from "../s2s/identity/identity-slice.js";
 import { listenerMessageOf } from "../s2s/heard.js";
 import { startS2s } from "../s2s/s2s-slice.js";
+import { startS2sDirectory } from "../s2s/directory/directory-slice.js";
 import { startUpgradeSweep } from "../links/upgrade/upgrade-sweep.js";
 import { startContactCalls } from "../links/contacts/contact-calls.js";
 import { startContactTasks } from "../links/contacts/contact-tasks.js";
@@ -296,6 +297,8 @@ const startAcrossSandboxes = (services: BootPhase["services"], shutdown: BootPha
     shutdown.push(startPoolSignalsFor(services));
     shutdown.push(startIdentityDomainChecks(services));
     shutdown.push(startS2s(services));
+    // This sandbox's listing in the platform's directory, when a person turned it on: its card renewed and announced (s2s/directory/).
+    shutdown.push(startS2sDirectory(services));
     // Links and route pairings to sandboxes that speak s2s/1 become contacts (links/upgrade/upgrade-sweep.ts).
     shutdown.push(startUpgradeSweep(services));
     shutdown.push(registerReportKind(services.s2s, { intake: reportIntakeOf(services), logger: services.logger }));

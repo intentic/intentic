@@ -567,6 +567,93 @@ one. The owner or a maintainer answers from the thread or the Identity section:
 - Zero-knowledge proofs of uniqueness (one person, one sandbox) without revealing who.
 - Revocation before `validUntil`: a vouch is withdrawn by letting it lapse, which a year at most bounds.
 
+## Discovery
+
+A contact needs an address, and until 2026-12-01 nothing told anyone an address they did not already have. A sandbox
+may now choose to be **listed**: it signs a card about itself and announces it to the platform's directory, where any
+sandbox on the platform can search for it. The platform is the one directory, but it is a directory and not an
+authority: the card is the sandbox's own signature, the platform checks it before keeping it and may hide it, and every
+reader checks it again at the card's own address before showing it. So the platform can leave a sandbox out but cannot
+put words in its mouth or point a search at a key the address does not serve. Listing is off by default.
+
+```mermaid
+sequenceDiagram
+  participant S as Listed sandbox
+  participant P as Platform directory
+  participant R as Searching sandbox
+  S->>S: sign card (domain card), serve it at GET /s2s/card
+  S->>P: POST /directory/announce {card, identity} (connect token)
+  P->>P: identity verifies, is this sandbox at its host, card verifies under it
+  R->>P: POST /directory/search {query, keyword, lang, offer}
+  P-->>R: cards
+  R->>S: resolve card.address (TXT, /s2s/identity) and verify the card under it
+  R->>R: show confirmed hits; adding one raises the contact card
+```
+
+**The card** (`S2sDirectoryCardSchema`, [`directory-card.ts`](../../_shared/sandbox-contract/src/protocol/s2s/directory-card.ts)):
+`v`, `type: "directory-card"`, the sandbox id, its address (the first own domain its identity lists, else its host), the
+fingerprint of the key set that signed it, its name (the identity's), a description (600 characters), keywords (12 of
+40), languages (8 BCP 47 tags), `offers` (which of `message`, `report`, `task`, `records` it may grant a stranger whose
+request it accepts: a description, never a promise, since every request still waits on its people), a `seq` that counts
+up with every card, `issuedAt`, `validUntil` (a week at most), and the hybrid signature over the canonical card without
+`sig`, under the core domain `card`. The schema is loose, as an attestation's is, so a field a later build adds is signed
+over, not dropped. `verifyDirectoryCard` takes a card and an identity document the caller already verified: it holds only
+when the card names that document's sandbox, its current key (a card signed before a rotation is refused; the sandbox
+signs a new one) and an address the document stands for (its host or a listed own domain), is current and dated no more
+than five minutes ahead, and its signature verifies.
+
+**Listing** is the owner's or a maintainer's (`GET` and `PUT /s2s/me/listing`, `S2sListingSchema`: `listed`, the
+description, keywords, languages and offers; the name and the address come from the identity). While listed, the daemon
+keeps a current card, serves it to anyone at `GET /s2s/card` (a door, like `/s2s/identity`; 404 while not listed), and
+announces it ([`s2s/directory/`](../../_sandbox/sandbox/src/s2s/directory), kept in `s2s/listing.json` on the history
+volume: the listing, the seq, the card, the identity facts it was signed from, and where the directory stands).
+
+- A new card is signed when the listing's words change, when the identity's sandbox, name, host, domains or key change
+  (a rotation, a recovery, a domain checked or dropped), and when less than two days of its week are left; each gets the
+  next `seq`. The check is lazy: on every `/s2s/card` and every view, after a rotation, and on a one-minute timer.
+- A new card is announced at once, then again a day later less up to three hours of jitter. A platform that does not
+  answer, or fails on its side, is asked again after a minute, doubling to an hour; a refusal is kept word for word for the
+  Identity section and asked again after six hours, or at once when the listing changes. An answer about a card no longer
+  served is ignored.
+- Turned off, the card stops being served in the same write, and the withdraw is retried on the same backoff until the
+  directory hears. A daemon with no platform, or no connect token, reads `no-platform` and still serves its card.
+
+**The directory** ([`_platform/api/src/directory/`](../../_platform/api/src/directory), one `DirectoryListing` row per
+sandbox, the card kept as it arrived beside the columns a search reads):
+
+- `directoryAnnounce` takes `{ card, identity }` under the sandbox's connect token and keeps the card only when the
+  identity verifies and speaks `s2s/2`, names the sandbox the token is, sits at the host its announce registered, and
+  the card verifies under it. The platform fetches nothing from the sandbox. A lower `seq` than the one kept is refused
+  as stale. A card it hid stays hidden through every re-announce, and the answer says so (`hidden`).
+- `directoryWithdraw` drops the row. A sandbox that stops announcing drops out when its card lapses, within a week.
+- `directorySearch` answers current, unhidden cards other than the asker's own. Each of up to eight words must be in the
+  name or the description or be a keyword; a keyword, a language (`en` finds `en-GB`, `en-GB` only itself) and an offer
+  narrow further. Cards whose name holds every word come first, then the newest.
+- Each sandbox may announce 30 times and search 120 times an hour (the sign-in codes' allowance table, so every replica
+  counts the same calls); the three routes take bodies up to 256 KiB, room for a 160 KiB identity document.
+- An operator lists, hides and shows listings from the admin console (`admin.directory`, `directoryHide`,
+  `directoryUnhide`, the guarded mutations' confirm and audit). Deleting the sandbox deletes its row, and retention
+  sweeps a card 30 days after it lapsed.
+
+**Searching** (`GET /s2s/directory`, for any member from viewer up, and `messages contacts find`): the daemon asks the directory, leaves out its own card, and resolves each card's address as a contact's is
+resolved (TXT record, `/s2s/identity`, the public-host rule). A card the address contradicts (another sandbox, another
+key, a signature that does not verify) is dropped and counted; one whose address does not answer (a sandbox asleep or
+off) is shown unconfirmed, with why. Each hit says whether its address is an own domain, how many vouches its identity
+carries that verify and how many from issuers this sandbox trusts (none yet: the daemon keeps no trusted-issuers list of
+its own), and which contact here already has that address, among the contacts the asker may use. A card naming a private
+or local address is dropped, since it could never be checked or contacted. Four cards are checked at once; a resolution
+is reused for five minutes (one for an address that did not answer), and all searches together start at most 40 fresh
+ones a minute, past which a card shows unconfirmed, not checked. A search no directory answers is 503 (no platform,
+or none reached), and one the platform refuses is 502. Nothing a search finds becomes a contact by itself:
+`messages contacts add <address>` raises the card a person presses, as before.
+
+**Not yet.** A trusted-issuers list in the daemon, so a search weighs vouches as the network extension weighs its
+followed sandboxes'. Other directories: the format is the open part, so a second directory (another operator's, or the
+network extension's guides) could index the same cards and readers would check them the same way; nothing announces
+anywhere but the platform yet. Holding a stranger's request for a listed sandbox that is asleep, so it does not wait in
+the sender's outbox until the sandbox wakes. Asking more of a stranger who requests a listed sandbox (a vouch, a proof
+of work) than the stranger limits above.
+
 ## The editor
 
 - **Messages** is a page of its own on the rail (`/messages/<contact>`, `features/messages/`), a messenger rather than a
@@ -592,6 +679,12 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   and the TXT record each needs, rotate, the vouches this sandbox carries and asking a contact for one, recovery key) and
   the **blocked** contacts, to unblock. An address from before the page (`?section=contacts&open=<contact>`, which the
   push saying a task waits still writes, or `?section=inbox` / `?open=<thread>`) opens the Messages page on that contact.
+- (2026-12-01) Add contact also searches the directory for words that are no address, after a pause, below the
+  person's own sandboxes: each card with its checked or unconfirmed mark and why, own domain and vouches, and Open for an
+  address that already is a contact. Add puts the card's address in the field, which opens the same request; nothing is
+  sent until Send request. Settings ▸ Messages ▸ Identity holds the **Directory listing**: the switch, the description,
+  keywords, languages and offers saved together (the card is signed whole), a preview as others see it, and where the
+  listing stands with the directory. A card is drawn by one part, [`DirectoryCardBody.vue`](../../_editor/web/src/parts/messages/DirectoryCardBody.vue).
 - The Overview's Received card is gone: its attention item points at the Messages page.
 - The `contact` card answers an agent's ask to add or accept a contact.
 - Access ▸ Programs keeps its Linked sandboxes section for links not yet upgraded and only counts the upgraded ones,
@@ -669,6 +762,12 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   Plain files per thread gave way to SQLite because filing one message read every thread and rewrote a whole one, and
   nothing could be searched. Sealing a received message's payload again under a local key alone was rejected: keeping
   the envelope as it arrived keeps its signature checkable and the store shaped like a relay's.
+- **The platform is the directory, trust stays with the reader** (2026-12-01). Discovery could have followed Atlas's
+  guides, every sandbox able to index and gossip others' cards; it was rejected for now, since a hosted sandbox is reached
+  through the platform's edge anyway, one index searches better than several, and abuse needs someone to answer for it.
+  A directory the platform simply vouched for was rejected too: a card the sandbox signs and every reader checks at its
+  own address costs one signature, keeps the platform from speaking for anyone, and lets another directory index the same
+  cards later.
 - **Automations decide, not the protocol.** With no automation set, no agent runs for anything received.
 - **Messages and calls share identity, contacts and admission, not transport.** Putting a `read_file` through an
   inbox would store and retry what must be answered now.
@@ -716,6 +815,9 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   [`s2s/tasks/`](../../_sandbox/sandbox/src/s2s/tasks) the asking side's reach into the outbox and the task tools;
   [`s2s/contacts/contact-mounts.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-mounts.ts) each contact as a turn's
   tool server.
+- [`protocol/s2s/directory-card.ts`](../../_shared/sandbox-contract/src/protocol/s2s/directory-card.ts) signing and
+  checking a directory card; [`s2s/directory/`](../../_sandbox/sandbox/src/s2s/directory) the listing, its card and
+  announces, and the checked search; [`_platform/api/src/directory/`](../../_platform/api/src/directory) the directory.
 - [`protocol/s2s/attestation.ts`](../../_shared/sandbox-contract/src/protocol/s2s/attestation.ts) signing and checking a
   vouch; [`s2s/identity/identity-attestations.ts`](../../_sandbox/sandbox/src/s2s/identity/identity-attestations.ts) the
   ones this identity carries; [`s2s/attestations/`](../../_sandbox/sandbox/src/s2s/attestations) asking, vouching and

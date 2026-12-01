@@ -1,3 +1,4 @@
+import type { AddressIo } from "@intentic/sandbox-contract/s2s";
 import type { CompositionCore, Services } from "../composition.js";
 import { rosterReader } from "../auth/members/member-caller.js";
 import { defineSlice } from "../seams/slice.js";
@@ -16,18 +17,27 @@ export interface S2sSlice {
 
 const daemonFetch = async (url: string, init: RequestInit): Promise<Response> => fetch(url, init);
 
+/**
+ * How this daemon reaches other sandboxes' addresses: its zone, the hosts it refuses (every loopback, private and
+ * link-local one, unless the development switch lets two local daemons talk), and DNS TXT with the identity fetch.
+ */
+export const daemonAddressing = (config: CompositionCore["config"]) => {
+    const { zone } = publicAddressOf(config);
+    const problem = (host: string): string | undefined => (config.s2sPrivateHosts ? undefined : hostProblem(host, zone));
+    const addressIo: AddressIo = { resolveTxt: nodeTxtResolver, fetchIdentity: identityFetcher(daemonFetch, hostUrl, problem) };
+    return { zone, problem, addressIo };
+};
+
 export const s2sSlice = defineSlice<S2sSlice>({
     build: ({ config, authRoot, logger, whole }: Pick<CompositionCore, "config" | "authRoot" | "logger" | "whole">) => {
-        const { zone } = publicAddressOf(config);
-        // Every loopback, private and link-local host refused, unless the development switch lets two local daemons talk.
-        const problem = (host: string): string | undefined => (config.s2sPrivateHosts ? undefined : hostProblem(host, zone));
+        const { zone, problem, addressIo } = daemonAddressing(config);
         return {
             s2s: createS2s({
                 historyRoot: config.historyRoot,
                 authRoot,
                 // Read through `whole` when asked: the identity and the roster are composed beside this slice.
                 identity: () => whole().s2sIdentity,
-                addressIo: { resolveTxt: nodeTxtResolver, fetchIdentity: identityFetcher(daemonFetch, hostUrl, problem) },
+                addressIo,
                 urlOf: hostUrl,
                 fetch: daemonFetch,
                 hostProblem: problem,

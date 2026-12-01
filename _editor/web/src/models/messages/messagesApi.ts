@@ -6,6 +6,8 @@ import type {
     S2sContactTask,
     S2sContactTasks,
     S2sContactsList,
+    S2sDirectoryResults,
+    S2sListingView,
     S2sGrantsInput,
     S2sMe,
     S2sMessageSendOutcome,
@@ -37,6 +39,15 @@ export type S2sPairingRequestInput = RawJsonInput<`POST /s2s/pairings`>;
 export type S2sTakeInput = RawJsonInput<`POST /s2s/messages/{id}/take`>;
 export type S2sAttestationAskInput = RawJsonInput<`POST /s2s/me/attestations/ask`>;
 export type S2sAttestationIssueInput = RawJsonInput<`POST /s2s/attestations/issue`>;
+export type S2sListingWrite = RawJsonInput<`PUT /s2s/me/listing`>;
+/** A directory search as the editor asks it: the words typed, and the filters it may narrow by. */
+export interface S2sDirectorySearch {
+    readonly q?: string;
+    readonly keyword?: string;
+    readonly lang?: string;
+    readonly offer?: string;
+    readonly limit?: number;
+}
 
 export interface MessagesApi {
     readonly threads: () => Promise<S2sThreadsList>;
@@ -79,7 +90,17 @@ export interface MessagesApi {
     readonly askVouch: (ask: S2sAttestationAskInput) => Promise<S2sMessageSendOutcome>;
     /** Vouches for a sandbox contact, signed by this sandbox's key, and sends it. */
     readonly issueVouch: (issue: S2sAttestationIssueInput) => Promise<S2sMessageSendOutcome>;
+    /** Whether this sandbox is listed in the platform's directory, what its card says and where the listing stands. */
+    readonly listing: () => Promise<S2sListingView>;
+    /** Lists, unlists or rewords this sandbox's card: the owner's or a maintainer's. */
+    readonly saveListing: (listing: S2sListingWrite) => Promise<S2sListingView>;
+    /** Searches the platform's directory, each card checked by the daemon at its own address first. */
+    readonly directory: (search: S2sDirectorySearch) => Promise<S2sDirectoryResults>;
 }
+
+// The search's query string, its empty fields left out.
+const searchQuery = (search: S2sDirectorySearch): Record<string, string> =>
+    Object.fromEntries(Object.entries(search).flatMap(([key, value]) => (value === undefined || value === `` ? [] : [[key, String(value)]])));
 
 const sandboxMessagesApi: MessagesApi = {
     threads: () => sandboxRaw(`GET /s2s/threads`),
@@ -118,6 +139,9 @@ const sandboxMessagesApi: MessagesApi = {
     removeAttestation: (id) => sandboxRaw(`DELETE /s2s/me/attestations/{id}`, { params: { id } }),
     askVouch: (ask) => sandboxRaw(`POST /s2s/me/attestations/ask`, { input: ask }),
     issueVouch: (issue) => sandboxRaw(`POST /s2s/attestations/issue`, { input: issue }),
+    listing: () => sandboxRaw(`GET /s2s/me/listing`),
+    saveListing: (listing) => sandboxRaw(`PUT /s2s/me/listing`, { input: listing }),
+    directory: (search) => sandboxRaw(`GET /s2s/directory`, { query: searchQuery(search) }),
 };
 
 export const MESSAGES_API: InjectionKey<MessagesApi> = Symbol.for(`intentic.messages-api`);

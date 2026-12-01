@@ -451,6 +451,9 @@ export const RAW_ROUTES = {
     // public identity (no credential: answering at all says it speaks s2s/1), the inbox each signed envelope is admitted
     // at, call sessions and calls, and the one-time upgrades an existing link, route pairing or report pass vouches for.
     "GET /s2s/identity": { auth: "door", control: "never" },
+    // (2026-12-01) The directory card (schemas/s2s-directory.ts): this sandbox's signed word about itself, answered to
+    // anyone while it is listed and 404 while not, so a reader of a directory checks a card at its own address.
+    "GET /s2s/card": { auth: "door", control: "never" },
     "POST /s2s/inbox": { auth: "door", control: "never", lane: "bulk" },
     "POST /s2s/session": { auth: "door", control: "never" },
     "POST /s2s/call/{method}": { auth: "door", control: "never" },
@@ -473,6 +476,12 @@ export const RAW_ROUTES = {
     "DELETE /s2s/me/attestations/{id}": { panel: false, control: "never" },
     "POST /s2s/me/attestations/ask": { panel: false, control: "never" },
     "POST /s2s/attestations/issue": { panel: false, control: "never" },
+    // (2026-12-01) The directory: whether this sandbox is listed and what its card says, the owner's or a maintainer's,
+    // since listing publishes it; and a search of the platform's directory, each card checked at its own address, for
+    // anyone who may make a contact request and for the `messages` command (`contacts find`) with its turn proof.
+    "GET /s2s/me/listing": { floor: "maintainer", control: "never" },
+    "PUT /s2s/me/listing": { panel: false, control: "never" },
+    "GET /s2s/directory": { floor: "viewer", agent: true, control: "never" },
     // Contacts: a sandbox-scoped one is the owner's or a maintainer's to make, accept, re-grant and block. A person-scoped
     // one is that person's own (a viewer's too), so listing, pairing back, removing and trusting a new key floor at the
     // viewer and the handler holds a person to their own. `paired` first: it would otherwise read as a contact's id. The

@@ -5,6 +5,7 @@ import { requireAdmin } from "../guards.js";
 import { deleteUserAccount, liftUserHosted, stopHostedMachine, suspendUserHosted } from "./admin-actions.js";
 import { adminAttention } from "./admin-attention.js";
 import { adminCosts } from "./admin-costs.js";
+import { adminDirectory, setDirectoryHidden } from "./admin-directory.js";
 import { adminFunnel } from "./admin-funnel.js";
 import { adminOverview } from "./admin-overview.js";
 import { adminTrends } from "./admin-trends.js";
@@ -114,5 +115,20 @@ export const adminRoutes = {
         const { admin, target } = await confirmedAccount(context, `admin.userUnsuspend`, input);
         context.logger.warn({ admin: admin.email, target: target.email }, `admin suspension lifted`);
         return liftUserHosted(context.prisma, context.config, context.logger, target);
+    }),
+
+    directory: os.admin.directory.handler(async ({ context, input }) => {
+        await audited(context, `admin.directory`);
+        return adminDirectory(context.prisma, input);
+    }),
+    directoryHide: os.admin.directoryHide.handler(async ({ context, input }) => {
+        const admin = await mutating(context, `admin.directoryHide`, input.confirm, input.sandboxId);
+        context.logger.warn({ admin: admin.email, sandboxId: input.sandboxId, reason: input.reason }, `directory card hidden`);
+        return setDirectoryHidden(context.prisma, input.sandboxId, { reason: input.reason.trim() });
+    }),
+    directoryUnhide: os.admin.directoryUnhide.handler(async ({ context, input }) => {
+        const admin = await mutating(context, `admin.directoryUnhide`, input.confirm, input.sandboxId);
+        context.logger.warn({ admin: admin.email, sandboxId: input.sandboxId }, `directory card shown again`);
+        return setDirectoryHidden(context.prisma, input.sandboxId, undefined);
     }),
 };

@@ -78,6 +78,7 @@ export const HISTORY_DOCUMENT_FILES: readonly StateFile[] = [
     { path: "s2s/identity-attestations.json", portability: "identity" },
     { path: "s2s/identity-domains.json", portability: "identity" },
     { path: "s2s/imported-files.json", portability: "derived" },
+    { path: "s2s/listing.json", portability: "identity", note: "List the sandbox again from Settings ▸ Messages ▸ Identity if you want it found: the new sandbox has a key of its own." },
     { path: "s2s/seen-ids.jsonl", portability: "derived" },
     { path: "script-runs/", portability: "carry" },
     { path: "shares.json", portability: "carry" },

@@ -49,6 +49,13 @@ import {
 } from "./ingress-schemas.js";
 import { RequestWakeAnswerSchema, RequestWakeBodySchema, WakeAlarmAnswerSchema, WakeAlarmBodySchema } from "./wake-schemas.js";
 import { SleepHeardBodySchema, SleepHeardSchema, SleepWatchAnswerSchema, SleepWatchBodySchema } from "./sleep-watch-schemas.js";
+import {
+    DirectoryAnnounceBodySchema,
+    DirectoryAnnouncedSchema,
+    DirectorySearchAnswerSchema,
+    DirectorySearchBodySchema,
+    DirectoryWithdrawBodySchema,
+} from "./directory-schemas.js";
 import { PoolSignalBodySchema, PoolSignalKeySchema, PoolSignalsBodySchema, PoolSignalsSchema } from "./pool-signal-schemas.js";
 
 /* Shared root-level machine routes, registered by ingress.ts and called through platform-client.ts; preserve legacy paths and error/status formats.
@@ -283,6 +290,36 @@ export const PLATFORM_INGRESS = {
         body: "json",
         answer: "json",
         output: ProjectClaimsSchema,
+    },
+
+    // (2026-12-01) The directory (directory-schemas.ts): a listed sandbox's signed card, announced and withdrawn by that
+    // sandbox, and searched by any. The connect token is the only word on who is announcing or asking.
+    directoryAnnounce: {
+        method: "POST",
+        path: "/directory/announce",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: DirectoryAnnounceBodySchema,
+        output: DirectoryAnnouncedSchema,
+    },
+    directoryWithdraw: {
+        method: "POST",
+        path: "/directory/withdraw",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: DirectoryWithdrawBodySchema,
+        output: IngressOkSchema,
+    },
+    directorySearch: {
+        method: "POST",
+        path: "/directory/search",
+        auth: "connect",
+        body: "json",
+        answer: "json",
+        input: DirectorySearchBodySchema,
+        output: DirectorySearchAnswerSchema,
     },
 
     // Connect Google: an access token for a card signed in through the platform's own OAuth client.

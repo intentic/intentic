@@ -279,3 +279,34 @@ export type AdminTrends = z.infer<typeof AdminTrendsSchema>;
 // What every admin mutation answers: what happened, in a sentence the panel can show verbatim.
 export const AdminActionResultSchema = z.object({ ok: z.boolean(), message: z.string() });
 export type AdminActionResult = z.infer<typeof AdminActionResultSchema>;
+
+// (2026-12-01) One card in the platform's directory (ingress directoryAnnounce), as the operator moderates it: the
+// sandbox and its owner beside what the card says. The card itself is the sandbox's own and is never edited here; an
+// operator can only hide it, which keeps it and shows it to nobody, and a re-announce keeps the hiding.
+export const AdminDirectoryListingSchema = z.object({
+    sandboxId: z.string(),
+    sandboxName: z.string(),
+    ownerEmail: z.email(),
+    address: z.string(),
+    name: z.string(),
+    description: z.string(),
+    keywords: z.array(z.string()),
+    languages: z.array(z.string()),
+    offers: z.array(z.string()),
+    seq: z.number(),
+    listedAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+    validUntil: z.iso.datetime(),
+    // Past validUntil: no search finds it, and the retention sweep drops it 30 days on.
+    lapsed: z.boolean(),
+    hiddenAt: z.iso.datetime().nullable(),
+    hiddenReason: z.string().nullable(),
+});
+export type AdminDirectoryListing = z.infer<typeof AdminDirectoryListingSchema>;
+
+// Newest card first; `total` counts every listing the filter matches.
+export const AdminDirectoryListSchema = z.object({
+    listings: z.array(AdminDirectoryListingSchema),
+    total: z.number(),
+});
+export type AdminDirectoryList = z.infer<typeof AdminDirectoryListSchema>;

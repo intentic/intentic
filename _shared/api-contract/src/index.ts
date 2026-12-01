@@ -49,6 +49,7 @@ import {
     AdminActionResultSchema,
     AdminAttentionSchema,
     AdminCostsSchema,
+    AdminDirectoryListSchema,
     AdminFunnelSchema,
     AdminOverviewSchema,
     AdminTrendsSchema,
@@ -379,6 +380,29 @@ export const adminContract = {
     userUnsuspend: oc
         .route({ method: "POST", path: "/admin/user/unsuspend" })
         .input(z.object({ userId: z.string().min(1), confirmEmail: z.string().min(3) }))
+        .output(AdminActionResultSchema),
+
+    // (2026-12-01) The directory's cards, for moderation: substring match on the card's name, address or the owner's
+    // email, case-insensitive; `state` narrows to shown, hidden or lapsed cards.
+    directory: oc
+        .route({ method: "GET", path: "/admin/directory" })
+        .input(
+            z.object({
+                query: z.string().max(200).optional(),
+                state: z.enum(["all", "listed", "hidden", "lapsed"]).default("all"),
+                limit: z.coerce.number().int().min(1).max(200).default(100),
+            }),
+        )
+        .output(AdminDirectoryListSchema),
+    // Hide a card from every search, or show it again; the card stays the sandbox's and is never edited. `confirm` is
+    // the sandbox id, and the reason is kept on the listing.
+    directoryHide: oc
+        .route({ method: "POST", path: "/admin/directory/hide" })
+        .input(z.object({ sandboxId: z.string().min(1), reason: z.string().trim().min(3).max(200), confirm: z.string() }))
+        .output(AdminActionResultSchema),
+    directoryUnhide: oc
+        .route({ method: "POST", path: "/admin/directory/unhide" })
+        .input(z.object({ sandboxId: z.string().min(1), confirm: z.string() }))
         .output(AdminActionResultSchema),
 };
 

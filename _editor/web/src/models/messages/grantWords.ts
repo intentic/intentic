@@ -9,7 +9,7 @@ const grantsOn = (grants: S2sGrantsInput): S2sGrantKind[] =>
     S2S_GRANT_KINDS.filter((kind) => (kind === `task` ? grants.task !== undefined : kind === `message` ? grants.message !== false : grants[kind] === true));
 
 /** One grant's short word, as a list of them reads: "message, report, hand tasks". */
-const grantWord = (kind: S2sGrantKind): string => {
+export const grantWord = (kind: S2sGrantKind): string => {
     switch (kind) {
         case `message`:
             return t(`sandbox.messages.grants.words.message`);

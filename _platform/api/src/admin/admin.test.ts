@@ -873,6 +873,26 @@ describe(`admin over the OpenAPI wire`, () => {
         expect(own.status).toBe(400);
         expect(((await mismatch.json()) as { message: string }).message).not.toBe(((await own.json()) as { message: string }).message);
     });
+
+    it(`hides a directory card only for an admin, with mutations on and the sandbox id retyped, keeping the reason`, async () => {
+        const updates: unknown[] = [];
+        // SAFETY: the one delegate the hide reads and writes, in the shape it selects.
+        const prisma: PrismaClient = {
+            directoryListing: {
+                findUnique: async () => ({ name: `ops`, hiddenAt: null }),
+                update: async (args: unknown) => void updates.push(args),
+            },
+        } as never;
+        const body = { sandboxId: `sb1`, reason: `impersonates a bank`, confirm: `sb1` };
+        expect((await serve(`/rpc/admin/directory/hide`, { email: `visitor@example.com` }, prisma, { mutations: true, body })).status).toBe(403);
+        expect((await serve(`/rpc/admin/directory/hide`, { email: `radarsu@gmail.com` }, prisma, { body })).status).toBe(403);
+        const wrong = await serve(`/rpc/admin/directory/hide`, { email: `radarsu@gmail.com` }, prisma, { mutations: true, body: { ...body, confirm: `sb2` } });
+        expect(wrong.status).toBe(400);
+        expect(updates).toEqual([]);
+        const right = await serve(`/rpc/admin/directory/hide`, { email: `radarsu@gmail.com` }, prisma, { mutations: true, body });
+        expect(right.status).toBe(200);
+        expect(updates).toEqual([{ where: { sandboxId: `sb1` }, data: { hiddenAt: expect.any(Date), hiddenReason: `impersonates a bank` } }]);
+    });
 });
 
 describe(`rollupAdminDaily`, () => {

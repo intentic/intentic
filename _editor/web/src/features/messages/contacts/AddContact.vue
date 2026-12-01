@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { Avatar, Button, InfoHint, Row, RowGroup, RowNote, SearchBar, ui, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted, ref, useTemplateRef } from "vue";
+import { computed, nextTick, onMounted, ref, useTemplateRef } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { pairableSandboxes } from "../../../components/linkPairing";
 import { identityHue } from "../../../lib/identityHue";
+import { directoryServed } from "../../../models/messages/directory";
 import { contactAt, typedAddress } from "../../../models/messages/newContact";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
+import DirectoryResults from "./DirectoryResults.vue";
 import OwnSandboxes from "./OwnSandboxes.vue";
 import RequestComposer from "./RequestComposer.vue";
 
@@ -15,7 +17,9 @@ import RequestComposer from "./RequestComposer.vue";
 // one of the reader's own sandboxes by name (listed under it, each a press from being a contact, with nothing to wait
 // for) or takes someone else's address, which opens a request to it right there, written as the first message to them.
 // An address that already is a contact offers its conversation instead, and one of the reader's own sandboxes is found
-// in the list rather than sent a request it does not need. Done opens the conversation with the new contact.
+// in the list rather than sent a request it does not need. Words that are no address also search the platform's directory
+// (DirectoryResults.vue), below the reader's own sandboxes; a card's Add puts its address in the field, which opens the
+// same request box, so a person still writes and sends it. Done opens the conversation with the new contact.
 
 const props = defineProps<{
     /** The reader may add by address: a maintainer, as the daemon floors the handshake. */
@@ -53,6 +57,12 @@ onMounted(() => {
 const added = async (contact: string): Promise<void> => {
     await contactsChanged();
     emit(`done`, contact);
+};
+// A directory card picked: its address goes in the field as if typed, and the note is the next thing to write.
+const pick = async (picked: string): Promise<void> => {
+    query.value = picked;
+    await nextTick();
+    composer.value?.focus();
 };
 // Enter on an address goes on to the note, the next thing to write.
 const onEnter = (): void => {
@@ -112,6 +122,7 @@ const onEnter = (): void => {
                 <RowNote v-else variant="empty">{{ t(`sandbox.messages.add.maintainersOnly`) }}</RowNote>
             </template>
             <OwnSandboxes v-if="address === undefined || ownAt" :query="query" @added="added" @open="(id) => emit(`done`, id)" />
+            <DirectoryResults v-if="address === undefined && directoryServed()" :query="query" :manages="manages" @pick="pick" @open="(id) => emit(`done`, id)" />
         </div>
     </section>
 </template>

@@ -351,6 +351,8 @@ model Sandbox {
     members            SandboxMember[]
     // The projects this sandbox answers for on its owner's account (ProjectClaim below).
     projectClaims      ProjectClaim[]
+    // Its card in the platform's directory, when it chose to be listed (DirectoryListing below).
+    directoryListing   DirectoryListing?
     // The run-outs this sandbox reported for a provider account it shares with its owner's other sandboxes.
     poolSignals        ProviderPoolSignal[]
     // (2026-11-27) The connections its owner let the platform hold while it sleeps, and where the messages they heard are
@@ -1129,6 +1131,36 @@ model ProjectClaim {
     @@unique([ownerId, project])
     @@index([sandboxId])
     @@map("project_claim")
+}
+
+// (2026-12-01) A sandbox's card in the platform's directory (api directory/, docs/architecture/messages.md "Discovery"):
+// the signed card it announced, kept as it came, checked against the identity document it sent with it. The platform
+// never writes or alters a card, and every reader checks it again at the card's own address; it may hide one, which keeps
+// the row and shows it to nobody, and a re-announce keeps the hiding. The columns beside `card` are copied out of it for
+// search: `keywords` lowercased, `languages` every tag lowercased with its primary subtag beside it, so `en` finds
+// `en-GB`. One row per sandbox, gone with it, on withdrawal, and 30 days after its card lapsed (retention.ts).
+model DirectoryListing {
+    sandboxId    String    @id
+    sandbox      Sandbox   @relation(fields: [sandboxId], references: [id], onDelete: Cascade)
+    address      String
+    fingerprint  String
+    name         String
+    description  String
+    keywords     String[]
+    languages    String[]
+    offers       String[]
+    seq          Int
+    card         Json
+    validUntil   DateTime
+    // The first listing, kept across every later card.
+    listedAt     DateTime  @default(now())
+    updatedAt    DateTime  @updatedAt
+    // Hidden by an operator (admin directoryHide), and why; null is shown.
+    hiddenAt     DateTime?
+    hiddenReason String?
+
+    @@index([validUntil])
+    @@map("directory_listing")
 }
 
 // A provider account's pool that ran out in one sandbox, for the owner's other sandboxes signed in to the same account

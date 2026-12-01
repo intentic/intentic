@@ -170,7 +170,8 @@ export const INBOUND_LINKS = family(`inbound-links`);
 export const PROJECT_SUGGESTIONS = family(`project-suggestions`);
 // The Messages tab's reads (docs/architecture/messages.md): the threads the daemon shows the reader (GET /s2s/threads,
 // also the tab's badge and a count on the sandbox's attention), one thread's messages, the contacts, this sandbox's own
-// identity, what waits in the outbox, and the tasks contacts handed this sandbox (GET /s2s/tasks, also in the badge).
+// identity, what waits in the outbox, the tasks contacts handed this sandbox (GET /s2s/tasks, also in the badge), this
+// sandbox's directory listing (GET /s2s/me/listing) and one directory search (GET /s2s/directory), by its words.
 export const S2S_THREADS = family(`s2s-threads`);
 export const S2S_THREAD = family(`s2s-thread`);
 export const S2S_CONTACTS = family(`s2s-contacts`);
@@ -178,6 +179,8 @@ export const S2S_ME = family(`s2s-me`);
 export const S2S_OUTBOX = family(`s2s-outbox`);
 export const S2S_TASKS = family(`s2s-tasks`);
 export const S2S_ATTESTATIONS = family(`s2s-attestations`);
+export const S2S_LISTING = family(`s2s-listing`);
+export const S2S_DIRECTORY = family(`s2s-directory`);
 // What the signed-in person's own grant allows (GET /members/self), read for a writer, whose tier alone does not say
 // whether it runs agents.
 export const SANDBOX_SELF_ACCESS = family(`members-self`);

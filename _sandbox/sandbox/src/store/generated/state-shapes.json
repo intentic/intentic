@@ -1039,6 +1039,12 @@
       "since": "unreleased"
     }
   ],
+  "history:s2s/listing.json": [
+    {
+      "type": "{ announcedSeq?: number; basis?: string; card: { address: string; description: string; fingerprint: string; issuedAt: number; keywords: string[]; languages: string[]; name: string; offers: (\"message\" | \"report\" | \"task\" | \"records\")[]; sandbox: string; seq: number; sig: { hsig: string }; type: \"directory-card\"; v: 1; validUntil: number } | null; directory: { at?: number; error?: string; state: \"off\" | \"announcing\" | \"listed\" | \"hidden\" | \"failed\" | \"no-platform\" }; listing: { description?: string; keywords?: string[]; languages?: string[]; listed?: boolean; offers?: (\"message\" | \"report\" | \"task\" | \"records\")[] }; misses?: number; nextAt?: number; seq: number; withdraw?: boolean }",
+      "since": "unreleased"
+    }
+  ],
   "history:s2s/seen-ids.jsonl": [
     {
       "type": "{ at: number; id: string }",

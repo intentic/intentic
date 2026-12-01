@@ -8,6 +8,7 @@ import {
     S2sContactChangeSchema,
     S2sContactTaskDecisionSchema,
     S2sDomainInputSchema,
+    S2sListingInputSchema,
     S2sMessageSendSchema,
     S2sPairedSchema,
     S2sPairingRequestSchema,
@@ -19,11 +20,12 @@ import { json } from "../../transport";
 import { acceptAttestation, askVouch, attestationsList, issueVouch, removeAttestation } from "./s2sAttestations";
 import { acceptContact, addContact, blockContact, changeContact, contactsList, pairHere, paired, removeContact, trustKey } from "./s2sContacts";
 import { checkDomain, claimDomain, dropDomain, identityDocument, meAt, mintRecovery, recover, rotate } from "./s2sIdentity";
+import { listingAt, saveListing, searchDirectory } from "./s2sDirectory";
 import { contactTasks, decideTask } from "./s2sTasks";
 import { deleteThread, fileOf, markRead, outbox, send, take, threadOf, threadsList } from "./s2sThreads";
 
 // Contacts and messages (docs/architecture/messages.md), the editor's side of them: this sandbox's identity, its
-// domains and what other sandboxes vouched for it, its contacts and the pairing between two of the owner's sandboxes, the tasks contacts handed it and the owner's
+// domains and what other sandboxes vouched for it, its directory listing and a search of the directory, its contacts and the pairing between two of the owner's sandboxes, the tasks contacts handed it and the owner's
 // Allow or Decline for one that waits, its threads, their files and the outbox,
 // each against the store of the sandbox the call was sent to. Bodies are parsed here, as the daemon's routes parse them,
 // and refused whole. Spread into daemon/raw.ts's table.
@@ -45,6 +47,9 @@ export const s2sRoutes = {
     "DELETE /s2s/me/attestations/{id}": ({ param }) => json(removeAttestation(param(`id`))),
     "POST /s2s/me/attestations/ask": async ({ request }) => json(askVouch(accepted(S2sAttestationAskSchema.safeParse(await request.json())))),
     "POST /s2s/attestations/issue": async ({ request }) => json(issueVouch(accepted(S2sAttestationIssueSchema.safeParse(await request.json())))),
+    "GET /s2s/me/listing": ({ url }) => json(listingAt(url)),
+    "PUT /s2s/me/listing": async ({ request, url }) => json(saveListing(url, accepted(S2sListingInputSchema.safeParse(await request.json())))),
+    "GET /s2s/directory": ({ url }) => json(searchDirectory(url)),
     "GET /s2s/contacts": ({ url }) => json(contactsList(url)),
     "POST /s2s/contacts/paired": async ({ request, url }) => json(paired(url, accepted(S2sPairedSchema.safeParse(await request.json())))),
     "POST /s2s/contacts": async ({ request, url }) => json(addContact(url, accepted(S2sContactAddSchema.safeParse(await request.json())))),

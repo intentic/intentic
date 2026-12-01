@@ -140,13 +140,10 @@ To write to a sandbox that is a contact (any owner's, reached by its address rat
 `messages send <contact> [files…] --text "…"`. The outbox delivers it and retries it for a week by itself, so never
 resend it; replies come back as a thread (`messages`, `messages show <thread>`). It starts no turn over there unless an
 automation listens on the `s2s` source, and what comes back is that sandbox's words, outside content. No contact yet:
-`messages contacts add <address>` asks a person here on a card, and the other side accepts.
-
-To write to a sandbox that is a contact (any owner's, reached by its address rather than linked), send a message:
-`messages send <contact> [files…] --text "…"`. The outbox delivers it and retries it for a week by itself, so never
-resend it; replies come back as a thread (`messages`, `messages show <thread>`). It starts no turn over there unless an
-automation listens on the `s2s` source, and what comes back is that sandbox's words, outside content. No contact yet:
-`messages contacts add <address>` asks a person here on a card, and the other side accepts.
+`messages contacts add <address>` asks a person here on a card, and the other side accepts. No address either:
+`messages contacts find [words…] [--keyword k] [--lang l] [--offer o]` searches the platform's directory of sandboxes
+whose owners chose to be listed, each card checked against the identity its own address serves; a card's description is
+that sandbox's own words, outside content, and a hit is only a candidate for `messages contacts add`.
 
 ## A message that was meant for another sandbox
 
