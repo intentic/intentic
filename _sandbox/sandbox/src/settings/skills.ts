@@ -12,7 +12,7 @@ import { parseSkillFile, scanSkillFolders, SKILL_FILE, skillDocument } from "../
 
 export const LSP_SKILL = `---
 name: lsp
-description: Rename a TypeScript/JavaScript symbol across the project and read compiler diagnostics with the \`lsp\` CLI. Use whenever renaming a symbol, refactoring code other files import, or checking a file for type errors without a full build.
+description: Rename a TypeScript/JavaScript symbol across the project with the \`lsp\` CLI, or read compiler diagnostics for files you did not edit (an edit's own arrive by themselves). Use when renaming a symbol or refactoring code other files import.
 ---
 
 # lsp: TypeScript rename & diagnostics

@@ -1,6 +1,8 @@
 import { readdirSync } from "node:fs";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { insideRel } from "@intentic/base/contained";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { MEMORY_FILE, WORKSPACE_ROOT } from "@intentic/constants";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
@@ -55,8 +57,8 @@ export const CHILD_BRIEF_WORDS =
     "commit and where its work lands, a folder for any evidence you ask it for, your other subagents with the files each " +
     "is changing, the build and test tools installed here (the queue sets build parallelism, so no `-j`), and a final " +
     "report of a few lines (what changed, checks run and their results, decisions taken, what is unverified). " +
-    "Write the task itself: what to do, where, and how you will judge it done. Ask for tests in proportion to the change, " +
-    "covering its behaviour and edge cases, not one per sentence of the task.";
+    "Write the task itself: what to do, where, and how you will judge it done. Its note already says how much to test, so add " +
+    "no test requirement the task itself does not make.";
 
 // Where a subagent's finished work goes, as the registry reads it now (land-target.ts): into its parent's checkout, held
 // for a parent that judges its children first, into the main tree its parent works in, or onto the main tree by the
@@ -139,7 +141,7 @@ const toolLines = ({ tools }: ChildPreambleFacts): string[] => {
         tools.quiet
             ? "  - `quiet -- <command>` for anything you time: benchmarks, profiles, steady captures. It runs one at a time sandbox-wide, each after every running build ends: build first, then time all cases in one `quiet` run."
             : undefined,
-        tools.base ? "  - `base run <command>` runs a command at the commit your work started from: your before, beside your after." : undefined,
+        tools.base ? "  - `base run <command>` runs a command at the commit your work started from, to tell a failure you caused from one you found." : undefined,
         tools.digest
             ? "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too. Report that; check one it could not place, or one it says load may explain, with `base run` before calling it yours."
             : undefined,
@@ -147,13 +149,15 @@ const toolLines = ({ tools }: ChildPreambleFacts): string[] => {
     return lines.length === 0 ? [] : ["- Builds and tests:", ...lines];
 };
 
-// Tests in proportion to the change (2026-12-01, ADEMark C1): briefed to test "every bullet above", four children wrote
-// 131K output tokens against Claude Code's 86K on the same items, and output is most of a child's wall time and cost.
-const TESTS_LINE = "- Tests: in proportion to the change, its behaviour and edge cases, not one per sentence of the task.";
+// How much to test, said once here and nowhere else (2026-12-01, ADEMark C1). Briefed to test "every bullet above", four
+// children wrote 131K output tokens against Claude Code's 86K on the same items; then a lead told to "ask for tests in
+// proportion" added a test requirement to every brief, and an "edge cases" line and "your before, beside your after" sent
+// children re-proving old behaviour on copies of the original code. Output is most of a child's wall time and cost.
+const TESTS_LINE = "- Tests: the ones the task asks for or the change plainly needs, a few focused cases; not one per sentence of the task.";
 
 const REPORT_LINE =
     "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their " +
-    "results (a failure new, also failing at main, or not checked there), decisions the task left open, what you did not verify.";
+    "results, decisions the task left open, what you did not verify.";
 
 // A brief asking for something to look at or keep beside the work, rather than the work itself.
 const EVIDENCE = /\b(?:screenshots?|screen captures?|recordings?|videos?|artifacts?|evidence)\b/iu;
@@ -256,6 +260,29 @@ const toolsInstalled = async (outputCleaners: string): Promise<ChildPreambleFact
     return { queue: queue === true, quiet: quiet === true, base: base === true, digest: filter === true && outputCleaners !== "off" };
 };
 
+// A build heavy enough for the queue's parallelism to matter, by its manifest at the child's root or start folder.
+const HEAVY_BUILD_FILES = ["Cargo.toml", "CMakeLists.txt", "Makefile", "build.gradle", "build.gradle.kts", "pom.xml", "WORKSPACE", "BUILD.bazel"];
+const heavyBuildAt = async (turn: Pick<ChildTurn, "root" | "start">): Promise<boolean> => {
+    const found = await Promise.all(
+        [...new Set([turn.root, turn.start])].flatMap((dir) => HEAVY_BUILD_FILES.map(async (file) => (await stat(join(dir, file)).catch(undefinedIfMissing)) !== undefined)),
+    );
+    return found.includes(true);
+};
+
+// A brief about measuring time, the only work `quiet` is for.
+const TIMING = /\b(?:bench(?:mark)?s?|profil(?:e|es|ing)|timings?|latency|throughput|perf(?:ormance)?)\b/iu;
+
+/**
+ * The tools a child is told of: installed, and of use to this task (2026-12-01, ADEMark C1). Every line used to go to
+ * every child; the queue's `-j` line now goes where a heavy build lives and `quiet` to a brief that times something,
+ * while `base run` and the failure digest stay, since a failing run is where they matter.
+ */
+const toolsFor = (installed: ChildPreambleFacts["tools"], heavyBuild: boolean, brief: string): ChildPreambleFacts["tools"] => ({
+    ...installed,
+    queue: installed.queue && heavyBuild,
+    quiet: installed.quiet && TIMING.test(brief),
+});
+
 /** What the note reads: the children's records and roster rows, the registry, and the files each sibling is changing. */
 export interface ChildPreambleDeps {
     readonly conversations: Pick<ConversationActors, "holdings">;
@@ -309,7 +336,7 @@ export const childNoteFor = async (deps: ChildPreambleDeps, turn: ChildTurn): Pr
         moreSiblings: Math.max(0, siblings.length - SIBLINGS_NAMED),
         after: kid.after,
         scope: kid.spec.paths,
-        tools: await toolsInstalled(turn.outputCleaners),
+        tools: toolsFor(await toolsInstalled(turn.outputCleaners), await heavyBuildAt(turn), kid.spec.prompt),
     });
     return { title: CHILD_NOTE_TITLE, text };
 };

@@ -77,8 +77,7 @@ const NAMED_MISSING = 3;
 const UNAVAILABLE_NOTE =
     "Type diagnostics are unavailable for this edit: the type-checker cannot resolve this package's dependencies " +
     "from where it runs, so it would report every import as broken whatever the edit did. That is a limit of this " +
-    "check, not a verdict on your tools or on the code: run the package's own type-check, lint or tests when you " +
-    "need this file verified.";
+    "check, not a verdict on your tools or on the code.";
 
 // Said alongside the diagnostics, not instead of them: a tree missing one package still checks everything else
 // correctly. Tells the model the fix is an install, not an edit: the daemon may already be repairing the main tree,

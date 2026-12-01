@@ -68,10 +68,10 @@ describe("the note's text", () => {
                 "- Builds and tests:",
                 "  - The heavy-command queue sets build and test parallelism (cargo's `-j` and test threads included) and takes turns across conversations: pass no `-j` and take no turns by hand.",
                 "  - `quiet -- <command>` for anything you time: benchmarks, profiles, steady captures. It runs one at a time sandbox-wide, each after every running build ends: build first, then time all cases in one `quiet` run.",
-                "  - `base run <command>` runs a command at the commit your work started from: your before, beside your after.",
+                "  - `base run <command>` runs a command at the commit your work started from, to tell a failure you caused from one you found.",
                 "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too. Report that; check one it could not place, or one it says load may explain, with `base run` before calling it yours.",
-                "- Tests: in proportion to the change, its behaviour and edge cases, not one per sentence of the task.",
-                "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their results (a failure new, also failing at main, or not checked there), decisions the task left open, what you did not verify.",
+                "- Tests: the ones the task asks for or the change plainly needs, a few focused cases; not one per sentence of the task.",
+                "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their results, decisions the task left open, what you did not verify.",
             ].join("\n"),
         );
         // 350 until 2026-12-01, when the tests line (19 words) asked for tests in proportion to the change.
@@ -181,10 +181,17 @@ describe("the note a spawned child's turn opens with", () => {
         expect(text).toContain('\n  - `sub-old` ("Asset audit"): completed\n');
         expect(text.indexOf("`sub-old`")).toBeGreaterThan(Math.max(text.indexOf("`sub-net`"), text.indexOf("`sub-ui`")));
         expect(text).not.toContain("`sub-kid` (");
-        expect(text.includes("quiet --")).toBe(installed.quiet);
+        // Told of what is installed and of use here: no heavy build at its root and a brief that times nothing, so neither the
+        // queue's `-j` line nor `quiet`; `base run` and the failure digest stay for a failing run.
+        expect(text).not.toContain("quiet --");
+        expect(text).not.toContain("heavy-command queue");
         expect(text.includes("base run")).toBe(installed.base);
-        expect(text.includes("heavy-command queue")).toBe(installed.queue);
         expect(text.includes("digest")).toBe(installed.digest);
+        await writeFile(join(root, "Cargo.toml"), "[workspace]\n");
+        const timing = "Profile the shadow pass and cut its frame time.";
+        const heavy = await childNoteFor(family(timing).deps, childTurn(root, { prompt: timing }));
+        expect(heavy?.text.includes("heavy-command queue")).toBe(installed.queue);
+        expect(heavy?.text.includes("quiet --")).toBe(installed.quiet);
         // A Claude Code turn is told its loop reads CLAUDE.md files; the digest rides the output cleaners.
         const claude = await childNoteFor(deps, childTurn(root, { runtime: "claude-code", outputCleaners: "off" }));
         expect(claude?.text).toContain("Claude Code loads `CLAUDE.md` files by itself.");
