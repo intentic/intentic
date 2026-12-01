@@ -63,7 +63,7 @@ export const holdFor = async (
 ): Promise<Admission> => {
     const { startedAt, now } = defaults;
     const wait = request.wait ?? {};
-    wait.onShort?.(diagnosis);
+    wait.onShort?.(diagnosis, judged);
     const deadlineMs = wait.deadlineMs ?? defaults.deadlineMs;
     const stuck = stuckWait();
     let gaveUp = false;

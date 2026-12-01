@@ -1068,15 +1068,11 @@ const spawn = async (argv) => {
     const { id, note, held } = JSON.parse(text);
     process.stdout.write(`${id}\n`);
     // What the owner changed on the card before allowing it, so the model that ran is the one the caller reports; or,
-    // held, that the owner is still being asked.
+    // held, what it waits for (the owner, a seat, memory).
     if (typeof note === "string" && note !== "") {
         process.stderr.write(`${note}\n`);
     }
-    process.stderr.write(
-        held === true
-            ? `Follow it with: agents wait ${id}\n`
-            : `Started; on a box short of memory it waits as pending until there is room. Follow it with: agents wait ${id}\n`,
-    );
+    process.stderr.write(held === true ? `Follow it with: agents wait ${id}\n` : `Started. Follow it with: agents wait ${id}\n`);
 };
 
 const links = async () => {

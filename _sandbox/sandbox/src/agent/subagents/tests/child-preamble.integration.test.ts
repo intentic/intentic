@@ -14,7 +14,7 @@ import type { TurnContext } from "../../providers/adapter.js";
 import { planTurn } from "../../run/turn/turn-plan.js";
 import { base, codexServices, context, turn, wire } from "../../run/turn/turn-plan.testing.js";
 import { DISPATCHED_CHILD_NOTES } from "../../../runners/held-turns/dispatched-child-notes.js";
-import { type ChildPreambleFacts, type ChildTurn, childArtifactsDir, childNoteFor, childPreambleText } from "../starting/child-preamble.js";
+import { asksForEvidence, type ChildPreambleFacts, type ChildTurn, childArtifactsDir, childNoteFor, childPreambleText } from "../starting/child-preamble.js";
 import { withBrief } from "../starting/child-brief.js";
 import { CHILDREN } from "../child-records.js";
 import { childRecordOf } from "../child-spec.js";
@@ -60,7 +60,7 @@ describe("the note's text", () => {
                 "- Your work: do not commit or push. When your turn ends, the sandbox brings your changes into your parent's checkout, uncommitted; any that clash with your parent's edits wait on your branch for your parent to merge.",
                 `- Artifacts (screenshots, logs, probe scripts) go in \`${ARTIFACTS}/\`, never in a repository.`,
                 "- You started once `sub-art` had finished: its work is in your checkout already.",
-                "- Siblings, your parent's other subagents, as they stood when this turn began (`agents show <id>` for now):",
+                "- Siblings, your parent's other subagents, as they stood when this turn began:",
                 '  - `sub-net` ("Netcode rollback"): running; changed, not landed: `game/net/a.rs`, `game/net/b.rs`, `game/net/c.rs`, 1 more',
                 '  - `sub-ui` ("Lobby screen"): pending, starts after you, `sub-net`',
                 "  - and 2 more (`agents ls`)",
@@ -70,14 +70,21 @@ describe("the note's text", () => {
                 "  - `quiet -- <command>` for anything you time: benchmarks, profiles, steady captures. It runs one at a time sandbox-wide, each after every running build ends: build first, then time all cases in one `quiet` run.",
                 "  - `base run <command>` runs a command at the commit your work started from: your before, beside your after.",
                 "  - A failing test run ends with a digest placing each failure against main: passed there, never run there, or failing there too. Report that; check one it could not place, or one it says load may explain, with `base run` before calling it yours.",
-                "- Report: your final message is what your parent reads. End it with these four parts:",
-                "  1. Files changed.",
-                "  2. Checks run and each one's result; for a failure, whether it is new, also fails at main, or was not checked there.",
-                "  3. Decisions you took that the task left open.",
-                "  4. What you did not verify.",
+                "- Report: your final message is what your parent reads; keep it to a few lines: what changed, checks run and their results (a failure new, also failing at main, or not checked there), decisions the task left open, what you did not verify.",
             ].join("\n"),
         );
-        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(370);
+        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(350);
+    });
+
+    // 2026-11-30: children told of a folder wrote evidence files for coding items nobody asked to see. The guidance every
+    // turn carries already says where evidence goes; the note names the folder only for a brief that asks for some.
+    it("names no artifacts folder for a code task, and names it where the brief asks for evidence", () => {
+        expect(childPreambleText({ ...FACTS, artifacts: undefined })).not.toContain("Artifacts");
+        expect(asksForEvidence("Port the renderer to wgpu and keep the golden images passing.")).toBe(false);
+        expect(asksForEvidence("Fix the flaky retry in queue.ts and add a test for it.")).toBe(false);
+        expect(asksForEvidence("Redesign the settings page and attach a screenshot of each look.")).toBe(true);
+        expect(asksForEvidence("Record a video of the onboarding flow.")).toBe(true);
+        expect(asksForEvidence("Keep the evidence for each finding.")).toBe(true);
     });
 
     it("names only the tools installed, and nothing it was not given", () => {
@@ -120,9 +127,9 @@ const workspace = async (): Promise<string> => {
 };
 
 // A parent with this child, and siblings on its roster as the spawn engine leaves them.
-const family = () => {
+const family = (brief = BRIEF) => {
     const conversations = memoryFleet().conversations;
-    const kid = childRecordOf({ conversationId: PARENT, cwd: WORKSPACE_ROOT }, { prompt: BRIEF, ...CODEX }, 1);
+    const kid = childRecordOf({ conversationId: PARENT, cwd: WORKSPACE_ROOT }, { prompt: brief, ...CODEX }, 1);
     conversations.holdings(CHILDREN).hold(PARENT, "sub-kid", kid, "sub-kid");
     const roster = { conversationId: PARENT, conversations, subagentsDir: undefined };
     openSpawnedChild(roster, { id: "sub-kid", description: "Port the renderer", ...CODEX, spawnDepth: 1 });
@@ -161,7 +168,11 @@ describe("the note a spawned child's turn opens with", () => {
         expect(text).toContain("- Instructions: `AGENTS.md` is already in your instructions: do not read it again. Not in your instructions, so read a repository's own before you change it: `game/AGENTS.md`.");
         expect(text).not.toContain("CLAUDE.md");
         expect(text).toContain("the sandbox brings your changes into your parent's checkout");
-        expect(text).toContain(`go in \`${childArtifactsDir("sub-kid")}/\``);
+        // A code task's brief asks for no evidence, so no folder is offered for any; one that asks is told where it goes.
+        expect(text).not.toContain(childArtifactsDir("sub-kid"));
+        const asking = "Restyle the lobby and attach a screenshot of each state.";
+        const shown = await childNoteFor(family(asking).deps, childTurn(root, { prompt: asking }));
+        expect(shown?.text).toContain(`- Artifacts (screenshots, logs, probe scripts) go in \`${childArtifactsDir("sub-kid")}/\`, never in a repository.`);
         // Live first, then the ones that ended; this child itself is not its own sibling, and one waiting after it says so.
         expect(text).toContain('\n  - `sub-net` ("Netcode rollback"): running; changed, not landed: `game/net/rollback.rs`\n');
         expect(text).toContain('\n  - `sub-ui` ("Lobby screen"): pending, starts after you\n');

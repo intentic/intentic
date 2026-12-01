@@ -130,10 +130,11 @@ test("a saturated disk holds work nobody waits on, and never refuses a person's 
 
 // (2026-11-25) An agent turn is priced at what agents in its sandbox were measured to grow to, where the caller learned it.
 test("a cost the caller learned prices the need in its class's place, for the sandbox and the host alike", () => {
-    const reading = { limitBytes: 16 * GIB, usedBytes: 14.25 * GIB, swapBytes: 0, stallPercent: 0, oomKills: undefined };
-    expect(judge(reading, { workload: "agentRuntime", attended: false })).toMatchObject({ verdict: "wait", needBytes: 2 * GIB });
+    const reading = { limitBytes: 16 * GIB, usedBytes: 14.5 * GIB, swapBytes: 0, stallPercent: 0, oomKills: undefined };
+    expect(judge(reading, { workload: "agentRuntime", attended: false })).toMatchObject({ verdict: "wait", needBytes: 1.75 * GIB });
     expect(judge(reading, { workload: "agentRuntime", attended: false, costBytes: 0.5 * GIB })).toMatchObject({ verdict: "run", needBytes: 1.5 * GIB });
-    const host = { name: "rog", availableBytes: 4 * GIB, totalBytes: 32 * GIB, reserveBytes: 3.2 * GIB };
+    // 0.7 GiB above the host's line: room for the learned 0.5 GiB, not for the class's 0.75.
+    const host = { name: "rog", availableBytes: 3.9 * GIB, totalBytes: 32 * GIB, reserveBytes: 3.2 * GIB };
     expect(judge({ ...reading, usedBytes: 4 * GIB, host }, { workload: "agentRuntime", attended: false, costBytes: 0.5 * GIB }).verdict).toBe("run");
     expect(judge({ ...reading, usedBytes: 4 * GIB, host }, { workload: "agentRuntime", attended: false }).verdict).toBe("wait");
 });
@@ -194,6 +195,34 @@ test("the workload leaf's wall, plus what runs outside it, is the limit where it
     // Outside the leaf grown past what the container leaves it: the container's own limit is the lower, and stands.
     const crowded = readingFrom(files(bounded16({ residentGib: 13, swapGib: 0 }, { residentGib: 9, swapGib: 0 })));
     expect(crowded.limitBytes).toBe(Math.floor((16 * GIB) / 100) * 90);
+});
+
+// (2026-11-30) The canonical 7 GiB sandbox (`--memory 7g`, @intentic/sandbox-run), bounded the same way: memory.high at
+// 6.3 GiB, the workload leaf walled at 5.25 GiB (a quarter of a small cap left to the daemon). Outside the leaf, the
+// daemon and netd at 0.75 GiB; inside it, a lead agent's runtime, the extension host and the gateways at 0.875 GiB.
+const bounded7 = (leafGib = 0.875) => ({
+    "/proc/meminfo": meminfo(22, 12, 6, 6),
+    [`${CG}/memory.high`]: `${Math.floor((7 * GIB) / 100) * 90}\n`,
+    [`${CG}/memory.max`]: `${7 * GIB}\n`,
+    [`${CG}/memory.current`]: `${(0.75 + leafGib + 0.25) * GIB}\n`,
+    [`${CG}/memory.stat`]: `inactive_file ${0.25 * GIB}\n`,
+    [`${CG}/memory.swap.current`]: "0\n",
+    [`${CG}/memory.swap.max`]: `${2 * GIB}\n`,
+    [`${WL}/memory.max`]: `${5.25 * GIB}\n`,
+    [`${WL}/memory.current`]: `${(leafGib + 0.25) * GIB}\n`,
+    [`${WL}/memory.stat`]: `inactive_file ${0.25 * GIB}\n`,
+    [`${WL}/memory.swap.current`]: "0\n",
+    [`${WL}/memory.swap.max`]: `${2 * GIB}\n`,
+});
+
+test("a 7 GiB sandbox leaves the leaf's own room free: one agent turn needs 0.75 GiB of it, 1.75 GiB with a person's turn", () => {
+    const reading = readingFrom(files(bounded7()));
+    // The leaf's 5.25 GiB and the daemon's 0.75 beside it, under the container's 6.3.
+    expect(reading).toMatchObject({ limitBytes: 6 * GIB, usedBytes: 1.625 * GIB });
+    expect(freeBytesOf(reading)).toBe(4.375 * GIB);
+    expect(judge(reading, { workload: "agentRuntime", attended: false, reserve: false }).needBytes).toBe(0.75 * GIB);
+    expect(judge(reading, { workload: "agentRuntime", attended: false }).needBytes).toBe(1.75 * GIB);
+    expect(judge(reading, { workload: "toolchain", attended: false }).needBytes).toBe(2 * GIB);
 });
 
 test("the leaf's swap bound is swap's limit, and once it is nearly spent the leaf is judged by its own pages", () => {
@@ -257,7 +286,21 @@ test("the verdict for work nobody waits on leaves a person's turn free on top of
         reservedBytes: 0,
     });
     expect(judge(reading, { workload: "toolchain", attended: false, reservedBytes: 1 })).toMatchObject({ verdict: "wait", freeBytes: 2 * GIB - 1 });
-    expect(judge(reading, { workload: "agentRuntime", attended: true, reservedBytes: GIB })).toMatchObject({ verdict: "run", needBytes: GIB });
+    expect(judge(reading, { workload: "agentRuntime", attended: true, reservedBytes: GIB })).toMatchObject({ verdict: "run", needBytes: 0.75 * GIB });
+});
+
+// (2026-11-30, ADEMark C1) A child of a turn a person is watching leaves no person's turn free beside it, and is still held.
+test("work let off the person reserve needs only its own cost, and still waits rather than being refused", () => {
+    const reading = { limitBytes: 10 * GIB, usedBytes: 9 * GIB, swapBytes: 0, stallPercent: 0, oomKills: undefined };
+    expect(judge(reading, { workload: "agentRuntime", attended: false })).toMatchObject({ verdict: "wait", needBytes: 1.75 * GIB, freeBytes: GIB });
+    expect(judge(reading, { workload: "agentRuntime", attended: false, reserve: false })).toEqual({ verdict: "run", needBytes: 0.75 * GIB, freeBytes: GIB, reservedBytes: 0 });
+    expect(judge(reading, { workload: "agentRuntime", attended: false, reserve: false, reservedBytes: 0.5 * GIB })).toMatchObject({
+        verdict: "wait",
+        needBytes: 0.75 * GIB,
+        freeBytes: 0.5 * GIB,
+    });
+    // Heavy work keeps the reserve: a build nobody waits on needs its 1 GiB and a person's turn.
+    expect(judge(reading, { workload: "toolchain", attended: false })).toMatchObject({ verdict: "wait", needBytes: 2 * GIB });
 });
 
 test("a targeted toolchain run needs a worker's cost, not the class's, plus a person's turn", () => {
@@ -265,7 +308,7 @@ test("a targeted toolchain run needs a worker's cost, not the class's, plus a pe
     expect(judge(reading, { workload: "toolchain", attended: false })).toMatchObject({ verdict: "wait", needBytes: 2 * GIB });
     expect(judge(reading, { workload: "toolchain", attended: false, size: "targeted" })).toMatchObject({ verdict: "run", needBytes: 1.5 * GIB });
     // A size names a toolchain command only; any other class keeps its own cost.
-    expect(judge(reading, { workload: "agentRuntime", attended: false, size: "targeted" })).toMatchObject({ needBytes: 2 * GIB });
+    expect(judge(reading, { workload: "agentRuntime", attended: false, size: "targeted" })).toMatchObject({ needBytes: 1.75 * GIB });
 });
 
 test("the editor's full typecheck is priced at its measured peak, and a changed-files one at what it loads", () => {

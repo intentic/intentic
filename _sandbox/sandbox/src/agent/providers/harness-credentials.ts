@@ -87,11 +87,28 @@ const toolSearchEnv = (credential: HarnessCredential, toolSearch: boolean | unde
         ? {}
         : { ENABLE_TOOL_SEARCH: toolSearch ? "true" : "false" };
 
+// A spawned child writes its prompt cache at 5 minutes, as Claude Code's own subagents do. A child is a whole CLI session,
+// and the CLI gives a session on a subscription 1-hour writes (CLI 2.1.332: CLAUDE_CODE_PROMPT_CACHE_TTL, "5m" or "1h",
+// above every setting for the main conversation), billed at 2x base input against 1.25x for 5 minutes. A child's own
+// requests come seconds apart and nothing keeps its cache warm once it ends (cache-keepwarm.ts keepableOf), so the hour
+// is paid for and never read. Only for a first-party credential: elsewhere the CLI writes 5 minutes already.
+// prompt-cache.ts ttlFromCredential infers the same lifetime for the same turns.
+const SPAWNED_CACHE_TTL_ENV = { CLAUDE_CODE_PROMPT_CACHE_TTL: "5m" } as const;
+
+const spawnedCacheEnv = (credential: HarnessCredential, spawned: boolean | undefined): Record<string, string> =>
+    spawned === true && (credential.kind === "claude-oauth" || credential.kind === "container") ? SPAWNED_CACHE_TTL_ENV : {};
+
 // Env for a Claude Code harness process. `helper` is a sealed request rather than a turn (agent-request.ts
-// `policy.sealed`): a turn tolerates waiting (resumable), a helper should fail fast.
+// `policy.sealed`): a turn tolerates waiting (resumable), a helper should fail fast. `spawned` is a turn of a conversation
+// another one spawned (TurnSpec.spawnDepth above 0).
 export const harnessEnv = (
     credential: HarnessCredential,
-    options: { readonly model?: string | undefined; readonly helper?: boolean; readonly toolSearch?: boolean | undefined } = {},
+    options: {
+        readonly model?: string | undefined;
+        readonly helper?: boolean;
+        readonly toolSearch?: boolean | undefined;
+        readonly spawned?: boolean | undefined;
+    } = {},
 ): Record<string, string> => ({
     IS_SANDBOX: "1",
     // Turn-only: rides out provider blips via retries instead of dying and resuming; helpers and the trial fail fast.
@@ -100,6 +117,7 @@ export const harnessEnv = (
     ...shieldedEnv(credential),
     // Whether connected tools' schemas wait behind the CLI's tool search (the turn's `policy.toolSearch`).
     ...toolSearchEnv(credential, options.toolSearch),
+    ...spawnedCacheEnv(credential, options.spawned),
 });
 
 // The resolver's answer as the credential a harness request carries: a routed endpoint (the trial is its own kind), a

@@ -114,7 +114,7 @@ export { waitWords } from "./heavy/memory-floor.mjs";
 export function readingFrom(read: (path: string) => string | undefined): MemoryReading;
 export function readReadingSync(): MemoryReading;
 export function costBytesOf(workload: RoomWorkload, size?: RoomSize): number;
-export function needBytes(workload: RoomWorkload, attended: boolean, size?: RoomSize, costBytes?: number): number;
+export function needBytes(workload: RoomWorkload, attended: boolean, size?: RoomSize, costBytes?: number, reserve?: boolean): number;
 export function judge(
     reading: MemoryReading,
     request: {
@@ -124,6 +124,9 @@ export function judge(
         readonly size?: RoomSize | undefined;
         // What this one takes, where the caller learned it (an agent's envelope), instead of its class's or size's price.
         readonly costBytes?: number | undefined;
+        // Whether it must leave a person's turn (PERSON_RESERVE_BYTES) free beside it; by default, unless attended. Says
+        // nothing of the verdict: short, attended work is still refused and the rest still waits.
+        readonly reserve?: boolean | undefined;
     },
 ): RoomJudgement;
 export function freeBytesOf(reading: MemoryReading): number | undefined;

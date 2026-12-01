@@ -79,13 +79,13 @@ const hostFloored = (request: AdmitRequest, reading: MemoryReading, asked: Asked
 // they are what holds it. Never the host's: what agents here grow into is first the cache their VM already holds (WSL,
 // Docker Desktop), which the host's figure does not count as its own, and held to it the host's floor would stop them.
 const verdictOf = (request: AdmitRequest, reading: MemoryReading, reservedBytes: number, lease?: Lease): RoomJudgement => {
-    const asked = { workload: request.workload, attended: request.attended, size: request.size, costBytes: lease?.costBytes, reservedBytes };
+    const asked = { workload: request.workload, attended: request.attended, size: request.size, costBytes: lease?.costBytes, reserve: request.reserve, reservedBytes };
     const judged = hostFloored(request, reading, asked);
     if (judged.verdict !== "run" || lease === undefined || lease.heldBytes === 0) {
         return judged;
     }
     const leased = judge({ ...reading, host: undefined }, { ...asked, reservedBytes: reservedBytes + lease.heldBytes });
-    return leased.verdict === "run" ? judged : { ...leased, diagnosis: leaseWords(lease, leased) };
+    return leased.verdict === "run" ? judged : { ...leased, diagnosis: leaseWords(lease, leased, request.reserve ?? !request.attended) };
 };
 
 // Where admitted work runs: this sandbox, or a runner by id, which holds nothing here.
@@ -122,13 +122,16 @@ export interface AdmitRequest {
     // The process the admitted work runs as: its reservation is handed back the moment it exits, rather than held for
     // RESERVATION_MS by a one-second test that has long finished (measured: 5 GiB held that way on a quiet sandbox).
     readonly pid?: number | undefined;
+    // Whether it leaves a person's turn (PERSON_RESERVE_BYTES) free beside its own cost; by default, unless attended. False
+    // for a child of a turn a person is watching (child-room.ts): it is held, never refused, but serves that person already.
+    readonly reserve?: boolean | undefined;
     // Hold work nobody is waiting on until there is room, instead of answering `wait`.
     readonly wait?: {
         readonly deadlineMs?: number;
         readonly intervalMs?: number;
         readonly signal?: AbortSignal | undefined;
-        // Told once, on the first short reading, with what is short.
-        readonly onShort?: (diagnosis: string) => void;
+        // Told once, on the first short reading, with what is short and the verdict's figures (free, needed).
+        readonly onShort?: (diagnosis: string, judged: RoomJudgement) => void;
         // Give the wait up before its deadline once waiting cannot help (memory-room.mjs `stuckWait`): for a caller that
         // starts its work anyway when the wait ends (the room socket's heavy commands), not one that would not start.
         readonly giveUpWhenStuck?: boolean;

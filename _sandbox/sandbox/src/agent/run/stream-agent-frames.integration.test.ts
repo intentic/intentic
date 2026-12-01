@@ -92,6 +92,7 @@ const windows: UsageWindow[] = [{ kind: "five_hour", utilization: 42, resetsAt: 
 // holdout by default, so its experiment is closed and the row carries no tool-search arm.
 const armsOf = (conversationId: string) => ({
     stablePromptArm: experimentArm("stable-system-prompt", conversationId, 0.5),
+    toolHotSetArm: experimentArm("tool-hot-set", conversationId, 0.5),
 });
 
 test("a clean turn streams every frame once, stamps the ones that name an account, and settles into every store", async () => {
@@ -208,9 +209,10 @@ test("a clean turn streams every frame once, stamps the ones that name an accoun
             openingSearches: 0,
             openingListings: 0,
             failedCalls: 0,
+            toolLookups: 0,
             callsBeforeTarget: 0,
             turnIndex: 0,
-            // A Claude Code conversation draws both by default, half held out of each.
+            // A Claude Code conversation draws the stable prompt and the hot set by default, half held out of each.
             ...armsOf("frames-clean"),
             autoPicked: undefined,
         },

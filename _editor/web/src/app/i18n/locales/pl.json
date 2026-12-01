@@ -6337,7 +6337,11 @@
             "coldTrimDescription": "Gdy duża rozmowa wraca po wygaśnięciu pamięci podręcznej, wznawiaj ją z wyczyszczonymi starszymi wynikami narzędzi, każdy z notatką, jak go odzyskać. Wszystkie wiadomości i wywołania narzędzi zostają.",
             "coldTrimShort": "Przycięte",
             "coldTrimWhole": "Całe",
-            "ofConversationsResumeWhole": "rozmów wznawia się w całości"
+            "ofConversationsResumeWhole": "rozmów wznawia się w całości",
+            "hotSet": "Ładuj tylko podstawowe narzędzia Intentic",
+            "hotSetDescription": "Wysyłaj z każdym zapytaniem tylko te narzędzia Intentic, po które agent sięga sam (uruchamianie subagentów i czekanie na nie, uruchamianie kodu, zadanie ci pytania). Reszta (strony, obserwacje, sterowanie subagentami) ładuje się, gdy agent jej poszuka.",
+            "hotSetShort": "Tylko podstawowe",
+            "ofConversationsLoadAllIntentic": "rozmów ładuje od razu wszystkie narzędzia Intentic"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Wprowadzaj skończoną pracę wprost do przestrzeni roboczej jako niezacommitowane zmiany.",
@@ -8187,7 +8191,8 @@
                 "openedWithListing": "Pierwsze tury z listowaniem katalogów",
                 "openingPrompt": "Tokeny promptu na zapytanie",
                 "openingWrite": "Prompt zapisany ponownie na kolejną turę",
-                "outputReached": "Wyjście docierające do agenta"
+                "outputReached": "Wyjście docierające do agenta",
+                "toolLookups": "Wyszukania narzędzi na turę"
             },
             "more": "{pct}% więcej",
             "moreWouldSettle": {
@@ -8208,7 +8213,8 @@
                 "failedCalls": "Dotąd około {count} nieudanych wywołań mniej.",
                 "openedWithListing": "Dotąd około {count} pierwszych tur mniej z listowaniem katalogów.",
                 "openingPrompt": "Dotąd około {count} tokenów promptu mniej.",
-                "openingWrite": "Dotąd około {count} tokenów promptu mniej zapisanych ponownie."
+                "openingWrite": "Dotąd około {count} tokenów promptu mniej zapisanych ponownie.",
+                "toolLookups": "Dotąd około {count} wyszukań narzędzi mniej."
             },
             "tooEarly": "Za wcześnie, by ocenić",
             "without": "Bez"
@@ -11259,7 +11265,8 @@
                 "openingSearches": "o {pct}% mniej wyszukiwań przed otwarciem pliku",
                 "openingWrite": "o {pct}% mniej promptu zapisywanego ponownie",
                 "outputReached": "o {pct}% mniej wyjścia docierającego do agenta",
-                "searchCalls": "o {pct}% mniej wyszukiwań"
+                "searchCalls": "o {pct}% mniej wyszukiwań",
+                "toolLookups": "o {pct}% mniej wyszukań narzędzi"
             },
             "higher": {
                 "callsBeforeTarget": "o {pct}% więcej kroków do właściwego pliku",
@@ -11269,7 +11276,8 @@
                 "openingSearches": "o {pct}% więcej wyszukiwań przed otwarciem pliku",
                 "openingWrite": "o {pct}% więcej promptu zapisywanego ponownie",
                 "outputReached": "o {pct}% więcej wyjścia docierającego do agenta",
-                "searchCalls": "o {pct}% więcej wyszukiwań"
+                "searchCalls": "o {pct}% więcej wyszukiwań",
+                "toolLookups": "o {pct}% więcej wyszukań narzędzi"
             }
         },
         "explainers": {

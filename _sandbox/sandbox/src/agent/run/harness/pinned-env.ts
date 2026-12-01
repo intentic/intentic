@@ -10,7 +10,9 @@ const CHECKLIST_ENV = { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1", CLAUDE_CODE_ENABLE_T
 const REFUSAL_ENV = { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1" } as const;
 
 // `/code-review` reports its findings through the ReportFindings tool, which the chat draws as one card
-// (review-findings.ts). Without the flag the review runs in a forked agent and its findings come back as prose.
+// (review-findings.ts). Without the flag the review runs in a forked agent and its findings come back as prose. The flag
+// only picks that mode where the tool is listed; it does not list the tool, which only a review turn keeps
+// (withheld-tools.ts), so it costs the other turns nothing.
 const REVIEW_ENV = { CLAUDE_CODE_REPORT_FINDINGS: "1" } as const;
 
 export const PINNED_ENV = { ...CHECKLIST_ENV, ...REFUSAL_ENV, ...REVIEW_ENV } as const;

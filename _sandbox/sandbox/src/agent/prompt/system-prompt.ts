@@ -166,6 +166,8 @@ export interface SdkSystemPromptInput {
     readonly desktop?: boolean;
     // Whether the page tools ride the `ui` server (settings `chatPages`); their sentence rides only then.
     readonly pages?: boolean;
+    // False where the `watch` server is withheld (a spawned child, a role without the shell); absent reads as mounted.
+    readonly watch?: boolean;
     // Whether agent.ts mounted the terminal hand-off server (attended, tmux wrapper on); the sentence rides only where
     // it's loadable.
     readonly terminal?: boolean;
@@ -191,7 +193,10 @@ export interface SdkSystemPromptInput {
 export interface PromptRequest {
     readonly spec: Pick<TurnSpec, "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt">;
     readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "toolSearch">;
-    readonly tools: Pick<TurnTools, "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages">;
+    readonly tools: Pick<
+        TurnTools,
+        "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages" | "watch"
+    >;
 }
 
 // Whether the routed browser has any account behind it, deciding if the system prompt names that server at all.
@@ -218,6 +223,7 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     desktop: tools.desktop === true,
     diagnostics: tools.diagnostics === true,
     pages: tools.pages !== undefined,
+    ...opt("watch", tools.watch),
     terminal,
     hostDevices: tools.hostDevices,
     ownBrowsers: tools.ownBrowsers,
@@ -243,6 +249,7 @@ export const harnessGuidance = ({
     desktop,
     diagnostics,
     pages,
+    watch,
     terminal,
     hostDevices,
     ownBrowsers,
@@ -266,6 +273,7 @@ export const harnessGuidance = ({
                       desktop: desktop === true,
                       diagnostics: diagnostics === true,
                       pages: pages === true,
+                      ...opt("watch", watch),
                       terminal: terminal === true,
                       hostDevices,
                       ownBrowsers,

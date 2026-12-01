@@ -39,6 +39,7 @@ import {
     resetChildrenForTest,
     sendToChild,
     spawnChild,
+    spawnedNote,
     supervisorFor,
     type ChildSupervisor,
 } from "../children.js";
@@ -46,6 +47,7 @@ import { mergeChild, settleHeldChild } from "../child-held.js";
 import { cancelChild, cancelFamily, familyOf } from "../family/child-cancel.js";
 import { withBrief } from "../starting/child-brief.js";
 import { ROOM_CEILING_MS } from "../starting/child-room.js";
+import { progressOf } from "../waiting/wait-progress.js";
 import { budgetOn } from "../../run/turn/turn-plan.testing.js";
 import { turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { recordTurnStanding, type TurnStanding } from "../../../conversations/actor/turn-standing.js";
@@ -80,6 +82,21 @@ const fakeTurn = (turns: TurnInput[], events: AgentEvent[] = [{ kind: "done" }])
     };
 
 const parent = { conversationId: "conv-parent", cwd: "/work" };
+
+// What a parent's planned turn was decided with: the role it wears, and whether a person is at its composer.
+const standing = (role: TurnStanding["role"], unattended = false): TurnStanding => ({
+    at: Date.now(),
+    unattended,
+    role,
+    granted: [],
+    withheldByRole: [],
+    withheldByGate: [],
+    withheldByReach: [],
+    fence: undefined,
+    powers: RolePowersSchema.parse({}),
+    runtime: "claude-code",
+    secrets: "shell",
+});
 
 // Uses the parent's own wait primitive, the only observation surface a real parent has.
 const settled = (id: string): Promise<unknown> =>
@@ -145,19 +162,6 @@ describe("what a child is", () => {
     // parent's own turn wore, as the parent's standing recorded it. What the ask names is never trusted: an agent cannot
     // hand its child a wider role than its own.
     it("wears its parent's role, whatever the ask named", async () => {
-        const standing = (role: TurnStanding["role"]): TurnStanding => ({
-            at: Date.now(),
-            unattended: false,
-            role,
-            granted: [],
-            withheldByRole: [],
-            withheldByGate: [],
-            withheldByReach: [],
-            fence: undefined,
-            powers: RolePowersSchema.parse({}),
-            runtime: "claude-code",
-            secrets: "shell",
-        });
         const spawnUnder = async (from: { conversationId: string; cwd: string }): Promise<AgentTurn | undefined> => {
             const turns: AgentTurn[] = [];
             const result = await spawnChild(drivenBy(spawnServices({}, [], actors), fakeTurn(turns)), from, {
@@ -2439,7 +2443,7 @@ describe("on a box short of memory", () => {
         expect(await rosterReads(result.id, "pending")).toMatchObject({
             status: "pending",
             summary: expect.stringMatching(
-                /^Waiting for memory since \d\d:\d\d UTC: Sandbox memory is low: 15\.0 GiB of 16\.0 GiB used\. It starts by itself as soon as there is room \(it gives up after 6 hours\)/u,
+                /^Waiting for memory since \d\d:\d\d UTC \(1\.0 GiB free, 1\.8 GiB needed\): Sandbox memory is low: 15\.0 GiB of 16\.0 GiB used\. It starts by itself as soon as there is room \(it gives up after 6 hours\)/u,
             ),
         });
         expect(turns).toEqual([]);
@@ -2456,6 +2460,79 @@ describe("on a box short of memory", () => {
 
     // Each child's row reads off the line of children waiting for room.
     const rowOf = (id: string): SubagentSession | undefined => listSubagentSessions(actors).find((session) => session.id === id);
+
+    // (2026-11-30, ADEMark C1) A lead's fourth child waited minutes for memory while its spawn had answered "Started" and
+    // its wait read it as running with no tool calls, so the lead only waited longer.
+    it("a child held for memory is not answered as started: its spawn and its wait say it waits, with what is free and what it needs", async () => {
+        const turns: AgentTurn[] = [];
+        let free = 1;
+        const services = drivenBy(
+            spawnServices({}, [], actors, () => box(free)()),
+            fakeTurn(turns),
+        );
+        const result = await spawnChild(services, parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+        expect(result).toMatchObject({
+            ok: true,
+            held: true,
+            note: expect.stringMatching(/^Waiting for memory since \d\d:\d\d UTC \(1\.0 GiB free, 1\.8 GiB needed\): Sandbox memory is low: 15\.0 GiB of 16\.0 GiB used\. /u),
+        });
+        if (!result.ok) {
+            throw new Error(result.message);
+        }
+        const answered = spawnedNote(result.id, result.note, result.held === true);
+        expect(answered).not.toContain("Started");
+        expect(answered.endsWith(`Supervise it with wait(target: "${result.id}").`)).toBe(true);
+        expect(rowOf(result.id)?.status).toBe("pending");
+        expect(await progressOf(actors, parent.conversationId, { jobs: [], children: [result.id] })).toEqual([
+            expect.stringMatching(new RegExp(`^child ${result.id} \\("go"\\): pending \\d+s · held: Waiting for memory since \\d\\d:\\d\\d UTC \\(1\\.0 GiB free, 1\\.8 GiB needed\\): `, "u")),
+        ]);
+        free = 8;
+        services.resources.changed();
+        await settled(result.id);
+        expect(turns.map((turn) => turn.prompt)).toEqual(["go"]);
+        // A child with room is answered as started.
+        const roomy = await spawnChild(services, parent, { prompt: "again", provider: "claude", model: "claude-sonnet-4-6" });
+        expect(roomy).toMatchObject({ ok: true });
+        expect(roomy).not.toHaveProperty("held");
+    });
+
+    // (2026-11-30, ADEMark C1) A person waiting on a lead's fan-out waits on every child of it: its children leave no
+    // person's turn free beside them, while a child of a turn nobody watches still does.
+    it("a child of a turn a person is watching needs only its own cost, and a child of an unwatched turn keeps a person's turn free", async () => {
+        const turns: AgentTurn[] = [];
+        // 1.25 GiB free: an agent turn's 0.75 GiB fits; with a person's 1 GiB beside it, it does not.
+        const services = drivenBy(spawnServices({}, [], actors, () => box(1.25)()), fakeTurn(turns));
+        let release = (): void => {};
+        const held = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        // eslint-disable-next-line require-yield
+        const forever: TurnStarter["stream"] = async function* pump() {
+            await held;
+        };
+        startTurnRun({ conversations: actors, events: createDomainEvents(() => {}) }, forever, { conversationId: parent.conversationId, prompt: "fan out" });
+        recordTurnStanding(actors, parent.conversationId, standing(undefined));
+        try {
+            const watched = await spawnChild(services, parent, { prompt: "watched", provider: "claude", model: "claude-sonnet-4-6" });
+            expect(watched).toMatchObject({ ok: true });
+            expect(watched).not.toHaveProperty("held");
+            if (watched.ok) {
+                await settled(watched.id);
+            }
+            expect(turns.map((turn) => turn.prompt)).toEqual(["watched"]);
+            // The same parent with nobody at its composer, on the same 1.25 GiB (a budget that holds nothing for the first).
+            recordTurnStanding(actors, parent.conversationId, standing(undefined, true));
+            const fresh = drivenBy(spawnServices({}, [], actors, () => box(1.25)()), fakeTurn(turns));
+            const unwatched = await spawnChild(fresh, parent, { prompt: "unwatched", provider: "cursor", model: "composer-2.5" });
+            expect(unwatched).toMatchObject({ ok: true, held: true, note: expect.stringContaining("(1.3 GiB free, 1.8 GiB needed)") });
+            if (unwatched.ok) {
+                await cancelChild(fresh, parent, unwatched.id);
+            }
+        } finally {
+            release();
+            await turnRunOf(actors, parent.conversationId)?.waitUntilFinished();
+        }
+    });
 
     // 2026-11-17, the shinobi-society audit: children "waited 10 minutes for room and did not start", seven times, one of
     // them four times in a row, each handed to its parent as failed. A child now waits for room as long as the ceiling,
@@ -2479,7 +2556,7 @@ describe("on a box short of memory", () => {
 
         expect(await cancelChild(services, parent, first.id)).toMatchObject({ ok: true });
         await waitFor(() => expect(rowOf(first.id)?.status).toBe("killed"), SETTLES);
-        await waitFor(() => expect(rowOf(second.id)?.summary).toMatch(/^Waiting for memory since \d\d:\d\d UTC: Sandbox memory is low/u), SETTLES);
+        await waitFor(() => expect(rowOf(second.id)?.summary).toMatch(/^Waiting for memory since \d\d:\d\d UTC \(1\.0 GiB free, 1\.8 GiB needed\): Sandbox memory is low/u), SETTLES);
 
         free = 8;
         services.resources.changed();
@@ -2519,6 +2596,11 @@ describe("on a box short of memory", () => {
         if (!result.ok) {
             throw new Error(result.message);
         }
+        // Refused before it started, so its spawn is not answered as started.
+        expect(result).toMatchObject({
+            held: true,
+            note: expect.stringMatching(/^Not started: it waited \d+ hours for memory and there was still no room \(radarsu-rog, the machine this sandbox runs on, is low on memory\)/u),
+        });
         await settled(result.id);
         expect(prompts).toEqual([]);
 

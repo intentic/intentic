@@ -1,4 +1,4 @@
-import { COST_BYTES, SIZE_BYTES } from "@intentic/constants/memory-room";
+import { PERSON_RESERVE_BYTES, SIZE_BYTES } from "@intentic/constants/memory-room";
 import { hostMemoryLowBytes } from "@intentic/sandbox-contract/schemas/hosts";
 import type { WslMemoryCap, WslMemoryFit } from "@intentic/sandbox-contract/schemas/wsl-memory";
 
@@ -36,8 +36,9 @@ const OUTSIDE_PERCENTILE = 0.9;
 // Beside the low line: the percentile's error, and the VM process's own pages beyond its guest's RAM.
 const MARGIN_BYTES = 0.5 * GIB;
 // One sandbox doing its heaviest work: the largest command the heavy-command queue prices (a cargo build, the editor's
-// typecheck: 7 GiB) and the agent runtime running it (memory-room.mjs). The same 7 GiB ic asks of a PC to install on.
-export const VM_FLOOR_BYTES = Math.max(...Object.values(SIZE_BYTES)) + COST_BYTES.agentRuntime;
+// typecheck: 7 GiB) and the person's turn the memory gate keeps free beside it before it starts one (memory-room.mjs
+// PERSON_RESERVE_BYTES, which covers the agent turn running it). The same 7 GiB ic asks of a PC to install on.
+export const VM_FLOOR_BYTES = Math.max(...Object.values(SIZE_BYTES)) + PERSON_RESERVE_BYTES;
 // A smaller change is not worth restarting every sandbox on the PC.
 export const MIN_CHANGE_GB = 2;
 // WSL's own default for a `.wslconfig` without `memory=`: half the RAM.

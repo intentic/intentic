@@ -30,7 +30,7 @@ test("an agent's footprint is what its conversation holds but what the queue cov
 
 test("the envelope is the class's price until enough agents were measured, then their heavier quarter's, within bounds", () => {
     expect(quantileOf([], 0.5)).toBeUndefined();
-    expect(envelopeOf(measured([300, 400, 500]))).toEqual({ bytes: GIB, learnedFrom: 0 });
+    expect(envelopeOf(measured([300, 400, 500]))).toEqual({ bytes: 768 * MIB, learnedFrom: 0 });
     // Most agents light, a few heavy: the lease is the heavier quarter's, not the median's.
     expect(envelopeOf(measured([300, 320, 350, 400, 450, 700, 900, 3000]))).toEqual({ bytes: 700 * MIB, learnedFrom: MEASURED_BEFORE_LEARNED });
     expect(envelopeOf(measured(Array.from({ length: 8 }, () => 100))).bytes).toBe(256 * MIB);

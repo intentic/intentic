@@ -40,11 +40,9 @@ export type Prerequisite =
 
 /** The `after` field's description, the same wherever a spawn takes it. */
 export const AFTER_WORDS =
-    "Ids of other subagents of yours, as spawn returned them, that must finish first. This one is filed at once and starts " +
-    "by itself only once each of them has finished and its work is in your checkout, so its worktree is cut with their work " +
-    "in it; until then wait and `agents show` say it is pending after them. If one fails or is cancelled, or its work is " +
-    "held on its branch, you are told and this one waits for you: merge or settle the held work, send this one a message " +
-    "to start it anyway, or cancel it. Leave it out to start at once.";
+    "Ids of your subagents that must finish first: this one starts by itself once their work is in your checkout. If one " +
+    "fails or its work is held, you are told and this one waits: merge or settle the work, send this one a message to " +
+    "start anyway, or cancel it.";
 
 const listed = (ids: readonly string[]): string => ids.map((id) => `\`${id}\``).join(", ");
 

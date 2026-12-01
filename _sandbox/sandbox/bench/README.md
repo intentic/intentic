@@ -57,4 +57,22 @@ CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms intentic,bare-2.1.332 --tests C1,C1-solo --reps 1
 ```
 
+`--reps` repeats C1 as well as B1 and B3, each C1 run on a fresh container. C1 varies a lot from run to run (7 to 13 minutes for the same build), so compare medians of three, not single runs.
+
+To measure this checkout rather than the published image, run the Intentic arm on its own build, the way a dev sandbox does (`dev-overlay.ts`):
+
+```sh
+pnpm exec turbo run build --filter=@intentic/sandbox...      # from the repository root
+bun bench/ademark/ademark-bench.ts --snapshot-dev /tmp/dists/after --extensions network
+CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic --tests B1,B3 --dev /tmp/dists/after --settings toolHotSetHoldout=0
+```
+
+- `--snapshot-dev <dir>` copies what `scripts/dev-mounts.mjs` would mount into `<dir>`, so a later build can't change what a run measures:
+  - every baked package's `dist`,
+  - the `src/*.mjs` of a package that exports source (`@intentic/constants`),
+  - the manifests `dev-heal-manifests.mjs` reads.
+- `--extensions` adds named built-in extensions' builds to the snapshot.
+- `--dev <dir>` copies a snapshot into the created container before it starts.
+- `--settings key=value` pins sandbox settings before the first turn. For example, `toolHotSetHoldout=0` puts every conversation in the hot-set arm.
+
 Receipts go to `/work/.intentic/records/artifacts/ademark/<run>/`: each repetition's capture and request bodies, `rows.jsonl`, `manifest.json` and `report.md`. The manifest records the image digest, the CLI versions and the handoff-code seed. The bench runs on bun, because ADEMark's modules read `import.meta.dir`. The C1 groups themselves run under `node --test`, as ADEMark grades them.

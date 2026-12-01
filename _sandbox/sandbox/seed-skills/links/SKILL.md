@@ -1,6 +1,6 @@
 ---
 name: links
-description: Hand a task to another of the owner's sandboxes that is linked to this one (`mcp__<sandbox>__delegate`, or `agents delegate` from a shell), or to a sandbox the person you work for is in, as them (`delegate(to)`, `agents delegate --to`), and supervise it like a subagent, read its records, or operate it directly (`mcp__<sandbox>__run_command`, `read_file`, `write_file`) to look into or repair that sandbox itself. Use when the work needs what only that sandbox has (its credentials, its repos, its devices, its role) or is that sandbox's own state, or when a person's message was meant for another of their sandboxes (`agents redirect`), not for more hands on this sandbox's own work, which is `spawn`.
+description: Hand a task to a linked sandbox (`mcp__<sandbox>__delegate`, `agents delegate`) or one the person you work for is in (`delegate(to)`), supervise it, read its records, or operate it directly. Use when the work needs what only that sandbox has (credentials, repos, devices, role), or for `agents redirect`.
 ---
 
 # Linked sandboxes

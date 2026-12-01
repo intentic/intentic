@@ -7026,7 +7026,11 @@
             "coldTrimDescription": "Wenn eine große Unterhaltung nach Ablauf ihres Caches fortgesetzt wird, werden ältere Werkzeugausgaben entfernt, jeweils mit einem Hinweis zum Wiederabruf. Jede Nachricht und jeder Werkzeugaufruf bleiben erhalten.",
             "coldTrimShort": "Gekürzt",
             "coldTrimWhole": "Vollständig",
-            "ofConversationsResumeWhole": "der Unterhaltungen werden vollständig fortgesetzt"
+            "ofConversationsResumeWhole": "der Unterhaltungen werden vollständig fortgesetzt",
+            "hotSet": "Nur die wichtigsten Intentic-Tools geladen halten",
+            "hotSetDescription": "Mit jeder Anfrage nur die Intentic-Tools senden, zu denen der Agent von selbst greift (Subagenten starten und auf sie warten, Code ausführen, dir eine Frage stellen). Der Rest (Seiten, Beobachtungen, Subagenten steuern) wird geladen, sobald der Agent danach sucht.",
+            "hotSetShort": "Nur Kern",
+            "ofConversationsLoadAllIntentic": "der Unterhaltungen laden jedes Intentic-Tool vorab"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Fertige Arbeit direkt als nicht committete Änderungen in den Workspace übernehmen.",
@@ -8826,7 +8830,8 @@
                 "openedWithListing": "Erste Runden mit Verzeichnisauflistung",
                 "openingPrompt": "Prompt-Tokens pro Anfrage",
                 "openingWrite": "Pro Folgeanfrage erneut geschriebener Prompt",
-                "outputReached": "Ausgabe, die den Agenten erreicht"
+                "outputReached": "Ausgabe, die den Agenten erreicht",
+                "toolLookups": "Tool-Abfragen pro Runde"
             },
             "more": "{pct} % mehr",
             "moreWouldSettle": {
@@ -8847,7 +8852,8 @@
                 "failedCalls": "Bisher etwa {count} fehlgeschlagene Aufrufe weniger.",
                 "openedWithListing": "Bisher etwa {count} erste Runden weniger mit Verzeichnisauflistung.",
                 "openingPrompt": "Bisher etwa {count} Prompt-Tokens weniger.",
-                "openingWrite": "Bisher etwa {count} weniger erneut geschriebene Prompt-Tokens."
+                "openingWrite": "Bisher etwa {count} weniger erneut geschriebene Prompt-Tokens.",
+                "toolLookups": "Bisher etwa {count} Tool-Abfragen weniger."
             },
             "tooEarly": "Noch zu früh",
             "without": "Ohne"
@@ -11948,7 +11954,8 @@
                 "openingSearches": "{pct}% weniger Suchen vor dem Öffnen einer Datei",
                 "openingWrite": "{pct}% weniger erneut geschriebener Prompt",
                 "outputReached": "{pct}% weniger Ausgabe beim Agenten",
-                "searchCalls": "{pct}% weniger Suchen"
+                "searchCalls": "{pct}% weniger Suchen",
+                "toolLookups": "{pct}% weniger Tool-Abfragen"
             },
             "higher": {
                 "callsBeforeTarget": "{pct}% mehr Schritte zur richtigen Datei",
@@ -11958,7 +11965,8 @@
                 "openingSearches": "{pct}% mehr Suchen vor dem Öffnen einer Datei",
                 "openingWrite": "{pct}% mehr erneut geschriebener Prompt",
                 "outputReached": "{pct}% mehr Ausgabe beim Agenten",
-                "searchCalls": "{pct}% mehr Suchen"
+                "searchCalls": "{pct}% mehr Suchen",
+                "toolLookups": "{pct}% mehr Tool-Abfragen"
             }
         },
         "explainers": {

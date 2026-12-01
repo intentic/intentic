@@ -5,7 +5,6 @@ import { spawnCatalogText } from "../spawn-catalog.js";
 import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-sdk";
 import { sdk } from "../../../engines/claude-sdk.js";
 import { type AgentHarness, AgentHarnessSchema, type AgentProvider, AgentProviderSchema } from "@intentic/sandbox-contract/schemas/agent";
-import { harnessChoosable, loopsOf, PROVIDERS } from "@intentic/sandbox-contract/models/agent-catalog";
 import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import { isHomeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { z } from "zod";
@@ -23,6 +22,7 @@ import { opt } from "../../../opt.js";
 import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
 import { backgroundJobOf, jobFinished, keepBackgroundJob, type KeepOutcome, stopBackgroundJob } from "../../tools/jobs/background-jobs.js";
 import { jobReport } from "../../tools/jobs/job-report.js";
+import { loadedTools, type ToolLoading } from "../../../engines/tool-loading.js";
 
 // One tool as the SDK's server takes it.
 export type ServerTool = NonNullable<Parameters<ReturnType<typeof sdk>["createSdkMcpServer"]>[0]["tools"]>[number];
@@ -46,6 +46,8 @@ export interface SubagentWaitDeps {
     // Hands each report over whole, for a caller that bounds it where its reader can retrieve the rest: the parent answering
     // a runner's turn (runners/fleet/runner-subagents.routes.ts), whose retained file would be on the wrong machine.
     readonly wholeReports?: boolean;
+    // Which of the server's tools ride every request (engines/tool-loading.ts); absent loads them all.
+    readonly loading?: ToolLoading;
 }
 
 // How much of one report a wait hands over whole: its head and its tail, the rest kept behind a retrieval handle.
@@ -90,12 +92,9 @@ const lookupsOf = (deps: SubagentWaitDeps): ChildLookups => ({
     result: (childId) => deps.children?.result(childId),
 });
 
-// Every provider offering more than one loop, said with its loops by name, so the parameter's own words say which values
-// mean anything for which provider; derived from the provider table, so a new pair reaches this text by itself.
-const CHOOSABLE_LOOPS = PROVIDERS.filter((provider) => harnessChoosable(provider.value))
-    .map((provider) => `${provider.value}: ${loopsOf(provider.value).join(` or `)}`)
-    .join(`; `);
-const SPAWN_HARNESS_WORDS = `Which agentic loop runs it. Leave it out for the provider's own. ${CHOOSABLE_LOOPS} (the first is its own). A loop the provider doesn't offer runs its own instead.`;
+// The loop a spawn or a move names: the providers listing says each provider's loops (spawn-catalog.ts loopsText), so
+// they are not spelled again in every request (until 2026-11-30 this listed them, about 300 characters, twice).
+const SPAWN_HARNESS_WORDS = "Which agentic loop runs it; left out, the provider's own. `providers` names each provider's loops.";
 
 const KEEP_ANSWERS = {
     kept: "Kept: it keeps running for the person after your turn ends. Give them its address in your reply.",
@@ -160,22 +159,14 @@ const FALLBACKS_FIELD = z
     .array(z.object({ provider: AgentProviderSchema, model: z.string().min(1) }))
     .max(4)
     .optional()
-    .describe(
-        "Where it goes by itself, in this order, when its provider refuses it in a way no wait soon answers (an account refused outright, a model off the plan, a spent allowance with no reset or one hours away): it moves to the next one the records do not call spent, in its own worktree, and you are told.",
-    );
+    .describe("Models it moves to by itself, in order, when its provider refuses it for good; you are told.");
 
 // A result schema a parent names at spawn: any JSON object here, held to the result subset by the spawn itself
 // (child-result.ts resultSchemaFault), where the refusal can say which keyword is out of bounds.
 const SCHEMA_FIELD = z
     .looseObject({})
     .optional()
-    .describe(
-        "A JSON Schema for a structured result you want back besides its report. With it, the subagent gets a `result` tool " +
-            "taking exactly that shape, which refuses a value that does not match, and wait hands the value over as `result` " +
-            "(or says why there is none as `resultError`). It may use type, properties, required, items, enum, const, " +
-            "description, title, minimum, maximum, exclusiveMinimum, exclusiveMaximum, minLength, maxLength, minItems, maxItems, " +
-            "default and additionalProperties (true or false).",
-    );
+    .describe("A JSON Schema for a value you want back: it gets a `result` tool of that shape, and wait hands you the value as `result`.");
 
 // The child's own door for its result: the input is the parent's schema itself, so its runtime shows the model the exact
 // shape and the SDK refuses a value that does not match before the handler runs, said back to the model to fix.
@@ -211,70 +202,56 @@ const settleTool = (children: ChildSupervisor) =>
         { annotations: toolAnnotations("write") },
     );
 
-// What the spawn tool tells the model, kept outside the server it is mounted on.
+// What the spawn tool tells the model, kept outside the server it is mounted on. Cut by half on 2026-11-30, since a
+// delegating turn sends it with every request: what the answer, the wait tool and each field already say is theirs.
+// `providers` is named only for another model or a large fan-out: a lead that kept every child on its own model still
+// called it first, one more round trip before each fan-out.
 const SPAWN_WORDS =
-    "Spawn a subagent: a full agent on any connected provider (claude, codex, grok, kimi, gemini, cursor — e.g. " +
-    "Cursor's Composer models) to work on a task of its own. It runs as a separate conversation in its own isolated " +
-    "worktree cut from your own current work, visible on the board, and keeps working after your turn ends. " +
-    "Its finished work comes back into your checkout, as an in-process subagent's edits do, and reaches the " +
-    "workspace with your land; where it clashes with your edits it is held, and merge brings it in. " +
-    "Returns the subagent's id immediately: supervise it with the wait tool (target: that id), " +
-    "which returns when it is blocked on input or finished, with its report. On a sandbox short of memory it " +
-    "holds as pending until there is room, and wait covers that too. A start the owner must allow also returns " +
-    "at once, held, and waits on their card the same way; you carry on meanwhile. If your turn ends first, its " +
-    "report wakes this conversation when it finishes, and a question it stops on wakes it to answer. Give it a self-contained prompt " +
-    `with every path, requirement, and constraint — it sees none of this conversation. ${CHILD_BRIEF_WORDS} To have it start only once ` +
-    "other subagents of yours are done and their work is in your checkout, name them in `after`. You must name the " +
-    "provider AND the model: this spends a real allowance and nothing is chosen for you. Call the providers " +
-    "tool for what is connected and what still has room. A provider nobody has connected fails with the " +
-    "words to say so.";
+    "Start a subagent: a full agent on any connected provider, as its own conversation in a worktree cut from your current " +
+    "work. It keeps working after your turn ends, and its finished work comes back into your checkout, or is held for merge " +
+    "where it clashes with your edits. Returns its id at once: `wait` on it; if your turn ends first, its report or question " +
+    `wakes this conversation. Write a self-contained prompt: it sees none of this conversation. ${CHILD_BRIEF_WORDS} ` +
+    "Provider and model are never chosen for you: name your own unless the task needs another, and call `providers` only " +
+    "to choose another model or to check room before a large fan-out. Where items share a file, chain them with `after` " +
+    "and merge held work in the order it builds, rather than resolving markers by hand.";
+
+// One more child a spawn starts beside the first: its own task, and its own description, folders, provider and model
+// where it names them; every other field is the call's.
+const MORE_CHILD = z.object({
+    prompt: z.string().min(1).describe("Its whole task, self-contained."),
+    description: z.string().max(200).optional(),
+    paths: workspacePaths,
+    provider: AgentProviderSchema.optional(),
+    model: z.string().min(1).optional(),
+});
 
 // The spawn tool's arguments.
 const SPAWN_FIELDS = {
     prompt: z.string().min(1).describe("The subagent's whole task, self-contained."),
-    description: z.string().max(200).optional().describe("One line naming the task, for the board and the roster."),
-    provider: AgentProviderSchema.describe("Which provider serves it. Required: see the providers tool for what is connected."),
-    model: z
-        .string()
-        .min(1)
-        .describe(
-            "Which of its models, e.g. composer-2.5 on cursor. Required, and it must be one that provider serves: " +
-                "a model name only means anything to the provider that vends it.",
-        ),
+    description: z.string().max(200).optional().describe("One line naming the task, for the board."),
+    provider: AgentProviderSchema.describe("Which provider serves it: your own unless the task needs another."),
+    model: z.string().min(1).describe("One of that provider's models."),
     harness: AgentHarnessSchema.optional().describe(SPAWN_HARNESS_WORDS),
-    effort: z.string().optional().describe("How hard it should think, where the provider offers a choice. Left out: extra-high (xhigh) where its model offers that, else the model's own default."),
-    on: z
-        .string()
-        .optional()
-        .describe(
-            "Leave it out: the fleet places it where there is room (here while calm, else a runner) and the result says where. Name a " +
-                'runner only when the task needs that machine (its hardware, OS, files), "here" only when it needs what only this sandbox has.',
-        ),
+    effort: z.string().optional().describe("How hard it thinks; left out, xhigh where offered."),
+    on: z.string().optional().describe('Leave it out for the fleet to place it. A runner, or "here", only when the task needs that machine.'),
     fallbacks: FALLBACKS_FIELD,
     schema: SCHEMA_FIELD,
     after: z.array(z.string().min(1)).max(16).optional().describe(AFTER_WORDS),
-    retryOf: z
-        .string()
-        .min(1)
-        .optional()
-        .describe(
-            "When this spawn retries a subagent of yours that failed (or that you cancelled to replace), its id: the new one joins that " +
-                "subagent's retry chain. Once three in a row of a chain have failed, a further retry is refused and you are told to stop " +
-                "and report what failed instead.",
-        ),
-    paths: workspacePaths.describe("Workspace-relative folders this child needs. Its checkout contains these folders and each repository's root-level files; everything else is absent. Use for fan-outs over large workspaces. Work outside these folders does not belong to this child."),
+    retryOf: z.string().min(1).optional().describe("The failed or cancelled subagent of yours this one retries."),
+    paths: workspacePaths.describe("The workspace folders its checkout holds (and repository root files), for a fan-out over a large workspace."),
     freshOf: z
         .object({
-            conversationId: z.string().min(1).describe("The subagent whose finished work it judges: one you spawned."),
-            kind: z.enum(["review", "test"]).describe("A code review of that work, or a test pass over it."),
+            conversationId: z.string().min(1).describe("The child whose work it judges."),
+            kind: z.enum(["review", "test"]),
         })
         .optional()
-        .describe(
-            "Open it as a review or a test session on the finished work of a subagent you spawned, instead of on a task of its own: " +
-                "it starts from that work as it stands now, with none of that subagent's messages, so it judges the result rather " +
-                "than the reasoning, and is told the exact ranges to read. Its edits go back into that subagent's work, and its report " +
-                "comes to you like any child's. Judge before you merge: findings go back to the subagent with send.",
-        ),
+        .describe("A review or test pass on a finished child's work instead of a task, without that child's messages; its edits go into that work."),
+    more: z
+        .array(MORE_CHILD)
+        .min(1)
+        .max(15)
+        .optional()
+        .describe("More children started at once, each on this call's other fields."),
 };
 type SpawnArgs = z.infer<z.ZodObject<typeof SPAWN_FIELDS>>;
 
@@ -299,6 +276,40 @@ const spawnAsked = (args: SpawnArgs): ChildSpawnSpec | { readonly refused: strin
         ...opt("retryOf", args.retryOf),
         ...opt("paths", args.paths),
     };
+};
+
+// Every child one spawn call asks for: the call's own, then each of `more` on the call's fields with its own over them.
+// A retry and a fresh session each name one child, so neither carries over to the rest.
+const spawnsAsked = ({ more, ...first }: SpawnArgs): readonly Omit<SpawnArgs, "more">[] => {
+    const { retryOf: _retry, freshOf: _fresh, ...shared } = first;
+    return [first, ...(more ?? []).map((child) => ({ ...shared, ...Object.fromEntries(Object.entries(child).filter(([, value]) => value !== undefined)) }))];
+};
+
+// One child started, or why not, as the answer names it.
+type SpawnAnswer = { readonly ok: true; readonly child: string; readonly note: string } | { readonly ok: false; readonly message: string };
+
+const spawnOne = async (children: ChildSupervisor, args: Omit<SpawnArgs, "more">): Promise<SpawnAnswer> => {
+    const asked = spawnAsked(args);
+    if ("refused" in asked) {
+        return { ok: false, message: asked.refused };
+    }
+    const result = await children.spawn(asked);
+    return result.ok ? { ok: true, child: result.id, note: spawnedNote(result.id, result.note, result.held === true) } : { ok: false, message: result.message };
+};
+
+// One child answers as it always did; several start together, since the supervisor already admits concurrent spawns (a
+// workflow's agents start eight at once) and the tool runs alone, so a fan-out of separate calls started one per round
+// trip, about 9 s apart on 2026-11-30. Each still answers for itself: one refused does not undo its siblings.
+const spawnAll = async (
+    children: ChildSupervisor,
+    args: SpawnArgs,
+): Promise<SpawnAnswer | { readonly ok: boolean; readonly children: readonly SpawnAnswer[] }> => {
+    const asked = spawnsAsked(args);
+    if (asked.length === 1) {
+        return spawnOne(children, args);
+    }
+    const started = await Promise.all(asked.map((each) => spawnOne(children, each)));
+    return { ok: started.some((each) => each.ok), children: started };
 };
 
 // The background commands' own tools, beside wait: keep one running for the person, or stop one.
@@ -357,8 +368,8 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
         "What a subagent could be spawned on right now: every provider this sandbox has connected, its models, " +
             "how much allowance each still has and in which pool (a five-hour window, a weekly one), how many of " +
             "this sandbox's agents already run on each provider, and when each last ran out, how far into its " +
-            "window and under how many agents. Call it before spawn when you do not already know which model you " +
-            "want, and before a fan-out: spawn requires a provider and a model, models the records call spent are " +
+            "window and under how many agents. Call it to choose a model other than your own, or to check room before " +
+            "a large fan-out; a child on your own provider and model needs no call. Models the records call spent are " +
             "left out of this list, and a spawn naming one is refused before it takes a seat. What it shows is what " +
             "is not known to be spent, which is weaker than a promise: a provider publishing no allowance reads as " +
             "not metered, and the only thing that ever measures one of those is a turn it has already refused. Each " +
@@ -389,16 +400,7 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
             if (children === undefined) {
                 return answer({ ok: false, message: "This turn cannot spawn agents." });
             }
-            const asked = spawnAsked(args);
-            if ("refused" in asked) {
-                return answer({ ok: false, message: asked.refused });
-            }
-            const result = await children.spawn(asked);
-            return answer(
-                result.ok
-                    ? { ok: true, child: result.id, note: spawnedNote(result.id, result.note, result.held === true) }
-                    : { ok: false, message: result.message },
-            );
+            return answer(await spawnAll(children, args));
         },
         // Commits a provider's allowance to a new agent, and nothing later gives it back.
         { annotations: toolAnnotations("destructive") },
@@ -539,8 +541,7 @@ export const subagentTools = (deps: SubagentWaitDeps): ServerTool[] => [
 export const subagentWaitServer = (deps: SubagentWaitDeps, wrap: SubagentToolsWrap = (tools) => tools): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: "subagents",
-        // In the prompt, not behind tool search: a supervising parent reaches for this mid-flight.
-        alwaysLoad: true,
-        // `wrap` lets the mount hand some tools elsewhere (a runner's to its parent, parent-forward.ts).
-        tools: wrap(subagentTools(deps), (signal) => subagentWaitTool({ ...deps, signal })),
+        // In the prompt, not behind tool search, at least `spawn` and `wait`: a supervising parent reaches for them
+        // mid-flight. `wrap` lets the mount hand some tools elsewhere (a runner's to its parent, parent-forward.ts).
+        ...loadedTools("subagents", wrap(subagentTools(deps), (signal) => subagentWaitTool({ ...deps, signal })), deps.loading),
     });

@@ -253,3 +253,22 @@ test("cold trim compares eligible arms on opening prompt and failed calls, inclu
     expect(coldTrim?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 50_000 }, off: { turns: 40, mean: 150_000 } });
     expect(coldTrim?.metrics[1]).toMatchObject({ on: { turns: 40, mean: 2 }, off: { turns: 40, mean: 1 } });
 });
+
+// The hot set judged as tool search is, plus its own price: the lookups a turn made for a tool the arm left out.
+test("the hot set compares its arms on opening prompt, tool lookups and failed calls", async () => {
+    const rows = [
+        ...Array.from({ length: 40 }, (_, i) =>
+            turn({ conversationId: `on-${i}`, toolHotSetArm: true, openingCacheReadTokens: 30_000, openingCacheCreationTokens: 0, toolLookups: 1, failedCalls: 0 }),
+        ),
+        ...Array.from({ length: 40 }, (_, i) =>
+            turn({ conversationId: `off-${i}`, toolHotSetArm: false, openingCacheReadTokens: 39_000, openingCacheCreationTokens: 0, toolLookups: 0, failedCalls: 0 }),
+        ),
+        // A turn outside the experiment reads in neither arm.
+        turn({ conversationId: "out", openingCacheReadTokens: 999_999, toolLookups: 9 }),
+    ];
+    const { toolHotSet } = await readTurnExperiments(storeOf(rows), {});
+    expect(toolHotSet?.sampleUnit).toBe("conversations");
+    expect(toolHotSet?.metrics.map(({ metric }) => metric)).toEqual(["openingPrompt", "toolLookups", "failedCalls"]);
+    expect(toolHotSet?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 30_000 }, off: { turns: 40, mean: 39_000 } });
+    expect(toolHotSet?.metrics[1]).toMatchObject({ on: { turns: 40, mean: 1 }, off: { turns: 40, mean: 0 } });
+});

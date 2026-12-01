@@ -503,17 +503,15 @@ const baseRequestOf = (
     };
 };
 
-// The children this turn may spawn. None for a turn with no conversation, or one an outside wake started.
-const childrenOf = (services: Services, input: RoutedTurn, cwd: string): ChildSupervisor | undefined =>
-    input.conversationId === undefined || input.outsideWake !== undefined
-        ? undefined
-        : childSupervisor(services, { conversationId: input.conversationId, cwd });
-
-// Its workflow runs, on the same terms as its children: a conversation of its own, and no outside wake behind the turn.
-const workflowsOf = (services: Services, input: RoutedTurn, cwd: string): ScriptRunDoor | undefined =>
-    input.conversationId === undefined || input.outsideWake !== undefined
-        ? undefined
-        : scriptRunDoor(services, { conversationId: input.conversationId, cwd });
+// The children and workflow runs this turn may start: none without a conversation of its own, behind an outside wake, or
+// at the owner's delegation depth (settings `subagentDepth`, child-gates.ts depthGate), where every spawn is refused, so
+// a child that deep is offered no tool that spawns or steers children and is not told it may.
+export const maySpawn = <T extends Pick<RoutedTurn, "conversationId" | "outsideWake">>(actors: Pick<Services["conversations"], "holdings">, input: T, depthLimit: number): input is T & { readonly conversationId: string } =>
+    input.conversationId !== undefined && input.outsideWake === undefined && spawnDepthOf(actors, input.conversationId) < depthLimit;
+const childrenOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ChildSupervisor | undefined =>
+    maySpawn(services.conversations, input, depthLimit) ? childSupervisor(services, { conversationId: input.conversationId, cwd }) : undefined;
+const workflowsOf = (services: Services, input: RoutedTurn, cwd: string, depthLimit: number): ScriptRunDoor | undefined =>
+    maySpawn(services.conversations, input, depthLimit) ? scriptRunDoor(services, { conversationId: input.conversationId, cwd }) : undefined;
 
 // Everything a turn resolves before it can be planned: where it runs, the session it resumes and what a fresh one is
 // told, the request every arm builds on, the readings its frames fold into, and the repo sync already under way.
@@ -600,8 +598,8 @@ const preflight = async (
         settings,
         ...opt("resync", worktree?.resync),
         ...opt("catchUp", worktree?.catchUp),
-        ...opt("children", childrenOf(services, input, localCwd)),
-        ...opt("workflows", workflowsOf(services, input, localCwd)),
+        ...opt("children", childrenOf(services, input, localCwd, settings.subagentDepth)),
+        ...opt("workflows", workflowsOf(services, input, localCwd, settings.subagentDepth)),
     };
     return {
         context,
@@ -1001,7 +999,7 @@ async function* runPreparedTurn(
             recordFrame(services, event, { provider, account, record });
             yield event.kind === "error"
                 ? await classified(services, event, state)
-                : decorateFrame(event, { attribution, provider, oauth: request.credential.kind === "claude-oauth" });
+                : decorateFrame(event, { attribution, provider, oauth: request.credential.kind === "claude-oauth", spawned: (request.spec.spawnDepth ?? 0) > 0 });
         }
     } finally {
         release();

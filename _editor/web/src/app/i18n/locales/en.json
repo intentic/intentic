@@ -7026,7 +7026,11 @@
             "coldTrimDescription": "When a large conversation comes back after its cache has expired, resume it with older tool output cleared, each with a note on how to get it back. Every message and tool call stays.",
             "coldTrimShort": "Trimmed",
             "coldTrimWhole": "Whole",
-            "ofConversationsResumeWhole": "of conversations resume whole"
+            "ofConversationsResumeWhole": "of conversations resume whole",
+            "hotSet": "Keep only the core Intentic tools loaded",
+            "hotSetDescription": "Send only the Intentic tools the agent reaches for unprompted (starting and waiting on subagents, running code, asking you a question) with every request. The rest (pages, watches, steering subagents) load when the agent looks one up.",
+            "hotSetShort": "Core only",
+            "ofConversationsLoadAllIntentic": "of conversations load every Intentic tool up front"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Apply completed work directly to workspace as uncommitted changes.",
@@ -8826,7 +8830,8 @@
                 "openedWithListing": "First turns that listed directories",
                 "openingPrompt": "Prompt tokens per request",
                 "openingWrite": "Prompt written again per follow-up",
-                "outputReached": "Output reaching the agent"
+                "outputReached": "Output reaching the agent",
+                "toolLookups": "Tool lookups per turn"
             },
             "more": "{pct}% more",
             "moreWouldSettle": {
@@ -8847,7 +8852,8 @@
                 "failedCalls": "About {count} fewer failed calls so far.",
                 "openedWithListing": "About {count} fewer first turns listed directories so far.",
                 "openingPrompt": "About {count} fewer prompt tokens so far.",
-                "openingWrite": "About {count} fewer prompt tokens written again so far."
+                "openingWrite": "About {count} fewer prompt tokens written again so far.",
+                "toolLookups": "About {count} fewer tool lookups so far."
             },
             "tooEarly": "Too early to tell",
             "without": "Without"
@@ -11948,7 +11954,8 @@
                 "openingSearches": "{pct}% fewer searches before opening a file",
                 "openingWrite": "{pct}% less prompt written again",
                 "outputReached": "{pct}% less output reaching the agent",
-                "searchCalls": "{pct}% fewer searches"
+                "searchCalls": "{pct}% fewer searches",
+                "toolLookups": "{pct}% fewer tool lookups"
             },
             "higher": {
                 "callsBeforeTarget": "{pct}% more steps to the right file",
@@ -11958,7 +11965,8 @@
                 "openingSearches": "{pct}% more searches before opening a file",
                 "openingWrite": "{pct}% more prompt written again",
                 "outputReached": "{pct}% more output reaching the agent",
-                "searchCalls": "{pct}% more searches"
+                "searchCalls": "{pct}% more searches",
+                "toolLookups": "{pct}% more tool lookups"
             }
         },
         "explainers": {

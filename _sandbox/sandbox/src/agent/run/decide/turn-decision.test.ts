@@ -215,9 +215,9 @@ test("a gated connector loses its variables from the shell and its skill, and no
 
 // the project map: an opening, non-fork message, and only in the treatment arm of a measured conversation
 
-// Tool search and the stable prompt measure every Claude Code conversation by default; the tables about the other
-// experiments hold them out of the comparison so each reads only its own stamps. Their own tables are further down.
-const TOOLS_UNMEASURED = { toolSearchHoldout: 0, stableSystemPromptHoldout: 0 } as const;
+// Tool search, the stable prompt and the hot set measure every Claude Code conversation by default; the tables about the
+// other experiments hold them out of the comparison so each reads only its own stamps. Their own tables are further down.
+const TOOLS_UNMEASURED = { toolSearchHoldout: 0, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0 } as const;
 
 const MAP = "## Map of this project\n\nbilling/ takes the payments; mailer/ sends the receipts.";
 const MAP_ON = SandboxSettingsSchema.parse({ workspaceMap: true, ...TOOLS_UNMEASURED });
@@ -349,12 +349,12 @@ test("a card that drops the checks note never shows it, even where the facts car
 
 // tool search: native Claude on the Claude Code loop draws an arm; the arm is the switch the CLI is handed
 
-const TOOLS_MEASURED = SandboxSettingsSchema.parse({ toolSearch: true, toolSearchHoldout: 0.5, stableSystemPromptHoldout: 0 });
+const TOOLS_MEASURED = SandboxSettingsSchema.parse({ toolSearch: true, toolSearchHoldout: 0.5, stableSystemPromptHoldout: 0, toolHotSetHoldout: 0 });
 
 test.each([
     ["a treated Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", true), true, { turnIndex: 0, toolSearchArm: true }],
     ["a control Claude conversation", TOOLS_MEASURED, "claude", conversationIn("tool-search", false), false, { turnIndex: 0, toolSearchArm: false }],
-    ["a Claude conversation with nothing held out", SandboxSettingsSchema.parse({ toolSearchHoldout: 0, stableSystemPromptHoldout: 0 }), "claude", "c-tools", true, { turnIndex: 0 }],
+    ["a Claude conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-tools", true, { turnIndex: 0 }],
     ["a Claude conversation with the switch off", SandboxSettingsSchema.parse({ toolSearch: false, stableSystemPromptHoldout: 0 }), "claude", "c-tools", false, { turnIndex: 0 }],
     ["a Claude turn with no conversation", TOOLS_MEASURED, "claude", undefined, true, {}],
     ["native Codex, which the switch does not reach", TOOLS_MEASURED, "codex", conversationIn("tool-search", true), undefined, { turnIndex: 0 }],
@@ -367,18 +367,37 @@ test.each([
 
 // the stable prompt: the Claude Code loop draws an arm, and the arm decides where the moving guidance is said
 
-const STABLE_MEASURED = SandboxSettingsSchema.parse({ stableSystemPromptHoldout: 0.5, toolSearchHoldout: 0 });
+const STABLE_MEASURED = SandboxSettingsSchema.parse({ stableSystemPromptHoldout: 0.5, toolSearchHoldout: 0, toolHotSetHoldout: 0 });
 
 test.each([
     ["a treated Claude conversation", STABLE_MEASURED, "claude", conversationIn("stable-system-prompt", true), true, { turnIndex: 0, stablePromptArm: true }],
     ["a control Claude conversation", STABLE_MEASURED, "claude", conversationIn("stable-system-prompt", false), false, { turnIndex: 0, stablePromptArm: false }],
-    ["a conversation with nothing held out", SandboxSettingsSchema.parse({ stableSystemPromptHoldout: 0, toolSearchHoldout: 0 }), "claude", "c-stable", true, { turnIndex: 0 }],
-    ["a conversation with the switch off", SandboxSettingsSchema.parse({ stableSystemPrompt: false, toolSearchHoldout: 0 }), "claude", "c-stable", false, { turnIndex: 0 }],
+    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-stable", true, { turnIndex: 0 }],
+    ["a conversation with the switch off", SandboxSettingsSchema.parse({ stableSystemPrompt: false, toolSearchHoldout: 0, toolHotSetHoldout: 0 }), "claude", "c-stable", false, { turnIndex: 0 }],
     ["native Codex, whose guidance holds nothing that moves", STABLE_MEASURED, "codex", conversationIn("stable-system-prompt", true), undefined, { turnIndex: 0 }],
 ] as const)("the stable prompt on %s", (_case, settings, agent, conversationId, stablePrompt, experiments) => {
     const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
 
     expect(decision.context.base.spec.stablePrompt).toBe(stablePrompt);
+    expect(decision.experiments).toEqual(experiments);
+});
+
+// the hot set: a conversation whose tool search defers anything draws an arm; the arm is which daemon tools stay loaded
+
+const HOT_SET_MEASURED = SandboxSettingsSchema.parse({ toolHotSetHoldout: 0.5, toolSearchHoldout: 0, stableSystemPromptHoldout: 0 });
+
+test.each([
+    ["a treated Claude conversation", HOT_SET_MEASURED, "claude", conversationIn("tool-hot-set", true), true, { turnIndex: 0, toolHotSetArm: true }],
+    ["a control Claude conversation", HOT_SET_MEASURED, "claude", conversationIn("tool-hot-set", false), false, { turnIndex: 0, toolHotSetArm: false }],
+    ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-hot", true, { turnIndex: 0 }],
+    ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolHotSet: false }), "claude", "c-hot", false, { turnIndex: 0 }],
+    // Every tool loads anyway with tool search off: out of the experiment, not in its control group.
+    ["a conversation with tool search off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, toolSearch: false, toolHotSetHoldout: 0.5 }), "claude", conversationIn("tool-hot-set", true), undefined, { turnIndex: 0 }],
+    ["native Codex, which reads no loading flag", HOT_SET_MEASURED, "codex", conversationIn("tool-hot-set", true), undefined, { turnIndex: 0 }],
+] as const)("the hot set on %s", (_case, settings, agent, conversationId, hotSet, experiments) => {
+    const decision = decided({ ...FACTS, settings }, turn({ agent, conversationId }));
+
+    expect(decision.context.toolHotSet).toBe(hotSet);
     expect(decision.experiments).toEqual(experiments);
 });
 

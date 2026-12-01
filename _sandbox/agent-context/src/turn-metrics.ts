@@ -37,7 +37,12 @@ export interface TurnMetricsReading {
     // Calls that ended in error, counted once each: the price a mechanism that takes something out of the prompt could
     // charge (arm-stats.ts).
     readonly failedCalls: number;
+    // ToolSearch calls: each loads a deferred tool's schema before the call that needed it (arm-stats.ts, the hot set).
+    readonly toolLookups: number;
 }
+
+// The Claude Code loop's own tool that loads a deferred tool's schema.
+const TOOL_LOOKUP = "ToolSearch";
 
 export interface TurnMetrics {
     // One call, counted as it starts, which is the only moment its place in the order is known.
@@ -60,6 +65,7 @@ export const createTurnMetrics = (root: string): TurnMetrics => {
     let searchCalls = 0;
     let openingSearches = 0;
     let openingListings = 0;
+    let toolLookups = 0;
     let reachedTheWork = false;
     const failed = new Set<string>();
     // Subagents' call ids, so a failure update (which names only the id) is not read as the main agent's.
@@ -83,6 +89,9 @@ export const createTurnMetrics = (root: string): TurnMetrics => {
                 return;
             }
             own += 1;
+            if (call.name === TOOL_LOOKUP) {
+                toolLookups += 1;
+            }
             // A compound Bash call can both search and open a file, so these aren't exclusive: counting search state at
             // call entry then closing orientation catches real file reads (cat/sed/head/tail) that exclusive branches
             // missed.
@@ -116,6 +125,7 @@ export const createTurnMetrics = (root: string): TurnMetrics => {
                 openingSearches,
                 openingListings,
                 failedCalls: failed.size,
+                toolLookups,
                 ...(reached.length > 0 ? { callsBeforeTarget: Math.min(...reached) } : {}),
             };
         },

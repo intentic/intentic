@@ -151,7 +151,8 @@ export interface ToolDefinition {
     // The name the model calls it by, under the server's own `mcp__<server>__` prefix.
     readonly name: string;
     readonly description: string;
-    // A JSON Schema object for the arguments (`z.toJSONSchema(schema)` produces one).
+    // A JSON Schema for the arguments, `type: "object"` at its root with no oneOf/anyOf/allOf (`z.toJSONSchema(z.object(…))`,
+    // never a union): MCP clients refuse a server's whole list over one tool that is not, so the host leaves it out.
     readonly inputSchema: Readonly<Record<string, unknown>>;
     // What one call can do to the world: `read` changes nothing, so a runtime may run several at once and allow it where
     // writes are held; `write` changes something recoverable; `destructive` may lose something. Listed to the model as

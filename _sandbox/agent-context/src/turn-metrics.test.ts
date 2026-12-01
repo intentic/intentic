@@ -87,6 +87,7 @@ test("a subagent's calls are counted but read nothing", () => {
         openingSearches: 1,
         openingListings: 0,
         failedCalls: 0,
+        toolLookups: 0,
         // The main agent's Agent call and its search came first; the researcher's read of the same file is not its touch.
         callsBeforeTarget: 2,
     });
@@ -101,4 +102,14 @@ test("a failure is counted once per call, however often it is reported", () => {
     metrics.failed("second");
     expect(metrics.reading([]).failedCalls).toBe(2);
     expect(metrics.calls()).toBe(2);
+});
+
+// The hot set's price: a deferred tool the turn needed after all is looked up first. A subagent's lookup is its own.
+test("each ToolSearch call of the turn's own agent counts as one lookup", () => {
+    const metrics = createTurnMetrics(ROOT);
+    metrics.call(call("ToolSearch", { target: "select:mcp__ui__show_page" }));
+    metrics.call({ ...call("ToolSearch", { target: "+browser" }), id: "researcher-lookup", subagent: true });
+    metrics.call(call("ToolSearch", { target: "+watch" }));
+    metrics.call(call("Bash", { target: "rg ToolSearch" }));
+    expect(metrics.reading([]).toolLookups).toBe(2);
 });

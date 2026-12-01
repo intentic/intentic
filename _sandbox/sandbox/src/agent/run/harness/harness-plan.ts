@@ -29,7 +29,7 @@ import { turnToolsOf, type TurnToolsDeps } from "../../tools/turn-tools.js";
 import { opt } from "../../../opt.js";
 import { agentMounts } from "./agent-mounts.js";
 import { harnessHooks, type HarnessHooksDeps } from "./harness-hooks.js";
-import { harnessAccounts, harnessServers, type HarnessServersDeps, turnSecretAccess } from "./harness-servers.js";
+import { harnessAccounts, harnessServers, type HarnessServersDeps, pagesOffered, turnSecretAccess } from "./harness-servers.js";
 import { surroundingsNote } from "../../prompt/surroundings.js";
 import { claudeCodeRuntime } from "../../prompt/guidance.js";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
@@ -144,6 +144,7 @@ const delegationCaps = (settings: SandboxSettings): Pick<TurnPolicy, "subagentsA
 const harnessPolicy = (base: TurnPolicy, settings: SandboxSettings, context: TurnContext): TurnPolicy => ({
     ...base,
     ...opt("toolSearch", context.toolSearch),
+    ...opt("toolHotSet", context.toolHotSet),
     // hashlineEdits owns file mutation via its own MCP server, so native Edit/Write are dropped (Read stays, for viewing
     // images/PDFs). Added to what planning denied, never in its place: replacing the list once dropped every role
     // and `Skill(<id>)` denial whenever the setting was on (2026-10-25).
@@ -247,6 +248,7 @@ export const planHarnessTurn = async (
         ...browserFields(deps.workspace.root, mounted),
         // Named in the prompt only where its tools can actually be called.
         ...(sdkServers["diagnostics"] === undefined ? {} : { diagnostics: true }),
+        ...opt("watch", sdkServers["watch"] === undefined ? false : undefined),
         hostDevices,
         ownBrowsers,
         ownPhones,
@@ -254,8 +256,9 @@ export const planHarnessTurn = async (
         ...harnessAccounts(deps, input, context, granted),
         ...shellTools(deps, settings),
         outputLogsDir: join(deps.config.historyRoot, "logs"),
-        // Pages drawn in the chat, unless the owner switched them off; a turn nobody watches still may, its card waiting.
-        ...(settings.chatPages ? { pages: pagesPlan(deps, granted) } : {}),
+        // Pages drawn in the chat, unless the owner switched them off; an unattended turn still may, its card waiting, but
+        // not a spawned child, whose parent reads its report rather than its chat.
+        ...opt("pages", pagesOffered(settings.chatPages, context) ? pagesPlan(deps, granted) : undefined),
         // Every stored credential masked to its reference in tool results, unconditional since this isn't a saving worth
         // trading away.
         secrets,

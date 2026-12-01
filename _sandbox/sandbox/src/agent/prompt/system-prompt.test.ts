@@ -360,6 +360,16 @@ test("an unattended turn keeps them: a wake nobody watches is where polling cost
     expect(text).toMatch(/already read/i);
 });
 
+// A spawned child's Claude Code turn mounts no watch server (harness-servers.ts watchServerFor), so its prompt names none.
+test("a Claude Code turn without the watch server is not told to arm one", async () => {
+    const request = { spec: { systemPromptMode: "intentic" as const, systemPrompt: "" }, policy: { unattended: true }, tools: { watch: false } };
+    expect(promptInputOf(request, false).watch).toBe(false);
+    // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
+    const withheld = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, watch: false })) as string;
+    expect(withheld).not.toContain("mcp__watch__start");
+    expect(withheld).toContain("run_in_background");
+});
+
 test("a runtime outside the Claude Code loop is not told to use seams it has not got, and is told of the ones it has", () => {
     expect(otherAppend(CODEX)).not.toContain("run_in_background");
     expect(otherAppend(CODEX, { watch: false })).not.toContain("mcp__watch__start");

@@ -148,6 +148,9 @@ export interface TurnPolicy {
     // Connected tools' schemas deferred behind the CLI's tool search (true) or all sent with every request (false);
     // undefined leaves the CLI's own rule, which turns it off whenever the base URL is not Anthropic's own host.
     readonly toolSearch?: boolean;
+    // Only the hot tools of the daemon's own servers loaded, every other tool of theirs deferred behind that tool search
+    // (engines/tool-loading.ts); undefined loads them all.
+    readonly toolHotSet?: boolean;
     // A cache refresh, not a turn: one forked, unsaved request with every tool refused and every hook off.
     readonly keepWarm?: boolean;
     // A sealed request, not a turn (agent/run/sealed/sealed-request.ts): the prompt is everything the model reads. No
@@ -189,6 +192,9 @@ export interface TurnTools {
     readonly learnedPeaks?: LearnedPeaks;
     // Whether the diagnostics server is mounted; withheld from a role whose `files` power is `none`.
     readonly diagnostics?: boolean;
+    // False where the Claude Code loop withheld the `watch` server (harness-servers.ts watchServerFor); absent reads as
+    // mounted, so the guidance names it only where it can be called.
+    readonly watch?: boolean;
     // What this runtime's tool list puts ahead of `<server>_<tool>` for the turn's MCP tools, where it is not
     // `mcp__<server>__<tool>`: OpenCode's per-conversation prefix (runtimes/opencode/opencode-mcp.ts). Set by the arm that
     // knows it, read by the guidance that names those tools (agent/prompt/guidance/runtime-guidance.ts).

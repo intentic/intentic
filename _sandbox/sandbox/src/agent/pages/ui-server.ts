@@ -9,6 +9,7 @@ import { pageTools, type PageToolsDeps } from "./page-tools.js";
 import { imageBlock, loadAttachments } from "../prompt/attachment-images.js";
 import { answerFiles, formatAnswers } from "../../sessions/vocabulary/question-answers.js";
 import { opt } from "../../opt.js";
+import { loadedTools, type ToolLoading } from "../../engines/tool-loading.js";
 
 // The `ui` server: `ask`, a question card the turn parks on until a person answers it, beside the page tools where the
 // owner leaves them on. One server for every loop that mounts it, the Claude Code loop's in-process one (agent.ts) and
@@ -108,13 +109,17 @@ export const askTool = (deps: AskToolDeps) =>
 /**
  * The `ui` server itself. A custom MCP tool, not the Claude Code built-in, since the built-in's picker has nowhere to
  * render headless; the Claude loop aliases it onto the built-in's name so the model's trained call site still works.
- * alwaysLoad keeps it out of the Claude loop's tool search; other runtimes read no such flag.
+ * `ask` stays out of the Claude loop's tool search under either loading (engines/tool-loading.ts); other runtimes
+ * read no such flag.
  */
-export const uiServer = (deps: { readonly ask: AskToolDeps; readonly pages: PageToolsDeps | undefined }): McpSdkServerConfigWithInstance =>
+export const uiServer = (deps: {
+    readonly ask: AskToolDeps;
+    readonly pages: PageToolsDeps | undefined;
+    readonly loading?: ToolLoading;
+}): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: "ui",
-        alwaysLoad: true,
         // The page tools beside `ask` (agent/pages/page-tools.ts), only where the owner leaves them on: off, the turn is
         // not offered them at all.
-        tools: [...(deps.pages === undefined ? [] : pageTools(deps.pages)), askTool(deps.ask)],
+        ...loadedTools("ui", [...(deps.pages === undefined ? [] : pageTools(deps.pages)), askTool(deps.ask)], deps.loading),
     });

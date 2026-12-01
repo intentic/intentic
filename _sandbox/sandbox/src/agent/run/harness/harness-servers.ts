@@ -18,12 +18,13 @@ import { gateTargetOf } from "../../../secrets/credential-gates.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
 import type { TurnContext } from "../../providers/adapter.js";
 import type { TurnTools } from "../../providers/agent-request.js";
-import { subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
+import { type SubagentToolsWrap, subagentWaitServer } from "../../subagents/waiting/subagent-wait.js";
 import { childResultDoor } from "../../subagents/child-records.js";
 import { workflowTools } from "../../subagents/workflows/script-run-tools.js";
 import { parentSubagentsWrap } from "../../subagents/waiting/parent-forward.js";
 import type { SecretAccess, SecretLane } from "../../../secrets/secret-access.js";
 import { watchServer } from "../../verification/watch-server.js";
+import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import type { WatchPlacement } from "../../verification/watchers.js";
 import { opt } from "../../../opt.js";
 
@@ -215,6 +216,7 @@ const conditionWatchServer = (
         // A check's /work must be this conversation's tree, fence and all.
         ...watchPlacementOf(context.base.spec.isolation),
         profile: profileOf(input),
+        loading: toolLoadingOf(context.toolHotSet),
     });
 
 // Dependency readiness asked of the main checkout: an isolated turn reads the main tree's dependencies through its own
@@ -247,14 +249,31 @@ export const secretsServerFor = (deps: HarnessServersDeps, turn: TypistTurn): Mc
         ? typistServer(deps, turn)
         : undefined;
 
+// A turn of a conversation another one spawned (TurnSpec.spawnDepth). Nobody watches it and its parent waits on its end,
+// so what serves only a watcher is not offered it: pages drawn in the chat, and a watch that wakes it after its turn. Nor
+// is what stays with a conversation nobody spawned, even where the child may still spawn helpers of its own: a scripted
+// fan-out (the workflow tools) and a hand-off to another sandbox (`delegate`), 2026-11-30.
+const spawnedTurn = (context: Pick<TurnContext, "base">): boolean => (context.base.spec.spawnDepth ?? 0) > 0;
+
+// The `subagents` server's tools without `delegate`, for a spawned child's turn.
+const withoutDelegate =
+    (wrap: SubagentToolsWrap): SubagentToolsWrap =>
+    (tools, waitOn) =>
+        wrap(
+            tools.filter((tool) => tool.name !== "delegate"),
+            waitOn,
+        );
+
 // `wait` parks until a child of this turn settles, `keep` leaves a background command running for the person, `stop` ends one by either of its ids, and
 // `spawn` (same server) starts a full agent on any connected provider; `wait`, `keep` and `stop` are always offered, the rest
-// withheld without the delegate shelf and full agency.
+// withheld without the delegate shelf and full agency, and the workflow tools and `delegate` from a spawned child.
 // On a runner, the tools that touch children are run by the parent for a conversation it placed here
 // (agent/subagents/waiting/parent-forward.ts); the same tools are offered either way.
 export const subagentsServerFor = (deps: HarnessServersDeps, { context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance => {
     const conversationId = context.base.spec.conversationId;
     const logsDir = join(deps.config.historyRoot, "logs");
+    const spawned = spawnedTurn(context);
+    const toParent = parentSubagentsWrap(deps, { conversationId, signal: context.base.signal, logsDir, cwd: context.localCwd });
     return subagentWaitServer(
         {
             conversationId,
@@ -262,20 +281,25 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { context, role }: 
             conversations: deps.conversations,
             signal: context.base.signal,
             ...opt("children", context.children !== undefined && mayDelegate(role) ? context.children : undefined),
-            ...opt("extraTools", context.workflows !== undefined && mayDelegate(role) ? workflowTools(context.workflows, context.base.signal) : undefined),
+            ...opt("extraTools", context.workflows !== undefined && mayDelegate(role) && !spawned ? workflowTools(context.workflows, context.base.signal) : undefined),
             // A spawned child its parent gave a result schema hands its value back here, whatever its role's shelves.
             ...opt("result", childResultDoor(deps, conversationId)),
+            loading: toolLoadingOf(context.toolHotSet),
         },
-        parentSubagentsWrap(deps, { conversationId, signal: context.base.signal, logsDir, cwd: context.localCwd }),
+        spawned ? withoutDelegate(toParent) : toParent,
     );
 };
 
-// Withheld without shell power or a conversation to wake.
+// Whether the `ui` server carries the page tools beside `ask`: where the owner leaves them on (settings `chatPages`), for
+// a turn somebody may watch. One answer for both loops' mounts and the guidance that names the tools.
+export const pagesOffered = (chatPages: boolean, context: Pick<TurnContext, "base">): boolean => chatPages && !spawnedTurn(context);
+
+// Withheld without shell power, a conversation to wake, or anybody to watch it wake.
 export const watchServerFor = (
     deps: HarnessServersDeps,
     { input, context, role }: DaemonServerTurn,
 ): McpSdkServerConfigWithInstance | undefined =>
-    role.powers.shell && input.conversationId !== undefined ? conditionWatchServer(deps, input.conversationId, input, context) : undefined;
+    role.powers.shell && input.conversationId !== undefined && !spawnedTurn(context) ? conditionWatchServer(deps, input.conversationId, input, context) : undefined;
 
 export const depsServerFor = (deps: HarnessServersDeps, { input, context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance =>
     dependencyServer(deps, input, context, role);

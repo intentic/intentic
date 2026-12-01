@@ -1,4 +1,4 @@
-import { askRoom, type MemoryReading } from "@intentic/constants/memory-room";
+import { askRoom, COST_BYTES, type MemoryReading } from "@intentic/constants/memory-room";
 import { advanceTimersByTimeAsync, realYield } from "@intentic/testing/bun";
 import {
     type Admission,
@@ -38,11 +38,11 @@ const person = (actor: string | undefined): AdmitRequest => ({ workload: "agentR
 const background = (owner?: string): AdmitRequest => ({ workload: "agentRuntime", attended: false, owner });
 
 test("a turn needs its runtime's cost free; work nobody waits on needs a person's turn on top", async () => {
-    expect(WORKLOAD_COST_BYTES.agentRuntime).toBe(GIB);
-    expect((await budgetOf(() => box(10, 9)).admit(person("ada"))).verdict).toBe("run");
-    expect((await budgetOf(() => box(10, 9.01)).admit(person("ada"))).verdict).toBe("refuse");
-    expect((await budgetOf(() => box(10, 8)).admit(background())).verdict).toBe("run");
-    expect((await budgetOf(() => box(10, 8.01)).admit(background())).verdict).toBe("wait");
+    expect(WORKLOAD_COST_BYTES.agentRuntime).toBe(0.75 * GIB);
+    expect((await budgetOf(() => box(10, 9.25)).admit(person("ada"))).verdict).toBe("run");
+    expect((await budgetOf(() => box(10, 9.26)).admit(person("ada"))).verdict).toBe("refuse");
+    expect((await budgetOf(() => box(10, 8.25)).admit(background())).verdict).toBe("run");
+    expect((await budgetOf(() => box(10, 8.26)).admit(background())).verdict).toBe("wait");
 });
 
 test("a person on a short box is told what is used and what is at stake", async () => {
@@ -193,14 +193,14 @@ test("work nobody waits on is answered `wait` when it asks no wait, and never wa
 
 // A burst of spawns lands before any of them shows in the cgroup, so without the ledger every one passes the same reading.
 test("a burst of background work on one reading admits only as many as the room holds, and says what is held", async () => {
-    const budget = budgetOf(() => box(16, 12.5));
+    const budget = budgetOf(() => box(16, 13));
     expect(await Promise.all(["a", "b"].map(async (id) => (await budget.admit(background(id))).verdict))).toEqual(["run", "run"]);
     expect(await budget.admit(background("c"))).toEqual({
         verdict: "wait",
-        message: "Sandbox memory is low: 12.5 GiB of 16.0 GiB used, and 2.0 GiB held for work that just started",
+        message: "Sandbox memory is low: 13.0 GiB of 16.0 GiB used, and 1.5 GiB held for work that just started",
         waitedMs: 0,
     });
-    expect((await budget.snapshot()).reservedBytes).toBe(2 * GIB);
+    expect((await budget.snapshot()).reservedBytes).toBe(1.5 * GIB);
 });
 
 test("an owner's own reservation never counts against it, and a reservation ages out after ninety seconds", async () => {
@@ -322,17 +322,73 @@ test("an agent turn nobody waits on starts on a host short of its reserve while 
         reading.answerToHost(async () => laptop(availableGib));
         return createResourceBudget({ read: reading.read, now: ticking(), sampleMs: 0, waitIntervalMs: 1, waitDeadlineMs: 20 });
     };
-    const budget = on(3);
+    const budget = on(2.8);
     expect((await budget.admit({ workload: "toolchain", attended: false })).verdict).toBe("wait");
     expect((await budget.admit(background("child-1"))).verdict).toBe("run");
     // What the first one took counts against the host until the reading shows it: a second would leave it under its floor.
     expect(await budget.admit(background("child-2"))).toMatchObject({
         verdict: "wait",
-        message: "rog, the machine this sandbox runs on, is low on memory: it has 3.0 GiB available of 32.0 GiB, 1.0 GiB of it held for work that just started, and heavy work waits while starting it would leave it under 3.2 GiB",
+        message: "rog, the machine this sandbox runs on, is low on memory: it has 2.8 GiB available of 32.0 GiB, 0.8 GiB of it held for work that just started, and heavy work waits while starting it would leave it under 3.2 GiB",
     });
     // Under its floor, and a sandbox short of its own room, still hold it.
     expect((await on(2).admit(background("child"))).verdict).toBe("wait");
     expect((await on(8, box(16, 14.5)).admit(background("child"))).verdict).toBe("wait");
+});
+
+// (2026-11-30, ADEMark C1) The 7 GiB sandbox as memory-room.test.ts reads it off its own files: the workload leaf's 5.25
+// GiB wall and the daemon's 0.75 GiB beside it make a 6 GiB limit, 1.625 GiB of it used (the daemon, a lead agent's
+// runtime, the extension host and the gateways). The lead's turn holds a lease on what an agent turn may grow to, the
+// price until agents here are measured, less the 0.375 GiB its runtime already holds. At 1 GiB per turn beside a 1 GiB
+// person reserve, the fourth child of the lead's four-way fan-out waited for a sibling to end.
+describe("a lead's fan-out in a 7 GiB sandbox", () => {
+    const sevenGib = (): MemoryReading => box(6, 1.625);
+    const leadLeased = (): ResourceBudget =>
+        createResourceBudget({
+            read: async () => sevenGib(),
+            now: ticking(),
+            sampleMs: 0,
+            waitIntervalMs: 1,
+            waitDeadlineMs: 20,
+            leases: () => ({ envelopeBytes: COST_BYTES.agentRuntime, learnedFrom: 0, agents: new Map([["lead", 0.375 * GIB]]) }),
+        });
+    // A child as child-room.ts asks for it: a turn nobody waits on, admitted for its door, in its parent's group.
+    const child = (id: string, reserve: boolean): AdmitRequest => ({ ...background(id), reserve, forTurn: true, group: "lead", wait: {} });
+    // How many children one after another start before one is held.
+    const fitting = async (budget: ResourceBudget, reserve: boolean): Promise<number> => {
+        for (let started = 0; ; started += 1) {
+            if ((await budget.admit(child(`child-${String(started + 1)}`, reserve))).verdict !== "run") {
+                return started;
+            }
+        }
+    };
+
+    test("four children of a lead a person watches start together, and leave no person's turn free beside them", async () => {
+        const budget = leadLeased();
+        const verdicts = [];
+        for (const id of ["child-1", "child-2", "child-3", "child-4"]) {
+            verdicts.push(await budget.admit(child(id, false)));
+        }
+        expect(verdicts).toEqual(Array.from({ length: 4 }, () => ({ verdict: "run", waitedMs: 0 })));
+        // 4.375 GiB free, less the lead's 0.375 GiB lease: five turns of 0.75 GiB fit, and the sixth waits.
+        expect(await fitting(leadLeased(), false)).toBe(5);
+    });
+
+    test("children of a turn nobody watches keep the person's turn free, and four of them still start", async () => {
+        expect(await fitting(leadLeased(), true)).toBe(4);
+    });
+
+    test("heavy work still waits for a person's turn beside its own cost once the children hold the room", async () => {
+        const budget = leadLeased();
+        for (const id of ["child-1", "child-2", "child-3", "child-4"]) {
+            await budget.admit(child(id, false));
+        }
+        // 1.375 GiB left: a build's own 1 GiB fits, its 1 GiB and a person's turn do not.
+        expect(await budget.admit({ workload: "toolchain", attended: false })).toMatchObject({
+            verdict: "wait",
+            message: "Sandbox memory is low: 1.6 GiB of 6.0 GiB used, and 3.0 GiB held for work that just started",
+        });
+        expect((await budget.snapshot()).freeBytes).toBe(1.375 * GIB);
+    });
 });
 
 test("an abort ends a wait without its deadline", async () => {
@@ -356,7 +412,7 @@ test("work admitted for a turn is not judged a second time at the door, and only
 });
 
 test("two children waiting on one reading: the first takes the room and the second keeps waiting", async () => {
-    const budget = budgetOf(() => box(16, 13.5));
+    const budget = budgetOf(() => box(16, 13.75));
     const [first, second] = await Promise.all([budget.admit({ ...background("a"), wait: {} }), budget.admit({ ...background("b"), wait: {} })]);
     expect(first).toEqual({ verdict: "run", waitedMs: 0 });
     expect(second.verdict).toBe("refuse");
@@ -403,7 +459,7 @@ test("room for a person's turn is dated from the first of an unbroken run of rea
 test("work admitted since counts against every reading in the run, so it can leave no room at all", async () => {
     let now = 0;
     const budget = budgetOf(
-        () => box(10, 8.5),
+        () => box(10, 8.75),
         () => now,
     );
     expect(await budget.roomSince()).toBe(0);
@@ -448,7 +504,7 @@ describe("held work wakes on events", () => {
 
     test("a reservation whose process died frees its room within a holder check, with no event", async () => {
         const running = new Set([4242]);
-        const budget = createResourceBudget({ ...quiet, holderCheckMs: 10, read: async () => box(16, 13.5), alive: (pid) => running.has(pid) });
+        const budget = createResourceBudget({ ...quiet, holderCheckMs: 10, read: async () => box(16, 13.75), alive: (pid) => running.has(pid) });
         expect((await budget.admit({ ...background("holder"), pid: 4242 })).verdict).toBe("run");
         const admitted = budget.admit({ ...background("next"), wait: {} });
         await realYield();
@@ -478,7 +534,7 @@ describe("held work wakes on events", () => {
         await realYield();
         const second = budget.admit({ ...background("second"), wait: { intervalMs: 1, signal: later.signal } });
         await realYield();
-        reading = box(16, 13.5);
+        reading = box(16, 13.75);
         await advanceTimersByTimeAsync(1_000);
         expect((await first).verdict).toBe("run");
         later.abort();

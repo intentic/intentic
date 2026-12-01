@@ -31,32 +31,24 @@ const CDN_LIST = [...PAGE_CDN_HOSTS].join(", ");
 // where a chart's numbers came from, label a mock-up's sample content), so the rules that matter most now come first,
 // and page-tools.integration.test.ts holds each tool's description under that cut.
 
+// Cut by half on 2026-11-30, since every turn with pages on sends it with every request: what the check's own answer,
+// a refused page and each field already say is theirs.
 const PAGE_RULES =
-    "Write one self-contained HTML document with inline <style> and <script> as `html`, or pass `path` to show an HTML file " +
-    "you built in the workspace. Files it names on disk (relative to the file, or absolute; screenshots included) and " +
-    `libraries on ${CDN_LIST} are carried into the page; nothing else loads, since the page reaches no network (its scripts ` +
-    "may still fetch() a data: or blob: URL). Video and audio on disk stream at full quality and seek: name the file in " +
-    '<video src="/abs/take1.mp4" controls>, <audio> or <source> (or as an absolute path in a script\'s list of takes); never ' +
-    "re-encode, base64 or copy a video to the person's computer. Render media in the workspace or your own checkout " +
-    "(.intentic/records/artifacts/ is a good place), not /tmp, which the page cannot stream from, and give each take its own " +
-    "file name: a file plays only while it stays as it was when shown. Its scripts run, sealed off from the chat. " +
-    `${PAGE_LAYOUT_GUIDE} ${PAGE_THEME_GUIDE}`;
+    "Write one self-contained HTML document as `html`, or pass `path` to an HTML file. Files it names on disk and " +
+    `libraries on ${CDN_LIST} are carried in; nothing else loads. Video and audio on disk stream at full quality: name the ` +
+    'file in <video src="/abs/take1.mp4">, <audio> or <source>, never re-encode or base64 it, render it in the workspace ' +
+    `(.intentic/records/artifacts/), not /tmp, one file name per take. ${PAGE_LAYOUT_GUIDE} ${PAGE_THEME_GUIDE}`;
 
 const CHECK_RULE =
-    "Set `check: true` the first time you show anything with scripts or a chart: the page is first laid out in a headless " +
-    "browser, in a frame like the chat's at its width, and you get back a picture, its height and its console (video and " +
-    "audio stay empty there). A page whose scripts throw is not shown: read the errors, fix, and call again. What its " +
-    "scripts throw later in the reader's own chat is told to you while this turn runs.";
+    "Set `check: true` the first time you show anything with scripts or a chart, for a picture of it at the chat's width " +
+    "and its console. A page whose scripts throw is not shown: fix it and call again.";
 
 const SHOW_DESCRIPTION =
-    "Show the user a page right in the chat, drawn inline where your reply continues: a chart, a table, a diagram, a " +
-    "comparison of options, a mock-up, an image collage, whenever it would say more than prose. Call it before the words " +
-    "that go with it. The user already sees the page, so do not announce, describe or restate it: say only what it does not. " +
-    "Charts are a claim: build them from real data you read, never from numbers you guessed, and say where the numbers came " +
-    "from. A mock-up may hold sample content, labelled as sample on the page, so it never reads as measured. " +
-    `${PAGE_RULES} ${CHECK_RULE} To change a page you showed, call again with \`replaces\` set to its id: the earlier one folds ` +
-    "away, so iterating leaves one page behind. Inside the page, `window.intentic.send(text)` sends the chat a message as the " +
-    'user, after their own click: use it for buttons like "Build this one" on a set of mock-ups.';
+    "Show the user a page inline in the chat (a chart, table, diagram, comparison, mock-up, image collage) whenever it " +
+    "says more than prose. Call it before the words that go with it, and say only what it does not. Charts are a claim: " +
+    "build them from real data you read and say where the numbers came from; label a mock-up's sample content as sample. " +
+    `${PAGE_RULES} ${CHECK_RULE} In the page, \`window.intentic.send(text)\` sends the chat a message as the user, after ` +
+    "their own click.";
 
 const ASK_DESCRIPTION =
     "Ask the user something a page answers better than a list of options: pick one of several mock-ups, tune values with " +
@@ -69,20 +61,20 @@ const ASK_DESCRIPTION =
 
 const pageShape = {
     title: z.string().min(1).max(PAGE_TITLE_MAX).describe("A short name for the page."),
-    html: z.string().min(1).max(MAX_INLINE_CHARS).optional().describe("The whole page: one self-contained HTML document."),
+    html: z.string().min(1).max(MAX_INLINE_CHARS).optional().describe("The whole page."),
     path: z
         .string()
         .min(1)
         .optional()
-        .describe("Instead of `html`: an HTML file in the workspace to show, as it is now (later edits to the file do not change what was shown)."),
+        .describe("Instead of `html`: an HTML file, shown as it is now."),
     height: z
         .number()
         .int()
         .min(PAGE_MIN_HEIGHT)
         .max(PAGE_MAX_HEIGHT)
         .optional()
-        .describe("The tallest the frame may grow, in pixels; past it the page scrolls inside the frame. Leave it out to fit the whole page."),
-    check: z.boolean().optional().describe("Lay the page out in a headless browser first and get back a picture of it and its console."),
+        .describe("The frame's most height in pixels before the page scrolls; left out, it fits."),
+    check: z.boolean().optional().describe("Lay it out headless first and get back a picture and its console."),
 };
 
 type PageArgs = {
@@ -255,7 +247,7 @@ const showPageTool = (deps: PageToolsDeps) =>
                 .string()
                 .min(1)
                 .optional()
-                .describe("The id of a page you already showed in this conversation, to draw this one in its place."),
+                .describe("The id of a page you showed, to draw this one in its place."),
         },
         async (args) => {
             const prepared = await preparePage(args, deps, args.replaces);

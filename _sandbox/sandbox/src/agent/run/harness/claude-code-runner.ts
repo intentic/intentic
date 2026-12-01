@@ -1,5 +1,5 @@
 import { mergeHooks, namedHooks, timedHooks } from "../hook-timing.js";
-import { withheldTools } from "./withheld-tools.js";
+import { HIDDEN_SKILLS, withheldTools } from "./withheld-tools.js";
 import type {
     CanUseTool,
     EffortLevel,
@@ -47,6 +47,7 @@ import { roleScopeHooks } from "../../../roles/role-scope.js";
 import { toolAllowlistHooks } from "../../tools/tool-allowlist.js";
 import { coinedTokenHooks } from "../../../privacy/gateway/coined-calls.js";
 import { jsExecutionServer } from "../../../execution/js-tool.js";
+import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import { JS_TOOL_ALIAS, JS_TOOL_NAME } from "../../../seams/js-tool-names.js";
 import { mcpServersOf } from "../../tools/agent-tools.js";
 import { devicesOnDemand, sessionHandle } from "./devices-on-demand.js";
@@ -67,7 +68,7 @@ import { checklistCloseHooks } from "../checklist-close.js";
 import { heldChildrenHooks } from "../../subagents/held-children-close.js";
 import { commandNotesHooks, commandWire } from "../command-turn.js";
 import { PINNED_ENV } from "./pinned-env.js";
-import { reviewHooks } from "./review-findings.js";
+import { reviewHooks, reviewTurn } from "./review-findings.js";
 import { turnCheckHooks } from "../turn-checks.js";
 import { catchUpHooks, stopCatchUp } from "../main-catch-up.js";
 import { settingsHookChangeHooks } from "./settings-hook-gate.js";
@@ -168,13 +169,9 @@ const subagentEnv = (request: HarnessRequest): Record<string, string> => ({
     ...opt("CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH", request.policy.subagentDepth?.toString()),
 });
 
-// Hides CLI skills with no daemon equivalent: loop/schedule need a live process, keybindings-help/update-config target
-// the CLI's own UI, and plugin-authoring writes mods whose panes and status lines nothing draws under the Agent SDK.
-// Keeps the CLI's built-in AGENTS.md loader out of a turn the daemon composes AGENTS.md for (claude-builtins.ts).
-const HEADLESS_SETTINGS: Exclude<NonNullable<Options["settings"]>, string> = {
-    skillOverrides: { loop: "off", schedule: "off", "keybindings-help": "off", "update-config": "off", "plugin-authoring": "off" },
-    ...CLAUDE_INSTRUCTION_FILES,
-};
+// Hides the CLI skills with no daemon equivalent (withheld-tools.ts HIDDEN_SKILLS). Keeps the CLI's built-in AGENTS.md
+// loader out of a turn the daemon composes AGENTS.md for (claude-builtins.ts).
+const HEADLESS_SETTINGS: Exclude<NonNullable<Options["settings"]>, string> = { skillOverrides: HIDDEN_SKILLS, ...CLAUDE_INSTRUCTION_FILES };
 
 // The env keys that decide where the CLI sends a model request: its base URLs, the cloud-provider switches that send
 // it to Bedrock, Vertex or Foundry instead, the unix socket it may dial, and the proxies that see every byte of it.
@@ -248,8 +245,13 @@ const turnEnv = (request: HarnessRequest) => ({
     // cli-kind capability credentials the shell reads, rebuilt every turn; tmux panes get key names, not
     // values.
     ...request.tools.cliEnv,
-    // IS_SANDBOX plus this turn's credential; a custom endpoint withholds the OAuth token for its own bearer.
-    ...harnessEnv(request.credential, { model: request.spec.model, toolSearch: request.policy.toolSearch }),
+    // IS_SANDBOX plus this turn's credential; a custom endpoint withholds the OAuth token for its own bearer. A spawned
+    // child's cache is written at 5 minutes.
+    ...harnessEnv(request.credential, {
+        model: request.spec.model,
+        toolSearch: request.policy.toolSearch,
+        spawned: (request.spec.spawnDepth ?? 0) > 0,
+    }),
     // Output-cleaner spec/holdout the Bash to tmux-run pipeline reads.
     ...cleanerEnv(request),
     // Delegation ceilings this turn overrides, if any, on top of the harness defaults.
@@ -591,7 +593,7 @@ const baseOptions = (
             request.tools.plugins?.map((path) => ({ type: "local" as const, path })),
         ),
         ...reasoningOptions(request),
-        ...opt("disallowedTools", withheldTools(request.policy.disallowedTools)),
+        ...opt("disallowedTools", withheldTools(request.policy.disallowedTools, reviewTurn(request.spec))),
     };
 };
 
@@ -642,7 +644,7 @@ const appHooks = (request: HarnessRequest, push: (event: AgentEvent) => void): P
 };
 
 // A custom MCP tool, not the built-in, since the built-in's picker UI has nowhere to render headless; aliased onto the
-// built-in's name so the model's trained call site still works. alwaysLoad keeps it out of tool search.
+// built-in's name so the model's trained call site still works. Loaded under either loading, kept out of tool search.
 const askServer = (
     conversations: Pick<ConversationActors, "holdings">,
     request: HarnessRequest,
@@ -666,6 +668,7 @@ const askServer = (
                       signal: request.signal,
                       answered: (answered) => syncOnAnswer(conversations, request, push, shell, answered),
                   },
+        loading: toolLoadingOf(request.policy.toolHotSet),
         ask: {
             cards: request.hooks.cards,
             conversationId: request.spec.conversationId,
@@ -919,7 +922,8 @@ export async function* runAgent(
         spawnClaudeCodeProcess: runtimeSpawn(request.spec.isolation?.anchor, request.spec.spawnDepth ?? 0, (data) => {
             stderr += data;
         }),
-        // Backs AskUserQuestion, on every turn: a question an unattended turn asks waits for the owner's answer.
+        // The question card on every turn, standing in for the withheld AskUserQuestion (withheld-tools.ts): a question
+        // an unattended turn asks waits for the owner's answer.
         mcpServers: {
             // External MCP capabilities first, so every daemon-owned server below wins a name collision: a capability
             // whose id is `ui`, `code` or a browser router can't replace the real one. The capability routes refuse
@@ -952,15 +956,14 @@ export async function* runAgent(
                           placement: request.spec.isolation,
                           signal: request.signal,
                           ...(request.tools.secrets === undefined ? {} : { secrets: request.tools.secrets }),
-                      }),
+                      }, toolLoadingOf(request.policy.toolHotSet)),
                   }),
             ...request.tools.sdkServers,
         },
-        // Aliases `Code` beside the built-in, so skills/prompts address the execution backend the way they address
-        // Bash.
+        // The withheld AskUserQuestion's name routes to the card, since the guidance, skills and the CLI's plan-mode
+        // reminder all still name it; `Code` beside the built-in, so skills/prompts address the execution backend the
+        // way they address Bash.
         toolAliases: { AskUserQuestion: "mcp__ui__ask", [JS_TOOL_ALIAS]: JS_TOOL_NAME },
-        // Card renders markdown, so option previews arrive as markdown; pinned since the web-SDK default is HTML.
-        toolConfig: { askUserQuestion: { previewFormat: "markdown" } },
         planModeInstructions:
             "Write the complete, clear, concise plan in your response, then call ExitPlanMode to ask for approval before executing. When you need the user to choose between options, ask with the AskUserQuestion tool rather than writing the choices as plain text.",
         canUseTool: permissionGate(conversations, request, push, shell, documents, prose, posture, posture.approval),

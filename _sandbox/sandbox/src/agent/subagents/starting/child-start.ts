@@ -6,7 +6,7 @@ import type { WorkPlace } from "../../../workload/resource-budget.js";
 import type { ChildRecord, ChildTurnTally } from "../children.js";
 import { spentAsked } from "../child-listing.js";
 import { CHILDREN } from "../child-records.js";
-import { admitChildRoom } from "./child-room.js";
+import { admitChildRoom, type FirstRoom } from "./child-room.js";
 import { BEHIND_MAX_MS, NOT_STARTED } from "../child-words.js";
 import { noteSpawnedChild } from "../subagents.js";
 
@@ -82,7 +82,8 @@ const startWhenFree = async (
 // How long a wait for memory may run before the records are asked again whether the child's model is still askable.
 const STALE_ADMISSION_MS = 30_000;
 
-// Admits one child turn to the box and starts it once its conversation is free, or says in the tally why it did not.
+// Admits one child turn to the box and starts it once its conversation is free, or says in the tally why it did not;
+// `onFirst` hears the room's first verdict (child-room.ts).
 export const admitAndStart = async (
     services: Services,
     childId: string,
@@ -90,9 +91,10 @@ export const admitAndStart = async (
     turn: TurnInput & { conversationId: string },
     where: WorkPlace,
     tally: ChildTurnTally,
+    onFirst?: (first: FirstRoom) => void,
 ): Promise<StartedChildTurn | undefined> => {
     const queuedAt = Date.now();
-    const short = await admitChildRoom(services, childId, kid, where);
+    const short = await admitChildRoom(services, childId, kid, where, onFirst);
     if (short !== undefined) {
         tally.failure = short.refused;
         tally.ceiling = short.ceiling;

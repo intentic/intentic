@@ -39,6 +39,18 @@ test("the credential's own rule answers for Claude, and for nobody else", () => 
     expect(ttlFromCredential("grok", true)).toBeUndefined();
 });
 
+// A spawned child's turn is told "5m" (harness-credentials.ts SPAWNED_CACHE_TTL_ENV), so its subscription no longer
+// writes the hour; a conversation nobody spawned keeps it, and keep-warm prices its refreshes against it.
+test("a spawned child's turn writes five minutes on any first-party credential, and the rule says so", () => {
+    expect(ttlFromCredential("claude", true, true)).toBe(PROMPT_CACHE_5M_MS);
+    expect(ttlFromCredential("claude", false, true)).toBe(PROMPT_CACHE_5M_MS);
+    expect(ttlFromCredential("claude", true, false)).toBe(PROMPT_CACHE_1H_MS);
+    expect(ttlFromCredential("codex", true, true)).toBeUndefined();
+    expect(withCacheTtl(frame({ cachedAt: 1_700_000_000_000 }), "claude", true, true)).toEqual(
+        frame({ cachedAt: 1_700_000_000_000, cacheTtlMs: PROMPT_CACHE_5M_MS }),
+    );
+});
+
 test("a measured lifetime is never overwritten by the rule", () => {
     const measured = frame({ cachedAt: 1_700_000_000_000, cacheTtlMs: PROMPT_CACHE_5M_MS });
     // A 5m bucket on a subscription turn is the truth about that write; the rule's optimistic hour must not replace it.

@@ -192,7 +192,9 @@ flowchart LR
 
 The cold-session trim settings (`coldTrim`, `coldTrimHoldout`, `coldTrimMinTokens`) and optional usage stamps
 (`coldTrimArm`, `coldTrimmed`) support comparing eligible Claude Code follow-ups. `SavingsReport.coldTrim` holds
-the reading when either arm has samples.
+the reading when either arm has samples. The hot-set settings (`toolHotSet`, `toolHotSetHoldout`) and the usage stamps
+`toolHotSetArm` and `toolLookups` (a turn's ToolSearch calls) do the same for which of the daemon's own tools stay
+loaded; `SavingsReport.toolHotSet` holds that reading.
 
 New sandbox settings store no `roleSetups` map: every model job runs on its suggested Low, Medium or High setup, the
 sandbox's own from `CORE_MODEL_ROLES` (`src/models/model-roles.ts`), an extension's from its manifest's

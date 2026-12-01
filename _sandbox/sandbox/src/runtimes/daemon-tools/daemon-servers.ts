@@ -18,6 +18,7 @@ import {
     depsServerFor,
     diagnosticsServerFor,
     type HarnessServersDeps,
+    pagesOffered,
     secretsServerFor,
     subagentsServerFor,
     turnSecretAccess,
@@ -139,7 +140,7 @@ const lateAnswers =
 const doorUiServer = (deps: DaemonServersDeps, turn: DaemonServersTurn, relay: TurnRelay): McpSdkServerConfigWithInstance => {
     const { spec, hooks, signal } = turn.context.base;
     return uiServer({
-        pages: turn.settings.chatPages
+        pages: pagesOffered(turn.settings.chatPages, turn.context)
             ? {
                   workspaceRoot: turn.context.base.tools.pages?.workspaceRoot ?? spec.cwd,
                   mediaKey: turn.context.base.tools.pages?.mediaKey ?? pageMediaKeyPath(deps.config.historyRoot),

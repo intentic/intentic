@@ -5,6 +5,7 @@ import {
     intoHead,
     mcpAppDataScript,
     PAGE_FALLBACK_THEMES,
+    PAGE_THEME_GUIDE,
     PAGE_THEME_VARIABLES,
     pageMediaScript,
     pageMediaSigned,
@@ -70,6 +71,17 @@ describe("sealedPage", () => {
         for (const name of PAGE_THEME_VARIABLES) {
             expect(css).toContain(`${name}:`);
         }
+    });
+
+    // The guide a tool description closes with says each variable once, a colour beside its foreground and the chart
+    // series as a range, so a variable added to the list reaches the agent without spending its full name twice.
+    it("tells the agent every theme variable, a pair and the chart series folded", () => {
+        const said = PAGE_THEME_GUIDE.slice(PAGE_THEME_GUIDE.indexOf(`--`), PAGE_THEME_GUIDE.indexOf(`. A canvas`));
+        expect(said).toBe(
+            `--background, --foreground, --card(-foreground), --muted(-foreground), --border, --input, --ring, ` +
+                `--primary(-foreground), --accent(-foreground), --success, --warning, --danger, --info, --chart-1…5, ` +
+                `--code-background, --radius, --font-sans, --font-mono`,
+        );
     });
 });
 

@@ -4,7 +4,7 @@ import type { McpSdkServerConfigWithInstance } from "@anthropic-ai/claude-agent-
 import { unstubbed } from "@intentic/testing";
 import type { ConversationActors } from "../../../../conversations/actor/conversation-actors.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
-import type { ChildSupervisor } from "../../children.js";
+import { type ChildSpawnSpec, type ChildSupervisor, spawnedNote } from "../../children.js";
 import { subagentWaitServer } from "../subagent-wait.js";
 import { AFTER_WORDS } from "../../starting/child-after.js";
 import { CHILD_BRIEF_WORDS } from "../../starting/child-preamble.js";
@@ -241,6 +241,66 @@ test("spawn says what every child is given already, and passes the siblings name
     await call("tools/call", { name: "spawn", arguments: { prompt: "Build on it", provider: "claude", model: "claude-sonnet-4-6", after: ["sub-x"] } });
     await call("tools/call", { name: "spawn", arguments: { prompt: "Start now", provider: "claude", model: "claude-sonnet-4-6" } });
     expect(asked).toEqual([["sub-x"], undefined]);
+});
+
+// A fan-out went out one spawn call per round trip, about 9 s apart (2026-11-30): `more` starts the rest in the same call,
+// all at once, each on the call's fields with its own over them, and the answer still reports every child.
+test("one spawn with more starts every child at once and reports each, one refused not undoing the rest", async () => {
+    const asked: ChildSpawnSpec[] = [];
+    let running = 0;
+    let most = 0;
+    const children = unstubbed<ChildSupervisor>("children", {
+        spawn: async (spec) => {
+            asked.push(spec);
+            const id = `sub-${asked.length}`;
+            running += 1;
+            most = Math.max(most, running);
+            await new Promise((resolve) => setTimeout(resolve, 5));
+            running -= 1;
+            return spec.prompt === "Port the CLI" ? { ok: false, message: "No such model." } : { ok: true, id };
+        },
+    });
+    const call = await connect(serverWith(children));
+    const reply = await call("tools/call", {
+        name: "spawn",
+        arguments: {
+            prompt: "Port the API",
+            provider: "claude",
+            model: "claude-opus-5-5",
+            effort: "high",
+            after: ["sub-base"],
+            retryOf: "sub-failed",
+            more: [{ prompt: "Port the UI", paths: ["ui"] }, { prompt: "Port the CLI", provider: "codex", model: "gpt-6" }],
+        },
+    });
+
+    expect(most).toBe(3);
+    expect(asked.map((spec) => [spec.prompt, spec.provider, spec.model, spec.effort, spec.after, spec.retryOf, spec.paths])).toEqual([
+        ["Port the API", "claude", "claude-opus-5-5", "high", ["sub-base"], "sub-failed", undefined],
+        // A retry names one child: the rest share every other field, not that one.
+        ["Port the UI", "claude", "claude-opus-5-5", "high", ["sub-base"], undefined, ["ui"]],
+        ["Port the CLI", "codex", "gpt-6", "high", ["sub-base"], undefined, undefined],
+    ]);
+    // SAFETY: the tool answers one JSON text block; `unknown` only narrows JSON.parse's `any` for toEqual to compare.
+    expect(reply.result?.content?.map((block) => JSON.parse(block.text) as unknown)).toEqual([
+        {
+            ok: true,
+            children: [
+                { ok: true, child: "sub-1", note: spawnedNote("sub-1") },
+                { ok: true, child: "sub-2", note: spawnedNote("sub-2") },
+                { ok: false, message: "No such model." },
+            ],
+        },
+    ]);
+});
+
+// The single-child form answers exactly as it did before `more`.
+test("a spawn without more answers its one child as it always did", async () => {
+    const children = unstubbed<ChildSupervisor>("children", { spawn: async () => ({ ok: true, id: "sub-one" }) });
+    const call = await connect(serverWith(children));
+    const reply = await call("tools/call", { name: "spawn", arguments: { prompt: "Port it", provider: "claude", model: "claude-opus-5-5" } });
+    // SAFETY: the tool answers one JSON text block; `unknown` only narrows JSON.parse's `any` for toEqual to compare.
+    expect(reply.result?.content?.map((block) => JSON.parse(block.text) as unknown)).toEqual([{ ok: true, child: "sub-one", note: spawnedNote("sub-one") }]);
 });
 
 // `target` was required although the description says `targets` replaces it, so `{targets: [...]}` failed input validation

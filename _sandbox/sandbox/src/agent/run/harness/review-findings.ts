@@ -11,12 +11,25 @@ import {
     type ReviewLevel,
 } from "@intentic/sandbox-contract/events/review";
 import { opt } from "../../../opt.js";
+import { splitTurnPreamble } from "../../../sessions/vocabulary/prompt-envelope.js";
+import type { TurnSpec } from "../../providers/agent-request.js";
 
 // Claude Code's `/code-review`, with REPORT_FINDINGS pinned on (pinned-env.ts), ends in a ReportFindings call whose
 // input is the review's findings, typed, and prints none of them as prose. Read whole by a PostToolUse hook, since the
 // tool card keeps only a few kilobytes of a call's input, and pushed as the review the chat draws as one card.
 
 const REPORT_FINDINGS_TOOL = "ReportFindings";
+
+// Its schema (~2.4k characters) is listed on every turn whatever REPORT_FINDINGS says (CLI 0.3.332, measured
+// 2026-11-30), so only a turn that runs a review keeps it (withheld-tools.ts): one whose words open with `/code-review`
+// (a published command, or one typed before the CLI's list was learned, which reaches the model as prose for it to call
+// the skill), or a fresh session opened to judge another conversation's work (TurnSpec.reviewScope). Elsewhere a review
+// the model starts on its own reports as prose, as `/code-review` does without the tool.
+const REVIEW_COMMAND = "code-review";
+const REVIEW_WORDS = /^\/code-review(?:\s|$)/u;
+
+export const reviewTurn = (spec: Pick<TurnSpec, "prompt" | "command" | "reviewScope">): boolean =>
+    spec.command === REVIEW_COMMAND || spec.reviewScope !== undefined || REVIEW_WORDS.test(splitTurnPreamble(spec.prompt).words.trimStart());
 
 // Read loosely: a CLI that renames an enum's spelling should cost a chip on the card, never the card.
 export const ReportFindingsInputSchema = z.object({

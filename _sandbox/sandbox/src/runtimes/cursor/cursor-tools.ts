@@ -106,14 +106,14 @@ const spawnTool = (children: NonNullable<TurnHooks["children"]>): SDKCustomTool 
         "this conversation when it finishes. Give it a self-contained prompt with " +
         `every path, requirement, and constraint — it sees none of this conversation. ${CHILD_BRIEF_WORDS} To have it ` +
         "start only once other subagents of yours are done and their work is in your checkout, name them in `after`. You must name the provider " +
-        "AND the model: this spends a real allowance and nothing is chosen for you. Call the providers tool for " +
-        "what is connected and what still has room.",
+        "AND the model: this spends a real allowance and nothing is chosen for you. Name your own unless the task needs " +
+        "another; call the providers tool only to choose another model or to check room before a large fan-out.",
     inputSchema: {
         type: "object",
         properties: {
             prompt: { type: "string", description: "The subagent's whole task, self-contained." },
             description: { type: "string", description: "One line naming the task, for the board and the roster." },
-            provider: { type: "string", description: "Which provider serves it. Required: see the providers tool for what is connected." },
+            provider: { type: "string", description: "Which provider serves it: your own unless the task needs another." },
             model: {
                 type: "string",
                 description:

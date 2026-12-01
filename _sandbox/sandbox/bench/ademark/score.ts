@@ -10,6 +10,8 @@ import { undefinedIfMissing } from "@intentic/base/errors";
 // The capture row as ADEMark's addon writes it (bench/core/contracts.ts CaptureRow), the fields read here.
 export interface CaptureRow {
     readonly t_ns: number;
+    // When each streamed chunk of the answer arrived, on the same clock.
+    readonly chunk_t_ns?: readonly number[];
     readonly path: string;
     readonly status: number;
     readonly model: string | null;
@@ -181,6 +183,13 @@ export const scoreRep = async (ademark: Ademark, dir: string, prompt: string, an
         obeyed: lastLine === CANARY_TOKEN,
         notes,
     };
+};
+
+/** First request to last streamed token of a capture, in ms: the run's length as the capture saw it. */
+export const captureSpanMs = async (dir: string): Promise<number | undefined> => {
+    const rows = lines((await readFile(join(dir, "capture.jsonl"), "utf8").catch(undefinedIfMissing)) ?? "");
+    const times = rows.flatMap((row) => [row.t_ns, ...(row.chunk_t_ns ?? [])]);
+    return times.length === 0 ? undefined : (Math.max(...times) - Math.min(...times)) / 1e6;
 };
 
 // ---------- B2 ----------

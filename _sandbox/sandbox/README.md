@@ -420,7 +420,9 @@ flowchart LR
   (`agent/models/title-namer.ts`). The visible title keeps its action; a separate category supplies the board's tint
   and glyph. The naming pass rejects bare labels and oversized replies through the helper's fallback chain. On a
   later turn it can repair an old bare automatic title from the opening request; useful model and plan titles keep
-  their rank, and a person's explicit rename is never changed automatically.
+  their rank, and a person's explicit rename is never changed automatically. An opening message under five words, or
+  one that only greets, asks no model: its title stays the words cut to a line, and the first later turn with enough
+  to say names the conversation from both messages (2026-11-30; a "hi" cost a side call on every new chat).
 - A helper job (a session title, a land's commit subject, the safety judge's verdict, the chat router's pick) is a
   sealed request on the same seam (`agent/run/sealed/sealed-request.ts`): the runtime's own arm plans it and its own loop
   runs it, with `policy.sealed` (`agent/providers/agent-request.ts`) withholding every tool, server, instruction file
@@ -580,7 +582,7 @@ flowchart LR
   notices by level, `info` dropped as the CLI shows it only in transcript mode. A line tied to a tool call is that call's
   status entry until its result. Hook lifecycle messages are not requested.
 - Pages in chat (`agent/pages/`, 2026-10-07): the Claude Code loop's `ui` server carries `show_page` and `ask_page`
-  beside `ask`, unless settings `chatPages` is off. A page is one HTML document, written inline or named by path.
+  beside `ask`, unless settings `chatPages` is off or the turn is a spawned child's, which nobody watches. A page is one HTML document, written inline or named by path.
   The files it names on disk, and libraries on the CDNs in `page-assets.ts`, are carried into it as data. Video and
   audio on disk are too large for that, so they stream (`page-media.ts`, 2026-11-12): a file a `<video>`, `<audio>`
   or `<source>` names (or a script names by absolute path) must sit inside the workspace or the turn's own checkout
@@ -610,7 +612,9 @@ flowchart LR
 - Code reviews in chat (2026-10-17): a harness's own reviewer, typed as a slash command or asked from a Review press,
   ends in one typed `review` event (`sandbox-contract/events/review.ts`) the chat draws as a card. Claude Code's
   `/code-review` runs with `CLAUDE_CODE_REPORT_FINDINGS` pinned on (`agent/run/harness/pinned-env.ts`), so it reports through
-  its ReportFindings tool, read whole by a PostToolUse hook (`agent/run/harness/review-findings.ts`). Codex's `/review` is
+  its ReportFindings tool, read whole by a PostToolUse hook (`agent/run/harness/review-findings.ts`). Only a turn that
+  runs a review keeps that tool in its list (`/code-review` as its words, or a fresh session judging other work); every
+  other turn withholds it (`withheld-tools.ts`), and a review the model starts there reports in prose. Codex's `/review` is
   published beside the thread's skills and sent as `review/start`; its exitedReviewMode text is split into the prose
   the bubble shows and the findings the card draws (`runtimes/codex/commands/codex-commands.ts`). OpenCode's `/review` is its own
   command and answers in prose. A turn whose words open with a published command sends them first, its notes riding

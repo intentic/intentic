@@ -7026,7 +7026,11 @@
             "coldTrimDescription": "Quand une longue conversation reprend après l'expiration de son cache, la reprendre avec les anciennes sorties d'outils effacées, chacune accompagnée d'une note expliquant comment la récupérer. Chaque message et appel d'outil est conservé.",
             "coldTrimShort": "Élaguée",
             "coldTrimWhole": "Complète",
-            "ofConversationsResumeWhole": "des conversations reprennent en entier"
+            "ofConversationsResumeWhole": "des conversations reprennent en entier",
+            "hotSet": "Ne garder chargés que les outils Intentic essentiels",
+            "hotSetDescription": "N'envoyer à chaque requête que les outils Intentic que l'agent utilise de lui-même (lancer des sous-agents et les attendre, exécuter du code, vous poser une question). Les autres (pages, surveillances, pilotage des sous-agents) se chargent quand l'agent les cherche.",
+            "hotSetShort": "Essentiels",
+            "ofConversationsLoadAllIntentic": "des conversations chargent tous les outils Intentic d'emblée"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Appliquer le travail terminé directement à l'espace de travail, en changements non committés.",
@@ -8826,7 +8830,8 @@
                 "openedWithListing": "Premiers tours ayant listé des dossiers",
                 "openingPrompt": "Jetons de prompt par requête",
                 "openingWrite": "Prompt réécrit à chaque relance",
-                "outputReached": "Sortie qui parvient à l'agent"
+                "outputReached": "Sortie qui parvient à l'agent",
+                "toolLookups": "Recherches d'outils par tour"
             },
             "more": "{pct} % de plus",
             "moreWouldSettle": {
@@ -8847,7 +8852,8 @@
                 "failedCalls": "Environ {count} appels échoués de moins jusqu'ici.",
                 "openedWithListing": "Environ {count} premiers tours de moins ont listé des dossiers jusqu'ici.",
                 "openingPrompt": "Environ {count} jetons de prompt en moins jusqu'ici.",
-                "openingWrite": "Environ {count} jetons de prompt réécrits en moins jusqu'ici."
+                "openingWrite": "Environ {count} jetons de prompt réécrits en moins jusqu'ici.",
+                "toolLookups": "Environ {count} recherches d'outils en moins jusqu'ici."
             },
             "tooEarly": "Trop tôt pour le dire",
             "without": "Sans"
@@ -11948,7 +11954,8 @@
                 "openingSearches": "{pct} % de recherches en moins avant d'ouvrir un fichier",
                 "openingWrite": "{pct} % de prompt réécrit en moins",
                 "outputReached": "{pct} % de sortie en moins parvenant à l'agent",
-                "searchCalls": "{pct} % de recherches en moins"
+                "searchCalls": "{pct} % de recherches en moins",
+                "toolLookups": "{pct} % de recherches d'outils en moins"
             },
             "higher": {
                 "callsBeforeTarget": "{pct} % d'étapes en plus jusqu'au bon fichier",
@@ -11958,7 +11965,8 @@
                 "openingSearches": "{pct} % de recherches en plus avant d'ouvrir un fichier",
                 "openingWrite": "{pct} % de prompt réécrit en plus",
                 "outputReached": "{pct} % de sortie en plus parvenant à l'agent",
-                "searchCalls": "{pct} % de recherches en plus"
+                "searchCalls": "{pct} % de recherches en plus",
+                "toolLookups": "{pct} % de recherches d'outils en plus"
             }
         },
         "explainers": {

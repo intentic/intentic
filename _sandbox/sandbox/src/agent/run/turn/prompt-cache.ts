@@ -32,19 +32,21 @@ export const ttlFromCacheCreation = (buckets: CacheCreationBuckets | undefined):
 // limits, 5 minutes on an API key, Bedrock, Vertex or Foundry". Optimistic in the one corner the CLI can see and we
 // cannot (a subscription past its usage limits writes 5m entries), which any later measured bucket corrects.
 // `claude` is the only provider Anthropic itself serves: a translator or minted endpoint wears an Anthropic-shaped API
-// over its own vendor's cache, whose lifetime nobody publishes.
-export const ttlFromCredential = (provider: string, oauth: boolean): number | undefined =>
-    !providerHas(provider, "firstPartyAnthropic") ? undefined : oauth ? PROMPT_CACHE_1H_MS : PROMPT_CACHE_5M_MS;
+// over its own vendor's cache, whose lifetime nobody publishes. A spawned child's turn sets that variable to "5m"
+// (harness-credentials.ts SPAWNED_CACHE_TTL_ENV), so its subscription writes 5-minute entries as an API key does; a
+// conversation nobody spawned keeps the hour, which is what keep-warm's budget is priced against (claude-warm.ts).
+export const ttlFromCredential = (provider: string, oauth: boolean, spawned = false): number | undefined =>
+    !providerHas(provider, "firstPartyAnthropic") ? undefined : oauth && !spawned ? PROMPT_CACHE_1H_MS : PROMPT_CACHE_5M_MS;
 
 type ContextUsageFrame = Extract<AgentEvent, { kind: "context_usage" }>;
 
 // Finishes a frame the runtime could only half-fill. The pair travels whole or not at all: an instant with no lifetime
 // names no deadline, so a provider whose rule nobody publishes loses the instant along with the TTL it never had.
-export const withCacheTtl = (frame: ContextUsageFrame, provider: string, oauth: boolean): ContextUsageFrame => {
+export const withCacheTtl = (frame: ContextUsageFrame, provider: string, oauth: boolean, spawned = false): ContextUsageFrame => {
     if (frame.cachedAt === undefined || frame.cacheTtlMs !== undefined) {
         return frame;
     }
-    const ttlMs = ttlFromCredential(provider, oauth);
+    const ttlMs = ttlFromCredential(provider, oauth, spawned);
     if (ttlMs !== undefined) {
         return { ...frame, cacheTtlMs: ttlMs };
     }

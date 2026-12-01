@@ -18,6 +18,8 @@ export interface ExperimentReadings {
     readonly toolSearch: { readonly arm: boolean | undefined };
     readonly stablePrompt: { readonly arm: boolean | undefined };
     readonly coldTrim: { readonly arm: boolean | undefined; readonly cleared?: number | undefined } | undefined;
+    // Undefined where the turn has no tool search to defer the daemon's own tools behind (decide/turn-premise.ts).
+    readonly toolHotSet: { readonly arm: boolean | undefined };
 }
 
 interface Experiment<Reading> {
@@ -71,6 +73,14 @@ export const EXPERIMENTS: { readonly [K in keyof ExperimentReadings]: Experiment
         on: (settings) => settings.coldTrim,
         holdout: (settings) => settings.coldTrimHoldout,
         stamps: (reading) => ({ ...opt("coldTrimArm", reading?.arm), ...opt("coldTrimmed", reading?.cleared) }),
+    },
+    // Only the daemon's hot tools loaded and the rest of their servers behind ToolSearch (the arm), against every one of
+    // them loaded (the holdout). Native Claude turns with tool search on (engines/tool-loading.ts).
+    toolHotSet: {
+        salt: "tool-hot-set",
+        on: (settings) => settings.toolHotSet,
+        holdout: (settings) => settings.toolHotSetHoldout,
+        stamps: ({ arm }) => opt("toolHotSetArm", arm),
     },
 };
 

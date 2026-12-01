@@ -168,6 +168,7 @@ const sharedContext = (
     settings,
     conversationTurns: runtime.conversationTurns,
     ...opt("toolSearch", premise.toolSearch),
+    ...opt("toolHotSet", premise.toolHotSet),
     ...opt("compacted", compactedSinceLastTurn(facts.entry, runtime.conversationTurns) ? true : undefined),
     ...opt("contextTrim", trim),
 });
@@ -185,6 +186,7 @@ const experimentsOf = (
         toolSearch: { arm: premise.arms.toolSearch },
         stablePrompt: { arm: premise.arms.stablePrompt },
         coldTrim: undefined,
+        toolHotSet: { arm: premise.arms.toolHotSet },
     });
 
 // What the turn does not reach, and why: the role holds back the accounts it does not speak through and what its

@@ -95,6 +95,14 @@ test("a decorated frame takes both rewrites, and neither touches the other's kin
         cachedAt: 100,
         cacheTtlMs: 3_600_000,
     });
+    // The same subscription on a spawned child's turn, which writes five minutes (harness-credentials.ts).
+    expect(decorateFrame({ kind: "context_usage", tokens: 1, contextWindow: 9, cachedAt: 100 }, { ...turn, spawned: true })).toStrictEqual({
+        kind: "context_usage",
+        tokens: 1,
+        contextWindow: 9,
+        cachedAt: 100,
+        cacheTtlMs: 300_000,
+    });
 });
 
 const suppressions: [string, AgentEvent, boolean, boolean][] = [

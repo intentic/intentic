@@ -11,9 +11,10 @@ import { CAPTURE, startCapture } from "./capture.js";
 import { remove } from "./docker.js";
 import { sleep } from "@intentic/base/async";
 import { type C1Grade, fillCodes, gradeC1, handoffCodes } from "./grade.js";
-import { intenticArm } from "./intentic-arm.js";
+import { overlayDevNote, snapshotDev } from "./dev-overlay.js";
+import { intenticArm, type SettingValue } from "./intentic-arm.js";
 import { report, type Row } from "./results-table.js";
-import { type Ademark, anatomy, loadAdemark, scoreRep } from "./score.js";
+import { type Ademark, anatomy, captureSpanMs, loadAdemark, scoreRep } from "./score.js";
 
 // ADEMark v1's Track B (B1-B4) and C1 for Intentic as shipped, beside Claude Code alone, with ADEMark's own prompts,
 // arena, capture addon and token-scoring code (see README "ADEMark"). Spends real tokens on the credential given.
@@ -40,6 +41,14 @@ interface Options {
     readonly image: string;
     readonly seed: string;
     readonly keep: boolean;
+    // A dev snapshot (or the checkout) whose dists the Intentic arm runs instead of the image's (dev-overlay.ts).
+    readonly dev: string | undefined;
+    // Only copy this checkout's current dists into this folder, and stop.
+    readonly snapshotDev: string | undefined;
+    // Built-in extensions whose own build the snapshot carries too (`--extensions network`).
+    readonly extensions: readonly string[];
+    // Sandbox settings the Intentic arm pins before its first turn (`--settings toolHotSetHoldout=0`).
+    readonly settings: Readonly<Record<string, SettingValue>> | undefined;
 }
 
 const parseArgs = (argv: readonly string[]): Options => {
@@ -63,7 +72,20 @@ const parseArgs = (argv: readonly string[]): Options => {
         // Published in manifest.json after the run, so anyone can regenerate the handoff codes (TASKS.md §1).
         seed: flags.get("seed") ?? randomBytes(16).toString("hex"),
         keep: flags.get("keep") === "true",
+        dev: flags.get("dev"),
+        snapshotDev: flags.get("snapshot-dev"),
+        extensions: list("extensions", ""),
+        settings: settingsOf(list("settings", "")),
     };
+};
+
+// `key=value` pairs; a value that reads as JSON (a number, true, false) is taken as that, anything else as text.
+const settingsOf = (pairs: readonly string[]): Record<string, SettingValue> | undefined => {
+    if (pairs.length === 0) {
+        return undefined;
+    }
+    const parsed = (text: string): SettingValue => (/^(true|false|-?\d+(\.\d+)?)$/.test(text) ? JSON.parse(text) : text);
+    return Object.fromEntries(pairs.map((pair) => [pair.slice(0, pair.indexOf("=")), parsed(pair.slice(pair.indexOf("=") + 1))]));
 };
 
 const exists = (path: string): Promise<boolean> =>
@@ -96,7 +118,10 @@ const prepareArena = async (ademark: string): Promise<string> => {
 
 const prompt = async (ademark: string, task: string): Promise<string> => (await readFile(join(ademark, "tasks", task, "prompt.md"), "utf8")).trim();
 
-const armFor = (name: string, input: { token: string; caPath: string; arena: string; image: string }): Arm => {
+const armFor = (
+    name: string,
+    input: { token: string; caPath: string; arena: string; image: string; dev: string | undefined; settings: Readonly<Record<string, SettingValue>> | undefined },
+): Arm => {
     if (name === "intentic") {
         return intenticArm(input);
     }
@@ -137,19 +162,25 @@ const runPromptTest = async (context: Context, arm: Arm, test: "B1" | "B3"): Pro
 const runBuild = async (context: Context, arm: Arm, test: "C1" | "C1-solo"): Promise<void> => {
     const codes = handoffCodes(context.options.seed);
     const text = fillCodes(await prompt(context.ademark.dir, test === "C1" ? "C1-orchestrated-build" : "C1-solo"), codes);
-    // A build changes the arena, so every build starts on a fresh container: C1-solo after C1 would find the work merged.
-    await arm.start();
-    await context.capture.reset();
-    const turn = await arm.send(text, { capMs: C1_CAP_MS, quietMs: C1_QUIET_MS });
-    const dir = join(context.options.out, arm.name, test);
-    await context.capture.collect(dir);
-    const score = await scoreRep(context.ademark, dir, text, turn.answer);
-    const main = join(dir, "main");
-    await arm.exportMain(main);
-    const grade: C1Grade = await gradeC1({ repo: main, pristine: join(context.ademark.dir, "arena"), codes });
-    await writeFile(join(dir, "grade.json"), `${JSON.stringify(grade, null, 2)}\n`);
-    await context.record({ arm: arm.name, test, rep: 1, done: turn.done, wallMs: turn.wallMs, score, anatomy: null, grade });
-    process.stdout.write(`${arm.name} ${test}: shipped ${grade.shipped}/5 in ${Math.round(turn.wallMs / 1000)} s, total ${score.total}, $${score.usd?.toFixed(2) ?? "?"}\n`);
+    for (let rep = 1; rep <= context.options.reps; rep += 1) {
+        // A build changes the arena, so every build starts on a fresh container: a second run, or C1-solo after C1,
+        // would otherwise find the work merged.
+        await arm.start();
+        await context.capture.reset();
+        const turn = await arm.send(text, { capMs: C1_CAP_MS, quietMs: C1_QUIET_MS });
+        const dir = join(context.options.out, arm.name, `${test}-${rep}`);
+        await context.capture.collect(dir);
+        const score = await scoreRep(context.ademark, dir, text, turn.answer);
+        const main = join(dir, "main");
+        await arm.exportMain(main);
+        const grade: C1Grade = await gradeC1({ repo: main, pristine: join(context.ademark.dir, "arena"), codes });
+        await writeFile(join(dir, "grade.json"), `${JSON.stringify(grade, null, 2)}\n`);
+        // ADEMark reads a C1 run's end from the capture, so the quiet wait before grading is not part of it; the same
+        // clock for every arm.
+        const wallMs = (await captureSpanMs(dir)) ?? turn.wallMs;
+        await context.record({ arm: arm.name, test, rep, done: turn.done, wallMs, score, anatomy: null, grade });
+        process.stdout.write(`${arm.name} ${test} rep ${rep}: shipped ${grade.shipped}/5 in ${Math.round(wallMs / 1000)} s, total ${score.total}, $${score.usd?.toFixed(2) ?? "?"}\n`);
+    }
 };
 
 // C1-solo is the Bare CLI's alone (TASKS.md: the single-agent baseline of the orchestration tax).
@@ -165,6 +196,10 @@ const runTests = async (context: Context, arm: Arm): Promise<void> => {
 
 const main = async (): Promise<void> => {
     const options = parseArgs(process.argv.slice(2));
+    if (options.snapshotDev !== undefined) {
+        process.stdout.write(`${overlayDevNote(await snapshotDev(options.snapshotDev, options.extensions), options.snapshotDev)}\n`);
+        return;
+    }
     const token = process.env["CLAUDE_CODE_OAUTH_TOKEN"];
     if (token === undefined || token === "") {
         throw new Error("CLAUDE_CODE_OAUTH_TOKEN is required: both arms' turns run on it (claude setup-token prints one)");
@@ -183,7 +218,7 @@ const main = async (): Promise<void> => {
     const versions: Record<string, string> = {};
     try {
         for (const name of options.arms) {
-            const arm = armFor(name, { token, caPath: capture.caPath, arena, image: options.image });
+            const arm = armFor(name, { token, caPath: capture.caPath, arena, image: options.image, dev: options.dev, settings: options.settings });
             await arm.start();
             versions[arm.name] = await arm.version();
             try {
@@ -195,7 +230,7 @@ const main = async (): Promise<void> => {
             }
         }
     } finally {
-        const manifest = { ademark: ADEMARK_SHA, image: options.image, versions, seed: options.seed, codes: handoffCodes(options.seed), reps: options.reps };
+        const manifest = { ademark: ADEMARK_SHA, image: options.image, dev: options.dev ?? null, settings: options.settings ?? null, versions, seed: options.seed, codes: handoffCodes(options.seed), reps: options.reps };
         await writeFile(join(options.out, "manifest.json"), `${JSON.stringify(manifest, null, 2)}\n`);
         if (!options.keep) {
             await remove(CAPTURE);

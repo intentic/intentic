@@ -1,6 +1,8 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { REVIEW_TEXT_MAX } from "@intentic/sandbox-contract/events/review";
-import { ReportFindingsInputSchema, reviewHooks, reviewOfReport } from "./review-findings.js";
+import { ReportFindingsInputSchema, reviewHooks, reviewOfReport, reviewTurn } from "./review-findings.js";
+import { composeWirePrompt } from "../../prompt/turn-preamble.js";
+import { LANDING_CHECKS_NOTE } from "../../prompt/checks-note.js";
 
 // The ReportFindings input as Claude Code 2.1.302's tool schema spells it.
 const REPORT = {
@@ -69,4 +71,21 @@ test("the hook pushes the review once the call is made, and nothing for an input
     await callHook(hooks, { findings: "none" });
     expect(pushed).toHaveLength(1);
     expect(pushed[0]).toMatchObject({ kind: "review", review: { source: "claude", level: "high" } });
+});
+
+test("a review turn is /code-review typed as the words, or a fresh session judging other work", () => {
+    expect(reviewTurn({ prompt: "/code-review", command: "code-review" })).toBe(true);
+    // A command list not learned yet leaves `command` unset; the words still say it, behind the daemon's notes too.
+    expect(reviewTurn({ prompt: "/code-review high src/" })).toBe(true);
+    const behindNotes = composeWirePrompt([LANDING_CHECKS_NOTE], "/code-review");
+    expect(behindNotes.startsWith("/code-review")).toBe(false);
+    expect(reviewTurn({ prompt: behindNotes })).toBe(true);
+    expect(reviewTurn({ prompt: "look this over", reviewScope: "git diff a..b" })).toBe(true);
+});
+
+test("an ordinary turn, or one that only mentions a review, is not a review turn", () => {
+    expect(reviewTurn({ prompt: "hi" })).toBe(false);
+    expect(reviewTurn({ prompt: "please run /code-review later" })).toBe(false);
+    expect(reviewTurn({ prompt: "/code-reviewer" })).toBe(false);
+    expect(reviewTurn({ prompt: "/compact", command: "compact" })).toBe(false);
 });

@@ -11,7 +11,6 @@ import { testConfig } from "../../../../env.config.testing.js";
 import { FIRST_RECHECK_MS } from "../../../providers/claude/claude-seat-check.js";
 import { BACK_ON, memorySeats, scriptedSeatCheck, STILL_OFF } from "../../../providers/claude/claude-seat-check.testing.js";
 import { UNATTENDED_ACCOUNTS_TITLE } from "../../../../roles/roles.js";
-import { LANDING_CHECKS_NOTE } from "../../../prompt/checks-note.js";
 import type { AgentRequest, TurnPolicy, TurnSpec } from "../../../providers/agent-request.js";
 import { composeWirePrompt, ownCheckoutNote, sharedTreeNote } from "../../../prompt/turn-preamble.js";
 import type { TurnContext } from "../../../providers/adapter.js";
@@ -509,11 +508,13 @@ const conversationAt = (fields: { readonly turns: number; readonly compactedTurn
             }),
     });
 
-test("what checks the work is named on a conversation's opening message", async () => {
+// These services' workspace declares no repository checks, so no turn of theirs hears the note, its opening message
+// included; when it is sent, to which runtime, and that it comes back after a compaction is turn-facts.integration.test.ts's.
+test("a workspace whose repositories declare no end-of-turn check is not told of them, even on its opening message", async () => {
     const plan = await planTurn(harnessServices(), turn(), context);
 
-    expect(wire(plan)).toContain(LANDING_CHECKS_NOTE_HEADER);
-    expect(wire(plan)).toContain("Nothing holds your work back: you decide when it is done. When you finish in a checkout of your own");
+    expect(wire(plan)).not.toContain(LANDING_CHECKS_NOTE_HEADER);
+    expect(wire(plan)).not.toContain("Nothing holds your work back: you decide when it is done.");
 });
 
 test("a follow-up is not charged for it again: the note stands in the session's own history", async () => {
@@ -526,12 +527,12 @@ test("a follow-up is not charged for it again: the note stands in the session's 
     expect(wire(plan)).toBe("do the thing");
 });
 
-test("a turn whose conversation was just compacted is told again: its history no longer holds the note", async () => {
+test("a turn whose conversation was just compacted is not told of checks its workspace does not declare either", async () => {
     const services = harnessServices({ agents: conversationAt({ turns: 4, compactedTurn: 3 }) });
 
     const plan = await planTurn(services, turn({ conversationId: "conv-2" }), context);
 
-    expect(wire(plan)).toContain(LANDING_CHECKS_NOTE_HEADER);
+    expect(wire(plan)).not.toContain(LANDING_CHECKS_NOTE_HEADER);
 });
 
 test("a compaction three turns back does not earn the note on every turn since", async () => {
@@ -1081,20 +1082,21 @@ test("a main-tree turn is told its root is the shared checkout, on its opening m
     const plan = await planTurn(codexServices(), turn({ agent: "codex" }), context);
 
     // Its root is the shared checkout and nothing lands, which the system block no longer claims either way.
-    expect(wire(plan)).toBe(composeWirePrompt([sharedTreeNote("/nowhere/turn-plan"), LANDING_CHECKS_NOTE], "do the thing"));
+    expect(wire(plan)).toBe(composeWirePrompt([sharedTreeNote("/nowhere/turn-plan")], "do the thing"));
 });
 
-test("every runtime is told what runs after its work lands, on the main tree or in its own worktree", async () => {
+test("no runtime is told of end-of-turn checks its workspace does not declare, on the main tree or in its own worktree", async () => {
     const isolated: TurnContext = { ...context, localCwd: `${HISTORY_ROOT}/worktrees/abc/work`, effectiveCwd: `${HISTORY_ROOT}/worktrees/abc/work` };
 
-    // No runtime runs a check at its end any more, the Claude Code loop included, so every one is told the same thing.
+    // Every runtime is told the same thing about checks (turn-facts.integration.test.ts sends it to each where they run):
+    // here, in a workspace that declares none, nothing.
     for (const plan of [
         await planTurn(harnessServices(), turn(), context),
         await planTurn(harnessServices(), turn(), isolated),
         await planTurn(codexServices(), turn({ agent: "codex" }), context),
         await planTurn(codexServices(), turn({ agent: "codex" }), isolated),
     ]) {
-        expect(wire(plan)).toContain(LANDING_CHECKS_NOTE_HEADER);
+        expect(wire(plan)).not.toContain(LANDING_CHECKS_NOTE_HEADER);
         expect(wire(plan)).not.toContain("Do not run or announce them yourself");
     }
 });

@@ -117,6 +117,9 @@ export interface TurnContext {
     // Whether the CLI defers connected tools' schemas behind its tool search (decide/turn-premise.ts); undefined leaves
     // the CLI's own rule.
     readonly toolSearch?: boolean;
+    // Only the hot tools of the daemon's own servers loaded, the rest deferred behind that tool search
+    // (engines/tool-loading.ts); undefined loads them all.
+    readonly toolHotSet?: boolean;
     // The CLI compacted this conversation's session since its last turn: what the history said before is a summary now.
     readonly compacted?: boolean;
     // What the model's declared window will not pay for (context-trim.ts), resolved once above everything that reads

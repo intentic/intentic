@@ -16,7 +16,7 @@ import { memoryFleet } from "../../conversations/registry/agents-registry.testin
 import { brokerSliceFake } from "../../capabilities/broker/broker-slice.testing.js";
 import { testTurnMounts } from "../tools/turn-mounts.testing.js";
 import { workspaceSetup } from "../../workspace/layout/workspace-setup.js";
-import { LANDING_CHECKS_NOTE } from "./checks-note.js";
+import { declareAdoptedChecks } from "../../rules/repo-checks.testing.js";
 import type { AgentRequest } from "../providers/agent-request.js";
 import type { TurnContext } from "../providers/adapter.js";
 import { planTurn } from "../run/turn/turn-plan.js";
@@ -31,9 +31,6 @@ import { LANDING_CHECKS_NOTE_TITLE, preambleNotes, stripTurnPreamble } from "../
 
 // Where a turn here parks its cards: one fleet's actors.
 const cards = parkedCards(memoryFleet().conversations);
-
-// What every opening message is told of the checks that run after its work lands, with the main tree passing.
-const OPENING_CHECKS_NOTE = LANDING_CHECKS_NOTE;
 
 // Pins the four turn-plan gates around the workspace map (the generator itself has its own suite): off must mean off,
 // sent once per conversation, honoured on every runtime, and built against the run's actual tree, not the shared
@@ -157,9 +154,9 @@ test("an opt-in that is off adds nothing at all", async () => {
 
     const prompt = await promptOf(servicesIn(root, { workspaceMap: false }), { prompt: "do the thing" } as AgentTurn, contextIn(root));
 
-    // Where its files live and the checks note are every opening message's, map or no map; nothing of the map's own
-    // rides beside them.
-    expect(prompt).toBe(composeWirePrompt([sharedTreeNote(root), OPENING_CHECKS_NOTE], "do the thing"));
+    // Where its files live is every opening message's, map or no map (and the checks note, in a project that declares
+    // end-of-turn checks, which this one does not); nothing of the map's own rides beside it.
+    expect(prompt).toBe(composeWirePrompt([sharedTreeNote(root)], "do the thing"));
 });
 
 test("a follow-up in the same conversation is not charged for the map again", async () => {
@@ -238,7 +235,7 @@ test("a role that drops the map gets none of it, however the sandbox is set", as
 
     expect(plan).toMatchObject({ ok: true });
     const request = (plan as { request: AgentRequest }).request;
-    expect(composeWirePrompt(request.spec.notes ?? [], request.spec.prompt)).toBe(composeWirePrompt([sharedTreeNote(root), OPENING_CHECKS_NOTE], "do the thing"));
+    expect(composeWirePrompt(request.spec.notes ?? [], request.spec.prompt)).toBe(composeWirePrompt([sharedTreeNote(root)], "do the thing"));
     expect(plan).not.toHaveProperty("experiments.mapArm");
 });
 
@@ -246,8 +243,10 @@ test("a role that drops the map gets none of it, however the sandbox is set", as
 // with a header the parser doesn't know.
 test("the map strips back off the stored message, and the chat is given a row for it", async () => {
     const root = await projectAt("wsmap-strip-", "shared");
+    // A project running an end-of-turn check, so the checks note rides too and its header is parsed back off as well.
+    const adoptedChecks = declareAdoptedChecks(root, [{ when: "turn", run: "pnpm test" }]);
 
-    const prompt = await promptOf(servicesIn(root, { workspaceMap: true }), { prompt: "do the thing" } as AgentTurn, contextIn(root));
+    const prompt = await promptOf(servicesIn(root, { workspaceMap: true, adoptedChecks }), { prompt: "do the thing" } as AgentTurn, contextIn(root));
 
     expect(stripTurnPreamble(prompt)).toBe("do the thing");
     expect(preambleNotes(prompt).map((note) => note.title)).toEqual([WORKTREE_NOTE_TITLE, "Map of this project", LANDING_CHECKS_NOTE_TITLE]);

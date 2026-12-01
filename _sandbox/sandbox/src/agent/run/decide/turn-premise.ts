@@ -59,6 +59,7 @@ export interface TurnPremise {
         readonly map: boolean | undefined;
         readonly toolSearch: boolean | undefined;
         readonly stablePrompt: boolean | undefined;
+        readonly toolHotSet: boolean | undefined;
     };
     // Whether the CLI defers connected tools' schemas behind its tool search; undefined leaves the CLI's own rule, on a
     // turn the switch does not reach.
@@ -66,6 +67,9 @@ export interface TurnPremise {
     // Whether the guidance that moves between turns rides the message instead of the system block; the Claude Code loop
     // only, the one runtime whose guidance holds such entries.
     readonly stablePrompt: boolean | undefined;
+    // Whether only the hot tools of the daemon's own servers stay loaded, the rest deferred behind the CLI's tool search
+    // (engines/tool-loading.ts); undefined loads them all, on a turn with no tool search to defer them behind.
+    readonly toolHotSet: boolean | undefined;
     // Workspace-relative: the card's own folder, else the one the conversation latched at its first turn.
     readonly startIn: string | undefined;
     readonly send: { readonly map: boolean; readonly landingChecks: boolean };
@@ -124,6 +128,9 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
     const toolSearchArm = reaches ? armOf(EXPERIMENTS.toolSearch, settings, input.conversationId) : undefined;
     const loop = runtime.capabilities.runtime === "claude-code";
     const stableArm = loop ? armOf(EXPERIMENTS.stablePrompt, settings, input.conversationId) : undefined;
+    const toolSearch = reaches ? (toolSearchArm ?? EXPERIMENTS.toolSearch.on(settings)) : undefined;
+    // Out of the experiment, not in its control group, where nothing is deferred anyway: no tool search, every tool loads.
+    const hotSetArm = toolSearch === true ? armOf(EXPERIMENTS.toolHotSet, settings, input.conversationId) : undefined;
     return {
         role,
         briefing,
@@ -131,9 +138,11 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
             map,
             toolSearch: toolSearchArm,
             stablePrompt: stableArm,
+            toolHotSet: hotSetArm,
         },
-        toolSearch: reaches ? (toolSearchArm ?? EXPERIMENTS.toolSearch.on(settings)) : undefined,
+        toolSearch,
         stablePrompt: loop ? (stableArm ?? EXPERIMENTS.stablePrompt.on(settings)) : undefined,
+        toolHotSet: toolSearch === true ? (hotSetArm ?? EXPERIMENTS.toolHotSet.on(settings)) : undefined,
         startIn: role.workspace?.startIn ?? entry?.identity.startIn ?? input.startIn,
         send: {
             map: sendsMap && mapDue(settings, map, input, runtime.conversationTurns),

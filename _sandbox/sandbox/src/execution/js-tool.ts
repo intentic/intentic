@@ -7,6 +7,7 @@ import { JS_SERVER_NAME, JS_TOOL_NAME } from "../seams/js-tool-names.js";
 import { resolveCommandSecrets, type SecretAccess } from "../secrets/secret-access.js";
 import { handoffDirOf, type TurnPlacement } from "../conversations/worktrees/isolation.js";
 import type { GuardOutcome } from "../guard/command-guard.js";
+import { loadedTools, type ToolLoading } from "../engines/tool-loading.js";
 import { JS_TIMEOUT_DEFAULT_S, JS_TIMEOUT_MAX_S, type JsExecutionPlan, type JsRunResult, runJs } from "./js-runtime.js";
 
 // One tool, a peer of Bash, mounted by agent.ts from the request's own `jsExecution` field; the SDK server is only the
@@ -59,12 +60,13 @@ export const jsToolDescription = (plan: JsExecutionPlan): string =>
     `credentials as references, never pasted values. ` +
     `stdout and stderr come back tail-capped with the exit status; the process is killed at the timeout.`;
 
-export const jsExecutionServer = (deps: JsToolDeps): McpSdkServerConfigWithInstance =>
+// `loading` says which tools ride every request (engines/tool-loading.ts); `run` does under either.
+export const jsExecutionServer = (deps: JsToolDeps, loading?: ToolLoading): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: JS_SERVER_NAME,
-        // In the prompt, not behind tool search: a mode the model must go looking for gets replaced by its shell habit.
-        alwaysLoad: true,
-        tools: [
+        // In the prompt, not behind tool search, under either loading (engines/tool-loading.ts): a mode the model must
+        // go looking for gets replaced by its shell habit.
+        ...loadedTools(JS_SERVER_NAME, [
             sdk().tool(
                 "run",
                 jsToolDescription(deps.plan),
@@ -80,7 +82,7 @@ export const jsExecutionServer = (deps: JsToolDeps): McpSdkServerConfigWithInsta
                 // A script can delete what it may write, and send anything it can reach.
                 { annotations: toolAnnotations("destructive") },
             ),
-        ],
+        ], loading),
     });
 
 // The handler itself, what a `run` call does once the SDK delivers it; the piece the tests drive (the server wrapper

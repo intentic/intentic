@@ -7026,7 +7026,11 @@
             "coldTrimDescription": "Cuando una conversación grande vuelve después de que caduque su caché, se reanuda con la salida antigua de herramientas vaciada, cada una con una nota sobre cómo recuperarla. Todos los mensajes y llamadas a herramientas se conservan.",
             "coldTrimShort": "Recortada",
             "coldTrimWhole": "Completa",
-            "ofConversationsResumeWhole": "de las conversaciones se reanudan completas"
+            "ofConversationsResumeWhole": "de las conversaciones se reanudan completas",
+            "hotSet": "Mantener cargadas solo las herramientas básicas de Intentic",
+            "hotSetDescription": "Enviar con cada solicitud solo las herramientas de Intentic que el agente usa por sí mismo (iniciar subagentes y esperarlos, ejecutar código, hacerte una pregunta). El resto (páginas, vigilancias, dirigir subagentes) se carga cuando el agente lo busca.",
+            "hotSetShort": "Solo básicas",
+            "ofConversationsLoadAllIntentic": "de las conversaciones cargan todas las herramientas de Intentic desde el inicio"
         },
         "agentFinishedWork": {
             "applyCompletedWorkDirectly": "Aplicar el trabajo terminado directamente al espacio de trabajo como cambios sin commit.",
@@ -8826,7 +8830,8 @@
                 "openedWithListing": "Primeros turnos que listaron directorios",
                 "openingPrompt": "Tokens de prompt por solicitud",
                 "openingWrite": "Prompt reescrito en cada seguimiento",
-                "outputReached": "Salida que llega al agente"
+                "outputReached": "Salida que llega al agente",
+                "toolLookups": "Búsquedas de herramientas por turno"
             },
             "more": "{pct} % más",
             "moreWouldSettle": {
@@ -8847,7 +8852,8 @@
                 "failedCalls": "Unas {count} llamadas fallidas menos hasta ahora.",
                 "openedWithListing": "Unos {count} primeros turnos menos listaron directorios hasta ahora.",
                 "openingPrompt": "Unos {count} tokens de prompt menos hasta ahora.",
-                "openingWrite": "Unos {count} tokens de prompt menos reescritos hasta ahora."
+                "openingWrite": "Unos {count} tokens de prompt menos reescritos hasta ahora.",
+                "toolLookups": "Unas {count} búsquedas de herramientas menos hasta ahora."
             },
             "tooEarly": "Aún es pronto",
             "without": "Sin"
@@ -11948,7 +11954,8 @@
                 "openingSearches": "{pct} % menos búsquedas antes de abrir un archivo",
                 "openingWrite": "{pct} % menos prompt reescrito",
                 "outputReached": "{pct} % menos salida que llega al agente",
-                "searchCalls": "{pct} % menos búsquedas"
+                "searchCalls": "{pct} % menos búsquedas",
+                "toolLookups": "{pct} % menos búsquedas de herramientas"
             },
             "higher": {
                 "callsBeforeTarget": "{pct} % más pasos hasta el archivo correcto",
@@ -11958,7 +11965,8 @@
                 "openingSearches": "{pct} % más búsquedas antes de abrir un archivo",
                 "openingWrite": "{pct} % más prompt reescrito",
                 "outputReached": "{pct} % más salida que llega al agente",
-                "searchCalls": "{pct} % más búsquedas"
+                "searchCalls": "{pct} % más búsquedas",
+                "toolLookups": "{pct} % más búsquedas de herramientas"
             }
         },
         "explainers": {

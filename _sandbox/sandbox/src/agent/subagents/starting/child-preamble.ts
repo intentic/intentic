@@ -33,7 +33,13 @@ import type { SubagentRecord } from "../subagents.js";
    them (Claude Code's agents-md mod, claude-builtins.ts; Codex's project_doc_max_bytes, codex-instructions.ts; OpenCode
    and Pi skip project files), so "already in your instructions" is true of every loop. A repository's AGENTS.md below
    the start folder is not on that path, and is named for the child to read. Only Claude Code still loads CLAUDE.md files
-   by itself, so only a Claude Code turn is told it does. */
+   by itself, so only a Claude Code turn is told it does.
+
+   2026-11-30, an ADEMark-style run (a lead fanning four coding items out to four children): children told of an
+   artifacts folder wrote evidence files nobody asked for, and the four-part report ran long, 116K output tokens against
+   Claude Code's 86K on the same items. The folder is named only where the brief asks for evidence (screenshots,
+   recordings, artifacts), and the report is asked for in a few lines. Where evidence goes otherwise is already in every
+   turn's guidance. */
 
 // How many siblings the note names, and how many of each one's changed files.
 const SIBLINGS_NAMED = 5;
@@ -46,9 +52,9 @@ const NOT_REPOS: ReadonlySet<string> = new Set(["node_modules", "target", "dist"
 export const CHILD_BRIEF_WORDS =
     "The sandbox opens its first turn with a note of its own, computed as it starts, so leave these out of the prompt: the " +
     "AGENTS.md files on its path (already in its instructions; it is told which repositories' own it must read), not to " +
-    "commit and where its work lands, a folder for its artifacts, your other subagents with the files each is changing, " +
-    "the build and test tools installed here (the queue sets build parallelism, so no `-j`), and the shape of its final " +
-    "report (files changed, checks run with each failure placed against main, decisions taken, what is unverified). " +
+    "commit and where its work lands, a folder for any evidence you ask it for, your other subagents with the files each " +
+    "is changing, the build and test tools installed here (the queue sets build parallelism, so no `-j`), and a final " +
+    "report of a few lines (what changed, checks run and their results, decisions taken, what is unverified). " +
     "Write the task itself: what to do, where, and how you will judge it done.";
 
 // Where a subagent's finished work goes, as the registry reads it now (land-target.ts): into its parent's checkout, held
@@ -76,7 +82,8 @@ export interface ChildPreambleFacts {
     // Claude Code's own loader reads CLAUDE.md files; no other loop here does (claude-builtins.ts, codex-instructions.ts).
     readonly claudeMd: boolean;
     readonly landing: Landing;
-    readonly artifacts: string;
+    // Where its evidence goes, named only for a brief that asks for some (asksForEvidence).
+    readonly artifacts: string | undefined;
     readonly siblings: readonly SiblingFacts[];
     // Siblings past the ones named.
     readonly moreSiblings: number;
@@ -119,7 +126,7 @@ const siblingLines = ({ siblings, moreSiblings }: ChildPreambleFacts): string[] 
     siblings.length === 0
         ? ["- Siblings: none; your parent has no other subagents right now."]
         : [
-              "- Siblings, your parent's other subagents, as they stood when this turn began (`agents show <id>` for now):",
+              "- Siblings, your parent's other subagents, as they stood when this turn began:",
               ...siblings.map(siblingLine),
               ...(moreSiblings > 0 ? [`  - and ${moreSiblings} more (\`agents ls\`)`] : []),
               "  Ask your parent before you edit a file a sibling is changing.",
@@ -139,13 +146,15 @@ const toolLines = ({ tools }: ChildPreambleFacts): string[] => {
     return lines.length === 0 ? [] : ["- Builds and tests:", ...lines];
 };
 
-const REPORT_LINES = [
-    "- Report: your final message is what your parent reads. End it with these four parts:",
-    "  1. Files changed.",
-    "  2. Checks run and each one's result; for a failure, whether it is new, also fails at main, or was not checked there.",
-    "  3. Decisions you took that the task left open.",
-    "  4. What you did not verify.",
-];
+const REPORT_LINE =
+    "- Report: your final message is what your parent reads; keep it to a few lines: what changed, checks run and their " +
+    "results (a failure new, also failing at main, or not checked there), decisions the task left open, what you did not verify.";
+
+// A brief asking for something to look at or keep beside the work, rather than the work itself.
+const EVIDENCE = /\b(?:screenshots?|screen captures?|recordings?|videos?|artifacts?|evidence)\b/iu;
+
+/** Whether the parent's brief asks for evidence, the one case the note names a folder for it. */
+export const asksForEvidence = (brief: string): boolean => EVIDENCE.test(brief);
 
 /** The note's text, from facts already read. */
 export const childPreambleText = (facts: ChildPreambleFacts): string =>
@@ -156,14 +165,14 @@ export const childPreambleText = (facts: ChildPreambleFacts): string =>
         "",
         instructionsLine(facts),
         `- Your work: do not commit or push. ${LANDING_WORDS[facts.landing]}`,
-        `- Artifacts (screenshots, logs, probe scripts) go in ${code(`${facts.artifacts}/`)}, never in a repository.`,
+        ...(facts.artifacts === undefined ? [] : [`- Artifacts (screenshots, logs, probe scripts) go in ${code(`${facts.artifacts}/`)}, never in a repository.`]),
         ...(facts.after === undefined || facts.after.length === 0
             ? []
             : [`- You started once ${listed(facts.after)} had finished: ${facts.after.length === 1 ? "its" : "their"} work is in your checkout already.`]),
         ...siblingLines(facts),
         ...(facts.scope === undefined ? [] : [`- Checkout scope: only ${listed(facts.scope)} and repository root-level files are present. Keep your changes within those folders; work outside them does not belong to this child.`]),
         ...toolLines(facts),
-        ...REPORT_LINES,
+        REPORT_LINE,
     ].join("\n");
 
 /** Where a subagent keeps what it makes while it works, beside every other conversation's artifacts. */
@@ -289,7 +298,7 @@ export const childNoteFor = async (deps: ChildPreambleDeps, turn: ChildTurn): Pr
         memory: { kept, notGiven: instructionFilesBelow(turn.root, kept, MEMORY_FILE) },
         claudeMd: turn.runtime === "claude-code" && claudeMdNear(turn.root, turn.start),
         landing: landingOf(deps.agents, childId, kid.parent),
-        artifacts: childArtifactsDir(childId),
+        artifacts: asksForEvidence(kid.spec.prompt) ? childArtifactsDir(childId) : undefined,
         siblings: siblings.slice(0, SIBLINGS_NAMED),
         moreSiblings: Math.max(0, siblings.length - SIBLINGS_NAMED),
         after: kid.after,

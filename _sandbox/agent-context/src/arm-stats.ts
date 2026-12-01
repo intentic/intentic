@@ -1,4 +1,4 @@
-// Measures the context mechanisms (the project map, tool search, the stable prompt, cold trim) off rows of turns rather
+// Measures the context mechanisms (the project map, tool search, the stable prompt, cold trim, the hot set) off rows of turns rather
 // than asserting their value: each mechanism holds a share of conversations out as a control, and this compares the two
 // arms. A mechanism that applies every turn averages a conversation's turns into one sample; the map applies once, so
 // its sample is the opening turn alone. A delta is shown only once both arms reach MIN_ARM_TURNS and the margin excludes
@@ -16,12 +16,14 @@ const Z_95 = 1.96;
 // failedCalls: tool calls that ended in error (the price tool search, the stable prompt and cold trim could charge).
 // openingPrompt: tokens the turn's first request sent, which every later call of the turn reads again (tool search).
 // openingWrite: tokens a follow-up turn's first request wrote to the cache rather than read from it (the stable prompt).
+// toolLookups: ToolSearch calls that loaded a deferred tool, the price of keeping it out of the prompt (the hot set).
 export type MetricName =
     | "openedWithListing"
     | "callsBeforeTarget"
     | "failedCalls"
     | "openingPrompt"
-    | "openingWrite";
+    | "openingWrite"
+    | "toolLookups";
 
 // The readings whose arm mean is a share of turns, 0 to 1, rather than a count per turn; said as a percentage.
 export const isShareMetric = (metric: MetricName): boolean => metric === "openedWithListing";
@@ -35,6 +37,7 @@ export interface MeasuredTurn {
     readonly openingListings?: number | undefined;
     readonly callsBeforeTarget?: number | undefined;
     readonly failedCalls?: number | undefined;
+    readonly toolLookups?: number | undefined;
     // The first request's cache reads and writes; absent where the runtime reports no per-request usage.
     readonly openingCacheReadTokens?: number | undefined;
     readonly openingCacheCreationTokens?: number | undefined;
@@ -109,6 +112,8 @@ const OPENED_WITH_LISTING: Metric = {
 const CALLS_BEFORE_TARGET: Metric = { name: "callsBeforeTarget", of: (turn) => turn.callsBeforeTarget, round: round1 };
 // The price a context mechanism could charge: a model reaching for something the prompt no longer carries fails a call.
 const FAILED_CALLS: Metric = { name: "failedCalls", of: (turn) => turn.failedCalls, round: round1 };
+// What a deferred tool costs when the turn needs it after all: one ToolSearch call before the call it wanted.
+const TOOL_LOOKUPS: Metric = { name: "toolLookups", of: (turn) => turn.toolLookups, round: round1 };
 // Tool search's headline: what it takes out of the prompt is what every call of the turn stops re-reading. Both halves
 // or neither: a turn that reports only one of them measured half a request.
 const OPENING_PROMPT: Metric = {
@@ -221,6 +226,9 @@ export const MECHANISMS = {
     // the price it could charge, a turn that did not take a note as seriously as an instruction.
     stablePrompt: { metrics: [OPENING_WRITE, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
     coldTrim: { metrics: [OPENING_PROMPT, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
+    // Tool search again, one level down: the daemon's own tools outside the hot set leave the prompt, and a turn that
+    // needs one looks it up first, which the lookups count and a call made without one fails.
+    hotSet: { metrics: [OPENING_PROMPT, TOOL_LOOKUPS, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
 } as const satisfies Record<string, Mechanism>;
 
 // One experiment: a mechanism, plus where a row says which arm it ran and which revision of the treatment it saw.

@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { root, trackedFiles } from "./lib/repo.mjs";
 
 const BUDGET = 320;
-const SKILL_FILE = /(^|\/)skills\/[^/]+\/SKILL\.md$/;
+// `seed-skills/` too: the image bakes the daemon's own guides into every sandbox's skills (Dockerfile), where they were
+// listed on every call at up to 703 characters while this pattern never matched their folder (2026-11-30).
+const SKILL_FILE = /(^|\/)(seed-)?skills\/[^/]+\/SKILL\.md$/;
 
 // Folds the frontmatter's `description` onto one line, handling YAML's `>`/`|` block form and indented continuations,
 // so a wrapped description is measured whole.

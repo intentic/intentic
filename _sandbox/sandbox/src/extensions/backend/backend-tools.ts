@@ -4,6 +4,7 @@ import { toolAnnotations } from "@intentic/sandbox-contract/peer-mcp-server";
 import type { ToolCallContext, ToolCard, ToolContent, ToolDefinition, ToolResult } from "@intentic/extension-api";
 import type { ToolCallGrants } from "@intentic/sandbox-contract/extension-protocol";
 import type { ToolSource } from "@intentic/extension-api/runtime";
+import { z } from "zod";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
 import { opt } from "../../opt.js";
 
@@ -68,6 +69,36 @@ const listed = (tool: ToolDefinition): Record<string, unknown> => ({
     ...(tool.effect === undefined ? {} : { annotations: toolAnnotations(tool.effect) }),
 });
 
+// A tool's input schema as an MCP client takes it: the MCP SDK's own ToolSchema, which Claude Code's client parses every
+// listed tool with, refusing the server's WHOLE list over one tool that fails it; less a union over the root, which the
+// Messages API refuses in a tool's input_schema. (2026-11-30) Network's network_sources listed a bare `oneOf` (a
+// z.discriminatedUnion converted) and every turn lost all of Network's tools, reported only as "listing their tools
+// failed": a tool that fails this is left out of the list, and the extension's log says why, so it costs only itself.
+const ListableInputSchema = z.looseObject({
+    type: z.literal("object"),
+    properties: z.record(z.string(), z.looseObject({})).optional(),
+    required: z.array(z.string()).optional(),
+    oneOf: z.never().optional(),
+    anyOf: z.never().optional(),
+    allOf: z.never().optional(),
+});
+
+// Why a client would refuse this tool's input schema, or undefined when it lists.
+const unlistableInput = (inputSchema: ToolDefinition["inputSchema"]): string | undefined => {
+    const parsed = ListableInputSchema.safeParse(inputSchema);
+    return parsed.success ? undefined : parsed.error.issues.map((issue) => `${issue.path.length === 0 ? "the root" : issue.path.join(".")}: ${issue.message}`).join("; ");
+};
+
+// The tools a client can be handed; each one left out is logged with its reason.
+const listable = (tools: readonly ToolDefinition[], log: (line: string) => void): readonly ToolDefinition[] =>
+    tools.filter((tool) => {
+        const problem = unlistableInput(tool.inputSchema);
+        if (problem !== undefined) {
+            log(`tool "${tool.name}" is left out of tools/list, since MCP clients refuse its input schema (${problem}) and every tool listed with it`);
+        }
+        return problem === undefined;
+    });
+
 export interface ToolRequest {
     readonly card?: ToolCard;
     readonly conversationId?: string;
@@ -78,7 +109,8 @@ export interface ToolRequest {
 
 // Answers one JSON-RPC message for one card; undefined for a notification, which expects none.
 export const answerToolMessage = async (
-    extension: { readonly id: string; readonly source: ToolSource | undefined },
+    // `log` is the extension's log line, where a tool left out of the list says why.
+    extension: { readonly id: string; readonly source: ToolSource | undefined; readonly log?: (line: string) => void },
     request: ToolRequest,
     signal: AbortSignal,
 ): Promise<RpcMessage | undefined> => {
@@ -118,7 +150,7 @@ export const answerToolMessage = async (
         return {
             jsonrpc: "2.0",
             id: message.id,
-            result: { tools: tools.map(listed) },
+            result: { tools: listable(tools, extension.log ?? (() => {})).map(listed) },
         };
     }
     const name = message.params?.["name"];

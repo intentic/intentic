@@ -83,12 +83,12 @@ export const leaseFor = (request: LeaseAsk, leases: AgentLeases | undefined): Le
     return { costBytes: leases.envelopeBytes, heldBytes, agents, learnedFrom: leases.learnedFrom, owners: new Set(leases.agents.keys()) };
 };
 
-/** Why an agent turn waits when the leases are what fill the room, for its row and its parent. */
-export const leaseWords = (lease: Lease, judged: RoomJudgement): string => {
+/** Why an agent turn waits when the leases are what fill the room, for its row and its parent; `reserve`: its need holds a person's turn. */
+export const leaseWords = (lease: Lease, judged: RoomJudgement, reserve = true): string => {
     const learned = lease.learnedFrom > 0 ? `the heavier minutes of the last ${String(lease.learnedFrom)} agents here` : "the default until agents here are measured";
     const left = judged.freeBytes === undefined ? "" : `, which leaves ${gib(judged.freeBytes)}`;
     const turns = `${String(lease.agents)} agent turn${lease.agents === 1 ? "" : "s"} running here`;
-    return `Sandbox memory is spoken for: ${turns} may each grow to ${gib(lease.costBytes)} (${learned}), so ${gib(lease.heldBytes)} is kept for them${left} of the ${gib(judged.needBytes)} one more needs beside a person's turn`;
+    return `Sandbox memory is spoken for: ${turns} may each grow to ${gib(lease.costBytes)} (${learned}), so ${gib(lease.heldBytes)} is kept for them${left} of the ${gib(judged.needBytes)} one more needs${reserve ? " beside a person's turn" : ""}`;
 };
 
 /** The agent turns holding leases, and how many more agent turns nobody waits on fit beside them now, by bytes alone. */

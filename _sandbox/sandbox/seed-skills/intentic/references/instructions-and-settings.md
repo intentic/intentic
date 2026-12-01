@@ -83,7 +83,7 @@ and, on OpenCode, Pi, Cursor and ACP, the list of skills (those runtimes cannot 
 skills folder themselves). The map lists every area of the project with its size and purpose;
 `workspaceMapHoldout` is the share of conversations that open without it. The comparison shares
 (`workspaceMapHoldout`, `toolSearchHoldout`, `stableSystemPromptHoldout`,
-`coldTrimHoldout`) assign whole conversations, not turns.
+`coldTrimHoldout`, `toolHotSetHoldout`) assign whole conversations, not turns.
 
 `toolSearch` (on by default) keeps the descriptions of connected tools (browsers, devices, accounts, phones) out of
 every request until the agent looks one up with ToolSearch; the tools it uses every turn stay loaded. It applies to
@@ -103,6 +103,12 @@ context tokens): once the known cache deadline has passed by 30 seconds, the tur
 cleared and recovery directions in its place. Half of conversations carry the whole session instead by default
 (`coldTrimHoldout: 0.5`). Unknown cache timing, forks, held hand-offs and compacted sessions stay whole. A trim is shown
 in the conversation; the original session remains available.
+
+`toolHotSet` (on by default) keeps only the Intentic tools an agent reaches for unprompted loaded in every request:
+starting and waiting on subagents, running code, and the question card. The rest (pages, watches, steering subagents,
+workflows) load when the agent looks one up with ToolSearch, as a connected tool does. It applies where `toolSearch`
+does. `toolHotSetHoldout` (half by default) loads every Intentic tool up front for that share of conversations; the
+Tools page compares prompt size per request, ToolSearch lookups per turn and failed calls on both sides.
 
 Changing the model within the same provider keeps the conversation's session. Changing the provider, the loop
 (harness) or the account starts a fresh session on the next turn, handed the conversation's record and a "Where the

@@ -386,6 +386,27 @@ test("tool search reaches the CLI as the turn decided it, and never past a trans
     expect(captured.at(-1)?.env?.["ENABLE_TOOL_SEARCH"]).toBe(ambient("ENABLE_TOOL_SEARCH"));
 });
 
+// A spawned child's CLI writes its cache at five minutes; a conversation nobody spawned keeps whatever the CLI decides
+// (an hour on a subscription), which keep-warm is priced against.
+test("a spawned child's turn tells the CLI to write five-minute cache entries, and a top-level turn does not", async () => {
+    const captured: Options[] = [];
+    const capture: QueryFn = async function* (args) {
+        captured.push(args.options);
+        // SAFETY: a bare success result is all the stream reads to end the turn; its other fields are never consulted.
+        yield { type: "result", subtype: "success" } as SDKMessage;
+    };
+    const oauth = { kind: "claude-oauth", token: "tok" } as const;
+
+    await collect({ ...request, credential: oauth, spec: { ...request.spec, spawnDepth: 1 } }, capture);
+    expect(captured.at(-1)?.env?.["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBe("5m");
+
+    await collect({ ...request, credential: oauth, spec: { ...request.spec, spawnDepth: 0 } }, capture);
+    expect(captured.at(-1)?.env?.["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBe(ambient("CLAUDE_CODE_PROMPT_CACHE_TTL"));
+
+    await collect({ ...request, credential: oauth }, capture);
+    expect(captured.at(-1)?.env?.["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBe(ambient("CLAUDE_CODE_PROMPT_CACHE_TTL"));
+});
+
 // Claude Code hides the Task* tools unless CLAUDE_CODE_ENABLE_TASKS is set, while CHECKLIST_GUIDANCE still tells the
 // model to look for them; both halves are asserted together.
 test("every turn pins the checklist tools on, and says so in the prompt it pins them for", async () => {
@@ -515,6 +536,26 @@ test("every turn wires the ui ask server, the AskUserQuestion alias, and the per
     expect(captured.at(-1)?.canUseTool).toBeTypeOf("function");
     expect(captured.at(-1)?.permissionMode).toBe("bypassPermissions");
     expect(captured.at(-1)?.allowDangerouslySkipPermissions).toBe(true);
+});
+
+// The built-in question tool's schema is withheld (the alias above still routes its name to the card), and the review
+// card's tool rides only a turn that runs a review.
+test("a turn withholds the built-in AskUserQuestion, and ReportFindings unless it runs a review", async () => {
+    const captured: Options[] = [];
+    const capture: QueryFn = async function* (args) {
+        captured.push(args.options);
+        // SAFETY: the runner reads only `type` and `subtype` of a result frame; the rest of SDKMessage is never touched.
+        yield { type: "result", subtype: "success" } as SDKMessage;
+    };
+
+    await collect(request, capture);
+    expect(captured.at(-1)?.disallowedTools).toEqual(expect.arrayContaining(["AskUserQuestion", "ReportFindings"]));
+    expect(captured.at(-1)?.disallowedTools).not.toContain("mcp__ui__ask");
+    expect(captured.at(-1)?.toolConfig).toBeUndefined();
+
+    await collect({ ...request, spec: { ...request.spec, prompt: "/code-review", command: "code-review" } }, capture);
+    expect(captured.at(-1)?.disallowedTools).toContain("AskUserQuestion");
+    expect(captured.at(-1)?.disallowedTools).not.toContain("ReportFindings");
 });
 
 // The code server mounts only when the request carries a jsExecution field; no plan means no server.
@@ -2790,15 +2831,24 @@ test("fast speed is asked for per session, and only by the turn that wanted it",
 });
 
 // loop, schedule, keybindings-help, update-config and plugin-authoring assume an interactive process that draws, which
-// this harness doesn't run, so they're hidden every turn and merged with, not replaced by, the fast-mode settings. The
-// CLI's built-in AGENTS.md loader is held to CLAUDE.md alongside them: the daemon composes AGENTS.md itself.
+// this harness doesn't run, and fewer-permission-prompts and init tune what a turn here never has (permission prompts, a
+// CLAUDE.md), so they're hidden every turn and merged with, not replaced by, the fast-mode settings. The CLI's built-in
+// AGENTS.md loader is held to CLAUDE.md alongside them: the daemon composes AGENTS.md itself.
 test("the bundled CLI-only skills and AGENTS.md loader are off on every turn, fast or not", async () => {
     const captured: Options[] = [];
     const capture: QueryFn = async function* (args) {
         captured.push(args.options);
         yield { type: "result", subtype: "success" } as SDKMessage;
     };
-    const hidden = { loop: "off", schedule: "off", "keybindings-help": "off", "update-config": "off", "plugin-authoring": "off" } as const;
+    const hidden = {
+        loop: "off",
+        schedule: "off",
+        "keybindings-help": "off",
+        "update-config": "off",
+        "plugin-authoring": "off",
+        "fewer-permission-prompts": "off",
+        init: "off",
+    } as const;
     const instructionFiles = { pluginConfigs: { "agents-md@builtin": { options: { instructionFiles: "claude-md" } } } };
 
     await collect(request, capture);

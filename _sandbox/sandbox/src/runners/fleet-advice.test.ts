@@ -102,9 +102,9 @@ describe("how full a machine is", () => {
         expect(suggestionFor("auto", here, machines(["omen", idle({ freeDiskMb: 0 })], ["z440", idle()]))).toEqual({ runner: "z440", name: "z440" });
     });
 
-    // Slots follow the memory the sandbox may use, not the machine's: a 4 GiB container on a 64 GiB box holds four.
+    // Slots follow the memory the sandbox may use, not the machine's: a 3 GiB container on a 64 GiB box holds four.
     test("a container's memory limit sizes its slots, not the machine around it", () => {
-        expect(machineLoad(idle({ cpus: 16, memoryMb: 65_536, memoryLimitMb: 4_096, memoryFreeMb: 3_500 }), 0).slots).toBe(4);
+        expect(machineLoad(idle({ cpus: 16, memoryMb: 65_536, memoryLimitMb: 3_072, memoryFreeMb: 2_600 }), 0).slots).toBe(4);
     });
 
     // A runner that predates the live figures still has a load and a size to be judged by.
@@ -192,9 +192,9 @@ describe("the fleet as one reading", () => {
     test("counts children placed a moment ago as the agents and memory they are about to be", async () => {
         measureHereForTest(async () => idle());
         const pending = { here: 3, runners: new Map([["omen", 2]]) };
-        expect(await readHere(deps({}, 1), pending)).toMatchObject({ agents: 4, memoryFreeMb: 28_000 - 3 * 1024 });
+        expect(await readHere(deps({}, 1), pending)).toMatchObject({ agents: 4, memoryFreeMb: 28_000 - 3 * 768 });
         const [omen] = await readRunners(deps({ omen: idle() }), { refresh: false, pending });
-        expect(omen).toMatchObject({ name: "omen-pc", agents: 2, facts: { memoryFreeMb: 28_000 - 2 * 1024 } });
+        expect(omen).toMatchObject({ name: "omen-pc", agents: 2, facts: { memoryFreeMb: 28_000 - 2 * 768 } });
     });
 
     // Ten siblings placed in one burst would each read the same free disk; the book spends it as they go.

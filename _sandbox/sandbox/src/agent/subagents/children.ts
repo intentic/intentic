@@ -1,3 +1,4 @@
+import { within } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { WorkPlace } from "../../workload/resource-budget.js";
 import { conversationProfile, worktreeOf } from "../../conversations/registry/agents-store.js";
@@ -61,6 +62,7 @@ import { type ResultSchema, type ResultValue, turnResult } from "./child-result.
 import { briefOf, opensWithBrief, takeBriefRead, withBrief } from "./starting/child-brief.js";
 import { resetRoomLineForTest, wakeParentUnstarted } from "./starting/child-room.js";
 import { admitAndStart, type StartedChildTurn } from "./starting/child-start.js";
+import type { FirstRoom } from "./starting/child-room.js";
 import { resetChildDiskRoomLineForTest } from "../run/placement/child-disk-room.js";
 import { AFTER_SKIPPED, afterDue, afterMoved, afterRefusal, afterSummary, resetAfterForTest, startAfterNow, waitForSiblings } from "./starting/child-after.js";
 import { CHILDREN, childResultOf, closeUnstarted, keepChild, PERSON_RUNS, refundReservedSeat, SEAT_LINE, SEATS, settleChild } from "./child-records.js";
@@ -78,13 +80,12 @@ export type { ChildRehome } from "./child-spec.js";
 // answer; a permission or plan hold is the owner's alone. A child outlives its parent's own turn.
 
 /**
- * What a parent is told as its child starts: a box short of memory queues it first, and `wait` covers that too. What
- * the owner changed on the gate's card, when they did, leads, since it is what the parent must not report wrongly.
+ * What a parent is told as its child starts, or, `held`, as it waits (for room, a seat, the owner), its note saying for
+ * what. What the owner changed on the gate's card, when they did, leads, since it is what the parent must not report
+ * wrongly.
  */
 export const spawnedNote = (id: string, note?: string, held = false): string =>
-    held
-        ? `${note ?? ""} Supervise it with wait(target: "${id}").`.trim()
-        : `${note === undefined ? "" : `${note} `}Started; on a box short of memory it waits as pending until there is room. Supervise it with wait(target: "${id}").`;
+    held ? `${note ?? ""} Supervise it with wait(target: "${id}").`.trim() : `${note === undefined ? "" : `${note} `}Started. Supervise it with wait(target: "${id}").`;
 
 // Chars of the child's closing text kept inline on the roster row; the full text is in its own transcript.
 const REPORT_KEPT = 2_000;
@@ -651,22 +652,38 @@ const followChildRun = async (
 
 // Pumps one child turn onto the roster once the box has room for it; shared by spawn and follow-up send. Detached: the
 // caller returns with the child queued, and every ending, a refusal included, settles the record and frees its seat.
-// `carriesBrief`: the turn opens with the child's brief (child-brief.ts).
-const runChildTurn = (services: Services, childId: string, parent: string, turn: TurnInput & { conversationId: string }, where: WorkPlace, carriesBrief: boolean): void => {
-    void (async () => {
-        const kid = services.conversations.holdings(CHILDREN).get(childId);
-        const tally = freshTally(carriesBrief);
-        let run: StartedChildTurn | undefined;
-        try {
-            run = await admitAndStart(services, childId, kid, turn, where, tally);
-        } catch (error) {
-            tally.failure = errorMessage(error);
-        }
-        await followChildRun(services, childId, parent, kid, run, tally);
-        if (tally.ceiling && kid !== undefined) {
-            await wakeParentUnstarted(services, childId, kid, tally.failure ?? "");
-        }
-    })();
+// `carriesBrief`: the turn opens with the child's brief (child-brief.ts). Answers the room's first verdict
+// (child-room.ts), or why the start ended without one, so a spawn says whether its child started.
+const runChildTurn = (services: Services, childId: string, parent: string, turn: TurnInput & { conversationId: string }, where: WorkPlace, carriesBrief: boolean): Promise<FirstRoom> =>
+    new Promise((tell) => {
+        void (async () => {
+            const kid = services.conversations.holdings(CHILDREN).get(childId);
+            const tally = freshTally(carriesBrief);
+            let run: StartedChildTurn | undefined;
+            try {
+                run = await admitAndStart(services, childId, kid, turn, where, tally, tell);
+            } catch (error) {
+                tally.failure = errorMessage(error);
+            }
+            // Heard already where the room spoke first; this is a start that ended before it did.
+            tell(run === undefined ? { held: tally.failure ?? NOT_STARTED.cancelled } : { admitted: true });
+            await followChildRun(services, childId, parent, kid, run, tally);
+            if (tally.ceiling && kid !== undefined) {
+                await wakeParentUnstarted(services, childId, kid, tally.failure ?? "");
+            }
+        })();
+    });
+
+// How long a spawn's answer waits for its child's first verdict on room (a reading at most a second old, judged at once):
+// past it, the answer says the child is still being admitted rather than that it started.
+const FIRST_ROOM_MS = 5_000;
+const STILL_ADMITTING = "Not started yet: its turn is still being admitted for memory, and wait shows it as pending if it waits for room.";
+
+// Why a child its room has not admitted waits, in its row's words (child-room.ts), for the spawn's answer to lead with;
+// undefined once it was admitted. Such a child did not start, and its parent is told so (2026-11-30).
+const roomHeld = async (first: Promise<FirstRoom>): Promise<string | undefined> => {
+    const room = await within(first, FIRST_ROOM_MS, { held: STILL_ADMITTING }, { unref: true });
+    return "held" in room ? room.held : undefined;
 };
 
 // The roster handle a child's records are filed through: under its parent.
@@ -847,9 +864,13 @@ const askAbout = (kid: ChildRecord, move: ChildMove, childId: string, message: s
 });
 
 // A started child's answer: where it runs first, then whatever else its start has to say.
-const startedWith = (id: string, parts: readonly (string | undefined)[]): ChildSpawnResult => {
-    const note = parts.filter((part) => part !== undefined);
-    return note.length === 0 ? { ok: true, id } : { ok: true, id, note: note.join(" ") };
+// `held`: the child has not started, and its note leads with why it waits.
+const startedWith = (id: string, parts: readonly (string | undefined)[], held = false): ChildSpawnResult => {
+    const note = parts.filter((part) => part !== undefined).join(" ");
+    if (note === "") {
+        return { ok: true, id };
+    }
+    return held ? { ok: true, id, note, held: true } : { ok: true, id, note };
 };
 
 // A start the gate let through, or held until the owner answers: what was asked, how deep it goes, and the id it runs as.
@@ -1028,20 +1049,22 @@ const startChild = async (
         // Files under the parent's conversation, what `wait` matches; a held start's waiting row gives way to this one.
         openSpawnedChild(rosterHandle(services, parent.conversationId), childBirth(id, governed.spec, depth), true);
         record.turns = (services.conversations.holdings(CHILDREN).get(id)?.turns ?? 0) + 1;
-        runChildTurn(services, id, parent.conversationId, turn, dispatchOf(placed), true);
+        const first = runChildTurn(services, id, parent.conversationId, turn, dispatchOf(placed), true);
         handedOff = true;
         keepChild(services, id);
         const costNote = placed.kind === "here" ? await spawnCheckoutCostNote(services, parent.conversationId, id, governed.spec) : undefined;
         // A child here shares this sandbox's quiet lane with every other conversation's timed runs (quiet-lane-words.ts).
         const laneNote = placed.kind === "here" ? await quietLaneSpawnNote(services.conversations, parent.conversationId) : undefined;
+        const held = await roomHeld(first);
         return startedWith(id, [
+            held,
             placed.note,
             repointed === undefined ? undefined : repointedNote(childRunOf(asked), repointed),
             governed.note,
             siblingNewsWords(FAN_OUT.news(provider)),
             costNote,
             laneNote,
-        ]);
+        ], held !== undefined);
     } finally {
         if (!handedOff) {
             admitted.release();
@@ -1279,7 +1302,7 @@ const followUp = async (services: Services, parent: ChildParent, kid: ChildRecor
         kid.turns += 1;
         // A follow-up runs where the conversation already runs: the registry's runner, else here.
         const runner = worktreeOf(services.agents.entry(childId))?.runner;
-        runChildTurn(services, childId, parent.conversationId, turn, runner === undefined ? "local" : { runner }, kid.briefRead !== true);
+        void runChildTurn(services, childId, parent.conversationId, turn, runner === undefined ? "local" : { runner }, kid.briefRead !== true);
         handedOff = true;
         keepChild(services, childId);
         return {

@@ -36,12 +36,9 @@ const DEFAULT_UNTIL: readonly SubagentWaitUntil[] = ["blocked", "finished"];
 // `until` as a pattern: what it is matched against, from where, and what else still ends the wait.
 const UNTIL_WORDS =
     'Which states end the wait; default ["blocked","finished"]. Or, for one background command named as `target`, a ' +
-    "regular expression (JavaScript syntax): the wait also returns, with outcome `matched`, at the first line of its " +
-    "output that matches, handing back `match` (the line, its number, and up to three lines either side). Lines are " +
-    "matched one at a time once complete (^ and $ anchor a line; nothing spans two), with terminal colours removed; " +
-    "case-sensitive unless it starts with (?i). It reads the command's output from its start, so a line printed before you " +
-    "called still counts, or just past the line your last pattern wait on it matched, so waiting again finds the next " +
-    "one. The command exiting, or sitting at a prompt, still ends the wait.";
+    "JavaScript regular expression: the wait returns with outcome `matched` and the `match` at the first complete output " +
+    "line that matches (a line at a time, colours removed, case-sensitive unless it starts with (?i)), read from the start " +
+    "or past your last match, so waiting again finds the next. The command exiting, or sitting at a prompt, still ends it.";
 
 // What a pattern names a wait on anything but one command with.
 const PATTERN_ON_ONE_COMMAND =
@@ -50,41 +47,23 @@ const PATTERN_ON_ONE_COMMAND =
 const NOTHING_TO_WAIT_FOR =
     "Nothing to wait for: no subagent or background command of this conversation is still running under that id, or its ending was already reported.";
 
-// What the wait tool tells the model it does, in one place outside the server it is mounted on.
+// What the wait tool tells the model it does, in one place outside the server it is mounted on. Cut by half on
+// 2026-11-30, since every turn that may delegate sends it with every request: each rule kept stops a failure seen in
+// turns (building on an unchecked report, waiting forever on a prompt or a handed question, re-giving a paused child's
+// task, reading logs between waits), and how `until` matches is that field's own.
 const WAIT_WORDS =
-    "Wait until work you started here needs you: a subagent you started, or a command you ran with " +
-    "run_in_background. Blocks until the target is blocked on input (a question or permission), or " +
-    "finishes, whichever comes first. For an agent it returns its status, its last report (capped at 12k characters with a full-file retrieval handle, as " +
-    "`report`, where the row's `summary` is only its head), and " +
-    "`verification` — whether anything actually checked the work that report describes (`verified` / " +
-    "`unproven` / `failing` / `no-code`, with the check that spoke). Read it before you build on what it " +
-    "says: an agent's own account of its work is a claim, not a result. A spawned one's `landing` says where " +
-    "its work went: into your checkout already, or held on its branch where it clashed with your edits " +
-    "(merge brings it in). For a command it returns the " +
-    "exit code, the tail of its output and the file holding all of it, and while it runs how long it has " +
-    "been quiet; a command sitting at a prompt (blocked reading its terminal, nothing moving) returns " +
-    "`blocked` with `waitingForInput`, since nothing in your turn can type into it and waiting again will " +
-    "not end it. Target a subagent your runtime's own " +
-    "tool started by that call's id, one you spawned by the id spawn returned, a background command by " +
-    'the ID its Bash call returned, or "any" for whichever of these moves first (each is reported once; ' +
-    "a background command counts only while a child is still running, so with no child left it answers at once and " +
-    "lists the commands still running in `running`). " +
-    "An agent `paused` has not finished: its turn stopped on a spent allowance or stopped short, the sandbox " +
-    "runs it again by itself (its `error` says when), and its report comes after that; cancel it before " +
-    "giving its task to another agent. " +
-    'To wait on several children or commands as one, name them in `targets` (or pass target "all" for every child ' +
-    "still running): the wait comes back early only for trouble (a child blocked on a question, paused, " +
-    "failed or stopped, as `agent`), and otherwise once every one has finished, each in `agents` with its " +
-    "whole report (commands in `jobs`), so a fan-out costs you one wake instead of one per child. " +
-    "A question or pause it already handed you is not handed over again: waiting again on that child parks until it " +
-    "moves on (answer the question first). To return at a line of a command's output (a server's \"listening\", a " +
-    "build's \"error\"), pass `until` a pattern. " +
-    "Use this instead of sleeping or polling in a loop. On timeout it returns `progress`, a few lines for each thing " +
-    "waited on saying what moved since your last wait: a command's new lines and bytes, its last lines and how long it " +
-    "has been quiet; a child's tool calls since, its last words, what holds it (waiting for room, a question) and the " +
-    "files it changed. There is nothing to look up between waits: call it again to keep waiting. It also returns early, with outcome `message`, when something is said into your " +
-    "turn while it waits (the owner, a watch, a subagent's report, a land of a subagent's work), so you read it " +
-    "now rather than when the wait runs out.";
+    "Wait until work you started here needs you: a subagent, or a command you ran with run_in_background. Returns when " +
+    "the target is blocked on input (a question or permission) or finishes. For an agent: its status, its last `report` " +
+    "(a long one capped, with a retrieval handle), `verification` (whether anything checked that work: `verified`, " +
+    "`unproven`, `failing` or `no-code`; read it before building on the report, which is a claim, not a result) and " +
+    "`landing` (in your checkout already, or held where it clashed with your edits, for merge). An agent `paused` has not " +
+    "finished: the sandbox runs it again by itself, so cancel it before giving its task to another. For a command: its " +
+    "exit code, output tail and full log file; one sitting at a prompt returns `blocked` with `waitingForInput`, and " +
+    'waiting again will not end it. Target one id or "any"; `targets`, or "all" for every child still running, waits on ' +
+    "several as one and comes back early only for trouble, so a fan-out costs one wake. A question already handed to you " +
+    "is not handed again: answer it, or the wait parks. Use this instead of sleeping or polling. On timeout it returns " +
+    "`progress`, what moved since your last wait: call it again, as there is nothing to look up between waits. It returns " +
+    "early with outcome `message` when something is said into your turn.";
 
 export interface WaitToolDeps {
     // The conversation whose children and commands this turn may wait on; a parent supervises only its own.
@@ -180,14 +159,12 @@ export const waitTool = (deps: WaitToolDeps) =>
                 .string()
                 .min(1)
                 .optional()
-                .describe(
-                    'The subagent\'s id (its call\'s, Claude\'s agentId, or the one spawn returned), a background command\'s ID, "any", or "all" for every child still running. Leave it out when you name `targets`.',
-                ),
+                .describe('A subagent\'s id (from spawn, or your runtime\'s own agent call), a background command\'s ID, "any" or "all". Leave it out with `targets`.'),
             targets: z
                 .array(z.string().min(1))
                 .min(1)
                 .optional()
-                .describe("Several subagent or background command ids, waited on as one; `target` is then ignored. Returns early only for trouble."),
+                .describe("Several subagent or background command ids, waited on as one."),
             until: UntilSchema.describe(UNTIL_WORDS),
             timeoutSeconds: z.number().optional().describe(`Default ${DEFAULT_TIMEOUT_S}; clamped to 5..${MAX_TIMEOUT_S} seconds`),
         },

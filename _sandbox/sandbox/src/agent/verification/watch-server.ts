@@ -13,6 +13,7 @@ import { commandRun } from "../../guard/actions.js";
 import { createCredentialOracle } from "../../guard/credential-files.js";
 import { guard } from "../../guard/guard.js";
 import { markConversationTaint } from "../../guard/turn-taint.js";
+import { loadedTools, type ToolLoading } from "../../engines/tool-loading.js";
 import {
     armWatcher,
     cancelWatcher,
@@ -24,8 +25,8 @@ import {
 } from "./watchers.js";
 
 // The agent's door to the condition watch (watchers.ts): an SDK MCP server since the handler must run in the daemon,
-// where the watch outlives the turn, and `alwaysLoad` keeps it in the prompt so it isn't replaced by a sleep-and-poll
-// loop. The check is gated once at arm time under the same rulebook Bash runs under, since nobody will be there later
+// where the watch outlives the turn, and loaded with every request (engines/tool-loading.ts `all`) it stays in the
+// prompt so it isn't replaced by a sleep-and-poll loop; the hot-set arm defers it, which is what that experiment measures. The check is gated once at arm time under the same rulebook Bash runs under, since nobody will be there later
 // to answer a card; a held or denied class is refused outright, worded to send the agent through Bash instead.
 
 export interface WatchServerDeps {
@@ -40,6 +41,8 @@ export interface WatchServerDeps {
     readonly placement?: WatchPlacement;
     // The arming turn's profile, which its wake runs as.
     readonly profile: TurnProfile;
+    // Whether its tools ride every request (engines/tool-loading.ts); absent loads them all.
+    readonly loading?: ToolLoading;
 }
 
 const answer = (payload: Record<string, unknown>): { content: [{ type: "text"; text: string }] } => ({
@@ -76,8 +79,7 @@ const firstCheckOf = (conversationId: string, check: CheckResult, outside: strin
 export const watchServer = (deps: WatchServerDeps): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: "watch",
-        alwaysLoad: true,
-        tools: [
+        ...loadedTools("watch", [
             sdk().tool(
                 "start",
                 "Watch an outside condition and get woken when it fires: instead of writing a polling loop. Give a cheap " +
@@ -195,5 +197,5 @@ export const watchServer = (deps: WatchServerDeps): McpSdkServerConfigWithInstan
                 },
                 { annotations: toolAnnotations("write") },
             ),
-        ],
+        ], deps.loading),
     });

@@ -44,6 +44,25 @@ export const claudeExperimentSettings = {
         .describe(
             "What share of conversations to run with those changing paragraphs kept in the instructions, so the two can be compared. Whole conversations rather than individual turns, because moving them mid-conversation would itself rewrite the cached prompt.",
         ),
+    // Measured per tool from 2026-11-30: the daemon's own servers (`subagents`, `ui`, `code`, `watch`) put all 20 of their
+    // tools in every request of a native Claude turn, about 38.5K characters of schema, where Claude Code's own ToolSearch
+    // could load most of them on demand. Kept: spawn and wait for a turn that may delegate, `code.run`, and the question
+    // card (the built-in AskUserQuestion is routed onto it). A whole-block lean guidance A/B lost before (guidance.ts), so
+    // this is held out rather than assumed.
+    toolHotSet: z
+        .boolean()
+        .default(true)
+        .describe(
+            "Keep only the agent's most used Intentic tools (starting and waiting on subagents, running code, asking you a question) loaded in every request, and load the rest (pages, watches, subagent steering) when the agent looks one up. Applies to Claude models on the Claude Code loop with on-demand tools on.",
+        ),
+    toolHotSetHoldout: z
+        .number()
+        .min(0)
+        .max(1)
+        .default(0.5)
+        .describe(
+            "What share of conversations to run with every Intentic tool loaded up front, so the two can be compared. Whole conversations rather than individual turns, because switching mid-conversation would rewrite the prompt the cache holds.",
+        ),
     coldTrim: z
         .boolean()
         .default(true)

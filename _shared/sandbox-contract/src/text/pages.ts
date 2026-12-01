@@ -189,23 +189,27 @@ export const PAGE_FALLBACK_THEMES: Readonly<Record<PageAppearance, PageTheme>> =
     },
 };
 
-// What a tool description tells the agent about the variables, spelled from the list above.
+// The variables as a tool description names them: a colour and its `-foreground` said once, the chart series as a range.
+const themeVariablesSaid = (): string => {
+    const names: ReadonlySet<string> = new Set(PAGE_THEME_VARIABLES);
+    const charts = PAGE_THEME_VARIABLES.filter((name) => /^--chart-\d+$/.test(name));
+    const paired = (name: string): boolean => name.endsWith(`-foreground`) && names.has(name.slice(0, -`-foreground`.length));
+    return PAGE_THEME_VARIABLES.filter((name) => !paired(name) && (!charts.includes(name) || name === charts[0]))
+        .map((name) => (names.has(`${name}-foreground`) ? `${name}(-foreground)` : name === charts[0] ? `--chart-1…${charts.length}` : name))
+        .join(`, `);
+};
+
+// What a tool description tells the agent about the variables, spelled from the list above. Shortened on 2026-11-30 with
+// the show_page description it closes, which every turn with pages on sends with every request.
 export const PAGE_THEME_GUIDE =
-    `The chat hands the page its live theme as CSS custom properties on :root, and they follow the reader's light/dark ` +
-    `switch while the page is open: ${PAGE_THEME_VARIABLES.join(`, `)}. --background is the conversation's own ` +
-    `background; --chart-1 … --chart-5 are a categorical series that reads in both looks. Style with these instead of ` +
-    `fixed colours, so the page looks like part of the chat in either look. CSS and SVG styled with var(--…) follow a ` +
-    `switch by themselves; a canvas, or a chart library handed colours as values, does not: read them with ` +
-    `getComputedStyle(document.documentElement) and draw again on the document's \`intentic:theme\` event.`;
+    `Style with the live theme's CSS variables on :root, which follow light/dark: ${themeVariablesSaid()}. A canvas, or a ` +
+    `chart library handed colour values, does not follow: read them with getComputedStyle(document.documentElement) and ` +
+    `draw again on the document's \`intentic:theme\` event.`;
 
 // How a page sits in a reply, for the same description.
 export const PAGE_LAYOUT_GUIDE =
-    `The page is drawn inline in the reply column (about ${PAGE_COLUMN_WIDTH}px wide on a desktop, about 360px on a phone), ` +
-    `borderless, on the conversation's own background: leave html and body without a background, use a fluid width, and ` +
-    `add no outer card, border or page title of your own, since the page is part of your reply. Let the content set the ` +
-    `height (no 100vh on html or body): the frame grows to fit. Give charts fixed pixel heights. Size anything you draw ` +
-    `from its container's width, and draw again when that width changes (a ResizeObserver on the container): the column ` +
-    `narrows on a phone and when a side panel opens.`;
+    `It sits borderless in the ${PAGE_COLUMN_WIDTH}px reply column (360px on a phone): no background on html or body, no ` +
+    `outer card or title, no 100vh. Give charts fixed pixel heights and draw them again when their container resizes.`;
 
 // The base every page starts from: the theme's colours and fonts (native controls in the accent too), no margin, no
 // scrollbar (the frame fits the page).

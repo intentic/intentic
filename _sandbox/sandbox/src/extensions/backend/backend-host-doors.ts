@@ -29,7 +29,8 @@ const answerTools: Door = async (slots, id, request) => {
     if (body?.message === undefined) {
         return json({ error: "a tools request carries { card?, conversationId?, message }" }, 400);
     }
-    const answer = await answerToolMessage({ id, source: slots?.tools() }, body, request.signal);
+    const log = (line: string): void => console.log(`[${id}] ${line}`);
+    const answer = await answerToolMessage({ id, source: slots?.tools(), log }, body, request.signal);
     return json({ answer: answer ?? null }, 200);
 };
 

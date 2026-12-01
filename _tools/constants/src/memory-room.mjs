@@ -19,12 +19,20 @@ export { waitWords } from "./heavy/memory-floor.mjs";
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
 
+// (2026-11-30, ADEMark C1) ONE AGENT TURN. At a flat 1 GiB beside a 1 GiB person reserve, a 7 GiB sandbox fitted a lead
+// and three children: a four-way fan-out's fourth child waited 2.2 to 3 minutes, until a sibling ended. Measured that day
+// here: six Claude Code 2.1.332 runtimes (Agent SDK 0.3.332's native binary) with the commands each ran (their MCP servers
+// are the daemon's, over HTTP), off /proc every 5 s for 5 minutes, 360 samples: RSS p50 294 MiB, p90 336 MiB, max 401 MiB,
+// none swapped, ~100 MiB of each the binary's shared text. The shinobi-society sandbox's 60 agents: 0.31 GiB at the median
+// minute, 0.73 GiB at a typical agent's 90th-percentile one, unqueued commands included (agent-envelope.ts). The price
+// covers that minute, about twice the largest runtime, and is a lease's envelope until agents here are measured.
+const AGENT_TURN_BYTES = 768 * MIB;
+
 // What starting one more of each workload class takes out of the sandbox (keys: WorkloadClass in workload-class.ts).
 // A reservation holds it for RESERVATION_MS, until the reading shows what the work grew into; a runner fits its memory
 // divided by an agent's cost.
 export const COST_BYTES = Object.freeze({
-    // A runtime, its MCP servers and the first commands it runs.
-    agentRuntime: GIB,
+    agentRuntime: AGENT_TURN_BYTES,
     service: 512 * MIB,
     panel: 512 * MIB,
     install: GIB,
@@ -81,8 +89,10 @@ export const TEST_PROCESS_BYTES = Object.freeze({
     ceiling: 6 * GIB,
 });
 
-// Work nobody is waiting on must leave room for a person's turn on top of its own cost, so it loses every tie.
-export const PERSON_RESERVE_BYTES = COST_BYTES.agentRuntime;
+// Work nobody is waiting on must leave room for a person's turn on top of its own cost, so it loses every tie. Kept at
+// 1 GiB when an agent turn's price came down to AGENT_TURN_BYTES (2026-11-30): a person's turn and the first command it
+// runs, and heavy work keeps the room it left before (heavy/memory-floor.mjs START_FLOOR_BYTES is the same figure).
+export const PERSON_RESERVE_BYTES = GIB;
 // Percent of full avg10 at which the sandbox counts as grinding, whatever its byte count says.
 export const STALL_PERCENT = 20;
 // Percent of full avg60 at which it does: lower than STALL_PERCENT, since a minute's average has smoothed the spikes.
@@ -269,16 +279,20 @@ export const costBytesOf = (workload, size) =>
         ? (SIZE_BYTES[size] ?? Number(size.slice(0, -1)) * MIB)
         : (COST_BYTES[workload] ?? COST_BYTES.agentRuntime);
 
-/** What starting one more of `workload` needs free: its own cost (`costBytes` where the caller learned it), plus a person's turn when nobody is waiting on it. */
-export const needBytes = (workload, attended, size, costBytes) => (costBytes ?? costBytesOf(workload, size)) + (attended ? 0 : PERSON_RESERVE_BYTES);
+/**
+ * What starting one more of `workload` needs free: its own cost (`costBytes` where the caller learned it), plus a person's
+ * turn when `reserve` (by default, when nobody is waiting on it).
+ */
+export const needBytes = (workload, attended, size, costBytes, reserve = !attended) => (costBytes ?? costBytesOf(workload, size)) + (reserve ? PERSON_RESERVE_BYTES : 0);
 
 /**
  * The verdict for one more of `workload`: `run`, or, when the sandbox is short, `refuse` for work a person is waiting
  * on (they are told, and decide) and `wait` for work nobody is (it is held until there is room). `reservedBytes` is what
- * other admissions still hold off the reading. An unmeasurable sandbox has no opinion, and runs.
+ * other admissions still hold off the reading. `reserve` false lets work that waits leave no person's turn free beside
+ * it: a child of a turn a person is watching, whom it already serves. An unmeasurable sandbox has no opinion, and runs.
  */
-export const judge = (reading, { workload, attended, reservedBytes = 0, size, costBytes }) => {
-    const need = needBytes(workload, attended, size, costBytes);
+export const judge = (reading, { workload, attended, reservedBytes = 0, size, costBytes, reserve }) => {
+    const need = needBytes(workload, attended, size, costBytes, reserve);
     const { limitBytes, usedBytes, swapBytes, stallPercent, availableBytes } = reading;
     const stallSustainedPercent = reading.stallSustainedPercent ?? 0;
     const unreserved = freeBytesOf(reading);

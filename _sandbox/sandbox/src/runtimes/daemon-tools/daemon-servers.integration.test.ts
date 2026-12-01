@@ -24,6 +24,7 @@ import type { Said } from "../../seams/turn-starter.js";
 import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
 import type { TurnContext } from "../../agent/providers/adapter.js";
 import type { ChildSupervisor } from "../../agent/subagents/children.js";
+import type { ScriptRunDoor } from "../../agent/subagents/workflows/script-runs.js";
 import { harnessServers, turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
 import { type DaemonServersDeps, daemonServersFor, type DaemonServersTurn } from "./daemon-servers.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
@@ -163,6 +164,42 @@ test("spawn rides only with the delegate shelf and full agency, as it does in-pr
 test("the page tools ride the ui server only where the owner leaves them on", async () => {
     const door = doorFor({ input, context: contextOf(cardsAnswering().cards), role: OPEN, granted: [], settings: { ...SETTINGS, chatPages: true } });
     expect(await door.toolsOf("ui")).toEqual(["show_page", "ask_page", "ask"]);
+});
+
+// Nobody watches a spawned child and its parent reads its report, so it is offered nothing only a watcher reads: no page
+// tools with the owner's pages on, no watch. It keeps `ask` (a question waits for its parent's answer) and the wait tools
+// for its own commands. With room under the delegation depth it may still spawn and steer helpers, but a scripted fan-out
+// (the workflow tools) and a hand-off to another sandbox (`delegate`) stay with a conversation nobody spawned. A child at
+// the delegation depth gets no children door at all (stream-agent.ts maySpawn).
+test("a spawned child is offered what it needs to ask and report, and nothing a watcher reads", async () => {
+    const children = unstubbed<ChildSupervisor>("children", {});
+    const workflows = unstubbed<ScriptRunDoor>("workflows", {});
+    const withDoors = (spawnDepth: number | undefined, doors: { readonly children?: ChildSupervisor; readonly workflows?: ScriptRunDoor }): TurnContext => {
+        const context = contextOf(cardsAnswering().cards, doors.children);
+        return { ...context, ...opt("workflows", doors.workflows), base: { ...context.base, spec: { ...context.base.spec, ...opt("spawnDepth", spawnDepth) } } };
+    };
+    const pagesOn = { ...SETTINGS, chatPages: true };
+
+    const deepest = doorFor({ input, context: withDoors(1, {}), role: OPEN, granted: [], settings: pagesOn });
+    expect(deepest.names).toEqual(["ui", "subagents", "deps", "diagnostics", ...(tmuxRunEnabled() ? ["terminal"] : [])]);
+    expect(await deepest.toolsOf("ui")).toEqual(["ask"]);
+    expect(await deepest.toolsOf("subagents")).toEqual(["wait", "keep", "stop"]);
+    deepest.lease.release();
+
+    // A depth-1 child under the default depth of 3: both doors handed down, yet no workflow tool and no delegate.
+    const roomy = doorFor({ input, context: withDoors(1, { children, workflows }), role: OPEN, granted: [], settings: pagesOn });
+    expect(await roomy.toolsOf("subagents")).toEqual(["providers", "spawn", "send", "cancel", "answer", "merge", "settle", "wait", "keep", "stop"]);
+    roomy.lease.release();
+
+    // The same doors on a conversation nobody spawned hand it all of them.
+    const lead = doorFor({ input, context: withDoors(undefined, { children, workflows }), role: OPEN, granted: [], settings: pagesOn });
+    expect(await lead.toolsOf("subagents")).toEqual(expect.arrayContaining(["delegate", "workflow", "workflow_status", "workflow_stop", "spawn"]));
+    lead.lease.release();
+
+    // The Claude loop's in-process servers withhold the same watch.
+    const context = withDoors(1, {});
+    const claude = harnessServers(deps, { input, context, role: OPEN, browser: NO_BROWSER, desktop: false, granted: [], secrets: turnSecretAccess(deps, input, context.base.signal), hashlineEdits: false });
+    expect(Object.keys(claude)).toEqual(["subagents", "deps", "diagnostics"]);
 });
 
 test("ask parks on a card: its frame waits for the loop, the watchdog is held while a person answers, the answer comes back", async () => {

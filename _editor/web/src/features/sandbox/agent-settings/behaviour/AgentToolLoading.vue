@@ -13,11 +13,11 @@ import TokenSavingsExplainer from "./explainers/TokenSavingsExplainer.vue";
 import { type ResultTable, tableOf } from "../models/experimentReadings";
 import { useT } from "@intentic/ui/i18n";
 
-// What every request of a turn carries before the agent's own words, and so what every call of it pays again. Three
+// What every request of a turn carries before the agent's own words, and so what every call of it pays again. Four
 // switches: connected tools' descriptions kept out until the agent looks one up; the instructions kept identical
-// between turns so the provider's cache holds them, with what moves between turns said on the message instead; and a
+// between turns so the provider's cache holds them, with what moves between turns said on the message instead; a
 // large conversation whose cache already expired resumed with older tool output cleared, when re-reading it is paid in
-// full anyway. Each measured like the other composing settings: a share of conversations runs without it, and the table
+// full anyway; and Intentic's own tools cut to the few every turn reaches for, the rest looked up like a connected one. Each measured like the other composing settings: a share of conversations runs without it, and the table
 // says what it costs. Simple says each one's finding as a chip; Advanced draws the tables and the comparison groups.
 
 const t = useT();
@@ -38,6 +38,10 @@ const stableTable = computed<ResultTable | undefined>(() => tableOf(savings.valu
 // Drawn only on the turns that came back cold, both arms, so the table compares like with like.
 const coldHoldoutPercent = computed<number>(() => asPercent(settings.value?.coldTrimHoldout));
 const coldTable = computed<ResultTable | undefined>(() => tableOf(savings.value?.coldTrim));
+
+// Whole conversations too: a tool's schema moving in or out of the prompt mid-conversation rewrites what the cache holds.
+const hotSetHoldoutPercent = computed<number>(() => asPercent(settings.value?.toolHotSetHoldout));
+const hotSetTable = computed<ResultTable | undefined>(() => tableOf(savings.value?.toolHotSet));
 </script>
 
 <template>
@@ -106,6 +110,27 @@ const coldTable = computed<ResultTable | undefined>(() => tableOf(savings.value?
                     :on-label="t(`sandbox.agentToolLoading.coldTrimShort`)"
                     :off-label="t(`sandbox.agentToolLoading.coldTrimWhole`)"
                     @commit="(coldTrimHoldout: number) => patch({ coldTrimHoldout })"
+                />
+            </template>
+        </Row>
+        <Row spine icon="bolt" :title="t(`sandbox.agentToolLoading.hotSet`)" :description="t(`sandbox.agentToolLoading.hotSetDescription`)">
+            <template #control>
+                <ToggleSwitch
+                    :model-value="settings?.toolHotSet ?? true"
+                    :disabled="settings === undefined"
+                    @update:model-value="(value: boolean) => patch({ toolHotSet: value })"
+                />
+            </template>
+            <template v-if="settings?.toolHotSet === true" #below>
+                <ResultChip v-if="!advanced" :table="hotSetTable" />
+                <MeasurementPanel
+                    v-else
+                    :table="hotSetTable"
+                    :percent="hotSetHoldoutPercent"
+                    :note="t(`sandbox.agentToolLoading.ofConversationsLoadAllIntentic`)"
+                    :on-label="t(`sandbox.agentToolLoading.hotSetShort`)"
+                    :off-label="t(`sandbox.agentToolLoading.allLoaded`)"
+                    @commit="(toolHotSetHoldout: number) => patch({ toolHotSetHoldout })"
                 />
             </template>
         </Row>

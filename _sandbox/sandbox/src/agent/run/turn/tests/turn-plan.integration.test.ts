@@ -17,6 +17,7 @@ import { testTurnMounts } from "../../../tools/turn-mounts.testing.js";
 import { SKILL_CATALOG_NOTE_HEADER } from "../../../../store/loaded-skills.js";
 import { SETUP_NOTICE_HEADER, STALE_NOTICE_HEADER, workspaceSetup } from "../../../../workspace/layout/workspace-setup.js";
 import { LANDING_CHECKS_NOTE } from "../../../prompt/checks-note.js";
+import { declareAdoptedChecks } from "../../../../rules/repo-checks.testing.js";
 import type { AgentRequest } from "../../../providers/agent-request.js";
 import { composeWirePrompt, sharedTreeNote } from "../../../prompt/turn-preamble.js";
 import type { TurnContext } from "../../../providers/adapter.js";
@@ -262,11 +263,14 @@ test("a native Grok turn hears it too: the note belongs to the tree, not to the 
 
 test("an installed tree earns no notice, so an opening turn is the user's message, where its files live and the checks note", async () => {
     const root = await mkdtemp(join(tmpdir(), "turn-plan-"));
+    // A repository that runs a check as the turn stops, adopted by the owner: what the checks note tells of.
+    const settings = SandboxSettingsSchema.parse({ adoptedChecks: declareAdoptedChecks(root, [{ when: "turn", run: "pnpm test" }]) });
     const services = servicesIn(root, {
         codexThreadExists: async () => true,
         codexModels: unstubbed<Services["codexModels"]>("codexModels", {
             models: async () => ({ models: [{ id: "gpt-5.6-codex", label: "GPT 5.6 Codex" }], default: "gpt-5.6-codex" }),
         }),
+        sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => settings }),
     });
 
     const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex" } as AgentTurn, contextIn(root));
@@ -274,6 +278,21 @@ test("an installed tree earns no notice, so an opening turn is the user's messag
     // Where its files live and what runs after the work lands are every opening message's to hear; nothing about the
     // tree's dependencies joins them.
     expect(prompt).toBe(composeWirePrompt([sharedTreeNote(root), LANDING_CHECKS_NOTE], "do the thing"));
+});
+
+test("an opening turn in a workspace whose repositories declare no end-of-turn check is told only where its files live", async () => {
+    const root = await mkdtemp(join(tmpdir(), "turn-plan-"));
+    const services = servicesIn(root, {
+        codexThreadExists: async () => true,
+        codexModels: unstubbed<Services["codexModels"]>("codexModels", {
+            models: async () => ({ models: [{ id: "gpt-5.6-codex", label: "GPT 5.6 Codex" }], default: "gpt-5.6-codex" }),
+        }),
+    });
+
+    // SAFETY: promptOf reads only the prompt and the agent of a turn, the two fields given here.
+    const prompt = await promptOf(services, { prompt: "do the thing", agent: "codex" } as AgentTurn, contextIn(root));
+
+    expect(prompt).toBe(composeWirePrompt([sharedTreeNote(root)], "do the thing"));
 });
 
 // The probe must ask about the tree the turn itself resolves through, not the daemon's worktree view: a daemon-side

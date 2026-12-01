@@ -19,13 +19,15 @@ const ATTRIBUTED: ReadonlySet<AgentEvent["kind"]> = new Set(["session", "usage",
 export const stampAttribution = (event: AgentEvent, attribution: Attribution): AgentEvent => (ATTRIBUTED.has(event.kind) ? { ...event, ...attribution } : event);
 
 // The stream can only measure a TTL from a request that wrote cache; the credential's own rule finishes a frame carrying
-// just the instant, so every reader downstream sees the same deadline.
-export const completeCacheTtl = (event: AgentEvent, provider: string, oauth: boolean): AgentEvent =>
-    event.kind === "context_usage" ? withCacheTtl(event, provider, oauth) : event;
+// just the instant, so every reader downstream sees the same deadline. A spawned child's turn writes 5-minute entries.
+export const completeCacheTtl = (event: AgentEvent, provider: string, oauth: boolean, spawned = false): AgentEvent =>
+    event.kind === "context_usage" ? withCacheTtl(event, provider, oauth, spawned) : event;
 
 // Every rewrite a frame other than a failure takes on its way out.
-export const decorateFrame = (event: AgentEvent, turn: { readonly attribution: Attribution; readonly provider: string; readonly oauth: boolean }): AgentEvent =>
-    completeCacheTtl(stampAttribution(event, turn.attribution), turn.provider, turn.oauth);
+export const decorateFrame = (
+    event: AgentEvent,
+    turn: { readonly attribution: Attribution; readonly provider: string; readonly oauth: boolean; readonly spawned?: boolean },
+): AgentEvent => completeCacheTtl(stampAttribution(event, turn.attribution), turn.provider, turn.oauth, turn.spawned);
 
 // An abort is not a failure, said once here: every adapter reports it like a real death.
 export const abortSuppresses = (event: AgentEvent, aborted: boolean): boolean => event.kind === "error" && aborted;

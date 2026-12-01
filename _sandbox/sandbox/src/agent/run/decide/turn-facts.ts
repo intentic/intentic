@@ -11,7 +11,8 @@ import type { Services } from "../../../composition.js";
 import { readRolePrompt } from "../../../roles/role-kit.js";
 import type { ShortMemory } from "@intentic/constants/memory-room";
 import type { ServiceabilityDeps } from "../../../usage/serviceability/serviceability.js";
-import { repoCheckRules } from "../../../rules/repo-checks.js";
+import { declaredChecks, repoCheckRules } from "../../../rules/repo-checks.js";
+import { standing } from "../../../rules/rules.js";
 import { createCredentialGrants, type CredentialGrants } from "../../../secrets/credential-grants.js";
 import type { ConversationReach } from "../../../secrets/credential-reach.js";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
@@ -420,8 +421,11 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         services.credentialGrants.ready,
     ]);
     const premise = premiseOf({ entry, settings, roles, areas, profiles, ceiling }, input, runtime);
-    // What checks the work, on the turns that owe it to a card that did not drop it (turn-premise.ts).
-    const landingChecksNote = premise.send.landingChecks ? LANDING_CHECKS_NOTE : undefined;
+    // What checks the work, on the turns that owe it to a card that did not drop it (turn-premise.ts), where a repository
+    // declares an end-of-turn check the owner adopted: the ones the harness runs as the turn stops (harness-hooks.ts). With
+    // none, the note was ~950 characters of every opening message telling of checks that would never run (2026-11-30).
+    const turnChecks = declaredChecks(standing(repoChecks, "turn.ending")).length > 0;
+    const landingChecksNote = premise.send.landingChecks && turnChecks ? LANDING_CHECKS_NOTE : undefined;
     const card = premise.role.role;
     // Only a card that asked for its own prompt is read, so an ordinary turn pays nothing for it.
     const [rolePrompt, childNote] = await Promise.all([

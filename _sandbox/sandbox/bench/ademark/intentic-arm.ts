@@ -5,6 +5,8 @@ import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { type Arm, type ArmInput, EFFORT, envArgs, MODEL, type SendOptions, type TurnResult } from "./arms.js";
 import { PROXY_ENV } from "./capture.js";
+import { overlayDev } from "./dev-overlay.js";
+import type { Json } from "./score.js";
 import { docker, dockerOk, exec, execLines, NETWORK, remove } from "./docker.js";
 import { sleep } from "@intentic/base/async";
 
@@ -89,7 +91,25 @@ const dropVolumes = async (): Promise<void> => {
     }
 };
 
-const boot = async (input: ArmInput & { readonly image: string }): Promise<void> => {
+// A sandbox setting the run pins, e.g. an experiment's holdout (`toolHotSetHoldout: 0` puts every conversation in its arm).
+export type SettingValue = string | number | boolean;
+
+// The arm's input: the image, optionally a dev snapshot (dev-overlay.ts) whose dists replace the image's own, and the
+// settings to pin before the first turn.
+type IntenticInput = ArmInput & {
+    readonly image: string;
+    readonly dev?: string | undefined;
+    readonly settings?: Readonly<Record<string, SettingValue>> | undefined;
+};
+
+// POST /settings writes the settings whole, so the current ones are read, the pinned keys laid over, and all written back.
+const pinSettings = async (settings: Readonly<Record<string, SettingValue>>): Promise<void> => {
+    const current: Readonly<Record<string, Json>> = JSON.parse(await exec(INTENTIC, ["curl", "-sf", `${DAEMON}/settings`]));
+    const body = JSON.stringify({ ...current, ...settings });
+    await exec(INTENTIC, ["curl", "-sf", "-X", "POST", `${DAEMON}/settings`, "-H", "content-type: application/json", "-d", body]);
+};
+
+const boot = async (input: IntenticInput): Promise<void> => {
     await remove(INTENTIC);
     await dropVolumes();
     // The canonical run's capabilities and volumes (sandbox-run): a throwaway box, otherwise as `ic` starts one.
@@ -97,6 +117,9 @@ const boot = async (input: ArmInput & { readonly image: string }): Promise<void>
     const volumes = Object.entries(VOLUMES).flatMap(([volume, path]) => ["-v", `${volume}:${path}`]);
     await docker(["create", "--name", INTENTIC, "--network", NETWORK, "--init", "--memory", "7g", "--cap-add=SYS_ADMIN", "--cap-add=SYS_PTRACE", ...volumes, ...envArgs(env), input.image]);
     await docker(["cp", input.caPath, `${INTENTIC}:${CA_PATH}`]);
+    if (input.dev !== undefined) {
+        await overlayDev(INTENTIC, input.dev);
+    }
     // The arena as the workspace root, the way a folder opened in the desktop app is: a repository deeper in keeps its
     // AGENTS.md to itself, which would measure where we put the arena rather than the product.
     await docker(["cp", `${input.arena}/.`, `${INTENTIC}:${WORKSPACE_ROOT}/`]);
@@ -104,6 +127,9 @@ const boot = async (input: ArmInput & { readonly image: string }): Promise<void>
     for (let attempt = 0; attempt < 240; attempt += 1) {
         // allow(silent-catch): the daemon refuses connections until it listens; the loop's own deadline is the failure.
         if ((await daemon("GET", "/health").catch(() => "")).includes('"ready":true')) {
+            if (input.settings !== undefined) {
+                await pinSettings(input.settings);
+            }
             return;
         }
         await sleep(1000);
@@ -123,11 +149,14 @@ const sendTurn = async (conversationId: string, prompt: string, { capMs, quietMs
     return { done: first.ended && settled, answer: last.answer ?? first.answer, wallMs: Date.now() - started };
 };
 
-export const intenticArm = (input: ArmInput & { readonly image: string }): Arm => {
+export const intenticArm = (input: IntenticInput): Arm => {
     let turn = 0;
     return {
         name: "intentic",
-        version: async () => (await docker(["image", "inspect", input.image, "--format", "{{index .RepoDigests 0}}"])).trim(),
+        version: async () => {
+            const digest = (await docker(["image", "inspect", input.image, "--format", "{{index .RepoDigests 0}}"])).trim();
+            return input.dev === undefined ? digest : `${digest} + dev dists from ${input.dev}`;
+        },
         start: () => boot(input),
         send: (prompt, options) => {
             turn += 1;

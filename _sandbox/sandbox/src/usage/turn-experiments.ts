@@ -6,7 +6,7 @@ import type { SavingsReport } from "@intentic/sandbox-contract/schemas/settings"
 import { opt } from "../opt.js";
 import type { UsageStore } from "./usage-store.js";
 
-// The mechanism experiments (project map, tool search, stable prompt, cold trim) measured off the usage ledger. The iq
+// The mechanism experiments (project map, tool search, stable prompt, cold trim, hot set) measured off the usage ledger. The iq
 // search teaching was one until iq was removed (2026-11-18); its rows stay in the ledger and nothing reads them.
 // What each is judged on and the arithmetic over its two arms are @intentic/agent-context's, shared with the Claude Code
 // plugin's stats; this module only says where a ledger row keeps each experiment's arm and treatment revision.
@@ -27,6 +27,8 @@ const TOOL_SEARCH_DESIGN: Design<UsageTurn> = { ...MECHANISMS.toolSearch, arm: (
 const STABLE_PROMPT_DESIGN: Design<UsageTurn> = { ...MECHANISMS.stablePrompt, arm: (turn) => turn.stablePromptArm, cohort: () => undefined };
 
 const COLD_TRIM_DESIGN: Design<UsageTurn> = { ...MECHANISMS.coldTrim, arm: (turn) => turn.coldTrimArm, cohort: () => undefined };
+// No revisions yet: the hot set is one table (engines/tool-loading.ts), and a change to it starts a cohort here.
+const HOT_SET_DESIGN: Design<UsageTurn> = { ...MECHANISMS.hotSet, arm: (turn) => turn.toolHotSetArm, cohort: () => undefined };
 
 const measurable = (turn: UsageTurn): boolean => turn.outcome !== "error" && turn.outcome !== "cancelled";
 
@@ -59,12 +61,13 @@ const withinOneLoop = (turns: readonly UsageTurn[], design: Design<UsageTurn>): 
 export const readTurnExperiments = async (
     usage: UsageStore,
     window: DayWindowQuery,
-): Promise<Pick<SavingsReport, "map" | "toolSearch" | "stablePrompt" | "coldTrim">> => {
+): Promise<Pick<SavingsReport, "map" | "toolSearch" | "stablePrompt" | "coldTrim" | "toolHotSet">> => {
     const turns = (await usage.turns(window)).filter(measurable);
     return {
         ...opt("map", measureExperiment(withinOneLoop(turns, MAP_DESIGN), MAP_DESIGN)),
         ...opt("toolSearch", measureExperiment(turns, TOOL_SEARCH_DESIGN)),
         ...opt("stablePrompt", measureExperiment(turns, STABLE_PROMPT_DESIGN)),
         ...opt("coldTrim", measureExperiment(turns, COLD_TRIM_DESIGN)),
+        ...opt("toolHotSet", measureExperiment(turns, HOT_SET_DESIGN)),
     };
 };

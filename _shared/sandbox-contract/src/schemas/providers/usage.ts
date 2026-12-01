@@ -82,6 +82,8 @@ export const UsageTurnSchema = z.object({
     // Calls that ended in error, counted once each however many updates reported it; absent means unmeasured, not a
     // clean turn.
     failedCalls: z.number().optional(),
+    // ToolSearch calls the turn's own agent made, loading deferred tools' schemas; absent means unmeasured, not zero.
+    toolLookups: z.number().optional(),
     // Arm of the project-map experiment, stable per conversation; mapChars is the note's length when sent.
     mapArm: z.boolean().optional(),
     mapChars: z.number().optional(),
@@ -96,6 +98,9 @@ export const UsageTurnSchema = z.object({
     // Arm of the stable-prompt experiment, stable per conversation: true says the guidance that moves between turns on
     // the message when it changed, false keeps it in the system block. Absent outside the Claude Code loop.
     stablePromptArm: z.boolean().optional(),
+    // Arm of the hot-set experiment, stable per conversation: true keeps only the hot daemon tools loaded and defers the
+    // rest of their servers behind ToolSearch, false loads every one. Absent where the turn had no tool search.
+    toolHotSetArm: z.boolean().optional(),
     // Assigned on cold-eligible follow-ups only, including controls; cleared results only when a copy was resumed.
     coldTrimArm: z.boolean().optional(),
     coldTrimmed: z.number().int().min(0).optional(),

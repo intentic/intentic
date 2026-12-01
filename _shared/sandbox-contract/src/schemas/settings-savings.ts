@@ -66,11 +66,13 @@ export const SavingsArmSchema = z.object({ turns: z.number(), mean: z.number() }
 // openingPrompt: tokens a turn's first request sent (cache reads plus cache writes), which is what every later call of
 // the turn reads again (tool search, which moves the tool schemas out of it).
 // openingWrite: tokens a follow-up turn's first request wrote to the cache instead of reading them (the stable prompt).
+// toolLookups: ToolSearch calls the turn made to load a deferred tool, the price of keeping it out of the prompt (the
+// hot set).
 // Every reading is the main agent's own: a subagent's calls are counted toward the turn and read for nothing.
 // Never cost: each mechanism moves one small part of a turn's work, inside the noise of the rest. The prompt's size is
 // the exception that proves it: it is the part every call pays again, so it is read directly rather than through cost.
 export const TurnMetricReadingSchema = z.object({
-    metric: z.enum(["openedWithListing", "callsBeforeTarget", "failedCalls", "openingPrompt", "openingWrite"]),
+    metric: z.enum(["openedWithListing", "callsBeforeTarget", "failedCalls", "openingPrompt", "openingWrite", "toolLookups"]),
     on: SavingsArmSchema,
     off: SavingsArmSchema,
     // Additional control turns to reach a fixed target resolution, not today's delta (which inherits noise and always
@@ -118,5 +120,6 @@ export const SavingsReportSchema = z.object({
     toolSearch: TurnExperimentSchema.optional(),
     stablePrompt: TurnExperimentSchema.optional(),
     coldTrim: TurnExperimentSchema.optional(),
+    toolHotSet: TurnExperimentSchema.optional(),
 });
 export type SavingsReport = z.infer<typeof SavingsReportSchema>;

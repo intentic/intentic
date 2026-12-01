@@ -48,6 +48,20 @@ test("every harness TURN is told to ride out a provider outage rather than give 
     }
 });
 
+// A child is a whole CLI session, which a subscription writes at the hour unless told otherwise; Claude Code writes its
+// own subagents at five minutes, and nothing keeps a child's cache warm once it ends.
+test("a spawned child's turn writes its prompt cache at five minutes; a conversation nobody spawned is left to the CLI", () => {
+    const firstParty: HarnessCredential[] = [{ kind: "claude-oauth", token: "***" }, { kind: "container" }];
+    for (const credential of firstParty) {
+        expect(harnessEnv(credential, { spawned: true })["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBe("5m");
+        expect(harnessEnv(credential, { spawned: false })["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBeUndefined();
+        expect(harnessEnv(credential)["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBeUndefined();
+    }
+    // A routed endpoint's CLI already writes five minutes, and its vendor's cache is its own.
+    const routed = harnessEnv({ kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "local" }, { model: "gpt-5.6-sol", spawned: true });
+    expect(routed["CLAUDE_CODE_PROMPT_CACHE_TTL"]).toBeUndefined();
+});
+
 test("a free-trial turn uses the platform's bounded key walk instead of the long harness watchdog", () => {
     const env = harnessEnv({ kind: "trial", baseUrl: "http://127.0.0.1:8788", authToken: "local" }, { model: "gemini-flash-latest" });
     expect(env["CLAUDE_CODE_RETRY_WATCHDOG"]).toBeUndefined();

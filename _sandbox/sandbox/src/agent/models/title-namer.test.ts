@@ -126,7 +126,7 @@ test("asks nothing when no model is set for session titles", async () => {
     const setTitle = jest.fn<Services["agents"]["setTitle"]>();
     modelSet.mockReturnValue(false);
 
-    await nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the auth tests");
+    await nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the flaky auth tests in CI");
 
     expect(ask).not.toHaveBeenCalled();
     expect(setTitle).not.toHaveBeenCalled();
@@ -182,7 +182,7 @@ test("a chain that never wrote a usable name leaves the derived title standing",
     ask.mockRejectedValue(new Error("gemini-3.5-flash: wrote a tool call instead of a session title"));
 
     await expect(
-        nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the auth tests"),
+        nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the flaky auth tests in CI"),
     ).rejects.toThrow(/tool call/);
 
     expect(setTitle).not.toHaveBeenCalled();
@@ -195,7 +195,7 @@ test("passes the caller's live execution context unchanged to the title model", 
     const lease = services.agentExecution.acquire(admission, { localCwd: WORKSPACE_ROOT });
     ask.mockResolvedValue({ value: "Auth test flakiness · fix" });
     try {
-        await nameAgentTitleInExecution(services, lease.context, "c1", "fix the auth tests");
+        await nameAgentTitleInExecution(services, lease.context, "c1", "fix the flaky auth tests in CI");
         expect(executions).toEqual([lease.context]);
         expect(executions[0]).toBe(lease.context);
         assertAgentExecutionContext(lease.context);
@@ -209,14 +209,14 @@ test("passes the caller's live execution context unchanged to the title model", 
 test.each(STOLEN_TITLES)("a stored title reading %s counts as no name: the pass runs again and heals it", async (stolen) => {
     const setTitle = jest.fn<Services["agents"]["setTitle"]>();
     ask.mockResolvedValue({ value: "Auth test flakiness · fix" });
-    await nameAgentTitle(servicesWith({ text: stolen, source: "model" }, setTitle), "c1", "fix the auth tests");
+    await nameAgentTitle(servicesWith({ text: stolen, source: "model" }, setTitle), "c1", "fix the flaky auth tests in CI");
     expect(setTitle).toHaveBeenCalledWith("c1", "Auth test flakiness", "model", "fix");
 });
 
 test.each(["Intentic", "boot.test.ts", "src/start.ts src/boot.test.ts"])("refuses a bare label %s inside the model answer contract", async (label) => {
     const setTitle = jest.fn<Services["agents"]["setTitle"]>();
     ask.mockResolvedValue({ value: `${label} · fix` });
-    await expect(nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the auth tests"))
+    await expect(nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the flaky auth tests in CI"))
         .rejects.toBeInstanceOf(UnusableAnswerError);
     expect(setTitle).not.toHaveBeenCalled();
 });
@@ -224,7 +224,7 @@ test.each(["Intentic", "boot.test.ts", "src/start.ts src/boot.test.ts"])("refuse
 test.each(["· fix", "Claude Haiku · explain", `${"Specific ".repeat(10)}test · fix`])("refuses an unusable displayed title in %s", async (reply) => {
     const setTitle = jest.fn<Services["agents"]["setTitle"]>();
     ask.mockResolvedValue({ value: reply });
-    await expect(nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the auth tests"))
+    await expect(nameAgentTitle(servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), "c1", "fix the flaky auth tests in CI"))
         .rejects.toBeInstanceOf(UnusableAnswerError);
     expect(setTitle).not.toHaveBeenCalled();
 });
@@ -236,7 +236,7 @@ test.each([
 ])("keeps the requested work visible in %s and stores its category separately", async (title, action) => {
     const setTitle = jest.fn<Services["agents"]["setTitle"]>();
     ask.mockResolvedValue({ value: `${title} · ${action}` });
-    await nameAgentTitle(servicesWith({ text: "Opening request", source: "derived" }, setTitle), "c1", "the opening request");
+    await nameAgentTitle(servicesWith({ text: "Opening request", source: "derived" }, setTitle), "c1", "the opening request, in its own words");
     expect(setTitle).toHaveBeenCalledWith("c1", title, "model", action);
 });
 
@@ -277,8 +277,44 @@ test("a runner's mirror names nothing: the parent that dispatched the turn names
     const setTitle = jest.fn<Services["agents"]["setTitle"]>();
     const services = { ...servicesWith({ text: "Fix the auth tests", source: "derived" }, setTitle), runnerParent: { current: { resolve: async () => ({ ok: true as const, credentials: {} }) } } };
 
-    await nameAgentTitle(services, "c1", "fix the auth tests");
+    await nameAgentTitle(services, "c1", "fix the flaky auth tests in CI");
 
     expect(ask).not.toHaveBeenCalled();
     expect(setTitle).not.toHaveBeenCalled();
+});
+
+// bb's rule: a message under five words, or one that only greets, names nothing a model could improve on. Its opening
+// title, cut from those words, stands as derived and nothing is asked.
+test.each(["hi", "fix the auth tests", "Hello there, how are you doing today?", "cześć, jak się masz?", "修复错误"])(
+    "an opener reading %s asks nothing and leaves its derived title standing",
+    async (opening) => {
+        const setTitle = jest.fn<Services["agents"]["setTitle"]>();
+        await nameAgentTitle(servicesWith({ text: opening, source: "derived" }, setTitle), "c1", opening);
+        expect(ask).not.toHaveBeenCalled();
+        expect(setTitle).not.toHaveBeenCalled();
+    },
+);
+
+test("a later substantive turn names a conversation that opened with a greeting, from both messages", async () => {
+    const setTitle = jest.fn<Services["agents"]["setTitle"]>();
+    const later = "the boot timing test is flaky on CI, find out why";
+    ask.mockResolvedValue({ value: "Investigate flaky boot timing test · audit" });
+    await nameAgentTitle(servicesWith({ text: "hi", source: "derived" }, setTitle, 1, {}, "hi"), "c1", later);
+    expect(requests[0]?.prompt).toContain(`Opening user message:\nhi\n\n${later}\n`);
+    expect(setTitle).toHaveBeenCalledWith("c1", "Investigate flaky boot timing test", "model", "audit");
+});
+
+test("a short turn after a short opener still asks nothing", async () => {
+    const setTitle = jest.fn<Services["agents"]["setTitle"]>();
+    await nameAgentTitle(servicesWith({ text: "hi", source: "derived" }, setTitle, 2, {}, "hi"), "c1", "ok, thanks");
+    expect(ask).not.toHaveBeenCalled();
+    expect(setTitle).not.toHaveBeenCalled();
+});
+
+// A request in a script written without spaces counts its letters, not its one spaced run.
+test("a Chinese request long enough to name is named", async () => {
+    const setTitle = jest.fn<Services["agents"]["setTitle"]>();
+    ask.mockResolvedValue({ value: "修复登录页面闪烁问题 · fix" });
+    await nameAgentTitle(servicesWith({ text: "登录页面一直闪烁", source: "derived" }, setTitle), "c1", "登录页面一直闪烁，帮我修一下");
+    expect(setTitle).toHaveBeenCalledWith("c1", "修复登录页面闪烁问题", "model", "fix");
 });

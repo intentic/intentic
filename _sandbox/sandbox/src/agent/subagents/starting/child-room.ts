@@ -1,3 +1,6 @@
+import type { RoomJudgement } from "@intentic/constants/memory-room";
+import { liveRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { turnStandingOf } from "../../../conversations/actor/turn-standing.js";
 import { conversationProfile } from "../../../conversations/registry/agents-store.js";
 import type { Services } from "../../../composition.js";
 import { deliverWake } from "../../../seams/wake-delivery.js";
@@ -29,6 +32,9 @@ interface Waiting {
     readonly parent: string | undefined;
     readonly since: number;
     readonly diagnosis: string;
+    // The first short verdict's figures: free memory (undefined where nothing measures it) and what the child needs.
+    readonly freeBytes: number | undefined;
+    readonly needBytes: number;
     readonly note: (summary: string) => void;
 }
 const LINE: Waiting[] = [];
@@ -39,10 +45,15 @@ const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seven
 const ordinal = (position: number): string => ORDINALS[position - 1] ?? `number ${String(position)}`;
 const clock = (at: number): string => new Date(at).toISOString().slice(11, 16);
 const hours = (ms: number): string => `${String(Math.round(ms / 3_600_000))} hours`;
+const gib = (bytes: number): string => `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
 
-// A waiting child's row summary: why it waits, since when, where it stands, and that it starts by itself.
-const roomLineWords = (waiting: Pick<Waiting, "since" | "diagnosis">, position: number, count: number): string =>
-    `Waiting for memory since ${clock(waiting.since)} UTC${count > 1 ? `, ${ordinal(position)} of ${String(count)} subagents waiting for room` : ""}: ${waiting.diagnosis}. ` +
+// The figures a parent judges the wait by: free memory where it is measured, and what this child needs of it.
+const roomFigures = (waiting: Pick<Waiting, "freeBytes" | "needBytes">): string =>
+    waiting.freeBytes === undefined ? `${gib(waiting.needBytes)} needed` : `${gib(waiting.freeBytes)} free, ${gib(waiting.needBytes)} needed`;
+
+// A waiting child's row summary: why it waits, since when, the figures, where it stands, and that it starts by itself.
+const roomLineWords = (waiting: Pick<Waiting, "since" | "diagnosis" | "freeBytes" | "needBytes">, position: number, count: number): string =>
+    `Waiting for memory since ${clock(waiting.since)} UTC (${roomFigures(waiting)})${count > 1 ? `, ${ordinal(position)} of ${String(count)} subagents waiting for room` : ""}: ${waiting.diagnosis}. ` +
     `It starts by itself as soon as there is room (it gives up after ${hours(ROOM_CEILING_MS)}); nothing is spent while it waits, and work people send gets the room first.`;
 
 // Every waiting child's row, told where it stands now.
@@ -79,29 +90,48 @@ export interface RoomRefusal {
     readonly ceiling: boolean;
 }
 
+/** The first verdict on a child's room: admitted, or held, with the words its row now reads (roomLineWords). */
+export type FirstRoom = { readonly admitted: true } | { readonly held: string };
+
+/* A CHILD OF A TURN A PERSON IS WATCHING LEAVES NO PERSON'S TURN FREE BESIDE IT (2026-11-30, ADEMark C1). Work nobody
+   waits on leaves a person's turn free on top of its own cost (memory-room.mjs PERSON_RESERVE_BYTES), so a person who
+   writes next is not held behind it. A child whose parent's live turn has a person at its composer is that person's
+   work: the reserve kept the fourth child of their own four-way fan-out waiting for a sibling to end, while they waited
+   on all four. Such a child is still held when the box is short, never refused, and a child of a turn nobody watches (an
+   automation's, another child's) keeps the reserve, as heavy commands do. */
+const personWatches = (services: Pick<Services, "conversations">, parent: string | undefined): boolean =>
+    parent !== undefined && liveRunOf(services.conversations, parent) !== undefined && turnStandingOf(services.conversations, parent)?.unattended === false;
+
 /**
  * Admits one child turn to the box: undefined once there is room, else why there is none. Admitted here, where the wait
  * can be shown on the child's row, and kept for the door, which takes this admission instead of judging the same turn a
- * second time. A child placed on a runner holds nothing here.
+ * second time. A child placed on a runner holds nothing here. `onFirst` hears the first verdict, so the spawn's answer
+ * says whether the child started or waits for room.
  */
 export const admitChildRoom = async (
     services: Pick<Services, "conversations" | "resources">,
     childId: string,
     kid: ChildRecord | undefined,
     where: WorkPlace,
+    onFirst?: (first: FirstRoom) => void,
 ): Promise<RoomRefusal | undefined> => {
     if (kid !== undefined) {
         kid.queued = true;
     }
     const stop = new AbortController();
     STOPS.set(childId, stop);
-    const onShort = (diagnosis: string): void => {
+    const onShort = (diagnosis: string, judged: RoomJudgement): void => {
         LINE.push({
             childId,
             parent: kid?.parent,
             since: Date.now(),
             diagnosis,
-            note: (summary) => noteSpawnedChild(services.conversations, childId, { status: "pending", summary }),
+            freeBytes: judged.freeBytes,
+            needBytes: judged.needBytes,
+            note: (summary) => {
+                noteSpawnedChild(services.conversations, childId, { status: "pending", summary });
+                onFirst?.({ held: summary });
+            },
         });
         renote();
     };
@@ -109,6 +139,7 @@ export const admitChildRoom = async (
         const room = await services.resources.admit({
             workload: "agentRuntime",
             attended: false,
+            reserve: !personWatches(services, kid?.parent),
             owner: childId,
             where,
             forTurn: true,
@@ -116,6 +147,7 @@ export const admitChildRoom = async (
             wait: { onShort, deadlineMs: ROOM_CEILING_MS, signal: stop.signal },
         });
         if (room.verdict === "run") {
+            onFirst?.({ admitted: true });
             if (room.waitedMs > 0) {
                 noteSpawnedChild(services.conversations, childId, { status: "running", summary: "" });
             }

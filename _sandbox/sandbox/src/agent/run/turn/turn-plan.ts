@@ -19,6 +19,7 @@ import { opt } from "../../../opt.js";
 import type { TurnInput } from "../../../seams/turn-starter.js";
 import { heldAtTheDoor, spentDoor } from "./holds/spent-door.js";
 import { withComposedGuidance } from "../../prompt/guidance/runtime-guidance.js";
+import { pagesOffered } from "../harness/harness-servers.js";
 
 // Plans a turn: gatherTurnFacts reads what it stands on, decideTurn decides it without I/O (both in ../decide), and the
 // adapter its (provider, harness) row names preflights it. A refusal is a value (`ok: false` + code) the route turns
@@ -37,6 +38,7 @@ export type TurnExperimentStamps = Partial<
         | "stablePromptArm"
         | "coldTrimArm"
         | "coldTrimmed"
+        | "toolHotSetArm"
         | "homeFresh"
     >
 >;
@@ -166,7 +168,7 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
     const guided = await withComposedGuidance(services, plan, {
         capabilities: capabilitiesOf(decision.provider, decision.harness),
         granted: decision.granted,
-        chatPages: (decision.context.settings ?? (await services.sandboxSettings.get())).chatPages,
+        chatPages: pagesOffered((decision.context.settings ?? (await services.sandboxSettings.get())).chatPages, decision.context),
         compacted: decision.context.compacted === true,
         conversationId: decision.input.conversationId,
     });

@@ -134,6 +134,7 @@ describe("a finished turn", () => {
             openingSearches: 0,
             openingListings: 0,
             failedCalls: 0,
+            toolLookups: 0,
             callsBeforeTarget: 0,
             turnIndex: 3,
             mapArm: true,

@@ -55,6 +55,24 @@ test("a declared effect is listed as both MCP hints, and a tool that declares no
     expect(Object.keys(tools[2] ?? {})).toEqual(["name", "description", "inputSchema"]);
 });
 
+test("a tool whose input schema a client would refuse is left out of the list with its reason logged, and the rest still list", async () => {
+    // (2026-11-30) What a z.discriminatedUnion converts to: a bare `oneOf` the MCP SDK's ToolSchema refuses, and with it
+    // the server's whole list. A union under an object root passes that schema but not the Messages API.
+    const bareUnion: ToolDefinition = { ...echo, name: "sources", inputSchema: { oneOf: [{ type: "object", properties: { action: { const: "list" } } }] } };
+    const rootAnyOf: ToolDefinition = { ...echo, name: "either", inputSchema: { type: "object", anyOf: [{ required: ["a"] }, { required: ["b"] }] } };
+    const lines: string[] = [];
+    const listed = await answerToolMessage(
+        { id: "acme.unions", source: () => [bareUnion, echo, rootAnyOf], log: (line) => lines.push(line) },
+        { message: { jsonrpc: "2.0", id: 10, method: "tools/list" } },
+        signal,
+    );
+    expect(listed).toEqual({ jsonrpc: "2.0", id: 10, result: { tools: [{ name: "echo", description: "Echoes x.", inputSchema: echo.inputSchema }] } });
+    expect(lines).toEqual([
+        `tool "sources" is left out of tools/list, since MCP clients refuse its input schema (type: Invalid input: expected "object"; oneOf: Invalid input: expected never, received array) and every tool listed with it`,
+        `tool "either" is left out of tools/list, since MCP clients refuse its input schema (anyOf: Invalid input: expected never, received array) and every tool listed with it`,
+    ]);
+});
+
 test("a call answers as MCP content; a throw and a tool the card no longer offers answer as refusals the model reads", async () => {
     const call = (card: string, name: string) =>
         answerToolMessage(serving, { card: { id: card, config: {} }, message: { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name, arguments: { x: "hi" } } } }, signal);
