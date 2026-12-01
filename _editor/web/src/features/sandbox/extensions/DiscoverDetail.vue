@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { githubRepoOf } from "@intentic/registry";
-import { Button, type ButtonTier, formatCount, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
+import { Button, formatCount, Notice, type NoticeModel, Row, RowGroup, StatusBadge, type StatusVariant } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { type DiscoverListing, type InstallOutcome, splitListingName } from "../../../models/sandbox/discoverListing";
 import DiscoverTrust from "./detail/DiscoverTrust.vue";
@@ -16,9 +16,10 @@ import AccessNote from "../../../components/access/AccessNote.vue";
 // One listing, read before it's run, opened where the Browse grid stood. Its card says what it is and answers "is it
 // safe?" at a glance (how many of the guarantees hold, whether a human read it), with the install beside the name. Below,
 // the guarantees themselves, what was checked apart from what nothing covers, and where the code lives. The owner's own
-// agent read sits on the line it answers (no human review), leading where nobody has vouched for the code. An unaudited
-// commit installs only after the owner ticks that they know nobody checked it. Once an install from here finishes, the
-// page becomes its receipt rather than leaving the reader: what came of it, and the way to where it now lives.
+// agent read sits quietly on the line it answers (human review): an optional extra check, never the page's lead. An
+// unaudited commit installs only after the owner ticks that they know nobody checked it. Once an install from here
+// finishes, the page becomes its receipt rather than leaving the reader: what came of it, and the way to where it now
+// lives.
 
 const t = useT();
 
@@ -44,18 +45,8 @@ const auditable = computed(() => ref40.value !== undefined && listing.state.kind
 // Installing is a maintainer's, as the daemon holds it.
 const MAINTAINERS: AccessReason = { kind: `tier`, floor: `maintainer` };
 const actionable = computed(() => listing.state.action !== undefined && canInstall && outcome === undefined);
-// The read leads where nobody has vouched for the code and there is something to install after it; with nothing to
-// install it is a tool like any other, and where a human has read the code, an option.
-const readLeads = computed(() => auditable.value && !verified.value && actionable.value);
-const readTier = computed<ButtonTier | undefined>(() => {
-    if (!auditable.value || outcome !== undefined) {
-        return undefined;
-    }
-    if (readLeads.value) {
-        return `accent`;
-    }
-    return verified.value ? `quiet` : `boring`;
-});
+// The agent read is an optional extra check, offered wherever there is a commit to read; it never outranks the install.
+const readable = computed(() => auditable.value && outcome === undefined);
 
 const unaudited = computed(() => listing.state.unaudited === true);
 const acknowledged = ref(false);
@@ -81,8 +72,8 @@ const notStarted = computed<NoticeModel | undefined>(() =>
 );
 // Where a listing that is here can be managed; the Installed pill is one click away, so it is offered as one.
 const revealable = computed(() => outcome !== undefined || listing.state.kind === `installed`);
-// The way on only where there is nothing to install and no read to lead with; beside either, it steps back.
-const revealLeads = computed(() => !actionable.value && !readLeads.value);
+// The way on only where there is nothing to install; beside an install, it steps back.
+const revealLeads = computed(() => !actionable.value);
 // Where it stands here, as the heading's badge: the one state that describes the whole page.
 const badge = computed<{ variant: StatusVariant; label: string } | undefined>(() => {
     switch (listing.state.kind) {
@@ -198,14 +189,13 @@ const stats = computed<ProfileStat[]>(() => [
                     :tier="revealLeads ? `accent` : `quiet`"
                     @click="emit(`reveal`)"
                 />
-                <!-- A tier below the read wherever the read leads: nobody has vouched for this code yet. -->
                 <Button
                     v-if="actionable"
                     :label="actionLabel"
                     size="small"
                     :loading="installing"
                     :disabled="unaudited && !acknowledged"
-                    :tier="readLeads ? `boring` : `accent`"
+                    tier="accent"
                     @click="emit(`install`)"
                 />
             </template>
@@ -250,7 +240,7 @@ const stats = computed<ProfileStat[]>(() => [
             <Notice v-if="failure" :of="failure" />
         </template>
 
-        <DiscoverTrust :listing="listing" :read-tier="readTier" @audit="emit(`audit`)" />
+        <DiscoverTrust :listing="listing" :readable="readable" @audit="emit(`audit`)" />
 
         <template v-if="sourceHref || listing.entry.homepage" #aside>
             <RowGroup id="listing-source" :label="t(`sandbox.words.source`)">
