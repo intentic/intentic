@@ -406,6 +406,9 @@ test.skipIf(!built.runs)(
             service: async () => await Promise.reject(new Error("the lock-screen service is not this suite's")),
             cardAllows: async () => TERMINALS_ONLY,
             environments: () => ({ own: "native", ownConnections: new Set() }),
+            // Terminals only: this card hears nothing, and no audio hold is taken here.
+            audioRefusal: () => "hearing is not this suite's",
+            cardHears: async () => ({ hearOutput: false, hearMic: false }),
         };
         const audit: AuditEvent[] = [];
         const remote = createRemoteAccess({

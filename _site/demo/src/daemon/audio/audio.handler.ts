@@ -131,8 +131,17 @@ const frameNow = (): AudioWatchFrame => {
 
 const heldOf = (id: string): HeldSession => held.find((entry) => entry.session.id === id) ?? refuse(`No listening session is called "${id}".`, 404);
 
-const sessionOf = (input: { readonly source: string; readonly language?: string | undefined; readonly diarize?: boolean | undefined }, conversationId?: string, startedAt = Date.now()): HeldSession => {
-    const id = `listen-${Math.random().toString(36).slice(2, 8)}`;
+// A session the demo opens with names itself (`seed`); one a visitor starts gets a fresh id and the clock's now.
+interface Seed {
+    readonly id: string;
+    readonly conversationId: string;
+    readonly startedAt: number;
+}
+
+const sessionOf = (input: { readonly source: string; readonly language?: string | undefined; readonly diarize?: boolean | undefined }, seed?: Seed): HeldSession => {
+    const id = seed?.id ?? `listen-${Math.random().toString(36).slice(2, 8)}`;
+    const conversationId = seed?.conversationId;
+    const startedAt = seed?.startedAt ?? Date.now();
     const label = sourcesNow().find((source) => source.ref === input.source)?.label ?? input.source;
     const session: ListeningSession = {
         id,
@@ -156,10 +165,10 @@ const sessionOf = (input: { readonly source: string; readonly language?: string 
 };
 
 // Everything opens on an agent twelve minutes into transcribing a call, keeping its sound; speech began 40 seconds
-// before the page did, so its transcript has a few lines and grows from there.
+// before the page did, so its transcript has a few lines and grows from there. Its id is fixed, so the smoke's samples
+// (scripts/samples/audio.samples.ts) can read and stop it.
 if (!demoQuiet()) {
-    const startedAt = Date.now() - 12 * 60_000;
-    const seeded = sessionOf({ source: `${DEVICE}:app:9312`, diarize: true }, FEATURED_ID, startedAt);
+    const seeded = sessionOf({ source: `${DEVICE}:app:9312`, diarize: true }, { id: `listen-zoom-call`, conversationId: FEATURED_ID, startedAt: Date.now() - 12 * 60_000 });
     held.push({
         speechFrom: Date.now() - 40_000,
         session: { ...seeded.session, recordingPath: seeded.session.transcriptPath.replace(`transcript.jsonl`, `sound.ogg`) },

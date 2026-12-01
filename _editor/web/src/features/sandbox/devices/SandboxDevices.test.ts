@@ -170,6 +170,10 @@ jest.mock(`../../../models/capabilities/useCapabilities`, () => ({ useCapabiliti
 jest.mock(`./health/ContainerHealthCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.mock(`./sync/DesktopSyncCard.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.mock(`../access/ControlTokensSection.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+// A machine page's Sound section reads the sandbox's audio sources and listening watch, and its session line names the
+// agent that started one, which reaches the conversations' model and its active sandbox at module eval: none of it a
+// row's, and its own suites are models/sandbox/audio/.
+jest.mock(`./sound/DeviceSound.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // Which machine is on screen lives in the URL, so the harness carries a real (reactive) one: the tab reads
 // `?device=`, and its own auto-select writes it back through `replace`.
 const route = reactive<{ query: Record<string, string> }>({ query: {} });

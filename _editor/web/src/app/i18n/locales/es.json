@@ -2878,6 +2878,14 @@
                     "hint": "Eliminar carpetas de forma recursiva, formatear un disco, quitar un volumen de Docker. Todo lo demás que pueda ejecutar sigue permitido.",
                     "label": "Ejecutar comandos destructivos"
                 },
+                "hearMic": {
+                    "hint": "Este sandbox oye el micrófono de este ordenador, la sala en la que está. Solo se capta mientras un agente escucha; el ordenador muestra que está escuchando, y cada sesión queda en el registro de auditoría.",
+                    "label": "Oír su micrófono"
+                },
+                "hearOutput": {
+                    "hint": "Este sandbox oye el sonido del ordenador (una llamada, un vídeo, un solo programa) para transcribirlo o procesarlo. Solo se capta mientras un agente escucha; el ordenador muestra que está escuchando, y cada sesión queda en el registro de auditoría.",
+                    "label": "Oír lo que reproduce este ordenador"
+                },
                 "programs": {
                     "hint": "Un programa compilado en el sandbox (un .exe de Windows, una carpeta de app) se copia a este ordenador, y el agente lo inicia, lo vigila y lo detiene. Se ejecuta como tú, con tus archivos y tu red.",
                     "label": "Ejecutar programas que envíe este sandbox"
@@ -13340,6 +13348,8 @@
                 "destructive": "borrar cosas",
                 "admin": "ejecutar comandos como administrador",
                 "programs": "ejecutar programas que se le envían",
+                "hearOutput": "oír lo que reproduce",
+                "hearMic": "oír su micrófono",
                 "remoteView": "otras personas pueden verlo",
                 "remoteControl": "otras personas pueden tomar el control",
                 "remoteTerminal": "otras personas pueden abrir terminales"
@@ -13373,6 +13383,8 @@
                 "sandboxes": "Gestionar sandboxes",
                 "destructive": "Borrar cosas",
                 "programs": "Ejecutar programas",
+                "hearOutput": "Oír el sonido",
+                "hearMic": "Oír el micrófono",
                 "remoteView": "Verlo",
                 "remoteControl": "Tomar el control",
                 "remoteTerminal": "Abrir terminales",

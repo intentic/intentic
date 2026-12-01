@@ -2878,6 +2878,14 @@
                     "hint": "Rekurencyjne usuwanie folderów, formatowanie dysku, usuwanie wolumenu Dockera. Wszystko inne, co może uruchamiać, pozostaje dozwolone.",
                     "label": "Uruchamianie poleceń niszczących"
                 },
+                "hearMic": {
+                    "hint": "Ten sandbox słyszy mikrofon tego komputera, czyli pomieszczenie, w którym on stoi. Przechwytywany tylko wtedy, gdy agent słucha; komputer pokazuje, że jest słuchany, a każda sesja trafia do dziennika audytu.",
+                    "label": "Słyszenie jego mikrofonu"
+                },
+                "hearOutput": {
+                    "hint": "Ten sandbox słyszy dźwięk komputera (rozmowę, film, jeden program osobno), żeby go transkrybować lub przetwarzać. Przechwytywany tylko wtedy, gdy agent słucha; komputer pokazuje, że jest słuchany, a każda sesja trafia do dziennika audytu.",
+                    "label": "Słyszenie tego, co odtwarza ten komputer"
+                },
                 "programs": {
                     "hint": "Program zbudowany w sandboxie (plik .exe dla Windows, folder aplikacji) jest kopiowany na ten komputer, a agent go uruchamia, obserwuje i zatrzymuje. Działa jako ty, z dostępem do twoich plików i sieci.",
                     "label": "Uruchamianie programów wysyłanych przez ten sandbox"
@@ -12651,6 +12659,8 @@
                 "destructive": "usuwać rzeczy",
                 "admin": "uruchamiać polecenia jako administrator",
                 "programs": "uruchamiać przesłane programy",
+                "hearOutput": "słyszeć, co odtwarza",
+                "hearMic": "słyszeć jego mikrofon",
                 "remoteView": "ludzie mogą go oglądać",
                 "remoteControl": "ludzie mogą przejąć sterowanie",
                 "remoteTerminal": "ludzie mogą otwierać terminale"
@@ -12684,6 +12694,8 @@
                 "sandboxes": "Zarządzać sandboksami",
                 "destructive": "Usuwać rzeczy",
                 "programs": "Uruchamiać programy",
+                "hearOutput": "Słyszeć dźwięk",
+                "hearMic": "Słyszeć mikrofon",
                 "remoteView": "Oglądać go",
                 "remoteControl": "Przejąć sterowanie",
                 "remoteTerminal": "Otwierać terminale",

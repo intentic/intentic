@@ -48,6 +48,8 @@ const DEVICE: PeerHandlerSpec<DeviceConfig> = {
         sandboxes: host.sandboxes,
         destructive: host.destructive,
         programs: host.programs,
+        hearOutput: host.hearOutput,
+        hearMic: host.hearMic,
         remoteView: host.remoteView,
         remoteControl: host.remoteControl,
         remoteTerminal: host.remoteTerminal,

@@ -2878,6 +2878,14 @@
                     "hint": "Deleting folders recursively, formatting a disk, removing a Docker volume. Everything else it may run stays allowed.",
                     "label": "Run destructive commands"
                 },
+                "hearMic": {
+                    "hint": "This sandbox hears this computer's microphone, the room it is in. Captured only while an agent listens; the computer shows it is listening, and each session is in the audit log.",
+                    "label": "Hear its microphone"
+                },
+                "hearOutput": {
+                    "hint": "This sandbox hears the computer's sound (a call, a video, one program alone) to transcribe or process it. Captured only while an agent listens; the computer shows it is listening, and each session is in the audit log.",
+                    "label": "Hear what this computer plays"
+                },
                 "programs": {
                     "hint": "A program built in the sandbox (a Windows .exe, an app folder) is copied to this computer and started, watched and stopped by the agent. It runs as you, with your files and network.",
                     "label": "Run programs this sandbox sends"
@@ -13340,6 +13348,8 @@
                 "destructive": "delete things",
                 "admin": "run commands as administrator",
                 "programs": "run programs it is sent",
+                "hearOutput": "hear what it plays",
+                "hearMic": "hear its microphone",
                 "remoteView": "people can watch it",
                 "remoteControl": "people can take control",
                 "remoteTerminal": "people can open terminals"
@@ -13373,6 +13383,8 @@
                 "sandboxes": "Manage sandboxes",
                 "destructive": "Delete things",
                 "programs": "Run programs",
+                "hearOutput": "Hear its sound",
+                "hearMic": "Hear the microphone",
                 "remoteView": "Watch it",
                 "remoteControl": "Take control",
                 "remoteTerminal": "Open terminals",

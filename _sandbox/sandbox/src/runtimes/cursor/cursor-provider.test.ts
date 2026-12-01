@@ -58,6 +58,9 @@ const services = (overrides: Partial<Services> = {}): Services =>
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         usage: unstubbed<Services["usage"]>("usage", { turns: async () => [] }),
         dependencies: unstubbed<Services["dependencies"]>("dependencies", {}),
+        // The `audio` door server reads each granted device's last facts (harness-servers.ts audioServerFor): none has
+        // connected here, so none can be heard and the server stays out.
+        hostHub: unstubbed<Services["hostHub"]>("hostHub", { state: () => ({ online: false }) }),
         ...overrides,
     });
 
@@ -79,7 +82,7 @@ const planned = async (granted: readonly Capability[], overrides: Partial<Servic
 };
 
 // Core and built-in extension servers mounted through the daemon's door.
-const DOOR = new Set(["ui", "accounts", "secrets", "subagents", "watch", "deps", "diagnostics", "code", "gate", "terminal", "chatgpt", "network", "pipelines", "product-health"]);
+const DOOR = new Set(["ui", "accounts", "secrets", "subagents", "watch", "deps", "diagnostics", "audio", "code", "gate", "terminal", "chatgpt", "network", "pipelines", "product-health"]);
 const own = (request: AgentRequest) => request.tools.remote?.filter((tool) => !DOOR.has(tool.name));
 
 beforeEach(() => {

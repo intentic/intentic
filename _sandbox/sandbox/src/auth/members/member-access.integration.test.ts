@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import { unstubbed } from "@intentic/testing";
 
 import { ATTACHMENTS_DIR } from "@intentic/sandbox-contract/state/workspace-state";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
@@ -24,6 +25,7 @@ const appAs = (role: MemberTier): Hono<AppEnv> =>
                 prepare: async () => ({ provisioned: true, model: `ready` }),
                 guessable: () => false,
                 subscribe: () => () => {},
+                background: unstubbed("speech.background", {}),
                 close: () => {},
             },
         }),

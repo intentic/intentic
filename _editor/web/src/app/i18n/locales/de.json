@@ -2878,6 +2878,14 @@
                     "hint": "Ordner rekursiv löschen, einen Datenträger formatieren, ein Docker-Volume entfernen. Alles andere, was er ausführen darf, bleibt erlaubt.",
                     "label": "Destruktive Befehle ausführen"
                 },
+                "hearMic": {
+                    "hint": "Diese Sandbox hört das Mikrofon dieses Computers, also den Raum, in dem er steht. Aufgenommen nur, während ein Agent zuhört; der Computer zeigt an, dass zugehört wird, und jede Sitzung steht im Prüfprotokoll.",
+                    "label": "Sein Mikrofon hören"
+                },
+                "hearOutput": {
+                    "hint": "Diese Sandbox hört den Ton des Computers (einen Anruf, ein Video, ein einzelnes Programm), um ihn mitzuschreiben oder zu verarbeiten. Aufgenommen nur, während ein Agent zuhört; der Computer zeigt an, dass zugehört wird, und jede Sitzung steht im Prüfprotokoll.",
+                    "label": "Hören, was dieser Computer abspielt"
+                },
                 "programs": {
                     "hint": "Ein in der Sandbox gebautes Programm (eine Windows-.exe, ein App-Ordner) wird auf diesen Computer kopiert und vom Agenten gestartet, überwacht und gestoppt. Es läuft als Sie, mit Ihren Dateien und Ihrem Netzwerk.",
                     "label": "Programme ausführen, die diese Sandbox sendet"
@@ -13340,6 +13348,8 @@
                 "destructive": "Dinge löschen",
                 "admin": "Befehle als Administrator ausführen",
                 "programs": "gesendete Programme ausführen",
+                "hearOutput": "hören, was er abspielt",
+                "hearMic": "sein Mikrofon hören",
                 "remoteView": "Personen können zusehen",
                 "remoteControl": "Personen können die Steuerung übernehmen",
                 "remoteTerminal": "Personen können Terminals öffnen"
@@ -13373,6 +13383,8 @@
                 "sandboxes": "Sandboxes verwalten",
                 "destructive": "Dinge löschen",
                 "programs": "Programme ausführen",
+                "hearOutput": "Ton hören",
+                "hearMic": "Mikrofon hören",
                 "remoteView": "Zusehen",
                 "remoteControl": "Steuerung übernehmen",
                 "remoteTerminal": "Terminals öffnen",

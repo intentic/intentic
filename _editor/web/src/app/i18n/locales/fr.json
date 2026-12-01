@@ -2878,6 +2878,14 @@
                     "hint": "Supprimer des dossiers récursivement, formater un disque, retirer un volume Docker. Tout le reste qu'il peut exécuter reste autorisé.",
                     "label": "Exécuter des commandes destructrices"
                 },
+                "hearMic": {
+                    "hint": "Ce sandbox entend le micro de cet ordinateur, la pièce où il se trouve. Capté uniquement pendant qu'un agent écoute ; l'ordinateur indique qu'il est écouté, et chaque session figure dans le journal d'audit.",
+                    "label": "Entendre son micro"
+                },
+                "hearOutput": {
+                    "hint": "Ce sandbox entend le son de l'ordinateur (un appel, une vidéo, un seul programme) pour le transcrire ou le traiter. Capté uniquement pendant qu'un agent écoute ; l'ordinateur indique qu'il est écouté, et chaque session figure dans le journal d'audit.",
+                    "label": "Entendre ce que joue cet ordinateur"
+                },
                 "programs": {
                     "hint": "Un programme construit dans le sandbox (un .exe Windows, un dossier d'application) est copié sur cet ordinateur, puis démarré, surveillé et arrêté par l'agent. Il s'exécute en votre nom, avec vos fichiers et votre réseau.",
                     "label": "Exécuter les programmes envoyés par ce sandbox"
@@ -13340,6 +13348,8 @@
                 "destructive": "supprimer des choses",
                 "admin": "exécuter des commandes en administrateur",
                 "programs": "exécuter les programmes qu'on lui envoie",
+                "hearOutput": "entendre ce qu'il joue",
+                "hearMic": "entendre son micro",
                 "remoteView": "des personnes peuvent le regarder",
                 "remoteControl": "des personnes peuvent en prendre le contrôle",
                 "remoteTerminal": "des personnes peuvent ouvrir des terminaux"
@@ -13373,6 +13383,8 @@
                 "sandboxes": "Gérer les sandboxes",
                 "destructive": "Supprimer des choses",
                 "programs": "Exécuter des programmes",
+                "hearOutput": "Entendre le son",
+                "hearMic": "Entendre le micro",
                 "remoteView": "Le regarder",
                 "remoteControl": "Prendre le contrôle",
                 "remoteTerminal": "Ouvrir des terminaux",

@@ -54,6 +54,9 @@ const DEVICE_GLYPHS = {
     sandboxes: `boxes`,
     destructive: `trash`,
     programs: `play`,
+    // The glyphs the computer's Sound section draws its sources with (models/sandbox/audio/hearing.ts).
+    hearOutput: `volume-up`,
+    hearMic: `microphone`,
     remoteView: `eye`,
     remoteControl: `pointer`,
     remoteTerminal: `terminal`,

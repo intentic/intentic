@@ -17,11 +17,24 @@ const lit = (strip: ReturnType<typeof stripOf>, group: string): string[] =>
 
 describe(`stripOf`, () => {
     it(`draws a computer's switches in fixed places, agents' then people's, lit where on`, () => {
-        const strip = stripOf(edge({ kind: `device`, grants: [`shell`, `screen`, `remoteView`], others: 2 }));
+        const strip = stripOf(edge({ kind: `device`, grants: [`shell`, `screen`, `hearMic`, `remoteView`], others: 2 }));
         expect(strip?.groups.map((group) => group.key)).toEqual([`agents`, `people`]);
-        expect(strip?.groups[0]?.slots.map((slot) => slot.key)).toEqual([`shell`, `write`, `screen`, `control`, `sandboxes`, `destructive`, `admin`, `programs`]);
+        expect(strip?.groups[0]?.slots.map((slot) => slot.key)).toEqual([
+            `shell`,
+            `write`,
+            `screen`,
+            `control`,
+            `sandboxes`,
+            `destructive`,
+            `admin`,
+            `programs`,
+            `hearOutput`,
+            `hearMic`,
+        ]);
         expect(strip?.groups[1]?.slots.map((slot) => slot.key)).toEqual([`remoteView`, `remoteControl`, `remoteTerminal`]);
-        expect(lit(strip, `agents`)).toEqual([`shell`, `screen`]);
+        expect(lit(strip, `agents`)).toEqual([`shell`, `screen`, `hearMic`]);
+        // Hearing is the agents' and drawn as the computer's Sound section draws it, not as a switch this build cannot name.
+        expect(strip?.groups[0]?.slots.slice(-2).map((slot) => slot.icon)).toEqual([`volume-up`, `microphone`]);
         expect(lit(strip, `people`)).toEqual([`remoteView`]);
         expect(strip?.others).toBe(2);
     });

@@ -24,6 +24,8 @@ export const SETUP_HOST_SCOPES = {
     sandboxes: "on",
     destructive: "off",
     programs: "off",
+    hearOutput: "off",
+    hearMic: "off",
     remoteView: "off",
     remoteControl: "off",
     remoteTerminal: "off",
