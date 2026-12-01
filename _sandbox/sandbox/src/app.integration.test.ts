@@ -1087,15 +1087,14 @@ test("agent.run merges internal (env) tools with the mcp-kind capabilities for t
     // Internal first, then external mcp capabilities (last-wins on name collisions). The credential-free browser rides
     // after them wherever Chromium is on disk, which is the machine's say, not this merge's
     // (browser-tools.integration.test.ts owns that mount). A card is reached on the turn's door with the turn's own
-    // bearer, never at its address with its token (capabilities/mcp-oauth/mcp-remote.ts).
+    // bearer, never at its address with its token (capabilities/mcp-oauth/mcp-remote.ts). The built-in extensions whose
+    // servers need a card this turn lacks (ChatGPT a browser, Product health a PostHog card) are left out of it.
     const remote = seen?.tools.remote?.filter((tool) => tool.name !== ANONYMOUS_BROWSER_SERVER);
     expect(remote).toEqual([
         { name: "obs", url: "https://signoz.example.com/mcp", token: "internal" },
         { name: "linear", url: expect.stringMatching(/\/mcp\/linear$/), token: expect.any(String) },
-        { name: "chatgpt", url: expect.stringMatching(/\/mcp\/chatgpt$/), token: expect.any(String) },
         { name: "network", url: expect.stringMatching(/\/mcp\/network$/), token: expect.any(String) },
         { name: "pipelines", url: expect.stringMatching(/\/mcp\/pipelines$/), token: expect.any(String) },
-        { name: "product-health", url: expect.stringMatching(/\/mcp\/product-health$/), token: expect.any(String) },
     ]);
     expect(remote?.[1]?.token).not.toBe("external");
 });

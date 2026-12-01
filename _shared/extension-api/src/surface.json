@@ -30225,6 +30225,7 @@
                     "secretKeysOf",
                     "sessionConfirm",
                     "signAttestation",
+                    "signDirectoryCard",
                     "signExtensionPayload",
                     "signIdentity",
                     "signedBytes",
@@ -30238,6 +30239,7 @@
                     "uuidv7",
                     "verifyAttestation",
                     "verifyAttestations",
+                    "verifyDirectoryCard",
                     "verifyEnvelope",
                     "verifyExtensionPayload",
                     "verifyIdentity",
@@ -30314,7 +30316,7 @@
                     "turnHasWords",
                     "withRuntimeDefaults"
                 ],
-                "schemas": "7c8b0784eecad96471ef381022db7b6fad6eaded74d1fa445081aa1b292c40ec"
+                "schemas": "119c44b639f97980bc91f0a2082a5e74afcc7fcb7594233c37a38c651bcabeff"
             },
             "@intentic/sandbox-contract/schemas/agents": {
                 "exports": [
@@ -30455,7 +30457,7 @@
                     "watchSentence",
                     "watchSourceSentence"
                 ],
-                "schemas": "c67f86290eb34cac17ee151d1498cce06057bbb2c50b8fc83c42a583dade738c"
+                "schemas": "d5af2e837d706281d094bdf1b51f112b3676bdc0e9d5527826ab6301ae56a2c6"
             },
             "@intentic/sandbox-contract/schemas/ci": {
                 "exports": [
@@ -30756,11 +30758,19 @@
                     "S2S_CALLS",
                     "S2S_CALL_METHODS",
                     "S2S_CALL_SKEW_MS",
+                    "S2S_CARD_DESCRIPTION_MAX",
+                    "S2S_CARD_KEYWORDS_MAX",
+                    "S2S_CARD_KEYWORD_MAX",
+                    "S2S_CARD_LANGUAGES_MAX",
+                    "S2S_CARD_NAME_MAX",
+                    "S2S_CARD_OFFERS",
+                    "S2S_CARD_VALID_MAX_MS",
                     "S2S_CLAIMS_BYTES_MAX",
                     "S2S_CLAIMS_MAX",
                     "S2S_CLAIM_KINDS",
                     "S2S_CLAIM_METHODS",
                     "S2S_CLAIM_VALUE_MAX",
+                    "S2S_DIRECTORY_LIMIT_MAX",
                     "S2S_DOMAINS_MAX",
                     "S2S_ENVELOPE_MAX_AGE_MS",
                     "S2S_ENVELOPE_MAX_AHEAD_MS",
@@ -30772,6 +30782,7 @@
                     "S2S_IDENTITY_V2_MAX_BYTES",
                     "S2S_INFO",
                     "S2S_INFO_V2",
+                    "S2S_LISTING_STATES",
                     "S2S_MAX_HOPS",
                     "S2S_MESSAGE_BYTES_MAX",
                     "S2S_MESSAGE_FILES_MAX",
@@ -30819,6 +30830,9 @@
                     "S2sCallAnswerSchema",
                     "S2sCallMethodSchema",
                     "S2sCallSealedSchema",
+                    "S2sCardKeywordSchema",
+                    "S2sCardLanguageSchema",
+                    "S2sCardOfferSchema",
                     "S2sClaimKeySchema",
                     "S2sClaimValueSchema",
                     "S2sClaimsSchema",
@@ -30843,6 +30857,10 @@
                     "S2sContactsListSchema",
                     "S2sDeliveryStateSchema",
                     "S2sDirectionSchema",
+                    "S2sDirectoryCardSchema",
+                    "S2sDirectoryHitSchema",
+                    "S2sDirectoryQuerySchema",
+                    "S2sDirectoryResultsSchema",
                     "S2sDomainClaimSchema",
                     "S2sDomainInputSchema",
                     "S2sDomainSchema",
@@ -30868,6 +30886,9 @@
                     "S2sInboxAcceptedSchema",
                     "S2sLinkUpgradeAnswerSchema",
                     "S2sLinkUpgradeRequestSchema",
+                    "S2sListingInputSchema",
+                    "S2sListingSchema",
+                    "S2sListingViewSchema",
                     "S2sMeSchema",
                     "S2sMessagePayloadSchema",
                     "S2sMessageSendOutcomeSchema",
@@ -30932,7 +30953,7 @@
                     "attestationText",
                     "isS2sPayloadKind"
                 ],
-                "schemas": "83dfde794a1546dce8e060ff24e03dfe3cc2f443dfa2c9738065e95f60989e6b"
+                "schemas": "fcd93f97d9f7be8ee055de9623c776906ec2f3926ae1594643858b4a2bb00cda"
             },
             "@intentic/sandbox-contract/schemas/services": {
                 "exports": [

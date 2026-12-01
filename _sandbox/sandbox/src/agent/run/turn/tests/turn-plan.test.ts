@@ -402,7 +402,8 @@ test("Codex receives the connected browser granted to its role, and no other acc
 
     // The routers are made by this daemon and mounted on the turn's lease, so the turn's router can bring that profile
     // up later; Codex reaches them in `remote`, like every other runtime, ahead of the daemon's own servers on the same
-    // lease (the gate its hooks call among them).
+    // lease (the gate its hooks call among them). Product health's server is not among them: it needs a PostHog card
+    // this turn does not hold (`contributes.tools.needs`), while ChatGPT's needs the browser account it does.
     expect(browserServers).toHaveBeenCalledWith(
         [reddit],
         ROOT,
@@ -412,7 +413,7 @@ test("Codex receives the connected browser granted to its role, and no other acc
         // No site the turn's accounts sign in on could be read (this suite stubs no card), so no account names a site.
         {},
     );
-    expect(request.tools.remote?.slice(0, 5).map((tool) => tool.name)).toEqual(["chatgpt", "network", "pipelines", "product-health", "browser"]);
+    expect(request.tools.remote?.slice(0, 4).map((tool) => tool.name)).toEqual(["chatgpt", "network", "pipelines", "browser"]);
     expect(request.tools.remote?.map((tool) => tool.name)).toContain("gate");
     expect(request.tools.remote?.filter((tool) => tool.name === "browser")).toEqual([routed]);
     expect(request.tools.sdkServers).toBeUndefined();

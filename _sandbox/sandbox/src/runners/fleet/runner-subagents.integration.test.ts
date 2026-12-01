@@ -10,7 +10,7 @@ import type { AppEnv } from "../../app-env.js";
 import { STEER_HEARD } from "../../conversations/actor/conversation-holdings.js";
 import { ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
-import type { ChildSpawnSpec, ChildSupervisor } from "../../agent/subagents/children.js";
+import type { ChildSpawnAsk, ChildSupervisor } from "../../agent/subagents/children.js";
 import { openSpawnedChild, settleSpawnedChild } from "../../agent/subagents/subagents.js";
 import { type ServerTool, subagentTools, subagentWaitServer } from "../../agent/subagents/waiting/subagent-wait.js";
 import { noteJobShell, openBackgroundJob } from "../../agent/tools/jobs/background-jobs.js";
@@ -39,7 +39,7 @@ let logsDir: string;
 
 // The parent's own registry, and the spawns its children engine took.
 let parentFleet: ReturnType<typeof memoryFleet>;
-let parentSpawns: ChildSpawnSpec[];
+let parentSpawns: ChildSpawnAsk[];
 // The children the parent was told to send words to.
 let parentSends: string[];
 let parentWaitsEnded: number;
@@ -178,7 +178,7 @@ const connect = async (server: McpSdkServerConfigWithInstance): Promise<(name: s
 interface RunnerTurn {
     readonly call: (name: string, args: object) => Promise<readonly string[]>;
     readonly fleet: ReturnType<typeof memoryFleet>;
-    readonly localSpawns: ChildSpawnSpec[];
+    readonly localSpawns: ChildSpawnAsk[];
     readonly localSends: string[];
     readonly warned: string[];
     readonly stop: () => void;
@@ -186,7 +186,7 @@ interface RunnerTurn {
 
 const runnerTurn = async (conversationId: string, url = parentUrl, toldOld = new Set<string>(), token = "omen-token"): Promise<RunnerTurn> => {
     const fleet = memoryFleet();
-    const localSpawns: ChildSpawnSpec[] = [];
+    const localSpawns: ChildSpawnAsk[] = [];
     const localSends: string[] = [];
     const warned: string[] = [];
     const turn = new AbortController();

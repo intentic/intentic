@@ -133,6 +133,7 @@ describe("the s2s routes", () => {
         expect(doors.toSorted()).toEqual(
             [
                 `GET /s2s/identity`,
+                `GET /s2s/card`,
                 `POST /s2s/inbox`,
                 `POST /s2s/session`,
                 `POST /s2s/call/{method}`,

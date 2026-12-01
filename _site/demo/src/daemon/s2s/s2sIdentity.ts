@@ -1,4 +1,4 @@
-import type { S2sDomainClaim, S2sMe, S2sRecoveryMinted, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sDomainClaim, S2sMe, S2sPublicKeys, S2sRecoveryMinted, SandboxIdentity, SandboxIdentityV1 } from "@intentic/sandbox-contract/schemas/s2s";
 import { refuse } from "@intentic/contract-serve";
 import { DEMO_SANDBOX } from "../../platform";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
@@ -7,7 +7,8 @@ import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 // What each sandbox of the demo's world is to another one (docs/architecture/messages.md): its signed document, the own
 // domains it claimed, its recovery key and how many earlier keys it keeps. Nothing here is real cryptography; the keys,
 // fingerprints and signatures only have the shapes the contract parses, made from a seed so they stay the same across a
-// reload. This sandbox claims one verified domain and one still waiting for its record.
+// reload. Every document is an s2s/1 one (`v: 1`), which the contract still reads beside s2s/2's. This sandbox claims one
+// verified domain and one still waiting for its record.
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -24,7 +25,7 @@ export const fingerprintOf = (seed: string, prefix = `isk1:`): string => {
     return `${prefix}${out}`;
 };
 
-export const keysOf = (seed: string): SandboxIdentity[`keys`] => ({
+export const keysOf = (seed: string): S2sPublicKeys => ({
     ed25519: `ed${fingerprintOf(seed).slice(5, 40)}`,
     mldsa65: `ml${fingerprintOf(`${seed}/dsa`).slice(5)}`,
     x25519: `x${fingerprintOf(`${seed}/x`).slice(5, 40)}`,
@@ -32,8 +33,8 @@ export const keysOf = (seed: string): SandboxIdentity[`keys`] => ({
 });
 export const SIG = { ed25519: `sig`, mldsa65: `sig` } as const;
 
-const documentFor = (sandbox: string, name: string, host: string, seed: string, domains: readonly string[] = [], recovery?: string): SandboxIdentity => {
-    const document: SandboxIdentity = {
+const documentFor = (sandbox: string, name: string, host: string, seed: string, domains: readonly string[] = [], recovery?: string): SandboxIdentityV1 => {
+    const document: SandboxIdentityV1 = {
         v: 1,
         sandbox,
         name,

@@ -114,6 +114,7 @@ import {
     S2sContactTaskDecisionSchema,
     S2sContactTaskSchema,
     S2sContactTasksSchema,
+    S2sDirectoryCardSchema,
     S2sDirectoryResultsSchema,
     S2sDomainInputSchema,
     S2sEnvelopeSchema,
@@ -307,6 +308,8 @@ export const RAW_JSON_ROUTES = {
     // Sandbox-to-sandbox (schemas/s2s.ts): the doors another daemon calls; a call's input and answer are sealed, its
     // method's own shapes inside (S2S_CALLS). A message's file (`GET /s2s/messages/{id}/files/{name}`) answers its bytes.
     "GET /s2s/identity": { output: SandboxIdentitySchema },
+    // The directory card (404 while not listed), which a directory's reader checks at the card's own address.
+    "GET /s2s/card": { output: S2sDirectoryCardSchema },
     "POST /s2s/inbox": { input: S2sEnvelopeSchema, output: S2sInboxAcceptedSchema },
     "POST /s2s/session": { input: S2sSessionOpenSchema, output: S2sSessionAnswerSchema },
     "POST /s2s/call/{method}": { input: S2sCallSealedSchema, output: S2sCallSealedSchema },

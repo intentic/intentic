@@ -89,7 +89,10 @@ const { values } = parseArgs({
     },
 });
 
-const required = (name: keyof typeof values): string => {
+// The options that take a value: a boolean flag is never required.
+type ValueOption = { [K in keyof typeof values]-?: (typeof values)[K] extends string | undefined ? K : never }[keyof typeof values];
+
+const required = (name: ValueOption): string => {
     const value = values[name];
     if (value === undefined || value === "") {
         throw new Error(`--${name} is required`);
@@ -99,7 +102,7 @@ const required = (name: keyof typeof values): string => {
 
 const name = required("name");
 const logs = required("logs");
-const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+const token = process.env["CLAUDE_CODE_OAUTH_TOKEN"];
 if (token === undefined || token === "") {
     throw new Error("CLAUDE_CODE_OAUTH_TOKEN is not set");
 }

@@ -135,14 +135,18 @@ test("the daemon's own tools and the workspace's mcp capabilities arrive togethe
 });
 
 // The daemon's own servers reach a Cursor turn as they reach every other runtime's, less the three it serves as custom
-// tools in the daemon's process (cursor-tools.ts): its model is offered each tool once.
+// tools in the daemon's process (cursor-tools.ts): its model is offered each tool once. A built-in extension's server
+// that needs a card the turn lacks stays out of it as it does for every runtime (`contributes.tools.needs`): Product
+// health's without a PostHog card, ChatGPT's without a browser.
 test("a sandbox with nothing connected still carries the daemon's own servers, never the three Cursor serves itself", async () => {
     const request = await planned([]);
     const names = (request.tools.remote ?? []).map((tool) => tool.name);
     expect(own(request)).toEqual([]);
     expect(names).toContain("diagnostics");
     expect(names).toContain("network");
-    expect(names).toContain("product-health");
+    expect(names).toContain("pipelines");
+    expect(names).not.toContain("product-health");
+    expect(names).not.toContain("chatgpt");
     expect(names.filter((name) => ["ui", "code", "subagents"].includes(name))).toEqual([]);
     expect(Object.keys(request.hooks)).toContain("relay");
 });

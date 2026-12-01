@@ -16,7 +16,9 @@ import {
 // fingerprint, keyed by the owner's pool key, and one another sandbox met on an account held here is filed on the ledger
 // as heard, until a turn answered here proves it over. With no key, nothing is told and nothing asked.
 
-const NOW = Date.parse("2026-11-24T12:00:00Z");
+// The real clock: the ledger reads it to lapse a run-out past its reset (provider-refusals.ts onFile), so a fixed
+// instant made a run-out "an hour from now" a past one once the day had gone by.
+const NOW = Date.now();
 // Two owners' pool keys, as the platform mints them: 32 bytes in hex.
 const ADA_KEY = "a1".repeat(32);
 const BOB_KEY = "b2".repeat(32);

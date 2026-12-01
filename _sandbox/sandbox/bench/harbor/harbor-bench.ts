@@ -157,7 +157,7 @@ const runArm = (arm: ArmName, token: string, proxy: string | undefined): Promise
 if (values.report !== undefined) {
     process.stdout.write(`${await report(values.jobs, values.report.split(","), arms)}\n`);
 } else {
-    const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    const token = process.env["CLAUDE_CODE_OAUTH_TOKEN"];
     if (token === undefined || token === "") {
         throw new Error("CLAUDE_CODE_OAUTH_TOKEN is not set");
     }
