@@ -157,9 +157,9 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, idleMs: numbe
     const decoder = new TextDecoder();
     let ready: SseEvent[] = [];
     const parser = createSseParser((event) => ready.push(event));
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         for (;;) {
-            let timer: ReturnType<typeof setTimeout> | undefined;
             const idle = new Promise<`idle`>((resolve) => {
                 timer = setTimeout(() => resolve(`idle`), idleMs);
             });
@@ -183,8 +183,10 @@ export async function* sseEvents(body: ReadableStream<Uint8Array>, idleMs: numbe
             }
         }
     } finally {
+        clearTimeout(timer);
         // allow(silent-catch): A stream already errored or closed has nothing left to cancel.
         await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
     }
 }
 

@@ -262,6 +262,37 @@ describe(`a terminal on a WebTransport stream`, () => {
         expect(log).toEqual([`open`, `pane hello`, `pane ${long}`]);
     });
 
+    it(`delivers only the binary payload from a chunk whose slices share their buffer`, async () => {
+        const { opening, far } = streamPair();
+        const { log, events, closed } = recorded();
+        socketChannel(new StreamSocket(opening, REQUEST), events);
+        const { head } = await upgradeOf(far);
+        await far.answer.write(await switching(head));
+        const packet = joined(serverFrame(2, utf8.encode(`hi`)), closeFrame(1000, `done`));
+        await far.answer.write(Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength));
+        await closed;
+        expect(log).toEqual([`open`, `pane hi`, `closed 1000 done`]);
+    });
+
+    it(`reads a split 64-bit frame header, continuations and the following close in the same stream`, async () => {
+        const { opening, far } = streamPair();
+        const { log, events, closed } = recorded();
+        socketChannel(new StreamSocket(opening, REQUEST), events);
+        const { head } = await upgradeOf(far);
+        const pane = "0123456789".repeat(7000);
+        const header = Uint8Array.of(2, 127, 0, 0, 0, 0, 0, 0, 0, 0);
+        new DataView(header.buffer).setBigUint64(2, BigInt(pane.length));
+        await far.answer.write(joined(await switching(head), header.subarray(0, 1)));
+        await far.answer.write(header.subarray(1, 4));
+        const rest = joined(header.subarray(4), utf8.encode(pane), serverFrame(0, utf8.encode("!")), closeFrame(1000, "done"));
+        for (let at = 0; at < rest.length; at += 997) {
+            // Split inside the length and across the payload, with the last read carrying subsequent frames.
+            await far.answer.write(rest.subarray(at, at + 997));
+        }
+        await closed;
+        expect(log).toEqual([`open`, `pane ${pane}!`, `closed 1000 done`]);
+    });
+
     it(`is heard closing only after close() returns, and says so on the stream`, async () => {
         const { opening, far } = streamPair();
         const { log, events, closed } = recorded();

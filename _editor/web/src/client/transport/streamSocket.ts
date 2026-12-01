@@ -57,6 +57,29 @@ const joined = (first: Uint8Array, second: Uint8Array): Uint8Array => {
     return both;
 };
 
+const joinFragments = (parts: readonly Uint8Array[], size: number): Uint8Array<ArrayBuffer> => {
+    const whole = new Uint8Array(size);
+    let offset = 0;
+    for (const part of parts) {
+        whole.set(part, offset);
+        offset += part.length;
+    }
+    return whole;
+};
+
+// An unmasked frame carries its payload length in 7, 16 or 64 bits.
+const frameLength = (bytes: Uint8Array, short: number): { length: number; header: number } | undefined => {
+    if (short < 126) {
+        return { length: short, header: 2 };
+    }
+    const header = short === 126 ? 4 : 10;
+    if (bytes.length < header) {
+        return undefined;
+    }
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    return { length: short === 126 ? view.getUint16(2) : Number(view.getBigUint64(2)), header };
+};
+
 // A client frame: always final, always masked.
 const clientFrame = (opcode: number, payload: Uint8Array): Uint8Array => {
     const extended = payload.length < 126 ? 0 : payload.length < 0x1_00_00 ? 2 : 8;
@@ -90,7 +113,7 @@ export class StreamSocket extends EventTarget implements SocketLike {
     private writer: WritableStreamDefaultWriter<Uint8Array> | undefined;
     private reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     // What has arrived and not yet made a whole frame, and the fragments of a message still being continued.
-    private pending: Uint8Array = new Uint8Array(0);
+    private pending: { buffer: Uint8Array; used: number } | undefined;
     private message: { binary: boolean; parts: Uint8Array[]; size: number } | undefined;
 
     constructor(opening: Promise<WebTransportBidirectionalStream>, request: StreamRequest) {
@@ -192,33 +215,57 @@ export class StreamSocket extends EventTarget implements SocketLike {
 
     // Every whole frame `chunk` completes, in order; the socket closes at the first a netd never sends.
     private receive(chunk: Uint8Array): void {
-        this.pending = joined(this.pending, chunk);
-        while (this.readyState === OPEN) {
-            const bytes = this.pending;
-            if (bytes.length < 2) {
-                return;
+        let bytes = chunk;
+        const pending = this.pending;
+        if (pending !== undefined) {
+            const length = pending.used + chunk.length;
+            if (length > pending.buffer.length) {
+                // Grow with the bytes actually received. A frame may arrive in many small reads.
+                const grown = new Uint8Array(Math.max(length, Math.min(2 * pending.used, MESSAGE_MAX + 10)));
+                grown.set(pending.buffer.subarray(0, pending.used));
+                pending.buffer = grown;
             }
-            const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+            pending.buffer.set(chunk, pending.used);
+            bytes = pending.buffer.subarray(0, length);
+        }
+        const tail = this.readFrames(bytes);
+        if (tail === undefined) {
+            this.pending = undefined;
+        } else if (tail === bytes && pending !== undefined) {
+            pending.used = bytes.length;
+        } else {
+            this.pending = { buffer: new Uint8Array(tail), used: tail.length };
+        }
+    }
+
+    // A partial frame is the only part of a read that needs to survive until the next one.
+    private readFrames(bytes: Uint8Array): Uint8Array | undefined {
+        while (bytes.length > 0 && this.readyState === OPEN) {
+            if (bytes.length < 2) {
+                return bytes;
+            }
             const [first = 0, second = 0] = bytes;
             if ((second & 0x80) !== 0) {
-                return this.finish(PROTOCOL_ERROR, `a server frame is never masked`);
+                this.finish(PROTOCOL_ERROR, `a server frame is never masked`);
+                break;
             }
-            const short = second & 0x7f;
-            const extended = short === 126 ? 2 : short === 127 ? 8 : 0;
-            if (bytes.length < 2 + extended) {
-                return;
+            const size = frameLength(bytes, second & 0x7f);
+            if (size === undefined) {
+                return bytes;
             }
-            const length = extended === 2 ? view.getUint16(2) : extended === 8 ? Number(view.getBigUint64(2)) : short;
-            if (length + (this.message?.size ?? 0) > MESSAGE_MAX) {
-                return this.finish(TOO_BIG, ``);
+            if (size.length + (this.message?.size ?? 0) > MESSAGE_MAX) {
+                this.finish(TOO_BIG, ``);
+                break;
             }
-            if (bytes.length < 2 + extended + length) {
-                return;
+            const end = size.header + size.length;
+            if (bytes.length < end) {
+                return bytes;
             }
-            const payload = bytes.slice(2 + extended, 2 + extended + length);
-            this.pending = bytes.subarray(2 + extended + length);
+            const payload = new Uint8Array(bytes.subarray(size.header, end));
+            bytes = bytes.subarray(end);
             this.frame((first & 0x80) !== 0, first & 0x0f, payload);
         }
+        return undefined;
     }
 
     private frame(final: boolean, opcode: number, payload: Uint8Array): void {
@@ -235,7 +282,7 @@ export class StreamSocket extends EventTarget implements SocketLike {
                 message.size += payload.length;
                 this.message = final ? undefined : message;
                 if (final) {
-                    const whole = message.parts.length === 1 ? payload : message.parts.reduce(joined, new Uint8Array(0));
+                    const whole = message.parts.length === 1 ? payload : joinFragments(message.parts, message.size);
                     this.dispatchEvent(new MessageEvent(`message`, { data: message.binary ? whole.buffer : text.decode(whole) }));
                 }
                 return;

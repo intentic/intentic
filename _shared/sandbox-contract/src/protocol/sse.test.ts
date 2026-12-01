@@ -42,6 +42,18 @@ it("ends a stream that goes silent past the idle window, and lets go of it", asy
     expect(cancelled()).toBe(true);
 });
 
+it("releases the stream reader and its idle timer when a read fails", async () => {
+    jest.useFakeTimers();
+    try {
+        const stream = new ReadableStream<Uint8Array>({ pull: (controller) => controller.error(new Error("connection lost")) });
+        await expect(sseEvents(stream).next()).rejects.toThrow("connection lost");
+        expect(jest.getTimerCount()).toBe(0);
+        expect(stream.locked).toBe(false);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 it("reads a frame's data line as JSON, and nothing from a frame without one or with a malformed payload", () => {
     expect(sseData(`event: turn\ndata: {"kind":"end"}`)).toEqual({ kind: `end` });
     expect(sseData(`: keep-alive`)).toBeUndefined();

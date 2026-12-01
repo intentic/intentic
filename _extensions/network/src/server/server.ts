@@ -36,7 +36,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const list = (text: string): readonly string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
     const peers = new PeerStore(store.db);
     const net = createPeerNet();
-    const peerRead = (source: Source, signal: AbortSignal) => syncPeer({ net, peers, witnesses: async () => list((await settings()).witnesses), now: Date.now }, source, signal);
+    const peerRead = (source: Source, signal: AbortSignal) => syncPeer({ net, peers, store, witnesses: async () => list((await settings()).witnesses), now: Date.now }, source, signal);
     const poller = createPoller(store, createTransport(), settings, Date.now, peerRead);
     const logs = new LogStore(store.db);
     const publisher = createPublisher({

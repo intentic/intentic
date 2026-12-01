@@ -1,3 +1,4 @@
+import type { NetworkStore } from "../server/store.js";
 import { classifyIdentityChange, verifyExtensionPayload } from "@intentic/sandbox-contract/s2s";
 import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
@@ -25,6 +26,7 @@ export interface PeerRead {
 }
 
 export interface SyncDeps {
+    readonly store: NetworkStore;
     readonly net: PeerNet;
     readonly peers: PeerStore;
     // The addresses of the witnesses this reader trusts.
@@ -182,7 +184,8 @@ export const syncPeer = async (deps: SyncDeps, source: Source, signal: AbortSign
         return NOTHING;
     }
     const facts = head.value;
-    const known = deps.peers.leaves(peer.sourceId);
+    // Older versions could leave entries beyond the checkpoint after an interrupted write. Fetch those again.
+    const known = deps.peers.leaves(peer.sourceId, peer.size);
     if (facts.size < known.length) {
         return equivocation(deps, peer, checkpoint, `its log shrank from ${known.length} to ${facts.size} entries`);
     }
@@ -203,7 +206,21 @@ export const syncPeer = async (deps: SyncDeps, source: Source, signal: AbortSign
         return equivocation(deps, peer, checkpoint, `its entries do not hash to the root it signed: its history was rewritten`);
     }
     const read = readOf(peer.address, verified);
-    deps.peers.appendVerified(peer.sourceId, { checkpoint, entries: verified.entries, cosigned: verified.cosigned, withdrawn: read.positions }, deps.now());
+    // Once the checkpoint advances, a retry starts past these entries. Commit the mirror and its feed together.
+    const at = deps.now();
+    const committed = deps.store.transaction(() => {
+        const current = deps.peers.peer(source.id);
+        if (!deps.store.source(source.id)?.enabled || current?.state !== `ok` || current.checkpoint?.body !== peer.checkpoint?.body) {
+            return false;
+        }
+        deps.peers.appendVerified(peer.sourceId, { checkpoint, entries: verified.entries, cosigned: verified.cosigned, withdrawn: read.positions }, at);
+        deps.store.ingest(source.id, read.items, at);
+        deps.store.forget(source.id, read.withdrawn);
+        return true;
+    });
+    if (!committed) {
+        return NOTHING;
+    }
     await afterCheckpoint(deps, peer, document, checkpoint, facts, signal);
     return { items: read.items, withdrawn: read.withdrawn };
 };

@@ -102,18 +102,27 @@ const hashed = (file) => new Promise((resolve, reject) => {
         .on("error", reject)
         .on("end", () => resolve([String(size), digest.digest("hex")]));
 });
+const batch = [];
+const flush = async () => {
+    for (const row of await Promise.all(batch)) fields.push(...row);
+    batch.length = 0;
+};
+const fileRow = async (name) => {
+    try { return [name, ...(await hashed(path.join(root, name)))]; }
+    catch (error) { return error.code === "ENOENT" ? [] : [name, "-", "-"]; }
+};
 const walk = async (relative) => {
     for (const entry of await fs.promises.readdir(path.join(root, relative), { withFileTypes: true })) {
         const name = relative === "" ? entry.name : relative + "/" + entry.name;
         if (rules.some((rule) => rule.test(name))) continue;
         if (entry.isDirectory()) { await walk(name); continue; }
-        if (!entry.isFile()) { fields.push(name, "-", "-"); continue; }
-        try { fields.push(name, ...(await hashed(path.join(root, name)))); }
-        catch (error) { if (error.code !== "ENOENT") fields.push(name, "-", "-"); }
+        batch.push(entry.isFile() ? fileRow(name) : [name, "-", "-"]);
+        // Keep the default four filesystem workers busy, with at most four file streams open.
+        if (batch.length === 4) await flush();
     }
 };
 fs.promises.stat(root).then(
-    (info) => info.isDirectory() ? walk("").then(() => process.stdout.write(fields.map((field) => field + "\0").join(""))) : Promise.reject(new Error(root + " is not a folder")), // allow(terminal-output): the sandbox-side program's own output, which this agent parses
+    (info) => info.isDirectory() ? walk("").then(flush).then(() => process.stdout.write(fields.map((field) => field + "\0").join(""))) : Promise.reject(new Error(root + " is not a folder")), // allow(terminal-output): the sandbox-side program's own output, which this agent parses
     (error) => { if (error.code === "ENOENT") process.exitCode = 3; else throw error; },
 ).catch((error) => { process.stderr.write(error.message + "\n"); process.exitCode = 1; }); // allow(terminal-output): the sandbox-side program's own output, which this agent parses
 `;

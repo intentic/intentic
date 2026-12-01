@@ -53,7 +53,7 @@ const relayItems = async (transport: Transport, source: Source, settings: Settin
     return [...items.values()].slice(0, 100);
 };
 
-interface SourceRead { readonly items: BridgeItem[]; readonly withdrawn?: readonly string[]; readonly etag: string | null; readonly lastModified: string | null }
+interface SourceRead { readonly items?: BridgeItem[]; readonly etag: string | null; readonly lastModified: string | null }
 
 const parseBody = (source: Source, body: string): BridgeItem[] => {
     if (source.kind === "rss") {return parseFeed(body, source.address);}
@@ -65,7 +65,9 @@ const parseBody = (source: Source, body: string): BridgeItem[] => {
 const readSource = async (transport: Transport, source: Source, settings: Settings, signal: AbortSignal, peerRead: PeerReader | undefined): Promise<SourceRead> => {
     if (source.kind === "intentic") {
         if (peerRead === undefined) {throw new Error("Following other sandboxes is not wired here");}
-        return { ...(await peerRead(source, signal)), etag: null, lastModified: null };
+        // The peer reader commits feed changes with the verified checkpoint.
+        await peerRead(source, signal);
+        return { etag: null, lastModified: null };
     }
     if (source.kind === "nostr") {return { items: await relayItems(transport, source, settings, signal), etag: source.etag, lastModified: source.lastModified };}
     const response = await transport.http(httpAddress(source), source, signal);
@@ -81,8 +83,7 @@ export const createPoller = (store: NetworkStore, transport: Transport, getSetti
             const read = await readSource(transport, source, settings, signal, peerRead);
             // A source removed or disabled while its request was in flight stays removed or disabled.
             if (!store.source(source.id)?.enabled) {return;}
-            store.ingest(source.id, read.items, now());
-            store.forget(source.id, read.withdrawn ?? []);
+            if (read.items !== undefined) {store.ingest(source.id, read.items, now());}
             store.polled(source.id, { lastPollAt: now(), nextPollAt: now() + settings.pollMinutes * 60000, failures: 0, lastError: null, etag: read.etag, lastModified: read.lastModified });
         } catch (error) {
             if (signal.aborted) {throw error;}

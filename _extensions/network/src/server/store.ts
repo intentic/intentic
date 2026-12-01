@@ -93,9 +93,10 @@ export class NetworkStore {
         }
     }
     transaction<T>(run: () => T): T {
+        if (this.db.isTransaction) {return run();}
         this.db.exec("BEGIN IMMEDIATE");
         try { const result = run(); this.db.exec("COMMIT"); return result; }
-        catch (error) { this.db.exec("ROLLBACK"); throw error; }
+        catch (error) { if (this.db.isTransaction) {this.db.exec("ROLLBACK");} throw error; }
     }
     close(): void { this.db.close(); }
     sources(): Source[] { return this.db.prepare("SELECT * FROM sources ORDER BY createdAt, id").all().map(sourceRow); }

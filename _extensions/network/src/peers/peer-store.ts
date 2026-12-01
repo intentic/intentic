@@ -107,10 +107,10 @@ export class PeerStore {
         this.db.prepare(`UPDATE peers SET state = 'ok', problem = NULL WHERE sourceId = ?`).run(sourceId);
     }
 
-    leaves(sourceId: string): Hash[] {
+    leaves(sourceId: string, size: number): Hash[] {
         return this.db
-            .prepare(`SELECT leaf FROM peer_entries WHERE sourceId = ? ORDER BY seq`)
-            .all(sourceId)
+            .prepare(`SELECT leaf FROM peer_entries WHERE sourceId = ? AND seq < ? ORDER BY seq`)
+            .all(sourceId, size)
             .map((row) => new Uint8Array(Buffer.from(z.object({ leaf: z.string() }).parse(row).leaf, `hex`)));
     }
 

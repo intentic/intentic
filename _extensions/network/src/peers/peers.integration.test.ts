@@ -115,7 +115,7 @@ describe(`following another sandbox's log`, () => {
         const bStore = freshDb();
         const bPeers = new PeerStore(bStore.db);
         const source = bStore.add({ kind: `intentic`, address: `a.test` }, NOW);
-        const deps = { net, peers: bPeers, witnesses: async () => [`w.test`], now: () => NOW };
+        const deps = { net, store: bStore, peers: bPeers, witnesses: async () => [`w.test`], now: () => NOW };
         const signal = new AbortController().signal;
 
         // Nothing published yet: nothing read, nothing held.
@@ -127,9 +127,21 @@ describe(`following another sandbox's log`, () => {
         expect(first.items[0]).toMatchObject({ nativeId: `a.test#0`, verification: `signature-valid`, verifiedBy: `intentic-log` });
         expect(bPeers.peer(source.id)).toMatchObject({ state: `ok`, size: 2, witnessed: [{ witness: `w.test`, size: 2 }] });
 
+        const aCheckpoint = bPeers.peer(source.id)?.checkpoint;
         await publishAll(a.publisher, [`three`]);
         await approve(a.publisher, await a.publisher.draftWithdraw(0));
+        // Interrupt the feed write after the mirror has written both entries and the withdrawal.
+        bStore.db.exec("CREATE TRIGGER interrupt_feed BEFORE INSERT ON items BEGIN SELECT RAISE(ABORT, 'interrupted'); END");
+        await expect(syncPeer(deps, source, signal)).rejects.toThrow("interrupted");
+        expect(bPeers.peer(source.id)?.checkpoint).toEqual(aCheckpoint);
+        expect(bPeers.served(source.id, 0, 4).map((entry) => [entry.seq, "signed" in entry])).toEqual([[0, true], [1, true]]);
+        expect(bStore.search({ source: source.id }).map((item) => item.nativeId).sort()).toEqual([`a.test#0`, `a.test#1`]);
+        bStore.db.exec("DROP TRIGGER interrupt_feed");
+
+        // A pre-transaction version could also leave a leaf above its checkpoint. Retry from the committed prefix.
+        bStore.db.prepare("INSERT INTO peer_entries(sourceId, seq, leaf) VALUES (?, 2, ?)").run(source.id, "00".repeat(32));
         const second = await syncPeer(deps, source, signal);
+        expect(bStore.search({ source: source.id }).map((item) => item.nativeId).sort()).toEqual([`a.test#1`, `a.test#2`]);
         expect(second.items.map((item) => item.record.text)).toEqual([`three`]);
         expect(second.withdrawn).toEqual([`a.test#0`]);
         // The witness checked consistency from 2 to 4 against A's own proof before cosigning.
@@ -164,7 +176,7 @@ describe(`following another sandbox's log`, () => {
         const store = freshDb();
         const peers = new PeerStore(store.db);
         const source = store.add({ kind: `intentic`, address: `c.test` }, NOW);
-        const deps = { net, peers, witnesses: async () => [], now: () => NOW };
+        const deps = { net, store, peers, witnesses: async () => [], now: () => NOW };
         expect((await syncPeer(deps, source, new AbortController().signal)).items).toHaveLength(1);
         nodes.set(`c.test`, { identity: after, handler: logOf(after).door });
         await syncPeer(deps, source, new AbortController().signal);
