@@ -122,6 +122,7 @@
     workspace: `workspace/:path(.*)*`,
     browsers: `browsers/:tab(.*)?`,
     devices: `devices`,
+    messages: `messages/:contact?`,
     capabilities: `capabilities/:entry?`,
     extension: `ext/:ext/:key?`,
     sandboxSettings: `settings/:tab?`,
