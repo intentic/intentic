@@ -493,6 +493,7 @@ const baseRequestOf = (
             // Nobody at a composer when it started: told to the judge and the prompt, never a reason to refuse a card.
             // Lost when the request was split into groups on 2026-09-23 and wired back on 2026-09-30.
             ...opt("unattended", input.unattended === true ? true : undefined),
+            ...opt("safeguardFallback", input.safeguardFallback === true ? true : undefined),
         },
         tools: Object.keys(turn.cliEnv).length > 0 ? { cliEnv: turn.cliEnv } : {},
         hooks: {

@@ -133,6 +133,10 @@ export interface TurnPolicy {
     // No one was at a composer when this turn started (an automation, a loop, a spawned child). Information only: the
     // judge and the prompt are told, and every card still waits for the owner's answer.
     readonly unattended?: boolean;
+    // (2026-12-01) The turn asked to go on with another model when the provider's safety classifier stops it
+    // (AgentTurn.safeguardFallback) rather than hold for a person: a Claude Code turn keeps the CLI's own refusal
+    // fallback on (pinned-env.ts refusalEnv). Absent, every flagged turn holds, the owner's call (2026-09-30).
+    readonly safeguardFallback?: boolean;
     // The owner's night hours, where they were in force as the turn was planned (agent/night): the prompt tells the turn
     // not to stop and ask. A card raised later is judged again as it is raised (parked-cards.ts), whatever this says.
     readonly night?: NightNow;

@@ -107,6 +107,7 @@
         "repeats": "Powtarza się",
         "requireMyApprovalBefore": "Wymagaj mojej zgody przed uruchomieniem",
         "requireMyApprovalBefore2": "Wymagaj mojej zgody, zanim się uruchomi",
+        "safeguardFallback": "Jeśli zabezpieczenia modelu zatrzymają uruchomienie, kontynuuj na starszym modelu",
         "retired": "wycofany",
         "retiredNeverFires": "Nic już tego nie wysyła: sprawdzenie, które działało po każdym scaleniu, zniknęło, więc ta automatyzacja nigdy się nie uruchomi. Wybierz jeden z momentów powyżej albo niech budzi ją nieudany pipeline CI.",
         "runsOn": "Działa na",

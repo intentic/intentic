@@ -1,4 +1,5 @@
-import type { SDKAssistantMessage, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { SDKAssistantMessage, SDKMessage, SDKModelRefusalFallbackMessage } from "@anthropic-ai/claude-agent-sdk";
+import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { isSafeguardFlagText } from "../../engines/failure-sentences.js";
 
 // Where a turn the provider's safety classifier stopped can be resumed from, so a retry carries none of what was stopped.
@@ -108,3 +109,17 @@ export class RefusalFork {
         return first;
     }
 }
+
+/**
+ * The line a turn shows when the CLI moved it onto another model after a safety stop, which only a turn that asked for
+ * that fallback lets it do (pinned-env.ts refusalEnv): which model stopped, what the classifier called it, and which went
+ * on, so the reader knows the answers below came from that one. `local` is a subagent's response alone.
+ */
+export const fallbackNotice = (message: Pick<SDKModelRefusalFallbackMessage, "original_model" | "fallback_model" | "api_refusal_category" | "scope">): string => {
+    const category = message.api_refusal_category === undefined || message.api_refusal_category === null ? "" : ` (${message.api_refusal_category})`;
+    const from = humanizeModelId(message.original_model);
+    const to = humanizeModelId(message.fallback_model);
+    return message.scope === "local"
+        ? `${from}'s safeguards stopped a subagent's response${category}: ${to} answered that one instead, as this turn allows.`
+        : `${from}'s safeguards stopped this turn${category}: it went on with ${to}, as this turn allows.`;
+};

@@ -170,6 +170,8 @@ export function useAutomationForm(
         // Comma-separated tool names narrowing the role; held as typed string, not array, split only at save.
         allowedTools: ``,
         requireApproval: false,
+        // Whether a run its model's safeguards stop goes on with an older model instead of waiting for a person.
+        safeguardFallback: false,
         // Whether the automation decides per person who it answers; off means everyone the trigger's filters admit.
         senders: false,
         senderRules: [] as SenderRuleDraft[],
@@ -647,6 +649,7 @@ export function useAutomationForm(
         form.runAs = automation.runAs ?? ``;
         form.allowedTools = (automation.allowedTools ?? []).join(`, `);
         form.requireApproval = automation.requireApproval === true;
+        form.safeguardFallback = automation.safeguardFallback === true;
         loadSenders(automation.senders);
         form.holdForSeconds = automation.holdForSeconds ?? 0;
         form.chore = automation.chore === true;
@@ -855,6 +858,11 @@ export function useAutomationForm(
             automation.requireApproval = true;
         } else {
             delete automation.requireApproval;
+        }
+        if (form.safeguardFallback) {
+            automation.safeguardFallback = true;
+        } else {
+            delete automation.safeguardFallback;
         }
         // Written only where the source vouches for a sender and the block is on; switching it off, or moving the
         // trigger to a source that cannot identify anyone, drops the rules rather than saving a refusal.

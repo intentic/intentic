@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { HISTORY_ROOT, WORKSPACE_ROOT } from "@intentic/constants";
 import { sleep } from "@intentic/base/async";
+import { opt } from "../src/opt.js";
 import { envArgs } from "./ademark/arms.js";
 import { overlayDev } from "./ademark/dev-overlay.js";
 import type { Json } from "./ademark/score.js";
@@ -24,6 +25,8 @@ export interface AgentSummary {
     readonly outputTokens?: number;
     readonly cacheReadTokens?: number;
     readonly cacheCreationTokens?: number;
+    // Why its last turn ended, when it failed: `safeguard-flagged` is a turn the provider's safety classifier held.
+    readonly failureCode?: string;
 }
 
 // A JSON body for one of the daemon's routes: plain strings and flags is all a bench sends.
@@ -54,6 +57,10 @@ export interface BoxOptions {
 export interface TurnOptions {
     readonly model: string;
     readonly effort: string;
+    // Nobody is watching (AgentTurn.unattended): a bench run, like a headless CLI's, has no person to answer a card.
+    readonly unattended?: boolean;
+    // A safety stop goes on with the CLI's fallback model rather than holding for a person (AgentTurn.safeguardFallback).
+    readonly safeguardFallback?: boolean;
     readonly capMs: number;
     // How long nothing in the fleet may move after the turn ends before it counts as done.
     readonly quietMs: number;
@@ -193,11 +200,22 @@ export const startBox = async (options: BoxOptions): Promise<IntenticBox> => {
         await pinSettings(options.settings);
     }
 
-    const sendTurn = async (conversationId: string, prompt: string, { model, effort, capMs, quietMs }: TurnOptions): Promise<BoxTurn> => {
+    const sendTurn = async (conversationId: string, prompt: string, { model, effort, capMs, quietMs, ...flags }: TurnOptions): Promise<BoxTurn> => {
         const started = Date.now();
         // The body messageRequestBody composes for a new chat: a new conversation, isolated (a sandbox's default), the
         // pinned model and effort, and bypassPermissions for full access.
-        await daemon("POST", "/agent", { messageId: randomUUID(), prompt, agent: "claude", conversationId, isolated: true, model, effort, permissionMode: "bypassPermissions" });
+        await daemon("POST", "/agent", {
+            messageId: randomUUID(),
+            prompt,
+            agent: "claude",
+            conversationId,
+            isolated: true,
+            model,
+            effort,
+            permissionMode: "bypassPermissions",
+            ...opt("unattended", flags.unattended === true ? true : undefined),
+            ...opt("safeguardFallback", flags.safeguardFallback === true ? true : undefined),
+        });
         const first = await attach(conversationId, (frame) => frame.includes('"kind":"end"'), capMs);
         const settled = await settle(started + capMs, quietMs);
         // The conversation's last assistant words, read whole from its transcript once everything has settled.

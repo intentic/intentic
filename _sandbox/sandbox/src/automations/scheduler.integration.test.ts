@@ -1181,6 +1181,24 @@ test("a schedule fire carries the automation's allowedTools into the turn, read 
     expect(turns[1]?.allowedTools).toEqual(["Grep"]);
 });
 
+// Off unless the automation says so (2026-12-01): a flagged wake holds for a person like any turn. Read off the record as it
+// is now, so an owner who switches it off is obeyed by a fire captured before.
+test("a fire lets a safety stop move it onto another model only while the automation says so", async () => {
+    const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")));
+    await services.automations.upsert(automationConfig("falls-back", { safeguardFallback: true }));
+    const turns: AgentTurn[] = [];
+    const scheduler = createAutomationsScheduler(drivenBy(services, fakeWake([], [{ kind: "done" }], turns)));
+    await scheduler.tick(pastDue());
+    await waitFor(() => expect(turns).toHaveLength(1), SETTLES);
+    expect(turns[0]?.safeguardFallback).toBe(true);
+    await automationIdle("falls-back", services);
+
+    const stale = await saved(services, "falls-back");
+    await services.automations.upsert(automationConfig("falls-back", {}));
+    await fireAutomation(drivenBy(services, fakeWake([], [{ kind: "done" }], turns)), stale);
+    expect(turns[1]?.safeguardFallback).toBeUndefined();
+});
+
 // A restart's re-fire used to come back without the sender's lane, thread and session: a stranger a sender rule put on
 // a narrow role came back wearing the automation's own, on a conversation its thread no longer knew.
 test("a journalled fire keeps its lane, thread and session, and the re-fire restores them and settles the thread", async () => {

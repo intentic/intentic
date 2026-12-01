@@ -15,6 +15,7 @@ describe("TurnProfile", () => {
             "job",
             "model",
             "runRole",
+            "safeguardFallback",
             "thinking",
             "unattended",
         ]);
@@ -35,6 +36,7 @@ describe("TurnProfile", () => {
             actsAs: "support",
             isolated: true,
             unattended: true,
+            safeguardFallback: true,
             runRole: "loop-iteration",
             job: "pipeline-fix",
             permissionMode: "plan",
@@ -51,6 +53,7 @@ describe("TurnProfile", () => {
             actsAs: "support",
             isolated: true,
             unattended: true,
+            safeguardFallback: true,
             runRole: "loop-iteration",
             job: "pipeline-fix",
         });
@@ -63,6 +66,6 @@ describe("TurnProfile", () => {
 
     // `thinking: false` is a choice the next turn must keep; `isolated: false` only restates the default.
     test("carries a false knob but not a false placement or audience", () => {
-        expect(profileOf({ thinking: false, fast: false, isolated: false, unattended: false })).toStrictEqual({ thinking: false, fast: false });
+        expect(profileOf({ thinking: false, fast: false, isolated: false, unattended: false, safeguardFallback: false })).toStrictEqual({ thinking: false, fast: false });
     });
 });

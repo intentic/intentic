@@ -165,10 +165,12 @@ export const canonicalSpawn = (spec: ChildSpawnSpec): ChildSpawnSpec => ({
 
 // A child wears its parent's role: the card or built-in the parent's own turn wore, as its standing recorded it
 // (turn-plan.ts). Before, every child was unwatched with no role, so No accounts: a child of a chat acting as Full
-// access or as a card lost the accounts its parent was handed. Whatever the ask named is dropped, never trusted.
+// access or as a card lost the accounts its parent was handed. Whatever the ask named is dropped, never trusted. Its
+// answer to a safety stop is its parent's too (2026-12-01), so a run that may fall back does so all the way down.
 export const wearingParent = (actors: Parameters<typeof turnStandingOf>[0], parent: ChildParent, ask: ChildSpawnSpec): ChildSpawnSpec => {
-    const { actsAs: _asked, ...rest } = ask;
-    return { ...rest, ...opt("actsAs", turnStandingOf(actors, parent.conversationId)?.role?.id) };
+    const { actsAs: _asked, safeguardFallback: _alsoAsked, ...rest } = ask;
+    const standing = turnStandingOf(actors, parent.conversationId);
+    return { ...rest, ...opt("actsAs", standing?.role?.id), ...opt("safeguardFallback", standing?.safeguardFallback) };
 };
 
 // Every child turn's profile: its own worktree, so parallel children and the parent never edit the same files, nobody at
@@ -176,7 +178,15 @@ export const wearingParent = (actors: Parameters<typeof turnStandingOf>[0], pare
 // accounts. No `runRole`: the parent's own provider and model pick decides, not a settings-row default.
 const childProfile = (spec: ChildSpawnSpec): TurnProfile => {
     const { provider, harness, model } = childRouting(spec);
-    const profile: TurnProfile = { agent: provider, harness, model, isolated: true, unattended: true, ...opt("actsAs", spec.actsAs) };
+    const profile: TurnProfile = {
+        agent: provider,
+        harness,
+        model,
+        isolated: true,
+        unattended: true,
+        ...opt("actsAs", spec.actsAs),
+        ...opt("safeguardFallback", spec.safeguardFallback),
+    };
     // Each knob only where one was named: an absent one is the model's own default.
     if (spec.effort !== undefined) {
         profile.effort = spec.effort;

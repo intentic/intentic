@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { docker, dockerOk } from "../docker.js";
+import { report } from "./harbor-report.js";
 
 // Paired Harbor runs: the same tasks for Harbor's own Claude Code (installed in each task's container), Claude Code alone
 // reaching the task through the bridge, and Intentic as shipped through the same bridge (intentic_harbor/agents.py).
@@ -68,6 +69,9 @@ const { values } = parseArgs({
         "verifier-timeout-multiplier": { type: "string", default: "2" },
         // Leave apt traffic on the public mirrors instead of the local cache (apt-cache.Dockerfile).
         direct: { type: "boolean", default: false },
+        // Hold a turn the provider's safety classifier stops, in every arm, instead of going on with the CLI's fallback
+        // model, which is Claude Code's own default and the one the arms run on otherwise.
+        "ask-on-flag": { type: "boolean", default: false },
         image: { type: "string" },
         dev: { type: "string" },
         report: { type: "string" },
@@ -108,6 +112,8 @@ const ensureAptCache = async (): Promise<string> => {
 const runArm = (arm: ArmName, token: string, proxy: string | undefined): Promise<number> => {
     const spec = ARMS[arm];
     const extra = arm === "intentic" ? [...(values.image === undefined ? [] : ["--ak", `image=${values.image}`]), ...(values.dev === undefined ? [] : ["--ak", `dev=${values.dev}`])] : [];
+    // Asked to hold on a flag: Harbor's own agent through the CLI's own switch, the bridged ones through their option.
+    const asking = values["ask-on-flag"] ? (arm === "claude-code" ? ["--ae", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1"] : ["--ak", "ask_on_flag=true"]) : [];
     const proxyEnv = proxy === undefined ? {} : { http_proxy: proxy };
     const env = Object.entries({ ...spec.env, ...proxyEnv, CLAUDE_CODE_OAUTH_TOKEN: token }).flatMap(([name, value]) => ["--ae", `${name}=${value}`]);
     const verifierEnv = proxy === undefined ? [] : ["--ve", `http_proxy=${proxy}`];
@@ -123,6 +129,7 @@ const runArm = (arm: ArmName, token: string, proxy: string | undefined): Promise
         ...tasks.flatMap((task) => ["-i", task.includes("/") ? task : `*/${task}`]),
         ...spec.agent,
         ...extra,
+        ...asking,
         "-m",
         MODEL,
         "--ak",
@@ -147,102 +154,8 @@ const runArm = (arm: ArmName, token: string, proxy: string | undefined): Promise
     });
 };
 
-interface Trial {
-    readonly task: string;
-    readonly arm: string;
-    readonly reward: number | undefined;
-    readonly exception: string | undefined;
-    readonly agentMinutes: number | undefined;
-    readonly costUsd: number | undefined;
-    readonly inputTokens: number | undefined;
-    readonly outputTokens: number | undefined;
-    readonly bridgeCalls: number | undefined;
-}
-
-interface TrialResult {
-    readonly task_name: string;
-    readonly verifier_result?: { readonly rewards?: { readonly reward?: number } } | null;
-    readonly exception_info?: { readonly exception_type?: string } | null;
-    readonly agent_execution?: { readonly started_at?: string; readonly finished_at?: string } | null;
-    readonly agent_result?: {
-        readonly cost_usd?: number | null;
-        readonly n_input_tokens?: number | null;
-        readonly n_output_tokens?: number | null;
-        readonly metadata?: { readonly bridge_calls?: number } | null;
-    } | null;
-}
-
-const minutesOf = (span: TrialResult["agent_execution"]): number | undefined =>
-    span?.started_at === undefined || span.finished_at === undefined ? undefined : (Date.parse(`${span.finished_at}`) - Date.parse(`${span.started_at}`)) / 60_000;
-
-const readTrials = async (prefix: string, arm: string): Promise<Trial[]> => {
-    const dir = join(values.jobs, `${prefix}-${arm}`);
-    const entries = (await readdir(dir, { withFileTypes: true }).catch(undefinedIfMissing)) ?? [];
-    const trials: Trial[] = [];
-    for (const entry of entries.filter((item) => item.isDirectory())) {
-        const text = await readFile(join(dir, entry.name, "result.json"), "utf8").catch(undefinedIfMissing);
-        if (text === undefined) {
-            continue;
-        }
-        const result: TrialResult = JSON.parse(text);
-        trials.push({
-            task: result.task_name.split("/").at(-1) ?? result.task_name,
-            arm,
-            reward: result.verifier_result?.rewards?.reward,
-            exception: result.exception_info?.exception_type,
-            agentMinutes: minutesOf(result.agent_execution),
-            costUsd: result.agent_result?.cost_usd ?? undefined,
-            inputTokens: result.agent_result?.n_input_tokens ?? undefined,
-            outputTokens: result.agent_result?.n_output_tokens ?? undefined,
-            bridgeCalls: result.agent_result?.metadata?.bridge_calls,
-        });
-    }
-    return trials;
-};
-
-const median = (numbers: readonly number[]): number | undefined => {
-    const sorted = [...numbers].sort((a, b) => a - b);
-    return sorted.length === 0 ? undefined : sorted.length % 2 === 1 ? sorted[(sorted.length - 1) / 2] : ((sorted[sorted.length / 2 - 1] ?? 0) + (sorted[sorted.length / 2] ?? 0)) / 2;
-};
-
-const cell = (trial: Trial): string => {
-    const mark = trial.reward === 1 ? "pass" : trial.reward === undefined ? `error (${trial.exception ?? "no grade"})` : `fail${trial.exception === undefined ? "" : ` (${trial.exception})`}`;
-    const minutes = trial.agentMinutes === undefined ? "" : ` ${trial.agentMinutes.toFixed(1)} min`;
-    const cost = trial.costUsd === undefined ? "" : ` $${trial.costUsd.toFixed(2)}`;
-    return `${mark}${minutes}${cost}`;
-};
-
-// One row per task and trial, one column per arm, then each arm's totals; also written beside the jobs as JSON. Several
-// prefixes read as one run: a long run split into batches that each fit a session.
-const report = async (prefixes: readonly string[], names: readonly string[]): Promise<string> => {
-    const byArm = new Map<string, Trial[]>();
-    for (const arm of names) {
-        byArm.set(arm, (await Promise.all(prefixes.map((prefix) => readTrials(prefix, arm)))).flat());
-    }
-    const all = [...byArm.values()].flat();
-    const taskNames = [...new Set(all.map((trial) => trial.task))].sort();
-    const lines = [`| task | ${names.join(" | ")} |`, `|---|${names.map(() => "---").join("|")}|`];
-    for (const task of taskNames) {
-        const rows = Math.max(...names.map((arm) => byArm.get(arm)?.filter((trial) => trial.task === task).length ?? 0));
-        for (let row = 0; row < rows; row += 1) {
-            lines.push(`| ${task} | ${names.map((arm) => { const trial = byArm.get(arm)?.filter((item) => item.task === task)[row]; return trial === undefined ? "" : cell(trial); }).join(" | ")} |`);
-        }
-    }
-    const total = (arm: string, pick: (trial: Trial) => number | undefined): number => (byArm.get(arm) ?? []).reduce((sum, trial) => sum + (pick(trial) ?? 0), 0);
-    lines.push(`| **solved** | ${names.map((arm) => `${(byArm.get(arm) ?? []).filter((trial) => trial.reward === 1).length}/${byArm.get(arm)?.length ?? 0}`).join(" | ")} |`);
-    lines.push(`| **cost** | ${names.map((arm) => `$${total(arm, (trial) => trial.costUsd).toFixed(2)}`).join(" | ")} |`);
-    lines.push(`| **median agent time** | ${names.map((arm) => `${median((byArm.get(arm) ?? []).flatMap((trial) => trial.agentMinutes ?? []))?.toFixed(1) ?? "-"} min`).join(" | ")} |`);
-    lines.push(`| **tokens in / out** | ${names.map((arm) => `${(total(arm, (trial) => trial.inputTokens) / 1e6).toFixed(2)}M / ${(total(arm, (trial) => trial.outputTokens) / 1e3).toFixed(0)}K`).join(" | ")} |`);
-    lines.push(`| **bridged commands** | ${names.map((arm) => (arm === "claude-code" ? "-" : String(total(arm, (trial) => trial.bridgeCalls)))).join(" | ")} |`);
-    await mkdir(values.jobs, { recursive: true });
-    const name = prefixes.length === 1 ? prefixes[0] : `${prefixes[0]}-combined`;
-    await writeFile(join(values.jobs, `${name}-report.json`), `${JSON.stringify(all, null, 2)}\n`);
-    await writeFile(join(values.jobs, `${name}-report.md`), `${lines.join("\n")}\n`);
-    return lines.join("\n");
-};
-
 if (values.report !== undefined) {
-    process.stdout.write(`${await report(values.report.split(","), arms)}\n`);
+    process.stdout.write(`${await report(values.jobs, values.report.split(","), arms)}\n`);
 } else {
     const token = process.env.CLAUDE_CODE_OAUTH_TOKEN;
     if (token === undefined || token === "") {
@@ -261,5 +174,5 @@ if (values.report !== undefined) {
     };
     const codes = await Promise.all(arms.map(started));
     arms.forEach((arm, at) => process.stderr.write(`${arm}: harbor exited ${codes[at]}\n`));
-    process.stdout.write(`\n${await report([values.prefix], arms)}\n`);
+    process.stdout.write(`\n${await report(values.jobs, [values.prefix], arms)}\n`);
 }

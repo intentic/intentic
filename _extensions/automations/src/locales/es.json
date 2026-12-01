@@ -94,6 +94,7 @@
         "repeats": "Se repite",
         "requireMyApprovalBefore": "Exigir mi aprobación antes de ejecutarse",
         "requireMyApprovalBefore2": "Exigir mi aprobación antes de que se ejecute",
+        "safeguardFallback": "Si las salvaguardas del modelo detienen una ejecución, continuar con un modelo anterior",
         "runsOn": "Se ejecuta en",
         "sStarterSendsDifferent": "Este es el iniciador de {label}, pero {label2} envía una carga distinta.",
         "sStarterYoursTo": "Iniciador de {label}, tuyo para reescribirlo.",

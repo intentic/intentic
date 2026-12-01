@@ -3352,6 +3352,36 @@ test("a flagged turn asks the CLI not to switch models by itself, and a cut resu
     expect(seen?.resumeSessionAt).toBeUndefined();
 });
 
+// A turn that asked for a fallback (a benchmark, an automation set so) keeps the CLI's own switch, and the chat says which
+// model went on; every other keeps holding for a person, as the owner chose.
+test("a turn that asks for a safeguard fallback keeps the CLI's switch, and its notice names both models", async () => {
+    withoutTmux();
+    let seen: Options | undefined;
+    const fallback = {
+        type: "system",
+        subtype: "model_refusal_fallback",
+        session_id: "s",
+        trigger: "refusal",
+        direction: "retry",
+        scope: "session",
+        original_model: "claude-opus-5-5",
+        fallback_model: "claude-opus-4-8",
+        api_refusal_category: "cyber",
+        request_id: null,
+        retracted_message_uuids: [],
+    };
+    const queryFn: QueryFn = (args) => {
+        seen = args.options;
+        return fakeQuery(fallback, { type: "result", subtype: "success", session_id: "s" })(args);
+    };
+    const events = await collect({ ...request, policy: { ...request.policy, safeguardFallback: true } }, queryFn);
+    expect(seen?.env?.["CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK"]).toBeUndefined();
+    expect(events.filter((event) => event.kind === "agent_notice")).toEqual([
+        { kind: "agent_notice", level: "warning", text: "Claude Opus 5.5's safeguards stopped this turn (cyber): it went on with Claude Opus 4.8, as this turn allows." },
+    ]);
+    expect(events.filter((event) => event.kind === "error")).toEqual([]);
+});
+
 // The SDK gets a controller of its own, since it aborts that itself when its query closes, which must not stop the turn.
 // The turn's signal is linked into it, so a stop reaches the SDK whether it came before the SDK started or during it.
 test("a stop reaches the SDK through a controller of its own, before the SDK starts or while it runs", async () => {

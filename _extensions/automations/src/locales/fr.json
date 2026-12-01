@@ -94,6 +94,7 @@
         "repeats": "Se répète",
         "requireMyApprovalBefore": "Exiger mon approbation avant de s'exécuter",
         "requireMyApprovalBefore2": "Exiger mon approbation avant qu'elle ne s'exécute",
+        "safeguardFallback": "Si les garde-fous du modèle arrêtent une exécution, continuer avec un modèle plus ancien",
         "runsOn": "Tourne sur",
         "sStarterSendsDifferent": "C'est le point de départ de {label}, mais {label2} envoie une charge utile différente.",
         "sStarterYoursTo": "Point de départ de {label}, à vous de le réécrire.",

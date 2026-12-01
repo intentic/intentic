@@ -226,7 +226,17 @@ const AgentTurnFieldsSchema = z.object({
         .boolean()
         .optional()
         .describe(
-            "Nobody is watching this turn: a schedule, a queue or another agent started it and no chat is open on it. A card that needs a person is refused rather than raised, plan mode and the terminal hand-off are withheld, and the sandbox's signed-in accounts stay out of it unless a role carries them.",
+            "Nobody is watching this turn: a schedule, a queue or another agent started it and no chat is open on it. A question, a plan approval or a held command still raises its card, which waits for the owner, and the agent is told to decide what it can itself first. The sandbox's signed-in accounts stay out of it unless a role carries them.",
+        ),
+    // (2026-12-01) Opt-in: by default a flagged turn holds for a person to choose (the owner's call, 2026-09-30). Asked
+    // for by a run nobody can answer (a benchmark, an automation configured so), where a hold only stalls the work: the
+    // CLI's own fallback does the same for a bare Claude Code, which a Terminal-Bench pilot showed solving what Intentic
+    // held. A continuation carries it whole (TurnProfileSchema), so a run's children and wakes fall back the same way.
+    safeguardFallback: z
+        .boolean()
+        .optional()
+        .describe(
+            "When the provider's safety classifier stops this turn, send it again once on the next older model of the same family (Opus 5.5 onto Opus 4.8), without the stopped response, instead of holding it for a person to choose. Leave it out to hold, the default. A re-run the classifier stops again is held.",
         ),
     // Outside content caused this turn, naming the source; distinct from `unattended` (whether anyone is watching).
     outsideWake: z
@@ -392,7 +402,8 @@ export const withRuntimeDefaults = <T extends { readonly agent?: AgentProvider |
     return { ...turn, agent, harness: canonicalHarness(agent, turn.harness) };
 };
 // Which turn this is, as opposed to what it says: who serves it and how (agent, harness, account, model and its knobs),
-// as whom (actsAs), where (isolated), whether anyone watches (unattended) and for which job (job, runRole). A turn that
+// as whom (actsAs), where (isolated), whether anyone watches (unattended), what a safety flag does to it
+// (safeguardFallback) and for which job (job, runRole). A turn that
 // continues another (a resume, a wake, a nudge, a child's follow-up) carries this whole, never a hand-picked part.
 export const TurnProfileSchema = AgentTurnFieldsSchema.pick({
     agent: true,
@@ -405,6 +416,7 @@ export const TurnProfileSchema = AgentTurnFieldsSchema.pick({
     actsAs: true,
     isolated: true,
     unattended: true,
+    safeguardFallback: true,
     runRole: true,
     job: true,
 });
@@ -412,7 +424,7 @@ export type TurnProfile = z.infer<typeof TurnProfileSchema>;
 const PROFILE_KEYS = Object.keys(TurnProfileSchema.shape) as readonly (keyof TurnProfile)[];
 // Read as `=== true` everywhere, so false and absent are one value; carrying a false would state a placement or an
 // audience the turn never named.
-const TRUE_ONLY: ReadonlySet<keyof TurnProfile> = new Set(["isolated", "unattended"]);
+const TRUE_ONLY: ReadonlySet<keyof TurnProfile> = new Set(["isolated", "unattended", "safeguardFallback"]);
 /* THE PROFILE A TURN STATES: absent stays absent (no `undefined` keys), and a `=== true` flag travels only when set. */
 export const profileOf = (turn: TurnProfile): TurnProfile =>
     Object.fromEntries(

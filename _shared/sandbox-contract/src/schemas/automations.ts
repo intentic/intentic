@@ -416,6 +416,14 @@ export const AutomationSchema = z.object({
     senders: SendersSchema.optional().describe(
         "Who may talk to it, and as whom: rules by sender id or group, each naming the role those people get, plus what everyone else gets. Absent admits everyone the trigger's filters do.",
     ),
+    // (2026-12-01) Handed to every turn it fires (AgentTurn.safeguardFallback): off by default, so a flagged wake holds
+    // for a person like any turn; set, nobody being there to answer, it goes on once on the next older model instead.
+    safeguardFallback: z
+        .boolean()
+        .optional()
+        .describe(
+            "When the provider's safety classifier stops one of its turns, send that turn again once on the next older model of the same family instead of holding it for a person. Off by default: a flagged turn waits until someone chooses.",
+        ),
     // Held in the approvals queue rather than run; only a person releases it.
     requireApproval: z.boolean().optional().describe("Hold every fire for a person instead of running it. Only a person can release one of those."),
     // Held visibly in the approvals queue and run by the daemon itself once the hold elapses with no live turn;

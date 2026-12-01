@@ -91,6 +91,7 @@ const standingOf = (decision: TurnDecision, input: TurnInput): TurnStanding => {
     return {
         at: Date.now(),
         unattended: input.unattended === true,
+        ...opt("safeguardFallback", input.safeguardFallback === true ? (true as const) : undefined),
         role: standingRole(role),
         granted: decision.granted.map((capability) => capability.id),
         withheldByRole: decision.withheldByRole,

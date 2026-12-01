@@ -617,6 +617,11 @@ const roleShown = computed(() => needsModels.value || form.condition === `guard`
                         {{ t(`automationFields.seconds`) }}
                     </label>
                 </div>
+                <!-- Off by default: a run the model's safeguards stop waits for you, like any chat. On, it goes on unattended. -->
+                <label class="flex items-center gap-2 text-xs text-content">
+                    <ToggleSwitch v-model="form.safeguardFallback" :aria-label="t(`automationFields.safeguardFallback`)" />
+                    {{ t(`automationFields.safeguardFallback`) }}
+                </label>
                 <!-- Said here, not just in the docs, since "require my approval" doesn't sound like a chat that never answers. -->
                 <p v-if="form.requireApproval && isVisitorChat" class="-mt-1 text-2xs text-warning">
                     {{ t(`automationFields.visitorsGetNoAnswer`) }}

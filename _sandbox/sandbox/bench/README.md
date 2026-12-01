@@ -84,12 +84,13 @@ Receipts go to `/work/.intentic/records/artifacts/ademark/<run>/`: each repetiti
 Intentic can't be installed into a task's container (the sandbox image is 8 GB and runs a daemon), so it runs as a Harbor *external agent* (`harbor/intentic_harbor/agents.py`):
 
 - **A throwaway box per trial.** The agent boots one from the sandbox image (`intentic-box.ts`, the same box the ADEMark arm runs) in Harbor's setup phase. In the run phase it sends the task as a new chat, the way the editor does, and waits until the turn and every child it started have settled. The task's time limit covers the work and not the boot, as it covers Claude Code's run and not its install.
+- **Sent as nobody watching.** A bench run has nobody to answer a card, like a headless `claude -p`, so the turn goes with `unattended: true`. It also goes with `safeguardFallback: true`: when the provider's safety classifier stops it, the CLI's own fallback goes on in the same turn (Opus 5.5 onto Opus 4.8 for a cyber flag), which is what a bare Claude Code does by default. `--ask-on-flag` holds every arm on a flag instead, which is Intentic's default for a chat.
 - **The bridge.** The agent reaches the task's container only through `taskenv` (`harbor/taskenv.mjs`), which is on its PATH.
   - `taskenv run` runs a bash script there.
   - `taskenv get` and `taskenv put` copy a file each way.
   - Each call goes over a Unix socket that is mounted into this trial's box and nowhere else, to the trial's bridge (`harbor/intentic_harbor/bridge.py`). The bridge answers with Harbor's own `exec`, `download_file` and `upload_file`.
   - Every call is logged with its duration in the trial's `agent/bridge.jsonl`.
-- **What is reported.** Cost, from the daemon, with every child's spend included. Tokens, from Claude Code's session logs. The box's transcripts are copied into the trial's `agent/intentic/`.
+- **What is reported.** Cost, from the daemon, with every child's spend included. Tokens, and the messages each model wrote, from Claude Code's session logs, read inside the box. The box's transcripts and session logs are copied into the trial's `agent/intentic/`. The box's `~/.claude/projects` is a link into its own workspace, so the copy follows it; copied as a link, it named this sandbox's own sessions.
 
 The arms, all on Opus 5.5 at high effort and Claude Code 2.1.332 (the version the sandbox image bundles), run at the same time so they share the machine's load:
 
@@ -119,6 +120,6 @@ Receipts go to `/work/.intentic/records/artifacts/harbor/jobs/`:
 
 A submission to a leaderboard needs that board's own rules. Long-Horizon Terminal-Bench, for example, allows no timeout multipliers. Run with `--direct --verifier-timeout-multiplier 1` on a network that reaches the mirrors.
 
-Opus 5.5's cyber safeguard flags some security tasks (`crack-7z-hash` every time on 2026-12-01). Claude Code then retries the session on Opus 4.8 by itself and usually solves the task. An Intentic turn stops for a person to choose instead (`CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK`, `src/agent/run/harness/pinned-env.ts`), so an unattended run fails such a task. That is a difference in behaviour, not in what the harness can do, and the report should be read with it in mind.
+Opus 5.5's cyber safeguard flags some security tasks: `crack-7z-hash` was flagged in every arm on 2026-12-01. Claude Code then goes on with Opus 4.8 by itself. An Intentic turn holds for a person to choose instead, unless the turn asks for the fallback (`safeguardFallback`, `src/agent/run/harness/pinned-env.ts`), which the bench does. The report's last row counts, per arm, the trials that fell back and those a flag held; a cell reads "on Claude Opus 4.8" when another model went on.
 
 The bridge's tests run without Harbor: `python3 -m unittest discover -s bench/harbor -p 'test_*.py'`.

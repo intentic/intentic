@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -55,11 +56,25 @@ class BridgedOptions(AgentOptions):
     image: str | None = Field(default=None, description="The agent container's image.")
     dev: str | None = Field(default=None, description="Intentic only: a dev snapshot whose dists replace the image's own.")
     cap_minutes: int = Field(default=240, description="Longest the turn may run before the agent gives up on it.")
+    ask_on_flag: bool = Field(
+        default=False,
+        description="Hold a turn the provider's safety classifier stops, instead of going on with the CLI's fallback model as a bare Claude Code does.",
+    )
 
 
 def _model_id(model_name: str | None) -> str:
     """``anthropic/claude-opus-5-5`` as Harbor names it, ``claude-opus-5-5`` as Claude Code does."""
     return (model_name or DEFAULT_MODEL).split("/")[-1]
+
+
+def _family(model: str) -> str:
+    """A model id without its version: ``claude-opus-5-5`` and ``claude-opus-4-8`` are both ``claude-opus``."""
+    return re.sub(r"(-\d+)+$", "", re.sub(r"-\d{8}$", "", model))
+
+
+def _fallback_models(requested: str, models: dict[str, int]) -> list[str]:
+    """The models of the requested one's family that answered instead of it: a safety stop's fallback."""
+    return sorted(model for model in models if model != requested and _family(model) == _family(requested))
 
 
 async def _docker(*args: str, stdin: bytes | None = None, check: bool = True) -> tuple[int, bytes]:
@@ -174,6 +189,8 @@ class IntenticAgent(_BridgedAgent):
             args += ["--image", options.image]
         if options.dev:
             args += ["--dev", options.dev]
+        if options.ask_on_flag:
+            args += ["--ask-on-flag"]
         self._stderr = (self.logs_dir / "intentic-turn.stderr.log").open("wb")
         self._process = await asyncio.create_subprocess_exec(
             *args, cwd=SANDBOX_DIR, env={**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": self._token()},
@@ -222,6 +239,9 @@ class IntenticAgent(_BridgedAgent):
             "conversations": report.get("conversations"),
             "cache_write_tokens": usage.get("cacheWrite"),
             "sessions": usage.get("sessions"),
+            "models": usage.get("models"),
+            "fell_back_to": _fallback_models(_model_id(self.model_name), usage.get("models") or {}),
+            "flagged": report.get("flagged"),
         }
 
     async def _reap(self) -> None:
@@ -260,11 +280,17 @@ class BareClaudeBridgedAgent(_BridgedAgent):
             "--model", _model_id(self.model_name), "--effort", options.reasoning_effort or "high",
             "--dangerously-skip-permissions",
         ]
+        refusal = ["-e", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1"] if options.ask_on_flag else []
         await _docker(
             "create", "-i", "--name", self._name, "--init", "-u", "node", "-w", "/home/node",
-            "-v", f"{folder / 'bridge'}:/run/taskenv", "-e", f"CLAUDE_CODE_OAUTH_TOKEN={self._token()}", self._image(), *command,
+            "-v", f"{folder / 'bridge'}:/run/taskenv", "-e", f"CLAUDE_CODE_OAUTH_TOKEN={self._token()}", *refusal, self._image(), *command,
         )
-        await _docker("cp", str(SHIM), f"{self._name}:/usr/local/bin/taskenv")
+        # docker cp keeps the source's mode, and the checkout's copy is not executable: a 0644 shim answered the agent
+        # "Permission denied" until it thought to run it through node.
+        shim = folder / "taskenv"
+        shutil.copyfile(SHIM, shim)
+        os.chmod(shim, 0o755)
+        await _docker("cp", str(shim), f"{self._name}:/usr/local/bin/taskenv")
 
     async def _run_bridged(self, prompt: str, context: AgentContext) -> None:
         _, stdout = await _docker("start", "-a", "-i", self._name, stdin=prompt.encode(), check=False)
@@ -281,8 +307,11 @@ class BareClaudeBridgedAgent(_BridgedAgent):
         context.n_input_tokens = sum(model.get("inputTokens", 0) for model in models) + cache_read + cache_write
         context.n_cache_tokens = cache_read
         context.n_output_tokens = sum(model.get("outputTokens", 0) for model in models)
+        events = [_json_line(line) for line in stdout.decode(errors="replace").splitlines()]
         context.metadata = {
             **(context.metadata or {}),
+            "fell_back_to": sorted({str(event["fallback_model"]) for event in events if event.get("subtype") == "model_refusal_fallback" and event.get("fallback_model")}),
+            "flagged": sum(1 for event in events if event.get("subtype") == "model_refusal_no_fallback"),
             "claude_version": (await _docker("run", "--rm", "--entrypoint", "claude", self._image(), "--version", check=False))[1].decode().strip(),
             "num_turns": result.get("num_turns"),
             "is_error": result.get("is_error"),

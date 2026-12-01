@@ -125,6 +125,9 @@ export interface ChildSpawnSpec {
     readonly freshOf?: FreshOf;
     // Its parent's role, set by spawnChild over whatever was asked (child-spec.ts wearingParent).
     readonly actsAs?: string;
+    // (2026-12-01) Whether a safety stop may move the child onto another model (AgentTurn.safeguardFallback): its parent
+    // turn's own answer (child-spec.ts wearingParent), never the agent's ask.
+    readonly safeguardFallback?: true;
     // Siblings it starts after: it waits, filed, until each has finished and its work is in the parent's checkout
     // (child-after.ts). Taken off the spec as the spawn files it.
     readonly after?: readonly string[];

@@ -67,7 +67,7 @@ import { defaultQuery, promptInput, type QueryFn, streamSdk, type TurnPosture } 
 import { checklistCloseHooks } from "../checklist-close.js";
 import { heldChildrenHooks } from "../../subagents/held-children-close.js";
 import { commandNotesHooks, commandWire } from "../command-turn.js";
-import { PINNED_ENV, spawnedChildEnv } from "./pinned-env.js";
+import { PINNED_ENV, refusalEnv, spawnedChildEnv } from "./pinned-env.js";
 import { reviewHooks, reviewTurn } from "./review-findings.js";
 import { turnCheckHooks } from "../turn-checks.js";
 import { catchUpHooks, stopCatchUp } from "../main-catch-up.js";
@@ -252,9 +252,9 @@ const turnEnv = (request: HarnessRequest) => ({
     ...cleanerEnv(request),
     // Delegation ceilings this turn overrides, if any, on top of the harness defaults.
     ...subagentEnv(request),
-    // The CLI features the prompt and the chat depend on: the checklist tools, no model swapped in for a response the
-    // safety classifier stopped (its one retry on the same model stays), and typed review findings (pinned-env.ts).
+    // The CLI features the prompt and the chat depend on, and whether a safety stop may swap the model (pinned-env.ts).
     ...PINNED_ENV,
+    ...refusalEnv(request.policy.safeguardFallback === true),
     // A spawned child's CLI leaves out the nudges written for a person reading along (pinned-env.ts).
     ...spawnedChildEnv(request.spec.spawnDepth),
     // Where tmux-run talks to tmux: the daemon's namespace, not the turn's, so it starts a server there if

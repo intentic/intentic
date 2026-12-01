@@ -15,7 +15,7 @@ import { browserServerOfTool } from "../../../browser/sessions/browser-sessions.
 import { localCommandText, unknownCommandName } from "../../providers/agent-commands.js";
 import type { SteeringQueue } from "../../checkpoints/agent-steering.js";
 import { apiErrorMessage, contextOverflowFrame, errorFrame, keyMissingFrame, modelUnavailableFrame, retryLimitFrame, retryStormFrame, safeguardFrame, trialRetryFrame } from "../frames/error-frames.js";
-import { isSafeguardRefusal, RefusalFork } from "../refusal-fork.js";
+import { fallbackNotice, isSafeguardRefusal, RefusalFork } from "../refusal-fork.js";
 import { InformationalLines } from "../informational.js";
 import { probeRoutedEndpoint, type RoutedEndpoint } from "../../providers/routed-refusal.js";
 import type { TurnAllowance } from "../../providers/harness-credentials.js";
@@ -906,6 +906,10 @@ class TurnFold {
                 yield* this.informational.frames(message);
                 return false;
             }
+            // Kept on only for a turn that asked (pinned-env.ts refusalEnv): another model went on, said as a warning.
+            case "model_refusal_fallback":
+                yield { kind: "agent_notice", level: "warning", text: fallbackNotice(message) };
+                return false;
             case "api_retry":
                 return yield* this.onApiRetry(message);
             default: {

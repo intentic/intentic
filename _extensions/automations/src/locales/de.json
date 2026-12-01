@@ -94,6 +94,7 @@
         "repeats": "Wiederholt sich",
         "requireMyApprovalBefore": "Vor dem Ausführen meine Genehmigung verlangen",
         "requireMyApprovalBefore2": "Meine Genehmigung verlangen, bevor sie läuft",
+        "safeguardFallback": "Wenn die Schutzmechanismen des Modells einen Lauf stoppen, mit einem älteren Modell weitermachen",
         "runsOn": "Läuft auf",
         "sStarterSendsDifferent": "Das ist der Starter von {label}, aber {label2} sendet eine andere Nutzlast.",
         "sStarterYoursTo": "Starter von {label}, Ihrer zum Umschreiben.",

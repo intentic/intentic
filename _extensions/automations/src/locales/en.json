@@ -94,6 +94,7 @@
         "repeats": "Repeats",
         "requireMyApprovalBefore": "Require my approval before running",
         "requireMyApprovalBefore2": "Require my approval before it runs",
+        "safeguardFallback": "If the model's safeguards stop a run, go on with an older model",
         "runsOn": "Runs on",
         "sStarterSendsDifferent": "This is {label}'s starter, but {label2} sends a different payload.",
         "sStarterYoursTo": "{label}'s starter, yours to rewrite.",

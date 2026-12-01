@@ -185,6 +185,27 @@ describe("what a child is", () => {
         expect((await spawnUnder({ conversationId: "conv-unplanned", cwd: parent.cwd }))?.actsAs).toBeUndefined();
     });
 
+    // A run that may go on with another model after a safety stop (a benchmark, an automation set so) does so all the way
+    // down; a child of any other turn holds for a person like its parent. The ask has no say.
+    it("takes its parent's answer to a safety stop, and nothing the ask names", async () => {
+        const spawnUnder = async (from: { conversationId: string; cwd: string }): Promise<AgentTurn | undefined> => {
+            const turns: AgentTurn[] = [];
+            const ask = { prompt: "Crack the archive", provider: "claude" as const, model: "claude-opus-5-5", safeguardFallback: true as const };
+            const result = await spawnChild(drivenBy(spawnServices({}, [], actors), fakeTurn(turns)), from, ask);
+            if (!result.ok) {
+                throw new Error(result.message);
+            }
+            await waitForSubagent(actors, from.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
+            return turns[0];
+        };
+        const fallingBack = { conversationId: "conv-falls-back", cwd: parent.cwd };
+        recordTurnStanding(actors, fallingBack.conversationId, { ...standing(undefined, true), safeguardFallback: true });
+        expect((await spawnUnder(fallingBack))?.safeguardFallback).toBe(true);
+        const holding = { conversationId: "conv-holds", cwd: parent.cwd };
+        recordTurnStanding(actors, holding.conversationId, standing(undefined, true));
+        expect((await spawnUnder(holding))?.safeguardFallback).toBeUndefined();
+    });
+
     it("files the record under the parent, wearing the provider's label and the model", async () => {
         const result = await spawnChild(drivenBy(spawnServices({}, [], actors), fakeTurn([], [])), parent, {
             prompt: "Port the parser",

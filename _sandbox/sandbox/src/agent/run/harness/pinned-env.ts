@@ -9,13 +9,19 @@ const CHECKLIST_ENV = { CLAUDE_CODE_ENABLE_TODO_TOOLS: "1", CLAUDE_CODE_ENABLE_T
 // turn ends for the person to choose (2026-09-30: asked every time, the owner's call over switching automatically).
 const REFUSAL_ENV = { CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1" } as const;
 
+// A turn that asked for a fallback (TurnPolicy.safeguardFallback, 2026-12-01: for runs nobody can answer, a benchmark or
+// an automation set so) keeps the CLI's switch: the model the CLI's own cascade names goes on in the same turn (Opus 5.5
+// onto Opus 4.8 for a cyber flag), as a bare Claude Code does, and the stream says so (claude-code-stream.ts). A flag on
+// that model too ends the turn held, as every other does.
+export const refusalEnv = (safeguardFallback: boolean): Readonly<Record<string, string>> => (safeguardFallback ? {} : REFUSAL_ENV);
+
 // `/code-review` reports its findings through the ReportFindings tool, which the chat draws as one card
 // (review-findings.ts). Without the flag the review runs in a forked agent and its findings come back as prose. The flag
 // only picks that mode where the tool is listed; it does not list the tool, which only a review turn keeps
 // (withheld-tools.ts), so it costs the other turns nothing.
 const REVIEW_ENV = { CLAUDE_CODE_REPORT_FINDINGS: "1" } as const;
 
-export const PINNED_ENV = { ...CHECKLIST_ENV, ...REFUSAL_ENV, ...REVIEW_ENV } as const;
+export const PINNED_ENV = { ...CHECKLIST_ENV, ...REVIEW_ENV } as const;
 
 // The CLI's nudges to a person-facing session, off for a spawned child (TurnSpec.spawnDepth above 0), which nobody
 // watches and whose parent reads only its final report. Both were found on children's requests (2026-12-01), named in

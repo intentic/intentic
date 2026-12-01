@@ -14,6 +14,9 @@ export interface TurnStanding {
     readonly at: number;
     // Nobody at a composer: no card is answered while the turn runs, so an ask must not hold it.
     readonly unattended: boolean;
+    // (2026-12-01) The turn asked to go on with another model after a safety stop (AgentTurn.safeguardFallback): what its
+    // spawned children take on with its role (child-spec.ts wearingParent). Absent when it did not.
+    readonly safeguardFallback?: true;
     // Who the turn acts as: its card, or the built-in it wears (Full access, No accounts). Absent for an unknown name.
     readonly role: { readonly id: string; readonly name: string } | undefined;
     // Capability ids this turn mounted: after its access and the owner's gates.

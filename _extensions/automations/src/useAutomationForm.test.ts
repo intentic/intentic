@@ -256,6 +256,24 @@ describe(`editing preserves fields outside the changed control`, () => {
         expect(build()).toEqual(retired);
     });
 
+    // Off is the default and is stored by omission, so an automation saved before the switch existed reads the same.
+    it(`carries the safeguard fallback both ways, and drops it when switched off`, () => {
+        const unattended: Automation = {
+            id: `nightly-audit`,
+            trigger: { kind: `schedule`, cron: `0 3 * * *` },
+            prompt: `Audit the dependencies for known vulnerabilities.`,
+            models: LADDER,
+            enabled: true,
+            safeguardFallback: true,
+        };
+        const { form, load, build } = formState();
+        load(unattended);
+        expect(form.safeguardFallback).toBe(true);
+        expect(build()).toEqual(unattended);
+        form.safeguardFallback = false;
+        expect(build().safeguardFallback).toBeUndefined();
+    });
+
     it(`carries a schedule's sessions bar both ways, and drops it at zero`, () => {
         const nightly: Automation = {
             id: `dream`,

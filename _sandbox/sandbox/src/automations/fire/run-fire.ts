@@ -30,6 +30,11 @@ import { automationAudience, OPERATORS } from "../../push/push-audience.js";
 const currentAllowedTools = async (services: Pick<Services, "automations">, automation: AutomationRecord): Promise<readonly string[] | undefined> =>
     (await services.automations.get(automation.id))?.allowedTools ?? automation.allowedTools;
 
+// Whether a safety stop may move the wake onto another model, as the record stands now: an owner who switched it off is
+// obeyed by a fire captured before, as the allowlist is (2026-12-01). The record the fire was handed answers when it is gone.
+const currentlyFallsBack = async (services: Pick<Services, "automations">, automation: AutomationRecord): Promise<boolean> =>
+    ((await services.automations.get(automation.id)) ?? automation).safeguardFallback === true;
+
 // How much of an event's webhook body reaches the guard's env and the wake prompt.
 export const PAYLOAD_MAX = 64_000;
 
@@ -483,6 +488,8 @@ export const runFire = async (
             conversationId,
             // Marks nobody is at a composer: the command gate refuses instead of prompting, plan/ask withheld.
             unattended: true,
+            // Whether a safety stop moves the wake onto another model rather than holding it for a person (2026-12-01).
+            ...opt("safeguardFallback", (await currentlyFallsBack(services, automation)) ? true : undefined),
             // Names the provider when a listener started this turn, for the guard layer; a check that read the outside
             // world names that instead, since its words are in the prompt; other triggers set nothing.
             ...opt("outsideWake", outsideWakeOf(automation, observedOutside, observed)),

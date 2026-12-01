@@ -1,5 +1,5 @@
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import { isSafeguardRefusal, RefusalFork } from "./refusal-fork.js";
+import { fallbackNotice, isSafeguardRefusal, RefusalFork } from "./refusal-fork.js";
 
 // The stream a real Claude CLI (2.1.283) sent for a turn whose second and third requests the classifier stopped: one
 // good response and its tool result, a stopped response and the CLI's own retry of it, stopped again. Uuids are the
@@ -93,4 +93,16 @@ test("the flag is read from the structured stop reason, else from the CLI's sent
     expect(flagged(flag("API Error: 500 Internal server error", null))).toBe(false);
     // A response, not an error: never the flag, whatever it says.
     expect(flagged(assistant("u", "msg_1"))).toBe(false);
+});
+
+// A subagent's own fallback leaves the session's model alone, so its line says only that response came from another.
+test("a fallback's notice names the stopping model, the category when there is one, and whether it was the turn or a subagent", () => {
+    const base = { original_model: "claude-opus-5-5", fallback_model: "claude-opus-4-8" } as const;
+    expect(fallbackNotice({ ...base, api_refusal_category: "cyber", scope: "session" })).toBe(
+        "Claude Opus 5.5's safeguards stopped this turn (cyber): it went on with Claude Opus 4.8, as this turn allows.",
+    );
+    expect(fallbackNotice({ ...base, api_refusal_category: null })).toBe("Claude Opus 5.5's safeguards stopped this turn: it went on with Claude Opus 4.8, as this turn allows.");
+    expect(fallbackNotice({ ...base, scope: "local" })).toBe(
+        "Claude Opus 5.5's safeguards stopped a subagent's response: Claude Opus 4.8 answered that one instead, as this turn allows.",
+    );
 });
