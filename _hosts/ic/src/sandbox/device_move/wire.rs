@@ -1,35 +1,63 @@
 use std::io::{Read, Write};
 
-use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
-use ring::agreement::{self, EphemeralPrivateKey, UnparsedPublicKey, X25519};
-use ring::hkdf;
-use ring::rand::SystemRandom;
+use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use aws_lc_rs::hkdf;
+use pq_suite::hkem;
 
 use crate::util::{bail, Fail, Result};
 
-/* THE MOVE'S OWN CHANNEL (2026-11-11). One sandbox crosses from one of the owner's computers to another over a single
-TCP stream: dialled directly on the LAN, or pumped by the calling sandbox's daemon between two `devices reach` tunnels when
-no direct route exists. Either way the bytes pass through things that must not read them (the relay daemon, the LAN), and
-the stream carries the sandbox's credentials and at-rest key. No new crate: `ring`, already built for rustls, has all of it.
+/* THE MOVE'S OWN CHANNEL (2026-11-11, post-quantum since 2026-12-01). One sandbox crosses from one of the owner's
+computers to another over a single TCP stream: dialled directly on the LAN, or pumped by the calling sandbox's daemon
+between two `devices reach` tunnels when no direct route exists. Either way the bytes pass through things that must not
+read them (the relay daemon, the LAN), and the stream carries the sandbox's env, credentials, at-rest key and backup key:
+a recording kept until a quantum computer can break X25519 would open all of them, so the agreement is hkem/1
+(X25519 + ML-KEM-1024, docs/architecture/cryptography.md) from `_shared/pq-suite`, on the aws-lc-rs rustls already builds.
 
-- Each side makes an EPHEMERAL X25519 key for this move alone. The daemon passes each side the other's public key through
-  the two device flows (agents never see them); the hello on the wire must name exactly that key, so a stranger who reaches
-  the port is refused before any agreement.
-- HKDF-SHA256 over the shared secret, salted with the move id and bound to both public keys, gives one AES-256-GCM key per
-  direction, so the target's verdict can never be a replayed source frame.
+ICMOVE2, step by step (T is the target's hkem/1 public key, S the source's, each 1600 bytes and made for this move alone):
+- The target makes T and prints it (`ready`); the daemon starts the source with it (`move-out --peer T`). The source
+  makes S and prints it (`key`); the daemon hands it to the waiting target (`move-in --peer S`). The daemon carries both
+  and never parses them; no agent sees either.
+- context = "intentic-move/v2\0" ‖ T ‖ S ‖ move id: what both agreements are bound to (hkem/1's `context`).
+- The source sends its hello: "ICMOVE2\n" ‖ 'S' ‖ S ‖ enc_T ‖ id length ‖ id, where (enc_T, k_T) is its hkem/1
+  encapsulation to T under the context and info "intentic-move/v2 to-target".
+- The target refuses a hello whose key is not the S the daemon handed it (constant time), sending nothing. Otherwise it
+  opens enc_T (k_T), encapsulates back to S, (enc_S, k_S) under info "intentic-move/v2 to-source", and answers
+  "ICMOVE2\n" ‖ 'T' ‖ T ‖ enc_S ‖ id length ‖ id. The source refuses an answer naming any key but T, then opens enc_S.
+- Each direction's AES-256-GCM key is HKDF-SHA256(salt = context, ikm = k_T ‖ k_S), info "intentic-move/v2
+  source-to-target" or "intentic-move/v2 target-to-source". Both secrets go into both keys, so only the holder of T's
+  private half and the holder of S's can read or write either direction: an impostor in either role (even one that
+  replays the right public key) derives nothing, and its first record fails to open. The target's first record is the
+  ready Ack the source waits for before it stops the sandbox; the source's first is the manifest.
 - Records are framed (u32 length, ≤ 1 MiB of plaintext each) and sealed with a 96-bit nonce that is the record's counter:
   a dropped, repeated or reordered record fails to open. The stream ends with an authenticated END record naming how many
   records came before it; a stream that stops without one is a failure, never a short sandbox.
 
-Rejected: TLS with self-signed certificates (rustls is only built on Windows here, and pinning the certificate is the
-same key exchange with more parts); a ticket the daemon mints (it would hold a secret that opens the stream). */
+ICMOVE1 (two ephemeral X25519 keys, 2026-11-11) is gone: the daemon moves a sandbox only between computers whose ic both
+say `sandbox-move-pq` (features.rs), so no ic of this version ever meets one that speaks it.
+
+Rejected: TLS with self-signed certificates (pinning the certificate is the same key exchange with more parts); a ticket
+the daemon mints (it would hold a secret that opens the stream); one hkem/1 agreement with the source authenticated by
+its X25519 key alone (its half of the proof would fall with X25519, and two encapsulations cost one more round trip
+and 1.6 kB). */
 
 /// What a sealed record holds at most, before its kind byte and tag.
 pub const MAX_RECORD: usize = 1 << 20;
 const TAG_LEN: usize = 16;
-const MAGIC: &[u8; 8] = b"ICMOVE1\n";
+const MAGIC: &[u8; 8] = b"ICMOVE2\n";
+/// What an ic from before 2026-12-01 greets with, named only to say so.
+const OLD_MAGIC: &[u8; 8] = b"ICMOVE1\n";
 /// The longest move id a hello carries.
 const MAX_ID: usize = 64;
+/// A side's key for one move, as it travels: an hkem/1 public key, X25519's 32 bytes then ML-KEM-1024's 1568.
+pub const KEY_BYTES: usize = hkem::PUBLIC_BYTES;
+/// A side's key for one move.
+pub type MoveKey = [u8; KEY_BYTES];
+const CONTEXT_LABEL: &[u8] = b"intentic-move/v2\0";
+const INFO_TO_TARGET: &str = "intentic-move/v2 to-target";
+const INFO_TO_SOURCE: &str = "intentic-move/v2 to-source";
+const SOURCE_TO_TARGET: &[u8] = b"intentic-move/v2 source-to-target";
+const TARGET_TO_SOURCE: &[u8] = b"intentic-move/v2 target-to-source";
+const NOT_THE_ONE: &str = "the computer that answered is not the one this move was set up with: its key differs from the one handed over. Nothing was sent.";
 
 /// Which end of the move a side is: the source sends the sandbox, the target receives it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,38 +132,48 @@ impl Kind {
     }
 }
 
-/// A side's ephemeral key for one move: its public half travels, the private half never leaves this process.
+/// A side's hkem/1 key pair for one move: its public half travels, the private halves never leave this process.
 pub struct Keys {
-    pub public: [u8; 32],
-    private: EphemeralPrivateKey,
+    pub public: MoveKey,
+    pair: hkem::KeyPair,
 }
 
 impl Keys {
     pub fn generate() -> Result<Keys> {
-        let private = EphemeralPrivateKey::generate(&X25519, &SystemRandom::new())
+        let pair = hkem::KeyPair::generate()
             .map_err(|_| Fail("could not make a key for the move.".to_string()))?;
-        let public_key = private
-            .compute_public_key()
+        let public = pair
+            .public()
+            .to_bytes()
+            .try_into()
             .map_err(|_| Fail("could not make a key for the move.".to_string()))?;
-        let mut public = [0u8; 32];
-        public.copy_from_slice(public_key.as_ref());
-        Ok(Keys { public, private })
+        Ok(Keys { public, pair })
     }
 }
 
-/// A public key as it travels in a flow line and a flag: base64url without padding. Pure.
-pub fn encode_key(key: &[u8; 32]) -> String {
+/// A public key as it travels in a flow line and a flag: base64url without padding (2134 characters). Pure.
+pub fn encode_key(key: &MoveKey) -> String {
     crate::util::base64(key)
         .trim_end_matches('=')
         .replace('+', "-")
         .replace('/', "_")
 }
 
-/// The other way round; None for anything that is not 32 bytes of it. Pure.
-pub fn decode_key(text: &str) -> Option<[u8; 32]> {
+/// The other way round; None for anything that is not a whole move key of it. Pure.
+pub fn decode_key(text: &str) -> Option<MoveKey> {
+    decode(text)?.try_into().ok()
+}
+
+/// Whether a flag holds the 32-byte X25519 key an ic from before 2026-12-01 hands over, so the refusal can say to
+/// update the other computer rather than that the key is no key. Pure.
+pub fn is_classical_key(text: &str) -> bool {
+    decode(text).is_some_and(|bytes| bytes.len() == 32)
+}
+
+fn decode(text: &str) -> Option<Vec<u8>> {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let text = text.trim().trim_end_matches('=');
-    let mut out = Vec::with_capacity(32);
+    let mut out = Vec::with_capacity(KEY_BYTES);
     let (mut acc, mut bits) = (0u32, 0u32);
     for c in text.bytes() {
         let c = match c {
@@ -152,35 +190,53 @@ pub fn decode_key(text: &str) -> Option<[u8; 32]> {
             acc &= (1 << bits) - 1;
         }
     }
-    out.try_into().ok()
+    Some(out)
 }
 
-/// The plaintext hello each side sends first: who it is, which move, and its public key. Pure.
-pub fn hello(role: Role, move_id: &str, public: &[u8; 32]) -> Vec<u8> {
-    let id = move_id.as_bytes();
-    let mut out = Vec::with_capacity(MAGIC.len() + 2 + 32 + id.len());
+/// What to say when the other computer's key is the classical one: its ic predates ICMOVE2.
+pub const CLASSICAL_PEER: &str = "the other computer's ic is too old for this move: it only knows the classical channel. Update ic there (it updates with that computer's agent), then move again.";
+
+/// A hello as it arrived: the key it names and the encapsulation it carries to the reader's key.
+pub struct Hello {
+    pub public: MoveKey,
+    pub enc: hkem::Encapsulation,
+}
+
+/// The plaintext hello each side sends: who it is, its key, its encapsulation to the other's key, and which move. Pure.
+pub fn hello(role: Role, move_id: &str, public: &MoveKey, enc: &hkem::Encapsulation) -> Vec<u8> {
+    let id = &move_id.as_bytes()[..move_id.len().min(MAX_ID)];
+    let mut out = Vec::with_capacity(MAGIC.len() + 2 + KEY_BYTES + hkem::ENC_BYTES + id.len());
     out.extend_from_slice(MAGIC);
     out.push(role.byte());
     out.extend_from_slice(public);
-    out.push(id.len().min(MAX_ID) as u8);
-    out.extend_from_slice(&id[..id.len().min(MAX_ID)]);
+    out.extend_from_slice(&enc.to_bytes());
+    out.push(id.len() as u8);
+    out.extend_from_slice(id);
     out
 }
 
-/// Read the other side's hello: refused unless it is the other role, of this move. Answers its public key.
-pub fn read_hello(from: &mut impl Read, me: Role, move_id: &str) -> Result<[u8; 32]> {
-    let mut head = [0u8; 8 + 1 + 32 + 1];
+/// Read the other side's hello: refused unless it is the other role, of this move. Its key is not yet checked.
+pub fn read_hello(from: &mut impl Read, me: Role, move_id: &str) -> Result<Hello> {
+    // The magic and the role first, so a stranger's probe is told apart before 3 kB are waited for.
+    let mut head = [0u8; 9];
     from.read_exact(&mut head)
         .map_err(|err| Fail(format!("the other computer sent no greeting ({err}).")))?;
+    if &head[..8] == OLD_MAGIC {
+        bail!("{CLASSICAL_PEER}");
+    }
     if &head[..8] != MAGIC {
         bail!("whatever answered is not an ic taking part in a move.");
     }
     if head[8] != me.other().byte() {
         bail!("the other end is not the other side of this move.");
     }
-    let mut public = [0u8; 32];
-    public.copy_from_slice(&head[9..41]);
-    let mut id = vec![0u8; head[41] as usize];
+    let mut body = vec![0u8; KEY_BYTES + hkem::ENC_BYTES + 1];
+    from.read_exact(&mut body).map_err(|err| {
+        Fail(format!(
+            "the other computer's greeting was cut short ({err})."
+        ))
+    })?;
+    let mut id = vec![0u8; body[KEY_BYTES + hkem::ENC_BYTES] as usize];
     from.read_exact(&mut id).map_err(|err| {
         Fail(format!(
             "the other computer's greeting was cut short ({err})."
@@ -189,7 +245,23 @@ pub fn read_hello(from: &mut impl Read, me: Role, move_id: &str) -> Result<[u8; 
     if id != move_id.as_bytes() {
         bail!("the other end is taking part in a different move.");
     }
-    Ok(public)
+    let (public, rest) = body.split_at(KEY_BYTES);
+    let enc = hkem::Encapsulation::from_bytes(&rest[..hkem::ENC_BYTES])
+        .map_err(|_| Fail("the other computer's greeting is malformed.".to_string()))?;
+    Ok(Hello {
+        public: public.try_into().expect("split at the key's length"),
+        enc,
+    })
+}
+
+/// What both agreements are bound to: the move and both sides' keys, the target's first. Every field before the id is
+/// of fixed length, so the bytes read one way only. Pure.
+fn context(move_id: &str, target: &MoveKey, source: &MoveKey) -> Vec<u8> {
+    [CONTEXT_LABEL, target, source, move_id.as_bytes()].concat()
+}
+
+fn unusable() -> Fail {
+    Fail("the other computer's key or greeting does not make a usable agreement.".to_string())
 }
 
 /// One direction's sealing key and its record counter.
@@ -211,48 +283,38 @@ pub struct Session {
     pub receive: Opener,
 }
 
-fn nonce(counter: u64) -> Nonce {
+/// A record's nonce: four zero bytes, then its counter (u64, big-endian). Pure.
+fn nonce_bytes(counter: u64) -> [u8; 12] {
     let mut bytes = [0u8; 12];
     bytes[4..].copy_from_slice(&counter.to_be_bytes());
-    Nonce::assume_unique_for_key(bytes)
+    bytes
 }
 
-/// The two direction keys of a shared secret, bound to the move id and both public keys. Pure.
-fn derive(
-    shared: &[u8],
-    move_id: &str,
-    source: &[u8; 32],
-    target: &[u8; 32],
-) -> Result<(LessSafeKey, LessSafeKey)> {
-    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, move_id.as_bytes());
-    let prk = salt.extract(shared);
+fn nonce(counter: u64) -> Nonce {
+    Nonce::assume_unique_for_key(nonce_bytes(counter))
+}
+
+/// The session from both agreements' keys (the one made to the target first): one AES-256-GCM key per direction, each
+/// from both. Pure.
+fn session(
+    role: Role,
+    to_target: &[u8; hkem::KEY_BYTES],
+    to_source: &[u8; hkem::KEY_BYTES],
+    context: &[u8],
+) -> Result<Session> {
+    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, context)
+        .extract(&[to_target.as_slice(), to_source.as_slice()].concat());
     let key = |label: &[u8]| -> Result<LessSafeKey> {
-        let info = [b"intentic-move/v1 ".as_slice(), label, source, target];
+        let info = [label];
         let okm = prk
             .expand(&info, &AES_256_GCM)
             .map_err(|_| Fail("could not derive the move's keys.".to_string()))?;
         Ok(LessSafeKey::new(UnboundKey::from(okm)))
     };
-    Ok((key(b"source-to-target")?, key(b"target-to-source")?))
-}
-
-/// Agree on the session from this side's keys and the peer's public key (already checked against the one the daemon
-/// handed over). Consumes the private key: one agreement per move.
-pub fn agree(keys: Keys, peer: &[u8; 32], role: Role, move_id: &str) -> Result<Session> {
-    let (source, target) = match role {
-        Role::Source => (keys.public, *peer),
-        Role::Target => (*peer, keys.public),
-    };
-    let derived = agreement::agree_ephemeral(
-        keys.private,
-        &UnparsedPublicKey::new(&X25519, peer),
-        |shared| derive(shared, move_id, &source, &target),
-    )
-    .map_err(|_| Fail("the other computer's key is not a usable key.".to_string()))??;
-    let (to_target, to_source) = derived;
+    let (to_target_key, to_source_key) = (key(SOURCE_TO_TARGET)?, key(TARGET_TO_SOURCE)?);
     let (send, receive) = match role {
-        Role::Source => (to_target, to_source),
-        Role::Target => (to_source, to_target),
+        Role::Source => (to_target_key, to_source_key),
+        Role::Target => (to_source_key, to_target_key),
     };
     Ok(Session {
         send: Sealer {
@@ -265,6 +327,70 @@ pub fn agree(keys: Keys, peer: &[u8; 32], role: Role, move_id: &str) -> Result<S
             ended: false,
         },
     })
+}
+
+/// The source's half before the target has answered: the hello to send, and what finishing needs.
+pub struct Opening {
+    pub hello: Vec<u8>,
+    keys: Keys,
+    target: MoveKey,
+    context: Vec<u8>,
+    to_target: [u8; hkem::KEY_BYTES],
+}
+
+/// Open as the source: an encapsulation to the target's key, the one the daemon handed over. Consumes the source's
+/// keys: one move each.
+pub fn open(keys: Keys, target: &MoveKey, move_id: &str) -> Result<Opening> {
+    let context = context(move_id, target, &keys.public);
+    let to = hkem::PublicKey::from_bytes(target).map_err(|_| unusable())?;
+    let (enc, to_target) =
+        hkem::encapsulate(&to, &context, INFO_TO_TARGET).map_err(|_| unusable())?;
+    Ok(Opening {
+        hello: hello(Role::Source, move_id, &keys.public, &enc),
+        keys,
+        target: *target,
+        context,
+        to_target,
+    })
+}
+
+impl Opening {
+    /// Finish with the target's hello: refused unless it names the target's key, then both agreements make the session.
+    pub fn finish(self, answer: &Hello) -> Result<Session> {
+        if !is_expected(&answer.public, &self.target) {
+            bail!("{NOT_THE_ONE}");
+        }
+        let to_source = self
+            .keys
+            .pair
+            .decapsulate(&answer.enc, &self.context, INFO_TO_SOURCE)
+            .map_err(|_| unusable())?;
+        session(Role::Source, &self.to_target, &to_source, &self.context)
+    }
+}
+
+/// Answer the source's hello as the target: refused unless it names `source`, the key the daemon handed over. Its
+/// encapsulation is then opened and one made back to the source's key. Answers the hello to send back, and the session.
+/// Borrows the target's keys: a stranger's refused hello leaves them for the real source.
+pub fn answer(
+    keys: &Keys,
+    opening: &Hello,
+    source: &MoveKey,
+    move_id: &str,
+) -> Result<(Vec<u8>, Session)> {
+    if !is_expected(&opening.public, source) {
+        bail!("{NOT_THE_ONE}");
+    }
+    let context = context(move_id, &keys.public, source);
+    let to_target = keys
+        .pair
+        .decapsulate(&opening.enc, &context, INFO_TO_TARGET)
+        .map_err(|_| unusable())?;
+    let back = hkem::PublicKey::from_bytes(source).map_err(|_| unusable())?;
+    let (enc, to_source) =
+        hkem::encapsulate(&back, &context, INFO_TO_SOURCE).map_err(|_| unusable())?;
+    let session = session(Role::Target, &to_target, &to_source, &context)?;
+    Ok((hello(Role::Target, move_id, &keys.public, &enc), session))
 }
 
 impl Sealer {
@@ -360,22 +486,15 @@ impl Opener {
     }
 }
 
-/// Send this side's hello and read the other's: answers the public key the other side says it has, not yet checked.
-pub fn greet<S: Read + Write>(
-    stream: &mut S,
-    public: &[u8; 32],
-    role: Role,
-    move_id: &str,
-) -> Result<[u8; 32]> {
+fn send_hello(stream: &mut impl Write, hello: &[u8]) -> Result<()> {
     stream
-        .write_all(&hello(role, move_id, public))
+        .write_all(hello)
         .and_then(|()| stream.flush())
-        .map_err(|err| Fail(format!("could not greet the other computer ({err}).")))?;
-    read_hello(stream, role, move_id)
+        .map_err(|err| Fail(format!("could not greet the other computer ({err}).")))
 }
 
 /// Whether the key a greeting named is the one the daemon handed over, compared in constant time. Pure.
-pub fn is_expected(theirs: &[u8; 32], wanted: &[u8; 32]) -> bool {
+pub fn is_expected(theirs: &MoveKey, wanted: &MoveKey) -> bool {
     theirs
         .iter()
         .zip(wanted)
@@ -383,20 +502,50 @@ pub fn is_expected(theirs: &[u8; 32], wanted: &[u8; 32]) -> bool {
         == 0
 }
 
-/// Exchange hellos over `stream` and agree. `expected` answers the public key the daemon handed this side for its peer,
-/// asked only once the peer's hello is in.
-pub fn handshake<S: Read + Write>(
+/// The source's handshake over `stream`: its hello out, the target's in, checked against `target` (the key the daemon
+/// handed over). Nothing sealed has gone either way when it fails.
+pub fn source_handshake<S: Read + Write>(
     stream: &mut S,
     keys: Keys,
-    role: Role,
     move_id: &str,
-    expected: impl FnOnce() -> Result<[u8; 32]>,
+    target: &MoveKey,
 ) -> Result<Session> {
-    let theirs = greet(stream, &keys.public, role, move_id)?;
-    if !is_expected(&theirs, &expected()?) {
-        bail!("the computer that answered is not the one this move was set up with: its key differs from the one handed over. Nothing was sent.");
-    }
-    agree(keys, &theirs, role, move_id)
+    let opening = open(keys, target, move_id)?;
+    send_hello(stream, &opening.hello)?;
+    let answer = read_hello(stream, Role::Source, move_id)?;
+    opening.finish(&answer)
+}
+
+/// The target's handshake over `stream`: the source's hello in, then `expected` (the source's key the daemon handed
+/// over, asked only once a hello is in), then this side's hello out. A stranger is sent nothing at all.
+pub fn target_handshake<S: Read + Write>(
+    stream: &mut S,
+    keys: &Keys,
+    move_id: &str,
+    expected: impl FnOnce() -> Result<MoveKey>,
+) -> Result<Session> {
+    let opening = read_hello(stream, Role::Target, move_id)?;
+    let (hello, session) = answer(keys, &opening, &expected()?, move_id)?;
+    send_hello(stream, &hello)?;
+    Ok(session)
+}
+
+/// Both ends of one honest move, agreed in memory: for the tests that need a session and not the handshake.
+#[cfg(test)]
+pub fn pair(move_id: &str) -> (Session, Session) {
+    let source = Keys::generate().unwrap();
+    let target = Keys::generate().unwrap();
+    let (source_public, target_public) = (source.public, target.public);
+    let opening = open(source, &target_public, move_id).unwrap();
+    let theirs = read_hello(
+        &mut std::io::Cursor::new(&opening.hello),
+        Role::Target,
+        move_id,
+    )
+    .unwrap();
+    let (back, receiving) = answer(&target, &theirs, &source_public, move_id).unwrap();
+    let back = read_hello(&mut std::io::Cursor::new(back), Role::Source, move_id).unwrap();
+    (opening.finish(&back).unwrap(), receiving)
 }
 
 #[cfg(test)]
@@ -404,14 +553,59 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    fn pair(id: &str) -> (Session, Session) {
+    /// One handshake in memory, step by step, so a test can change a hello in flight.
+    struct Run {
+        source_public: MoveKey,
+        target: Keys,
+        opening: Opening,
+    }
+
+    fn run(id: &str) -> Run {
         let source = Keys::generate().unwrap();
         let target = Keys::generate().unwrap();
-        let (sp, tp) = (source.public, target.public);
-        (
-            agree(source, &tp, Role::Source, id).unwrap(),
-            agree(target, &sp, Role::Target, id).unwrap(),
-        )
+        let source_public = source.public;
+        let opening = open(source, &target.public, id).unwrap();
+        Run {
+            source_public,
+            target,
+            opening,
+        }
+    }
+
+    fn read(bytes: &[u8], me: Role, id: &str) -> Result<Hello> {
+        read_hello(&mut Cursor::new(bytes), me, id)
+    }
+
+    #[test]
+    fn a_handshake_agrees_both_directions_from_both_encapsulations() {
+        let Run {
+            source_public,
+            target,
+            opening,
+        } = run("m1");
+        // The source's hello: magic, role, its key, its encapsulation to the target, the move id.
+        assert_eq!(
+            opening.hello.len(),
+            8 + 1 + KEY_BYTES + hkem::ENC_BYTES + 1 + 2
+        );
+        assert_eq!(&opening.hello[..9], b"ICMOVE2\nS");
+        let theirs = read(&opening.hello, Role::Target, "m1").unwrap();
+        assert_eq!(theirs.public, source_public);
+        let (back, mut receiving) = answer(&target, &theirs, &source_public, "m1").unwrap();
+        assert_eq!(&back[..9], b"ICMOVE2\nT");
+        let mut sending = opening
+            .finish(&read(&back, Role::Source, "m1").unwrap())
+            .unwrap();
+        let record = sending.send.seal(Kind::Manifest, b"{}").unwrap();
+        assert_eq!(
+            receiving.receive.next(&mut Cursor::new(record)).unwrap(),
+            (Kind::Manifest, b"{}".to_vec())
+        );
+        let record = receiving.send.seal(Kind::Ack, b"ready").unwrap();
+        assert_eq!(
+            sending.receive.next(&mut Cursor::new(record)).unwrap(),
+            (Kind::Ack, b"ready".to_vec())
+        );
     }
 
     #[test]
@@ -441,6 +635,24 @@ mod tests {
         assert_eq!(
             source.receive.next(&mut Cursor::new(back)).unwrap(),
             (Kind::Verdict, b"ok".to_vec())
+        );
+    }
+
+    #[test]
+    fn the_record_framing_is_what_it_was() {
+        // u32 big-endian length, then AES-256-GCM over the kind byte and the payload with a 16-byte tag; the nonce is
+        // the record's counter, so the same record sealed second is different bytes.
+        let (mut source, _) = pair("m1");
+        let first = source.send.seal(Kind::Data, b"hello").unwrap();
+        assert_eq!(first.len(), 4 + 1 + 5 + TAG_LEN);
+        assert_eq!(&first[..4], &((1 + 5 + TAG_LEN) as u32).to_be_bytes());
+        let second = source.send.seal(Kind::Data, b"hello").unwrap();
+        assert_eq!(second.len(), first.len());
+        assert_ne!(second, first);
+        assert_eq!(nonce_bytes(258), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2]);
+        assert_eq!(
+            [Kind::Manifest, Kind::Ack, Kind::End].map(Kind::byte),
+            [1, 7, 0x7f]
         );
     }
 
@@ -503,22 +715,127 @@ mod tests {
     }
 
     #[test]
-    fn keys_of_another_peer_or_move_do_not_open() {
-        let source = Keys::generate().unwrap();
+    fn a_hello_naming_any_key_but_the_one_handed_over_is_refused_on_both_sides() {
+        // The target was handed another source key than the one that greets it.
+        let Run {
+            target, opening, ..
+        } = run("m1");
+        let stranger = Keys::generate().unwrap().public;
+        let theirs = read(&opening.hello, Role::Target, "m1").unwrap();
+        let error = answer(&target, &theirs, &stranger, "m1").err().unwrap();
+        assert!(
+            error.0.contains("not the one this move was set up with"),
+            "{}",
+            error.0
+        );
+        // The source hears back from a target whose key is not the one it encapsulated to.
+        let Run {
+            source_public,
+            opening,
+            ..
+        } = run("m1");
+        let impostor = Keys::generate().unwrap();
+        let (enc, _) = hkem::encapsulate(
+            &hkem::PublicKey::from_bytes(&source_public).unwrap(),
+            b"anything",
+            INFO_TO_SOURCE,
+        )
+        .unwrap();
+        let back = hello(Role::Target, "m1", &impostor.public, &enc);
+        let error = opening
+            .finish(&read(&back, Role::Source, "m1").unwrap())
+            .err()
+            .unwrap();
+        assert!(
+            error.0.contains("not the one this move was set up with"),
+            "{}",
+            error.0
+        );
+    }
+
+    #[test]
+    fn an_impostor_replaying_the_right_key_derives_nothing() {
+        // A stranger that knows the source's public key (it is no secret) greets with it, encapsulating to the target
+        // as the source would: without the source's private key it cannot open the target's encapsulation back, so its
+        // keys differ and the target's first record does not open for it, nor does its manifest for the target.
+        let source_public = Keys::generate().unwrap().public;
         let target = Keys::generate().unwrap();
         let stranger = Keys::generate().unwrap();
-        let (sp, tp) = (source.public, target.public);
-        let mut sending = agree(source, &tp, Role::Source, "m1").unwrap();
-        // The target agreed with a stranger's key instead of the source's.
-        let _ = sp;
-        let mut wrong = agree(target, &stranger.public, Role::Target, "m1").unwrap();
-        let record = sending.send.seal(Kind::Data, b"secret").unwrap();
-        assert!(wrong.receive.next(&mut Cursor::new(record)).is_err());
+        let context = context("m1", &target.public, &source_public);
+        let (enc, to_target) = hkem::encapsulate(
+            &hkem::PublicKey::from_bytes(&target.public).unwrap(),
+            &context,
+            INFO_TO_TARGET,
+        )
+        .unwrap();
+        let forged = hello(Role::Source, "m1", &source_public, &enc);
+        let theirs = read(&forged, Role::Target, "m1").unwrap();
+        let (back, mut receiving) = answer(&target, &theirs, &source_public, "m1").unwrap();
+        let back = read(&back, Role::Source, "m1").unwrap();
+        // Its best guess at the other key: opening the target's encapsulation with its own keys.
+        let guess = stranger
+            .pair
+            .decapsulate(&back.enc, &context, INFO_TO_SOURCE)
+            .unwrap();
+        let mut forging = session(Role::Source, &to_target, &guess, &context).unwrap();
+        let ack = receiving.send.seal(Kind::Ack, b"ready").unwrap();
+        assert!(forging.receive.next(&mut Cursor::new(ack)).is_err());
+        let manifest = forging.send.seal(Kind::Manifest, b"{}").unwrap();
+        assert!(receiving.receive.next(&mut Cursor::new(manifest)).is_err());
+    }
 
+    #[test]
+    fn a_tampered_encapsulation_agrees_on_nothing() {
+        // Any changed byte of either half of the source's encapsulation, X25519's or ML-KEM's: the target either
+        // refuses it outright (a low-order point) or derives other keys, and the first record fails.
+        for at in [0usize, 31, 32 + 100, hkem::ENC_BYTES - 1] {
+            let Run {
+                source_public,
+                target,
+                opening,
+            } = run("m1");
+            let mut changed = opening.hello.clone();
+            changed[9 + KEY_BYTES + at] ^= 1;
+            let theirs = read(&changed, Role::Target, "m1").unwrap();
+            let Ok((back, mut receiving)) = answer(&target, &theirs, &source_public, "m1") else {
+                continue;
+            };
+            let mut sending = opening
+                .finish(&read(&back, Role::Source, "m1").unwrap())
+                .unwrap();
+            let ack = receiving.send.seal(Kind::Ack, b"ready").unwrap();
+            assert!(sending.receive.next(&mut Cursor::new(ack)).is_err(), "{at}");
+            let manifest = sending.send.seal(Kind::Manifest, b"{}").unwrap();
+            assert!(
+                receiving.receive.next(&mut Cursor::new(manifest)).is_err(),
+                "{at}"
+            );
+        }
+        // And the target's encapsulation back to the source.
+        let Run {
+            source_public,
+            target,
+            opening,
+        } = run("m1");
+        let theirs = read(&opening.hello, Role::Target, "m1").unwrap();
+        let (mut back, mut receiving) = answer(&target, &theirs, &source_public, "m1").unwrap();
+        back[9 + KEY_BYTES + 500] ^= 1;
+        let mut sending = opening
+            .finish(&read(&back, Role::Source, "m1").unwrap())
+            .unwrap();
+        let ack = receiving.send.seal(Kind::Ack, b"ready").unwrap();
+        assert!(sending.receive.next(&mut Cursor::new(ack)).is_err());
+    }
+
+    #[test]
+    fn keys_of_another_move_do_not_open() {
         let (mut source, _) = pair("m1");
         let (_, mut other_move) = pair("m2");
         let record = source.send.seal(Kind::Data, b"x").unwrap();
         assert!(other_move.receive.next(&mut Cursor::new(record)).is_err());
+        // The same keys and hellos read for another move are refused before any agreement.
+        let Run { opening, .. } = run("m1");
+        assert!(read(&opening.hello, Role::Target, "m2").is_err());
     }
 
     #[test]
@@ -531,20 +848,31 @@ mod tests {
 
     #[test]
     fn hellos_name_role_move_and_key() {
-        let keys = Keys::generate().unwrap();
-        let said = hello(Role::Source, "move-1", &keys.public);
+        let Run {
+            source_public,
+            opening,
+            ..
+        } = run("move-1");
+        let said = opening.hello;
         assert_eq!(
-            read_hello(&mut Cursor::new(said.clone()), Role::Target, "move-1").unwrap(),
-            keys.public
+            read(&said, Role::Target, "move-1").unwrap().public,
+            source_public
         );
-        assert!(read_hello(&mut Cursor::new(said.clone()), Role::Source, "move-1").is_err());
-        assert!(read_hello(&mut Cursor::new(said), Role::Target, "move-2").is_err());
-        assert!(read_hello(
-            &mut Cursor::new(b"GET / HTTP/1.1\r\n\r\n".repeat(4)),
-            Role::Target,
-            "m"
-        )
-        .is_err());
+        assert!(read(&said, Role::Source, "move-1").is_err());
+        assert!(read(&said, Role::Target, "move-2").is_err());
+        assert!(read(&said[..said.len() - 1], Role::Target, "move-1").is_err());
+        let probe = b"GET / HTTP/1.1\r\n\r\n".repeat(4);
+        assert!(read(&probe, Role::Target, "m")
+            .err()
+            .unwrap()
+            .0
+            .contains("not an ic"));
+        let old = [b"ICMOVE1\nS".as_slice(), &[0u8; 33]].concat();
+        assert!(read(&old, Role::Target, "m")
+            .err()
+            .unwrap()
+            .0
+            .contains("too old"));
     }
 
     #[test]
@@ -558,25 +886,61 @@ mod tests {
         let target_public = target.public;
         let accepting = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            handshake(&mut stream, target, Role::Target, "m", || Ok(stranger)).map(|_| ())
+            target_handshake(&mut stream, &target, "m", || Ok(stranger)).map(|_| ())
         });
         let mut stream = TcpStream::connect(address).unwrap();
-        let ours = handshake(&mut stream, source, Role::Source, "m", || Ok(target_public));
-        assert!(ours.is_ok());
+        // The target sends nothing back, so the source hears the connection close instead of a hello.
+        let ours = source_handshake(&mut stream, source, "m", &target_public);
         let theirs = accepting.join().unwrap().unwrap_err();
         assert!(
             theirs.0.contains("not the one this move was set up with"),
             "{}",
             theirs.0
         );
+        assert!(ours.is_err());
+    }
+
+    #[test]
+    fn a_handshake_over_a_socket_agrees() {
+        use std::net::{TcpListener, TcpStream};
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let source = Keys::generate().unwrap();
+        let target = Keys::generate().unwrap();
+        let (source_public, target_public) = (source.public, target.public);
+        let accepting = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut session =
+                target_handshake(&mut stream, &target, "m", || Ok(source_public)).unwrap();
+            session.send.send(&mut stream, Kind::Ack, b"ready").unwrap();
+            session.receive.next(&mut stream).unwrap()
+        });
+        let mut stream = TcpStream::connect(address).unwrap();
+        let mut session = source_handshake(&mut stream, source, "m", &target_public).unwrap();
+        assert_eq!(
+            session.receive.next(&mut stream).unwrap(),
+            (Kind::Ack, b"ready".to_vec())
+        );
+        session
+            .send
+            .send(&mut stream, Kind::Manifest, b"{}")
+            .unwrap();
+        assert_eq!(accepting.join().unwrap(), (Kind::Manifest, b"{}".to_vec()));
     }
 
     #[test]
     fn keys_travel_as_base64url() {
         let keys = Keys::generate().unwrap();
         let text = encode_key(&keys.public);
+        assert_eq!(text.len(), 2134);
         assert!(!text.contains('=') && !text.contains('+') && !text.contains('/'));
         assert_eq!(decode_key(&text), Some(keys.public));
+        assert_eq!(decode_key(&format!(" {text}\n")), Some(keys.public));
         assert_eq!(decode_key("abc"), None);
+        // A 32-byte X25519 key, what an ic from before 2026-12-01 hands over, is no move key now, and is told apart.
+        assert_eq!(decode_key(&text[..43]), None);
+        assert!(is_classical_key(&text[..43]));
+        assert!(!is_classical_key(&text) && !is_classical_key("abc") && !is_classical_key("!"));
+        assert_eq!(decode_key(&format!("{text}AA")), None);
     }
 }

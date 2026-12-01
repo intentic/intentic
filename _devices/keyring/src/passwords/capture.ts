@@ -276,11 +276,11 @@ export class Captures {
             await this.vault.record({ op: "capture", outcome: applied.outcome, secret: applied.name, program: draft.via });
             return applied;
         }
-        const inbox = (await this.vault.keys()).inbox;
-        if (inbox === undefined) {
+        const keys = await this.vault.keys();
+        if (keys.inbox === undefined) {
             return { outcome: "skipped" };
         }
-        const sealed = seal(inbox, value, { kind: "capture", via: draft.via, at: draft.at });
+        const sealed = seal({ key: keys.inbox, pq: keys.inboxPq }, value, { kind: "capture", via: draft.via, at: draft.at });
         const pending: PendingCapture = { item: { ...draft, sealed }, receivedAt: this.vault.deps.now() };
         if (deliberate) {
             pending.deliberate = true;

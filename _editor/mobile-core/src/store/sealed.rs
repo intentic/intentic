@@ -2,10 +2,10 @@
 //! nonce is random per value and stored in front of its ciphertext; the key's name is bound in as associated data, so
 //! a sealed value copied under another name does not open.
 
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use ring::aead::{AES_256_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
-use ring::rand::{SecureRandom, SystemRandom};
 
 pub struct Sealer {
     key: LessSafeKey,

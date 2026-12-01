@@ -91,6 +91,15 @@ test("the keyrings list says where the phone may save, and a yes to a pairing is
     expect((await door.listed()).map((keyring) => keyring.paired)).toEqual([true, false]);
 });
 
+test("a keyring with a post-quantum inbox key is listed with it, and a phone's post-quantum seal key reaches it at pairing", async () => {
+    const inboxPq = `${KEY}${"B".repeat(2134 - 43)}`;
+    const door = stand([computer("rog", { inboxPq }), computer("omen", { inboxPq: undefined })]);
+    expect((await door.listed()).map((keyring) => keyring.inboxPq)).toEqual([inboxPq, undefined]);
+    const phone = { ...PHONE, sealPq: `${KEY}${"C".repeat(2134 - 43)}` };
+    await door.call(PHONE_PASSWORDS_PATHS.pair, { method: "POST", body: { keyring: "rog", phone } });
+    expect(door.keyring.calls.find((call) => call.procedure === "keyringPhonePair")?.input).toEqual(phone);
+});
+
 test("a refused pairing is the keyring's answer as the body, and is not remembered", async () => {
     const door = stand();
     door.keyring.phonePair = async () => ({ ok: false, code: "declined", refusal: "the person said no" });

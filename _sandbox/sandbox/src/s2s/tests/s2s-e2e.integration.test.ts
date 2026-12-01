@@ -346,7 +346,7 @@ test("a key that changes with no proof is held as key-changed, both ways, until 
     const held = await send(b, OWNER_B, { to: bToA, text: "Held for now." });
     expect(held.state).toBe("queued");
     await until("b holds it", async () => (await b.s2s.outbox.list())[0]?.lastError === "its key changed with no proof: trust the new one on the Messages tab first");
-    expect((await b.http(OWNER_B, "POST", `/s2s/contacts/${bToA}/trust-key`, { fingerprint: `isk1:${"a".repeat(52)}` })).status).toBe(409);
+    expect((await b.http(OWNER_B, "POST", `/s2s/contacts/${bToA}/trust-key`, { fingerprint: `isk2:${"a".repeat(52)}` })).status).toBe(409);
 
     const trusted = contactOf((await b.http(OWNER_B, "POST", `/s2s/contacts/${bToA}/trust-key`, { fingerprint: fresh })).body);
     expect(trusted).toMatchObject({ state: "accepted", fingerprint: fresh });

@@ -397,10 +397,10 @@ fn tls() -> Arc<rustls::ClientConfig> {
             let (added, _) = roots.add_parsable_certificates(native.certs);
             log::debug!("{added} certificates from this computer's store");
             let mut config = rustls::ClientConfig::builder_with_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
+                rustls::crypto::aws_lc_rs::default_provider(),
             ))
             .with_safe_default_protocol_versions()
-            .expect("ring offers the default protocol versions")
+            .expect("aws-lc-rs offers the default protocol versions")
             .with_root_certificates(roots)
             .with_no_client_auth();
             config.alpn_protocols = vec![b"http/1.1".to_vec()];
@@ -506,6 +506,15 @@ mod tests {
         let started = tokio::time::Instant::now();
         assert_eq!(graced.read(&mut read).await.unwrap(), 0);
         assert_eq!(started.elapsed(), EOF_GRACE);
+    }
+
+    // The uplink carries a person's terminals and screens: its key exchange leads with the hybrid post-quantum group, so
+    // a recording of it stays sealed against a future quantum computer (_shared/relay's README).
+    #[test]
+    fn the_uplink_offers_x25519mlkem768_first() {
+        let config = tls();
+        let first = config.crypto_provider().kx_groups[0].name();
+        assert_eq!(first, rustls::NamedGroup::X25519MLKEM768);
     }
 
     #[test]

@@ -39,7 +39,8 @@ export const deviceMoveStepOf = (text: string): DeviceMoveStep | undefined => {
 // The move ops' own fields, daemon-filled and never the caller's. `id` names the move on both computers (ic's journal
 // and the file `move-in` hands the key through). `stage` says which half of `move-out` runs: the read-only `plan`
 // before the owner's card, or the `send`. `plan` is the source ic's own answer, carried verbatim to the target, which
-// checks it again. `peer` is the other side's ephemeral public key, which only the daemon carries between the flows;
+// checks it again. `peer` is the other side's public key for this move (hkem/1, 1600 bytes as base64url, since
+// `sandbox-move-pq`), which only the daemon carries between the flows;
 // marked secret so no log or view prints it, though it is no secret (the move's keys never leave either process).
 // `connect` is where the target listens, `listen` lets the source fall back to a loopback port the daemon relays.
 export const DeviceSandboxMoveSchema = z.strictObject({

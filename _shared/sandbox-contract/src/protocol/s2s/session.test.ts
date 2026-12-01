@@ -1,6 +1,10 @@
-import { S2S_CALL_SKEW_MS, type S2sCallSealed, S2sSessionOpenSchema } from "../../schemas/s2s-wire.js";
-import { equalBytes, fromBase64Url, toBase64Url } from "./canonical.js";
-import { keySetFor, seededRandom } from "./s2s.testing.js";
+import { S2S_INFO } from "../../schemas/s2s-identity.js";
+import { S2S_CALL_SKEW_MS, type S2sCallSealed, type S2sSessionOpenV1, S2sSessionOpenSchema } from "../../schemas/s2s-wire.js";
+import { canonicalBytes, equalBytes, fromBase64Url, toBase64Url } from "./canonical.js";
+import { encapsulate } from "./kem.js";
+import { secretKeysOf } from "./keys.js";
+import { keySetFor, keySetV1For, seededRandom } from "./s2s.testing.js";
+import { hybridSign, s2sSign } from "./sign.js";
 import {
     acceptSession,
     type CallContext,
@@ -34,7 +38,9 @@ describe("a call session", () => {
         expect(accepted.ok).toBe(true);
         expect(accepted.ok && equalBytes(accepted.key, opening.key)).toBe(true);
         expect(opening.key.length).toBe(32);
-        expect(opening.request).toMatchObject({ v: 1, from: `caller.example`, fromFp: caller.fingerprint, to: `callee.example`, toFp: callee.fingerprint, at: NOW });
+        expect(opening.request).toMatchObject({ v: 2, from: `caller.example`, fromFp: caller.fingerprint, to: `callee.example`, toFp: callee.fingerprint, at: NOW });
+        expect(fromBase64Url(opening.request.enc.hkem)?.length).toBe(32 + 1568);
+        expect(fromBase64Url(opening.request.sig.hsig)?.length).toBe(64 + 4627);
     });
 
     it("opens with a kept previous key set it was made to", () => {
@@ -49,8 +55,36 @@ describe("a call session", () => {
         for (const change of [{ at: NOW + 1 }, { from: `mallory.example` }, { as: `ada@acme.example` }, { nonce: flipByte(opening.request.nonce, 0) }]) {
             expect(acceptSession({ ...opening.request, ...change }, { caller: caller.public, keys: [callee], now: NOW })).toEqual({ ok: false, reason: `signature` });
         }
-        const enc = { ...opening.request.enc, mlkem768: flipByte(opening.request.enc.mlkem768, 7) };
+        const enc = { hkem: flipByte(opening.request.enc.hkem, 700) };
         expect(acceptSession({ ...opening.request, enc }, { caller: caller.public, keys: [callee], now: NOW })).toEqual({ ok: false, reason: `signature` });
+    });
+
+    it("binds the key to the whole request: one the caller signed again after a change derives another key", () => {
+        const { sig: _sig, ...unsigned } = opening.request;
+        const changed = { ...unsigned, from: `elsewhere.example` };
+        const resigned = { ...changed, sig: s2sSign(`session`, canonicalBytes(changed), caller) };
+        const accepted = acceptSession(resigned, { caller: caller.public, keys: [callee], now: NOW });
+        expect(accepted.ok && equalBytes(accepted.key, opening.key)).toBe(false);
+    });
+
+    it("refuses an s2s/1 request as `version`, even one its s2s/1 caller signed to a key set held here", () => {
+        const oldCaller = keySetV1For(`caller`);
+        const oldCallee = keySetV1For(`callee`);
+        const agreement = encapsulate(oldCallee.public, seededRandom(`old`));
+        const unsigned: Omit<S2sSessionOpenV1, "sig"> = {
+            v: 1,
+            from: `caller.example`,
+            fromFp: oldCaller.fingerprint,
+            to: `callee.example`,
+            toFp: oldCallee.fingerprint,
+            at: NOW,
+            nonce: toBase64Url(new Uint8Array(16)),
+            enc: agreement.enc,
+        };
+        const old = S2sSessionOpenSchema.parse({ ...unsigned, sig: hybridSign(`session`, canonicalBytes(unsigned), secretKeysOf(oldCaller.secret)) });
+        expect(old.v).toBe(1);
+        expect(acceptSession(old, { caller: oldCaller.public, keys: [callee, oldCallee], now: NOW })).toEqual({ ok: false, reason: `version` });
+        expect(S2S_INFO).toBe(`intentic-s2s/1`);
     });
 
     it("refuses a request whose time is past the skew either way, and admits one at its edge", () => {

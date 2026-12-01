@@ -23,7 +23,7 @@ when the daemon runs from a checkout), the process environment, then command-lin
 | Group | For example |
 | --- | --- |
 | Roots | `WORKSPACE_ROOT`, `HISTORY_ROOT`, `AGENT_AUTH_DIR`, `SANDBOX_PROJECT_DIR` |
-| Owner and sign-in | `CONNECT_TOKEN`, `OWNER_EMAIL`, `GOOGLE_CLIENT_ID`, `PLATFORM_IDENTITY_KEY`, `WEB_ORIGIN` |
+| Owner and sign-in | `CONNECT_TOKEN`, `OWNER_EMAIL`, `GOOGLE_CLIENT_ID`, `PLATFORM_IDENTITY_KEY`, `PLATFORM_IDENTITY_KEY_PQ`, `PLATFORM_PUBLIC_KEY_PQ`, `WEB_ORIGIN` |
 | Reachability | `SANDBOX_GRANT`, `INGRESS_URL`, `SANDBOX_PUBLIC_URL`, `PLATFORM_URL`, `SANDBOX_PORT` |
 | Posture | `SANDBOX_PROFILE`, `SANDBOX_VM`, `SANDBOX_PREWARM`, `IDLE_STOP_MINUTES` |
 | Image assets | `WEBQ_PLUGIN_DIR`, `EXTENSIONS_DIR`, `TRANSLATOR_URL` |
@@ -35,6 +35,9 @@ when the daemon runs from a checkout), the process environment, then command-lin
 - The platform sets `PLATFORM_IDENTITY_KEY` on a hosted machine, which boots before it first announces. Every other
   sandbox learns the same key from the answer to its announce (`identityKey`) and keeps it in memory
   ([src/auth/platform/platform-identity-key.ts](../src/auth/platform/platform-identity-key.ts)), so `ic` passes nothing new.
+  The same goes for its hsig/1 twin (`PLATFORM_IDENTITY_KEY_PQ`, `identityKeyPq`;
+  [platform-hybrid-key.ts](../src/auth/platform/platform-hybrid-key.ts)), and a hosted machine also gets
+  `PLATFORM_PUBLIC_KEY_PQ` beside `PLATFORM_PUBLIC_KEY`, for the hybrid owner ticket.
 - The host's creation flow sets identity, reachability and the owner's resource asks. `REPLAY_ENV` in
   [`@intentic/sandbox-run`](../../../_shared/sandbox-run/src/index.ts) lists every variable a recreate carries over.
 - `intentic-netd` sets `INTENTIC_NETD_SOCKET` and `INTENTIC_NODE_SOCKET` for the daemon it spawns, both named once

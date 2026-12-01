@@ -10,6 +10,7 @@ import { registerAttestationKinds } from "./attestations/attestation-kinds.js";
 import { type CallClient, createCallClient } from "./calls/call-client.js";
 import { type CallDoor, createCallDoor } from "./calls/call-door.js";
 import { registerContactKinds } from "./contacts/contact-kinds.js";
+import { type SealableContact, sealableContactOf } from "./contacts/contact-protocol.js";
 import { contactView } from "./contacts/contact-view.js";
 import { type ContactsCore, createContactsCore, keyChangesOf } from "./contacts/contacts.js";
 import { type ContactRow, type ContactsStore, fileContactsStore, s2sContactsDocument } from "./contacts/contacts-store.js";
@@ -109,13 +110,21 @@ const hearingFor = (logger: S2sDeps["logger"]) => {
     return { heard, onHeard };
 };
 
+// The contacts core's seam the outbox reaches before the core is made: filled in once it is.
+interface SealableSeam {
+    of?: (row: ContactRow) => Promise<SealableContact>;
+}
+
 export const createS2s = (deps: S2sDeps): S2s => {
     const contacts = fileContactsStore(join(deps.historyRoot, s2sContactsDocument.path));
     const secrets = fileWakeSecrets(join(deps.authRoot, s2sSecretsDocument.path), deps.now);
     const store = openS2sDb(deps.historyRoot);
     const threads = sqliteThreadsStore(store);
     const seen = sqliteSeenIds(store, deps.now);
-    const outbox = createS2sOutbox({ ...deps, store, contacts, secrets });
+    // The outbox moves a contact pinned under s2s/1 onto the document it serves now through the contacts core, made below.
+    const seam: SealableSeam = {};
+    const sealable = async (row: ContactRow): Promise<SealableContact> => seam.of?.(row) ?? { ok: false, reason: `${row.address} was pinned under s2s/1` };
+    const outbox = createS2sOutbox({ ...deps, store, contacts, secrets, sealable });
     const resolve = (address: string) => resolveAddress(address, deps.addressIo);
     const core = createContactsCore({
         store: contacts,
@@ -128,12 +137,13 @@ export const createS2s = (deps: S2sDeps): S2s => {
         zone: deps.zone,
         roster: deps.roster,
     });
+    seam.of = sealableContactOf(core);
     const kinds = createS2sKinds();
     const admission = createAdmission({ identity: deps.identity, contacts, seen, resolve, roster: deps.roster, kinds, keys: keyChangesOf(core), now: deps.now, hostProblem: deps.hostProblem });
     const { heard, onHeard } = hearingFor(deps.logger);
     const calls: S2sCalls = {
         door: createCallDoor({ identity: deps.identity, admission, contacts, roster: deps.roster, now: deps.now, logger: deps.logger, ...opt("random", deps.random) }),
-        client: createCallClient({ identity: deps.identity, urlOf: deps.urlOf, fetch: deps.fetch, hostProblem: deps.hostProblem, now: deps.now, ...opt("random", deps.random) }),
+        client: createCallClient({ identity: deps.identity, urlOf: deps.urlOf, fetch: deps.fetch, hostProblem: deps.hostProblem, now: deps.now, sealable, ...opt("random", deps.random) }),
     };
     registerContactKinds(core, kinds, heard);
     registerMessageKinds(threads, kinds, heard);

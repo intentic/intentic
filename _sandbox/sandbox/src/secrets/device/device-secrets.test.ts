@@ -89,7 +89,7 @@ test("a fetch asks the computer for one value, and a refusal says where it is ke
         if (!verdict.ok) {
             throw new Error(verdict.reason);
         }
-        return { ok: true, asked: false, sealed: seal(keys.seal.publicKey, "vpn-value-fetched", { kind: "release", sandbox: SANDBOX_URL, secret: "VPN_PASSWORD", nonce: verdict.grant.nonce }) };
+        return { ok: true, asked: false, sealed: seal({ key: keys.seal.publicKey }, "vpn-value-fetched", { kind: "release", sandbox: SANDBOX_URL, secret: "VPN_PASSWORD", nonce: verdict.grant.nonce }) };
     };
     expect(await device.fetch({ name: "VPN_PASSWORD", lane: "shell", detail: "curl", conversationId: "conv-1" })).toEqual({ value: "vpn-value-fetched" });
     rog.release = async () => ({ ok: false, code: "declined", refusal: "The person at rog said no." });

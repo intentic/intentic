@@ -81,7 +81,7 @@ async fn started(name: &str, route: Router, terminal: Planner) -> (Harness, Port
 }
 
 fn sha256_hex(token: &str) -> String {
-    ring::digest::digest(&ring::digest::SHA256, token.as_bytes())
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, token.as_bytes())
         .as_ref()
         .iter()
         .map(|byte| format!("{byte:02x}"))

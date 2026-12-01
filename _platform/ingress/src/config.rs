@@ -7,6 +7,9 @@ use tunnel::Transport;
 pub struct Config {
     /// The platform's Ed25519 public key, SPKI PEM; the edge refuses to start without it (`INGRESS_PUBLIC_KEY`).
     pub public_key: String,
+    /// The platform's hsig/1 public key in base64url, which verifies the hybrid grant `ig2`; empty takes `ig1` alone
+    /// (`INGRESS_PUBLIC_KEY_PQ`, printed by the platform's `pq-keys`).
+    pub public_key_pq: String,
     pub host: String,
     pub port: u16,
     /// Which image this is, baked at build (`INGRESS_BUILD`); empty is an unreleased build.
@@ -64,6 +67,7 @@ impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         Ok(Self {
             public_key: text("INGRESS_PUBLIC_KEY"),
+            public_key_pq: text("INGRESS_PUBLIC_KEY_PQ"),
             host: text("INGRESS_HOST").or("::"),
             port: port("INGRESS_PORT", 8080)?,
             build: text("INGRESS_BUILD"),

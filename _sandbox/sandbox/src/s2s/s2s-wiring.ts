@@ -4,6 +4,7 @@ import { parseJsonOr } from "@intentic/base/json";
 import { LOCAL_LABEL } from "@intentic/sandbox-contract/ids/hostnames";
 import type { FetchedIdentity } from "@intentic/sandbox-contract/s2s";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+import { S2S_IDENTITY_V2_MAX_BYTES } from "@intentic/sandbox-contract/schemas/s2s";
 import { principalsOf } from "../access/principal-chain.js";
 import { rosterReader } from "../auth/members/member-caller.js";
 import { isPublicAddress } from "../capabilities/mcp-oauth/oauth-fetch.js";
@@ -17,8 +18,9 @@ import type { S2sFetch } from "./messages/outbox.js";
 
 const LOOPBACK = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/u;
 const IDENTITY_FETCH_MS = 15_000;
-// An identity document is a few kilobytes (two post-quantum keys, sixteen domains at most): anything past this is not one.
-export const IDENTITY_BODY_MAX = 64 * 1024;
+// The most of an identity document read (S2S_IDENTITY_V2_MAX_BYTES, 160 KiB: an s2s/2 one with a recovery key's vouch and
+// four attestations comes to about 112 KB): anything past this is not one.
+export const IDENTITY_BODY_MAX = S2S_IDENTITY_V2_MAX_BYTES;
 
 // Names only a local network, this machine or a cloud's own resolver answers.
 const LOCAL_SUFFIXES = [".localhost", ".local", ".internal", ".lan", ".home.arpa"] as const;

@@ -1,13 +1,13 @@
 import type { RouteCandidates } from "@intentic/api-contract/ingress";
 import type { Prisma, PrismaClient } from "@intentic/prisma";
 import { normalizeProjectId } from "@intentic/sandbox-contract/project-id";
-import { mintSandboxPass, SANDBOX_PASS_TTL_MS } from "@intentic/sandbox-contract/sandbox-pass";
+import { SANDBOX_PASS_TTL_MS } from "@intentic/sandbox-contract/sandbox-pass";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Context } from "hono";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { IngressHandler } from "../ingress.js";
-import { identitySigningKeyOf } from "../sign-in.js";
+import { mintPassFor } from "../token-signing/platform-tokens.js";
 import { orgCrossing } from "./org-crossing.js";
 
 /* ACCOUNT-LEVEL ROUTING AS A PERSON, the directory's half (docs/architecture/account-routing.md): a pass for one scope to
@@ -20,7 +20,7 @@ import { orgCrossing } from "./org-crossing.js";
 type Env = { Variables: { logger: Logger } };
 
 const ORG = { select: { id: true, name: true } } as const;
-const TARGET = { id: true, tunnelId: true, name: true, daemonUrl: true, org: ORG } as const;
+const TARGET = { id: true, tunnelId: true, name: true, daemonUrl: true, daemonTokens: true, org: ORG } as const;
 
 // A sandbox this person reaches: they own it, or they accepted a place on it. Addresses compare without case, as a
 // sign-in lowercases them and an address kept from before might not.
@@ -126,7 +126,8 @@ const issued = (deps: Deps, caller: Caller, target: Target & { daemonUrl: string
     const issuedAtMs = deps.now().getTime();
     const crossesOrg = orgCrossing(caller.org, target.org);
     const project = body.scope === `report` && body.project !== undefined ? normalizeProjectId(body.project) : undefined;
-    const pass = mintSandboxPass(identitySigningKeyOf(deps.config), {
+    // `sp2` for a receiver whose daemon said it verifies one, `sp1` otherwise (platform-tokens.ts).
+    const pass = mintPassFor(deps.config, target.daemonTokens, {
         from: caller.tunnelId,
         fromName: caller.name,
         to: target.tunnelId,

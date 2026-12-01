@@ -1,17 +1,18 @@
 import type { KeyringOp, KeyringResponse, RemovedInfo } from "./protocol.js";
-import { unseal } from "@intentic/sandbox-contract/keyring-seal";
+import { keyFingerprint, pqKeyFits, pqPublicKey, seal, signPqPublicKey, unseal, type SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
 import { sealForKeyring } from "./seal.js";
 import { fakeSandbox, type Harness, keyringHarness, passwordRules } from "./testing.js";
 import type { KeyringShareMode, KeyringSyncItem } from "@intentic/sandbox-contract/schemas/keyring";
 
 const SECRET = "fortinet-password-123";
 
-const inboxKey = async (h: Harness): Promise<string> => {
+// The inbox key as a sender on this computer reads it from `state`: with its post-quantum half, so a box to it is hybrid.
+const inboxKey = async (h: Harness): Promise<SealRecipient> => {
     const state = await h.keyring.handle({ op: "state" });
     if (!state.ok || !("state" in state) || state.state.keys === undefined) {
         throw new Error("no inbox key");
     }
-    return state.state.keys.inbox;
+    return { key: state.state.keys.inbox, pq: state.state.keys.inboxPq };
 };
 
 // A keyring set up, with VPN_FORTI added and shared with `sandbox` under `mode`, then locked.
@@ -210,14 +211,13 @@ describe("typing", () => {
         if (keys === undefined) {
             throw new Error("no keys");
         }
-        const { seal } = await import("@intentic/sandbox-contract/keyring-seal");
         const { signed, grant } = sandbox.grant("DB_PASSWORD", { kind: "window", programs: ["FortiClient.exe"], anyField: false });
-        const sealed = seal(keys.seal.publicKey, "sandbox-held-value", { kind: "type", sandbox: sandbox.url, secret: "DB_PASSWORD", nonce: grant.nonce });
+        const sealed = seal({ key: keys.seal.publicKey }, "sandbox-held-value", { kind: "type", sandbox: sandbox.url, secret: "DB_PASSWORD", nonce: grant.nonce });
         expect(await h.keyring.handle({ op: "type", input: { grant: signed, sealed } })).toMatchObject({ ok: true, asked: false });
         expect(h.window.typed).toEqual([{ value: "sandbox-held-value", program: "FortiClient.exe" }]);
         h.window.focus = { program: "chrome.exe", path: "C:\\chrome.exe", field: "password" };
         const second = sandbox.grant("DB_PASSWORD", { kind: "window", programs: ["FortiClient.exe"], anyField: false });
-        const again = seal(keys.seal.publicKey, "sandbox-held-value", { kind: "type", sandbox: sandbox.url, secret: "DB_PASSWORD", nonce: second.grant.nonce });
+        const again = seal({ key: keys.seal.publicKey }, "sandbox-held-value", { kind: "type", sandbox: sandbox.url, secret: "DB_PASSWORD", nonce: second.grant.nonce });
         expect(await h.keyring.handle({ op: "type", input: { grant: second.signed, sealed: again } })).toMatchObject({ ok: false, code: "guard" });
     });
 
@@ -246,7 +246,6 @@ describe("inbox and copies", () => {
         await h.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false });
         const inbox = await inboxKey(h);
         await h.keyring.handle({ op: "lock" });
-        const { seal } = await import("@intentic/sandbox-contract/keyring-seal");
         const sealed = seal(inbox, "kept-on-my-computer", { kind: "inbox", sandbox: sandbox.url, secret: "API_KEY" });
         expect(await h.keyring.handle({ op: "inbox", item: { name: "API_KEY", sealed, mode: "each-use", kind: "password", programs: [], hosts: [], sandbox: sandbox.url } })).toEqual({ ok: true, pending: true });
         expect(await h.keyring.handle({ op: "state" })).toMatchObject({ ok: true, state: { pendingInbox: 1 } });
@@ -340,6 +339,156 @@ describe("sync", () => {
         await stranger.keyring.handle({ op: "add", name: "PLANTED", sealed: sealForKeyring(await inboxKey(stranger), "PLANTED", "planted-value"), rules: passwordRules(), replace: false });
         const outbox = syncItems(await stranger.keyring.handle({ op: "sync-outbox" }));
         expect(await a.keyring.handle({ op: "sync-deliver", deliver: { items: outbox } })).toEqual({ ok: true, accepted: 0 });
+    });
+});
+
+describe("post-quantum boxes and the no-downgrade rule", () => {
+    const syncStateOf = async (h: Harness) => {
+        const state = await h.keyring.handle({ op: "sync-state" });
+        if (!state.ok || !("sync" in state)) {
+            throw new Error("no sync state");
+        }
+        return state.sync;
+    };
+
+    test("publishes the post-quantum halves of its seal, inbox and sync keys once set up", async () => {
+        const h = keyringHarness([]);
+        await h.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false });
+        const state = await h.keyring.handle({ op: "state" });
+        const keys = state.ok && "state" in state ? state.state.keys : undefined;
+        expect([keys?.sealPq, keys?.inboxPq].map((key) => key?.length)).toEqual([2134, 2134]);
+        expect(keys === undefined ? false : pqKeyFits(keys.seal, keys.sealPq ?? "") && pqKeyFits(keys.inbox, keys.inboxPq ?? "")).toBe(true);
+        expect((await syncStateOf(h)).keyPq).toHaveLength(2134);
+    });
+
+    test("a sandbox pinned before it showed a post-quantum key has it pinned from its own address at the next release", async () => {
+        const clock = { now: Date.now() };
+        const sandbox = fakeSandbox(undefined, () => clock.now);
+        const h = keyringHarness([sandbox]);
+        h.clock.now = clock.now;
+        await withSharedEntry(h, sandbox.url, "each-use");
+        const first = sealedOf(await h.keyring.handle({ op: "release", grant: sandbox.grant("VPN_FORTI", { kind: "sandbox", lane: "shell" }).signed }));
+        expect(first.suite).toBeUndefined();
+        sandbox.showsPq = true;
+        // Asked again only after a while: an older sandbox costs one fetch now and then.
+        clock.now += 11 * 60_000;
+        h.clock.now = clock.now;
+        const { signed, grant } = sandbox.grant("VPN_FORTI", { kind: "sandbox", lane: "shell" });
+        const hybrid = sealedOf(await h.keyring.handle({ op: "release", grant: signed }));
+        expect(hybrid.suite).toBe("hkem/1");
+        expect(unseal(sandbox.seal, hybrid, { kind: "release", sandbox: sandbox.url, secret: "VPN_FORTI", nonce: grant.nonce })).toBe(SECRET);
+        expect(h.files.keys?.sandboxes[sandbox.url]?.sealPq).toBe(pqPublicKey(sandbox.seal));
+    });
+
+    test("a copy to a sandbox that showed a post-quantum key at sharing is hybrid", async () => {
+        const sandbox = fakeSandbox();
+        sandbox.showsPq = true;
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "copy");
+        const copies = await h.keyring.handle({ op: "copies", sandbox: sandbox.url });
+        expect(copies).toMatchObject({ ok: true, copies: [{ name: "VPN_FORTI", sealed: { suite: "hkem/1" } }] });
+    });
+
+    test("the inbox refuses a classical item from a sandbox once it has sent a hybrid one", async () => {
+        const sandbox = fakeSandbox();
+        const h = keyringHarness([sandbox]);
+        await h.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false });
+        const inbox = await inboxKey(h);
+        const item = (name: string, to: SealRecipient) => ({
+            name,
+            sealed: seal(to, `${name.toLowerCase()}-value`, { kind: "inbox", sandbox: sandbox.url, secret: name }),
+            mode: "each-use" as const,
+            kind: "password" as const,
+            programs: [],
+            hosts: [],
+            sandbox: sandbox.url,
+        });
+        expect(await h.keyring.handle({ op: "inbox", item: item("CLASSICAL_FIRST", { key: inbox.key }) })).toEqual({ ok: true, pending: false });
+        expect(await h.keyring.handle({ op: "inbox", item: item("HYBRID_NEXT", inbox) })).toEqual({ ok: true, pending: false });
+        expect(h.files.keys?.sandboxes[sandbox.url]?.hybridSince).toBe(h.clock.now);
+        expect(await h.keyring.handle({ op: "inbox", item: item("CLASSICAL_AFTER", { key: inbox.key }) })).toMatchObject({ ok: false, code: "bad-grant" });
+    });
+
+    test("a pair made by X25519 key alone takes the peer's post-quantum key unasked while unlocked, then syncs hybrid only", async () => {
+        const a = keyringHarness([]);
+        const b = keyringHarness([]);
+        await a.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false });
+        await b.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false });
+        const [aSync, bSync] = [await syncStateOf(a), await syncStateOf(b)];
+        await a.keyring.handle({ op: "sync-pair", pair: { peer: { device: "omen", key: bSync.key }, self: "rog" } });
+        await b.keyring.handle({ op: "sync-pair", pair: { peer: { device: "rog", key: aSync.key }, self: "omen" } });
+        a.person.asked.length = 0;
+        expect(await a.keyring.handle({ op: "sync-pair", pair: { peer: { device: "omen", key: bSync.key, keyPq: bSync.keyPq }, self: "rog" } })).toEqual({ ok: true });
+        expect(a.person.asked).toEqual([]);
+        expect((await syncStateOf(a)).peers).toMatchObject([{ device: "omen", keyPq: bSync.keyPq }]);
+        await a.keyring.handle({ op: "add", name: "SHARED", sealed: sealForKeyring(await inboxKey(a), "SHARED", "synced-value-2"), rules: passwordRules(), replace: false });
+        const outbox = syncItems(await a.keyring.handle({ op: "sync-outbox" }));
+        expect(outbox.map((item) => item.sealed.suite)).toEqual(outbox.map(() => "hkem/1"));
+        expect(await b.keyring.handle({ op: "sync-deliver", deliver: { items: outbox } })).toMatchObject({ ok: true, accepted: outbox.length });
+        // From then on b turns away a classical item claiming to be from a.
+        const forged = { from: aSync.key, to: bSync.key, revision: 99, sealed: seal({ key: bSync.key }, "{}", { kind: "sync", account: aSync.key, device: bSync.key, revision: 99 }) };
+        expect(await b.keyring.handle({ op: "sync-deliver", deliver: { items: [forged] } })).toEqual({ ok: true, accepted: 0 });
+    });
+});
+
+describe("post-quantum grants (hsig/1) and the no-downgrade rule", () => {
+    const releaseOf = async (h: Harness, sandbox: ReturnType<typeof fakeSandbox>) =>
+        await h.keyring.handle({ op: "release", grant: sandbox.grant("VPN_FORTI", { kind: "sandbox", lane: "shell" }).signed });
+
+    test("says in its state that it checks a grant's hsig/1 signature", async () => {
+        const h = keyringHarness([]);
+        const state = await h.keyring.handle({ op: "state" });
+        expect(state.ok && "state" in state ? state.state.grantSigs : undefined).toEqual(["hsig/1"]);
+    });
+
+    test("pins the sandbox's hsig/1 key at sharing, shows the fingerprint over both keys, and then takes only hybrid grants", async () => {
+        const sandbox = fakeSandbox();
+        sandbox.showsSignPq = true;
+        const h = keyringHarness([sandbox]);
+        expect(await h.keyring.handle({ op: "setup", passphrase: "correct horse battery staple", hello: false })).toEqual({ ok: true });
+        expect(await h.keyring.handle({ op: "add", name: "VPN_FORTI", sealed: sealForKeyring(await inboxKey(h), "VPN_FORTI", SECRET), rules: passwordRules(), replace: false })).toEqual({ ok: true });
+        const shared = await h.keyring.handle({ op: "share", name: "VPN_FORTI", sandbox: sandbox.url, machine: "rog", mode: "each-use" });
+        const fingerprint = keyFingerprint(sandbox.sign.publicKey, signPqPublicKey(sandbox.sign));
+        expect(shared).toEqual({ ok: true, fingerprint });
+        expect(h.person.asked.at(-1)?.message).toContain(fingerprint);
+        expect(h.files.keys?.sandboxes[sandbox.url]?.signPq).toBe(signPqPublicKey(sandbox.sign));
+        // A grant with only its Ed25519 signature: the sandbox's own key, refused all the same once hsig/1 is pinned.
+        expect(await releaseOf(h, sandbox)).toMatchObject({ ok: false, code: "bad-grant", refusal: expect.stringContaining("no post-quantum signature") });
+        sandbox.signsPq = true;
+        expect(await releaseOf(h, sandbox)).toMatchObject({ ok: true });
+    });
+
+    test("a sandbox pinned before it showed an hsig/1 key has it pinned from its own address, and from then on must sign with it", async () => {
+        const clock = { now: Date.now() };
+        const sandbox = fakeSandbox(undefined, () => clock.now);
+        const h = keyringHarness([sandbox]);
+        h.clock.now = clock.now;
+        await withSharedEntry(h, sandbox.url, "each-use");
+        // An old pairing: classical grants go through, and a hybrid one is read as one (its `sigPq` checked by nothing).
+        expect(await releaseOf(h, sandbox)).toMatchObject({ ok: true });
+        sandbox.signsPq = true;
+        expect(await releaseOf(h, sandbox)).toMatchObject({ ok: true });
+        sandbox.showsSignPq = true;
+        clock.now += 11 * 60_000;
+        h.clock.now = clock.now;
+        // The release that finds it completes the pin (its Ed25519 half is the pinned key), keys.json included.
+        expect(await releaseOf(h, sandbox)).toMatchObject({ ok: true });
+        expect(h.files.keys?.sandboxes[sandbox.url]?.signPq).toBe(signPqPublicKey(sandbox.sign));
+        sandbox.signsPq = false;
+        expect(await releaseOf(h, sandbox)).toMatchObject({ ok: false, code: "bad-grant" });
+    });
+
+    test("sharing again with a sandbox that no longer shows its hsig/1 key keeps the one pinned", async () => {
+        const sandbox = fakeSandbox();
+        sandbox.showsSignPq = true;
+        sandbox.signsPq = true;
+        const h = keyringHarness([sandbox]);
+        await withSharedEntry(h, sandbox.url, "each-use");
+        sandbox.showsSignPq = false;
+        expect(await h.keyring.handle({ op: "share", name: "VPN_FORTI", sandbox: sandbox.url, machine: "rog", mode: "while-here" })).toMatchObject({ ok: true });
+        expect(h.files.keys?.sandboxes[sandbox.url]?.signPq).toBe(signPqPublicKey(sandbox.sign));
+        sandbox.signsPq = false;
+        expect(await releaseOf(h, sandbox)).toMatchObject({ ok: false, code: "bad-grant" });
     });
 });
 

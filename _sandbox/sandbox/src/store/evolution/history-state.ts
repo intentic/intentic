@@ -152,6 +152,9 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // The platform's identity key as an announce last taught it (auth/platform/platform-identity-key.ts): the target
     // learns its own platform's at its first announce.
     { path: "platform-identity-key.pem", portability: "identity" },
+    // Its hsig/1 twin as an announce last taught it (auth/platform/platform-hybrid-key.ts), whose presence is also the
+    // evidence that the platform mints this daemon the hybrid tokens: the target learns its own at its first announce.
+    { path: "platform-identity-key-pq.txt", portability: "identity" },
     {
         path: "browser-access-disabled",
         portability: "identity",

@@ -11,7 +11,7 @@ before this verb. golden/ic-features.json in the contract is this list, held the
 
 /// Every optional op this ic implements, in the contract's words. A word is added here in the release that implements
 /// it, never sooner: an agent advertises exactly this.
-pub const FEATURES: [&str; 8] = [
+pub const FEATURES: [&str; 9] = [
     "reshape-later",
     "set-shape",
     "rollback-to",
@@ -24,6 +24,9 @@ pub const FEATURES: [&str; 8] = [
     // (2026-11-11) `ic sandbox move-out` / `move-in`: one sandbox moved to another of the owner's computers over one
     // encrypted stream (sandbox/device_move).
     "sandbox-move",
+    // (2026-12-01) That stream agreed with hkem/1, X25519 + ML-KEM-1024 (device_move/wire.rs, ICMOVE2), and the classical
+    // ICMOVE1 gone: an ic with this word moves only to and from another that says it.
+    "sandbox-move-pq",
 ];
 
 /// The answer, as one JSON line.

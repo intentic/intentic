@@ -2,14 +2,11 @@ import { keyedLock } from "@intentic/base/async";
 import { parseJsonOr } from "@intentic/base/json";
 import { type RandomBytes, sealEnvelope, uuidv7 } from "@intentic/sandbox-contract/s2s";
 import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
-import {
-    type SandboxIdentitySchema,
-    S2S_WAKE_QUERY,
-    type S2sEnvelope,
-    type S2sPayload} from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_WAKE_QUERY, type S2sEnvelope, type S2sPayload, type S2sPublicKeysV2, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Logger } from "pino";
 import { z } from "zod";
 import { opt } from "../../opt.js";
+import type { SealableContact } from "../contacts/contact-protocol.js";
 import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { WakeSecrets } from "../contacts/s2s-secrets.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
@@ -70,6 +67,9 @@ export interface OutboxDeps {
     readonly now: () => number;
     readonly logger: Pick<Logger, "info" | "warn">;
     readonly random?: RandomBytes;
+    // A contact whose pinned document is still s2s/1, moved onto the s2s/2 one it serves now, or why not
+    // (contacts/contact-protocol.ts); absent, such a contact's entries wait.
+    readonly sealable?: (row: ContactRow) => Promise<SealableContact>;
 }
 
 // One HTTP request to another sandbox: the daemon's fetch, or a test's.
@@ -167,12 +167,19 @@ const attemptOne = async (core: OutboxCore, entry: OutboxEntry): Promise<void> =
     if (standing !== undefined) {
         return "end" in standing ? endEntry(core, entry, standing.end) : writeEntry(core, { ...entry, nextAt: now + HOLD_RECHECK_MS, lastError: standing.hold });
     }
-    const recipient = row === undefined ? entry.recipient : recipientOf(row);
+    const sealing = await sealableRecipient(deps, entry, row);
+    if ("hold" in sealing) {
+        return writeEntry(core, { ...entry, nextAt: now + HOLD_RECHECK_MS, lastError: sealing.hold.slice(0, 500) });
+    }
+    if ("end" in sealing) {
+        return endEntry(core, entry, sealing.end);
+    }
+    const { recipient, keys } = sealing;
     const unreachable = deps.hostProblem(recipient.document.host);
     if (unreachable !== undefined) {
         return endEntry(core, entry, `${recipient.document.host} is no address this sandbox posts to: ${unreachable}`);
     }
-    const envelope = await sealerFor(deps, core.rows)(entry, recipient, row);
+    const envelope = await sealerFor(deps, core.rows)(entry, recipient, keys, sealing.row);
     const secret = await deps.secrets.theirs(entry.contact);
     const query = secret === undefined ? "" : `?${S2S_WAKE_QUERY}=${encodeURIComponent(secret)}`;
     const attempts = entry.attempts + 1;
@@ -255,11 +262,29 @@ export const createS2sOutbox = (deps: OutboxDeps): S2sOutbox => {
     };
 };
 
+// Who one attempt seals to, with the s2s/2 keys it seals to: the contact as it stands, moved onto s2s/2 first when it was
+// pinned under s2s/1 (held, in words, while it is still on s2s/1); for a contact already gone, who it was when filed.
+type Sealing =
+    | { readonly recipient: OutboxRecipient; readonly keys: S2sPublicKeysV2; readonly row: ContactRow | undefined }
+    | { readonly hold: string }
+    | { readonly end: string };
+const sealableRecipient = async (deps: OutboxDeps, entry: OutboxEntry, row: ContactRow | undefined): Promise<Sealing> => {
+    if (row === undefined) {
+        const { document } = entry.recipient;
+        return document.v === 2 ? { recipient: entry.recipient, keys: document.keys, row } : { end: `${document.host} speaks only s2s/1, which this sandbox no longer sends under` };
+    }
+    if (row.document.v === 2) {
+        return { recipient: recipientOf(row), keys: row.document.keys, row };
+    }
+    const moved = deps.sealable === undefined ? { ok: false as const, reason: `${row.address} was pinned under s2s/1` } : await deps.sealable(row);
+    return moved.ok ? { recipient: recipientOf(moved.row), keys: moved.row.document.keys, row: moved.row } : { hold: moved.reason };
+};
+
 // The envelope for one attempt: the payload freshened (this sandbox's current document where it carries one, its current
 // wake secret where it hands one over, a message's staged files read back) and sealed now.
 const sealerFor =
     (deps: OutboxDeps, rows: OutboxRows) =>
-    async (entry: OutboxEntry, recipient: OutboxRecipient, row: ContactRow | undefined): Promise<S2sEnvelope> => {
+    async (entry: OutboxEntry, recipient: OutboxRecipient, keys: S2sPublicKeysV2, row: ContactRow | undefined): Promise<S2sEnvelope> => {
         const identity = deps.identity();
         const [sender, document] = await Promise.all([identity.current(), identity.document()]);
         const wake = row?.grants.wake === true ? await deps.secrets.inbound() : undefined;
@@ -278,14 +303,14 @@ const sealerFor =
             },
             payload,
             sender,
-            recipient: recipient.document.keys,
+            recipient: keys,
             ...opt("random", deps.random),
         });
     };
 
 const freshened = async (
     entry: OutboxEntry,
-    document: z.infer<typeof SandboxIdentitySchema>,
+    document: SandboxIdentity,
     wake: string | undefined,
     rows: OutboxRows,
 ): Promise<S2sPayload> => {

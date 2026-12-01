@@ -8,16 +8,16 @@ import {
     S2sAttestationSchema,
     type S2sClaims,
     S2sEnvelopeIdSchema,
-    type S2sIdentityPrev,
+    type S2sIdentityPrevV2,
     S2sRefSchema,
-    type S2sSandboxVouch,
+    type S2sSandboxVouchV2,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { opt } from "../../opt.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import type { JsonFile } from "../../store/json-file.js";
 import { openDocument } from "../../store/open-document.js";
-import { keySetOf } from "./identity-keys.js";
+import { currentKeySetOf } from "./identity-keys.js";
 import type { IdentityCore, IdentityRefusal, S2sIdentity } from "./s2s-identity.js";
 
 // THE ATTESTATIONS this sandbox's identity carries (docs/architecture/messages.md, "Attestations"): each one a contact
@@ -51,7 +51,7 @@ export const openIdentityAttestations = (path: string): JsonFile<{ attestations:
 export interface SignedAs {
     readonly sandbox: string;
     readonly fingerprint: string;
-    readonly prev?: S2sIdentityPrev | undefined;
+    readonly prev?: S2sIdentityPrevV2 | undefined;
 }
 
 // Whether a stored vouch holds for the document about to be signed, its signature aside: that was checked when a person
@@ -136,10 +136,10 @@ export const attestationChanges = (core: IdentityCore): AttestationChanges => {
             const doc = await core.document();
             const issuedAt = deps.now();
             try {
-                const vouch: S2sSandboxVouch = signAttestation(
+                const vouch: S2sSandboxVouchV2 = signAttestation(
                     // A domain the document lists outlives a move between hosts, so it names the issuer where it has one.
                     { issuer: { sandbox: self.sandbox, address: doc.domains[0] ?? doc.host, name: self.name }, subject, claims, issuedAt, validUntil },
-                    keySetOf((await core.keys()).current),
+                    currentKeySetOf((await core.keys()).current),
                 );
                 return vouch;
             } catch (error) {

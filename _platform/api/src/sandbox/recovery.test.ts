@@ -1,9 +1,11 @@
 import { createHash, generateKeyPairSync } from "node:crypto";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
-import { mintReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
+import { mintReachabilityGrant, mintReachabilityGrantPq } from "@intentic/sandbox-contract/ingress-contract";
+import { hybridSigningKeyOf, newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import { publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
 import { unstubbed } from "@intentic/testing";
 import { configSchema } from "../config.js";
+import { grantKeysOf, ingressSigningKeyPqOf } from "../token-signing/hybrid-keys.js";
 import { INGRESS_TEST_PRIVATE_KEY, testIngressConfig } from "../testing.js";
 import {
     ADOPTION_TICKET_TTL_MS,
@@ -14,6 +16,8 @@ import {
     bootIdentityOf,
     identityRefusal,
     mintAdoptionTicket,
+    mintAdoptionTicketFor,
+    mintAdoptionTicketPq,
     standingsOf,
     verifyAdoptionTicket,
     watchPlatformIdentity,
@@ -31,6 +35,8 @@ const config = configSchema.parse({
     ingress: testIngressConfig,
 });
 const PUBLIC_KEY = publicKeyPemOf(INGRESS_TEST_PRIVATE_KEY);
+// Both ingress keys' public halves, the hybrid one derived from the test's ingress key (hybrid-keys.ts).
+const KEYS = grantKeysOf(config);
 const NOW = Date.parse(`2026-10-02T12:00:00.000Z`);
 
 // The connect token `tok` and everything derived from it, by the shared digest rather than transcribed.
@@ -187,7 +193,7 @@ describe(`what the registry holds of ids the editor remembers`, () => {
 
 describe(`the adoption ticket`, () => {
     it(`verifies for its own key, inside its window`, () => {
-        expect(verifyAdoptionTicket(PUBLIC_KEY, ticketFor(TUNNEL_ID), NOW + 1000)).toEqual({
+        expect(verifyAdoptionTicket(KEYS, ticketFor(TUNNEL_ID), NOW + 1000)).toEqual({
             sandboxId: TUNNEL_ID,
             userId: `u1`,
             expiresAt: NOW + ADOPTION_TICKET_TTL_MS,
@@ -195,7 +201,7 @@ describe(`the adoption ticket`, () => {
     });
 
     it(`stops verifying at its expiry`, () => {
-        expect(verifyAdoptionTicket(PUBLIC_KEY, ticketFor(TUNNEL_ID), NOW + ADOPTION_TICKET_TTL_MS)).toBeUndefined();
+        expect(verifyAdoptionTicket(KEYS, ticketFor(TUNNEL_ID), NOW + ADOPTION_TICKET_TTL_MS)).toBeUndefined();
     });
 
     it(`refuses another key's signature, another prefix and a tampered claim`, () => {
@@ -204,10 +210,31 @@ describe(`the adoption ticket`, () => {
         const forged = Buffer.from(JSON.stringify({ sub: TUNNEL_ID, uid: `u2`, iat: 0, exp: Math.floor(NOW / 1000) + 600 })).toString(`base64url`);
         // A key nobody signs with here: another platform's, as far as this one can tell.
         const otherKey = publicKeyPemOf(generateKeyPairSync(`ed25519`).privateKey.export({ type: `pkcs8`, format: `pem` }).toString());
-        expect(verifyAdoptionTicket(otherKey, ticket, NOW)).toBeUndefined();
-        expect(verifyAdoptionTicket(PUBLIC_KEY, `ot1.${payload}.${signature}`, NOW)).toBeUndefined();
-        expect(verifyAdoptionTicket(PUBLIC_KEY, `at1.${forged}.${signature}`, NOW)).toBeUndefined();
-        expect(verifyAdoptionTicket(PUBLIC_KEY, `at1.garbage`, NOW)).toBeUndefined();
+        expect(verifyAdoptionTicket({ publicKey: otherKey }, ticket, NOW)).toBeUndefined();
+        expect(verifyAdoptionTicket(KEYS, `ot1.${payload}.${signature}`, NOW)).toBeUndefined();
+        expect(verifyAdoptionTicket(KEYS, `at1.${forged}.${signature}`, NOW)).toBeUndefined();
+        expect(verifyAdoptionTicket(KEYS, `at1.garbage`, NOW)).toBeUndefined();
+    });
+
+    // (2026-12-01) What the platform mints now; at1 stays readable for the ten minutes a ticket from before may live.
+    it(`is minted as at2 with the hybrid ingress key, and verifies beside at1`, () => {
+        const ticket = mintAdoptionTicketFor(config, { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW });
+        expect(ticket.split(`.`).map((part, index) => (index === 0 ? part : part.length > 0))).toEqual([`at2`, true, true]);
+        expect(verifyAdoptionTicket(KEYS, ticket, NOW + 1000)).toEqual({ sandboxId: TUNNEL_ID, userId: `u1`, expiresAt: NOW + ADOPTION_TICKET_TTL_MS });
+        expect(verifyAdoptionTicket(KEYS, ticket, NOW + ADOPTION_TICKET_TTL_MS)).toBeUndefined();
+        // Only with the hybrid key held, and never as at1.
+        expect(verifyAdoptionTicket({ publicKey: PUBLIC_KEY }, ticket, NOW)).toBeUndefined();
+        expect(verifyAdoptionTicket(KEYS, ticket.replace(/^at2/u, `at1`), NOW)).toBeUndefined();
+    });
+
+    it(`refuses an at2 from another hybrid key, a tampered one, and the same key's grant renamed`, () => {
+        const ticket = mintAdoptionTicketFor(config, { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW });
+        expect(verifyAdoptionTicket(KEYS, mintAdoptionTicketPq(hybridSigningKeyOf(newHybridSigningKey()), { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW }), NOW)).toBeUndefined();
+        const [, , signature] = ticket.split(`.`);
+        const forged = Buffer.from(JSON.stringify({ sub: TUNNEL_ID, uid: `u2`, iat: 0, exp: Math.floor(NOW / 1000) + 600 })).toString(`base64url`);
+        expect(verifyAdoptionTicket(KEYS, `at2.${forged}.${signature}`, NOW)).toBeUndefined();
+        const grant = mintReachabilityGrantPq(ingressSigningKeyPqOf(config) ?? hybridSigningKeyOf(newHybridSigningKey()), TUNNEL_ID, NOW);
+        expect(verifyAdoptionTicket(KEYS, grant.replace(/^ig2/u, `at2`), NOW)).toBeUndefined();
     });
 
     it(`names a 12-hex sandbox or is not minted`, () => {
@@ -216,6 +243,14 @@ describe(`the adoption ticket`, () => {
 });
 
 describe(`adopting a sandbox the registry has no row for`, () => {
+    // (2026-12-01) The ticket the platform mints now and a hybrid grant, as a daemon on a hybrid edge presents them.
+    it(`adopts on an at2 ticket and an ig2 grant as on the classical pair`, async () => {
+        const hybrid = ingressSigningKeyPqOf(config) ?? hybridSigningKeyOf(newHybridSigningKey());
+        const ticket = mintAdoptionTicketFor(config, { sandboxId: TUNNEL_ID, userId: `u1`, issuedAtMs: NOW });
+        const grant = mintReachabilityGrantPq(hybrid, TUNNEL_ID, NOW);
+        expect(await adoptSandbox(registry().prisma, config, request({ ticket, grant }), NOW)).toEqual({ kind: `adopted`, sandboxId: `adopted` });
+    });
+
     it(`makes the row again under the token, the derived address and the asking account`, async () => {
         const { prisma, create } = registry();
         expect(await adoptSandbox(prisma, config, request(), NOW)).toEqual({ kind: `adopted`, sandboxId: `adopted` });

@@ -602,6 +602,11 @@ jobs:
       # included, and signs it as SHA256SUMS.sig, which agents check before they replace themselves or ic. Unset
       # here, that step fails the release: agents refuse a release from their floor on without the signature.
       TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      # The release's post-quantum key (hsig-root/1: Ed25519 and SLH-DSA-SHA2-256s), a second signature beside the
+      # minisign one: release-pq-sign.mjs signs SHA256SUMS as SHA256SUMS.slh.sig and each installer in latest.json
+      # (`pqSignature`). Unset, both are skipped with a line saying so until a post-quantum key is committed
+      # (release-pq-key.ts), and from then an unset secret fails the release. The runbook is _tools/scripts/README.md.
+      RELEASE_PQ_SIGNING_SEED: ${{ secrets.RELEASE_PQ_SIGNING_SEED }}
       # AUTHENTICODE, which is a different thing from the key above. That one is minisign and proves an update
       # came from us to the app's own updater; this one is what stops Windows telling every new user the
       # installer might be dangerous, and nothing here carried one until now. Unset, the build runs and says

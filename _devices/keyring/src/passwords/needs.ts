@@ -12,6 +12,7 @@ import {
 import { type Answer, NOT_SET_UP, type Opened, refuse, type VaultAccess } from "./access.js";
 import { applyCapture, openedValue } from "./capture.js";
 import { candidateOf, entryInfoOf, liveEntries, placeWords, titleOf, withEntry } from "./entries.js";
+import { pinOfFetched } from "./pins.js";
 import { hostOf, sandboxKey } from "../policy.js";
 import type { EntryInfo, Refusal } from "../protocol.js";
 import { PENDING_NEEDS_MAX, type StoredEntry, type VaultDocument } from "../vault.js";
@@ -208,7 +209,7 @@ export class Needs {
             if ("ok" in keys) {
                 return keys;
             }
-            pin = { sign: keys.sign, seal: keys.seal, fetchedAt: now };
+            pin = pinOfFetched(keys, now);
         }
         const before = entry.shares.find((share) => share.sandbox === sandbox);
         // A backed entry has no value to keep a copy of: "Always" goes unasked while here instead.

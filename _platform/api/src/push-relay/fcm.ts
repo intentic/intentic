@@ -136,6 +136,7 @@ export const signAssertion = (account: ServiceAccount, nowSeconds: number): stri
         }),
     );
     const input = `${header}.${claims}`;
+    // allow(crypto-primitives): FCM's OAuth token comes from a Google service-account JWT, which Google takes as RS256 only
     const signature = createSign("RSA-SHA256").update(input).sign(account.private_key.replace(/\\n/g, "\n"));
     return `${input}.${signature.toString("base64url")}`;
 };

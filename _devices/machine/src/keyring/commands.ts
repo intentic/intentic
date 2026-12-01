@@ -1,5 +1,6 @@
 import { plural } from "@intentic/base/format";
-import { askKeyring, type EntryInfo, type KeyringClientOptions, keyringPaths, type KeyringRequest, KeyringUnavailable, MASTER_PASSWORD_MIN, newRecoveryKey, sealForKeyring } from "@intentic/keyring";
+import type { SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
+import { askKeyring, type EntryInfo, inboxOf, type KeyringClientOptions, keyringPaths, type KeyringRequest, KeyringUnavailable, MASTER_PASSWORD_MIN, newRecoveryKey, sealForKeyring } from "@intentic/keyring";
 import type { AutostartKind, Item, Ui } from "@intentic/local-agent";
 import { civilDayIn, localZone } from "@intentic/sandbox-contract/time/zone";
 import type { KeyringShareMode, KeyringState, SealedBox } from "@intentic/sandbox-contract/schemas/keyring";
@@ -53,16 +54,18 @@ const prompted = async <T>(ui: Ui, read: () => Promise<T>): Promise<T> => {
 };
 
 // What every value sent in is sealed to: the vault's inbox key, which the keyring says in its state.
-const inboxKey = async (): Promise<string> => {
+const inboxKey = async (): Promise<SealRecipient> => {
     const state = await askKeyring(pipe(), { op: "state" });
     if (!state.ok) {
         throw new KeyringCliError(state.code, state.refusal);
     }
     // Before setup there is no vault, so no inbox key to seal to.
-    if (!state.setUp || state.state.keys === undefined) {
+    const inbox = state.setUp ? inboxOf(state.state.keys) : undefined;
+    if (inbox === undefined) {
         throw new KeyringCliError("no-keyring", "The keyring is not set up yet: set it up first with `intentic-machine keyring setup`.");
     }
-    return state.state.keys.inbox;
+    // With its post-quantum half from a keyring that has one, so the value goes hybrid.
+    return inbox;
 };
 
 // A value read the way the flags say, and sealed at once: the plain value lives only in this function.

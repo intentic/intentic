@@ -29,8 +29,10 @@ pub const ALPN: &[u8] = b"intentic-tunnel/1";
 // The tunnel opens none, but HTTP/3 on the same endpoint needs three each way and WebTransport more.
 const UNI_STREAMS: u32 = 100;
 
-// A grant is a few hundred bytes; anything past this is not one.
-const MAX_GRANT: usize = 4096;
+// A classical grant (`ig1`) is a few hundred bytes and a hybrid one (`ig2`, Ed25519 and ML-DSA-87) about 6.3 KB; anything
+// past this is not one. (2026-12-01: was 4096, which no `ig2` fits. Only the edge reads it, and the edge deploys before
+// any platform mints an `ig2`, so a netd of any release carries one: it writes whatever grant it holds, behind a u16.)
+pub const MAX_GRANT: usize = 16 * 1024;
 
 // An identity is an instance id and a line naming a machine.
 const MAX_IDENTITY: usize = 1024;
@@ -393,8 +395,7 @@ mod tests {
     // A netd's connection to an edge, both on loopback: the edge's end first.
     async fn connected() -> (Connection, Connection, Endpoint, Endpoint) {
         let issued = rcgen::generate_simple_self_signed(vec!["edge.test".to_owned()]).unwrap();
-        let provider = || std::sync::Arc::new(rustls::crypto::ring::default_provider());
-        let mut server_tls = rustls::ServerConfig::builder_with_provider(provider())
+        let mut server_tls = rustls::ServerConfig::builder_with_provider(relay::tls::provider())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
             .with_no_client_auth()
@@ -410,7 +411,7 @@ mod tests {
         let edge = Endpoint::server(server, "127.0.0.1:0".parse().unwrap()).unwrap();
         let mut roots = rustls::RootCertStore::empty();
         roots.add(issued.cert.der().clone()).unwrap();
-        let mut client_tls = rustls::ClientConfig::builder_with_provider(provider())
+        let mut client_tls = rustls::ClientConfig::builder_with_provider(relay::tls::provider())
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
             .with_root_certificates(roots)
@@ -453,6 +454,25 @@ mod tests {
         );
         let (greeting, _netd) = introducing.await.unwrap();
         assert_eq!(greeting.hello, Hello::Held);
+    }
+
+    // A hybrid grant is longer than the 4 KB the hello once capped, and still a grant; past the cap it is not one.
+    #[tokio::test]
+    async fn a_hybrid_grant_fits_the_hello_and_one_past_the_cap_is_refused() {
+        let hybrid = format!("ig2.{}", "a".repeat(6400));
+        let (edge, netd, _e, _f) = connected().await;
+        let sent = hybrid.clone();
+        let introducing =
+            tokio::spawn(async move { (introduce(&netd, &sent, &rog()).await, netd) });
+        let heard = introduced(&edge).await.unwrap();
+        assert_eq!(heard.grant, hybrid);
+        drop(heard);
+        drop(introducing);
+
+        let (edge, netd, _e, _f) = connected().await;
+        let oversized = format!("ig2.{}", "a".repeat(MAX_GRANT));
+        let _sending = tokio::spawn(async move { (hello(&netd, &oversized).await, netd) });
+        assert!(introduced(&edge).await.is_err());
     }
 
     #[tokio::test]

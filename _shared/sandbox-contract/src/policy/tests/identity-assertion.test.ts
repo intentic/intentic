@@ -3,10 +3,15 @@ import {
     IDENTITY_ASSERTION_MAX_TTL_MS,
     IDENTITY_ASSERTION_TTL_MS,
     isIdentityAssertion,
+    isIdentityAssertionPq,
     mintIdentityAssertion,
+    mintIdentityAssertionPq,
     verifyIdentityAssertion,
+    verifyIdentityAssertionPq,
 } from "../identity-assertion.js";
-import { mintOwnerTicket, publicKeyPemOf, verifyOwnerTicket } from "../owner-ticket.js";
+import { hybridSigningKeyOf, newHybridSigningKey } from "../platform-tokens/hybrid-token.js";
+import { mintOwnerTicket, mintOwnerTicketPq, publicKeyPemOf, verifyOwnerTicket } from "../owner-ticket.js";
+import { mintSandboxPassPq } from "../../protocol/doors/sandbox-pass.js";
 
 // PEM strings straight from the generator, the form the platform's env and the machine's env carry.
 const pemPair = (): { privateKey: string; publicKey: string } =>
@@ -75,5 +80,53 @@ describe("identity assertion", () => {
         expect(() => mint({ email: " " })).toThrow("names an address");
         expect(() => mint({ ttlMs: IDENTITY_ASSERTION_MAX_TTL_MS + 1 })).toThrow("lives at most");
         expect(() => mint({ ttlMs: 0 })).toThrow("lives at most");
+    });
+});
+
+describe("hybrid identity assertion (pa2)", () => {
+    const keys = hybridSigningKeyOf(newHybridSigningKey());
+    const mintPq = (overrides: Partial<Parameters<typeof mintIdentityAssertionPq>[1]> = {}): string =>
+        mintIdentityAssertionPq(keys, { sandboxId: SANDBOX, email: "Ada@Example.org", method: "email", issuedAtMs: NOW, ...overrides });
+
+    it("round-trips the same claim as version 1, under its own prefix", () => {
+        const assertion = mintPq();
+        expect([assertion.split(".").length, isIdentityAssertion(assertion), isIdentityAssertionPq(assertion), isIdentityAssertionPq(mint())]).toEqual([3, true, true, false]);
+        expect(verifyIdentityAssertionPq(keys.public, assertion, NOW + 1_000)).toEqual({
+            sandboxId: SANDBOX,
+            email: "ada@example.org",
+            method: "email",
+            issuedAt: NOW / 1000,
+            expiresAt: (NOW + IDENTITY_ASSERTION_TTL_MS) / 1000,
+            nonce: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
+        });
+        expect(verifyIdentityAssertionPq(keys.public, assertion, NOW + IDENTITY_ASSERTION_TTL_MS)).toBeUndefined();
+        expect(verifyIdentityAssertionPq(keys.public, mintPq({ issuedAtMs: NOW + 61_000 }), NOW)).toBeUndefined();
+    });
+
+    it("leaves version 1 verifying, and neither version passes for the other", () => {
+        expect(verifyIdentityAssertion(publicPem, mint(), NOW)).toMatchObject({ email: "ada@example.org" });
+        expect(verifyIdentityAssertion(publicPem, mintPq(), NOW)).toBeUndefined();
+        expect(verifyIdentityAssertionPq(keys.public, mint(), NOW)).toBeUndefined();
+        expect(verifyIdentityAssertionPq(keys.public, `pa2.${mint().slice("pa1.".length)}`, NOW)).toBeUndefined();
+    });
+
+    it("refuses another key, a tampered claim, and the same key's ticket or pass renamed", () => {
+        const assertion = mintPq();
+        expect(verifyIdentityAssertionPq(hybridSigningKeyOf(newHybridSigningKey()).public, assertion, NOW)).toBeUndefined();
+        const [prefix, , signature] = assertion.split(".");
+        const forged = Buffer.from(
+            JSON.stringify({ v: 1, sub: SANDBOX, email: "eve@example.org", amr: "email", iat: NOW / 1000, exp: NOW / 1000 + 60, jti: "x".repeat(22) }),
+        ).toString("base64url");
+        expect(verifyIdentityAssertionPq(keys.public, `${prefix}.${forged}.${signature}`, NOW)).toBeUndefined();
+        expect(verifyIdentityAssertionPq(keys.public, `${assertion}.extra`, NOW)).toBeUndefined();
+        const ticket = mintOwnerTicketPq(keys, { sandboxId: SANDBOX, email: "ada@example.org", issuedAtMs: NOW });
+        expect(verifyIdentityAssertionPq(keys.public, ticket.replace(/^ot2/u, "pa2"), NOW)).toBeUndefined();
+        const pass = mintSandboxPassPq(keys, { from: SANDBOX, fromName: "a", to: "ba9876543210", project: "p", issuedAtMs: NOW });
+        expect(verifyIdentityAssertionPq(keys.public, pass.replace(/^sp2/u, "pa2"), NOW)).toBeUndefined();
+    });
+
+    it("refuses to mint what version 1 refuses", () => {
+        expect(() => mintPq({ sandboxId: "nope" })).toThrow("12-hex sandbox id");
+        expect(() => mintPq({ ttlMs: IDENTITY_ASSERTION_MAX_TTL_MS + 1 })).toThrow("lives at most");
     });
 });

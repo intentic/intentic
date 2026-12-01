@@ -111,8 +111,9 @@ flowchart LR
   rows (`activities`). Main's fix agent, the pipelines extension's since then, is the first to use both.
 - A backend signs as the sandbox without holding its key (2026-11-28, 2.60.0): `api.identity.document()` answers the
   sandbox's public identity document, undeclared, and `api.identity.sign(purpose, payload)` has the daemon sign a JSON
-  record with the sandbox's hybrid Ed25519 + ML-DSA-65 key (`permissions.identity: ["sign"]`, refused undeclared before
-  anything is sent). The signature covers the payload's canonical JSON under `ext:<publisher.name>/<purpose>`, so it
+  record with the sandbox's hybrid key (`permissions.identity: ["sign"]`, refused undeclared before anything is sent):
+  hsig/1, Ed25519 + ML-DSA-87, since s2s/2 (2026-12-01, 2.61.0), Ed25519 + ML-DSA-65 before it. A record signed before
+  still verifies, under the s2s/1 key the sandbox's document names as its `prev`. The signature covers the payload's canonical JSON under `ext:<publisher.name>/<purpose>`, so it
   verifies only as that extension's record for that purpose, never as one of the core's own; it comes back with the
   domain, the fingerprint and the document whose keys verify it. Anyone checks it with `verifyExtensionPayload` after
   `verifyIdentity`, both in `@intentic/sandbox-contract/s2s`, a wire subpath from this version with `.../schemas/s2s`.

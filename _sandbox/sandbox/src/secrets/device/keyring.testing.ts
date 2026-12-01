@@ -15,7 +15,7 @@ import type {
     SignedKeyringGrant,
     SignedKeyringPhoneFill,
 } from "@intentic/sandbox-contract/schemas/keyring";
-import { newSealKeyPair, newSignKeyPair, type KeyringKeyPair } from "@intentic/sandbox-contract/keyring-seal";
+import { newSealKeyPair, newSignKeyPair, pqPublicKey, signPqPublicKey, type KeyringKeyPair } from "@intentic/sandbox-contract/keyring-seal";
 import type { SandboxKeyringKeys, SandboxKeyringPairs } from "./keyring-keys.js";
 import type { KeyringClient, KeyringDevices } from "./keyring-link.js";
 import type { HeardKeyring, KeyringBook, KeyringCopies, ReleasedDeviceValues } from "./keyring-stores.js";
@@ -58,7 +58,11 @@ export const memoryReleasedValues = (): ReleasedDeviceValues => {
 
 export const memorySandboxKeys = (): SandboxKeyringKeys & SandboxKeyringPairs => {
     const pairs = { sign: newSignKeyPair(), seal: newSealKeyPair() };
-    return { ...pairs, pairs: async () => pairs, publicKeys: async () => ({ sign: pairs.sign.publicKey, seal: pairs.seal.publicKey }) };
+    return {
+        ...pairs,
+        pairs: async () => pairs,
+        publicKeys: async () => ({ sign: pairs.sign.publicKey, seal: pairs.seal.publicKey, sealPq: pqPublicKey(pairs.seal), signPq: signPqPublicKey(pairs.sign) }),
+    };
 };
 
 export const pointerOf = (name: string, over: Partial<KeyringPointer> = {}): KeyringPointer => ({
@@ -80,6 +84,10 @@ export interface FakeKeyring {
     readonly calls: { readonly procedure: string; readonly input: unknown }[];
     readonly client: KeyringClient & KeyringSyncClient;
     shares: (keys: KeyringDeviceKeys) => KeyringShares;
+    // The keys its shares report: the X25519 ones alone by default, as a keyring (or machine agent) from before
+    // post-quantum keys does; `withPq` reports their post-quantum halves too.
+    reported: () => KeyringDeviceKeys;
+    readonly withPq: () => KeyringDeviceKeys;
     release: (grant: SignedKeyringGrant) => Promise<Awaited<ReturnType<KeyringClient["keyringRelease"]>>>;
     type: (input: KeyringTypeInput) => Promise<Awaited<ReturnType<KeyringClient["keyringType"]>>>;
     inbox: (item: KeyringInboxItem) => Promise<Awaited<ReturnType<KeyringClient["keyringInbox"]>>>;
@@ -90,6 +98,8 @@ export interface FakeKeyring {
     copies: () => KeyringCopiesAnswer;
     outbox: KeyringSyncItem[];
     peers: KeyringSyncState["peers"];
+    // Whether its sync state shows its sync key's post-quantum half (a keyring and agent from 2026-12-01 on).
+    syncPq: boolean;
 }
 
 export const fakeKeyring = (pointers: readonly KeyringPointer[] = []): FakeKeyring => {
@@ -102,6 +112,8 @@ export const fakeKeyring = (pointers: readonly KeyringPointer[] = []): FakeKeyri
             keyring: { version: "1.0.0", locked: false, unlock: ["passphrase"], keys: reported, pendingInbox: 0 },
             pointers: [...pointers],
         }),
+        reported: () => ({ seal: keys.seal.publicKey, inbox: keys.inbox.publicKey }),
+        withPq: () => ({ seal: keys.seal.publicKey, inbox: keys.inbox.publicKey, sealPq: pqPublicKey(keys.seal), inboxPq: pqPublicKey(keys.inbox) }),
         release: async () => ({ ok: false, code: "declined", refusal: "the person said no" }),
         type: async () => ({ ok: true, program: "FortiClient.exe", field: "password", asked: false }),
         inbox: async () => ({ ok: true, pending: true }),
@@ -112,10 +124,11 @@ export const fakeKeyring = (pointers: readonly KeyringPointer[] = []): FakeKeyri
         copies: () => ({ copies: [] }),
         outbox: [],
         peers: [],
+        syncPq: false,
         client: {
             keyringShares: async () => {
                 calls.push({ procedure: "keyringShares", input: undefined });
-                return fake.shares({ seal: keys.seal.publicKey, inbox: keys.inbox.publicKey });
+                return fake.shares(fake.reported());
             },
             keyringRelease: async (grant) => {
                 calls.push({ procedure: "keyringRelease", input: grant });
@@ -151,7 +164,8 @@ export const fakeKeyring = (pointers: readonly KeyringPointer[] = []): FakeKeyri
             },
             keyringSyncState: async () => {
                 calls.push({ procedure: "keyringSyncState", input: undefined });
-                return { key: keys.sync.publicKey, peers: fake.peers, revision: 0 };
+                const keyPq = fake.syncPq ? pqPublicKey(keys.sync) : undefined;
+                return keyPq === undefined ? { key: keys.sync.publicKey, peers: fake.peers, revision: 0 } : { key: keys.sync.publicKey, keyPq, peers: fake.peers, revision: 0 };
             },
             keyringSyncPair: async (input) => {
                 calls.push({ procedure: "keyringSyncPair", input });

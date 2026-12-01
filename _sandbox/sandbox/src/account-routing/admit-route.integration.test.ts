@@ -2,7 +2,8 @@ import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mintSandboxPass, type PassScope, ROUTE_SECRET_HEADER, SANDBOX_PASS_HEADER } from "@intentic/sandbox-contract/sandbox-pass";
+import { hybridSigningKeyOf, newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
+import { mintSandboxPass, mintSandboxPassPq, type PassScope, ROUTE_SECRET_HEADER, SANDBOX_PASS_HEADER } from "@intentic/sandbox-contract/sandbox-pass";
 import { Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
@@ -16,6 +17,7 @@ const { privateKey, publicKey } = generateKeyPairSync("ed25519", {
     publicKeyEncoding: { type: "spki", format: "pem" },
     privateKeyEncoding: { type: "pkcs8", format: "pem" },
 });
+const hybrid = hybridSigningKeyOf(newHybridSigningKey());
 const SELF = "dddddddddddd";
 const OPS = "aaaaaaaaaaaa";
 
@@ -29,11 +31,14 @@ const onRoster = (email: string): Caller | undefined => Object.entries(ROSTER).f
 const pass = (scope: PassScope, over: Partial<Parameters<typeof mintSandboxPass>[1]> = {}): string =>
     mintSandboxPass(privateKey, { from: OPS, fromName: "ops", to: SELF, scope, person: "ada@acme.test", issuedAtMs: Date.now(), ...over });
 
-const setup = async () => {
+// `pinned` stands for an announce having handed this daemon the platform's hybrid key (platform-hybrid-key.ts).
+const setup = async ({ pinned = false }: { pinned?: boolean } = {}) => {
     const pairings = filePairingsStore(mkdtempSync(join(tmpdir(), "pairings-")));
     const { secret } = await pairings.mint({ from: OPS, fromName: "ops", person: "Ada@Acme.test" }, Date.now());
     const admit = createRouteAdmission({
         identityKey: async () => publicKey,
+        identityKeyPq: async () => hybrid.public,
+        refusesClassical: () => pinned,
         self: SELF,
         roster: async () => ({ callerOf: onRoster }),
         pairings: () => pairings,
@@ -56,6 +61,20 @@ const setup = async () => {
 test("a drop pass for this sandbox, its person on the roster and paired with the sender, is admitted as that person", async () => {
     const { secret, post } = await setup();
     expect(await post("drop", { [SANDBOX_PASS_HEADER]: pass("drop"), [ROUTE_SECRET_HEADER]: secret })).toMatchObject({ status: 200, person: "ada@acme.test" });
+});
+
+// (2026-12-01) The hybrid pass beside the classical one, and rule 5: once pinned, sp1 is no pass at all.
+test("an sp2 pass is admitted as sp1 is, and sp1 is refused as a pass once the hybrid key is pinned", async () => {
+    const hybridPass = mintSandboxPassPq(hybrid, { from: OPS, fromName: "ops", to: SELF, scope: "drop", person: "ada@acme.test", issuedAtMs: Date.now() });
+    const open = await setup();
+    expect(await open.post("drop", { [SANDBOX_PASS_HEADER]: hybridPass, [ROUTE_SECRET_HEADER]: open.secret })).toMatchObject({ status: 200, person: "ada@acme.test" });
+    expect(await open.post("drop", { [SANDBOX_PASS_HEADER]: pass("drop"), [ROUTE_SECRET_HEADER]: open.secret })).toMatchObject({ status: 200, person: "ada@acme.test" });
+    const pinned = await setup({ pinned: true });
+    expect(await pinned.post("drop", { [SANDBOX_PASS_HEADER]: hybridPass, [ROUTE_SECRET_HEADER]: pinned.secret })).toMatchObject({ status: 200, person: "ada@acme.test" });
+    expect(await pinned.post("drop", { [SANDBOX_PASS_HEADER]: pass("drop"), [ROUTE_SECRET_HEADER]: pinned.secret })).toMatchObject({ status: 401, code: "pass" });
+    // Signed by a hybrid key that is not the platform's.
+    const forged = mintSandboxPassPq(hybridSigningKeyOf(newHybridSigningKey()), { from: OPS, fromName: "ops", to: SELF, scope: "drop", person: "ada@acme.test", issuedAtMs: Date.now() });
+    expect(await open.post("drop", { [SANDBOX_PASS_HEADER]: forged, [ROUTE_SECRET_HEADER]: open.secret })).toMatchObject({ status: 401, code: "pass" });
 });
 
 test("a pass for another door's scope is refused as a pass", async () => {

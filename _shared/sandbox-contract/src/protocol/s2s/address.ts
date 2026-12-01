@@ -8,14 +8,16 @@ import {
     type SandboxIdentity,
     SandboxIdentitySchema,
 } from "../../schemas/s2s-identity.js";
-import { speaksS2s, verifyIdentity } from "./identity-doc.js";
+import { keysOfDocument, protocolProblem, verifyIdentity } from "./identity-doc.js";
 
 // ADDRESSES (docs/architecture/messages.md, "Addresses"): a contact is addressed by its sandbox host or by an own domain
-// whose TXT record, `_intentic.<domain>` = `v=isk1 fp=<fingerprint> host=<host>`, says which key speaks for it and
+// whose TXT record, `_intentic.<domain>` = `v=isk2 fp=<fingerprint> host=<host>`, says which key speaks for it and
 // where. Resolving one takes its I/O as arguments (a DNS lookup, an HTTPS fetch), so every path is testable.
 
-// The TXT record's version word.
-const TXT_VERSION = "isk1";
+// The TXT record's version word: its fingerprint's own prefix, `isk2` for an s2s/2 key, `isk1` for a record published for
+// an s2s/1 one, which still names the key an s2s/2 document's `prev` vouched for.
+const TXT_VERSIONS = ["isk1", "isk2"] as const;
+const txtVersionOf = (fingerprint: string): string => fingerprint.slice(0, fingerprint.indexOf(":"));
 
 // An address as a person or a document wrote it, in the one spelling this protocol compares: lowercase, punycode, no
 // scheme, path, credentials or trailing dot, and no port 443. Undefined for anything that is no host.
@@ -45,11 +47,11 @@ export const normalizeDomain = (raw: string): string | undefined => {
 export const txtRecordName = (domain: string): string => `${S2S_TXT_LABEL}.${domain}`;
 
 // The record's value, as the Identity section shows it to publish.
-export const formatTxtRecord = ({ fingerprint, host }: S2sTxtRecord): string => `v=${TXT_VERSION} fp=${fingerprint} host=${host}`;
+export const formatTxtRecord = ({ fingerprint, host }: S2sTxtRecord): string => `v=${txtVersionOf(fingerprint)} fp=${fingerprint} host=${host}`;
 
 // One record's value, or undefined when it is not one of ours or does not read: `key=value` words in any order,
-// separated by whitespace, `v=isk1` among them, a fingerprint and a host. A word this build does not know is skipped,
-// for a later version's sake; a word twice, or one without `=`, spoils the record.
+// separated by whitespace, `v=isk2` (or `v=isk1`) among them, a fingerprint of that version and a host. A word this build
+// does not know is skipped, for a later version's sake; a word twice, or one without `=`, spoils the record.
 export const parseTxtRecord = (text: string): S2sTxtRecord | undefined => {
     const fields = new Map<string, string>();
     for (const word of text.trim().split(/\s+/u)) {
@@ -59,15 +61,17 @@ export const parseTxtRecord = (text: string): S2sTxtRecord | undefined => {
         }
         fields.set(word.slice(0, at).toLowerCase(), word.slice(at + 1));
     }
-    if (fields.get("v") !== TXT_VERSION) {
+    const version = fields.get("v");
+    if (!TXT_VERSIONS.some((known) => known === version)) {
         return undefined;
     }
     const fingerprint = fields.get("fp")?.toLowerCase();
     const host = normalizeAddress(fields.get("host") ?? "");
-    return fingerprint !== undefined && S2sFingerprintSchema.safeParse(fingerprint).success && host !== undefined ? { fingerprint, host } : undefined;
+    const readable = fingerprint !== undefined && S2sFingerprintSchema.safeParse(fingerprint).success && txtVersionOf(fingerprint) === version;
+    return readable && host !== undefined ? { fingerprint, host } : undefined;
 };
 
-const isOurs = (text: string): boolean => /(?:^|\s)v=isk1(?:\s|$)/iu.test(text.trim());
+const isOurs = (text: string): boolean => /(?:^|\s)v=isk[12](?:\s|$)/iu.test(text.trim());
 
 // What a domain's TXT records say. `none`: no record of ours. `record`: one, or several that agree. `invalid`: one of ours
 // does not read. `conflict`: ours name two different keys or hosts. Each record arrives as DNS chunks, joined first.
@@ -109,10 +113,11 @@ export interface AddressIo {
 }
 
 // Why an address did not resolve. invalid_address: no host. dns: the lookup failed. txt: its record does not read or
-// names two keys. unreachable: the host did not answer. too_old: it answers but speaks no s2s/1 (401 is what a daemon
-// from before answers this door). malformed: what it answered is no identity document. signature: the document does not
-// verify. fingerprint: its key is not the one the record names. host: it is another host's document. domain: the
-// document does not list the domain it was resolved for.
+// names two keys. unreachable: the host did not answer. too_old: it answers but speaks no s2s/2: a daemon still on s2s/1
+// (its document says so, and that it needs an update), or one from before s2s at all (401 is what such a daemon answers
+// this door). malformed: what it answered is no identity document. signature: the document does not verify.
+// fingerprint: its key is not the one the record names, nor the one its `prev` vouched for. host: it is another host's
+// document. domain: the document does not list the domain it was resolved for.
 export const RESOLVE_REFUSALS = ["invalid_address", "dns", "txt", "unreachable", "too_old", "malformed", "signature", "fingerprint", "host", "domain"] as const;
 export type ResolveRefusal = (typeof RESOLVE_REFUSALS)[number];
 
@@ -154,13 +159,16 @@ const documentProblem = (document: SandboxIdentity, address: string, host: strin
     if (!check.ok) {
         return refused("signature", `${host} serves an identity that does not verify: ${check.reason}`);
     }
-    if (!speaksS2s(document)) {
-        return refused("too_old", `${host} does not speak s2s/1`);
+    const protocol = protocolProblem(document);
+    if (protocol !== undefined) {
+        return refused("too_old", protocol);
     }
     if (normalizeAddress(document.host) !== host) {
         return refused("host", `${host} serves the identity of ${document.host}`);
     }
-    if (txt !== undefined && document.fingerprint !== txt.fingerprint) {
+    // The record may still name the key before this one, which vouched for it (`prev`): one rotation, the upgrade onto
+    // s2s/2 among them, does not cut a domain off until its owner publishes the new record. A second one does.
+    if (txt !== undefined && !keysOfDocument(document).includes(txt.fingerprint)) {
         return refused("fingerprint", `${host} serves key ${document.fingerprint}, not the ${txt.fingerprint} that ${txtRecordName(address)} names`);
     }
     if (address !== host && !document.domains.includes(address)) {
@@ -183,7 +191,7 @@ export const resolveAddress = async (raw: string, io: AddressIo): Promise<Resolv
     const host = record?.host ?? address;
     const fetched = await io.fetchIdentity(host);
     if (!fetched.ok) {
-        return fetched.status === 401 ? refused("too_old", `${host} answers no s2s/1: its daemon is from before it`) : refused("unreachable", `${host} did not answer: ${fetched.error}`);
+        return fetched.status === 401 ? refused("too_old", `${host} answers no s2s: its daemon is from before it, and needs an update`) : refused("unreachable", `${host} did not answer: ${fetched.error}`);
     }
     const parsed = SandboxIdentitySchema.safeParse(fetched.body);
     if (!parsed.success) {

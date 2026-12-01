@@ -66,6 +66,11 @@ pub struct Installed {
     /// every key any install pinned (`--trust`), so a second sandbox setting the service up keeps the first's.
     #[serde(default)]
     pub admin_keys: Vec<String>,
+    /// The sandboxes' hsig/1 keys (base64url of an Ed25519 key then an ML-DSA-87 key), each pinned for the entry of
+    /// `admin_keys` its Ed25519 half is (`--trust-pq`): a grant signed by that key must carry an hsig/1 signature that
+    /// verifies under one of them (admin.rs `verify_grant`). Kept like `admin_keys`, every one any install pinned.
+    #[serde(default)]
+    pub admin_keys_pq: Vec<String>,
 }
 
 impl Installed {
@@ -91,8 +96,9 @@ pub fn read_state() -> Option<HelperState> {
 
 /// `service status`'s answer.
 pub fn status() -> serde_json::Value {
+    // `trustPq`: this remoted's install takes `--trust-pq`, which the machine agent passes only to one that says so.
     let Some(state) = scm::query() else {
-        return serde_json::json!({ "supported": true, "installed": false });
+        return serde_json::json!({ "supported": true, "installed": false, "trustPq": true });
     };
     let installed = Installed::read().unwrap_or_default();
     let helper = (state == "running").then(read_state).flatten();
@@ -106,6 +112,8 @@ pub fn status() -> serde_json::Value {
         "helper": helper,
         "adminRuns": installed.features.iter().any(|f| f == crate::service::admin::FEATURE),
         "adminKeys": installed.admin_keys.len(),
+        "adminKeysPq": installed.admin_keys_pq.len(),
+        "trustPq": true,
     })
 }
 
@@ -113,7 +121,7 @@ const USAGE: &str = "\
 usage:
   intentic-remoted service status
   intentic-remoted service install --client <path of the person's intentic-remoted.exe> [--client <path>…]
-                                   [--trust <sandbox key>…] [--result <file>]
+                                   [--trust <sandbox key>…] [--trust-pq <sandbox hsig/1 key>…] [--result <file>]
   intentic-remoted service uninstall [--result <file>]
   intentic-remoted service admin-run --status <file> [--cwd <dir>] [--grant <envelope>] -- <program> [<arg>…]
   intentic-remoted service run          (the service manager's)
@@ -124,6 +132,8 @@ status, or {\"error\": …};
 --result writes the same line to a file too, for a caller whose elevated run's output does not come back (UAC).
 --trust pins a sandbox's key (base64url of its raw Ed25519 public key), added to those pinned before: an administrator
 run must carry a grant one of them signed for exactly its command.
+--trust-pq pins a sandbox's hsig/1 key (base64url of its Ed25519 key then its ML-DSA-87 key), added to those pinned
+before, and trusts its Ed25519 half as --trust does: a grant that key signs must then also carry its hsig/1 signature.
 
 admin-run needs no administrator, only the installing user's own remoted: the service's helper starts <program> with
 the signed-in person's administrator token in their session (what Yes on a UAC prompt gives), in <dir> (default: this
@@ -160,12 +170,14 @@ pub fn cli(args: &[String]) -> i32 {
     }
     let mut clients = Vec::new();
     let mut trust: Vec<String> = Vec::new();
+    let mut trust_pq: Vec<String> = Vec::new();
     let mut result: Option<PathBuf> = None;
     let mut rest = args.iter().skip(1);
     while let Some(arg) = rest.next() {
         match (arg.as_str(), rest.next()) {
             ("--client", Some(path)) => clients.push(PathBuf::from(path)),
             ("--trust", Some(key)) => trust.push(key.clone()),
+            ("--trust-pq", Some(key)) => trust_pq.push(key.clone()),
             ("--result", Some(path)) => result = Some(PathBuf::from(path)),
             _ => {
                 eprint!("unknown argument {arg:?}\n{USAGE}");
@@ -195,10 +207,30 @@ pub fn cli(args: &[String]) -> i32 {
                     ),
                 );
             }
+            if let Some(bad) = trust_pq
+                .iter()
+                .find(|k| !crate::service::admin::valid_pq_key(k))
+            {
+                return fail(
+                    2,
+                    format!(
+                        "--trust-pq {bad:.24}… is not a sandbox's hsig/1 key: base64url without padding (3499 characters) of an Ed25519 key and an ML-DSA-87 key"
+                    ),
+                );
+            }
+            // A post-quantum key trusts the key it extends: pinned together, so neither is ever pinned alone by it.
+            for key in trust_pq
+                .iter()
+                .filter_map(|k| crate::service::admin::classical_half(k))
+            {
+                if !trust.contains(&key) {
+                    trust.push(key);
+                }
+            }
             if !secure::elevated() {
                 return fail(3, "needs an administrator".into());
             }
-            match scm::install(&clients, &trust) {
+            match scm::install(&clients, &trust, &trust_pq) {
                 Ok(()) => say(0, status()),
                 Err(e) => fail(1, e),
             }

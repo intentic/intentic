@@ -2,7 +2,7 @@ import { assertionsPossible, authEnabled, signInProofs } from "./auth-enabled.js
 
 const config = (overrides: { clientId?: string; url?: string; publicKey?: string; identityKey?: string; connectToken?: string } = {}) => ({
     google: { clientId: overrides.clientId ?? "" },
-    platform: { url: overrides.url ?? "", publicKey: overrides.publicKey ?? "", identityKey: overrides.identityKey ?? "" },
+    platform: { url: overrides.url ?? "", publicKey: overrides.publicKey ?? "", identityKey: overrides.identityKey ?? "", publicKeyPq: "", identityKeyPq: "" },
     connectToken: overrides.connectToken ?? "",
 });
 

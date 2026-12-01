@@ -52,6 +52,7 @@ _sandbox/netd/target
 _sandbox/castd/target
 _platform/ingress/target
 _shared/relay/target
+_shared/pq-suite/target
 _devices/win-launcher/target
 _devices/remoted/target
 /tmp

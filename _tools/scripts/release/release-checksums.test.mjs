@@ -32,11 +32,12 @@ test("lists the agents, the keyring, ic and the launcher beside the installers, 
     );
 });
 
-test("leaves out the sums and their signature, dotfiles, directories, and a directory that is not there", () => {
+test("leaves out the sums and both signatures over them, dotfiles, directories, and a directory that is not there", () => {
     const root = tree({
         "_hosts/ic/dist-bin/ic-linux-amd64": "ic",
         "_editor/desktop-app/dist-bin/SHA256SUMS": "old",
         "_editor/desktop-app/dist-bin/SHA256SUMS.sig": "old",
+        "_editor/desktop-app/dist-bin/SHA256SUMS.slh.sig": "old",
         "_editor/desktop-app/dist-bin/.SHA256SUMS": "partial",
         "_editor/desktop-app/dist-bin/nested/file": "x",
     });

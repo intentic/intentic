@@ -1,7 +1,7 @@
-import { createHash, verify } from "node:crypto";
+import { verify } from "node:crypto";
 import { z } from "zod";
 import { entriesFor } from "@intentic/sandbox-contract/policy/keyring-origins";
-import { keyFingerprint, seal } from "@intentic/sandbox-contract/keyring-seal";
+import { keyFingerprint, phoneFingerprint, pqPinVerdict, pqPublicKey, seal } from "@intentic/sandbox-contract/keyring-seal";
 import { KEYRING_GRANT_TTL_MAX_MS, type KeyringPhoneFill, KeyringPhoneFillSchema, type KeyringPhoneKeys, type SignedKeyringPhoneFill } from "@intentic/sandbox-contract/schemas/keyring";
 import { type Answer, NOT_SET_UP, refuse, type VaultAccess } from "./access.js";
 import { candidateOf, entryInfoOf, liveEntries, placeWords, titleOf, usedEntry, withEntry } from "./entries.js";
@@ -15,19 +15,18 @@ import type { PhonePin } from "../vault.js";
 // (Keystore's user-authentication requirement), so a signature that verifies against the key pinned at pairing IS the
 // person's yes, as a Windows Hello signature is: nobody is asked at this computer. The value goes back sealed to the
 // phone's own key for that request's nonce, through the sandbox, which carries only ciphertext.
+//
+// Post-quantum (2026-12-01): a phone that saw this keyring's `inboxPq` sends its seal key's post-quantum half, at pairing
+// (both screens then show the full fingerprint over all its keys, policy/keyring-seal.ts `phoneFingerprint`) or, paired
+// before, in a fill request its presence key signed, which pins it without asking: the key the person compared vouches
+// for it. Every fill to a phone with one pinned is sealed hybrid; one that changed is refused until the phone pairs again.
 
 // A phone's clock may run a little ahead, as a sandbox's may.
 const SKEW_MS = 30_000;
 
-/** The presence key's fingerprint as both screens show it: SHA-256 of its DER, the first 8 bytes in groups of four. */
-export const presenceFingerprint = (presence: string): string =>
-    createHash("sha256")
-        .update(Buffer.from(presence, "base64"))
-        .digest()
-        .subarray(0, 8)
-        .toString("hex")
-        .toUpperCase()
-        .replace(/(.{4})(?=.)/gu, "$1-");
+/** The phone's fingerprint as both screens show it: its presence key's alone, or over all its keys once it has a
+ * post-quantum one. */
+export const presenceFingerprint = (phone: Pick<KeyringPhoneKeys, "presence" | "seal" | "sealPq">): string => phoneFingerprint(phone.presence, phone.seal, phone.sealPq);
 
 type Checked = { readonly ok: true; readonly fill: KeyringPhoneFill } | Refusal;
 
@@ -51,6 +50,7 @@ export const checkPhoneFill = (signed: SignedKeyringPhoneFill, pin: PhonePin | u
     }
     let good = false;
     try {
+        // allow(crypto-primitives): the phone's presence key is EC P-256, all the Android Keystore makes behind a biometric gate (PhoneKeys.kt)
         good = verify("sha256", payload, { key: Buffer.from(pin.keys.presence, "base64"), format: "der", type: "spki" }, Buffer.from(signed.sig, "base64url"));
     } catch {
         good = false;
@@ -77,9 +77,12 @@ export class Phones {
         if (file === undefined) {
             return refuse("no-keyring", NOT_SET_UP);
         }
+        if (phone.sealPq !== undefined && pqPinVerdict(phone.seal, undefined, phone.sealPq).kind !== "upgrade") {
+            return refuse("bad-grant", "The phone's post-quantum key does not belong with its seal key: pair it again from the phone.");
+        }
         const opened = await this.vault.open(file, {
             title: `Pair ${phone.label} with Passwords?`,
-            message: `${phone.label} (through ${hostOf(sandbox)}) asks to save passwords to this computer and fill them back after your fingerprint on the phone. The phone's key is ${presenceFingerprint(phone.presence)}: say yes only if the phone shows the same.`,
+            message: `${phone.label} (through ${hostOf(sandbox)}) asks to save passwords to this computer and fill them back after your fingerprint on the phone. The phone's key is ${presenceFingerprint(phone)}: say yes only if the phone shows the same.`,
             person: true,
         });
         if ("ok" in opened) {
@@ -89,7 +92,8 @@ export class Phones {
         const phones = { ...opened.doc.phones, [phone.device]: { keys: phone, sandbox: sandboxKey(sandbox), pairedAt: now } };
         await this.vault.commit({ doc: { ...opened.doc, phones }, key: opened.key });
         await this.vault.record({ op: "phone-pair", outcome: "done", target: phone.device, sandbox, asked: true });
-        return { ok: true, fingerprint: keyFingerprint(opened.doc.inbox.publicKey) };
+        // Over the inbox key the phone seals to: with its post-quantum half when the phone has one too (it saw ours).
+        return { ok: true, fingerprint: keyFingerprint(opened.doc.inbox.publicKey, phone.sealPq === undefined ? undefined : pqPublicKey(opened.doc.inbox)) };
     }
 
     // No prompt here: the phone's signature is the person's yes. The value is in the vault, so only an unlocked one fills.
@@ -111,7 +115,12 @@ export class Phones {
         if (!this.#nonces.spend(fill.nonce, fill.expiresAt, now)) {
             return refuse("replayed", "This request was answered already: fill again on the phone.");
         }
-        const pin = held.doc.phones?.[fill.device];
+        const pinned = held.doc.phones?.[fill.device];
+        const pin = pinned === undefined ? undefined : withFillKey(pinned, fill);
+        if (pin === "changed") {
+            await this.vault.record({ op: "phone-fill", outcome: "refused", code: "bad-grant", target: fill.device, sandbox, reason: "post-quantum key changed" });
+            return refuse("bad-grant", "The phone's keys changed since it was paired: pair it again from the phone.");
+        }
         const match = entriesFor(liveEntries(held.doc).map((entry) => candidateOf(entryInfoOf(entry))), fill.origin, fill.username)[0];
         const entry = match === undefined ? undefined : held.doc.entries[match.name];
         if (entry === undefined || pin === undefined) {
@@ -121,8 +130,9 @@ export class Phones {
         if (!value.ok) {
             return value;
         }
-        const sealed = seal(pin.keys.seal, value.value, { kind: "phone", device: fill.device, nonce: fill.nonce });
-        await this.vault.commit({ doc: withEntry(held.doc, usedEntry(entry, now)), key: held.key });
+        const sealed = seal({ key: pin.keys.seal, pq: pin.keys.sealPq }, value.value, { kind: "phone", device: fill.device, nonce: fill.nonce });
+        const used = withEntry(held.doc, usedEntry(entry, now));
+        await this.vault.commit({ doc: pin === pinned ? used : { ...used, phones: { ...used.phones, [fill.device]: pin } }, key: held.key });
         await this.vault.record({ op: "phone-fill", outcome: "granted", secret: entry.name, target: fill.device, sandbox, how: "phone" });
         const answer: Extract<Awaited<Answer<"phone-fill">>, { ok: true }> = { ok: true, sealed, name: entry.name, title: titleOf(entryInfoOf(entry)) };
         if (entry.rules.username !== undefined) {
@@ -131,6 +141,16 @@ export class Phones {
         return answer;
     }
 }
+
+// The pin after a fill its presence key signed: with the post-quantum key it carries when none was pinned (the key the
+// person compared at pairing vouches for it), "changed" when it carries another than the one pinned.
+const withFillKey = (pin: PhonePin, fill: KeyringPhoneFill): PhonePin | "changed" => {
+    const verdict = pqPinVerdict(pin.keys.seal, pin.keys.sealPq, fill.sealPq);
+    if (verdict.kind === "mismatch") {
+        return "changed";
+    }
+    return verdict.kind === "upgrade" ? { ...pin, keys: { ...pin.keys, sealPq: verdict.pq } } : pin;
+};
 
 // The device the request names, read only to pick the pin that then checks it.
 const decodeDevice = (signed: SignedKeyringPhoneFill): string => {

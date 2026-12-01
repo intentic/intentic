@@ -196,8 +196,8 @@ fn verifies(key: &[u8], value: &[u8], now: u64) -> bool {
 
 /// The signature over `message` under `key`: HMAC-SHA256, unpadded base64url, as the daemon writes it.
 pub fn sign(key: &[u8], message: &str) -> String {
-    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, key);
-    base64url(ring::hmac::sign(&key, message.as_bytes()).as_ref())
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, key);
+    base64url(aws_lc_rs::hmac::sign(&key, message.as_bytes()).as_ref())
 }
 
 fn is_preflight(method: &Method, headers: &HeaderMap) -> bool {
@@ -306,8 +306,8 @@ mod tests {
 
     #[test]
     fn the_signature_is_unpadded_base64url_hmac_sha256() {
-        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, b"the-key");
-        let tag = ring::hmac::sign(&key, b"v1.1800000600");
+        let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"the-key");
+        let tag = aws_lc_rs::hmac::sign(&key, b"v1.1800000600");
         assert_eq!(
             sign(b"the-key", "v1.1800000600"),
             base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(tag.as_ref())

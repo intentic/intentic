@@ -19,7 +19,8 @@ import type { OpenCodeService } from "./runtimes/opencode/opencode.js";
 
 import { createApp } from "./app.js";
 import { workspacePaths } from "./workspace/workspace.js";
-import { ForbiddenError, OwnerUnreadableError, PasskeyRequiredError, PlatformKeyUnknownError } from "./auth/auth.js";
+import { ForbiddenError, OwnerUnreadableError, PasskeyRequiredError } from "./auth/auth.js";
+import { PlatformKeyUnknownError } from "./auth/platform/platform-proofs.js";
 import { createAuthConnections } from "./auth/connections.js";
 
 import { createLogger } from "./logger.js";

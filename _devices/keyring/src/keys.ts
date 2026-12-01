@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { isMissing } from "@intentic/base/errors";
 import { writeSecretFile } from "@intentic/local-agent";
-import { KeyringPublicKeySchema } from "@intentic/sandbox-contract/schemas/keyring";
-import { newSealKeyPair } from "@intentic/sandbox-contract/keyring-seal";
+import { KeyringPqPublicKeySchema, KeyringPublicKeySchema } from "@intentic/sandbox-contract/schemas/keyring";
+import { newSealKeyPair, withPq } from "@intentic/sandbox-contract/keyring-seal";
 import { z } from "zod";
 import { KeyPairSchema, SandboxPinSchema, type SandboxPin } from "./vault.js";
 
@@ -11,7 +11,9 @@ import { KeyPairSchema, SandboxPinSchema, type SandboxPin } from "./vault.js";
 // inbox and sync keys, so a value or a change can be sealed to them while the private halves sit in the vault; and each
 // sandbox's keys as pinned when an entry was first shared with it, to verify a grant before anyone is asked. The vault
 // keeps its own copy of every pin, and a value is handed out only when the two agree (core.ts), so a pin rewritten
-// here by another process of this user stops releases instead of redirecting them.
+// here by another process of this user stops releases instead of redirecting them. Since 2026-12-01 the seal pair holds
+// its post-quantum seed too (minted the first time a keys file without one is read), and `inboxPq`/`syncPq` are the
+// public post-quantum halves of the inbox and sync keys, copied from the vault like `inbox` and `sync`.
 
 export const KeysFileSchema = z
     .object({
@@ -19,6 +21,8 @@ export const KeysFileSchema = z
         seal: KeyPairSchema,
         inbox: KeyringPublicKeySchema.optional(),
         sync: KeyringPublicKeySchema.optional(),
+        inboxPq: KeyringPqPublicKeySchema.optional(),
+        syncPq: KeyringPqPublicKeySchema.optional(),
         sandboxes: z.record(z.string(), SandboxPinSchema),
     })
     .strict();
@@ -58,11 +62,18 @@ export const loadKeys = async (path: string, dir: string): Promise<KeysFile> => 
     if (!parsed.success) {
         throw new KeysError(`${path} is not a keys file this keyring reads: move it aside and restart the keyring, then share each entry with its sandbox again.`);
     }
-    return parsed.data;
+    if (parsed.data.seal.pq !== undefined) {
+        return parsed.data;
+    }
+    // A seal pair from before post-quantum keys: its X25519 key stays (every sandbox pinned it), its seed is minted.
+    const completed: KeysFile = { ...parsed.data, seal: withPq(parsed.data.seal) };
+    await writeKeys(path, dir, completed);
+    return completed;
 };
 
 export const saveKeys = writeKeys;
 
 export const pinOf = (keys: KeysFile, sandbox: string): SandboxPin | undefined => keys.sandboxes[sandbox];
 
-export const samePin = (a: SandboxPin | undefined, b: SandboxPin | undefined): boolean => a !== undefined && b !== undefined && a.sign === b.sign && a.seal === b.seal;
+export const samePin = (a: SandboxPin | undefined, b: SandboxPin | undefined): boolean =>
+    a !== undefined && b !== undefined && a.sign === b.sign && a.seal === b.seal && a.sealPq === b.sealPq && a.signPq === b.signPq;

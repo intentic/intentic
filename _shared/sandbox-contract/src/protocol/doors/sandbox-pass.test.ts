@@ -1,6 +1,16 @@
 import { createPrivateKey, generateKeyPairSync, sign } from "node:crypto";
-import { mintIdentityAssertion, verifyIdentityAssertion } from "../../policy/identity-assertion.js";
-import { isSandboxPass, mintSandboxPass, SANDBOX_PASS_MAX_TTL_MS, SANDBOX_PASS_TTL_MS, verifySandboxPass } from "./sandbox-pass.js";
+import { mintIdentityAssertion, verifyIdentityAssertion,mintIdentityAssertionPq } from "../../policy/identity-assertion.js";
+import { hybridSigningKeyOf, newHybridSigningKey } from "../../policy/platform-tokens/hybrid-token.js";
+import {
+    isSandboxPass,
+    isSandboxPassPq,
+    mintSandboxPass,
+    mintSandboxPassPq,
+    SANDBOX_PASS_MAX_TTL_MS,
+    SANDBOX_PASS_TTL_MS,
+    verifySandboxPass,
+    verifySandboxPassPq,
+} from "./sandbox-pass.js";
 
 const pemPair = (): { privateKey: string; publicKey: string } =>
     generateKeyPairSync("ed25519", { publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs8", format: "pem" } });
@@ -79,5 +89,46 @@ describe("sandbox pass", () => {
         expect(() => mint({ to: A })).toThrow();
         expect(() => mint({ ttlMs: SANDBOX_PASS_MAX_TTL_MS + 1 })).toThrow();
         expect(() => mint({ project: " " })).toThrow();
+    });
+});
+
+describe("hybrid sandbox pass (sp2)", () => {
+    const keys = hybridSigningKeyOf(newHybridSigningKey());
+    const mintPq = (overrides: Partial<Parameters<typeof mintSandboxPassPq>[1]> = {}): string =>
+        mintSandboxPassPq(keys, { from: A, fromName: "ops", to: B, project: "github.com/acme/app", issuedAtMs: NOW, ...overrides });
+
+    it("round-trips the same claim as version 1, scopes and organisations included, under its own prefix", () => {
+        const pass = mintPq();
+        expect([pass.split(".").length, isSandboxPass(pass), isSandboxPassPq(pass), isSandboxPassPq(mint())]).toEqual([3, true, true, false]);
+        expect(verifySandboxPassPq(keys.public, pass, NOW + 1_000)).toEqual(verifySandboxPass(publicPem, mint(), NOW + 1_000));
+        expect(verifySandboxPassPq(keys.public, pass, NOW + SANDBOX_PASS_TTL_MS)).toBeUndefined();
+        const crossesOrg = { to: { id: "org_1", name: "Acme" } };
+        expect(verifySandboxPassPq(keys.public, mintPq({ scope: "drop", project: undefined, person: "Ada@Example.com", crossesOrg }), NOW)).toMatchObject({
+            scope: "drop",
+            person: "ada@example.com",
+            crossesOrg,
+        });
+    });
+
+    it("leaves version 1 verifying, and neither version passes for the other", () => {
+        expect(verifySandboxPass(publicPem, mint(), NOW)).toMatchObject({ from: A, to: B });
+        expect(verifySandboxPass(publicPem, mintPq(), NOW)).toBeUndefined();
+        expect(verifySandboxPassPq(keys.public, mint(), NOW)).toBeUndefined();
+    });
+
+    it("refuses another key, a tampered claim, and the same key's identity assertion renamed", () => {
+        expect(verifySandboxPassPq(hybridSigningKeyOf(newHybridSigningKey()).public, mintPq(), NOW)).toBeUndefined();
+        const [prefix, , signature] = mintPq().split(".");
+        const forged = Buffer.from(JSON.stringify({ v: 1, iss: A, name: "ops", aud: "000000000000", prj: "p", iat: NOW / 1000, exp: NOW / 1000 + 60, jti: "x" })).toString(
+            "base64url",
+        );
+        expect(verifySandboxPassPq(keys.public, `${prefix}.${forged}.${signature}`, NOW)).toBeUndefined();
+        const assertion = mintIdentityAssertionPq(keys, { sandboxId: B, email: "a@b.org", method: "email", issuedAtMs: NOW });
+        expect(verifySandboxPassPq(keys.public, assertion.replace(/^pa2/u, "sp2"), NOW)).toBeUndefined();
+    });
+
+    it("refuses to mint what version 1 refuses", () => {
+        expect(() => mintPq({ to: A })).toThrow("from one sandbox to another");
+        expect(() => mintPq({ ttlMs: SANDBOX_PASS_MAX_TTL_MS + 1 })).toThrow("lives at most");
     });
 });

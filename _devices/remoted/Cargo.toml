@@ -39,6 +39,8 @@ opus = ["cast-core/opus"]
 
 [dependencies]
 anyhow = "1"
+# Ed25519, to verify the sandbox's grant on each administrator run (src/service/admin.rs); rustls's own already.
+aws-lc-rs = "1"
 # The media socket's upgrade (cast-core serves it on axum's WebSocket), on the stream hyper already holds.
 axum = { version = "0.8", default-features = false, features = ["ws", "http1", "tokio"] }
 base64 = "0.22"
@@ -59,16 +61,21 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 log = "0.4"
 # ConPTY on Windows, openpty on Unix (wezterm's, MIT).
 portable-pty = "0.9"
-# Ed25519, to verify the sandbox's grant on each administrator run (src/service/admin.rs); rustls's own already.
-ring = "0.17"
-# ring, not the default aws-lc-rs: aws-lc needs cmake and NASM under cargo-xwin, ring builds with the C compiler alone.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# hsig/1 (Ed25519 + ML-DSA-87, docs/architecture/cryptography.md) to verify an administrator grant's post-quantum
+# signature (src/service/admin.rs), the same bytes the TypeScript suites make. On the aws-lc-rs above, so it adds no
+# crate; by path, so every build of remoted needs the repository's `_shared/pq-suite` beside `_devices/remoted`.
+pq-suite = { path = "../../_shared/pq-suite" }
+# aws-lc-rs with the hybrid post-quantum X25519MLKEM768 offered first, as the tunnel crate's relay builds it
+# (_shared/relay's README says why). aws-lc-sys builds with the C compiler alone on every target this crate ships for:
+# clang-cl under cargo-xwin with the NASM objects aws-lc-sys bundles for x86_64 Windows (no cmake, no NASM, checked
+# 2026-12-01 against aws-lc-sys 0.47), so ring's one advantage here is gone.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "io-util", "io-std", "signal", "process", "fs"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tokio-util = { version = "0.7", features = ["io"] }
 # The uplink's carrier, exactly the ingress tunnel's: its WebSocket pump and its yamux session (netd opens, we accept).

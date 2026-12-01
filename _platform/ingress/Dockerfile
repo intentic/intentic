@@ -1,11 +1,12 @@
 # syntax=docker/dockerfile:1
-# Rust ingress built against its runtime Debian; named tunnel/browser-wire/relay contexts keep the build context local.
+# Rust ingress built against its runtime Debian; named tunnel/browser-wire/relay/pq-suite contexts keep the build context local.
 # Inject config via src/config.rs; never publish the internal listener or include private signing keys. Only BUILD_ID is baked.
 # QUIC is off on Fly (README.md); on, it needs public UDP 443 on fly-global-services. Restarts drop in-memory tunnels until redial.
 FROM rust:1.98.1-slim-trixie@sha256:f47a8de237dcbb0b0ce1099901e60a89728e3d51f24e664b40e947171538ade7 AS build
 COPY --from=tunnel . /src/_sandbox/netd/crates/tunnel
 COPY --from=browser-wire . /src/_sandbox/netd/crates/browser-wire
 COPY --from=relay . /src/_shared/relay
+COPY --from=pq-suite . /src/_shared/pq-suite
 WORKDIR /src/_platform/ingress
 COPY . .
 # Cache mounts keep the registry and the incremental build across runs on the same builder.

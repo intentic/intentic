@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign } from "node:crypto";
-import { grantNonce, newSealKeyPair, unseal } from "@intentic/sandbox-contract/keyring-seal";
+import { grantNonce, newSealKeyPair, phoneFingerprint, pqPublicKey, unseal } from "@intentic/sandbox-contract/keyring-seal";
 import type { KeyringPhoneFill, KeyringPhoneKeys } from "@intentic/sandbox-contract/schemas/keyring";
 import { gitCredentialAnswer, parseGitCredential, runGitCredential } from "../git-credential/git-credential.js";
 import { encodeNativeMessage, NativeFrames, NativeMessageTooLarge } from "../native-host/framing.js";
@@ -110,7 +110,7 @@ describe("the paired phone", () => {
         expect(checkPhoneFill(phone.signer(fillAt(now - 120_000)), pin, now)).toMatchObject({ ok: false, code: "expired" });
         expect(checkPhoneFill(phone.signer(fillAt(now, { expiresAt: now + 10 * 60_000 })), pin, now)).toMatchObject({ ok: false, code: "bad-grant" });
         expect(checkPhoneFill(phone.signer(fillAt(now)), undefined, now)).toMatchObject({ ok: false, code: "not-shared" });
-        expect(presenceFingerprint(phone.keys.presence)).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/u);
+        expect(presenceFingerprint(phone.keys)).toMatch(/^[0-9A-F]{4}(-[0-9A-F]{4}){3}$/u);
     });
 
     test("paired at a yes, it fills sealed to its own key, once per request, with no prompt here", async () => {
@@ -121,7 +121,7 @@ describe("the paired phone", () => {
         const captured = await answerNative({ type: "capture", id: "c", browser: "Brave", host: "github.com", username: "radarsu", password: "github-password-1" }, askOf(h));
         expect(captured).toMatchObject({ ok: true, outcome: "saved" });
         expect(await h.keyring.handle({ op: "phone-pair", sandbox, phone: phone.keys })).toMatchObject({ ok: true });
-        expect(h.person.asked.at(-1)?.message).toContain(presenceFingerprint(phone.keys.presence));
+        expect(h.person.asked.at(-1)?.message).toContain(presenceFingerprint(phone.keys));
         const asked = h.person.asked.length;
         const signed = phone.signer(fillAt(at, { origin: { kind: "site", host: "github.com" } }));
         const answer = await h.keyring.handle({ op: "phone-fill", sandbox, fill: signed });
@@ -133,5 +133,40 @@ describe("the paired phone", () => {
         const nonce: unknown = JSON.parse(Buffer.from(signed.payload, "base64url").toString("utf8")).nonce;
         expect(unseal(phone.seal, answer.sealed, { kind: "phone", device: "pixel-8", nonce: String(nonce) })).toBe("github-password-1");
         expect(await h.keyring.handle({ op: "phone-fill", sandbox, fill: signed })).toMatchObject({ ok: false, code: "replayed" });
+    });
+
+    test("a phone paired with its post-quantum key shows the full fingerprint on both sides and is filled hybrid", async () => {
+        const h = await setUp();
+        const sandbox = fakeSandbox().url;
+        const phone = phoneKeys();
+        const keys = { ...phone.keys, sealPq: pqPublicKey(phone.seal) };
+        await answerNative({ type: "capture", id: "c", browser: "Brave", host: "github.com", username: "radarsu", password: "github-password-1" }, askOf(h));
+        const paired = await h.keyring.handle({ op: "phone-pair", sandbox, phone: keys });
+        expect(paired).toMatchObject({ ok: true, fingerprint: expect.stringMatching(/^(?:[0-9A-F]{4}-){15}[0-9A-F]{4}$/u) });
+        expect(h.person.asked.at(-1)?.message).toContain(phoneFingerprint(keys.presence, keys.seal, keys.sealPq));
+        const signed = phone.signer(fillAt(h.clock.now, { origin: { kind: "site", host: "github.com" } }));
+        const answer = await h.keyring.handle({ op: "phone-fill", sandbox, fill: signed });
+        expect(answer).toMatchObject({ ok: true, sealed: { suite: "hkem/1" } });
+    });
+
+    test("a phone paired before post-quantum keys has one pinned by its next signed fill, and a changed one is refused", async () => {
+        const h = await setUp();
+        const sandbox = fakeSandbox().url;
+        const phone = phoneKeys();
+        await answerNative({ type: "capture", id: "c", browser: "Brave", host: "github.com", username: "radarsu", password: "github-password-1" }, askOf(h));
+        await h.keyring.handle({ op: "phone-pair", sandbox, phone: phone.keys });
+        const site = { origin: { kind: "site" as const, host: "github.com" } };
+        const before = await h.keyring.handle({ op: "phone-fill", sandbox, fill: phone.signer(fillAt(h.clock.now, site)) });
+        expect(before.ok && "sealed" in before ? before.sealed.suite : "refused").toBeUndefined();
+        const sealPq = pqPublicKey(phone.seal);
+        const upgraded = await h.keyring.handle({ op: "phone-fill", sandbox, fill: phone.signer(fillAt(h.clock.now, { ...site, sealPq })) });
+        if (!upgraded.ok || !("sealed" in upgraded)) {
+            throw new Error(upgraded.ok ? "no value" : upgraded.refusal);
+        }
+        expect(upgraded.sealed.suite).toBe("hkem/1");
+        // Pinned now: hybrid even when a later request leaves it out, and another key is a change of keys.
+        expect(await h.keyring.handle({ op: "phone-fill", sandbox, fill: phone.signer(fillAt(h.clock.now, site)) })).toMatchObject({ ok: true, sealed: { suite: "hkem/1" } });
+        const otherPq = pqPublicKey({ ...phone.seal, pq: newSealKeyPair().pq });
+        expect(await h.keyring.handle({ op: "phone-fill", sandbox, fill: phone.signer(fillAt(h.clock.now, { ...site, sealPq: otherPq })) })).toMatchObject({ ok: false, code: "bad-grant" });
     });
 });

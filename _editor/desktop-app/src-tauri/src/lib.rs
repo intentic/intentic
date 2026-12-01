@@ -43,6 +43,7 @@ mod shell;
 mod shown;
 mod sidecar;
 mod state;
+mod tls;
 mod update;
 mod wake;
 mod webview_sync;
@@ -119,6 +120,8 @@ pub fn run() {
     // Before anything else: a stuck copy is cleared before the single-instance plugin would wait on it, and this
     // launch writes down how far it gets (launch.rs).
     launch::begin();
+    // Before any plugin: the updater installs ring as the process's TLS provider if it finds none (tls.rs).
+    tls::install_provider();
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         // Rust-side opening only. The plugin's default injects a click listener into EVERY webview that takes

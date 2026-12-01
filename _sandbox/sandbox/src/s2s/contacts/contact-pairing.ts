@@ -1,4 +1,4 @@
-import { normalizeAddress, speaksS2s, verifyIdentity } from "@intentic/sandbox-contract/s2s";
+import { normalizeAddress, protocolProblem, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import type {
     S2sContactScope,
     S2sGrants,
@@ -33,14 +33,16 @@ const scopeFor = (asker: S2sAsker, scope: "sandbox" | "person"): S2sContactScope
     return scope === "sandbox" ? { kind: "sandbox" } : { kind: "person", person: asker.email };
 };
 
-// The other sandbox's document, checked: it verifies, speaks s2s/1, and is not this sandbox's own.
+// The other sandbox's document, checked: it verifies, speaks s2s/2 (one still on s2s/1 is told it needs an update), and
+// is not this sandbox's own.
 const documentProblem = (document: SandboxIdentity, ours: SandboxIdentity): ContactRefusal | undefined => {
     const check = verifyIdentity(document);
     if (!check.ok) {
         return { refused: `that sandbox's identity does not verify: ${check.reason}`, status: 400 };
     }
-    if (!speaksS2s(document)) {
-        return { refused: "that sandbox does not speak s2s/1", status: 409 };
+    const protocol = protocolProblem(document);
+    if (protocol !== undefined) {
+        return { refused: protocol, status: 409 };
     }
     return document.fingerprint === ours.fingerprint ? { refused: "that is this sandbox", status: 400 } : undefined;
 };

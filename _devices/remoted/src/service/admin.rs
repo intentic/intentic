@@ -360,11 +360,18 @@ pub const POWERSHELL_FLAGS: [&str; 5] = [
 /// The programs a grant covers, by file name.
 pub const POWERSHELLS: [&str; 2] = ["pwsh.exe", "powershell.exe"];
 
-/// A grant's envelope: the payload's JSON and its Ed25519 signature, each base64url without padding.
+/// The hsig/1 domain of a grant's `sigPq` (`pq_suite::hsig` signs `"intentic-sig/1 <domain>\n" ‖ payload`): the
+/// sandbox's post-quantum signature over the same payload as `sig`.
+pub const GRANT_PQ_DOMAIN: &str = "admin-run-grant";
+
+/// A grant's envelope: the payload's JSON and its Ed25519 signature, each base64url without padding, and from a sandbox
+/// of 2026-12-01 on its hsig/1 signature (Ed25519 and ML-DSA-87) over the same payload.
 #[derive(Deserialize)]
 struct Envelope {
     payload: String,
     sig: String,
+    #[serde(default, rename = "sigPq")]
+    sig_pq: Option<String>,
 }
 
 /// What a grant says (read tolerantly: other fields are ignored).
@@ -401,6 +408,25 @@ pub fn valid_key(key: &str) -> bool {
     key.len() == 43 && URL_SAFE_NO_PAD.decode(key).is_ok_and(|k| k.len() == 32)
 }
 
+/// Whether `key` is a sandbox's hsig/1 key as `service install --trust-pq` takes it: base64url without padding (3499
+/// characters) of its Ed25519 key then its ML-DSA-87 key, 2624 bytes.
+pub fn valid_pq_key(key: &str) -> bool {
+    key.len() == 3499
+        && URL_SAFE_NO_PAD
+            .decode(key)
+            .is_ok_and(|k| k.len() == pq_suite::hsig::PUBLIC_BYTES)
+}
+
+/// The sandbox key (as [`valid_key`] takes it) that an hsig/1 key extends: its Ed25519 half. A post-quantum key is
+/// pinned for that trust entry. None for a key [`valid_pq_key`] refuses.
+pub fn classical_half(pq_key: &str) -> Option<String> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(pq_key)
+        .ok()
+        .filter(|k| k.len() == pq_suite::hsig::PUBLIC_BYTES)?;
+    Some(URL_SAFE_NO_PAD.encode(&bytes[..pq_suite::hsig::ED25519_PUBLIC_BYTES]))
+}
+
 /// Lowercase hex SHA-256 of `text`'s UTF-8.
 pub fn sha256_hex(text: &str) -> String {
     use sha2::Digest;
@@ -410,8 +436,19 @@ pub fn sha256_hex(text: &str) -> String {
         .collect()
 }
 
-/// The payload of `envelope` when its signature verifies under one of `keys` (each as [`valid_key`] takes it).
-pub fn verify_grant(envelope: &str, keys: &[String]) -> Result<GrantPayload, String> {
+/// The payload of `envelope` when its signature verifies under one of `keys` (each as [`valid_key`] takes it) and, where
+/// `pq_keys` pins a post-quantum key for that key (one whose Ed25519 half it is, [`classical_half`]), its `sigPq`
+/// verifies under one of those too.
+///
+/// THE NO-DOWNGRADE RULE for an administrator grant, the one the sandbox contract's `policy/keyring-seal.ts` states as
+/// rule (d): once a sandbox's hsig/1 key is pinned, a grant from it with no `sigPq`, or one that does not verify, is
+/// refused, so the Ed25519 signature alone no longer runs anything as administrator. A `sigPq` from a sandbox with no
+/// post-quantum key pinned is not read: an install before 2026-12-01 pinned none, and its grants still run.
+pub fn verify_grant(
+    envelope: &str,
+    keys: &[String],
+    pq_keys: &[String],
+) -> Result<GrantPayload, String> {
     let envelope: Envelope =
         serde_json::from_str(envelope).map_err(|_| "the grant is not a grant's envelope")?;
     let payload = URL_SAFE_NO_PAD
@@ -426,18 +463,41 @@ pub fn verify_grant(envelope: &str, keys: &[String]) -> Result<GrantPayload, Str
     signed.extend_from_slice(GRANT_DOMAIN);
     signed.push(0);
     signed.extend_from_slice(&payload);
-    let verified = keys.iter().any(|key| {
+    let signer = keys.iter().find(|key| {
         URL_SAFE_NO_PAD.decode(key).is_ok_and(|key| {
-            ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, key)
+            // allow(crypto-primitives): the Ed25519 sig every grant carries: a pin from before 2026-12-01 takes it alone, and once an hsig/1 key is pinned sigPq must verify too (rule (d))
+            aws_lc_rs::signature::UnparsedPublicKey::new(&aws_lc_rs::signature::ED25519, key)
                 .verify(&signed, &sig)
                 .is_ok()
         })
     });
-    if !verified {
+    let Some(signer) = signer else {
         return Err(format!(
             "the grant is not signed by a sandbox this service trusts ({} pinned): set the service up again from the sandbox that asks",
             keys.len()
         ));
+    };
+    let pinned: Vec<Vec<u8>> = pq_keys
+        .iter()
+        .filter(|pq| classical_half(pq).as_deref() == Some(signer.as_str()))
+        .filter_map(|pq| URL_SAFE_NO_PAD.decode(pq).ok())
+        .collect();
+    if !pinned.is_empty() {
+        let sig_pq = envelope
+            .sig_pq
+            .as_deref()
+            .ok_or("the grant carries no post-quantum signature, though this service pinned the sandbox's post-quantum key: the sandbox that asks is older than the key it pinned")?;
+        let sig_pq = URL_SAFE_NO_PAD
+            .decode(sig_pq)
+            .ok()
+            .filter(|s| s.len() == pq_suite::hsig::SIG_BYTES)
+            .ok_or("the grant's post-quantum signature is not 4691 bytes of base64url")?;
+        if !pinned
+            .iter()
+            .any(|key| pq_suite::hsig::verify(GRANT_PQ_DOMAIN, &payload, &sig_pq, key))
+        {
+            return Err("the grant's post-quantum signature is not the sandbox's".into());
+        }
     }
     serde_json::from_slice(&payload).map_err(|_| "the grant's payload does not parse".into())
 }
@@ -522,14 +582,17 @@ pub fn inside(path: &str, folders: &[String]) -> bool {
 /// The keys a service pinned and the nonces grants have used: what each run is checked against.
 pub struct Grants {
     keys: Vec<String>,
+    /// The sandboxes' hsig/1 keys pinned beside `keys` (`--trust-pq`), each binding the key its Ed25519 half is.
+    pq_keys: Vec<String>,
     /// Each nonce used, until its grant's expiry (when it could no longer pass anyway).
     used: Mutex<HashMap<String, u64>>,
 }
 
 impl Grants {
-    pub fn new(keys: Vec<String>) -> Grants {
+    pub fn new(keys: Vec<String>, pq_keys: Vec<String>) -> Grants {
         Grants {
             keys,
+            pq_keys,
             used: Mutex::new(HashMap::new()),
         }
     }
@@ -557,7 +620,7 @@ impl Grants {
                 why: "this service was set up before administrator runs were signed, or by another sandbox: set it up again from the sandbox that asks".into(),
             });
         }
-        let payload = verify_grant(grant, &self.keys).map_err(refused)?;
+        let payload = verify_grant(grant, &self.keys, &self.pq_keys).map_err(refused)?;
         check_payload(&payload, now_ms).map_err(refused)?;
         check_command(&payload, program, args).map_err(refused)?;
         let mut used = self
@@ -914,7 +977,7 @@ mod tests {
     }
 
     fn grants() -> Grants {
-        Grants::new(vec![KEY.to_owned()])
+        Grants::new(vec![KEY.to_owned()], Vec::new())
     }
 
     /// The envelope with its payload replaced, its signature left as it was.
@@ -930,7 +993,7 @@ mod tests {
             sha256_hex(SCRIPT),
             "f18ad9dcb02fccf0166beea59abd9e32541e82cb2567cd03959bda808b14d7be"
         );
-        let payload = verify_grant(ENVELOPE, &[KEY.to_owned()]).unwrap();
+        let payload = verify_grant(ENVELOPE, &[KEY.to_owned()], &[]).unwrap();
         assert_eq!(
             payload,
             serde_json::from_str::<GrantPayload>(PAYLOAD).unwrap()
@@ -964,14 +1027,14 @@ mod tests {
         let at = payload.len() - 2;
         payload[at] = b'1';
         let tampered = with_payload(&payload);
-        assert!(verify_grant(&tampered, &[KEY.to_owned()]).is_err());
+        assert!(verify_grant(&tampered, &[KEY.to_owned()], &[]).is_err());
         let refusal = grants()
             .admit(Some(&tampered), PWSH, &invocation(SCRIPT), NOW)
             .unwrap_err();
         assert_eq!(refusal.reason, reason::REFUSED);
         assert!(refusal.why.contains("not signed"), "{}", refusal.why);
         // The signed payload put back the same way verifies: only that byte made the difference.
-        assert!(verify_grant(&with_payload(PAYLOAD.as_bytes()), &[KEY.to_owned()]).is_ok());
+        assert!(verify_grant(&with_payload(PAYLOAD.as_bytes()), &[KEY.to_owned()], &[]).is_ok());
     }
 
     #[test]
@@ -980,11 +1043,11 @@ mod tests {
         other[0] ^= 1;
         let other = URL_SAFE_NO_PAD.encode(other);
         assert!(valid_key(&other));
-        let refusal = Grants::new(vec![other.clone()])
+        let refusal = Grants::new(vec![other.clone()], Vec::new())
             .admit(Some(ENVELOPE), PWSH, &invocation(SCRIPT), NOW)
             .unwrap_err();
         assert_eq!(refusal.reason, reason::REFUSED);
-        let both = Grants::new(vec![other, KEY.to_owned()]);
+        let both = Grants::new(vec![other, KEY.to_owned()], Vec::new());
         assert_eq!(
             both.admit(Some(ENVELOPE), PWSH, &invocation(SCRIPT), NOW),
             Ok(())
@@ -1079,7 +1142,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(none.reason, reason::REFUSED);
         assert_eq!(none.why, "a run as administrator needs the sandbox's grant");
-        let unpinned = Grants::new(Vec::new())
+        let unpinned = Grants::new(Vec::new(), Vec::new())
             .admit(Some(ENVELOPE), PWSH, &invocation(SCRIPT), NOW)
             .unwrap_err();
         assert_eq!(unpinned.reason, reason::UNTRUSTED);
@@ -1097,6 +1160,166 @@ mod tests {
         assert!(!valid_key(&KEY.replace('-', "+")));
         assert!(!valid_key(&URL_SAFE_NO_PAD.encode([0u8; 31])));
         assert!(!valid_key(""));
+    }
+
+    // The same grant signed both ways, the hsig/1 `sigPq` beside `sig`: golden/admin-grant.json, which the contract's
+    // signer writes (scripts/write-admin-grant-golden.mjs) and its test holds itself to. Its key and payload are KEY's and
+    // PAYLOAD's above.
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Hybrid {
+        public_key: String,
+        public_key_pq: String,
+        signed: HybridSigned,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct HybridSigned {
+        payload: String,
+        sig: String,
+        sig_pq: String,
+    }
+
+    fn hybrid() -> Hybrid {
+        serde_json::from_str(include_str!(
+            "../../../../_shared/sandbox-contract/golden/admin-grant.json"
+        ))
+        .unwrap()
+    }
+
+    /// The hybrid grant's envelope with `sig_pq` in place of its own (None: without one).
+    fn hybrid_envelope(signed: &HybridSigned, sig_pq: Option<&str>) -> String {
+        match sig_pq {
+            Some(sig_pq) => {
+                serde_json::json!({ "payload": signed.payload, "sig": signed.sig, "sigPq": sig_pq })
+            }
+            None => serde_json::json!({ "payload": signed.payload, "sig": signed.sig }),
+        }
+        .to_string()
+    }
+
+    /// `key` (base64url) with one byte flipped.
+    fn flipped(key: &str, at: usize) -> String {
+        let mut bytes = URL_SAFE_NO_PAD.decode(key).unwrap();
+        bytes[at] ^= 1;
+        URL_SAFE_NO_PAD.encode(bytes)
+    }
+
+    #[test]
+    fn a_hybrid_grant_runs_with_its_post_quantum_key_pinned_or_without() {
+        let h = hybrid();
+        assert_eq!(h.public_key, KEY);
+        assert!(valid_pq_key(&h.public_key_pq));
+        assert_eq!(classical_half(&h.public_key_pq).as_deref(), Some(KEY));
+        let full = hybrid_envelope(&h.signed, Some(&h.signed.sig_pq));
+        let pinned = Grants::new(vec![KEY.to_owned()], vec![h.public_key_pq.clone()]);
+        assert_eq!(
+            pinned.admit(Some(&full), PWSH, &invocation(SCRIPT), NOW),
+            Ok(())
+        );
+        // An install from before pinned no post-quantum key: `sigPq` is not read, and the grant runs as it always did.
+        assert_eq!(
+            grants().admit(Some(&full), PWSH, &invocation(SCRIPT), NOW),
+            Ok(())
+        );
+        // The signature is bound to its domain: the same bytes do not verify as a keyring grant's.
+        let payload = URL_SAFE_NO_PAD.decode(&h.signed.payload).unwrap();
+        let sig_pq = URL_SAFE_NO_PAD.decode(&h.signed.sig_pq).unwrap();
+        let key = URL_SAFE_NO_PAD.decode(&h.public_key_pq).unwrap();
+        assert!(pq_suite::hsig::verify(
+            GRANT_PQ_DOMAIN,
+            &payload,
+            &sig_pq,
+            &key
+        ));
+        assert!(!pq_suite::hsig::verify(
+            "keyring-grant",
+            &payload,
+            &sig_pq,
+            &key
+        ));
+    }
+
+    #[test]
+    fn once_its_post_quantum_key_is_pinned_a_sandbox_signs_with_it_or_runs_nothing() {
+        let h = hybrid();
+        let pinned = || Grants::new(vec![KEY.to_owned()], vec![h.public_key_pq.clone()]);
+        let refuse = |envelope: &str| {
+            pinned()
+                .admit(Some(envelope), PWSH, &invocation(SCRIPT), NOW)
+                .unwrap_err()
+        };
+        // The classical envelope of the same grant: its Ed25519 signature verifies, and is no longer enough.
+        let bare = refuse(&hybrid_envelope(&h.signed, None));
+        assert_eq!(bare.reason, reason::REFUSED);
+        assert!(
+            bare.why.contains("no post-quantum signature"),
+            "{}",
+            bare.why
+        );
+        assert!(refuse(ENVELOPE).why.contains("no post-quantum signature"));
+        // A changed byte in either half of `sigPq`, or one of another length.
+        let last = pq_suite::hsig::SIG_BYTES - 1;
+        for at in [0, pq_suite::hsig::ED25519_SIG_BYTES, last] {
+            let changed = refuse(&hybrid_envelope(
+                &h.signed,
+                Some(&flipped(&h.signed.sig_pq, at)),
+            ));
+            assert_eq!(
+                changed.why,
+                "the grant's post-quantum signature is not the sandbox's"
+            );
+        }
+        assert!(
+            refuse(&hybrid_envelope(&h.signed, Some("AAAA")))
+                .why
+                .contains("4691 bytes")
+        );
+        // A changed payload byte fails the Ed25519 signature first, as it always did.
+        assert!(refuse(&with_payload(b"{}")).why.contains("not signed"));
+    }
+
+    #[test]
+    fn a_post_quantum_key_binds_only_the_key_it_extends() {
+        let h = hybrid();
+        let bare = hybrid_envelope(&h.signed, None);
+        let full = hybrid_envelope(&h.signed, Some(&h.signed.sig_pq));
+        // Another sandbox's post-quantum key (another Ed25519 half) asks nothing of grants KEY signs.
+        let others = flipped(&h.public_key_pq, 0);
+        assert_ne!(classical_half(&others).as_deref(), Some(KEY));
+        let unrelated = Grants::new(vec![KEY.to_owned()], vec![others]);
+        assert_eq!(
+            unrelated.admit(Some(&bare), PWSH, &invocation(SCRIPT), NOW),
+            Ok(())
+        );
+        // Another ML-DSA key pinned for KEY binds it: a grant must verify under one pinned for it.
+        let wrong = flipped(&h.public_key_pq, pq_suite::hsig::ED25519_PUBLIC_BYTES + 7);
+        assert_eq!(classical_half(&wrong).as_deref(), Some(KEY));
+        let refusal = Grants::new(vec![KEY.to_owned()], vec![wrong.clone()])
+            .admit(Some(&full), PWSH, &invocation(SCRIPT), NOW)
+            .unwrap_err();
+        assert_eq!(
+            refusal.why,
+            "the grant's post-quantum signature is not the sandbox's"
+        );
+        let both = Grants::new(vec![KEY.to_owned()], vec![wrong, h.public_key_pq.clone()]);
+        assert_eq!(
+            both.admit(Some(&full), PWSH, &invocation(SCRIPT), NOW),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn a_pinned_post_quantum_key_is_3499_characters_of_base64url_of_2624_bytes() {
+        let key = hybrid().public_key_pq;
+        assert_eq!(key.len(), 3499);
+        assert!(valid_pq_key(&key));
+        assert!(!valid_pq_key(&key[..3498]));
+        assert!(!valid_pq_key(&format!("{key}=")));
+        assert!(!valid_pq_key(KEY));
+        assert!(!valid_pq_key(""));
+        assert_eq!(classical_half(KEY), None);
     }
 
     #[test]

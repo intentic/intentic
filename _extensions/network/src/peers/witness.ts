@@ -1,5 +1,5 @@
 import type { IdentityReach } from "@intentic/extension-api";
-import { HybridSigSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sSignatureSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { CheckpointSchema } from "../log/checkpoint.js";
 import { fromBase64, toBase64, verifyConsistency } from "../log/merkle.js";
@@ -21,7 +21,7 @@ const WITNESS_LOGS_MAX = 5000;
 export const WitnessRequestSchema = z.object({ address: z.string().min(1).max(260), checkpoint: CheckpointSchema });
 
 const CosignatureSchema = z.object({ origin: z.string(), size: z.number().int().min(0), root: z.string(), cosignedAt: z.iso.datetime() });
-export const WitnessAnswerSchema = z.object({ cosignature: CosignatureSchema, sig: HybridSigSchema, fingerprint: z.string() });
+export const WitnessAnswerSchema = z.object({ cosignature: CosignatureSchema, sig: S2sSignatureSchema, fingerprint: z.string() });
 export type WitnessAnswer = z.infer<typeof WitnessAnswerSchema>;
 
 export interface WitnessDeps {

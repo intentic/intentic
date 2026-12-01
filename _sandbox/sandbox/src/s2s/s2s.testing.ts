@@ -8,6 +8,7 @@ import { serve, type ServerType } from "@hono/node-server";
 import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { RawRouteKey } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import type { TxtAnswer } from "@intentic/sandbox-contract/s2s";
+import type { S2sPublicKeysV2, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { type Handler, Hono } from "hono";
 import type { AppEnv } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
@@ -33,6 +34,14 @@ import { hostUrl, identityFetcher } from "./s2s-wiring.js";
 // the suite's. Every outgoing request goes through `intercept` first, so a suite can stand in for the edge (a 503 while
 // a sandbox wakes) or watch the `?wake=` an attempt carried. The identity can be swapped for a fresh one (`loseKeys`), as
 // a sandbox whose volume was lost. Integration suites only: it opens a port and temp directories.
+
+// A pinned document's s2s/2 keys, which a suite seals or opens a session to by hand; an s2s/1 one has none to give.
+export const keysV2Of = (document: SandboxIdentity): S2sPublicKeysV2 => {
+    if (document.v !== 2) {
+        throw new Error(`${document.host}'s document is s2s/1: nothing is sealed to it`);
+    }
+    return document.keys;
+};
 
 // What a request carries: anything JSON.stringify takes, typed by the schema each suite builds it from.
 export type RequestBody = Parameters<typeof JSON.stringify>[0];

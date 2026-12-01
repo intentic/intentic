@@ -37,6 +37,7 @@ import { forgetHostedImage } from "./build/hosted-image.js";
 import { HostedImageKept, HostedMachineBusy, probeConfig, STATE_PROBE_ENV } from "./gate/state-gate.js";
 import { CLEAR_STATE_PLAN, type FakeFly, type FakeFlyCall, type FakeFlyMachine, installFakeFly } from "@intentic/testing/fly-fake";
 import { checkingIn, fakeGateRecord, fakeHostedAppLock, healthAnswer, machineAnswers, testIngressConfig } from "../../testing.js";
+import { identityKeyPqOf, ingressKeyPqOf } from "../../token-signing/hybrid-keys.js";
 import { DAEMON_HEALTH_COMMAND } from "./gate/daemon-health.js";
 import { createApp } from "../../app.js";
 import { RECOVERY_WINDOW_MS } from "../../durations.js";
@@ -386,6 +387,11 @@ describe(`provisionHosted`, () => {
             sandboxIdFromToken(`t0k3n`),
         );
         expect(machine.config.env[`INGRESS_URL`]).toBe(testIngressConfig.url);
+        // Both hybrid keys' public halves (hybrid-keys.ts), so a daemon new enough verifies ot2, pa2 and sp2 from its first boot.
+        expect([machine.config.env[`PLATFORM_PUBLIC_KEY_PQ`], machine.config.env[`PLATFORM_IDENTITY_KEY_PQ`]]).toEqual([
+            ingressKeyPqOf(config()),
+            identityKeyPqOf(config()),
+        ]);
         // No front door: the edge terminates TLS itself, so the tunnel is the only way in and no Fly proxy routes here.
         expect(machine.config).not.toHaveProperty(`services`);
         expect(machine.config).not.toHaveProperty(`checks`);

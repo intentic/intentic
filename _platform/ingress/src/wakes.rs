@@ -20,11 +20,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use aws_lc_rs::digest::{SHA256, digest};
 use bytes::Bytes;
 use http::{Method, Request, StatusCode, header};
 use http_body_util::{BodyExt, Full, Limited};
 use percent_encoding::percent_decode_str;
-use ring::digest::{SHA256, digest};
 use serde::Deserialize;
 
 use crate::platform::{self, PlatformPoster};

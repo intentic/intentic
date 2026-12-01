@@ -12,6 +12,10 @@ How the tunnel's two Rust ends relay HTTP: one body type, one list of what never
   request and as h2 and h3 carry it; only an origin-form h1 request is routed by its `Host`.
 - `HOP_BY_HOP` is RFC 9110's connection management plus h2c's `http2-settings`; `host` is not in it, since it names
   the target end to end. `strip_hop_by_hop` also drops whatever `Connection` names.
+- `tls::provider` is the crypto every TLS and QUIC end of the tunnel builds with: aws-lc-rs, whose key exchange offers
+  the hybrid post-quantum X25519MLKEM768 first and X25519, P-256 and P-384 after it for a peer without ML-KEM. Decided
+  2026-12-01 against staying on ring, which has no ML-KEM: a classical handshake recorded today could be decrypted by a
+  future quantum computer. Every crate that builds this one by path selects aws-lc-rs too, so no binary carries both.
 - Nothing here knows about sandboxes, grants or previews: those are the edge's and netd's.
 
 ## Key files

@@ -22,6 +22,7 @@ import { ingressEnabled, sandboxHostname } from "./sandbox/reachability.js";
 import { DaemonVersionSchema } from "./sandbox/daemon-version.js";
 import { identityField, isTombstoned } from "./sandbox/recovery.js";
 import { identityKeyOf } from "./sign-in.js";
+import { identityKeyPqOf } from "./token-signing/hybrid-keys.js";
 import { announcedCopyOf, noteAnnounce, seenCopiesOf } from "./sandbox/announce/announce-copies.js";
 import { announcedRow } from "./sandbox/announce/announce-row.js";
 import { announceActive } from "./sandbox/active/active-host-announce.js";
@@ -311,7 +312,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
             );
         }
         // What it writes, the moments written once among it (announce-row.ts).
-        const heard = { daemonUrl, version: version.success ? version.data : null, firstTurnAt: body.firstTurnAt, copies };
+        const heard = { daemonUrl, version: version.success ? version.data : null, firstTurnAt: body.firstTurnAt, copies, tokens: body.tokens };
         const announced = await prisma.sandbox.updateMany({
             where: { id: sandbox.id, tokenDigest: sha256Hex(token) },
             data: announcedRow(sandbox, heard, now),
@@ -321,13 +322,14 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
         }
         // A daemon that announces is awake: nothing it let the platform hold while it slept is held any longer (2026-11-27).
         await releaseSleepWatches(prisma, sandbox.id);
-        // With the identity key for the platform's assertions (sign-in.ts), the row's id for opening it offline, the digest
+        // With the identity keys for the platform's assertions (sign-in.ts, hybrid-keys.ts), the row's id for opening it offline, the digest
         // of its name and logo (ingress-schemas.ts), and whether this copy is the one that runs it (active-host-announce.ts).
         return kit.answer({
             ok: true as const,
             ...(await identityField(prisma)),
             platformId: sandbox.id,
             identityKey: identityKeyOf(config),
+            identityKeyPq: identityKeyPqOf(config),
             presentationDigest: await presentationDigest(sandbox.name, sandbox.image),
             ...(await announceActive(prisma, { sandbox, copy, body, now, logger: c.get(`logger`) })),
         });

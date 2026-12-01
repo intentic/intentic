@@ -42,7 +42,7 @@ export const sendSandboxCapture = async (link: Pick<KeyringLink, "computers" | "
     const answer = await link.passwords.capture(target.machine, {
         origin: capture.origin,
         ...opt("username", capture.username),
-        sealed: seal(target.inbox, capture.value, { kind: "capture", via, at }),
+        sealed: seal({ key: target.inbox, pq: target.inboxPq }, capture.value, { kind: "capture", via, at }),
         source: "terminal",
         via,
         kind: "password",

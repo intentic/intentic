@@ -10,6 +10,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow.workspace = true
+aws-lc-rs.workspace = true
 browser-wire.workspace = true
 bytes.workspace = true
 flate2.workspace = true
@@ -26,8 +27,6 @@ memchr.workspace = true
 pin-project-lite.workspace = true
 relay.workspace = true
 quinn.workspace = true
-# HMAC-SHA256 for the preview guard's pass (src/guard.rs); already built for rustls.
-ring = "0.17"
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -42,5 +41,5 @@ webpki-roots.workspace = true
 
 [dev-dependencies]
 base64 = "0.23"
-rcgen = "0.14"
+rcgen.workspace = true
 vt100 = "0.16"

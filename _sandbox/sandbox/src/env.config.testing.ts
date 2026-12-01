@@ -27,7 +27,7 @@ export const testConfig: Config = {
     hostPlatform: "",
     hostLabel: "",
     webOrigin: "",
-    platform: { url: "", publicKey: "", identityKey: "" },
+    platform: { url: "", publicKey: "", identityKey: "", publicKeyPq: "", identityKeyPq: "" },
     intenticAgentTools: "",
     claudeCodeOauthToken: "",
     anthropicApiKey: "",

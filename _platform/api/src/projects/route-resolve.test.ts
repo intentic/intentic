@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@intentic/prisma";
-import { verifySandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
+import { verifySandboxPass, verifySandboxPassPq } from "@intentic/sandbox-contract/sandbox-pass";
 import { Hono } from "hono";
 import { type Logger, pino } from "pino";
 import { z } from "zod";
 import { type Config, configSchema } from "../config.js";
 import { identityKeyOf } from "../sign-in.js";
+import { identitySigningKeyPqOf } from "../token-signing/hybrid-keys.js";
 import { projectsHttpRoutes } from "./projects.routes.js";
 
 // Routing as a person: the asking sandbox may only name its own people, toward sandboxes those people already reach,
@@ -42,6 +43,8 @@ interface Box {
     members: { email: string; acceptedAt: Date | null }[];
     removedAt?: Date;
     org?: { id: string; name: string };
+    // What its daemon said on its last announce that it verifies; none unless the case says.
+    daemonTokens?: string[];
 }
 const url = (tunnel: string) => `https://sandbox-${tunnel}.sbx.test`;
 // Ada owns ops and app; Bob owns billing and lab, and gave Ada a place on billing (accepted) and on lab (not accepted);
@@ -59,6 +62,7 @@ const BOXES: Box[] = [
         token: `tok-billing`,
         members: [{ email: `ada@x.test`, acceptedAt: NOW }],
         org: { id: `org_acme`, name: `Acme` },
+        daemonTokens: [`pa2`, `sp2`, `ot2`],
     },
     { id: `s4`, ownerEmail: `bob@x.test`, ownerId: `bob`, tunnelId: `dddddddddddd`, name: `lab`, daemonUrl: url(`dddddddddddd`), token: `tok-lab`, members: [{ email: `ada@x.test`, acceptedAt: null }] },
     { id: `s5`, ownerEmail: `bob@x.test`, ownerId: `bob`, tunnelId: `eeeeeeeeeeee`, name: `App`, daemonUrl: url(`eeeeeeeeeeee`), token: `tok-bobapp`, members: [{ email: `ada@x.test`, acceptedAt: NOW }] },
@@ -114,7 +118,7 @@ const matches = (box: Box, where: Where): boolean =>
                 throw new Error(`the fake does not read ${key}`);
         }
     });
-const target = (box: Box) => ({ id: box.id, tunnelId: box.tunnelId, name: box.name, daemonUrl: box.daemonUrl, org: box.org ?? null });
+const target = (box: Box) => ({ id: box.id, tunnelId: box.tunnelId, name: box.name, daemonUrl: box.daemonUrl, daemonTokens: box.daemonTokens ?? [], org: box.org ?? null });
 
 // SAFETY: only the delegates route-resolve.ts calls, each answering in the shape its `select` asks for.
 const fakePrisma = (): PrismaClient =>
@@ -152,7 +156,10 @@ const client = () => {
         return { status: response.status, body: AnswerSchema.parse(await response.json()) };
     };
 };
-const passOf = (body: Record<string, unknown>) => verifySandboxPass(identityKeyOf(config), String(body[`pass`]), NOW.getTime());
+// Either version, each with its own key: billing's daemon verifies sp2 and is handed one, every other sp1.
+const passOf = (body: Record<string, unknown>) =>
+    verifySandboxPass(identityKeyOf(config), String(body[`pass`]), NOW.getTime()) ??
+    verifySandboxPassPq(identitySigningKeyPqOf(config).public, String(body[`pass`]), NOW.getTime());
 
 describe(`routing as a person`, () => {
     it(`reaches another owner's sandbox the person accepted a place on, and the pass says the scope and the person`, async () => {
@@ -161,6 +168,7 @@ describe(`routing as a person`, () => {
         expect(answer.body).toMatchObject({ scope: `drop`, sandboxId: `cccccccccccc`, name: `billing`, crossesOrg: { to: { id: `org_acme`, name: `Acme` } } });
         expect(answer.body).not.toHaveProperty(`project`);
         expect(passOf(answer.body)).toMatchObject({ from: `aaaaaaaaaaaa`, to: `cccccccccccc`, scope: `drop`, person: `ada@x.test` });
+        expect(String(answer.body[`pass`]).startsWith(`sp2.`)).toBe(true);
     });
 
     it(`refuses a person who is not on the asking sandbox, and a place never accepted`, async () => {

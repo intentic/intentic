@@ -1,6 +1,6 @@
 import { keySetFor } from "@intentic/sandbox-contract/protocol/s2s/s2s.testing";
 import { type ResolvedAddress, sealEnvelope, signIdentity, vouchFor } from "@intentic/sandbox-contract/s2s";
-import { S2sGrantsSchema, type S2sEnvelope, type S2sPayload, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sGrantsSchema, type S2sEnvelopeV2, type S2sPayload, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../auth/auth.js";
 import { type AdmissionDeps, createAdmission, IDENTITY_FETCHES_PER_MINUTE, windowLimiter } from "./admission.js";
 import { type ContactRow, sameScope } from "./contacts/contacts-store.js";
@@ -80,7 +80,7 @@ const message: S2sPayload = { kind: "message", text: "hello", attachments: [] };
 
 const seal = (
     over: { kind?: S2sPayload["kind"]; payload?: S2sPayload; to?: string; hops?: number; as?: string; sender?: typeof aKeys; from?: string; sentAt?: number } = {},
-): S2sEnvelope =>
+): S2sEnvelopeV2 =>
     sealEnvelope({
         addressing: { from: over.from ?? A, to: over.to ?? B, kind: over.kind ?? "message", hops: over.hops ?? 0, sentAt: over.sentAt ?? 1, as: over.as },
         payload: over.payload ?? message,
@@ -89,7 +89,7 @@ const seal = (
     });
 
 // The same envelope with another envelope's signature: what a forger or a corrupted body looks like.
-const forged = (envelope: S2sEnvelope): S2sEnvelope => ({ ...envelope, sig: seal({ payload: { kind: "message", text: "other", attachments: [] } }).sig });
+const forged = (envelope: S2sEnvelopeV2): S2sEnvelopeV2 => ({ ...envelope, sig: seal({ payload: { kind: "message", text: "other", attachments: [] } }).sig });
 
 test("the recipient is checked before anything else: another address or key is refused even for an id already seen", async () => {
     const envelope = seal({ to: "c.example" });

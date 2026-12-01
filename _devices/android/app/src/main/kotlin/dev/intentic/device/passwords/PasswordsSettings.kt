@@ -19,4 +19,14 @@ class PasswordsSettings(private val kv: KeyValue) {
     fun setPaired(keyringDevice: String, paired: Boolean) {
         kv.putBoolean("passwords.paired.$keyringDevice", paired)
     }
+
+    /**
+     * Whether that computer's keyring has sealed a fill to this phone hybrid (the no-downgrade rule, `keyring-seal.ts`):
+     * from then on a classical answer from it is refused, and the phone stops sending its `sealPq`, which it has pinned.
+     */
+    fun sealsHybrid(keyringDevice: String): Boolean = kv.getBoolean("passwords.paired.$keyringDevice.hybrid", false)
+
+    fun setSealsHybrid(keyringDevice: String) {
+        kv.putBoolean("passwords.paired.$keyringDevice.hybrid", true)
+    }
 }

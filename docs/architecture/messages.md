@@ -53,36 +53,57 @@ re-sends their own words; nothing crosses between daemons), the fleet CLI and wa
 
 ## Identity
 
-**The key set.** Each sandbox holds one current key set: Ed25519 and ML-DSA-65 for signatures, X25519 and ML-KEM-768
-for key agreement. Every signature is hybrid (both algorithms, both must verify) and every key agreement combines both
-shared secrets, so the scheme holds while either family does. The primitives are the `@noble` libraries
-(`post-quantum`, `curves`, `ciphers`, `hashes`), which behave the same under Node, Bun and the browser; Bun has no ML-KEM
-`encapsulate`, so `node:crypto` would split the code by runtime. Measured on Node 24 with `node:crypto`: ML-DSA-65 signs
-in 0.7 ms and verifies in 0.13 ms; the noble implementation is slower and still well under a message's network time.
+**The key set.** Each sandbox holds one current key set of the protocol `s2s/2` (2026-12-01), built on the crypto suites
+([cryptography.md](cryptography.md)): an `hsig/1` key to sign (Ed25519 and ML-DSA-87) and an `hkem/1` key to agree keys
+(X25519 and ML-KEM-1024, both secrets into one HKDF-SHA256 key). Every signature is hybrid (both algorithms, both must
+verify) and every key agreement combines both shared secrets, so the scheme holds while either family does. On the wire
+each key and signature is one string of bytes, the classical half first (`keys: { hsig, hkem }`, `sig: { hsig }`). The
+primitives are the `@noble` libraries (`post-quantum`, `curves`, `ciphers`, `hashes`), which behave the same under Node,
+Bun and the browser; Bun has no ML-KEM `encapsulate`, so `node:crypto` would split the code by runtime.
+[`keys.ts`](../../_shared/sandbox-contract/src/protocol/s2s/keys.ts) keeps a key set as its two seeds (64 and 96 bytes)
+and derives the rest through the suites.
+
+- **`s2s/1`, read only.** The protocol before it (Ed25519 and ML-DSA-65, X25519 and ML-KEM-768, four seeds, `isk1:`)
+  is still read and never written: a document, a `prev` vouch or an attestation it signed still verifies, and an envelope
+  kept at rest still opens with the body key it was opened with on arrival. A sandbox whose current key set is an `s2s/1`
+  one moves onto `s2s/2` by itself on the first need after the update: it makes a fresh `s2s/2` set, the old set vouching
+  for it as a rotation's `prev` (signed as `s2s/1` signed, the one thing still signed under it, so a contact that pinned
+  the `isk1:` key follows), keeps the old set among its previous ones, and tells its contacts with `identity.rotated`. An
+  `s2s/1` envelope or session request arriving is refused (`malformed`, saying the sending sandbox needs an update); a
+  sandbox whose document lists only `s2s/1` resolves as `too_old`, in the same words; and the outbox holds what waits for
+  a contact still pinned under `s2s/1` until the document its address serves is an `s2s/2` one it can follow
+  ([`contact-protocol.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-protocol.ts)).
 
 - The secret halves live in the auth root (`sandbox-identity.json`, mode 0600, classified in `AUTH_STATE_FILES`), out
   of every agent's reach, and sealed under the sandbox's at-rest key when it has one (`AT_REST_STORES`; without the key
   the file is refused, never replaced). The file keeps the previous key sets too (at most three), so an envelope sealed to a key just
   rotated away still opens.
-- **The identity document** (`SandboxIdentitySchema`) is public: the sandbox id, its display name, its current host,
-  the own domains it has verified, the four public keys, the fingerprint, an optional recovery fingerprint, the
-  protocols it speaks (`s2s/1`), when it was issued, an optional `prev`, the attestations it carries when it has any
-  ([Attestations](#attestations)) and its own hybrid signature. `prev` is a
+- **The identity document** (`SandboxIdentitySchema`, a union by `v` of `SandboxIdentityV2Schema` and the `s2s/1`
+  `SandboxIdentityV1Schema`) is public: `v: 2`, the sandbox id, its display name, its current host, the own domains it
+  has verified, the public keys, the fingerprint, an optional recovery fingerprint, the protocols it speaks (`s2s/2`),
+  when it was issued, an optional `prev`, the attestations it carries when it has any ([Attestations](#attestations))
+  and its own hybrid signature. `prev` is a
   standing vouch, not a signature over the document: the previous key (or the recovery key) signs
   `{sandbox, successor fingerprint, by, fingerprint, at}`, so a recovered sandbox, which never keeps the recovery
-  secret, can still re-sign its document later (to add a domain). Bytes are signed in canonical JSON (keys sorted, no
-  whitespace), each behind a domain prefix (`intentic-s2s/1 <identity|identity-prev|envelope|session|attestation>\n`),
-  so a signature made for one purpose never verifies for another.
-- **The fingerprint** is `isk1:` and the base32 of the SHA-256 over the canonical public keys. It is what a person
-  compares and what a contact pins.
+  secret, can still re-sign its document later (to add a domain). An `s2s/2` document's `prev` may be an `s2s/2` key's,
+  an `s2s/2` recovery key's, or an `s2s/1` key's or recovery key's, each signed as its own version signs. Bytes are
+  signed in canonical JSON (keys sorted, no whitespace), as `hsig/1` signs them under the domain
+  `s2s/2:<identity|identity-prev|envelope|session|attestation>` (`intentic-sig/1 s2s/2:<domain>\n` before the
+  message; `s2s/1` used the prefix `intentic-s2s/1 <domain>\n`), so a signature made for one purpose never verifies for
+  another. A document is read up to 160 KiB (`S2S_IDENTITY_V2_MAX_BYTES`): the fullest one, with a recovery key's
+  `prev` and four attestations, comes to about 112 KB.
+- **The fingerprint** is `isk2:` (an `s2s/1` key set's: `isk1:`) and the base32 of the SHA-256 over the canonical public
+  keys. It is what a person compares and what a contact pins.
 - **Served** at `GET /s2s/identity` (`auth: "door"`, no credential). Answering it at all is how a far daemon says it
   speaks this protocol; a daemon from before answers 401 `unauthorized`, the existing "too old for the door" signal.
 - **Signing for an extension** (2026-11-28). An extension that declares `permissions.identity: ["sign"]` has the daemon
   sign a JSON record as this sandbox (`api.identity.sign`, `POST /extension/identity/sign`), and never holds the key.
   The domain is `ext:<publisher.name>/<purpose>`, the extension read off its token and the purpose a lowercase word,
   over the record's canonical JSON ([`extension-sign.ts`](../../_shared/sandbox-contract/src/protocol/s2s/extension-sign.ts)).
-  The core's domains are single words with no `:` or `/` and a domain ends at its newline, so no extension's signature
-  is ever the bytes of a document, a vouch, an envelope or a session. Anyone holding the document checks a record with
+  Under `s2s/2` it is an `hsig/1` signature under the suite domain `s2s/2:ext`, its message that domain and a newline
+  then the record, since an extension id has no length bound a suite domain (100 characters) could hold. The core's
+  domains are single words with no `:` or `/`, none of them `ext`, and a domain ends at its newline, so no extension's
+  signature is ever the bytes of a document, a vouch, an envelope or a session. Anyone holding the document checks a record with
   `verifyExtensionPayload(extension, purpose, payload, sig, document.keys)`.
 - **A person's passkey on an approval** (2026-11-28). An action in the approvals queue whose filer marked it
   `cosign: "offered" | "required"` may be approved with the person's passkey, an ordinary WebAuthn assertion whose
@@ -99,11 +120,14 @@ in 0.7 ms and verifies in 0.13 ms; the noble implementation is slower and still 
 **Addresses.** A contact is addressed by a sandbox host (`<id>.<zone>`, what every sandbox has) or by an own domain.
 
 - An own domain is claimed on Settings ▸ Messages ▸ Identity: the daemon shows the TXT record to publish,
-  `_intentic.<domain>` = `v=isk1 fp=<fingerprint> host=<host>`, checks it (`node:dns` `resolveTxt`) on demand and
-  daily, and lists the domain in its document only while the record matches.
+  `_intentic.<domain>` = `v=isk2 fp=<fingerprint> host=<host>`, checks it (`node:dns` `resolveTxt`) on demand and
+  daily, and lists the domain in its document only while the record matches. A record naming the key before the current
+  one, which vouched for it, still matches (2026-12-01): one rotation, the move onto `s2s/2` among them, does not cut a
+  domain off before its owner publishes the new record; a second one does.
 - Resolving an address: look up `_intentic.<address>`; with a record, take its host and fingerprint; without one, the
-  address is the host. Fetch `https://<host>/s2s/identity` (at most 64 KiB of it), check its signature, check the
-  fingerprint against the record when there was one, and when the address is a domain, that the document lists it.
+  address is the host. Fetch `https://<host>/s2s/identity` (at most 160 KiB of it), check its signature and that it
+  speaks `s2s/2`, check the fingerprint against the record when there was one (the document's own, or the key its `prev`
+  vouched for), and when the address is a domain, that the document lists it.
 - **Only public hosts.** Nothing in this layer fetches from or posts to a loopback, private, carrier-grade NAT or
   link-local address (cloud metadata included), `localhost`, a name with no dot or under `.local`, `.internal`, `.lan`,
   `.home.arpa`, or this platform's `local.<zone>` (which every resolver answers with 127.0.0.1): not an identity fetch,
@@ -117,9 +141,12 @@ in 0.7 ms and verifies in 0.13 ms; the noble implementation is slower and still 
 
 - Rotating makes a new key set whose document carries `prev`, signed by the old key, and tells every accepted contact
   with an `identity.rotated` message.
-- A recovery key is made on request; its secret (`isrs1.<base64url>`) is shown once for the owner to keep off the
-  sandbox, and only its fingerprint (`isr1:…`) is published. A sandbox whose volume was lost recovers by pasting it: the new key set's `prev` is signed
-  by the recovery key.
+- A recovery key is made on request: an `hsig-root/1` key (Ed25519 and SLH-DSA-SHA2-256s, which rests on hash
+  functions alone and on no lattice). Its secret (`isrs2.<base64url>` of its 128-byte seed) is shown once for the owner
+  to keep off the sandbox, and only its fingerprint (`isr2:…`) is published. A sandbox whose volume was lost recovers by
+  pasting it: the new key set's `prev` is signed by the recovery key (seconds of work, once; the signature is 29,856
+  bytes). A recovery key made before `s2s/2` (`isrs1.`, `isr1:`) still recovers the sandbox it was made for, its vouch
+  signed as `s2s/1` signed, and stays published until a person makes a new one.
 - What a contact does when the key it pinned changes:
 
 | What arrived | Contact state | Traffic |
@@ -214,13 +241,15 @@ addresses costs bounded memory.
 
 ## Messages
 
-**The envelope** (`S2sEnvelopeSchema`): `v`, `id` (UUIDv7), `from`/`fromFp`, `to`/`toFp`, `kind`, optional `thread`
-and `replyTo`, optional `as` (the person of a person-scoped contact), `hops`, `sentAt`, the key agreement (`enc`: an
-ephemeral X25519 key, an ML-KEM-768 ciphertext, a nonce), the sealed `body`, and `sig`.
+**The envelope** (`S2sEnvelopeSchema`): `v` (2), `id` (UUIDv7), `from`/`fromFp`, `to`/`toFp`, `kind`, optional `thread`
+and `replyTo`, optional `as` (the person of a person-scoped contact), `hops`, `sentAt`, the key agreement (`enc`: the
+`hkem/1` encapsulation, an ephemeral X25519 key then an ML-KEM-1024 ciphertext, and a nonce), the sealed `body`, and `sig`.
 
-- The body is the kind's payload as JSON, sealed with AES-256-GCM under
-  `HKDF-SHA256(mlkem_ss ‖ x25519_ss, salt = SHA-256(canonical header and key agreement), info = "intentic-s2s/1")`, with the canonical
-  header as associated data. The signature covers the header, `enc` and `body`.
+- The body is the kind's payload as JSON, sealed with AES-256-GCM under `hkem/1`'s key to the receiver's `hkem` key, its
+  context the canonical header and its info `intentic-s2s/2 envelope`, so the key is bound to both encapsulations, both
+  receiver keys and the header; the canonical header is also the associated data. The signature covers the header,
+  `enc` and `body`. (`s2s/1` derived `HKDF-SHA256(mlkem_ss ‖ x25519_ss, salt = SHA-256(canonical header and key
+  agreement), info = "intentic-s2s/1")`; an envelope it sealed is opened only as it was kept.)
 - TLS ends at the edge ([topology.md](topology.md#trust-model)), so the envelope is what keeps the platform out:
   it can see who talks to whom and when, never what.
 - Kinds: `contact.request`, `contact.accept`, `contact.update` (grants or wake secret changed), `contact.remove`,
@@ -353,8 +382,9 @@ can hear one (no event filter, or `contact.request`). The composition root dispa
 
 Records and operate are request and response, so they are calls, not messages: nothing is stored or retried.
 
-- **A session**: `POST /s2s/session` carries a fresh key agreement to the callee's key and a hybrid signature by the
-  caller over it, a timestamp and a nonce. The callee checks it with the inbox's own admission parts (the contact for
+- **A session**: `POST /s2s/session` carries a fresh key agreement to the callee's key (`hkem/1`, its context the
+  request without `enc` and `sig`, its info `intentic-s2s/2 session`) and a hybrid signature by the caller over it, a
+  timestamp and a nonce. The callee checks it with the inbox's own admission parts (the contact for
   `from` and `as`, the signature against the pinned key, a changed key through the rotation table above), its time within
   two minutes and its nonce never seen, and answers a session id, when it expires and `confirm`, an HMAC proving it
   derived the same key. The session key lives in memory for an hour; a contact holds at most eight at once, the oldest
@@ -464,7 +494,7 @@ taken it is heard by automations (`report`).
 
 Reports used to need no pairing between one owner's sandboxes: the platform's pass said both were one owner's. They
 still need none. The account outbox still asks the platform which sandbox claims the project; when that sandbox speaks
-`s2s/1` and this one holds no contact there granting it `report`, the first report is sent through
+`s2s/2` and this one holds no contact there granting it `report`, the first report is sent through
 `POST /account/contact-bootstrap`, admitted by a report pass, carrying this sandbox's document. The receiver checks the
 document is the sandbox the pass names and confirms it at its own address, as a handshake's, then files a
 sandbox-scoped contact holding only the `report` grant (origin `report-bootstrap`), or adds `report` to an accepted
@@ -499,8 +529,9 @@ an attestation from an issuer it does not know is just a signed statement from a
   needs it issued again. It answers `ok` with the reason when not, and `trusted` only when the reader lists the issuer.
   `verifyAttestations(document, …)` checks every one a document carries once the document itself verifies.
 - **In the document**: `attestations`, absent when there are none, so a sandbox without any signs the very bytes it signed
-  before they existed. A vouch is about 10 KB (the issuer's keys and signature), and every daemon reads at most 64 KiB of
-  a document (`S2S_IDENTITY_MAX_BYTES`, which older daemons keep), so a sandbox keeps at most four
+  before they existed. An `s2s/2` vouch (`v: 2`, signed with `hsig/1`) is about 14 KB (the issuer's keys and signature),
+  an `s2s/1` one about 10 KB and still read, and a daemon reads at most 160 KiB of a document
+  (`S2S_IDENTITY_V2_MAX_BYTES`; `S2S_IDENTITY_MAX_BYTES`, 64 KiB, is what `s2s/1` daemons keep), so a sandbox keeps at most four
   (`S2S_ATTESTATIONS_KEPT_MAX`), one per issuer, a renewal replacing the earlier one. A reader parses up to 16, and keeps
   one of a type it does not read whole (`S2sOtherAttestationSchema`), so a document from a later build still verifies.
 - **Kept** in `s2s/identity-attestations.json` on the history volume (portability `identity`: about this sandbox's
@@ -579,7 +610,7 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   contact pins a key), shown to that person and maintainers like a person-scoped contact's thread; a message sent to it
   is refused, saying to answer with `sandboxes send`. The drops waiting in `account-inbox/` are moved into those threads
   once at boot (`account-inbox-into-threads`), and `inbox` runs `messages`.
-- **Upgrades happen by themselves.** When both ends of a link speak `s2s/1`, the asking side posts its document to
+- **Upgrades happen by themselves.** When both ends of a link speak `s2s/2`, the asking side posts its document to
   `POST /link/upgrade` under the link's own token; the taking side confirms the document at its own address, files a
   contact from the link's terms and answers its document, wake secret and grants; the asking side files that contact
   under the card's name and removes the card with its token, and the taking side retires the token. A route pairing does
@@ -602,7 +633,7 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   - [`links/upgrade/`](../../_sandbox/sandbox/src/links/upgrade) and
     [`pairing-upgrade.ts`](../../_sandbox/sandbox/src/account-routing/messages/pairing-upgrade.ts), both filing through
     [`contact-upgrade.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-upgrade.ts).
-- Nothing new is minted as an `ilk_` token or a route pairing toward a sandbox that speaks `s2s/1`: the editor's link
+- Nothing new is minted as an `ilk_` token or a route pairing toward a sandbox that speaks `s2s/2`: the editor's link
   pairing and the route card's Allow make a contact wherever this daemon serves contact pairing and the other answers it,
   with the grants the old credential would have carried, and the old way only toward a daemon from before
   ([`contactPairing.ts`](../../_editor/web/src/components/contactPairing.ts)). An agent's card for a link to that sandbox, or
@@ -615,6 +646,15 @@ one. The owner or a maintainer answers from the thread or the Identity section:
   with a domain of their own. Person-to-person keys were the alternative.
 - **Hybrid post-quantum from the first message.** Ed25519 and X25519 alone would have to be replaced under every stored
   message's feet later; ML-DSA and ML-KEM alone would rest on younger assumptions. Both cost little at these sizes.
+- **`s2s/2`: the highest levels, the suites, and SLH-DSA for recovery** (2026-12-01). After the quantum algorithm for
+  module lattices (cryptography.md, Decisions), keys moved to ML-KEM-1024 and ML-DSA-87 through `hkem/1` and `hsig/1`,
+  and recovery keys, which anchor a sandbox's whole identity and are kept offline for years, to `hsig-root/1`, whose
+  post-quantum half rests on no lattice. Its 29,856-byte signature and seconds of signing are paid once per recovery, so
+  the document cap rose to 160 KiB. Keeping `s2s/1` beside it as a second protocol was rejected: a downgrade both ends
+  would have to refuse, for a fleet that updates as one release. The move is automatic and vouched by the old key, so no
+  contact is asked to trust anything new; asking each owner first was rejected, since nothing may be signed under
+  `s2s/1` meanwhile. Per-algorithm key fields were dropped for one string per suite key, so the next suite is a new
+  field, not a new shape of every field.
 - **Domain plus key, no authority.** The platform signs nothing a contact relies on after the first report's
   introduction. DNS and pinning were chosen over a platform-signed statement (the `sp1.` pass) so that two owners need
   nothing from intentic to trust each other.

@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import type { Services } from "../composition.js";
 import { memoryMembersStore } from "../harness/route-stores.testing.js";
 import { createAccountRoutes } from "./account.routes.js";
+import { createPlatformHybridKey } from "../auth/platform/platform-hybrid-key.js";
 import { fileWithInbox, type Filing } from "./messages/report-intake.js";
 
 // The receiving door of account-level report routing. What matters: only a pass the platform signed for THIS sandbox
@@ -36,6 +37,8 @@ const fakeServices = (root: string, key: string | undefined): Services =>
         ownerEmail: async () => "owner@acme.test",
         config: unstubbed<Services["config"]>("config", { connectToken: CONNECT_TOKEN, historyRoot: join(root, "history") }),
         platformIdentityKey: unstubbed<Services["platformIdentityKey"]>("platformIdentityKey", { settled: async () => key }),
+        // No hybrid key heard, never pinned: the classical passes these cases mint are taken (platform-hybrid-key.ts).
+        platformHybridKey: createPlatformHybridKey(""),
     });
 
 const problem = (over: Partial<AccountReport["report"]> = {}): AccountReport["report"] => ({

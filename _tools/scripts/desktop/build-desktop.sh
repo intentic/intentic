@@ -297,6 +297,10 @@ if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ] && [ "$LINUX_ONLY" -eq 0 ] && [ "$WIN
     }
 }
 MANIFEST
+    # Each platform's post-quantum signature (`pqSignature`, hsig-root/1) over the installer staged beside latest.json,
+    # which a new app checks after the download and an installed one ignores. Without RELEASE_PQ_SIGNING_SEED it says
+    # so and adds none (release-pq-sign.mjs).
+    (cd "$ROOT" && pnpm exec bun --conditions=@intentic/src _tools/scripts/release/release-pq-sign.mjs desktop "$VERSION" "$OUT/latest.json")
 else
     echo "==> TAURI_SIGNING_PRIVATE_KEY not set — skipping signatures + latest.json (no auto-update for this release)"
 fi

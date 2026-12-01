@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use intentic_ingress::body;
 use intentic_ingress::certificate::{self, Source};
 use intentic_ingress::cluster::{self, Cluster, REMOTE_TTL, SYNC_EVERY};
@@ -18,7 +19,6 @@ use intentic_ingress::revocation::Revocation;
 use intentic_ingress::serve;
 use intentic_ingress::tls::{self, CertificateSlot};
 use intentic_ingress::wakes::Wakes;
-use ring::rand::{SecureRandom, SystemRandom};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
 use tunnel::Close;
@@ -60,6 +60,19 @@ fn main() -> ExitCode {
             "INGRESS_PUBLIC_KEY is not one Ed25519 public key in SPKI PEM; the edge will not start"
         );
         return ExitCode::from(1);
+    };
+    // The hybrid key is optional, and a malformed one is said rather than fatal: the edge then takes `ig1` alone and says
+    // so on `/health`, so the platform keeps minting `ig1` and nothing that dials it is refused.
+    let key = if config.public_key_pq.is_empty() {
+        key
+    } else {
+        key.with_hybrid(&config.public_key_pq)
+            .unwrap_or_else(|classical| {
+                tracing::error!(
+                    "INGRESS_PUBLIC_KEY_PQ is not one hsig/1 public key in base64url; the edge takes ig1 grants alone"
+                );
+                classical
+            })
     };
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

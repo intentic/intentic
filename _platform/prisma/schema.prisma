@@ -241,6 +241,11 @@ model Sandbox {
     // came up. Written once from the first announce that names it, never overwritten, and never later than the
     // announce that brought it. Null = no such turn yet, or a daemon from before 2026-11-26, which records none.
     firstTurnAt        DateTime?
+    // The platform's version-2 tokens its daemon said on its last accepted announce that it verifies (`pa2`, `sp2`,
+    // `ot2`; api-contract AnnounceBodySchema.tokens): the platform mints those to it, hsig/1-signed, in place of the
+    // Ed25519 `pa1`, `sp1` and `ot1`. Empty until one says, and again after an announce from a daemon too old to: a
+    // daemon that no longer verifies one must never be handed it.
+    daemonTokens       String[]        @default([])
     // Short-lived setup code the connect script redeems at POST /setup/claim for the values the one-liner used
     // to carry inline (so no raw token lands in shell history). Re-claimable until expiry — a failed run stays
     // re-runnable from the same copied command — and overwritten whenever setup mints a fresh one.

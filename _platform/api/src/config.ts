@@ -63,6 +63,9 @@ export const configSchema = z.object({
     identity: z
         .object({
             signingKey: z.string().default(``).meta({ secret: true }),
+            // Its hsig/1 twin (IDENTITY_SIGNING_KEY_PQ), a 64-byte seed in base64url, signing the version-2 assertion and
+            // pass (`pa2`, `sp2`); empty derives one from BETTER_AUTH_SECRET instead (hybrid-keys.ts).
+            signingKeyPq: z.string().default(``).meta({ secret: true }),
         })
         .prefault({}),
     // Comma-separated admin emails, deployment config rather than a row; empty disables /admin entirely.
@@ -129,6 +132,9 @@ export const configSchema = z.object({
             url: z.url().default(`https://ingress.sbx.intentic.dev`),
             // The platform's Ed25519 private signing key; the ingress holds only the matching public key.
             signingKey: z.string().default(``).meta({ secret: true }),
+            // Its hsig/1 twin (INGRESS_SIGNING_KEY_PQ), a 64-byte seed in base64url, signing `ig2`, `ot2` and `at2`; empty
+            // derives one from signingKey instead (hybrid-keys.ts). The edge holds its public half (INGRESS_PUBLIC_KEY_PQ).
+            signingKeyPq: z.string().default(``).meta({ secret: true }),
             // What an edge machine presents to fetch the zone's certificate (edge-certificate.ts); unset issues none.
             platformToken: z.string().default(``).meta({ secret: true }),
             // Where that certificate is ordered; the CA's staging directory tries the whole path without its limits.
@@ -347,9 +353,11 @@ export const CONFIG_SECRETS = [
     `secrets.key`,
     `google.clientSecret`,
     `identity.signingKey`,
+    `identity.signingKeyPq`,
     `email.apiKey`,
     `intenticCloudflare.apiToken`,
     `ingress.signingKey`,
+    `ingress.signingKeyPq`,
     `ingress.platformToken`,
     `hosted.flyApiToken`,
     `trial.keys`,

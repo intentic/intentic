@@ -52,6 +52,8 @@ export interface KeyringComputer {
     readonly remember: KeyringRemember | undefined;
     // Its pinned inbox key, what a capture is sealed to; undefined while it is not usable (see setUp).
     readonly inbox: string | undefined;
+    // That key's post-quantum half, once the keyring showed one: a capture is then sealed hybrid.
+    readonly inboxPq?: string | undefined;
     // When a person last answered something there through this sandbox, else when it was last heard: how "most recently
     // active" is told, since a connection's heartbeat beats alike on every computer that is awake.
     readonly activeAt: number;
@@ -135,7 +137,7 @@ export interface KeyringLinkDeps {
     readonly copies: KeyringCopies;
     readonly released: Pick<ReleasedDeviceValues, "add">;
     // A keyring's sync key and the computers it is paired with, as last heard (keyring-sync.ts).
-    readonly syncOf: (machine: string) => { readonly key: string; readonly peers: readonly string[] } | undefined;
+    readonly syncOf: (machine: string) => { readonly key: string; readonly keyPq?: string | undefined; readonly peers: readonly string[] } | undefined;
     readonly logger: KeyringLogger;
     readonly now?: () => number;
 }

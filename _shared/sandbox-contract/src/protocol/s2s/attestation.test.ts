@@ -5,18 +5,20 @@ import {
     S2S_CLAIMS_BYTES_MAX,
     S2S_CLAIMS_MAX,
     S2S_DOMAINS_MAX,
-    S2S_IDENTITY_MAX_BYTES,
+    S2S_IDENTITY_V2_MAX_BYTES,
     type S2sAttestation,
     S2sAttestationSchema,
     type S2sSandboxVouch,
+    type S2sSandboxVouchV2,
     SandboxIdentitySchema,
+    SandboxIdentityV2Schema,
 } from "../../schemas/s2s-identity.js";
 import { type AttestationInput, attestationIdOf, sandboxVouchOf, signAttestation, verifyAttestation, verifyAttestations } from "./attestation.js";
 import { canonicalBytes, canonicalJson } from "./canonical.js";
 import { type IdentityFacts, signIdentity, verifyIdentity, vouchFor } from "./identity-doc.js";
 import { secretKeysOf } from "./keys.js";
-import { keySetFor, recoveryKeyFor } from "./s2s.testing.js";
-import { hybridSign } from "./sign.js";
+import { keySetFor, keySetV1For, recoveryKeyFor } from "./s2s.testing.js";
+import { hybridSign, s2sSign } from "./sign.js";
 
 const NOW = 1_800_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -24,13 +26,15 @@ const issuerKeys = keySetFor(`notary`);
 const first = keySetFor(`subject first`);
 const second = keySetFor(`subject second`);
 const third = keySetFor(`subject third`);
+// The suite's one hsig-root/1 recovery key, which signs once (byRecovery): SLH-DSA takes seconds to sign.
 const recovery = recoveryKeyFor(`subject`);
 const facts: IdentityFacts = { sandbox: `0123456789ab`, name: `ops`, host: `0123456789ab.sandbox.example`, domains: [], recovery: recovery.fingerprint, issuedAt: NOW };
 
+const byRecovery = vouchFor(facts.sandbox, second, { by: `recovery`, recovery }, NOW + 3);
 const subjectDoc = signIdentity(facts, first);
 const rotatedOnce = signIdentity({ ...facts, issuedAt: NOW + 1 }, second, vouchFor(facts.sandbox, second, { by: `key`, keySet: first }, NOW + 1));
 const rotatedTwice = signIdentity({ ...facts, issuedAt: NOW + 2 }, third, vouchFor(facts.sandbox, third, { by: `key`, keySet: second }, NOW + 2));
-const recovered = signIdentity({ ...facts, issuedAt: NOW + 3 }, second, vouchFor(facts.sandbox, second, { by: `recovery`, recovery }, NOW + 3));
+const recovered = signIdentity({ ...facts, issuedAt: NOW + 3 }, second, byRecovery);
 
 const input: AttestationInput = {
     issuer: { sandbox: `notary-sandbox`, address: `notary.example`, name: `Notary` },
@@ -43,18 +47,18 @@ const vouch = signAttestation(input, issuerKeys);
 const at = { now: NOW + DAY };
 
 // The vouch with a change made after signing, which its signature no longer covers.
-const tampered = (change: Partial<S2sSandboxVouch>): S2sSandboxVouch => ({ ...vouch, ...change });
+const tampered = (change: Partial<S2sSandboxVouchV2>): S2sSandboxVouchV2 => ({ ...vouch, ...change });
 
 // A vouch signed over whatever fields are given, as a later or a careless issuer might make one.
 const signedAs = (fields: Readonly<Record<string, unknown>>): S2sAttestation => {
     const unsigned = { ...fields };
-    return S2sAttestationSchema.parse({ ...unsigned, sig: hybridSign(`attestation`, canonicalBytes(unsigned), secretKeysOf(issuerKeys.secret)) });
+    return S2sAttestationSchema.parse({ ...unsigned, sig: s2sSign(`attestation`, canonicalBytes(unsigned), issuerKeys) });
 };
 
 describe("a sandbox vouch", () => {
-    it("carries its issuer's four public keys and fingerprint, the subject's key, the claims and the dates", () => {
+    it("carries its issuer's public keys and fingerprint, the subject's key, the claims and the dates, as s2s/2", () => {
         expect(vouch).toMatchObject({
-            v: 1,
+            v: 2,
             type: `sandbox-vouch`,
             issuer: { sandbox: `notary-sandbox`, address: `notary.example`, name: `Notary`, fingerprint: issuerKeys.fingerprint, keys: issuerKeys.public },
             subject: { sandbox: facts.sandbox, address: facts.host, fingerprint: first.fingerprint },
@@ -62,7 +66,7 @@ describe("a sandbox vouch", () => {
             issuedAt: NOW,
             validUntil: NOW + 90 * DAY,
         });
-        expect(Object.keys(vouch.issuer.keys).toSorted()).toEqual([`ed25519`, `mldsa65`, `mlkem768`, `x25519`]);
+        expect(Object.keys(vouch.issuer.keys).toSorted()).toEqual([`hkem`, `hsig`]);
     });
 
     it("verifies against its subject's document, trusted only by a reader who lists its issuer", () => {
@@ -101,7 +105,7 @@ describe("a sandbox vouch", () => {
     });
 
     it("fails once any claim, date or party is changed after signing", () => {
-        const changes: readonly Partial<S2sSandboxVouch>[] = [
+        const changes: readonly Partial<S2sSandboxVouchV2>[] = [
             { claims: { ...vouch.claims, over18: false } },
             { claims: { ...vouch.claims, country: `DE` } },
             { claims: { ...vouch.claims, extra: `added` } },
@@ -183,8 +187,8 @@ describe("other attestation types", () => {
     });
 
     it("keeps a vouch it cannot read whole too, a later version or a field nested deeper", () => {
-        const later = S2sAttestationSchema.parse({ ...vouch, v: 2 });
-        expect(later).toEqual({ ...vouch, v: 2 });
+        const later = S2sAttestationSchema.parse({ ...vouch, v: 3 });
+        expect(later).toEqual({ ...vouch, v: 3 });
         expect(verifyAttestation(later, subjectDoc, at)).toEqual({ ok: false, trusted: false, reason: `it does not read as a sandbox vouch` });
         const deeper = S2sAttestationSchema.parse({ ...vouch, issuer: { ...vouch.issuer, keys: { ...vouch.issuer.keys, slhdsa: `AAAA` } } });
         expect(canonicalJson(deeper)).toBe(canonicalJson({ ...vouch, issuer: { ...vouch.issuer, keys: { ...vouch.issuer.keys, slhdsa: `AAAA` } } }));
@@ -194,8 +198,8 @@ describe("other attestation types", () => {
 describe("an identity document carrying attestations", () => {
     const later = S2sAttestationSchema.parse({ type: `zk-uniqueness`, v: 3, proof: `AAEC` });
     const carrying = signIdentity({ ...facts, attestations: [vouch, later] }, first);
-    // The schema of a build from before attestations: the same loose document, without the field.
-    const EarlierSchema = SandboxIdentitySchema.omit({ attestations: true }).loose();
+    // The schema of a build without the field: the same loose document, without it.
+    const EarlierSchema = SandboxIdentityV2Schema.omit({ attestations: true }).loose();
 
     it("lists them in its signed body, and leaves the field out when there are none, as before attestations", () => {
         expect(carrying.attestations).toEqual([vouch, later]);
@@ -251,12 +255,40 @@ describe("an identity document carrying attestations", () => {
                 keySetFor(`issuer ${index}`),
             ),
         );
-        const fullest = signIdentity(
-            { ...facts, name: `n`.repeat(120), domains, attestations: largest },
-            second,
-            vouchFor(facts.sandbox, second, { by: `key`, keySet: first }, NOW),
-        );
+        // The largest `prev` there is: an s2s/2 recovery key's, its SLH-DSA signature alone near 40 KB.
+        const fullest = signIdentity({ ...facts, name: `n`.repeat(120), domains, attestations: largest }, second, byRecovery);
         expect(SandboxIdentitySchema.parse(fullest).domains.map((domain) => domain.length)).toEqual(Array.from({ length: S2S_DOMAINS_MAX }, () => 253));
-        expect(new TextEncoder().encode(JSON.stringify(fullest)).length).toBeLessThanOrEqual(S2S_IDENTITY_MAX_BYTES);
+        const bytes = new TextEncoder().encode(JSON.stringify(fullest)).length;
+        // What s2s-identity.ts says of it, so the comment beside the cap cannot drift from the measure.
+        expect(Math.round(bytes / 1000)).toBe(112);
+        expect(bytes).toBeLessThanOrEqual(S2S_IDENTITY_V2_MAX_BYTES);
+    });
+});
+
+describe("an s2s/1 vouch a document still carries", () => {
+    const oldIssuer = keySetV1For(`notary`);
+    const oldSubject = keySetV1For(`subject`);
+    // As an s2s/1 issuer signed one about the subject's s2s/1 key.
+    const unsigned: Omit<S2sSandboxVouch, "sig"> = {
+        v: 1,
+        type: `sandbox-vouch`,
+        issuer: { sandbox: `notary-sandbox`, address: `notary.example`, fingerprint: oldIssuer.fingerprint, keys: { ...oldIssuer.public } },
+        subject: { sandbox: facts.sandbox, address: facts.host, fingerprint: oldSubject.fingerprint },
+        claims: { kind: `organisation` },
+        issuedAt: NOW,
+        validUntil: NOW + 90 * DAY,
+    };
+    const oldVouch = S2sAttestationSchema.parse({ ...unsigned, sig: hybridSign(`attestation`, canonicalBytes(unsigned), secretKeysOf(oldIssuer.secret)) });
+    // The subject, moved onto s2s/2 by its s2s/1 key's vouch, carrying the s2s/1 attestation about that key.
+    const upgraded = signIdentity({ ...facts, attestations: [oldVouch] }, first, vouchFor(facts.sandbox, first, { by: `key`, keySet: oldSubject }, NOW + 1));
+
+    it("reads as an s2s/1 vouch and holds across the upgrade, as across any one rotation", () => {
+        expect(sandboxVouchOf(oldVouch)?.v).toBe(1);
+        expect(verifyIdentity(upgraded)).toEqual({ ok: true });
+        expect(verifyAttestations(upgraded, { ...at, trustedIssuers: [oldIssuer.fingerprint] }).map((checked) => checked.check)).toEqual([{ ok: true, trusted: true }]);
+    });
+
+    it("fails once changed, as before", () => {
+        expect(verifyAttestation({ ...oldVouch, claims: { kind: `person` } }, upgraded, at)).toEqual({ ok: false, trusted: false, reason: `its signature does not verify` });
     });
 });

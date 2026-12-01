@@ -1,4 +1,4 @@
-use ring::{aead, hkdf};
+use aws_lc_rs::{aead, hkdf};
 use serde_json::{json, Value};
 
 use crate::sandbox::at_rest;
@@ -204,6 +204,22 @@ mod tests {
         assert_eq!(carried.key_id, id);
         // A fresh nonce each time.
         assert_ne!(seal(b"0123abcd", &KEY).unwrap()["nonce"], sealed["nonce"]);
+    }
+
+    // A key sealed before ic moved from ring to aws-lc-rs (2026-12-01) must still open from the backups that carry it:
+    // HKDF-SHA256 and AES-256-GCM are the same bytes in any implementation, and this one was sealed by another (Node's
+    // OpenSSL).
+    #[test]
+    fn a_key_sealed_by_another_implementation_opens() {
+        let sealed = json!({
+            "v": 1,
+            "keyId": "8c0cc17a04942cc4",
+            "nonce": "000102030405060708090a0b",
+            "ciphertext": "326172caceb3b8176ca12882e18524156aebbe418958718a259d3965a2af02fed81d6fdee38842ad0635dd12c0eaac6f",
+        });
+        let carried = unseal(b"0123abcd", &sealed).unwrap();
+        assert_eq!(carried.content, KEY.to_vec());
+        assert_eq!(carried.key_id, at_rest::key_id_of(&KEY).unwrap());
     }
 
     #[test]

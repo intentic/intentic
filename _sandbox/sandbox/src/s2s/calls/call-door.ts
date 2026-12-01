@@ -89,8 +89,13 @@ const floorOf = (method: S2sCallMethod): PassScope => (S2S_CALLS[method].grant =
 const STALE = "its time is more than two minutes from this sandbox's clock: check the clock, then ask again";
 
 // A session request's own verdict, past its signature, as a refusal.
+// What a session request of s2s/1 is refused as, in words its caller's person acts on.
+const VERSION_REFUSAL = "this sandbox speaks s2s/2 and no longer opens s2s/1 sessions: the calling sandbox needs an update";
+
 const acceptedRefusal = (accepted: Extract<SessionAccepted, { ok: false }>): Refused => {
     switch (accepted.reason) {
+        case "version":
+            return refusal("malformed", VERSION_REFUSAL);
         case "stale":
             return refusal("replay", `the session request is stale: ${STALE}`);
         case "recipient":
@@ -286,8 +291,10 @@ export const createCallDoor = (deps: CallDoorDeps): CallDoor => {
     const random = deps.random ?? ((length: number) => new Uint8Array(randomBytes(length)));
     const sessions = callSessions(deps.now);
     let handlers: CallHandlers = {};
+    const opener = sessionOpener(deps, sessions, random);
     return {
-        open: sessionOpener(deps, sessions, random),
+        // An s2s/1 request is refused before anything is read for it (2026-12-01).
+        open: async (request: S2sSessionOpen) => (request.v === 2 ? opener(request) : refusal("malformed", VERSION_REFUSAL)),
         call: caller(deps, sessions, () => handlers, random),
         serve: (added) => {
             handlers = { ...handlers, ...added };

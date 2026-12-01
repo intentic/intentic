@@ -73,8 +73,12 @@ flowchart LR
   Intentic**: a fingerprint or screen-lock check signs the fill request, the computer answers with a value sealed to
   this phone, and the app fills the fields. Saving runs through Android's own save confirmation (an OS rule, not
   Intentic's): after the person accepts, the password is sealed to that computer's inbox key and sent with
-  `POST capture`. The phone keeps its seal private key (AES-GCM in the Keystore), its presence signing key (EC P-256 in
-  the Keystore, one use per biometric), and pairing fingerprints — never passwords in logs.
+  `POST capture`. The phone keeps its seal private key and its ML-KEM seed (AES-GCM in the Keystore), its presence
+  signing key (EC P-256 in the Keystore, one use per biometric), and pairing fingerprints — never passwords in logs.
+  Post-quantum (2026-12-01): a computer listed with an `inboxPq` gets captures sealed hybrid (`hkem/1`, X25519 and
+  ML-KEM-1024, `Hkem.kt`), is sent the phone's own `sealPq` at pairing (both screens then show the full fingerprint
+  over the presence key, the seal key and its post-quantum half) or, paired before, in the next signed fill request;
+  once it has answered a fill hybrid, a classical answer from it is refused.
 - **Updater** (direct only, `update/`). On launch and once a day it reads
   `releases/latest/download/intentic-device.json` (`{version, url, sha256}`) from the GitHub releases. A newer build is
   downloaded and checked against its digest, then handed to PackageInstaller for the person to confirm.
@@ -99,7 +103,7 @@ flowchart LR
 ## Key files
 
 - [app/src/main/kotlin/dev/intentic/device/passwords/IntenticAutofillService.kt](app/src/main/kotlin/dev/intentic/device/passwords/IntenticAutofillService.kt) — Android autofill: fill behind biometric, save to the chosen computer.
-- [app/src/main/kotlin/dev/intentic/device/passwords/Seal.kt](app/src/main/kotlin/dev/intentic/device/passwords/Seal.kt) — X25519 sealing, tested against `_shared/sandbox-contract/golden/keyring-seal.json`.
+- [app/src/main/kotlin/dev/intentic/device/passwords/Seal.kt](app/src/main/kotlin/dev/intentic/device/passwords/Seal.kt) — the keyring's sealed boxes, classical and hybrid (`Hkem.kt`), tested against `_shared/sandbox-contract/golden/keyring-seal.json` and `crypto-suites.json`.
 - [app/src/main/kotlin/dev/intentic/device/link/LinkController.kt](app/src/main/kotlin/dev/intentic/device/link/LinkController.kt) — dialling, hello, heartbeat watchdog, backoff, linger and close codes.
 - [app/src/main/kotlin/dev/intentic/device/protocol/](app/src/main/kotlin/dev/intentic/device/protocol/) — JSON-RPC, the MCP server, enrollment, facts.
 - [app/src/main/kotlin/dev/intentic/device/policy/Gate.kt](app/src/main/kotlin/dev/intentic/device/policy/Gate.kt) — the one place a tool call is allowed or refused.

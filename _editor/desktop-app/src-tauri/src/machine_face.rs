@@ -370,9 +370,7 @@ pub async fn reached(url: &str, limit: Duration) -> bool {
 
 /// The HTTP status a HEAD of `url` gets within `limit`; none when nothing answers.
 async fn status_at(url: &str, limit: Duration) -> Option<u16> {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
+    crate::tls::install_provider();
     let client = reqwest::Client::builder()
         .timeout(limit)
         .connect_timeout(limit)

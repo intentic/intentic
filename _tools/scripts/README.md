@@ -65,8 +65,34 @@ flowchart LR
   so a failed download fails directly. Dispatch Nightly with `only: verify-providers` to replay the pinned gate alone;
   the scheduled `provider-canary` keeps testing the newest versions.
 - Every verify script runs each independent step and prints all failures in one digest at the end of its output (`lib/steps.mjs`).
-- A release is semantic-release on `main`: `release-prepare.sh` checks the artifacts CI built and has `release-checksums.mjs` write `SHA256SUMS` over every asset with the updater key's signature beside it (`SHA256SUMS.sig`, what the machine agent checks before it replaces itself or `ic`), then `publish-github.sh`, `release-images.sh` and `ship-stable.sh`, which moves `stable` last. `rollback-stable.sh`, run from the manual `rollback.yml` workflow, moves it back and marks the release it left withdrawn (a pre-release whose notes open with `Withdrawn: <reason>`, which sandboxes running it are told).
+- A release is semantic-release on `main`: `release-prepare.sh` checks the artifacts CI built and has `release-checksums.mjs` write `SHA256SUMS` over every asset with the updater key's signature beside it (`SHA256SUMS.sig`, what the machine agent checks before it replaces itself or `ic`) and `release-pq-sign.mjs` a second, post-quantum one after it (`SHA256SUMS.slh.sig`, and `pqSignature` on each installer in `latest.json`; the runbook below), then `publish-github.sh`, `release-images.sh` and `ship-stable.sh`, which moves `stable` last. `rollback-stable.sh`, run from the manual `rollback.yml` workflow, moves it back and marks the release it left withdrawn (a pre-release whose notes open with `Withdrawn: <reason>`, which sandboxes running it are told).
 - Versions are stamped in CI only (`release/set-versions.sh`); the repository keeps `0.0.0`. `lib/packages.sh` is the one list of published npm packages.
+
+## The post-quantum release key
+
+(2026-12-01) Releases carry a second signature beside the minisign one, on the release key's suite `hsig-root/1`
+(Ed25519 and SLH-DSA-SHA2-256s, [docs/architecture/cryptography.md](../../docs/architecture/cryptography.md)), so a
+quantum computer that breaks Ed25519 cannot forge an update. `release/release-pq-sign.mjs` makes both forms with the
+`RELEASE_PQ_SIGNING_SEED` secret: `SHA256SUMS.slh.sig` over `"<version>\n"` and the sums (the machine agent's
+`release-verify.ts`), and `pqSignature` on each platform of `latest.json` over the version, the platform and the
+installer's SHA-256 (the desktop app's `src-tauri/src/update/pq.rs`). Until the key exists no secret is set, the step
+logs that it signed nothing, and every agent and app checks exactly what it did before. Making it, once:
+
+1. On your own machine, from the repository root: `pnpm exec bun --conditions=@intentic/src
+   _tools/scripts/release/release-pq-keygen.mjs --from <next version>`. It prints the seed (171 base64url characters)
+   on stdout and writes the public key and the cut-over into `_devices/machine/src/release/release-pq-key.ts` and
+   `_editor/desktop-app/src-tauri/release-pq-key.json`. `<next version>` is the version the next release will carry; a
+   later one only puts the requirement off.
+2. Add the seed as the repository's Actions secret `RELEASE_PQ_SIGNING_SEED` (Settings, Secrets and variables, Actions),
+   keep an offline copy, and nowhere else. Whoever holds it can sign releases.
+3. Commit the two key files and push. From that commit on, the publish job fails a release without the secret, or with
+   a seed that is not the committed key's, before anything is published.
+4. The first release cut from it is the first agents and apps built with the key: they check a `SHA256SUMS.slh.sig`
+   that is there, and from `PQ_SIGNED_SUMS_FROM` (`requiredFrom` in the JSON) on refuse a release without one. If
+   `--from` was left out, set both to the next version by hand later; until then a missing signature is let through.
+
+Replacing a committed key is a rotation, so the generator refuses it without `--replace`. Agents built with the old key
+refuse releases signed only by the new one from their cut-over on, so a rotation first needs agents that know both.
 
 ## Layout
 

@@ -64,6 +64,7 @@ export const buildCsr = (privateKey: KeyObject, hostnames: readonly string[]): U
     const spki = new Uint8Array(createPublicKey(privateKey).export({ type: "spki", format: "der" }));
     // Empty subject: the SAN carries the identity; a SAN-only request has no Name.
     const requestInfo = der(SEQUENCE, concat(VERSION_0, der(SEQUENCE, new Uint8Array()), spki, sanAttributes(hostnames)));
+    // allow(crypto-primitives): a WebPKI certificate request: CAs issue for P-256 keys, not for post-quantum ones
     const signature = new Uint8Array(sign("sha256", requestInfo, privateKey));
     return der(
         SEQUENCE,

@@ -99,7 +99,8 @@ export const acceptGrant = (signed: SignedKeyringGrant, facts: GrantFacts): { re
     if (pin === undefined) {
         return refuse("not-shared", `This keyring shares nothing with ${hostOf(sandbox)}.`);
     }
-    const verdict = verifyGrant(pin.sign, signed, facts.now);
+    // With the sandbox's hsig/1 key pinned, a grant must carry an hsig/1 signature that verifies under it too.
+    const verdict = verifyGrant(pin.sign, signed, facts.now, pin.signPq);
     if (!verdict.ok) {
         return refuse(verdict.code, `${verdict.reason.charAt(0).toUpperCase()}${verdict.reason.slice(1)}.`);
     }

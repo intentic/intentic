@@ -30,7 +30,8 @@ export const SettingsSchema = z.object({
     // Other sandboxes this one asks to cosign the checkpoints it reads, and whose catalogs it searches: addresses, one a line.
     witnesses: z.string().max(4000).default(``),
     guides: z.string().max(4000).default(``),
-    // Attestation issuers this reader trusts, by key fingerprint (isk1:…), one a line: their vouches lift a peer to L3.
+    // Attestation issuers this reader trusts, by key fingerprint (isk2:…, or isk1:… for one still vouching under s2s/1), one
+    // a line: their vouches lift a peer to L3.
     trustedIssuers: z.string().max(8000).default(``),
     // What this sandbox does for others: cosign their checkpoints, mirror the logs it follows, answer guide searches.
     witnessMode: z.boolean().default(false),

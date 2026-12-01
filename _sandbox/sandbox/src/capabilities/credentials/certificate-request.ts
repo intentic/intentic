@@ -132,6 +132,7 @@ export const makeCertificateRequest = async (given: Partial<Readonly<Record<KeyR
     const pair = await makePair("rsa", { modulusLength: 2048 });
     const info = requestInfo(subject, pair.publicKey);
     const algorithm = sequence(objectId(SHA256_WITH_RSA), der(0x05, Buffer.alloc(0)));
+    // allow(crypto-primitives): e-Doręczenia certifies an RSA-2048 request (its instructions' `openssl req -newkey rsa:2048`): the issuer fixes the algorithm
     const signature = der(0x03, Buffer.concat([Buffer.from([0]), sign("sha256", info, pair.privateKey)]));
     return {
         request: armored("CERTIFICATE REQUEST", sequence(info, algorithm, signature)),

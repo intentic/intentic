@@ -15,10 +15,13 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["client", "server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+# aws-lc-rs with the hybrid post-quantum X25519MLKEM768 offered first (README, 2026-12-01): traffic recorded today stays
+# sealed against a future quantum computer. Every crate that builds this one by path selects the same provider, so one
+# binary never carries both it and ring.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 tokio = { version = "1", features = ["io-util", "macros", "rt", "time"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
 
 [dev-dependencies]
-rcgen = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 tokio = { version = "1", features = ["full"] }

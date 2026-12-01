@@ -7,6 +7,7 @@
     "sleep",
     "reachable-ways-back",
     "egress",
-    "sandbox-move"
+    "sandbox-move",
+    "sandbox-move-pq"
   ]
 }

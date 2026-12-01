@@ -1,6 +1,6 @@
 import type { ExtensionSignPayload } from "@intentic/sandbox-contract/s2s";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
-import type { HybridSig, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sSignature, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 
 // What a backend (and a declared process) hears, holds, runs and writes beside its routes (`ExtensionServerApi`'s
 // `events`, `exec`, `activity`, `sleep` and `identity`, server.ts), split from server.ts to keep each file one reading.
@@ -114,12 +114,13 @@ export type { SandboxIdentity };
 export type IdentityPayload = ExtensionSignPayload;
 
 // (2026-11-28) A record signed as this sandbox (`api.identity.sign`): the domain it was signed under
-// (`ext:<publisher.name>/<purpose>`), the hybrid signature, and the document whose keys verify it, with its fingerprint.
+// (`ext:<publisher.name>/<purpose>`), the hybrid signature (hsig/1 since s2s/2, 2026-12-01; a daemon still on s2s/1
+// answered Ed25519 and ML-DSA-65), and the document whose keys verify it, with its fingerprint.
 // Publish the three together; anyone checks them with `verifyExtensionPayload(extension, purpose, payload, sig,
 // document.keys)` after `verifyIdentity(document)`.
 export interface IdentitySigned {
     readonly domain: string;
-    readonly sig: HybridSig;
+    readonly sig: S2sSignature;
     readonly fingerprint: string;
     readonly document: SandboxIdentity;
 }

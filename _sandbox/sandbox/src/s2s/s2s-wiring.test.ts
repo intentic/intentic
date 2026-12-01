@@ -54,7 +54,7 @@ test("the identity fetch asks no host the policy refuses, and reads no identity 
     expect(asked).toEqual([]);
 
     const huge = identityFetcher(answering(`"${"x".repeat(IDENTITY_BODY_MAX)}"`), (host) => `https://${host}`);
-    expect(await huge("a.example")).toEqual({ ok: false, error: "its identity is larger than 64 KiB, which no identity document is" });
+    expect(await huge("a.example")).toEqual({ ok: false, error: "its identity is larger than 160 KiB, which no identity document is" });
     const small = identityFetcher(answering(`{"v":1}`), (host) => `https://${host}`);
     expect(await small("a.example")).toEqual({ ok: true, body: { v: 1 } });
     expect(asked).toEqual(["https://a.example/s2s/identity", "https://a.example/s2s/identity"]);

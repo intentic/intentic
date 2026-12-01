@@ -18,7 +18,8 @@
 //! - **Administrator runs** (`service admin-run`, [`admin`]). The helper also starts a command for the person's remoted
 //!   with the signed-in person's own elevated token in their session, which is what clicking Yes on a UAC prompt
 //!   gives, and relays its output and exit code back: on a pipe and a protocol of their own, with the same checks, and
-//!   only with a grant that a sandbox key pinned at install (`--trust`) signed for exactly that PowerShell command.
+//!   only with a grant that a sandbox key pinned at install (`--trust`) signed for exactly that PowerShell command, and,
+//!   where that sandbox's hsig/1 key was pinned too (`--trust-pq`), signed with it as well.
 
 pub mod admin;
 #[cfg(windows)]

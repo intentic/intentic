@@ -241,6 +241,9 @@ export const DeviceFeatureSchema = z.enum([
     // (2026-11-11) The `move-prepare`, `move-out` and `move-in` ops: an agent that has them driving an ic that says
     // `sandbox-move` (`ic sandbox move-out` / `move-in`), so a sandbox can be carried to another of the owner's computers.
     "sandbox-move",
+    // (2026-12-01) The move's stream on hkem/1 (X25519 + ML-KEM-1024, ic's ICMOVE2), the only one an ic that says it
+    // speaks: a move goes ahead only when both computers advertise this beside `sandbox-move` (the daemon's move-gate.ts).
+    "sandbox-move-pq",
     // (2026-11-17) `copyFile`: a file or a folder copied to or from a path the agent names (`devices copy`), held to the
     // folders and the write switch the file tools are.
     "file-copy",
@@ -302,6 +305,7 @@ export const DEVICE_FEATURE_EGRESS: DeviceFeature = "egress";
 export const DEVICE_FEATURE_REACHABLE_WAYS_BACK: DeviceFeature = "reachable-ways-back";
 export const DEVICE_FEATURE_REACH_NETWORK: DeviceFeature = "reach-network";
 export const DEVICE_FEATURE_SANDBOX_MOVE: DeviceFeature = "sandbox-move";
+export const DEVICE_FEATURE_SANDBOX_MOVE_PQ: DeviceFeature = "sandbox-move-pq";
 export const DEVICE_FEATURE_FILE_COPY: DeviceFeature = "file-copy";
 export const DEVICE_FEATURE_STACKS: DeviceFeature = "stacks";
 export const DEVICE_FEATURE_CI_RUNNERS: DeviceFeature = "ci-runners";

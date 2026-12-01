@@ -8,7 +8,8 @@ import { openDocument } from "../../store/open-document.js";
 
 // THE OWN DOMAINS this sandbox claims (docs/architecture/messages.md, "Addresses"): each with the result of its last
 // TXT check. A domain is in the identity document only while its record, `_intentic.<domain>`, names this sandbox's
-// current key and host; a rotation therefore drops every domain until its record is updated and checked again.
+// current key and host, or the key before it that vouched for the current one (2026-12-01: so the automatic move onto
+// s2s/2 drops no domain); a second rotation drops every domain whose record was not updated and checked again.
 
 const DomainRowSchema = z.object({
     domain: S2sDomainSchema,
@@ -32,12 +33,19 @@ export const identityDomainsDocument = defineDocument({
 export const openIdentityDomains = (path: string): JsonFile<{ domains: DomainRow[] }> =>
     openDocument(identityDomainsDocument, path, { fallback: () => ({ domains: [] }) });
 
-// Whether a domain's last check matched this key and host.
-export const verifiedFor = (row: DomainRow, fingerprint: string, host: string): boolean =>
-    row.matched?.fingerprint === fingerprint && row.matched.host === host;
+// What a domain's record should say: this sandbox's key and host, or the key before it, which vouched for this one.
+export interface DomainExpected {
+    readonly fingerprint: string;
+    readonly previous?: string | undefined;
+    readonly host: string;
+}
+
+// Whether a domain's last check matched this key (or the one before it) and host.
+export const verifiedFor = (row: DomainRow, expected: DomainExpected): boolean =>
+    row.matched !== undefined && (row.matched.fingerprint === expected.fingerprint || row.matched.fingerprint === expected.previous) && row.matched.host === expected.host;
 
 // One domain checked against what its record should say: the row as it stands after.
-export const checkedRow = (row: DomainRow, answer: TxtAnswer, expected: { readonly fingerprint: string; readonly host: string }, at: number): DomainRow => {
+export const checkedRow = (row: DomainRow, answer: TxtAnswer, expected: DomainExpected, at: number): DomainRow => {
     const { matched: _matched, problem: _problem, ...rest } = row;
     const checked: DomainRow = { ...rest, checkedAt: at };
     if (answer.kind === "failed") {
@@ -48,13 +56,14 @@ export const checkedRow = (row: DomainRow, answer: TxtAnswer, expected: { readon
         const said = { none: "has no record of ours yet", invalid: "holds a record that does not read", conflict: "holds records naming two keys" }[lookup.kind];
         return { ...checked, problem: `${txtRecordName(row.domain)} ${said}` };
     }
-    if (lookup.record.fingerprint !== expected.fingerprint) {
-        return { ...checked, problem: `the record names key ${lookup.record.fingerprint}, not this sandbox's ${expected.fingerprint}` };
+    const { fingerprint } = lookup.record;
+    if (fingerprint !== expected.fingerprint && fingerprint !== expected.previous) {
+        return { ...checked, problem: `the record names key ${fingerprint}, not this sandbox's ${expected.fingerprint}` };
     }
     if (lookup.record.host !== expected.host) {
         return { ...checked, problem: `the record names host ${lookup.record.host}, not ${expected.host}` };
     }
-    return { ...checked, matched: { fingerprint: expected.fingerprint, host: expected.host } };
+    return { ...checked, matched: { fingerprint, host: expected.host } };
 };
 
 // What node:dns throws carries the resolver's code (ENOTFOUND, ESERVFAIL…).

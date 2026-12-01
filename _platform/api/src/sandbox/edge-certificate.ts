@@ -21,6 +21,7 @@ const CHECK_EVERY_MS = 6 * HOUR_MS;
 export const edgeCertificateEnabled = (config: Config): boolean =>
     config.ingress.platformToken !== `` && config.ingress.zone !== `` && config.intenticCloudflare.apiToken !== `` && config.intenticCloudflare.zone !== ``;
 
+// allow(crypto-primitives): the edge's ACME account and certificate keys: WebPKI CAs issue for P-256, not for post-quantum keys
 const newKey = (): KeyObject => generateKeyPairSync(`ec`, { namedCurve: `P-256` }).privateKey;
 
 const pem = (key: KeyObject): string => key.export({ type: `pkcs8`, format: `pem` }).toString();

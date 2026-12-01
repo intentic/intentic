@@ -1,7 +1,7 @@
 import { type Capability, DeviceConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { adminGrantHolds, SignedAdminRunGrantSchema } from "@intentic/sandbox-contract/policy/admin/admin-grant";
-import { newSealKeyPair, newSignKeyPair } from "@intentic/sandbox-contract/keyring-seal";
+import { newSealKeyPair, newSignKeyPair, signPqPublicKey } from "@intentic/sandbox-contract/keyring-seal";
 import type { DeviceFacts, DeviceFeature } from "@intentic/sandbox-contract/schemas/hosts";
 import { ConversationGrantSchema } from "@intentic/sandbox-contract/schemas/needs";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
@@ -222,6 +222,8 @@ describe("the call gate", () => {
         const grant = SignedAdminRunGrantSchema.parse(JSON.parse(String(args["grant"])));
         expect(adminGrantHolds(sign.publicKey, grant, "Get-Service Spooler", Date.now())).toBe(true);
         expect(adminGrantHolds(sign.publicKey, grant, "Get-Service", Date.now())).toBe(false);
+        // Signed post-quantum too, so a service that pinned the sandbox's hsig/1 key runs it.
+        expect(adminGrantHolds(sign.publicKey, grant, "Get-Service Spooler", Date.now(), signPqPublicKey(sign))).toBe(true);
     });
 
     it("signs nothing for a run the owner did not approve, or one that is not admin", async () => {

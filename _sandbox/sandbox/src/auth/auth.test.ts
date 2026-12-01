@@ -1,23 +1,22 @@
 import { generateKeyPairSync } from "node:crypto";
 import { EMAIL_SIGN_IN_OFF, type ProofMethod } from "@intentic/sandbox-contract/schemas/system";
-import { mintIdentityAssertion } from "@intentic/sandbox-contract/identity-assertion";
+import { mintIdentityAssertion, mintIdentityAssertionPq } from "@intentic/sandbox-contract/identity-assertion";
+import { hybridSigningKeyOf, newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import { mintOwnerTicket } from "@intentic/sandbox-contract/owner-ticket";
 import {
     authorizeMaintainer,
     createAuthorizer,
     ForbiddenError,
-    identityAssertionVerifier,
     type IdTokenVerifier,
     type Member,
     memberRow,
     type MembersStore,
     type OwnerStore,
-    ownerTicketVerifier,
     type PasskeyPolicy,
     PasskeyRequiredError,
-    PlatformKeyUnknownError,
     type Proof,
 } from "./auth.js";
+import { identityAssertionVerifier, ownerTicketVerifier, PlatformKeyUnknownError } from "./platform/platform-proofs.js";
 
 // In-memory owner store so the TOFU branching is exercised without touching disk. `emailSignIn` is what the bind wrote.
 const memOwner = (initial?: string, initialEmailSignIn = false): OwnerStore => {
@@ -418,6 +417,25 @@ describe("identity assertion", () => {
         // Bound: the owner keeps coming in on the platform's word; a stranger's assertion is refused by the roster.
         await expect(authz.authorize(assertionFor("ada@example.org"), undefined)).resolves.toEqual({ email: "ada@example.org", tier: "owner", methods: ["email"] });
         await expect(authz.authorize(assertionFor("eve@example.org"), undefined)).rejects.toThrow("not authorized for this sandbox");
+    });
+
+    // (2026-12-01) The hsig/1 version beside it, and rule 5: once an announce has pinned the hybrid key, pa1 opens nothing.
+    test("takes the platform's hybrid assertion like the classical one, and refuses the classical one once pinned", async () => {
+        const hybrid = hybridSigningKeyOf(newHybridSigningKey());
+        let pinned = false;
+        const authz = createAuthorizer({
+            verify: verifierFor({}),
+            owner: memOwner("ada@example.org", true),
+            members: memMembers(),
+            identityAssertion: identityAssertionVerifier({ key: async () => publicPem, keyPq: async () => hybrid.public, refusesClassical: () => pinned, sandboxId: SANDBOX }),
+        });
+        const hybridFor = (email: string, sandboxId = SANDBOX): string => mintIdentityAssertionPq(hybrid, { sandboxId, email, method: "email", issuedAtMs: Date.now() });
+        await expect(authz.authorize(hybridFor("ada@example.org"), undefined)).resolves.toEqual({ email: "ada@example.org", tier: "owner", methods: ["email"] });
+        await expect(authz.authorize(assertionFor("ada@example.org"), undefined)).resolves.toEqual({ email: "ada@example.org", tier: "owner", methods: ["email"] });
+        await expect(authz.authorize(hybridFor("ada@example.org", "ba9876543210"), undefined)).rejects.toThrow("not for this sandbox");
+        pinned = true;
+        await expect(authz.authorize(assertionFor("ada@example.org"), undefined)).rejects.toThrow("this one is classical");
+        await expect(authz.authorize(hybridFor("ada@example.org"), undefined)).resolves.toEqual({ email: "ada@example.org", tier: "owner", methods: ["email"] });
     });
 
     test("cannot pick an owner the sandbox was not created for", async () => {

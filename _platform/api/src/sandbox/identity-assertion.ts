@@ -1,11 +1,12 @@
 import type { MintedIdentityAssertion } from "@intentic/api-contract";
-import { IDENTITY_ASSERTION_TTL_MS, mintIdentityAssertion } from "@intentic/sandbox-contract/identity-assertion";
+import { IDENTITY_ASSERTION_TTL_MS } from "@intentic/sandbox-contract/identity-assertion";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../context.js";
 import { decryptSecret } from "../crypto.js";
 import { requireUser } from "../guards.js";
-import { emailSignInEnabled, hasGoogleAccount, identitySigningKeyOf } from "../sign-in.js";
+import { mintAssertionFor } from "../token-signing/platform-tokens.js";
+import { emailSignInEnabled, hasGoogleAccount } from "../sign-in.js";
 
 // The platform's signed word that the caller controls their address, for one sandbox they own or accepted an invitation
 // to (sandbox-contract policy/identity-assertion.ts). It is how an account that signs in by email reaches its sandboxes,
@@ -24,7 +25,7 @@ export const mintIdentityAssertionFor = async (context: OrpcContext, sandboxId: 
     // The owner, or a member whose invitation was accepted; the daemon checks its own roster on top.
     const sandbox = await context.prisma.sandbox.findFirst({
         where: { id: sandboxId, OR: [{ ownerId: user.id }, { members: { some: { email, acceptedAt: { not: null } } } }] },
-        select: { token: true },
+        select: { token: true, daemonTokens: true },
     });
     if (sandbox === null) {
         throw new ORPCError(`NOT_FOUND`, { message: `sandbox not found` });
@@ -36,7 +37,8 @@ export const mintIdentityAssertionFor = async (context: OrpcContext, sandboxId: 
     const issuedAtMs = Date.now();
     const method = (await hasGoogleAccount(context.prisma, user.id)) ? `google` : `email`;
     return {
-        assertion: mintIdentityAssertion(identitySigningKeyOf(context.config), { sandboxId: tunnelId, email, method, issuedAtMs }),
+        // `pa2` for a daemon that said it verifies one, `pa1` otherwise (platform-tokens.ts).
+        assertion: mintAssertionFor(context.config, sandbox.daemonTokens, { sandboxId: tunnelId, email, method, issuedAtMs }),
         expiresAt: new Date(issuedAtMs + IDENTITY_ASSERTION_TTL_MS).toISOString(),
     };
 };

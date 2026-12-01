@@ -58,6 +58,7 @@ const accountKeyOf = (config: Config): KeyObject => {
     try {
         return createPrivateKey(readFileSync(paths.account, "utf8"));
     } catch {
+        // allow(crypto-primitives): the loopback certificate's ACME account key: ACME's JWS is ES256, which the CA fixes
         const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
         mkdirSync(paths.dir, { recursive: true });
         writeFileSync(paths.account, privateKey.export({ type: "pkcs8", format: "pem" }).toString(), { mode: 0o600 });
@@ -106,6 +107,7 @@ const ensureLocalCertificate = async (config: Config, logger: Logger): Promise<L
         return existing;
     }
     const paths = pathsFor(config);
+    // allow(crypto-primitives): the loopback certificate's key: WebPKI CAs issue for P-256, not for post-quantum keys
     const certificateKey = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey;
     logger.info({ hostname }, "requesting the loopback certificate");
     const { certificate } = await obtainCertificate({

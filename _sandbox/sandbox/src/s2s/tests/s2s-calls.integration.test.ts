@@ -23,7 +23,7 @@ import { runAgentTurn } from "../../harness/route-turns.testing.js";
 import { operateCallHandlers, recordsCallHandlers } from "../../links/contacts/contact-calls.js";
 import { createOperator } from "../../links/link-operate.js";
 import { fleetReadAs, sandboxReader } from "../../links/link-records.js";
-import { type S2sDaemon, s2sDaemon } from "../s2s.testing.js";
+import { keysV2Of, type S2sDaemon, s2sDaemon } from "../s2s.testing.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 
 // CALLS BETWEEN TWO SANDBOXES (messages.md, "Calls"), each its real identity, contacts and calls door on a port. The
@@ -136,7 +136,7 @@ describe("a session", () => {
         const { row } = await pair(pairing, { records: true });
 
         // By hand, as the client does it: the callee's confirm is an HMAC under the very key the caller derived.
-        const opened = openSession({ from: a.host, to: b.host, caller: await a.identity().current(), callee: row.document.keys, now: Date.now() });
+        const opened = openSession({ from: a.host, to: b.host, caller: await a.identity().current(), callee: keysV2Of(row.document), now: Date.now() });
         expect((await b.http(undefined, "POST", "/s2s/session", { v: 1 })).status).toBe(400);
         const session = await fetch(`http://${b.host}/s2s/session`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(opened.request) });
         expect(session.status).toBe(200);
@@ -163,7 +163,7 @@ describe("a session", () => {
         const stranger = await s2sDaemon("c", { roster: rosterOf("owner@c.test") });
         open.push(stranger);
         const asked = async (from: S2sDaemon, at: number) => {
-            const request = openSession({ from: from.host, to: b.host, caller: await from.identity().current(), callee: row.document.keys, now: at }).request;
+            const request = openSession({ from: from.host, to: b.host, caller: await from.identity().current(), callee: keysV2Of(row.document), now: at }).request;
             const response = await fetch(`http://${b.host}/s2s/session`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request) });
             return { status: response.status, body: S2sRefusalSchema.parse(await response.json()) };
         };
@@ -287,7 +287,7 @@ describe("operating", () => {
 describe("a call", () => {
     // A session opened by hand, as an attacker holding a recorded call would see one.
     const byHand = async ({ a, b }: Pair, row: ContactRow): Promise<{ readonly session: string; readonly key: SessionKey }> => {
-        const opened = openSession({ from: a.host, to: b.host, caller: await a.identity().current(), callee: row.document.keys, now: Date.now() });
+        const opened = openSession({ from: a.host, to: b.host, caller: await a.identity().current(), callee: keysV2Of(row.document), now: Date.now() });
         const response = await fetch(`http://${b.host}/s2s/session`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(opened.request) });
         return { session: S2sSessionAnswerSchema.parse(await response.json()).session, key: opened.key };
     };

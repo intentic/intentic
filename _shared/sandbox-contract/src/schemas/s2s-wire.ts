@@ -23,11 +23,13 @@ import {
     S2sBase64UrlSchema,
     S2sClaimsSchema,
     S2sContactScopeSchema,
-    S2sFingerprintSchema,
+    S2sFingerprintV1Schema,
+    S2sFingerprintV2Schema,
     S2sGrantsSchema,
     S2S_NOTE_MAX,
     S2sPersonSchema,
     S2sRefSchema,
+    S2sSigV2Schema,
     SandboxIdentitySchema,
 } from "./s2s-identity.js";
 
@@ -104,9 +106,9 @@ const headerFields = {
     v: z.literal(1),
     id: S2sEnvelopeIdSchema,
     from: S2sAddressSchema.describe("The sender's address, as the receiver knows it."),
-    fromFp: S2sFingerprintSchema.describe("The key set the sender signed with."),
+    fromFp: S2sFingerprintV1Schema.describe("The key set the sender signed with."),
     to: S2sAddressSchema.describe("The receiver's address."),
-    toFp: S2sFingerprintSchema.describe("The receiver's key set the body is sealed to: its current one or a kept previous one."),
+    toFp: S2sFingerprintV1Schema.describe("The receiver's key set the body is sealed to: its current one or a kept previous one."),
     kind: z.string().min(1).max(64).describe("The payload's kind (S2S_PAYLOAD_KINDS)."),
     thread: S2sRefSchema.optional().describe("The thread it belongs to, as the sender names it."),
     replyTo: S2sEnvelopeIdSchema.optional().describe("The envelope it answers."),
@@ -114,25 +116,57 @@ const headerFields = {
     hops: z.number().int().min(0).max(10).describe("How many sandboxes the work it carries already crossed (LINK_MAX_HOPS)."),
     sentAt: z.number().int().nonnegative().describe("When it was sealed, in epoch milliseconds."),
 };
-export const S2sEnvelopeHeaderSchema = z.looseObject(headerFields);
-export type S2sEnvelopeHeader = z.infer<z.ZodObject<typeof headerFields>>;
+// s2s/2's (2026-12-01) names s2s/2 key sets on both sides; nothing else in the header changed.
+const headerV2Fields = {
+    ...headerFields,
+    v: z.literal(2),
+    fromFp: S2sFingerprintV2Schema.describe("The key set the sender signed with."),
+    toFp: S2sFingerprintV2Schema.describe("The receiver's key set the body is sealed to: its current one or a kept previous one."),
+};
+export const S2sEnvelopeHeaderV1Schema = z.looseObject(headerFields);
+export type S2sEnvelopeHeaderV1 = z.infer<z.ZodObject<typeof headerFields>>;
+export const S2sEnvelopeHeaderV2Schema = z.looseObject(headerV2Fields);
+export type S2sEnvelopeHeaderV2 = z.infer<z.ZodObject<typeof headerV2Fields>>;
+export const S2sEnvelopeHeaderSchema = z.discriminatedUnion("v", [S2sEnvelopeHeaderV2Schema, S2sEnvelopeHeaderV1Schema]);
+export type S2sEnvelopeHeader = S2sEnvelopeHeaderV1 | S2sEnvelopeHeaderV2;
 
-// The hybrid key agreement to the receiver's key set: an ephemeral X25519 key, an ML-KEM-768 ciphertext, the AEAD nonce.
+// s2s/1's hybrid key agreement to the receiver's key set: an ephemeral X25519 key, an ML-KEM-768 ciphertext, the AEAD nonce.
 export const S2sEncSchema = z.object({
     x25519: S2sBase64UrlSchema.describe("The sender's ephemeral X25519 public key, 32 bytes."),
     mlkem768: S2sBase64UrlSchema.describe("The ML-KEM-768 ciphertext to the receiver's key, 1088 bytes."),
     nonce: S2sBase64UrlSchema.describe("The AES-256-GCM nonce, 12 bytes."),
 });
 export type S2sEnc = z.infer<typeof S2sEncSchema>;
+// s2s/2's: one hkem/1 encapsulation to the receiver's key, and the AEAD nonce.
+export const S2sEncV2Schema = z.object({
+    hkem: S2sBase64UrlSchema.describe("The hkem/1 encapsulation: the sender's ephemeral X25519 key, then the ML-KEM-1024 ciphertext, 1600 bytes."),
+    nonce: S2sBase64UrlSchema.describe("The AES-256-GCM nonce, 12 bytes."),
+});
+export type S2sEncV2 = z.infer<typeof S2sEncV2Schema>;
 
+const envelopeBody = S2sBase64UrlSchema.max(S2S_BODY_MAX_CHARS).describe("The payload as JSON, sealed with AES-256-GCM; the tag at its end.");
 const envelopeFields = {
     ...headerFields,
     enc: S2sEncSchema,
-    body: S2sBase64UrlSchema.max(S2S_BODY_MAX_CHARS).describe("The payload as JSON, sealed with AES-256-GCM; the tag at its end."),
+    body: envelopeBody,
     sig: HybridSigSchema.describe("The sender's signature over the canonical header, `enc` and `body`."),
 };
-export const S2sEnvelopeSchema = z.looseObject(envelopeFields).describe("One signed, encrypted message between two sandboxes (POST /s2s/inbox).");
-export type S2sEnvelope = z.infer<z.ZodObject<typeof envelopeFields>>;
+const envelopeV2Fields = {
+    ...headerV2Fields,
+    enc: S2sEncV2Schema,
+    body: envelopeBody,
+    sig: S2sSigV2Schema.describe("The sender's hsig/1 signature over the canonical header, `enc` and `body`."),
+};
+export const S2sEnvelopeV1Schema = z.looseObject(envelopeFields).describe("One signed, encrypted message between two sandboxes under s2s/1.");
+export type S2sEnvelopeV1 = z.infer<z.ZodObject<typeof envelopeFields>>;
+export const S2sEnvelopeV2Schema = z.looseObject(envelopeV2Fields).describe("One signed, encrypted message between two sandboxes under s2s/2.");
+export type S2sEnvelopeV2 = z.infer<z.ZodObject<typeof envelopeV2Fields>>;
+// Either, by its `v`. The inbox door takes only s2s/2 (an s2s/1 one is refused, naming the update its sender needs); an
+// s2s/1 envelope is still read where it was kept as it arrived.
+export const S2sEnvelopeSchema = z
+    .discriminatedUnion("v", [S2sEnvelopeV2Schema, S2sEnvelopeV1Schema])
+    .describe("One signed, encrypted message between two sandboxes (POST /s2s/inbox).");
+export type S2sEnvelope = S2sEnvelopeV1 | S2sEnvelopeV2;
 
 /* PAYLOADS: the body, once opened, by kind. */
 
@@ -276,7 +310,7 @@ export const S2S_REFUSAL_CODES = [
 export const S2sRefusalCodeSchema = z
     .enum(S2S_REFUSAL_CODES)
     .describe(
-        "malformed: not an envelope. signature: it does not verify against the pinned key. not_contact: a stranger may only ask to be one. grant: the contact lacks the grant for this kind. floor: a person-scoped contact's person is not on the roster above the kind's floor. key_changed: held until a person trusts the new key. unconfirmed: a request's document is not what its address serves. recipient: not this sandbox's address or key. hops: crossed too many sandboxes. too_large: past the size cap. unknown_kind: a kind this build does not know. rate: past the per-contact minute limit (retried). unready: nothing here takes this kind yet (retried). task: the task cannot be taken or acted on as asked (no such task, one not allowed yet or declined, the task grant's hourly turns spent), in words, never retried. session: a call names no session this sandbox holds (it expired, this sandbox restarted, or a key changed since it opened): open a new one. replay: a call or session request outside the clock window, or one seen before; an envelope sealed more than a day before it arrived or more than five minutes ahead of the receiver's clock.",
+        "malformed: not an envelope, or one of s2s/1, which a sandbox on s2s/2 no longer takes (its sender needs an update). signature: it does not verify against the pinned key. not_contact: a stranger may only ask to be one. grant: the contact lacks the grant for this kind. floor: a person-scoped contact's person is not on the roster above the kind's floor. key_changed: held until a person trusts the new key. unconfirmed: a request's document is not what its address serves. recipient: not this sandbox's address or key. hops: crossed too many sandboxes. too_large: past the size cap. unknown_kind: a kind this build does not know. rate: past the per-contact minute limit (retried). unready: nothing here takes this kind yet (retried). task: the task cannot be taken or acted on as asked (no such task, one not allowed yet or declined, the task grant's hourly turns spent), in words, never retried. session: a call names no session this sandbox holds (it expired, this sandbox restarted, or a key changed since it opened): open a new one. replay: a call or session request outside the clock window, or one seen before; an envelope sealed more than a day before it arrived or more than five minutes ahead of the receiver's clock.",
     );
 export type S2sRefusalCode = z.infer<typeof S2sRefusalCodeSchema>;
 // 403, 409 and 422 end a send at once; 429 and 503 are tried again. Never 401, which a sender reads as a daemon too old
@@ -312,17 +346,30 @@ export type S2sRefusal = z.infer<typeof S2sRefusalSchema>;
 const sessionOpenFields = {
     v: z.literal(1),
     from: S2sAddressSchema,
-    fromFp: S2sFingerprintSchema,
+    fromFp: S2sFingerprintV1Schema,
     to: S2sAddressSchema,
-    toFp: S2sFingerprintSchema,
+    toFp: S2sFingerprintV1Schema,
     as: S2sPersonSchema.optional().describe("The person of a person-scoped contact the calls are for."),
     at: z.number().int().nonnegative().describe("When it was made, in epoch milliseconds; within S2S_CALL_SKEW_MS of the callee's clock."),
     nonce: S2sBase64UrlSchema.describe("16 random bytes."),
     enc: S2sEncSchema.omit({ nonce: true }),
     sig: HybridSigSchema.describe("The caller's signature over the canonical request without `sig`."),
 };
-export const S2sSessionOpenSchema = z.looseObject(sessionOpenFields);
-export type S2sSessionOpen = z.infer<z.ZodObject<typeof sessionOpenFields>>;
+const sessionOpenV2Fields = {
+    ...sessionOpenFields,
+    v: z.literal(2),
+    fromFp: S2sFingerprintV2Schema,
+    toFp: S2sFingerprintV2Schema,
+    enc: S2sEncV2Schema.omit({ nonce: true }),
+    sig: S2sSigV2Schema.describe("The caller's hsig/1 signature over the canonical request without `sig`."),
+};
+export const S2sSessionOpenV1Schema = z.looseObject(sessionOpenFields);
+export type S2sSessionOpenV1 = z.infer<z.ZodObject<typeof sessionOpenFields>>;
+export const S2sSessionOpenV2Schema = z.looseObject(sessionOpenV2Fields);
+export type S2sSessionOpenV2 = z.infer<z.ZodObject<typeof sessionOpenV2Fields>>;
+// Either, by its `v`; the door opens only s2s/2 sessions, and refuses an s2s/1 request naming the update its caller needs.
+export const S2sSessionOpenSchema = z.discriminatedUnion("v", [S2sSessionOpenV2Schema, S2sSessionOpenV1Schema]);
+export type S2sSessionOpen = S2sSessionOpenV1 | S2sSessionOpenV2;
 
 export const S2sSessionAnswerSchema = z.object({
     session: S2sRefSchema.describe("The session's id, sent back in x-intentic-s2s-session on every call."),

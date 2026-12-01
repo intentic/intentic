@@ -1,15 +1,18 @@
+// allow(crypto-primitives): s2s/1's agreement (X25519 and ML-KEM-768), kept for extensions built against s2s/1; nothing in this build seals with it, s2s/2 agrees with hkem/1
 import { x25519 } from "@noble/curves/ed25519.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
+// allow(crypto-primitives): ML-KEM-768, the post-quantum half of the same s2s/1 agreement
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
 import type { S2sPublicKeys } from "../../schemas/s2s-identity.js";
 import { concatBytes, fromBase64Url, toBase64Url, utf8 } from "./canonical.js";
 import type { RandomBytes, S2sSecretKeys } from "./keys.js";
 
-// The hybrid key agreement both envelopes and call sessions use: an ephemeral X25519 exchange and an ML-KEM-768
+// s2s/1's hybrid key agreement, which its envelopes and call sessions used: an ephemeral X25519 exchange and an ML-KEM-768
 // encapsulation to the receiver's key set, their shared secrets combined by HKDF-SHA256 (ML-KEM's first), so the key
-// holds while either family does.
+// holds while either family does. s2s/2 agrees keys with hkem/1 (protocol/crypto/hkem.ts) instead; this stays for what an
+// extension built against s2s/1 imports, and nothing in this build seals with it.
 
 // What the sender sends for it: its ephemeral X25519 public key and the ML-KEM ciphertext, base64url.
 export interface HybridEncapsulation {

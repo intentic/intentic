@@ -11,6 +11,31 @@ import { z } from "zod";
 export const KEYRING_KEY_RE = /^[A-Za-z0-9_-]{43}$/u;
 export const KeyringPublicKeySchema = z.string().regex(KEYRING_KEY_RE).describe("A raw 32-byte public key, base64url without padding.");
 
+// POST-QUANTUM KEYS (2026-12-01, docs/architecture/cryptography.md): beside each X25519 key a receiver holds, an hkem/1
+// public key (the same X25519 key, then an ML-KEM-1024 key: 1600 bytes, base64url without padding), carried in an
+// optional field of its own (`sealPq` beside `seal`) so a reader that predates it strips or never sees it. A sender seals
+// hybrid only to a key it was shown this way (policy/keyring-seal.ts), so an older receiver keeps getting boxes it opens.
+export const KEYRING_PQ_KEY_RE = /^[A-Za-z0-9_-]{2134}$/u;
+export const KeyringPqPublicKeySchema = z
+    .string()
+    .regex(KEYRING_PQ_KEY_RE)
+    .describe("An hkem/1 public key: the X25519 key beside it, then an ML-KEM-1024 encapsulation key, 1600 bytes, base64url without padding.");
+// What a holder stores to open hybrid boxes beside its X25519 private key: ML-KEM-1024's 64-byte seed (d ‖ z). A signing
+// pair's post-quantum seed has the same length (its whole hsig/1 seed, policy/keyring-seal.ts).
+export const KEYRING_PQ_SEED_RE = /^[A-Za-z0-9_-]{86}$/u;
+
+// THE SANDBOX'S HYBRID SIGNING KEY (2026-12-01): its Ed25519 key `sign`, then an ML-DSA-87 key, together an hsig/1 public
+// key (2624 bytes, base64url without padding), published beside `sign` as `signPq`. A grant then carries an hsig/1
+// signature too (`sigPq`, 4691 bytes), sent only to a verifier that said it checks one.
+export const KEYRING_SIGN_PQ_KEY_RE = /^[A-Za-z0-9_-]{3499}$/u;
+export const KeyringSignPqPublicKeySchema = z
+    .string()
+    .regex(KEYRING_SIGN_PQ_KEY_RE)
+    .describe("An hsig/1 public key: the Ed25519 key beside it, then an ML-DSA-87 key, 2624 bytes, base64url without padding.");
+export const KEYRING_SIG_PQ_RE = /^[A-Za-z0-9_-]{6255}$/u;
+// The suite a grant's `sigPq` is in, as a keyring lists it in `grantSigs`.
+export const KEYRING_GRANT_SIG_SUITE = "hsig/1";
+
 // One secret's name, the same shape a sandbox secret's name and a reference to it take (SECRET_KEY_RE), so a shared
 // entry is spent, typed and listed exactly like a sandbox-held one.
 export const KEYRING_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/u;
@@ -75,6 +100,8 @@ export type KeyringPointer = z.infer<typeof KeyringPointerSchema>;
 export const KeyringDeviceKeysSchema = z.object({
     seal: KeyringPublicKeySchema.describe("Seals a value this keyring is asked to type. Its private half sits beside the vault, readable while locked."),
     inbox: KeyringPublicKeySchema.describe("Seals a value sent to be kept. Its private half is inside the vault, so nothing reads an inbox item until a person unlocks it."),
+    sealPq: KeyringPqPublicKeySchema.optional().describe("`seal` with its post-quantum half. Absent from a keyring older than 2026-12-01, and stripped by a machine agent that old."),
+    inboxPq: KeyringPqPublicKeySchema.optional().describe("`inbox` with its post-quantum half. Absent from a keyring older than 2026-12-01, and stripped by a machine agent that old."),
 });
 export type KeyringDeviceKeys = z.infer<typeof KeyringDeviceKeysSchema>;
 
@@ -84,6 +111,10 @@ export type KeyringDeviceKeys = z.infer<typeof KeyringDeviceKeysSchema>;
 export const KeyringSandboxKeysSchema = z.object({
     sign: KeyringPublicKeySchema.describe("Verifies the grants this sandbox signs (Ed25519)."),
     seal: KeyringPublicKeySchema.describe("What a value released to this sandbox is sealed to (X25519)."),
+    sealPq: KeyringPqPublicKeySchema.optional().describe("`seal` with its post-quantum half (hkem/1). Absent from a sandbox older than 2026-12-01."),
+    signPq: KeyringSignPqPublicKeySchema.optional().describe(
+        "`sign` with its post-quantum half (hsig/1: Ed25519 and ML-DSA-87), which verifies a grant's `sigPq`. Absent from a sandbox older than 2026-12-01.",
+    ),
 });
 export type KeyringSandboxKeys = z.infer<typeof KeyringSandboxKeysSchema>;
 
@@ -113,6 +144,13 @@ export const KeyringStateSchema = z.object({
     helloAddable: z.boolean().optional().describe("Windows Hello signs here but the vault was set up without it, so it asks for the recovery key: `add-hello` turns Hello on."),
     masterPassword: z.boolean().optional().describe("The person set a master password, asked for instead of the recovery key where Hello or polkit cannot answer."),
     recentlyDeleted: z.number().int().nonnegative().optional().describe("Removed entries kept in Recently deleted, which `undo-remove` puts back."),
+    grantSigs: z
+        .array(z.string().min(1).max(64))
+        .max(32)
+        .optional()
+        .describe(
+            "The signature suites this keyring checks on a grant's `sigPq` (`hsig/1`). Absent from a keyring older than 2026-12-01, and stripped by a machine agent that old: a sandbox sends `sigPq` only where this lists hsig/1.",
+        ),
 });
 export type KeyringState = z.infer<typeof KeyringStateSchema>;
 
@@ -177,12 +215,22 @@ export const SignedKeyringGrantSchema = z
     .object({
         payload: z.string().min(1).max(8192).describe("The grant's JSON, base64url."),
         sig: z.string().regex(/^[A-Za-z0-9_-]{86}$/u).describe("The sandbox's Ed25519 signature over the grant, base64url."),
+        // (2026-12-01) Only to a keyring whose state lists hsig/1 in `grantSigs`: this object is strict, so an older
+        // keyring, or a machine agent that old relaying, refuses the field.
+        sigPq: z
+            .string()
+            .regex(KEYRING_SIG_PQ_RE)
+            .optional()
+            .describe("The sandbox's hsig/1 signature over the same payload (domain `keyring-grant`), base64url. Required by a keyring once it pinned the sandbox's `signPq`."),
     })
     .strict();
 export type SignedKeyringGrant = z.infer<typeof SignedKeyringGrantSchema>;
 
 // X25519 to the recipient's key with a fresh key per box, HKDF-SHA256, AES-256-GCM; the additional data binds a box to
-// what it was sealed for (policy/keyring-seal.ts), so one cannot be replayed as another.
+// what it was sealed for (policy/keyring-seal.ts), so one cannot be replayed as another. A post-quantum box (2026-12-01)
+// is hkem/1 (X25519 and ML-KEM-1024 into one key) in the same fields, `epk` its X25519 half, plus `suite` and `kem`; it
+// goes only to a receiver that showed a post-quantum key, since this object is strict and an older reader refuses both.
+export const KEYRING_KEM_RE = /^[A-Za-z0-9_-]{2091}$/u;
 export const SealedBoxSchema = z
     .object({
         v: z.literal(1),
@@ -190,6 +238,8 @@ export const SealedBoxSchema = z
         iv: z.string().regex(/^[A-Za-z0-9_-]{16}$/u),
         tag: z.string().regex(/^[A-Za-z0-9_-]{22}$/u),
         data: z.string().max(65536).regex(/^[A-Za-z0-9_-]*$/u),
+        suite: z.literal("hkem/1").optional().describe("The suite of a post-quantum box: hkem/1, X25519 and ML-KEM-1024. Absent: X25519 alone."),
+        kem: z.string().regex(KEYRING_KEM_RE).optional().describe("The ML-KEM-1024 ciphertext of a post-quantum box, base64url; present exactly when `suite` is."),
     })
     .strict();
 export type SealedBox = z.infer<typeof SealedBoxSchema>;
@@ -265,11 +315,13 @@ export const KeyringSyncPeerSchema = z.object({
     device: z.string().min(1).max(128).describe("The other computer, by its device card."),
     key: KeyringPublicKeySchema.describe("Its keyring's sync key."),
     pairedAt: z.number().describe("When the two were paired, in milliseconds."),
+    keyPq: KeyringPqPublicKeySchema.optional().describe("Its sync key's post-quantum half, pinned at pairing or when it first appeared. Absent: none pinned yet."),
 });
 export type KeyringSyncPeer = z.infer<typeof KeyringSyncPeerSchema>;
 
 export const KeyringSyncStateSchema = z.object({
     key: KeyringPublicKeySchema.describe("This keyring's own sync key."),
+    keyPq: KeyringPqPublicKeySchema.optional().describe("`key` with its post-quantum half. Absent from a keyring older than 2026-12-01, and stripped by a machine agent that old."),
     peers: z.array(KeyringSyncPeerSchema).describe("The keyrings it keeps in step with."),
     revision: z.number().int().nonnegative().describe("How many changes this keyring has made, for ordering what it sends."),
 });
@@ -287,7 +339,9 @@ export type KeyringSyncItem = z.infer<typeof KeyringSyncItemSchema>;
 
 export const KeyringSyncPairSchema = z
     .object({
-        peer: z.object({ device: z.string().min(1).max(128), key: KeyringPublicKeySchema }).strict(),
+        // `keyPq` only to a keyring whose own sync state showed one: an older keyring refuses the field. Sent again for a
+        // peer already paired by `key`, it adds the post-quantum half without asking (passwords/sync.ts).
+        peer: z.object({ device: z.string().min(1).max(128), key: KeyringPublicKeySchema, keyPq: KeyringPqPublicKeySchema.optional() }).strict(),
         // The device card this keyring's own computer is known by, so the prompt can name both.
         self: z.string().min(1).max(128),
     })
@@ -440,6 +494,9 @@ export const KeyringPhoneKeysSchema = z
         label: z.string().min(1).max(200).describe("The phone's name for people, `Pixel 8`."),
         seal: KeyringPublicKeySchema,
         presence: z.string().min(1).max(512).describe("The presence key, X.509 SubjectPublicKeyInfo DER, base64."),
+        sealPq: KeyringPqPublicKeySchema.optional().describe(
+            "`seal` with its post-quantum half. Sent only to a keyring that listed an `inboxPq` (PhoneKeyring), since an older one refuses the field.",
+        ),
     })
     .strict();
 export type KeyringPhoneKeys = z.infer<typeof KeyringPhoneKeysSchema>;
@@ -459,6 +516,9 @@ export const KeyringPhoneFillSchema = z
         nonce: z.string().regex(KEYRING_NONCE_RE),
         issuedAt: z.number().int(),
         expiresAt: z.number().int(),
+        // How a phone paired before 2026-12-01 gets its post-quantum key pinned: signed by the presence key pinned then,
+        // and only to a keyring that listed an `inboxPq`, since an older one refuses the field.
+        sealPq: KeyringPqPublicKeySchema.optional().describe("The phone's `seal` key with its post-quantum half, for a keyring that has none pinned for it yet."),
     })
     .strict();
 export type KeyringPhoneFill = z.infer<typeof KeyringPhoneFillSchema>;

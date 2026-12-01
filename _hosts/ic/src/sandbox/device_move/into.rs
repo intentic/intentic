@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use super::out::accept_within;
 use super::stream::Incoming;
-use super::wire::{self, Keys, Kind, Role, Session};
+use super::wire::{self, Keys, Kind, MoveKey, Session};
 use super::{here_target, peer_path, same_sandbox, say, update, Manifest, Plan, VERSION};
 use crate::docker::{self, Target};
 use crate::engine::moves;
@@ -19,7 +19,7 @@ use crate::util::{bail, Fail, Result};
 /* THE TARGET'S HALF (`ic sandbox move-in`). Everything that can fail without the sandbox stopping fails here first, while
 the source still runs: docker answers, no sandbox of that name is here, no different at-rest key for it is here, its
 volumes are free, the disk has room, the base image is pulled by the digest the source runs and the overlay built from
-the recipe the image's tag names. Only then does it listen, print its public key and wait for the source. */
+the recipe the image's tag names. Only then does it listen, print its hkem/1 public key and wait for the source. */
 
 /// How long a prepared target waits for its source to connect and prove itself.
 const CONNECT_WAIT: Duration = Duration::from_secs(15 * 60);
@@ -367,7 +367,8 @@ fn lan_addresses(port: u16) -> Vec<String> {
     found
 }
 
-/// Take connections until one is the source this move was set up with; a stranger's is dropped before any agreement.
+/// Take connections until one is the source this move was set up with; a stranger's is dropped before any agreement,
+/// having been sent nothing.
 fn admit(listener: &TcpListener, keys: Keys, move_id: &str) -> Result<(TcpStream, Session)> {
     let started = Instant::now();
     let mut strangers = 0;
@@ -381,15 +382,12 @@ fn admit(listener: &TcpListener, keys: Keys, move_id: &str) -> Result<(TcpStream
         };
         connection.set_read_timeout(Some(PEER_WAIT))?;
         connection.set_write_timeout(Some(moves::STALL))?;
-        let checked = wire::greet(&mut connection, &keys.public, Role::Target, move_id)
-            .and_then(|theirs| Ok((theirs, wait_peer(move_id)?)));
-        match checked {
-            Ok((theirs, wanted)) if wire::is_expected(&theirs, &wanted) => {
+        match wire::target_handshake(&mut connection, &keys, move_id, || wait_peer(move_id)) {
+            Ok(session) => {
                 connection.set_read_timeout(Some(QUIET))?;
-                let session = wire::agree(keys, &theirs, Role::Target, move_id)?;
                 return Ok((connection, session));
             }
-            Ok(_) | Err(_) => {
+            Err(_) => {
                 strangers += 1;
                 if strangers >= MAX_STRANGERS {
                     bail!("{MAX_STRANGERS} connections that were not the source of this move: giving up on it.");
@@ -400,7 +398,7 @@ fn admit(listener: &TcpListener, keys: Keys, move_id: &str) -> Result<(TcpStream
 }
 
 /// The source's key, once the daemon has handed it over (`move-in --peer`).
-fn wait_peer(move_id: &str) -> Result<[u8; 32]> {
+fn wait_peer(move_id: &str) -> Result<MoveKey> {
     let path = peer_path(move_id);
     let started = Instant::now();
     loop {

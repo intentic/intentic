@@ -1,14 +1,17 @@
 import type { z } from "zod";
-import type { HybridSig, S2sSigningKeys } from "../../schemas/s2s-identity.js";
+import type { S2sAnySigningKeys, S2sSignature, S2sSigV2 } from "../../schemas/s2s-identity.js";
 import { canonicalBytes } from "./canonical.js";
-import { hybridSign, hybridVerify, type SigningSecret } from "./sign.js";
+import type { S2sKeySetV2 } from "./keys.js";
+import { s2sSign, s2sVerify } from "./sign.js";
 
 // EXTENSION SIGN DOMAINS (2026-11-28, docs/architecture/messages.md "Identity"): an extension may have this sandbox sign
 // a record as itself (`permissions.identity: ["sign"]`, POST /extension/identity/sign), and never holds the key. Each
-// signature names the extension and what the record is for, `ext:<publisher.name>/<purpose>`, behind the same prefix as
-// the core's own (`intentic-s2s/1 <domain>\n`). The core's domains are single words with no `:` or `/`, and a domain
-// ends at the newline, so the bytes an extension's signature covers can never be the bytes of an identity document,
-// a vouch, an envelope or a session: no extension signature verifies as one.
+// signature names the extension and what the record is for, `ext:<publisher.name>/<purpose>`. Under s2s/2 (2026-12-01)
+// it is an hsig/1 signature under the suite domain `s2s/2:ext`, its message that domain and a newline, then the payload
+// (sign.ts); under s2s/1 it was behind the same prefix as the core's own (`intentic-s2s/1 <domain>\n`), and a record kept
+// from then still verifies. Either way the core's domains are single words with no `:` or `/`, and a domain ends at the
+// newline, so the bytes an extension's signature covers can never be the bytes of an identity document, a vouch, an
+// envelope or a session: no extension signature verifies as one.
 
 // An extension's id as its manifest makes it, `publisher.name`, each half as the manifest's own pattern allows.
 export const EXTENSION_SIGN_EXTENSION = /^[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*$/u;
@@ -54,14 +57,15 @@ export const extensionSignDomainParts = (domain: string): { readonly extension: 
     return match !== null && extensionSignProblem(extension, purpose) === undefined ? { extension, purpose } : undefined;
 };
 
-// This extension's hybrid signature over the payload's canonical JSON, for this purpose. Throws on a bad id or purpose
-// and on a payload JSON cannot carry exactly.
-export const signExtensionPayload = (extension: string, purpose: string, payload: ExtensionSignPayload, secret: SigningSecret): HybridSig =>
-    hybridSign(extensionSignDomain(extension, purpose), canonicalBytes(payload), secret);
+// This sandbox's s2s/2 signature, by this key set, over the payload's canonical JSON for this extension and purpose.
+// Throws on a bad id or purpose and on a payload JSON cannot carry exactly.
+export const signExtensionPayload = (extension: string, purpose: string, payload: ExtensionSignPayload, keySet: S2sKeySetV2): S2sSigV2 =>
+    s2sSign(extensionSignDomain(extension, purpose), canonicalBytes(payload), keySet);
 
-// True only when `sig` is these keys' signature over the payload's canonical JSON for this extension and purpose; a bad
-// id or purpose, a payload that is not JSON and any malformed part are false.
-export const verifyExtensionPayload = (extension: string, purpose: string, payload: ExtensionSignPayload, sig: HybridSig, keys: S2sSigningKeys): boolean => {
+// True only when `sig` is these keys' signature over the payload's canonical JSON for this extension and purpose: an
+// s2s/2 one under s2s/2 keys, or one made under s2s/1 with s2s/1 keys (a record kept from before). A bad id or purpose, a
+// payload that is not JSON, a signature of one version under keys of the other and any malformed part are false.
+export const verifyExtensionPayload = (extension: string, purpose: string, payload: ExtensionSignPayload, sig: S2sSignature, keys: S2sAnySigningKeys): boolean => {
     if (extensionSignProblem(extension, purpose) !== undefined) {
         return false;
     }
@@ -72,5 +76,5 @@ export const verifyExtensionPayload = (extension: string, purpose: string, paylo
         // allow(silent-catch): a value JSON cannot carry was never signed, so it verifies nothing
         return false;
     }
-    return hybridVerify(extensionSignDomain(extension, purpose), bytes, sig, keys);
+    return s2sVerify(extensionSignDomain(extension, purpose), bytes, sig, keys);
 };

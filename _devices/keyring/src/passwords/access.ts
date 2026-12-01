@@ -2,6 +2,7 @@ import type { KeyringSandboxKeys } from "@intentic/sandbox-contract/schemas/keyr
 import type { Audit, AuditRecord } from "../audit.js";
 import type { BackendReader } from "../backends.js";
 import type { Consent } from "../consent/consent.js";
+import type { Dpapi } from "../dpapi.js";
 import type { KeysFile } from "../keys.js";
 import type { KeyringOp, KeyringResponse, Refusal } from "../protocol.js";
 import type { Place, Seen, Typist } from "../typing/typist.js";
@@ -32,6 +33,11 @@ export interface KeyringDeps {
     readonly version: string;
     // The Windows Hello credential's name for this user.
     readonly helloCredential: string;
+    // DPAPI for the service's account, which a Hello wrap keeps its secret under (dpapi.ts): Windows only. Absent, a
+    // Hello wrap is made without one, as where DPAPI fails.
+    readonly dpapi?: Dpapi | undefined;
+    // The service's log (keyring.log), for what nobody is asked about and the audit does not record.
+    readonly log?: (message: string) => void;
     readonly scrypt?: ScryptCost;
     // How long an agent's need waits for the person before it is kept under Requests. Default: as long as a grant lives.
     readonly needWaitMs?: number;

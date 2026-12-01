@@ -1,8 +1,8 @@
-import { generateKeySet, generateRecoveryKey, normalizeDomain, recoveryKeyFromSecret, type S2sKeySet, txtRecordName, vouchFor } from "@intentic/sandbox-contract/s2s";
-import { S2S_DOMAINS_MAX, type S2sIdentityPrev, type S2sMe } from "@intentic/sandbox-contract/schemas/s2s";
-import { checkedRow, type DomainRow } from "./identity-domains.js";
-import { keySetOf, storedOf, succeeded } from "./identity-keys.js";
-import type { IdentityCore, IdentityRefusal, S2sIdentity, S2sRotation } from "./s2s-identity.js";
+import { generateKeySet, generateRecoveryKey, normalizeDomain, recoveryKeyFromSecret, type S2sKeySetV2, txtRecordName, vouchFor } from "@intentic/sandbox-contract/s2s";
+import { S2S_DOMAINS_MAX, type S2sIdentityPrevV2, type S2sMe } from "@intentic/sandbox-contract/schemas/s2s";
+import { checkedRow, type DomainExpected, type DomainRow } from "./identity-domains.js";
+import { currentKeySetOf, storedOf, succeeded } from "./identity-keys.js";
+import { domainExpected, type IdentityCore, type IdentityRefusal, type S2sIdentity, type S2sRotation } from "./s2s-identity.js";
 
 // What changes this sandbox's identity: claiming, dropping and checking its own domains, rotating its key, and the
 // recovery key that can vouch for a new one after the volume holding the old one was lost.
@@ -15,12 +15,9 @@ const notFound = (domain: string): IdentityRefusal => ({ refused: `${domain} is 
 export const domainChanges = (core: IdentityCore): DomainChanges => {
     const { deps, domainsFile } = core;
 
-    const expected = async (): Promise<{ readonly fingerprint: string; readonly host: string }> => ({
-        fingerprint: keySetOf((await core.keys()).current).fingerprint,
-        host: deps.self().host,
-    });
+    const expected = async (): Promise<DomainExpected> => domainExpected((await core.keys()).current, deps.self().host);
 
-    const check = async (row: DomainRow, against: { readonly fingerprint: string; readonly host: string }): Promise<void> => {
+    const check = async (row: DomainRow, against: DomainExpected): Promise<void> => {
         const checked = checkedRow(row, await deps.resolveTxt(txtRecordName(row.domain)), against, deps.now());
         await domainsFile.update((file) => ({ domains: file.domains.map((other) => (other.domain === checked.domain ? checked : other)) }));
     };
@@ -70,21 +67,10 @@ export const domainChanges = (core: IdentityCore): DomainChanges => {
 };
 
 export const keyChanges = (core: IdentityCore): KeyChanges => {
-    const { deps, keysFile } = core;
-    const listeners = new Set<(rotation: S2sRotation) => void>();
-
-    const tell = (rotation: S2sRotation): void => {
-        for (const listener of listeners) {
-            try {
-                listener(rotation);
-            } catch (error) {
-                deps.warn?.("s2s identity: a rotation listener threw", error instanceof Error ? error : new Error(String(error)));
-            }
-        }
-    };
+    const { deps, keysFile, tell } = core;
 
     // The current set replaced by a fresh one that `vouch` speaks for, then the contacts told.
-    const succeed = async (by: S2sRotation["by"], vouch: (sandbox: string, next: S2sKeySet, at: number) => S2sIdentityPrev): Promise<S2sMe> => {
+    const succeed = async (by: S2sRotation["by"], vouch: (sandbox: string, next: S2sKeySetV2, at: number) => S2sIdentityPrevV2): Promise<S2sMe> => {
         const at = deps.now();
         const previous = (await core.keys()).current.fingerprint;
         const next = generateKeySet(deps.random);
@@ -95,19 +81,21 @@ export const keyChanges = (core: IdentityCore): KeyChanges => {
 
     return {
         rotate: async () => {
-            const outgoing = keySetOf((await core.keys()).current);
+            const outgoing = currentKeySetOf((await core.keys()).current);
             return succeed("key", (sandbox, next, at) => vouchFor(sandbox, next, { by: "key", keySet: outgoing }, at));
         },
+        // An hsig-root/1 key (`isrs2.`), replacing whatever recovery key was published, an s2s/1 one included.
         mintRecovery: async () => {
             await core.keys();
             const recovery = generateRecoveryKey(deps.random);
             await keysFile.update((stored) => ({ ...stored, recovery: { keys: recovery.public, fingerprint: recovery.fingerprint, createdAt: deps.now() } }));
             return { secret: recovery.secret, fingerprint: recovery.fingerprint };
         },
+        // An `isrs2.` key, or an `isrs1.` one kept from before s2s/2, which recovers the sandbox it was made for all the same.
         recover: async (secret) => {
             const recovery = recoveryKeyFromSecret(secret);
             if (recovery === undefined) {
-                return { refused: "that is no recovery key: one starts isrs1.", status: 400 };
+                return { refused: "that is no recovery key: one starts isrs2. (or isrs1., for one made before December 2026)", status: 400 };
             }
             const kept = (await keysFile.read()).recovery;
             if (kept !== undefined && kept.fingerprint !== recovery.fingerprint) {
@@ -118,9 +106,6 @@ export const keyChanges = (core: IdentityCore): KeyChanges => {
             await keysFile.update((stored) => ({ ...stored, recovery: { keys: recovery.public, fingerprint: recovery.fingerprint, createdAt } }));
             return succeed("recovery", (sandbox, next, at) => vouchFor(sandbox, next, { by: "recovery", recovery }, at));
         },
-        onRotated: (listener) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
-        },
+        onRotated: core.onRotated,
     };
 };

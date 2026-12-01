@@ -52,6 +52,7 @@ mod sandbox;
 mod scrub;
 mod serve;
 mod shape;
+mod tls;
 mod tty;
 mod ui;
 mod uninstall;
@@ -1313,6 +1314,8 @@ enum RunnerCommand {
 }
 
 fn main() {
+    // Before anything can make a request: ureq's HTTPS takes the process's provider (tls.rs).
+    tls::install_provider();
     let cli = Cli::parse();
     if let Command::Serve { stdio } = cli.command {
         engine::adopt();

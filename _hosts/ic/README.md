@@ -198,13 +198,17 @@ flowchart LR
   target prepares from that plan while the sandbox still runs: docker, free disk (the data plus 2 GiB), no sandbox,
   volume or different at-rest key of that name, the base pulled by digest, the overlay built from the recipe under the
   very tag it runs (`needs_carrying`: an image neither a registry nor a recipe can make rides the stream instead). It
-  then listens and prints an ephemeral X25519 public key; the source's key reaches it through the daemon
+  then listens and prints an hkem/1 public key made for this move (X25519 + ML-KEM-1024, 1600 bytes,
+  docs/architecture/cryptography.md); the source makes one too, and its key reaches the target through the daemon
   (`move-in --peer`, a file the waiting run reads). The source dials the target's LAN addresses, or listens on loopback
-  for the calling sandbox's relay; a greeting naming any other key is dropped before agreement. HKDF-SHA256 over the
-  shared secret, salted with the move id and bound to both keys, gives one AES-256-GCM key per direction; records are
-  ≤ 1 MiB, sealed under their counter as nonce, and a stream ends with an authenticated END naming its record count,
-  so a cut, tampered or reordered stream fails rather than arriving short (`wire.rs`; no new crate, `ring` already
-  builds). Only after the target says it is ready does the source stop the sandbox (held), then send the manifest (the
+  for the calling sandbox's relay. Its greeting (`ICMOVE2`) carries its key and an encapsulation to the target's; the
+  target drops a greeting naming any other key, sending nothing, and answers with an encapsulation back to the
+  source's key. Both agreements are bound to the move id and both keys, and each direction's AES-256-GCM key is
+  HKDF-SHA256 over both secrets, so the stream holds while either X25519 or ML-KEM-1024 does and only the two ends
+  that hold those private keys can read or write it (2026-12-01; the classical ICMOVE1 of 2026-11-11 is gone). Records
+  are ≤ 1 MiB, sealed under their counter as nonce, and a stream ends with an authenticated END naming its record count,
+  so a cut, tampered or reordered stream fails rather than arriving short (`wire.rs`, on `_shared/pq-suite` by path,
+  over the `aws-lc-rs` rustls already builds). Only after the target says it is ready does the source stop the sandbox (held), then send the manifest (the
   whole inspect, env included, and the channel record), the keys, the image when asked, and each volume as a tar
   checked against `engine/moves.rs`'s file manifest. The target makes it with this machine's side stamps (HOST_PLATFORM,
   HOST_ENV, HOST_ENGINE and the side label dropped, HOST_LABEL this machine's), through the run contract (a stopped
@@ -217,7 +221,8 @@ flowchart LR
   `move-*` or `ic sandbox tidy` settles a run that died (removes a target's partial copy, starts a source it stopped).
   A source that sent everything and never heard the verdict stays stopped and says so: the target may be up, and two
   copies must not run. Not carried: the dind deploy target container older setups stood up beside a Windows sandbox
-  (its volume goes if the sandbox mounts it), and host bind mounts other than the key. Advertised as the `sandbox-move` feature.
+  (its volume goes if the sandbox mounts it), and host bind mounts other than the key. Advertised as the `sandbox-move`
+  and `sandbox-move-pq` features; the daemon moves a sandbox only between two computers that both advertise them.
 - **Nothing old is let go until the new version has proved itself.** A swap parks the old container, and a new version
   that never answers, never commits its state journal, reports its conversion failed, or keeps crashing is undone at
   once. Crashing is netd's word (`health.rs`): three restarts of the daemon in ten minutes with it down again, read off

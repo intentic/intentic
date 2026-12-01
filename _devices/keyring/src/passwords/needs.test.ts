@@ -24,7 +24,7 @@ const withGithub = async (): Promise<{ h: Harness; sandbox: FakeSandbox }> => {
     await h.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
     await h.keyring.handle({ op: "set-settings", patch: { remember: { browser: true } } });
     const at = h.clock.now;
-    const sealed = seal(await inboxOf(h), "github-password-1", { kind: "capture", via: "Brave", at });
+    const sealed = seal({ key: await inboxOf(h) }, "github-password-1", { kind: "capture", via: "Brave", at });
     await h.keyring.handle({ op: "capture", item: { origin: GITHUB, username: "radarsu", sealed, source: "browser", via: "Brave", kind: "password", at } });
     h.person.asked.length = 0;
     return { h, sandbox };

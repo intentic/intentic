@@ -114,9 +114,9 @@ fn copy_binary(from: &std::path::Path, to: &std::path::Path) -> Result<(), Strin
     ))
 }
 
-/// Installs (or updates) the service and starts it, pinning `trust` (sandbox keys, already checked) beside the keys an
-/// earlier install pinned. Needs an administrator.
-pub fn install(clients: &[PathBuf], trust: &[String]) -> Result<(), String> {
+/// Installs (or updates) the service and starts it, pinning `trust` (sandbox keys, already checked) and `trust_pq`
+/// (their hsig/1 keys, already checked) beside the keys an earlier install pinned. Needs an administrator.
+pub fn install(clients: &[PathBuf], trust: &[String], trust_pq: &[String]) -> Result<(), String> {
     for c in clients {
         if !c.is_file() {
             return Err(format!("no remoted at {}", c.display()));
@@ -163,6 +163,16 @@ pub fn install(clients: &[PathBuf], trust: &[String]) -> Result<(), String> {
             admin_keys.push(key.clone());
         }
     }
+    // Post-quantum keys too: once one is pinned for a sandbox, a later install never takes it away (no downgrade).
+    let mut admin_keys_pq = previous
+        .as_ref()
+        .map(|p| p.admin_keys_pq.clone())
+        .unwrap_or_default();
+    for key in trust_pq {
+        if !admin_keys_pq.contains(key) {
+            admin_keys_pq.push(key.clone());
+        }
+    }
     let installed = Installed {
         version: crate::VERSION.to_string(),
         clients: clients.to_vec(),
@@ -172,6 +182,7 @@ pub fn install(clients: &[PathBuf], trust: &[String]) -> Result<(), String> {
         // This helper serves administrator runs: a caller reading this knows the running service is new enough.
         features: vec![crate::service::admin::FEATURE.into()],
         admin_keys,
+        admin_keys_pq,
     };
     std::fs::write(
         home.join("service.json"),

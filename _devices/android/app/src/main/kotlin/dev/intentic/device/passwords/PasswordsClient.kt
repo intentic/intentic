@@ -27,6 +27,9 @@ class PasswordsClient {
         val online: Boolean,
         val locked: Boolean,
         val inbox: String?,
+        // The inbox key's post-quantum half: listed only when that keyring, its machine agent and the sandbox all carry
+        // it, so a phone that sees it seals captures hybrid and may send its own `sealPq` without being refused.
+        val inboxPq: String?,
         val remember: Boolean,
         val paired: Boolean,
     )
@@ -46,6 +49,7 @@ class PasswordsClient {
                 online = row.getBoolean("online"),
                 locked = row.optBoolean("locked", false),
                 inbox = row.optString("inbox", null)?.takeIf { it.isNotEmpty() },
+                inboxPq = row.optString("inboxPq", null)?.takeIf { it.isNotEmpty() },
                 remember = row.getBoolean("remember"),
                 paired = row.getBoolean("paired"),
             )
@@ -78,13 +82,7 @@ class PasswordsClient {
             }
             FillAnswer(
                 username = json.optString("username", null)?.takeIf { it.isNotEmpty() },
-                sealed = Seal.Box(
-                    v = json.getJSONObject("sealed").getInt("v"),
-                    epk = json.getJSONObject("sealed").getString("epk"),
-                    iv = json.getJSONObject("sealed").getString("iv"),
-                    tag = json.getJSONObject("sealed").getString("tag"),
-                    data = json.getJSONObject("sealed").getString("data"),
-                ),
+                sealed = Seal.Box.fromJson(json.getJSONObject("sealed")),
                 title = json.getString("title"),
             )
         }

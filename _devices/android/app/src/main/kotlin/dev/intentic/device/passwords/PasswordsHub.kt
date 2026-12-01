@@ -4,7 +4,7 @@ import dev.intentic.device.store.AesGcmBox
 import dev.intentic.device.store.KeyValue
 import dev.intentic.device.store.SecretBox
 
-/** Passwords wiring: HTTP client, preferences, and a short-lived cache of each computer's inbox key. */
+/** Passwords wiring: HTTP client, preferences, and a short-lived cache of each computer's inbox keys. */
 class PasswordsHub(kv: KeyValue, box: SecretBox) {
     val client = PasswordsClient()
     val settings = PasswordsSettings(kv)
@@ -13,15 +13,18 @@ class PasswordsHub(kv: KeyValue, box: SecretBox) {
     @Volatile
     private var keyrings: List<PasswordsClient.Keyring> = emptyList()
 
+    /** A computer's inbox key and, once it showed one, its post-quantum half: a capture to both is hybrid. */
+    data class Inbox(val key: String, val pq: String?)
+
     @Volatile
-    private var inboxByDevice: Map<String, String> = emptyMap()
+    private var inboxByDevice: Map<String, Inbox> = emptyMap()
 
     fun rememberKeyrings(rows: List<PasswordsClient.Keyring>) {
         keyrings = rows
-        inboxByDevice = rows.mapNotNull { row -> row.inbox?.let { row.device to it } }.toMap()
+        inboxByDevice = rows.mapNotNull { row -> row.inbox?.let { row.device to Inbox(it, row.inboxPq?.takeIf { pq -> Seal.pqKeyFits(it, pq) }) } }.toMap()
     }
 
-    fun inboxKey(device: String?): String? = device?.let { inboxByDevice[it] }
+    fun inboxKey(device: String?): Inbox? = device?.let { inboxByDevice[it] }
 
     /** First online, set-up, remembering computer the phone may save to. */
     fun defaultSaveTarget(): String? {

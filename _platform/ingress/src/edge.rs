@@ -382,6 +382,10 @@ impl Edge {
                     // Which tunnel doors this build serves, so nothing publishes a netd ahead of the edge it dials
                     // (require-edge-door.sh). Not `tunnels`, which has always been the count.
                     "doors": [legacy::PATH, TUNNEL_PATH],
+                    // Which grant versions this edge verifies, and the hybrid key's fingerprint: the platform mints `ig2`
+                    // only when both say this edge holds its own key (grant.rs).
+                    "grants": self.key.versions(),
+                    "grantKeyPq": self.key.hybrid_fingerprint(),
                 });
                 Response::builder()
                     .header(header::CONTENT_TYPE, "application/json")

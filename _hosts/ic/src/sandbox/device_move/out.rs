@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::wire::{self, Keys, Kind, Role, Session};
+use super::wire::{self, Keys, Kind, MoveKey, Session};
 use super::{here_target, say, stream, update, Manifest, Plan, PlanVolume, VERSION};
 use crate::docker::{self, Target};
 use crate::engine::moves;
@@ -49,10 +49,13 @@ pub fn run(args: OutArgs) -> Result<()> {
         say(&args.slug, "plan", json!({ "plan": plan }));
         return Ok(());
     }
+    if args.peer.as_deref().is_some_and(wire::is_classical_key) {
+        bail!("{} {} was not touched.", wire::CLASSICAL_PEER, args.slug);
+    }
     let Some(peer) = args.peer.as_deref().and_then(wire::decode_key) else {
         bail!("name the target's key with --peer: it is what proves the computer this sandbox goes to.");
     };
-    send(&args, peer, &log)
+    send(&args, &peer, &log)
 }
 
 /* ——— The plan. ——— */
@@ -290,7 +293,7 @@ pub fn verdict_of(payload: &[u8]) -> Verdict {
     }
 }
 
-fn send(args: &OutArgs, peer: [u8; 32], log: &Log) -> Result<()> {
+fn send(args: &OutArgs, peer: &MoveKey, log: &Log) -> Result<()> {
     let slug = &args.slug;
     let keys = Keys::generate()?;
     // First, before anything else: the daemon hands this to the target, which checks it on the greeting.
@@ -306,9 +309,7 @@ fn send(args: &OutArgs, peer: [u8; 32], log: &Log) -> Result<()> {
     let mut connection = dial(slug, &args.connect, args.listen)?;
     connection.set_write_timeout(Some(moves::STALL))?;
     connection.set_read_timeout(Some(READY_WAIT))?;
-    let mut session = wire::handshake(&mut connection, keys, Role::Source, &args.move_id, || {
-        Ok(peer)
-    })?;
+    let mut session = wire::source_handshake(&mut connection, keys, &args.move_id, peer)?;
     let (kind, ready) = session.receive.next(&mut connection)?;
     if kind != Kind::Ack {
         bail!("the other computer did not say it was ready. {slug} was not touched.");

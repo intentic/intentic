@@ -14,6 +14,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { opt } from "../../opt.js";
+import type { SealableContact } from "../contacts/contact-protocol.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sFetch } from "../messages/outbox.js";
@@ -48,6 +49,9 @@ export interface CallClientDeps {
     readonly hostProblem: (host: string) => string | undefined;
     readonly now: () => number;
     readonly random?: RandomBytes;
+    // A contact whose pinned document is still s2s/1, moved onto the s2s/2 one it serves now, or why not
+    // (contacts/contact-protocol.ts); absent, a call to one fails in words.
+    readonly sealable?: (row: ContactRow) => Promise<SealableContact>;
 }
 
 // How long before its end a session is let go rather than used, and how long one call may take beyond what it holds.
@@ -119,36 +123,57 @@ const HOLD_S = {
     "task.watch": 25,
 } as const satisfies Record<S2sCallMethod, number>;
 
+// The contact as a session may be opened to: its pinned document s2s/2, or moved onto the s2s/2 one it serves now.
+const sealableRow = async (deps: CallClientDeps, row: ContactRow): Promise<SealableContact> => {
+    const { document } = row;
+    if (document.v === 2) {
+        return { ok: true, row: { ...row, document } };
+    }
+    return deps.sealable === undefined ? { ok: false, reason: `${row.address} was pinned under s2s/1, which this sandbox no longer calls under` } : deps.sealable(row);
+};
+
+// A session opened to the contact, under its s2s/2 key (moved onto it first when it was pinned under s2s/1), its open
+// counted once the request is made.
+const openSessionTo = async (deps: CallClientDeps, pinned: ContactRow, counted: () => void): Promise<OpenSession | Failure> => {
+    const ready = await sealableRow(deps, pinned);
+    if (!ready.ok) {
+        return { ok: false, status: 409, message: ready.reason };
+    }
+    const { row } = ready;
+    const identity = deps.identity();
+    const [caller, document] = await Promise.all([identity.current(), identity.document()]);
+    const { request, key } = openSession({
+        from: document.host,
+        to: row.address,
+        as: row.scope.kind === "person" ? row.scope.person : undefined,
+        caller,
+        callee: row.document.keys,
+        now: deps.now(),
+        ...opt("random", deps.random),
+    });
+    counted();
+    const response = await post(deps, `${deps.urlOf(row.document.host)}${rawRouteUrl("POST /s2s/session")}`, JSON.stringify(request), {}, OPEN_MS);
+    if (!(response instanceof Response)) {
+        return response;
+    }
+    if (response.status !== 200) {
+        return failureOf(response);
+    }
+    const answer = S2sSessionAnswerSchema.safeParse(parseJsonOr(await response.text(), undefined));
+    if (!answer.success || !confirmsSession(key, answer.data.session, answer.data.confirm)) {
+        return { ok: false, status: 502, message: "it did not prove it holds the key this sandbox pinned for it: no call goes over that session" };
+    }
+    return { id: answer.data.session, key, expiresAt: answer.data.expiresAt, theirFp: row.document.fingerprint, replay: createReplayWindow() };
+};
+
 export const createCallClient = (deps: CallClientDeps): CallClient => {
     const sessions = new Map<string, Promise<OpenSession | Failure>>();
     let opens = 0;
 
-    const openFor = async (row: ContactRow): Promise<OpenSession | Failure> => {
-        const identity = deps.identity();
-        const [caller, document] = await Promise.all([identity.current(), identity.document()]);
-        const { request, key } = openSession({
-            from: document.host,
-            to: row.address,
-            as: row.scope.kind === "person" ? row.scope.person : undefined,
-            caller,
-            callee: row.document.keys,
-            now: deps.now(),
-            ...opt("random", deps.random),
+    const openFor = async (row: ContactRow): Promise<OpenSession | Failure> =>
+        openSessionTo(deps, row, () => {
+            opens += 1;
         });
-        opens += 1;
-        const response = await post(deps, `${deps.urlOf(row.document.host)}${rawRouteUrl("POST /s2s/session")}`, JSON.stringify(request), {}, OPEN_MS);
-        if (!(response instanceof Response)) {
-            return response;
-        }
-        if (response.status !== 200) {
-            return failureOf(response);
-        }
-        const answer = S2sSessionAnswerSchema.safeParse(parseJsonOr(await response.text(), undefined));
-        if (!answer.success || !confirmsSession(key, answer.data.session, answer.data.confirm)) {
-            return { ok: false, status: 502, message: "it did not prove it holds the key this sandbox pinned for it: no call goes over that session" };
-        }
-        return { id: answer.data.session, key, expiresAt: answer.data.expiresAt, theirFp: row.document.fingerprint, replay: createReplayWindow() };
-    };
 
     // The contact's session, opened again when it is near its end or the contact's key changed; a failed open is not kept.
     const sessionFor = async (row: ContactRow, fresh: boolean): Promise<OpenSession | Failure> => {

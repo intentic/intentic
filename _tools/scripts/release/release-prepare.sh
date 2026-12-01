@@ -68,6 +68,11 @@ node "$DIR/release-compress.mjs"
 # themselves or ic. Both land in the desktop dist-bin, so publish-github.sh uploads them and the attestation covers them.
 node "$DIR/release-checksums.mjs" "$VERSION"
 
+# The second, post-quantum signature over those sums (hsig-root/1), SHA256SUMS.slh.sig, written after them so they never
+# list it, and checked against the committed key the way agents check it. Without RELEASE_PQ_SIGNING_SEED it says so
+# and signs nothing, which CI refuses only once a post-quantum key is committed (release-pq-sign.mjs).
+pnpm exec bun --conditions=@intentic/src "$DIR/release-pq-sign.mjs" sums "$VERSION"
+
 # This script ENDS HERE, with the artifacts staged, verified and unpublished. Nothing below the prepare step
 # belongs in it: semantic-release creates and pushes the `v<version>` tag itself the moment prepare returns, so
 # a script that also tagged would hand it a tag that already exists — which is exactly what happened, `fatal:

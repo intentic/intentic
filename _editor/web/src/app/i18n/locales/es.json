@@ -2318,6 +2318,7 @@
                         }
                     },
                     "config": {
+                        "hint": "Una línea PresharedKey bajo [Peer] añade protección frente a futuros ordenadores cuánticos; wg-quick la aplica tal cual.",
                         "label": "Configuración de WireGuard"
                     },
                     "dhGroup": {
@@ -2475,7 +2476,7 @@
                         }
                     },
                     "config": {
-                        "hint": "Un archivo por país, uno tras otro. `# country: DE` asigna uno que el lector no sabe ubicar.",
+                        "hint": "Un archivo por país, uno tras otro. `# country: DE` asigna uno que el lector no sabe ubicar. Una línea PresharedKey bajo [Peer] añade protección frente a futuros ordenadores cuánticos.",
                         "label": "Configuraciones de WireGuard",
                         "placeholder": "[Interface]\nPrivateKey = …\nAddress = 10.2.0.2/32\n\n[Peer]\n# DE-FREE#1\nPublicKey = …\nEndpoint = …:51820\n\n[Interface]\n… pega justo después el archivo del siguiente país …"
                     },

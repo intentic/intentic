@@ -45,8 +45,7 @@ import {
     extensionSignDomain,
     extensionSignProblem,
     generateKeySet,
-    type S2sKeySet,
-    secretKeysOf,
+    type S2sKeySetV2,
     signExtensionPayload,
     signIdentity,
 } from "@intentic/sandbox-contract/s2s";
@@ -475,14 +474,14 @@ export interface FakeIdentity {
     // The fake sandbox's signed document: the one `api.identity.document()` answers and whose keys verify every signature.
     document(): SandboxIdentity;
     // Its key set, secret half included: a test signing as a far sandbox, or checking by hand.
-    keySet(): S2sKeySet;
+    keySet(): S2sKeySetV2;
     // Every record signed, in order.
     readonly signed: readonly FakeSigned[];
 }
 
 const fakeIdentity = (id: string, declared: ExtensionDeclaredReach) => {
-    let made: { readonly keySet: S2sKeySet; readonly document: SandboxIdentity } | undefined;
-    const ensure = (): { readonly keySet: S2sKeySet; readonly document: SandboxIdentity } => {
+    let made: { readonly keySet: S2sKeySetV2; readonly document: SandboxIdentity } | undefined;
+    const ensure = (): { readonly keySet: S2sKeySetV2; readonly document: SandboxIdentity } => {
         if (made === undefined) {
             const keySet = generateKeySet();
             made = { keySet, document: signIdentity({ ...FAKE_SANDBOX_IDENTITY, domains: [], issuedAt: Date.now() }, keySet) };
@@ -518,7 +517,7 @@ const fakeIdentity = (id: string, declared: ExtensionDeclaredReach) => {
         const { keySet, document } = ensure();
         const domain = extensionSignDomain(id, purpose);
         signed.push({ purpose, payload, domain });
-        const sig = signExtensionPayload(id, purpose, payload, secretKeysOf(keySet.secret));
+        const sig = signExtensionPayload(id, purpose, payload, keySet);
         return json({ domain, sig, fingerprint: document.fingerprint, document } satisfies ExtensionIdentitySigned);
     };
 

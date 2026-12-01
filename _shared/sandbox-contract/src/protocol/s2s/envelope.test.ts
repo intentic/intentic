@@ -1,9 +1,9 @@
-import { S2sEnvelopeIdSchema, type S2sEnvelope, S2sEnvelopeSchema, type S2sPayload } from "../../schemas/s2s-wire.js";
+import { S2sEnvelopeIdSchema, type S2sEnvelope, S2sEnvelopeSchema, type S2sEnvelopeV2, type S2sPayload } from "../../schemas/s2s-wire.js";
 import { canonicalBytes, fromBase64Url, toBase64Url } from "./canonical.js";
 import { type EnvelopeAddressing, openEnvelope, openSealedBody, openSelfSigned, sealEnvelope, uuidv7, verifyEnvelope } from "./envelope.js";
-import { type S2sKeySet, secretKeysOf } from "./keys.js";
-import { keySetFor, seededRandom } from "./s2s.testing.js";
-import { hybridSign } from "./sign.js";
+import type { S2sKeySet } from "./keys.js";
+import { keySetFor, keySetV1For, sealEnvelopeV1, seededRandom } from "./s2s.testing.js";
+import { s2sSign } from "./sign.js";
 
 const NOW = 1_800_000_000_000;
 const alice = keySetFor(`alice`);
@@ -16,9 +16,9 @@ const payload: S2sPayload = { kind: `message`, subject: `hello`, text: `the plan
 const sealed = sealEnvelope({ addressing, payload, sender: alice, recipient: bob.public, random: seededRandom(`seal`) });
 
 // Re-signed by the sender after a change, so only the encryption can refuse it.
-const resigned = (envelope: S2sEnvelope): S2sEnvelope => {
+const resigned = (envelope: S2sEnvelopeV2): S2sEnvelopeV2 => {
     const { sig: _sig, ...unsigned } = envelope;
-    return { ...unsigned, sig: hybridSign(`envelope`, canonicalBytes(unsigned), secretKeysOf(alice.secret)) };
+    return { ...unsigned, sig: s2sSign(`envelope`, canonicalBytes(unsigned), alice) };
 };
 
 const flipByte = (text: string, at: number): string => {
@@ -37,13 +37,15 @@ describe("a UUIDv7", () => {
 });
 
 describe("an envelope", () => {
-    it("fills the header from the addressing and the two key sets", () => {
-        expect(sealed).toMatchObject({ v: 1, from: `alice.sandbox.example`, fromFp: alice.fingerprint, to: `bob.example`, toFp: bob.fingerprint, kind: `message`, thread: `t-1`, hops: 0, sentAt: NOW });
+    it("fills the header from the addressing and the two key sets, as s2s/2", () => {
+        expect(sealed).toMatchObject({ v: 2, from: `alice.sandbox.example`, fromFp: alice.fingerprint, to: `bob.example`, toFp: bob.fingerprint, kind: `message`, thread: `t-1`, hops: 0, sentAt: NOW });
+        expect(sealed.fromFp.startsWith(`isk2:`)).toBe(true);
         expect(S2sEnvelopeIdSchema.safeParse(sealed.id).success).toBe(true);
         expect(Object.keys(sealed)).not.toContain(`replyTo`);
+        expect(Object.keys(sealed.enc).toSorted()).toEqual([`hkem`, `nonce`]);
         expect(fromBase64Url(sealed.enc.nonce)?.length).toBe(12);
-        expect(fromBase64Url(sealed.enc.x25519)?.length).toBe(32);
-        expect(fromBase64Url(sealed.enc.mlkem768)?.length).toBe(1088);
+        expect(fromBase64Url(sealed.enc.hkem)?.length).toBe(32 + 1568);
+        expect(fromBase64Url(sealed.sig.hsig)?.length).toBe(64 + 4627);
     });
 
     it("opens to the payload for the receiver, after JSON and the schema", () => {
@@ -87,15 +89,15 @@ describe("an envelope", () => {
         expect(openEnvelope(late, { sender: alice.public, keys: [bob] })).toEqual({ ok: false, reason: `recipient` });
     });
 
-    it("refuses another sender's keys, and either half of the signature from another signer", () => {
+    it("refuses another sender's keys, and another signer's signature", () => {
         expect(openEnvelope(sealed, { sender: mallory.public, keys: [bob] })).toEqual({ ok: false, reason: `signature` });
         const theirs = sealEnvelope({ addressing, payload, sender: mallory, recipient: bob.public });
-        expect(verifyEnvelope({ ...sealed, sig: { ...sealed.sig, ed25519: theirs.sig.ed25519 } }, alice.public)).toBe(false);
-        expect(verifyEnvelope({ ...sealed, sig: { ...sealed.sig, mldsa65: theirs.sig.mldsa65 } }, alice.public)).toBe(false);
+        expect(verifyEnvelope({ ...sealed, sig: theirs.sig }, alice.public)).toBe(false);
+        expect(verifyEnvelope(sealed, keySetV1For(`alice`).public)).toBe(false);
     });
 
     it("refuses any changed header field, as a signature that no longer verifies", () => {
-        const changes: readonly Partial<S2sEnvelope>[] = [
+        const changes: readonly Partial<S2sEnvelopeV2>[] = [
             { id: uuidv7(NOW) },
             { from: `mallory.example` },
             { to: `carol.example` },
@@ -119,11 +121,8 @@ describe("an envelope", () => {
         for (const at of [0, 11]) {
             expect(verifyEnvelope({ ...sealed, enc: { ...sealed.enc, nonce: flipByte(sealed.enc.nonce, at) } }, alice.public)).toBe(false);
         }
-        for (const at of [0, 31]) {
-            expect(verifyEnvelope({ ...sealed, enc: { ...sealed.enc, x25519: flipByte(sealed.enc.x25519, at) } }, alice.public)).toBe(false);
-        }
-        for (const at of [0, 544, 1087]) {
-            expect(verifyEnvelope({ ...sealed, enc: { ...sealed.enc, mlkem768: flipByte(sealed.enc.mlkem768, at) } }, alice.public)).toBe(false);
+        for (const at of [0, 31, 32, 800, 1599]) {
+            expect(verifyEnvelope({ ...sealed, enc: { ...sealed.enc, hkem: flipByte(sealed.enc.hkem, at) } }, alice.public)).toBe(false);
         }
     });
 
@@ -133,8 +132,10 @@ describe("an envelope", () => {
         expect(openEnvelope(resigned({ ...sealed, hops: 2 }), options)).toEqual({ ok: false, reason: `decrypt` });
         expect(openEnvelope(resigned({ ...sealed, body: flipByte(sealed.body, 0) }), options)).toEqual({ ok: false, reason: `decrypt` });
         expect(openEnvelope(resigned({ ...sealed, enc: { ...sealed.enc, nonce: flipByte(sealed.enc.nonce, 3) } }), options)).toEqual({ ok: false, reason: `decrypt` });
-        expect(openEnvelope(resigned({ ...sealed, enc: { ...sealed.enc, x25519: flipByte(sealed.enc.x25519, 3) } }), options)).toEqual({ ok: false, reason: `decrypt` });
-        expect(openEnvelope(resigned({ ...sealed, enc: { ...sealed.enc, mlkem768: flipByte(sealed.enc.mlkem768, 3) } }), options)).toEqual({ ok: false, reason: `decrypt` });
+        // Either half of the encapsulation: the ephemeral X25519 key, and the ML-KEM-1024 ciphertext.
+        expect(openEnvelope(resigned({ ...sealed, enc: { ...sealed.enc, hkem: flipByte(sealed.enc.hkem, 3) } }), options)).toEqual({ ok: false, reason: `decrypt` });
+        expect(openEnvelope(resigned({ ...sealed, enc: { ...sealed.enc, hkem: flipByte(sealed.enc.hkem, 900) } }), options)).toEqual({ ok: false, reason: `decrypt` });
+        expect(openEnvelope(resigned({ ...sealed, enc: { ...sealed.enc, hkem: sealed.enc.hkem.slice(0, 100) } }), options)).toEqual({ ok: false, reason: `decrypt` });
     });
 
     it("does not open under another key set, even one the envelope is relabelled to", () => {
@@ -151,6 +152,33 @@ describe("an envelope", () => {
 
     it("carries a kind this build does not know in its header, for the door to refuse by name", () => {
         expect(S2sEnvelopeSchema.safeParse({ ...sealed, kind: `poll.vote` }).success).toBe(true);
+    });
+});
+
+describe("an s2s/1 envelope", () => {
+    const aliceBefore = keySetV1For(`alice`);
+    const bobV1 = keySetV1For(`bob`);
+    const old = sealEnvelopeV1({ addressing: { ...addressing, id: uuidv7(NOW, seededRandom(`old id`)) }, payload, sender: aliceBefore, recipient: bobV1.public, random: seededRandom(`old`) });
+    const arrived: S2sEnvelope = S2sEnvelopeSchema.parse(JSON.parse(JSON.stringify(old.envelope)));
+
+    it("still parses, as v1, beside s2s/2's", () => {
+        expect(arrived.v).toBe(1);
+        expect(S2sEnvelopeSchema.parse(JSON.parse(JSON.stringify(sealed))).v).toBe(2);
+    });
+
+    it("kept as it arrived, opens again with the body key its first opening answered, with no key set at all", () => {
+        expect(openSealedBody(arrived, old.key)).toEqual(payload);
+        expect(openSealedBody({ ...arrived, thread: `t-2` }, old.key)).toBeUndefined();
+    });
+
+    it("is never opened afresh: the sender is told it is the wrong version, even holding the key set it was sealed to", () => {
+        expect(openEnvelope(arrived, { sender: aliceBefore.public, keys: [bob, bobV1] })).toEqual({ ok: false, reason: `version` });
+        expect(openSelfSigned(arrived, [bob, bobV1], () => aliceBefore.public)).toEqual({ ok: false, reason: `version` });
+    });
+
+    it("still verifies under the s2s/1 keys that signed it, and under no s2s/2 key", () => {
+        expect(verifyEnvelope(arrived, aliceBefore.public)).toBe(true);
+        expect(verifyEnvelope(arrived, alice.public)).toBe(false);
     });
 });
 

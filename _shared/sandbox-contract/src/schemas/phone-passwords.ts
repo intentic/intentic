@@ -5,6 +5,7 @@ import {
     KeyringPhoneFillResultSchema,
     KeyringPhoneKeysSchema,
     KeyringPhonePairResultSchema,
+    KeyringPqPublicKeySchema,
     KeyringPublicKeySchema,
     SignedKeyringPhoneFillSchema,
 } from "./keyring.js";
@@ -30,6 +31,9 @@ export const PhoneKeyringSchema = z.object({
     online: z.boolean(),
     locked: z.boolean().optional(),
     inbox: KeyringPublicKeySchema.optional().describe("What a capture is sealed to. Absent until the keyring is set up."),
+    inboxPq: KeyringPqPublicKeySchema.optional().describe(
+        "`inbox` with its post-quantum half (2026-12-01): present only when that keyring, its machine agent and this sandbox all carry one, so a phone that sees it seals captures hybrid and may send its own `sealPq`.",
+    ),
     remember: z.boolean().describe("Whether the person turned on remembering from the phone on that computer."),
     paired: z.boolean().describe("Whether this phone's keys are pinned there, so it can fill."),
 });

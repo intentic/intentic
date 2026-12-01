@@ -1,5 +1,5 @@
 import { LINK_HEADER } from "@intentic/sandbox-contract/schemas/links";
-import { S2sLinkUpgradeRequestSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_IDENTITY_V2_MAX_BYTES, S2sLinkUpgradeRequestSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Context } from "hono";
 import type { Logger } from "pino";
 import type { AppEnv } from "../../app-env.js";
@@ -14,8 +14,8 @@ import { type LinkUpgradeInDeps, linkUpgradeIn } from "./link-upgrade-in.js";
 // already upgraded is admitted here alone, and only for a while, to read the answer it got again; every other link door
 // refuses it, and so does this one once that while is over.
 
-// An identity document and room around it.
-const BODY_MAX = 64 * 1024;
+// An identity document (S2S_IDENTITY_V2_MAX_BYTES, since s2s/2's can carry a recovery key's 40 KB vouch) and room around it.
+const BODY_MAX = S2S_IDENTITY_V2_MAX_BYTES + 64 * 1024;
 
 export interface LinkUpgradeRouteDeps extends LinkUpgradeInDeps {
     readonly links: Pick<InboundLinks, "resolve" | "touch" | "resolveUpgraded" | "upgrade">;

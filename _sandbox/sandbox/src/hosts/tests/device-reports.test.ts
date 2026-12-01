@@ -1092,6 +1092,20 @@ test("a background download reaches only an agent that says it can run one unatt
     expect(current.sent).toEqual([{ op: "prepare-background", slug: "work" }]);
 });
 
+// (2026-12-01) A move's ops reach only an agent whose ic speaks the post-quantum channel: an ic that says `sandbox-move`
+// alone speaks only ICMOVE1, which a current ic refuses, so the move could never start.
+test("a move's op reaches only an agent whose ic moves over the post-quantum channel", async () => {
+    const move = { op: "move-in" as const, slug: "work", move: { id: "0123456789abcdef", peer: "key" } };
+    const none = runnerServices({ features: ["set-shape"] });
+    await expect(drain(manageDeviceSandbox(none.services, "rog", move))).rejects.toThrow(/too old to move a sandbox to another computer\. Nothing was changed\./);
+    const classical = runnerServices({ features: ["sandbox-move"] });
+    await expect(drain(manageDeviceSandbox(classical.services, "rog", move))).rejects.toThrow(/too old to move a sandbox over the post-quantum channel/);
+    expect([...none.sent, ...classical.sent]).toEqual([]);
+    const current = runnerServices({ features: ["sandbox-move", "sandbox-move-pq"] });
+    await drain(manageDeviceSandbox(current.services, "rog", move));
+    expect(current.sent).toEqual([move]);
+});
+
 // Pairing injection applies only to `runner-up`; every other op passes through untouched.
 test("no other op grows a pairing", async () => {
     const { services, sent, minted } = runnerServices();

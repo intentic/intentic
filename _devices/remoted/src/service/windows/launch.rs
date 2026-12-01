@@ -43,6 +43,9 @@ pub struct HelperConfig {
     /// The sandbox keys whose grant an administrator run must carry (`Installed::admin_keys`).
     #[serde(default)]
     pub admin_keys: Vec<String>,
+    /// Their hsig/1 keys (`Installed::admin_keys_pq`).
+    #[serde(default)]
+    pub admin_keys_pq: Vec<String>,
 }
 
 pub struct Prepared {
@@ -91,6 +94,7 @@ pub fn prepare() -> Result<Prepared, String> {
             user_sid: installed.user_sid,
             version: crate::VERSION.to_string(),
             admin_keys: installed.admin_keys,
+            admin_keys_pq: installed.admin_keys_pq,
         },
     })
 }

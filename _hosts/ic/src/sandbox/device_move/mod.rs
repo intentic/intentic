@@ -34,7 +34,7 @@ start for the calling sandbox's daemon (`sandboxes move`), and nothing else touc
   source  `ic sandbox move-out <slug> --peer <key> …`   dials (or listens for the relay), stops the sandbox held, sends
                                                         one stream, waits for the target's verdict, parks its copy
 
-The stream (wire.rs) is one encrypted channel: the manifest (the container's whole inspect, env included, the channel
+The stream (wire.rs) is one encrypted channel, agreed with hkem/1 (X25519 + ML-KEM-1024) from both sides' keys: the manifest (the container's whole inspect, env included, the channel
 record), the at-rest and backup keys, and each volume as a tar checked file by file on arrival (engine/moves.rs's
 manifest), the image itself only when the target could not make it from a registry or its recipe. The target makes the
 sandbox through the run contract stamped as ITS OWN (this machine's side, label and engine), or as a Compose folder
@@ -398,6 +398,9 @@ pub fn peer_path(move_id: &str) -> PathBuf {
 /// `ic sandbox move-in <slug> --move <id> --peer <key>`: hand the waiting run the source's key.
 pub fn hand_peer(slug: &str, move_id: &str, peer: &str) -> Result<()> {
     check_move_id(move_id)?;
+    if wire::is_classical_key(peer) {
+        bail!("{}", wire::CLASSICAL_PEER);
+    }
     if wire::decode_key(peer).is_none() {
         bail!("that is not a move key.");
     }

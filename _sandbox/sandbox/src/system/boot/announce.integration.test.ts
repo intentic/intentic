@@ -4,6 +4,7 @@ import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { hybridPublicKeyText, hybridSigningKeyOf, newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import { version } from "../../version.js";
 
 // Each platform call's outcome comes off a queue: `{ status, body }` answers with that code and body, `{ err: true }`
@@ -59,7 +60,7 @@ const { createAnnouncer, HEARTBEAT_MS } = await import("./announce.js");
 
 // No history volume, as a headless run has none: no takeover and no first turn to send, unless a case gives it one.
 const config = {
-    platform: { url: "https://host.docker.internal:6480" },
+    platform: { url: "https://host.docker.internal:6480", publicKeyPq: "" },
     sandbox: { publicUrl: "https://sandbox-x.intentic.dev", grant: "ig1.grant" },
     connectToken: "tok",
     historyRoot: "",
@@ -99,8 +100,19 @@ describe("createAnnouncer", () => {
         outcomes.push({ status: 200 });
         createAnnouncer(config, logger).start();
         expect(calls).toEqual([
-            { path: "/sandbox/announce", body: { daemonUrl: "https://sandbox-x.intentic.dev", version, instance: expect.any(String), manager: "other" } },
+            {
+                path: "/sandbox/announce",
+                body: { daemonUrl: "https://sandbox-x.intentic.dev", version, instance: expect.any(String), manager: "other", tokens: ["pa2", "sp2"] },
+            },
         ]);
+    });
+
+    // (2026-12-01) What the platform mints this daemon in hsig/1 form: the owner ticket too where its key was handed over.
+    it("names the platform's hybrid tokens it verifies, the owner ticket only beside PLATFORM_PUBLIC_KEY_PQ", () => {
+        outcomes.push({ status: 200 });
+        const publicKeyPq = hybridPublicKeyText(hybridSigningKeyOf(newHybridSigningKey()).public);
+        createAnnouncer({ ...config, platform: { ...config.platform, publicKeyPq } }, logger).start();
+        expect(calls[0]?.body).toMatchObject({ tokens: ["pa2", "sp2", "ot2"] });
     });
 
     /* ONE ACTIVE HOST (2026-11-11): a takeover ic left rides the announce until one is accepted, then goes; the answer's
@@ -387,6 +399,16 @@ describe("createAnnouncer", () => {
             await settle();
             expect(learned).toEqual(["-----BEGIN PUBLIC KEY-----\nMCow\n-----END PUBLIC KEY-----\n"]);
             expect(announcer.status()).toEqual({ state: "registered", at: Date.now() });
+        });
+
+        it("hands on the platform's hybrid identity key from an accepted announce", async () => {
+            const learned: string[] = [];
+            outcomes.push({ status: 200, body: `{"ok":true,"identityKeyPq":"AAAA"}` }, { status: 200, body: `{"ok":true}` });
+            const announcer = createAnnouncer(config, logger, { identityKeyPq: (text) => learned.push(text) });
+            announcer.start();
+            await settle();
+            await announcer.relink();
+            expect(learned).toEqual(["AAAA"]);
         });
 
         // The machine that runs the sandbox opens it by the platform's own id with no network (platform-row.ts).

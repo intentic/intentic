@@ -10,6 +10,8 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::commands::VERSION;
 
+mod pq;
+
 /* This app is tray-resident by design — the × hides the workspace rather than ending the process (windows.rs) — and `main` cuts a release most days. */
 
 /// Where a user goes when this app cannot update itself — the page that offers every artifact by name.
@@ -434,6 +436,20 @@ async fn check_now(app: &AppHandle) {
             )
         }
     };
+    // The plugin checked the minisign signature; the release's post-quantum one is checked here, before anything is
+    // staged (update/pq.rs). A refusal is lasting, as a minisign one is: the same bytes will not verify next time.
+    match pq::check(
+        &found.raw_json,
+        found.download_url.as_str(),
+        &version,
+        &bytes,
+    ) {
+        Ok(pq::Checked::Verified) => {
+            eprintln!("intentic: update v{version}: post-quantum signature verified")
+        }
+        Ok(pq::Checked::NoKey | pq::Checked::Unsigned) => {}
+        Err(reason) => return record_failure(app, settled, Some(version), &reason, true),
+    }
 
     // A disk with no room or no cache directory is this machine's, and passes: the next check tries again.
     let Some(dir) = staging_dir(app) else {

@@ -27,8 +27,14 @@ flowchart LR
   the same container started again after a crash or a recreate, and refusing it would leave the sandbox unreachable
   for the refusal's backoff. A netd naming no instance (older than this) keeps newest-wins either way, for the roll.
   Before this, two containers holding one grant took the tunnel from each other every minute.
-- Holds only the platform's Ed25519 public key, so it verifies grants and can never mint one. A grant (`{sub, iat}`)
-  never expires, and `iat` is not checked (2026-11-24): a sandbox set up with `ic` keeps the grant its setup code
+- Holds only the platform's Ed25519 public key, so it verifies grants and can never mint one. (2026-12-01) With
+  `INGRESS_PUBLIC_KEY_PQ` set it also takes the hybrid grant `ig2`, the same payload signed with hsig/1 (Ed25519 and
+  ML-DSA-87, verified by [`pq-suite`](../../_shared/pq-suite)), and says so on `/health`: `grants` lists `ig1` and
+  `ig2`, and `grantKeyPq` is the SHA-256 of that key in hex, which the api compares with its own before it mints one
+  (its `edge-grants.ts`). Unset, the edge starts as before and takes `ig1` alone; a value that is not one hsig/1 public
+  key is logged and treated as unset. `ig1` is taken for good. A QUIC hello's grant may run to 16 KB (the tunnel
+  crate's `MAX_GRANT`, 4 KB before, which no `ig2` of about 6.3 KB fits); the WebSocket door carries it in its header as
+  ever. A grant (`{sub, iat}`) never expires, and `iat` is not checked (2026-11-24): a sandbox set up with `ic` keeps the grant its setup code
   carried for its container's life, and a hosted machine's is re-minted only when its key or id is wrong
   (`tunnelEnvCurrent` in the api), so a maximum age would cut off every long-lived sandbox until a refresh path
   exists. Revocation is a
@@ -153,6 +159,7 @@ fly secrets set -a intentic-ingress INGRESS_PUBLIC_KEY="$(openssl pkey -in ingre
 | Setting | Why |
 | --- | --- |
 | `INGRESS_PUBLIC_KEY` | Public half of the api's `INGRESS_SIGNING_KEY`; the process exits without it. |
+| `INGRESS_PUBLIC_KEY_PQ` | Optional. Public half of the api's hybrid ingress key (`pnpm --filter @intentic/api pq-keys` prints it), for `ig2`; without it the api keeps minting `ig1`. |
 | `PLATFORM_URL` | The api: asked whether a sandbox still exists, and where the certificate is fetched. **Required with the platform token**: without both, the TLS listener refuses to start. |
 | `INGRESS_PLATFORM_TOKEN` | What the edge presents to fetch the certificate and to ask whether a request may wake a sleeping hosted sandbox; the same value as the api's. |
 | `INGRESS_TLS_CACHE_FILE` | Optional. Where the platform's certificate is kept between restarts; default `/var/lib/intentic-ingress/certificate.json`, `off` for none. Survives a Fly restart only on a volume (below). |
@@ -180,7 +187,7 @@ Checking a live edge:
 
 ```sh
 EDGE=https://ingress.sbx.intentic.dev
-curl -fsS $EDGE/health | jq '{build, doors, transports, tunnels, peers}'   # transports [] while QUIC is off; peers 1 with two regions
+curl -fsS $EDGE/health | jq '{build, doors, grants, transports, tunnels, peers}'   # transports [] while QUIC is off; peers 1 with two regions
 openssl s_client -connect ingress.sbx.intentic.dev:443 -servername ingress.sbx.intentic.dev </dev/null 2>/dev/null |
     openssl x509 -noout -issuer -enddate -fingerprint -sha256      # the platform's certificate, not Fly's
 flyctl status -a intentic-ingress                                    # one started machine in iad, one in fra

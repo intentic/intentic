@@ -18,8 +18,9 @@ const INSTALLED = JSON.stringify({
 });
 const NOT_INSTALLED = JSON.stringify({ supported: true, installed: false });
 const LINK = { sandboxUrl: "https://sandbox-abc.example.dev", log: () => undefined };
-// The asking sandbox's signing key, as GET /keyring/keys answers it.
+// The asking sandbox's signing key, as GET /keyring/keys answers it, and a stand-in for its post-quantum half (`signPq`).
 const SIGN_KEY = "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw";
+const SIGN_PQ = "hsig-1-key-of-the-sandbox";
 
 describe("what remoted is run with", () => {
     test("install names the agent's remoted as the client the service serves; status and uninstall take nothing", () => {
@@ -31,6 +32,8 @@ describe("what remoted is run with", () => {
         expect(serviceArgs("uninstall", CLIENT, "R")).toEqual(["service", "uninstall", "--result", "R"]);
         expect(serviceArgs("status", CLIENT, "R")).toEqual(["service", "status"]);
         expect(serviceArgs("install", CLIENT, "R", ["K1", "K2"])).toEqual(["service", "install", "--client", CLIENT, "--trust", "K1", "--trust", "K2", "--result", "R"]);
+        expect(serviceArgs("install", CLIENT, "R", ["K1"], ["P1"])).toEqual(["service", "install", "--client", CLIENT, "--trust", "K1", "--trust-pq", "P1", "--result", "R"]);
+        expect(serviceArgs("uninstall", CLIENT, "R", ["K1"], ["P1"])).toEqual(["service", "uninstall", "--result", "R"]);
         expect(sandboxKeysUrl("wss://sandbox-abc.example.dev/system/device").href).toBe("https://sandbox-abc.example.dev/keyring/keys");
     });
 });
@@ -119,7 +122,11 @@ interface Recorded {
 const windows = (
     statuses: string[],
     prompt: () => Promise<ElevatedOutcome> = async () => ({ kind: "done" }),
-    { quietExit = 3, answer, signKey = async () => SIGN_KEY }: { quietExit?: number; answer?: string; signKey?: (url: string) => Promise<string> } = {},
+    {
+        quietExit = 3,
+        answer,
+        signKeys = async () => ({ sign: SIGN_KEY }),
+    }: { quietExit?: number; answer?: string; signKeys?: (url: string) => Promise<{ sign: string; signPq?: string }> } = {},
 ) => {
     const recorded: Recorded = { ran: [], elevated: [], audited: [] };
     const seams: RemotedServiceSeams = {
@@ -140,7 +147,7 @@ const windows = (
         resultFile: () => "RESULT",
         readResult: async () => answer,
         audit: async (entry) => void recorded.audited.push(entry),
-        signKey,
+        signKeys,
     };
     return { recorded, seams };
 };
@@ -195,7 +202,7 @@ describe("the agent's remoteService", () => {
     test("pins the asking sandbox's signing key, and still sets the service up when that key cannot be fetched", async () => {
         const asked: string[] = [];
         const { recorded, seams } = windows([INSTALLED], undefined, {
-            signKey: async (url) => {
+            signKeys: async (url) => {
                 asked.push(url);
                 throw new Error("it answered HTTP 503");
             },
@@ -203,6 +210,22 @@ describe("the agent's remoteService", () => {
         await createRemotedService(seams).run("install", LINK);
         expect(asked).toEqual([LINK.sandboxUrl]);
         expect(recorded.elevated).toEqual([["service", "install", "--client", CLIENT, "--result", "RESULT"]]);
+    });
+
+    test("pins the sandbox's post-quantum key beside it, but only on a remoted whose status says it takes one", async () => {
+        const after = JSON.stringify({ ...JSON.parse(INSTALLED), version: "1.431.0", trustPq: true });
+        const withPq = { signKeys: async () => ({ sign: SIGN_KEY, signPq: SIGN_PQ }) };
+        const current = windows([JSON.stringify({ supported: true, installed: false, trustPq: true }), after], undefined, withPq);
+        await createRemotedService(current.seams).run("install", LINK);
+        expect(current.recorded.elevated).toEqual([["service", "install", "--client", CLIENT, "--trust", SIGN_KEY, "--trust-pq", SIGN_PQ, "--result", "RESULT"]]);
+        // A remoted from before says nothing of `trustPq`, and would refuse the whole install over an argument it does not know.
+        const older = windows([NOT_INSTALLED, INSTALLED], undefined, withPq);
+        await createRemotedService(older.seams).run("install", LINK);
+        expect(older.recorded.elevated).toEqual([["service", "install", "--client", CLIENT, "--trust", SIGN_KEY, "--result", "RESULT"]]);
+        // Without a post-quantum key nothing is asked of remoted before the prompt.
+        const classical = windows([INSTALLED]);
+        await createRemotedService(classical.seams).run("install", LINK);
+        expect(classical.recorded.ran.filter((args) => args[1] === "status")).toHaveLength(1);
     });
 
     test("a no comes back declined with the status as it stands, and audited as not done", async () => {

@@ -92,6 +92,9 @@ export const createPhonePasswordsRoutes = (deps: PhonePasswordsDeps) => {
                 online: computer.online,
                 ...opt("locked", computer.locked),
                 ...opt("inbox", computer.inbox),
+                // Pinned only where the keyring and its machine agent carry it, so a phone that sees it can seal hybrid
+                // and send its own post-quantum key without being refused on the way.
+                ...opt("inboxPq", computer.inbox === undefined ? undefined : computer.inboxPq),
                 remember: computer.remember?.phone ?? false,
                 paired: paired.has(computer.machine),
             }),

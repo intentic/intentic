@@ -654,7 +654,7 @@ async fn the_loopback_port_speaks_h2_over_tls_once_it_holds_a_certificate() {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(issued.cert.der().clone()).unwrap();
     let mut client = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_safe_default_protocol_versions()
     .unwrap()
@@ -896,8 +896,8 @@ const PASS_KEY: &str = "the-pass-key";
 fn pass(expiry: u64) -> String {
     use base64::Engine;
     let signed = format!("v1.{expiry}");
-    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, PASS_KEY.as_bytes());
-    let tag = ring::hmac::sign(&key, signed.as_bytes());
+    let key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, PASS_KEY.as_bytes());
+    let tag = aws_lc_rs::hmac::sign(&key, signed.as_bytes());
     format!(
         "{signed}.{}",
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(tag.as_ref())

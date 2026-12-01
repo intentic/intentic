@@ -1,16 +1,16 @@
-import { HybridSigSchema, S2sFingerprintSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sFingerprintSchema, S2sSignatureSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { fromBase64, type Hash, toBase64 } from "./merkle.js";
 
 /* A LOG'S CHECKPOINT: the C2SP tlog-checkpoint note body (an origin line naming the log, the tree size in decimal, the
    root hash in standard base64, then extension lines), signed as the sandbox under `ext:intentic.network/log.checkpoint`.
-   C2SP's own note signatures are Ed25519 lines under the body; this log's keys are the sandbox's hybrid Ed25519 +
-   ML-DSA-65 pair, which no note verifier knows, so the signature rides beside the body as JSON instead. The body is the
+   C2SP's own note signatures are Ed25519 lines under the body; this log's keys are the sandbox's hybrid ones (hsig/1:
+   Ed25519 and ML-DSA-87, since s2s/2), which no note verifier knows, so the signature rides beside the body as JSON instead. The body is the
    standard one, so a witness that speaks tlog-checkpoint reads the same three facts. */
 
 export const CheckpointSchema = z.object({
     body: z.string().max(4096).describe(`The C2SP tlog-checkpoint body: origin, size, base64 root, extension lines, each ending in a newline.`),
-    sig: HybridSigSchema,
+    sig: S2sSignatureSchema,
     fingerprint: S2sFingerprintSchema,
 });
 export type Checkpoint = z.infer<typeof CheckpointSchema>;

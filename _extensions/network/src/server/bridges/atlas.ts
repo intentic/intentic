@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { blake3 } from "@noble/hashes/blake3.js";
+// allow(crypto-primitives): verifies Atlas records as the Atlas network signs them (Falcon-1024); nothing of ours is signed with it
 import { falcon1024 } from "@noble/post-quantum/falcon.js";
 import { stringify } from "safe-stable-stringify";
 import { z } from "zod";

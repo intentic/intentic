@@ -8,6 +8,7 @@ import { readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync 
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { repoRoot } from "../../constants/src/node.mjs";
+import { PQ_SUMS } from "./release-pq-sign.mjs";
 
 /** What publish-github.sh attaches to the Release (and the attestation covers), one flat namespace of asset names. */
 export const RELEASE_DIRS = ["_devices/machine/dist-bin", "_devices/keyring/dist-bin", "_devices/win-launcher/dist-bin", "_devices/remoted/dist-bin", "_hosts/ic/dist-bin", "_editor/desktop-app/dist-bin"];
@@ -31,7 +32,8 @@ export const releaseAssets = (root, dirs = RELEASE_DIRS) => {
         }
         for (const name of names) {
             const path = join(root, dir, name);
-            if (name === SUMS || name === SIGNATURE || name.startsWith(".") || !statSync(path).isFile()) {
+            // Both signatures over the sums are written after them (PQ_SUMS by release-pq-sign.mjs), so never listed.
+            if (name === SUMS || name === SIGNATURE || name === PQ_SUMS || name.startsWith(".") || !statSync(path).isFile()) {
                 continue;
             }
             if (byName.has(name)) {
@@ -76,6 +78,8 @@ const main = async () => {
     const root = repoRoot(import.meta.url);
     const assets = releaseAssets(root);
     const file = join(root, SUMS_DIR, SUMS);
+    // An earlier run's post-quantum signature is over other sums; release-pq-sign.mjs writes this run's after this.
+    rmSync(join(root, SUMS_DIR, PQ_SUMS), { force: true });
     // Written beside and renamed, so a half-written file is never the one uploaded.
     writeFileSync(`${file}.tmp`, sumsText(assets, sha256));
     renameSync(`${file}.tmp`, file);

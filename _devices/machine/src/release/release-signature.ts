@@ -94,10 +94,12 @@ export const verifyMinisign = (data: Uint8Array, signature: MinisignSignature, p
         throw new Error(`it is signed by key ${signature.keyId}, not the release key ${publicKey.keyId}`);
     }
     const signed = signature.algorithm === "ED" ? createHash("blake2b512").update(data).digest() : data;
+    // allow(crypto-primitives): minisign's Ed25519 is the release key every installed updater knows; SHA256SUMS.slh.sig (hsig-root/1) is checked beside it once release-pq-key.ts holds a key
     if (!verify(null, signed, publicKey.key, signature.signature)) {
         throw new Error("the signature does not match the file");
     }
     const comment = Buffer.concat([signature.signature, Buffer.from(signature.trustedComment, "utf8")]);
+    // allow(crypto-primitives): minisign's trusted-comment signature, under the same Ed25519 release key
     if (!verify(null, comment, publicKey.key, signature.globalSignature)) {
         throw new Error("the signature over the trusted comment does not match");
     }

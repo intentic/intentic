@@ -32,7 +32,7 @@ let tick = 0;
 const itemOf = async (h: Harness, origin: KeyringOrigin, value: string, over: Partial<Omit<KeyringCaptureItem, "sealed">> = {}): Promise<KeyringCaptureItem> => {
     tick += 1;
     const draft = { origin, source: "askpass" as const, via: "ssh", kind: "password" as const, at: h.clock.now + tick, ...over };
-    return { ...draft, sealed: seal(await inboxOf(h), value, { kind: "capture", via: draft.via, at: draft.at }) };
+    return { ...draft, sealed: seal({ key: await inboxOf(h) }, value, { kind: "capture", via: draft.via, at: draft.at }) };
 };
 
 const entries = async (h: Harness) => {

@@ -1,4 +1,5 @@
 import type { PushNotification, WebPushChannel } from "@intentic/sandbox-contract/schemas/push";
+// allow(crypto-primitives): Web Push (RFC 8291, RFC 8292): VAPID and the payload encryption are P-256, which the browsers' push services fix
 import webpush, { WebPushError } from "web-push";
 import { DEAD, type ChannelSend } from "./send.js";
 

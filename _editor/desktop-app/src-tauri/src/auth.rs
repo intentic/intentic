@@ -283,9 +283,7 @@ fn parked_of(status: u16, body: &str) -> Parked {
 }
 
 async fn ask_platform(platform: &str, verifier: &str) -> Parked {
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
+    crate::tls::install_provider();
     let Ok(client) = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .user_agent(format!("intentic-desktop/{}", crate::commands::VERSION))

@@ -27,6 +27,18 @@ Everything this repository builds and ships:
 - An agent doing what its sandbox's owner allowed it to do inside that sandbox.
 - Attacks that need an already-compromised device or host, social engineering, or volumetric denial of service.
 
+## How releases are signed
+
+Every GitHub Release carries `SHA256SUMS`, the SHA-256 of each asset it attaches. The release's minisign key (Ed25519,
+id F384CE6F888FF96A) signs each desktop installer, which the desktop updater checks against `tauri.conf.json`, and since
+1.338.0 signs `SHA256SUMS` as `SHA256SUMS.sig`, which the machine agent (`release-verify.ts`) checks before anything
+replaces a binary. (2026-12-01) The pipeline can now add a second signature on `hsig-root/1` (Ed25519 and SLH-DSA-SHA2-256s), so a
+quantum computer that breaks Ed25519 alone cannot forge a release: `SHA256SUMS.slh.sig`, and `pqSignature` on each
+installer in `latest.json` ([docs/architecture/cryptography.md](docs/architecture/cryptography.md)). Its key is not made
+yet. Once it is committed, agents and apps built with it check that signature and, from its cut-over release on,
+refuse a release without it. Both private keys live only in the release workflow's secrets. A forged or replayed
+signature, a way to make a verifier skip one, or a way to get either key out of the pipeline is in scope.
+
 ## Fixes
 
 Releases are cut only from `main`, and the current `stable` release is the only supported version. A fix ships in the next release and reaches users through the ordinary update; there are no maintenance branches and no backports. A fix that removes something users rely on is marked as breaking before anyone takes the update ([COMPATIBILITY.md](COMPATIBILITY.md)).

@@ -840,9 +840,7 @@ pub fn send_reports(app: &AppHandle) {
     let internal = telemetry_internal();
     tauri::async_runtime::spawn(async move {
         let _sending = Sending;
-        if rustls::crypto::CryptoProvider::get_default().is_none() {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-        }
+        crate::tls::install_provider();
         let Ok(client) = reqwest::Client::builder()
             .timeout(Duration::from_secs(15))
             .build()

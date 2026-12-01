@@ -31,6 +31,7 @@ export const newPerson = (label: string): Person => {
 };
 
 export const newGoogleKey = (): { readonly privatePem: string; readonly jwks: { readonly keys: readonly object[] } } => {
+    // allow(crypto-primitives): the e2e stand-in for Google's ID-token keys, RS256 as Google signs them
     const { privateKey, publicKey } = generateKeyPairSync(`rsa`, { modulusLength: 2048 });
     return {
         privatePem: privateKey.export({ type: `pkcs8`, format: `pem` }).toString(),
@@ -56,6 +57,7 @@ const idTokenFor = (person: Person, privatePem: string): string => {
         iat: now,
         exp: now + 60 * 60,
     });
+    // allow(crypto-primitives): signs the stand-in Google ID token RS256, as Google does
     const signature = sign(`RSA-SHA256`, Buffer.from(`${header}.${payload}`), createPrivateKey(privatePem)).toString(`base64url`);
     return `${header}.${payload}.${signature}`;
 };

@@ -169,4 +169,22 @@
 // person's assertion over the sandbox, the item and its digest. Additive: a manifest that declares none of it and an item
 // without `cosign` are unchanged, and `fakeExtensionApi` signs with a real key set (`identity`). The recorded surface
 // grows `serverApi`, the manifest schema, the wire's approvals and extension-protocol schemas, and the two s2s subpaths.
-export const extensionApiVersion = "2.60.0";
+// 2.61.0 (2026-12-01) makes the keyring's sealed boxes post-quantum. `@intentic/sandbox-contract/schemas/keyring` grows
+// optional fields only: a box's `suite` and `kem` (hkem/1, X25519 and ML-KEM-1024), the `sealPq`, `inboxPq` and `keyPq`
+// beside each X25519 key, and a phone's `sealPq`, with `KeyringPqPublicKeySchema` and its patterns. Additive: a reader
+// of the old fields reads every box and key it did, and a box goes hybrid only to a receiver that showed a post-quantum
+// key. The recorded surface grows the wire's keyring schemas. 2.61.0 also signs the sandbox's grants post-quantum: the
+// same subpath grows `signPq` on `KeyringSandboxKeysSchema` (the sandbox's hsig/1 key, Ed25519 and ML-DSA-87), `sigPq` on
+// `SignedKeyringGrantSchema`, `grantSigs` on `KeyringStateSchema`, with `KeyringSignPqPublicKeySchema`,
+// `KEYRING_SIGN_PQ_KEY_RE`, `KEYRING_SIG_PQ_RE` and `KEYRING_GRANT_SIG_SUITE`; optional fields only.
+// 2.61.0 also moves the sandbox-to-sandbox protocol onto s2s/2 (docs/architecture/cryptography.md): a sandbox's
+// keys are an hsig/1 key (Ed25519 and ML-DSA-87) and an hkem/1 key (X25519 and ML-KEM-1024), fingerprinted `isk2:`, and a
+// new recovery key is hsig-root/1 (`isr2:`). `api.identity.sign` answers an hsig/1 signature (`{ hsig }`, typed
+// `S2sSignature`, which still admits the s2s/1 `{ ed25519, mldsa65 }` an older daemon answered), and the document it
+// returns is `SandboxIdentitySchema`, now a union by `v` of the s2s/2 document and the s2s/1 one. `verifyIdentity` and
+// `verifyExtensionPayload` verify either version under keys of its own, so a record an extension kept from before still
+// checks out. Additive for the names an extension links: every s2s/1 export stays (`hybridSign`, `HybridSigSchema`…),
+// beside the s2s/2 ones (`s2sSign`, `s2sVerify`, `SandboxIdentityV2Schema`, `S2sSigV2Schema`…). A schema an extension
+// parses was reshaped (the document, the envelope and the session request are unions; fingerprints admit `isk2:`), so
+// code reading `document.keys.ed25519` narrows on `document.v` first. The recorded surface grows the two s2s subpaths.
+export const extensionApiVersion = "2.61.0";

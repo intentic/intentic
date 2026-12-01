@@ -1,9 +1,9 @@
 import { FREE_TIER, type HostedShape, type HostedTierId, type SandboxMode } from "@intentic/constants";
 import { projectRemoteDir } from "@intentic/sandbox-contract/ids/project-dir";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
-import { ENV_INGRESS_URL, ENV_SANDBOX_GRANT, verifyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
-import { ENV_PLATFORM_IDENTITY_KEY } from "@intentic/sandbox-contract/identity-assertion";
-import { ENV_PLATFORM_PUBLIC_KEY, publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
+import { ENV_INGRESS_URL, ENV_SANDBOX_GRANT, verifyAnyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
+import { ENV_PLATFORM_IDENTITY_KEY, ENV_PLATFORM_IDENTITY_KEY_PQ } from "@intentic/sandbox-contract/identity-assertion";
+import { ENV_PLATFORM_PUBLIC_KEY, ENV_PLATFORM_PUBLIC_KEY_PQ, publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { flyMachineConfig } from "@intentic/sandbox-run/fly";
 import type { Logger } from "pino";
@@ -12,6 +12,7 @@ import { decryptSecret } from "../../crypto.js";
 import { connectTokenIdentity } from "../mint-sandbox.js";
 import { definitionSeedFor, ENV_DEFINITION_SEED } from "../profiles/profiles.js";
 import { identityKeyOf } from "../../sign-in.js";
+import { grantKeysOf, identityKeyPqOf, ingressKeyPqOf } from "../../token-signing/hybrid-keys.js";
 import { grantFor, ingressEnabled, sandboxHostname } from "../reachability.js";
 import {
     appExists,
@@ -182,6 +183,10 @@ export const hostedMachineConfig = (
                 // The identity key's public half, so the daemon verifies the platform's identity assertions from its
                 // first boot, before its first announce would hand it over (sign-in.ts identityKeyOf).
                 [ENV_PLATFORM_IDENTITY_KEY, identityKeyOf(config)],
+                // Both keys' hsig/1 twins (hybrid-keys.ts), with which a daemon new enough verifies `ot2`, `pa2` and `sp2`.
+                // Neither makes it refuse the classical forms: only an announce answer does (platform-identity-key.ts).
+                [ENV_PLATFORM_PUBLIC_KEY_PQ, ingressKeyPqOf(config) ?? ``],
+                [ENV_PLATFORM_IDENTITY_KEY_PQ, identityKeyPqOf(config)],
                 [`IDLE_STOP_MINUTES`, String(config.hosted.idleStopMinutes)],
                 // Re-applied on every claim, overlay and restart, like the rest of this config; the daemon applies it
                 // only to a workspace that arrived empty, so re-applying it cannot run over work.
@@ -204,13 +209,13 @@ export interface HostedProvisioned {
 }
 
 // Whether a machine's environment carries the tunnel this platform would give it now: the edge's address, and a grant
-// the edge accepts for this sandbox (signed by today's key, naming the id its hostname carries).
+// the edge accepts for this sandbox (signed by today's keys, either version, naming the id its hostname carries).
 export const tunnelEnvCurrent = (config: Config, connectToken: string, env: Readonly<Record<string, string>>): boolean => {
     const grant = env[ENV_SANDBOX_GRANT];
     return (
         env[ENV_INGRESS_URL] === config.ingress.url &&
         grant !== undefined &&
-        verifyReachabilityGrant(publicKeyPemOf(config.ingress.signingKey), grant)?.sandboxId === sandboxIdFromToken(connectToken)
+        verifyAnyReachabilityGrant(grantKeysOf(config), grant)?.sandboxId === sandboxIdFromToken(connectToken)
     );
 };
 

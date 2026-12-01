@@ -53,6 +53,7 @@
                 "_shared/extension-api",
                 "_shared/extension-manifest",
                 "_shared/extension-ui",
+                "_shared/pq-suite",
                 "_shared/registry",
                 "_shared/relay",
                 "_shared/sandbox-contract",

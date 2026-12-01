@@ -73,7 +73,10 @@ pub fn main() -> i32 {
             clients: config.clients.clone(),
             secret: config.secret.clone(),
             version: config.version.clone(),
-            grants: crate::service::admin::Grants::new(config.admin_keys.clone()),
+            grants: crate::service::admin::Grants::new(
+                config.admin_keys.clone(),
+                config.admin_keys_pq.clone(),
+            ),
         };
         if let Err(e) = std::thread::Builder::new()
             .name("admin-runs".into())

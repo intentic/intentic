@@ -30,9 +30,10 @@ are:
 
 - **A grant the sandbox signed.** A release or a typing for a sandbox carries a grant (`@intentic/sandbox-contract`
   `schemas/keyring.ts`), Ed25519-signed by that sandbox's own key, which the keyring fetched over TLS from the
-  sandbox's address when the entry was shared (`GET /keyring/keys`), never from whoever relayed the share. A grant
-  names one secret, one target and one nonce, and lives two minutes. The agent's own commands on this computer can
-  reach the pipe but cannot sign one.
+  sandbox's address when the entry was shared (`GET /keyring/keys`), never from whoever relayed the share, and
+  hsig/1-signed too once the keyring holds that sandbox's post-quantum signing key (below, "Post-quantum grants"). A
+  grant names one secret, one target and one nonce, and lives two minutes. The agent's own commands on this computer
+  can reach the pipe but cannot sign one.
 - **A person at this computer.** Anything that changes the vault, takes a value in, hands one to a local program
   (askpass), or answers an `each-use` share asks: a Windows Hello signature checked by the service against the key it
   pinned at setup on Windows, a polkit check the service runs itself on Linux, and the recovery key where neither can
@@ -67,13 +68,11 @@ Linux), readable by the service's account and an administrator only:
 
 - `vault.json`: the entries, sealed under the vault key (AES-256-GCM), and the vault key wrapped once per way of
   unlocking: by a key scrypt derives from the recovery key, and from the passphrase the person chose; on
-  Windows by a key derived from a Windows Hello signature
-  over a fixed challenge (KeyCredentialManager signs with an RSA key in the TPM; PKCS#1 v1.5 signatures are
-  deterministic, so the same challenge gives the same key, and only a Hello gesture produces one); on Linux by the
-  service's own key (`service-key.json`). The inbox and sync private keys live inside the sealed part, as does Recently
-  deleted (below).
-- `keys.json`: what the keyring needs while locked: its `seal` key pair (for values sent to it to type) and each
-  sandbox's pinned keys.
+  Windows by a key derived from a Windows Hello signature over a fixed challenge together with a secret kept under
+  DPAPI ("The Windows Hello wrap" below); on Linux by the service's own key (`service-key.json`). The inbox and sync
+  private keys, each with its post-quantum seed, live inside the sealed part, as does Recently deleted (below).
+- `keys.json`: what the keyring needs while locked: its `seal` key pair with its post-quantum seed (for values sent to
+  it to type), the public inbox and sync keys with their post-quantum halves, and each sandbox's pinned keys.
 - `audit.jsonl`: one line per decision (who asked, for what, the answer), never a value.
 - `keyring.log`.
 
@@ -119,6 +118,50 @@ Two keyrings are paired once (`intentic-machine keyring sync pair`, or the edito
 computer, each prompt showing both sync-key fingerprints to compare. After that each change is sealed to the other's
 sync key and left in a sandbox both are linked to, which carries ciphertext only; the other takes it in at its next
 unlock. The newer revision of an entry wins.
+
+## Post-quantum boxes
+
+Every box that carries a value (a release, a copy, a typing, an inbox item, a capture, a sync item, a phone's fill) is
+hybrid once its receiver has shown a post-quantum key (2026-12-01): `hkem/1`, X25519 and ML-KEM-1024 in one key
+([cryptography.md](../../docs/architecture/cryptography.md), `@intentic/sandbox-contract` `policy/keyring-seal.ts`), so
+a box someone records today stays shut to a quantum computer later. Each sealing key gains an ML-KEM seed beside its
+X25519 key, which stays: the seal key's at the next start, the inbox and sync keys' at the next unlock. The keyring
+publishes them in `state.keys` (`sealPq`, `inboxPq`) and its sync state (`keyPq`), and a machine agent from before
+strips them, so a sandbox reached through an older agent keeps sealing classically and nothing it sends is refused on
+the way.
+
+- **A sandbox's key** comes from its own address, as at sharing: a sandbox pinned before it had one is asked again at
+  the next release to it and after each unlock (at most every ten minutes while it shows none), and the post-quantum
+  key is pinned only beside the signing and seal keys already pinned (`src/passwords/pins.ts`). The commit that pins it
+  seals that sandbox's copies again, hybrid.
+- **A paired keyring's sync key**: two keyrings that both have one exchange them at pairing, and both prompts show the
+  full fingerprints over both halves; with an older keyring on either side both show the classical ones. A pair made
+  before is completed by the sandbox at its next exchange, by the same `sync-pair`, which an unlocked keyring takes
+  without asking, since the X25519 key the person compared stays.
+- **A phone's seal key** arrives at pairing, from a phone that saw this keyring's `inboxPq`, and the pairing prompt
+  then shows the phone's full fingerprint over all its keys. A phone paired before sends it in its next fill request,
+  signed by the presence key pinned at pairing, which vouches for it.
+- **No downgrade.** A pinned post-quantum key is always sealed to; one that changed is a change of keys (a phone must
+  pair again); one missing from a later report changes nothing. A sandbox or paired keyring that has sent a hybrid box
+  here is refused a classical one from then on, judged as it arrives; one already waiting from before still opens.
+- **What stays classical**: a value relayed to another computer's keyring (the grant names only the X25519 key it goes
+  to), and anything from a phone, sandbox or machine agent older than this.
+
+## Post-quantum grants
+
+A sandbox signs a grant twice from 2026-12-01: Ed25519 in `sig`, as always, and `hsig/1` (Ed25519 and ML-DSA-87) in
+`sigPq`, over the same payload under the domain `keyring-grant`. Its signing key gains an ML-DSA-87 half, published at
+`GET /keyring/keys` as `signPq`, whose first 32 bytes are `sign` itself. The keyring lists `grantSigs: ["hsig/1"]` in its
+state. A grant is strict, so the sandbox sends `sigPq` only where that list arrived. A keyring from before never sends
+the list, and a machine agent from before strips it, so neither is sent a field it would refuse.
+
+- **The key is pinned like the seal key's post-quantum half**, from the sandbox's own address at sharing, at the next
+  release, and after an unlock (`src/passwords/pins.ts`). It is taken only when its Ed25519 half is the signing key
+  already pinned. The sharing prompt's fingerprint covers both halves once the sandbox shows one.
+- **No downgrade.** Once it is pinned, a grant without a `sigPq` that verifies under it is refused as `bad-grant`
+  (`policy.ts` `acceptGrant`, the rule itself in `policy/keyring-seal.ts`). A later report without the key changes
+  nothing, and neither does sharing again. A pin with no post-quantum key reads grants as before, `sigPq` or not, so
+  an old pairing keeps working until the sandbox shows its key.
 
 ## The protected service
 
@@ -168,6 +211,38 @@ Two processes share the work (`src/service/`):
   and pinned, since nothing was pinned before (`src/passwords/unlocking.ts`).
 - The marker `%ProgramData%\Intentic\Keyring\<SID>.hardened` says the service is installed for that user. The name is
   from hardened mode, kept so a PC set up before still reads as set up.
+
+### The Windows Hello wrap
+
+Each wrap in `vault.json` names how its key is made (`src/vault.ts`):
+
+| `method` | Its key | Written |
+| --- | --- | --- |
+| `passphrase` | scrypt (N=2^17, r=8, p=1) over the recovery key, or the person's passphrase (`role: "master"`); the Linux service's own secret at N=2^10 | always |
+| `hello2` | HKDF-SHA256 over the Hello signature and a 32-byte secret kept under DPAPI, salted with the challenge (`intentic-keyring/hello/v2`); its associated data binds the credential's name and the SHA-256 of its pinned public key | on Windows, since 2026-12-01 |
+| `hello` | HKDF-SHA256 over the Hello signature alone (`intentic-keyring/hello/v1`) | never again: read, and replaced by a `hello2` wrap at its next Hello unlock |
+
+KeyCredentialManager signs with an RSA-2048 key in the TPM, and PKCS#1 v1.5 signatures are deterministic, so the same
+challenge always gives the same signature, and only a Hello gesture produces one. That made a `hello` wrap open for
+anyone holding `vault.json` and the signature: a quantum computer could recover the private key from the public key
+the wrap pins, and a signature that once passed through the session helper stayed good forever. A `hello2` wrap also
+needs the DPAPI secret, protected for `LOCAL SERVICE` in its CurrentUser scope (`src/dpapi.ts`, which says why not
+LocalMachine), so a copy of `vault.json` opens nowhere but inside the service's account on this computer. DPAPI is
+symmetric throughout, so no quantum computer opens it either. The secret goes to and from PowerShell's
+`ProtectedData` on standard input and output, never on a command line.
+
+- Every Hello signature is checked against the pinned key before it opens anything, the unlock's own included (before
+  2026-12-01 only the yeses over a fresh challenge were checked). One that is not the pinned key's is refused and the
+  passphrase asked instead, and `keyring.log` says so.
+- The rewrap at unlock keeps the wrap's credential, challenge and pinned key, so the signature that just unlocked serves
+  again and no second gesture is asked.
+- Where DPAPI fails, a `hello2` wrap is made from the signature alone, with the pin check and the binding kept, and
+  `keyring.log` says so; the next unlock at which DPAPI answers wraps it again. A wrap whose secret does not come back
+  (the vault copied to another PC, the service account's DPAPI key lost) is skipped for the passphrase, and that unlock
+  wraps Hello again under a fresh secret.
+- Still possible: a program standing in for the session helper that captured the signature can replay it to the
+  running service, since the challenge is fixed. What it can no longer do is open `vault.json` anywhere else.
+- A keyring older than 2026-12-01 refuses a vault holding a `hello2` wrap, as it refuses any newer file.
 
 ### Linux
 
@@ -281,7 +356,8 @@ window; without python3's AT-SPI bindings the chip stays off. Nothing reads a fi
 - Password managers read at each use (`op`, `bw`, `keepassxc-cli`) run inside the service: on Linux its unit hides home
   folders (ProtectHome), so a manager that keeps its session there cannot be read from.
 
-Not exercised by this package's tests: UAC, Task Scheduler and Windows Hello; systemd, pkexec, polkit's dialog, its
+Not exercised by this package's tests: UAC, Task Scheduler, Windows Hello and DPAPI (the Hello wrap is tested with a
+fake of each); systemd, pkexec, polkit's dialog, its
 `$(title)`/`$(message)` substitution and the owner annotation; setfacl; UI Automation's focus events and the chip
 window; AT-SPI and notify-send's action. What is tested is what is pure (paths, the unit and policy text, argv, the
 door's messages, pkcheck's answers, the chip's decisions) and the door, helper and type-once box over real sockets with

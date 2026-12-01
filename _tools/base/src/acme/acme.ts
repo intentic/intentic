@@ -134,7 +134,7 @@ export const obtainCertificate = async (options: AcmeOptions): Promise<{ certifi
         const encode = (text: string): string => Buffer.from(text, "utf8").toString("base64url");
         const header = encode(JSON.stringify({ alg: "ES256", nonce, url, ...(kid === undefined ? { jwk: publicJwk } : { kid }) }));
         const body = payload === undefined ? "" : encode(JSON.stringify(payload));
-        const signature = sign("sha256", Buffer.from(`${header}.${body}`, "ascii"), { key: options.accountKey, dsaEncoding: "ieee-p1363" });
+        const signature = sign("sha256", Buffer.from(`${header}.${body}`, "ascii"), { key: options.accountKey, dsaEncoding: "ieee-p1363" }); // allow(crypto-primitives): ACME (RFC 8555) JWS is ES256, which the CA fixes
         const jws = { protected: header, payload: body, signature: signature.toString("base64url") };
         const response = await doFetch(url, {
             method: "POST",

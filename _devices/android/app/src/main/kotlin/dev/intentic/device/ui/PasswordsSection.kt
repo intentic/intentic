@@ -82,11 +82,14 @@ object PasswordsSection {
     private fun pair(activity: Activity, pairing: Pairing, row: PasswordsClient.Keyring, onRefresh: () -> Unit) {
         Thread({
             val keys = Graph.passwords.phoneKeys.load(activity, pairing.id, android.os.Build.MODEL)
+            // The phone's post-quantum key only to a keyring that listed its own: an older one refuses the field.
+            val withPq = row.inboxPq != null && keys.sealPq != null
             val phone = JSONObject()
                 .put("device", keys.deviceId)
                 .put("label", keys.label)
                 .put("seal", keys.seal.publicKey)
                 .put("presence", keys.presenceSpkiBase64)
+                .apply { if (withPq) put("sealPq", keys.sealPq) }
             when (val result = Graph.passwords.client.pair(pairing, row.device, phone)) {
                 is PasswordsClient.Result.Ok -> {
                     Graph.passwords.settings.setPaired(row.device, true)
@@ -97,7 +100,7 @@ object PasswordsSection {
                     activity.runOnUiThread {
                         Toast.makeText(
                             activity,
-                            "Check that your computer shows ${PhoneKeys.sealFingerprint(keys.seal.publicKey)}",
+                            "Check that your computer shows ${keys.pairingFingerprint(withPq)}",
                             Toast.LENGTH_LONG,
                         ).show()
                         onRefresh()

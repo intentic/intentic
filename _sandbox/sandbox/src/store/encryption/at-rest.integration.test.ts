@@ -81,7 +81,7 @@ test("the sandbox-to-sandbox key seeds and wake secrets are sealed at boot and s
     const wake = fileWakeSecrets(join(root, s2sSecretsDocument.path));
     const inbound = await wake.inbound();
     await wake.setTheirs("contact-1", "w".repeat(43));
-    expect(await readFile(keysPath, "utf8")).toContain(set.secret.mlkem768);
+    expect(await readFile(keysPath, "utf8")).toContain(set.secret.hkem);
 
     process.env[AT_REST_KEY_FILE_ENV] = key;
     await migrateAtRestStores(root);

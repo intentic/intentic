@@ -69,7 +69,7 @@ test("a keyring's entry is typed by its own keyring with the entry's list, or re
         if (!verdict.ok) {
             throw new Error(verdict.reason);
         }
-        return { ok: true, asked: true, sealed: seal(rog.keys.seal.publicKey, "relayed-vpn-value", { kind: "type", sandbox: SANDBOX_URL, secret: "VPN_PASSWORD", nonce: verdict.grant.nonce }) };
+        return { ok: true, asked: true, sealed: seal({ key: rog.keys.seal.publicKey }, "relayed-vpn-value", { kind: "type", sandbox: SANDBOX_URL, secret: "VPN_PASSWORD", nonce: verdict.grant.nonce }) };
     };
     await call(routes.typeInto, { key: "VPN_PASSWORD", device: "rog", countdownSeconds: 2 }, { context: owner });
     const relayed = typedOn(rog, signKey);

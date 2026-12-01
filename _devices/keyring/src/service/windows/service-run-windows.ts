@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { helloConsent, passphraseConsent, serialConsent } from "../../consent/consent.js";
+import { windowsDpapi } from "../../dpapi.js";
 import type { Runner } from "../../run.js";
 import { helloWrapOf, readVaultFile } from "../../vault.js";
 import { doorAcl } from "./acl-windows.js";
@@ -12,7 +13,7 @@ import type { ServiceRun } from "../service-run.js";
 // The service on Windows: run by Task Scheduler as LOCAL SERVICE, the vault under %ProgramData%\Intentic\Keyring\<SID>,
 // the door on loopback with its file readable by the one user (acl-windows.ts). A helper proves itself, and every yes
 // is, a Windows Hello signature checked against the key pinned at setup (hello-verify.ts); the recovery key where Hello
-// cannot answer.
+// cannot answer. The Hello wrap's secret is kept under DPAPI for LOCAL SERVICE (dpapi.ts).
 
 // The credential's name for a vault set up by the service. KeyCredentialManager keeps credentials per user, so one name
 // serves every user of the PC; a vault moved in from before keeps the name it was set up with.
@@ -33,6 +34,7 @@ export const windowsServiceRun = (sid: string, runner: Runner): ServiceRun => {
             return serialConsent(helloConsent(remoteHello(link, async () => await pinOf(files.vault)), withBox));
         },
         helloCredential: async (files) => (await pinOf(files.vault))?.credential ?? SERVICE_CREDENTIAL,
+        dpapi: windowsDpapi(runner),
         challenge: async (files) => {
             const pinned = await pinOf(files.vault);
             return pinned === undefined ? { method: "passphrase" } : { method: "hello", credential: pinned.credential, challenge: randomBytes(32).toString("base64url") };

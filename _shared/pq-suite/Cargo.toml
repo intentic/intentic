@@ -1,0 +1,27 @@
+# The crypto suites' Rust port (docs/architecture/cryptography.md): hkem/1 to encrypt to a public key and hsig/1 to
+# verify a signature, byte for byte what `@intentic/sandbox-contract/crypto` makes, held to golden/crypto-suites.json.
+# Built by path by whatever Rust needs them; its own workspace, so it builds and tests apart from any of them.
+[package]
+name = "pq-suite"
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[workspace]
+
+[dependencies]
+# aws-lc-rs: ML-KEM-1024 and ML-DSA-87 from AWS-LC's formally verified implementations, beside X25519, HKDF and
+# AES-GCM, so every primitive here comes from one library. The same provider rustls uses across the repository.
+aws-lc-rs = { version = "1.19", default-features = false, features = ["aws-lc-sys", "alloc"] }
+# SLH-DSA-SHA2-256s for hsig-root/1, which aws-lc-rs (1.19) does not expose: RustCrypto's FIPS 205 port,
+# pinned exactly while it is a release candidate. Optional, so a crate that never checks a root key compiles none of it.
+slh-dsa = { version = "=0.2.0-rc.5", default-features = false, optional = true }
+
+[features]
+# hsig-root/1 verification (`hsig_root`): the release key's suite. The desktop updater turns it on.
+root = ["dep:slh-dsa"]
+
+[dev-dependencies]
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

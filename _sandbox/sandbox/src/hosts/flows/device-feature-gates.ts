@@ -45,6 +45,13 @@ const FEATURE_GATES: readonly {
         refusal: (id) =>
             `The agent on "${id}", or the ic it drives, is too old to move a sandbox to another computer. Nothing was changed. Update that device's agent, then try again.`,
     },
+    {
+        // (2026-12-01) An ic that moves only over the classical channel (ICMOVE1), which a current ic no longer speaks.
+        asks: (input) => isMoveOp(input.op),
+        feature: "sandbox-move-pq",
+        refusal: (id) =>
+            `The agent on "${id}", or the ic it drives, is too old to move a sandbox over the post-quantum channel, the only one a current ic speaks. Nothing was changed. Update that device's agent, then try again.`,
+    },
 ];
 
 export const refuseUnsupported = (id: string, facts: Parameters<typeof deviceSupports>[0], input: DeviceSandboxFlow): void => {

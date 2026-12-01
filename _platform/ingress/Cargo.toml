@@ -18,6 +18,9 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+# The grant's Ed25519, the request wake's digests and the edge's random name (grant.rs, wakes.rs, main.rs); rustls
+# already builds it.
+aws-lc-rs = "1"
 base64 = "0.23"
 browser-wire = { path = "../../_sandbox/netd/crates/browser-wire" }
 bytes = "1"
@@ -29,18 +32,21 @@ h3-quinn = { version = "0.0.10", features = ["datagram"] }
 h3-webtransport = "0.1.2"
 httparse = "1"
 hyper = { version = "1", features = ["client", "server", "http1", "http2"] }
-hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "tls12", "logging", "webpki-roots"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "aws-lc-rs", "tls12", "logging", "webpki-roots"] }
 hyper-util = { version = "0.1", features = ["client", "client-legacy", "server", "server-auto", "http1", "http2", "tokio"] }
 # Decodes a query value before the request wake hashes it (wakes.rs); already in the tree through hyper-rustls.
 percent-encoding = "2"
+# hsig/1 verification for the hybrid grant `ig2` (grant.rs): the repository's one Rust port of the crypto suites, by path,
+# on the same aws-lc-rs as rustls.
+pq-suite = { path = "../../_shared/pq-suite" }
 relay = { path = "../../_shared/relay" }
-quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log"] }
-ring = "0.17"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs", "log"] }
+# aws-lc-rs with the hybrid post-quantum X25519MLKEM768 offered first, as relay builds it (_shared/relay's README says why).
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12", "logging"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12", "logging"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
@@ -49,11 +55,11 @@ tunnel = { path = "../../_sandbox/netd/crates/tunnel" }
 x509-parser = { version = "0.18", default-features = false }
 
 [dev-dependencies]
-rcgen = "0.14"
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
 tokio = { version = "1", features = ["full", "test-util"] }
 toml = "1"
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake"] }
-wtransport = { version = "0.7", default-features = false, features = ["ring", "dangerous-configuration"] }
+wtransport = { version = "0.7", default-features = false, features = ["aws-lc-rs", "dangerous-configuration"] }
 
 # netd's trade: thin LTO and strip for size, unwind so a panicking task never takes every tunnel down with it.
 [profile.release]

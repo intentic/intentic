@@ -369,6 +369,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 secret: true,
                 multiline: true,
                 placeholder: "[Interface]\nPrivateKey = …\n\n[Peer]\n…",
+                hint: "A PresharedKey line under [Peer] adds protection against future quantum computers; wg-quick applies it as written.",
                 when: "provider == 'wireguard'",
             },
 
@@ -640,7 +641,7 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 multiline: true,
                 placeholder:
                     "[Interface]\nPrivateKey = …\nAddress = 10.2.0.2/32\n\n[Peer]\n# DE-FREE#1\nPublicKey = …\nEndpoint = …:51820\n\n[Interface]\n… paste the next country's file straight after …",
-                hint: "One file per country, back to back. `# country: DE` places one the reader can't.",
+                hint: "One file per country, back to back. `# country: DE` places one the reader can't. A PresharedKey line under [Peer] adds protection against future quantum computers.",
                 when: "provider == 'wireguard'",
             },
             {

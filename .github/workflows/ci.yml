@@ -1257,6 +1257,18 @@ jobs:
       - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo test --locked
         working-directory: _shared/relay
+      # The crypto suites' Rust port, which the edge and the hosts build by path; its golden test reads the contract's
+      # golden/crypto-suites.json, the bytes the TypeScript suites make. --all-features takes in `root` (hsig-root/1, the
+      # release key's suite, which only the desktop updater builds), so its golden vector is checked here too.
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "cargo fmt (pq-suite)" -- cargo fmt --all --check
+        working-directory: _shared/pq-suite
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: node "$GITHUB_WORKSPACE/_tools/scripts/verify/report-step.mjs" --title "clippy (pq-suite)" --keep-status -- cargo clippy --all-targets --all-features --locked
+        working-directory: _shared/pq-suite
+      - if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        run: cargo test --locked --all-features
+        working-directory: _shared/pq-suite
       # THE DAEMON'S END OF THE NETD'S SOCKET, against the binary this job builds: checkout-feed-netd is the one Node
       # suite that needs netd, and this is the one job that has it, so it runs here as the `netd` lane
       # (requires(…, { lane: "netd" }) fails here without the binary and stands down in every other job). The debug

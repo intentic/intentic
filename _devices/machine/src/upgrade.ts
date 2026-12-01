@@ -18,7 +18,7 @@ import {
     vacate,
     versionOf,
 } from "./release.js";
-import { type ReleaseFile, verifyReleaseFiles } from "./release/release-verify.js";
+import { type ReleaseFile, sumsTrustWords, verifyReleaseFiles } from "./release/release-verify.js";
 import { allowNote, deniedByThePc } from "./release/security-hint.js";
 
 // One environment to one exact release: download → check against the release's signed SHA256SUMS → probe → swap →
@@ -379,12 +379,7 @@ export const realUpgradeExec = (
     },
     verify: async (version, files) => {
         try {
-            const sums = await verifyReleaseFiles(version, files);
-            log(
-                sums === "signed"
-                    ? `Checked against the release's signed SHA256SUMS.`
-                    : `Checked against the release's SHA256SUMS (unsigned: v${version} predates signing).`,
-            );
+            log(sumsTrustWords(await verifyReleaseFiles(version, files), version));
             return undefined;
         } catch (error) {
             return errorMessage(error);

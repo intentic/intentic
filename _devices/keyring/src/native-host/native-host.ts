@@ -1,4 +1,5 @@
 import { seal } from "@intentic/sandbox-contract/keyring-seal";
+import { inboxOf } from "../seal.js";
 import { type KeyringNativeRequest, KeyringNativeRequestSchema, type KeyringNativeResponse } from "@intentic/sandbox-contract/schemas/keyring-native";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { z } from "zod";
@@ -32,7 +33,7 @@ const hello = async (request: NativeOf<"hello">, ask: Ask): Promise<KeyringNativ
 // The password sealed to the vault's inbox key here, before anything reaches the pipe.
 const capture = async (request: NativeOf<"capture">, ask: Ask, now: () => number): Promise<KeyringNativeResponse> => {
     const state = await ask({ op: "state" });
-    const inbox = state.ok ? state.state.keys?.inbox : undefined;
+    const inbox = state.ok ? inboxOf(state.state.keys) : undefined;
     if (inbox === undefined) {
         return refusedAs(request, { ok: false, code: "no-keyring", refusal: "Passwords is not set up on this computer." });
     }

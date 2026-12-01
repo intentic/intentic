@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import type { HostReport } from "@intentic/api-contract";
 import { sandboxSubdomain } from "@intentic/sandbox-contract/ids/hostnames";
-import { verifyIdentityAssertion } from "@intentic/sandbox-contract/identity-assertion";
+import { verifyIdentityAssertion, verifyIdentityAssertionPq } from "@intentic/sandbox-contract/identity-assertion";
 import { verifyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
 import { sandboxIdFromToken, sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { call, ORPCError } from "@orpc/server";
@@ -10,6 +10,7 @@ import type { OrpcContext } from "../context.js";
 import { INGRESS_TEST_PUBLIC_KEY, testIngressConfig } from "../testing.js";
 import { RECOVERY_WINDOW_MS } from "../durations.js";
 import { identityKeyOf } from "../sign-in.js";
+import { grantKeysOf, identitySigningKeyPqOf } from "../token-signing/hybrid-keys.js";
 import { FIX_CODE_TTL_MS } from "./host-report.js";
 import { sandboxRoutes } from "./sandbox.routes.js";
 import { verifyAdoptionTicket } from "./recovery.js";
@@ -800,8 +801,9 @@ describe(`sandbox.identityAssertion`, () => {
         // partial object.
         ({ ...context().config, signIn: { email }, identity: { signingKey }, betterAuth: { secret: `s` } }) as OrpcContext[`config`];
     const signing = (signingKey: string): Partial<OrpcContext> => ({ config: signingConfig(signingKey) });
-    const owned = (found: { token: string } | null, googleAccounts = 0) => {
-        const findFirst = jest.fn().mockResolvedValue(found);
+    const owned = (found: { token: string; daemonTokens?: string[] } | null, googleAccounts = 0) => {
+        // A row from a daemon that named no version-2 tokens, unless the case says otherwise.
+        const findFirst = jest.fn().mockResolvedValue(found === null ? null : { daemonTokens: [], ...found });
         return {
             findFirst,
             prisma: fakePrisma({ sandbox: { findFirst }, account: { count: jest.fn().mockResolvedValue(googleAccounts) } }),
@@ -822,8 +824,22 @@ describe(`sandbox.identityAssertion`, () => {
         });
         expect(findFirst).toHaveBeenCalledWith({
             where: { id: `s1`, OR: [{ ownerId: `u1` }, { members: { some: { email: `owner@example.com`, acceptedAt: { not: null } } } }] },
-            select: { token: true },
+            select: { token: true, daemonTokens: true },
         });
+    });
+
+    // (2026-12-01) A daemon that said on its announce that it verifies pa2 is handed one, signed with the hybrid key.
+    it(`signs with the hybrid key for a daemon that verifies pa2, and the classical one for every other`, async () => {
+        const config = signingConfig(keys.privateKey);
+        const mint = async (daemonTokens: string[]) =>
+            (await call(sandboxRoutes.identityAssertion, { sandboxId: `s1` }, { context: context({ config, prisma: owned({ token: `tok`, daemonTokens }).prisma }) }))
+                .assertion;
+        const hybrid = await mint([`pa2`, `sp2`]);
+        expect(hybrid.startsWith(`pa2.`)).toBe(true);
+        expect(verifyIdentityAssertionPq(identitySigningKeyPqOf(config).public, hybrid, Date.now())).toMatchObject({ sandboxId: sandboxIdFromToken(`tok`) });
+        const classical = await mint([`sp2`]);
+        expect(classical.startsWith(`pa1.`)).toBe(true);
+        expect(verifyIdentityAssertion(keys.publicKey, classical, Date.now())).toMatchObject({ sandboxId: sandboxIdFromToken(`tok`) });
     });
 
     it(`says how the platform confirmed the address: Google for an account with Google linked`, async () => {
@@ -1111,7 +1127,9 @@ describe(`recovery`, () => {
 
     it(`tickets an id the registry has no record of, for the signed-in account`, async () => {
         const answer = await call(sandboxRoutes.adoptionTicket, { sandboxId: SANDBOX }, { context: context({ prisma: registry([], []) }) });
-        expect(verifyAdoptionTicket(INGRESS_TEST_PUBLIC_KEY, answer.ticket, Date.now())).toEqual({
+        // at2, signed with the hybrid twin of the ingress key (hybrid-keys.ts).
+        expect(answer.ticket.startsWith(`at2.`)).toBe(true);
+        expect(verifyAdoptionTicket(grantKeysOf(context().config), answer.ticket, Date.now())).toEqual({
             sandboxId: SANDBOX,
             userId: `u1`,
             expiresAt: Math.floor(Date.parse(answer.expiresAt) / 1000) * 1000,

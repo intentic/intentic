@@ -11,8 +11,8 @@ import {
     txtLookupOf,
     txtRecordName,
 } from "./address.js";
-import { signIdentity } from "./identity-doc.js";
-import { keySetFor } from "./s2s.testing.js";
+import { signIdentity, vouchFor } from "./identity-doc.js";
+import { keySetFor, keySetV1For, signIdentityV1 } from "./s2s.testing.js";
 
 const NOW = 1_800_000_000_000;
 const HOST = `0123456789ab.sandbox.example`;
@@ -65,25 +65,32 @@ describe("a TXT record", () => {
     it("is published under _intentic and reads back as it was written", () => {
         expect(txtRecordName(DOMAIN)).toBe(`_intentic.ops.acme.example`);
         const value = formatTxtRecord({ fingerprint: FP, host: HOST });
-        expect(value).toBe(`v=isk1 fp=${FP} host=${HOST}`);
+        expect(value).toBe(`v=isk2 fp=${FP} host=${HOST}`);
         expect(parseTxtRecord(value)).toEqual({ fingerprint: FP, host: HOST });
     });
 
+    it("published for an s2s/1 key still reads, under its own version word", () => {
+        const oldFp = keySetV1For(`ops`).fingerprint;
+        expect(formatTxtRecord({ fingerprint: oldFp, host: HOST })).toBe(`v=isk1 fp=${oldFp} host=${HOST}`);
+        expect(parseTxtRecord(`v=isk1 fp=${oldFp} host=${HOST}`)).toEqual({ fingerprint: oldFp, host: HOST });
+    });
+
     it("reads in any order, with any whitespace and case in keys and the fingerprint, skipping words it does not know", () => {
-        expect(parseTxtRecord(`  HOST=${HOST.toUpperCase()}\tnote=hi  FP=${FP.toUpperCase()} V=isk1 `)).toEqual({ fingerprint: FP, host: HOST });
+        expect(parseTxtRecord(`  HOST=${HOST.toUpperCase()}\tnote=hi  FP=${FP.toUpperCase()} V=isk2 `)).toEqual({ fingerprint: FP, host: HOST });
     });
 
     it("does not read without its version, fingerprint or host, with one twice, or with a word that is no pair", () => {
         for (const value of [
             `fp=${FP} host=${HOST}`,
-            `v=isk2 fp=${FP} host=${HOST}`,
-            `v=isk1 host=${HOST}`,
-            `v=isk1 fp=${FP}`,
-            `v=isk1 fp=isk1:short host=${HOST}`,
-            `v=isk1 fp=${FP} host=not_a_host`,
-            `v=isk1 fp=${FP} fp=${other.fingerprint} host=${HOST}`,
-            `v=isk1 fp=${FP} host=${HOST} stray`,
-            `v=isk1 =x fp=${FP} host=${HOST}`,
+            `v=isk1 fp=${FP} host=${HOST}`,
+            `v=isk3 fp=${FP} host=${HOST}`,
+            `v=isk2 host=${HOST}`,
+            `v=isk2 fp=${FP}`,
+            `v=isk2 fp=isk2:short host=${HOST}`,
+            `v=isk2 fp=${FP} host=not_a_host`,
+            `v=isk2 fp=${FP} fp=${other.fingerprint} host=${HOST}`,
+            `v=isk2 fp=${FP} host=${HOST} stray`,
+            `v=isk2 =x fp=${FP} host=${HOST}`,
         ]) {
             expect(parseTxtRecord(value)).toBeUndefined();
         }
@@ -95,7 +102,7 @@ describe("a TXT record", () => {
         expect(txtLookupOf([[`v=spf1 -all`]])).toEqual({ kind: `none` });
         expect(txtLookupOf([[value], [value]])).toEqual({ kind: `record`, record: { fingerprint: FP, host: HOST } });
         expect(txtLookupOf([[value], [formatTxtRecord({ fingerprint: other.fingerprint, host: HOST })]])).toEqual({ kind: `conflict` });
-        expect(txtLookupOf([[value], [`v=isk1 fp=broken`]])).toEqual({ kind: `invalid` });
+        expect(txtLookupOf([[value], [`v=isk2 fp=broken`]])).toEqual({ kind: `invalid` });
     });
 });
 
@@ -123,6 +130,25 @@ describe("resolving an address", () => {
         expect(await resolveAddress(DOMAIN, fake)).toMatchObject({ ok: false, code: `fingerprint` });
     });
 
+    it("takes a record still naming the key before the one served, which vouched for it: the upgrade onto s2s/2 keeps a domain", async () => {
+        const old = keySetV1For(`ops`);
+        const upgraded = signIdentity({ sandbox: `0123456789ab`, name: `ops`, host: HOST, domains: [DOMAIN], issuedAt: NOW }, keys, vouchFor(`0123456789ab`, keys, { by: `key`, keySet: old }, NOW));
+        const stale = record(formatTxtRecord({ fingerprint: old.fingerprint, host: HOST }));
+        expect(await resolveAddress(DOMAIN, io({ [`_intentic.${DOMAIN}`]: stale }, { [HOST]: serving(upgraded) }))).toMatchObject({ ok: true, document: upgraded });
+        // A key two rotations back is not one this document vouches for.
+        const twice = signIdentity({ sandbox: `0123456789ab`, name: `ops`, host: HOST, domains: [DOMAIN], issuedAt: NOW }, other, vouchFor(`0123456789ab`, other, { by: `key`, keySet: keys }, NOW));
+        expect(await resolveAddress(DOMAIN, io({ [`_intentic.${DOMAIN}`]: stale }, { [HOST]: serving(twice) }))).toMatchObject({ ok: false, code: `fingerprint` });
+    });
+
+    it("refuses a sandbox still on s2s/1, saying it needs an update", async () => {
+        const old = signIdentityV1({ sandbox: `0123456789ab`, name: `ops`, host: HOST, domains: [], issuedAt: NOW }, keySetV1For(`ops`));
+        expect(await resolveAddress(HOST, io({}, { [HOST]: serving(old) }))).toEqual({
+            ok: false,
+            code: `too_old`,
+            message: `${HOST} speaks only s2s/1, which this sandbox no longer sends under: that sandbox needs an update before the two can talk`,
+        });
+    });
+
     it("refuses a domain the document does not list, and a document of another host", async () => {
         const unlisted = signIdentity({ sandbox: `0123456789ab`, name: `ops`, host: HOST, domains: [], issuedAt: NOW }, keys);
         const fake = io({ [`_intentic.${DOMAIN}`]: record(formatTxtRecord({ fingerprint: FP, host: HOST })) }, { [HOST]: serving(unlisted) });
@@ -146,7 +172,7 @@ describe("resolving an address", () => {
             code: `dns`,
             message: `looking up _intentic.${DOMAIN} failed: SERVFAIL`,
         });
-        expect(await resolveAddress(DOMAIN, io({ [`_intentic.${DOMAIN}`]: record(`v=isk1 fp=nope`) }, {}))).toMatchObject({ ok: false, code: `txt` });
+        expect(await resolveAddress(DOMAIN, io({ [`_intentic.${DOMAIN}`]: record(`v=isk2 fp=nope`) }, {}))).toMatchObject({ ok: false, code: `txt` });
     });
 
     it("refuses what is no address before asking anything", async () => {

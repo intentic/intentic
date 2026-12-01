@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::out::accept_within;
 use super::stream::{self, Incoming};
-use super::wire::{self, Keys, Kind, Role};
+use super::wire::{self, Keys, Kind};
 use crate::docker::{self, Target};
 use crate::engine::moves;
 use crate::util::Result;
@@ -81,11 +81,8 @@ fn one_move(
         let mut connection =
             accept_within(&target_listener, Duration::from_secs(20))?.expect("a connection");
         connection.set_read_timeout(Some(Duration::from_secs(20)))?;
-        let theirs = wire::greet(&mut connection, &target_keys.public, Role::Target, "move-1")?;
-        if !wire::is_expected(&theirs, &handed) {
-            crate::util::bail!("stranger");
-        }
-        let mut session = wire::agree(target_keys, &theirs, Role::Target, "move-1")?;
+        let mut session =
+            wire::target_handshake(&mut connection, &target_keys, "move-1", || Ok(handed))?;
         session
             .send
             .send(&mut connection, Kind::Ack, br#"{"ready":true}"#)?;
@@ -138,9 +135,7 @@ fn one_move(
         };
         connection.set_read_timeout(Some(Duration::from_secs(20)))?;
         let mut session =
-            wire::handshake(&mut connection, source_keys, Role::Source, "move-1", || {
-                Ok(target_public)
-            })?;
+            wire::source_handshake(&mut connection, source_keys, "move-1", &target_public)?;
         let (kind, _) = session.receive.next(&mut connection)?;
         assert_eq!(kind, Kind::Ack);
         let mut command = Command::new("sh");
@@ -194,7 +189,11 @@ fn a_relay_killed_mid_stream_fails_both_sides_and_leaves_nothing() {
 #[test]
 fn a_source_whose_key_was_not_handed_over_is_refused() {
     let (source, target) = one_move(false, None, true);
-    assert_eq!(target.unwrap_err().0, "stranger");
+    let refused = target.unwrap_err().0;
+    assert!(
+        refused.contains("not the one this move was set up with"),
+        "{refused}"
+    );
     assert!(source.is_err());
 }
 
@@ -234,11 +233,7 @@ fn a_volume_crosses_between_engines_through_the_stream() {
         Duration::from_secs(300),
     )
     .unwrap();
-    let source_keys = Keys::generate().unwrap();
-    let target_keys = Keys::generate().unwrap();
-    let (source_public, target_public) = (source_keys.public, target_keys.public);
-    let mut sending = wire::agree(source_keys, &target_public, Role::Source, "m").unwrap();
-    let mut receiving = wire::agree(target_keys, &source_public, Role::Target, "m").unwrap();
+    let (mut sending, mut receiving) = wire::pair("m");
     let read_args = super::out::tar_out_args(
         &format!("ic-move-test-read-{suffix}"),
         &theirs,

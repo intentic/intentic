@@ -4,6 +4,7 @@ import { errorMessage } from "@intentic/base/errors";
 import type { ActiveHost, AnnounceBody, IngressOutput } from "@intentic/api-contract/ingress";
 import type { AnnounceState, RelinkAnswer } from "@intentic/sandbox-contract/schemas/platform-link";
 import { INSTANCE_ENV } from "@intentic/sandbox-contract/netd-wire";
+import { type DaemonHybridToken, hybridPublicKeyOf } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import type { Logger } from "pino";
 import type { Config } from "../../env.config.js";
 import { version } from "../../version.js";
@@ -126,14 +127,16 @@ const verdictOf = (answer: IngressAnswer<IngressOutput<"announce">>, at: number)
     return { state: "rejected", retrying: true, detail: `the platform answered HTTP ${answer.status} to this sandbox's registration`, at };
 };
 
-// What the announcer hands on from an accepted announce besides the verdict: the platform's identity key, which the
-// authorizer verifies identity assertions with (auth/platform/platform-identity-key.ts), the platform's own id for
-// this sandbox's row (store/platform-row.ts), and the digest of the sandbox's name and logo as the platform holds them
-// (system/presentation/presentation-mirror.ts). And from an adoption the platform took, the name and logo it was sent.
+// What the announcer hands on from an accepted announce besides the verdict: the platform's identity key and its hsig/1
+// twin, which the authorizer verifies identity assertions with (auth/platform/platform-identity-key.ts,
+// platform-hybrid-key.ts), the platform's own id for this sandbox's row (store/platform-row.ts), and the digest of the
+// sandbox's name and logo as the platform holds them (system/presentation/presentation-mirror.ts). And from an adoption the platform took, the name and logo it was sent.
 export interface AnnounceListeners {
     // (2026-11-11) Whether this copy is the one that runs the sandbox, from a platform new enough to say (standby.ts).
     readonly standing?: (standing: { active: boolean; activeHost?: ActiveHost; activeEpoch?: number }) => void;
     readonly identityKey?: (pem: string) => void;
+    // (2026-12-01) Its hsig/1 twin, which pins this daemon to the platform's hybrid tokens (platform-hybrid-key.ts).
+    readonly identityKeyPq?: (text: string) => void;
     readonly platformId?: (id: string) => void;
     readonly presentationDigest?: (digest: string) => void;
     readonly adopted?: (presentation: Presentation) => void;
@@ -144,6 +147,9 @@ const handOn = (answer: IngressAnswer<IngressOutput<"announce">>, listeners: Ann
     const accepted = answer.status === 200 ? answer.data : undefined;
     if (accepted?.identityKey !== undefined) {
         listeners.identityKey?.(accepted.identityKey);
+    }
+    if (accepted?.identityKeyPq !== undefined) {
+        listeners.identityKeyPq?.(accepted.identityKeyPq);
     }
     if (accepted?.platformId !== undefined) {
         listeners.platformId?.(accepted.platformId);
@@ -164,7 +170,14 @@ const announceBodyOf = (config: Config): AnnounceBody => ({
     instance: instanceId(),
     ...whereThisRuns(config),
     manager: managerOf(config),
+    tokens: hybridTokensOf(config),
 });
+
+// (2026-12-01) The platform's version-2 tokens this daemon verifies, which the platform then mints it in place of the
+// Ed25519 ones (sandbox-contract policy/platform-tokens/hybrid-token.ts): the assertion and the pass always, since the key for both comes
+// with the announce's answer, and the owner ticket only where the provisioner handed its key (PLATFORM_PUBLIC_KEY_PQ).
+export const hybridTokensOf = (config: Pick<Config, "platform">): DaemonHybridToken[] =>
+    hybridPublicKeyOf(config.platform.publicKeyPq) === undefined ? ["pa2", "sp2"] : ["pa2", "sp2", "ot2"];
 
 // The listeners as given, with whoever the boot set through `onStanding` told as well.
 const withStanding = (listeners: AnnounceListeners, current: () => AnnounceListeners["standing"]): AnnounceListeners => ({

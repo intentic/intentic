@@ -1,12 +1,13 @@
 //! The TLS both ends terminate: one certificate in a slot swapped in place when a fresh one arrives, so a renewal never
 //! restarts a listener or drops a connection. ALPN offers h2 first: a browser's many streams to one origin share a
-//! connection, where six per origin would starve its long-lived ones.
+//! connection, where six per origin would starve its long-lived ones. The key exchange offers the hybrid post-quantum
+//! X25519MLKEM768 first ([`provider`]).
 
 use std::sync::{Arc, RwLock};
 
 use anyhow::{Context, anyhow};
 use rustls::ServerConfig;
-use rustls::crypto::ring;
+use rustls::crypto::{CryptoProvider, aws_lc_rs};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
@@ -61,7 +62,7 @@ fn certified(chain: &str, key: &str) -> anyhow::Result<Arc<CertifiedKey>> {
         return Err(anyhow!("the certificate PEM holds no certificate"));
     }
     let key = PrivateKeyDer::from_pem_slice(key.as_bytes()).context("reading the private key")?;
-    let signer = ring::sign::any_supported_type(&key).context("loading the private key")?;
+    let signer = aws_lc_rs::sign::any_supported_type(&key).context("loading the private key")?;
     let certified = CertifiedKey::new(chain, signer);
     certified
         .keys_match()
@@ -69,10 +70,17 @@ fn certified(chain: &str, key: &str) -> anyhow::Result<Arc<CertifiedKey>> {
     Ok(Arc::new(certified))
 }
 
+/// The crypto every TLS and QUIC end of the tunnel builds with: aws-lc-rs, whose key exchange offers X25519MLKEM768
+/// first (rustls's `prefer-post-quantum`) and X25519, P-256 and P-384 after it for a peer without ML-KEM. A handshake
+/// recorded today then stays sealed against a quantum computer that could later break the elliptic-curve half alone.
+pub fn provider() -> Arc<CryptoProvider> {
+    Arc::new(aws_lc_rs::default_provider())
+}
+
 pub fn acceptor(slot: Arc<CertificateSlot>) -> TlsAcceptor {
-    let mut config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
+    let mut config = ServerConfig::builder_with_provider(provider())
         .with_safe_default_protocol_versions()
-        .expect("ring supports the default protocol versions")
+        .expect("aws-lc-rs supports the default protocol versions")
         .with_no_client_auth()
         .with_cert_resolver(slot);
     config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
@@ -81,11 +89,16 @@ pub fn acceptor(slot: Arc<CertificateSlot>) -> TlsAcceptor {
 
 #[cfg(test)]
 mod tests {
+    use rustls::pki_types::ServerName;
+    use rustls::{ClientConfig, NamedGroup, RootCertStore};
+    use tokio_rustls::TlsConnector;
+
     use super::*;
 
     struct Issued {
         chain: String,
         key: String,
+        der: CertificateDer<'static>,
     }
 
     fn issue() -> Issued {
@@ -93,7 +106,63 @@ mod tests {
         Issued {
             chain: issued.cert.pem(),
             key: issued.signing_key.serialize_pem(),
+            der: issued.cert.der().clone(),
         }
+    }
+
+    /// One handshake over an in-memory pipe against [`acceptor`], answering the key-exchange group each side settled on.
+    async fn handshake(client_provider: CryptoProvider) -> (NamedGroup, NamedGroup) {
+        let issued = issue();
+        let slot = Arc::new(CertificateSlot::default());
+        slot.replace(&issued.chain, &issued.key).unwrap();
+        let mut roots = RootCertStore::empty();
+        roots.add(issued.der).unwrap();
+        let client = ClientConfig::builder_with_provider(Arc::new(client_provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let (near, far) = tokio::io::duplex(64 * 1024);
+        let server = tokio::spawn(async move { acceptor(slot).accept(far).await.unwrap() });
+        let name = ServerName::try_from("localhost").unwrap();
+        let client = TlsConnector::from(Arc::new(client))
+            .connect(name, near)
+            .await
+            .unwrap();
+        let server = server.await.unwrap();
+        let group = |kx: Option<&'static dyn rustls::crypto::SupportedKxGroup>| kx.unwrap().name();
+        (
+            group(client.get_ref().1.negotiated_key_exchange_group()),
+            group(server.get_ref().1.negotiated_key_exchange_group()),
+        )
+    }
+
+    // Harvest-now-decrypt-later: a classical ECDHE handshake recorded today falls to a future quantum computer, so the
+    // hybrid group must lead the list a client offers and the one a server prefers, not merely be present in it.
+    #[test]
+    fn the_provider_offers_the_hybrid_post_quantum_group_first() {
+        let groups: Vec<NamedGroup> = provider().kx_groups.iter().map(|kx| kx.name()).collect();
+        assert_eq!(groups.first(), Some(&NamedGroup::X25519MLKEM768));
+        assert!(groups.contains(&NamedGroup::X25519), "{groups:?}");
+    }
+
+    #[tokio::test]
+    async fn a_handshake_between_two_ends_settles_on_x25519mlkem768() {
+        let (client, server) = handshake(aws_lc_rs::default_provider()).await;
+        assert_eq!(client, NamedGroup::X25519MLKEM768);
+        assert_eq!(server, NamedGroup::X25519MLKEM768);
+    }
+
+    // A client without ML-KEM (an older browser, a classical library) still connects, on plain X25519.
+    #[tokio::test]
+    async fn a_client_offering_only_x25519_still_connects() {
+        let classical = CryptoProvider {
+            kx_groups: vec![aws_lc_rs::kx_group::X25519],
+            ..aws_lc_rs::default_provider()
+        };
+        let (client, server) = handshake(classical).await;
+        assert_eq!(client, NamedGroup::X25519);
+        assert_eq!(server, NamedGroup::X25519);
     }
 
     fn held(slot: &CertificateSlot) -> Option<Arc<CertifiedKey>> {

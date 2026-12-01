@@ -90,7 +90,7 @@ class IntenticAutofillService : AutofillService() {
         val keys = Graph.passwords.phoneKeys.load(this, pairing.id, android.os.Build.MODEL)
         val at = System.currentTimeMillis()
         val via = keys.label
-        val sealed = Seal.sealRandom(inbox, password, Seal.captureAad(via, at))
+        val sealed = Seal.sealRandom(inbox.key, inbox.pq, password, Seal.captureAad(via, at))
         val item = JSONObject()
             .put("origin", parsed.origin)
             .apply { if (!username.isNullOrBlank()) put("username", username) }

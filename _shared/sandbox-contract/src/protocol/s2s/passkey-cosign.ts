@@ -118,13 +118,16 @@ const signatureVerifies = async (publicKey: PasskeyCosign["publicKey"], signed: 
     try {
         if (publicKey.alg === -7) {
             const raw = rawEcdsa(signature);
+            // allow(crypto-primitives): WebAuthn: the passkey's authenticator fixes ES256 (COSE -7)
             const key = await subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
             return raw !== undefined && (await subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, buffer(raw), buffer(signed)));
         }
         if (publicKey.alg === -8) {
+            // allow(crypto-primitives): WebAuthn: the passkey's authenticator fixes EdDSA (COSE -8)
             const key = await subtle.importKey("jwk", jwk, { name: "Ed25519" }, false, ["verify"]);
             return await subtle.verify({ name: "Ed25519" }, key, buffer(signature), buffer(signed));
         }
+        // allow(crypto-primitives): WebAuthn: the passkey's authenticator fixes RS256 (COSE -257)
         const key = await subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
         return await subtle.verify({ name: "RSASSA-PKCS1-v1_5" }, key, buffer(signature), buffer(signed));
     } catch {

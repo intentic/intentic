@@ -291,11 +291,8 @@ async fn send(
     body: Option<String>,
     wait: Duration,
 ) -> Result<Sent, String> {
-    // The updater's TLS stack, set up the way it sets it up: reqwest is built here without a crypto provider of its
-    // own, so the first of the two to run installs ring, and the other finds it there.
-    if rustls::crypto::CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    }
+    // The updater's TLS stack, on the provider the app installs for every client (tls.rs).
+    crate::tls::install_provider();
     let client = reqwest::Client::builder()
         .timeout(wait)
         .user_agent(format!("intentic-desktop/{}", crate::commands::VERSION))

@@ -33,6 +33,9 @@ flowchart LR
 - A sandbox's `color` (`20261124120000_sandbox_color`) is its owner's pick of the colour every member's editor tints its
   rail, wallpaper and composer with; null until one is picked. `sandbox_trash.color` keeps it through the recovery
   window, so a restore brings it back beside the logo.
+- A sandbox's `daemonTokens` (`20261201120000_daemon_tokens`) are the platform's version-2 (hsig/1) tokens its daemon
+  said on its last announce that it verifies (`pa2`, `sp2`, `ot2`), which the api mints it in place of the Ed25519
+  ones (its `platform-tokens.ts`). Empty on every row from before it, and again after an announce that names none.
 - A sandbox's `firstTurnAt` (`20261126180000_sandbox_first_turn`) is when the first turn a person started on it finished
   without failing, as its daemon recorded it and announced: the operator funnel's activation. Null until such a turn,
   and on every row from before it until its daemon, on a release that records it, finishes one.

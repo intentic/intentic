@@ -1,30 +1,36 @@
-import { createCipheriv, createDecipheriv, hkdfSync, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { isMissing } from "@intentic/base/errors";
 import { writeSecretFile } from "@intentic/local-agent";
 import {
     KEYRING_KEY_RE,
+    KEYRING_PQ_SEED_RE,
     KeyringCaptureItemSchema,
     KeyringInboxItemSchema,
     KeyringPendingNeedSchema,
     KeyringPhoneKeysSchema,
+    KeyringPqPublicKeySchema,
     KeyringPublicKeySchema,
     KeyringSecretNameSchema,
+    KeyringSignPqPublicKeySchema,
     KeyringSourceSchema,
     KeyringSyncItemSchema,
     KeyringSyncPeerSchema,
     SealedBoxSchema,
 } from "@intentic/sandbox-contract/schemas/keyring";
 import { z } from "zod";
+import type { Dpapi } from "./dpapi.js";
 import { BackendConfigSchema, BackendRefSchema, CapturedInfoSchema, EntryInfoSchema, EntryRulesSchema, KeyringSettingsSchema, RemovedInfoSchema, ShareInfoSchema } from "./protocol.js";
+import { helloSigned } from "./service/hello-verify.js";
 
 // THE VAULT FILE, `vault.json`. One random 32-byte vault key seals the inner document (every entry with its value, the
 // inbox and sync private keys, the sandboxes' keys as they were pinned, the paired keyrings, the password managers'
 // settings) under AES-256-GCM. The key itself is stored only wrapped, once per way of unlocking: under a key scrypt
 // derives from the recovery key (or a passphrase from before recovery keys), and from the person's master password when
-// they set one (`role: "master"`); under one HKDF derives from a Windows Hello signature over a fixed challenge (Hello
+// they set one (`role: "master"`); and under one HKDF derives from a Windows Hello signature over a fixed challenge (Hello
 // signs with an RSA key held by the TPM, PKCS#1 v1.5, which is deterministic: the same challenge always gives the same
-// signature, and only a Hello gesture produces one); and in hardened mode under DPAPI for the service's own account.
+// signature, and only a Hello gesture produces one), together with a secret kept under DPAPI for the service's own
+// account (`hello2`, below).
 //
 // Beside the sealed part sits an OPEN part, readable while locked: a copy of what the inner document says about names and
 // rules (so `list` and `shares` answer while locked, never with a value), the copies already sealed to their sandboxes,
@@ -33,6 +39,7 @@ import { BackendConfigSchema, BackendRefSchema, CapturedInfoSchema, EntryInfoSch
 
 const VAULT_AAD = Buffer.from("intentic-keyring/vault/v1", "utf8");
 const HELLO_INFO = Buffer.from("intentic-keyring/hello/v1", "utf8");
+const HELLO2_INFO = Buffer.from("intentic-keyring/hello/v2", "utf8");
 const wrapAad = (method: string): Buffer => Buffer.from(`intentic-keyring/wrap/v1/${method}`, "utf8");
 
 // scrypt at N=2^17, r=8, p=1: 128 MiB and about half a second per try, which is what makes a stolen vault file slow
@@ -65,29 +72,60 @@ const PassphraseWrapSchema = BoxSchema.extend({
     // the Linux service's own secret (service-key.ts).
     role: z.literal("master").optional(),
 }).strict();
-const HelloWrapSchema = BoxSchema.extend({
+// X.509 SubjectPublicKeyInfo, DER, base64: a Hello credential's public key as KeyCredential hands it over.
+const SpkiSchema = z.string().regex(/^[A-Za-z0-9+/=]+$/u).max(4096);
+const HelloV1WrapSchema = BoxSchema.extend({
     method: z.literal("hello"),
     // The KeyCredentialManager credential that signs: `intentic-keyring-<user hash>`.
     credential: z.string().min(1).max(128),
     challenge: b64u,
-    // Its public key as Hello returned it (X.509 SubjectPublicKeyInfo, DER, base64), what hardened mode pins.
-    publicKey: z.string().regex(/^[A-Za-z0-9+/=]+$/u).max(4096).optional(),
+    // Its public key as Hello returned it, what the service pins. Absent from a wrap made before it was pinned.
+    publicKey: SpkiSchema.optional(),
 }).strict();
-const DpapiWrapSchema = z
+// THE HELLO WRAP SINCE 2026-12-01, which a `hello` wrap is replaced by at its next Hello unlock (passwords/unlocking.ts).
+// Its key is HKDF-SHA256(ikm = signature ‖ the DPAPI secret, salt = challenge, info = `intentic-keyring/hello/v2`), the
+// secret being 32 random bytes kept in `dpapi` under DPAPI for the service's account (dpapi.ts): with the vault file
+// alone, the signature is not enough, so neither a quantum computer factoring the RSA key nor a signature captured on
+// its way through the session helper opens it. Its associated data binds the credential and the pinned key
+// (`helloAad`), so neither can be swapped under it; and a signature is checked against the pinned key before it is used
+// at all. `dpapi` is absent where DPAPI could not protect the secret: the key is then the signature's alone, as a
+// `hello` wrap's was, with the pin check and the binding kept. Replaces the `dpapi` method slot, which nothing wrote.
+const Hello2WrapSchema = BoxSchema.extend({
+    method: z.literal("hello2"),
+    credential: z.string().min(1).max(128),
+    challenge: b64u,
+    publicKey: SpkiSchema,
+    dpapi: z.string().regex(/^[A-Za-z0-9+/=]+$/u).max(4096).optional(),
+}).strict();
+export const WrapSchema = z.discriminatedUnion("method", [PassphraseWrapSchema, HelloV1WrapSchema, Hello2WrapSchema]);
+export type Wrap = z.infer<typeof WrapSchema>;
+export type HelloV1Wrap = z.infer<typeof HelloV1WrapSchema>;
+export type Hello2Wrap = z.infer<typeof Hello2WrapSchema>;
+// Either Hello wrap: a vault has at most one.
+export type HelloWrap = HelloV1Wrap | Hello2Wrap;
+
+// `pq` (2026-12-01): the pair's ML-KEM-1024 seed, which with the X25519 private key opens post-quantum boxes
+// (policy/keyring-seal.ts). Absent from a pair made before, which is completed at the next start (seal) or unlock
+// (inbox, sync).
+export const KeyPairSchema = z
+    .object({ publicKey: z.string().regex(KEYRING_KEY_RE), privateKey: z.string().regex(KEYRING_KEY_RE), pq: z.string().regex(KEYRING_PQ_SEED_RE).optional() })
+    .strict();
+
+// A sandbox's keys as the keyring fetched them from its own address when an entry was first shared with it. `sealPq`
+// (2026-12-01) is its seal key's post-quantum half, pinned from the same address when the sandbox first showed one;
+// `hybridSince` when that sandbox first sent a post-quantum box here, after which a classical one from it is refused.
+// `signPq` (2026-12-01) is its signing key's post-quantum half (hsig/1), pinned the same way; once it is, a grant from
+// that sandbox without an hsig/1 signature that verifies under it is refused (policy/keyring-seal.ts, rule (d)).
+export const SandboxPinSchema = z
     .object({
-        method: z.literal("dpapi"),
-        // The vault key under DPAPI for the service's account (service/dpapi.ts), base64.
-        blob: z.string().regex(/^[A-Za-z0-9+/=]+$/u).max(8192),
+        sign: KeyringPublicKeySchema,
+        seal: KeyringPublicKeySchema,
+        fetchedAt: z.number(),
+        sealPq: KeyringPqPublicKeySchema.optional(),
+        hybridSince: z.number().optional(),
+        signPq: KeyringSignPqPublicKeySchema.optional(),
     })
     .strict();
-export const WrapSchema = z.discriminatedUnion("method", [PassphraseWrapSchema, HelloWrapSchema, DpapiWrapSchema]);
-export type Wrap = z.infer<typeof WrapSchema>;
-export type HelloWrap = z.infer<typeof HelloWrapSchema>;
-
-export const KeyPairSchema = z.object({ publicKey: z.string().regex(KEYRING_KEY_RE), privateKey: z.string().regex(KEYRING_KEY_RE) }).strict();
-
-// A sandbox's keys as the keyring fetched them from its own address when an entry was first shared with it.
-export const SandboxPinSchema = z.object({ sign: KeyringPublicKeySchema, seal: KeyringPublicKeySchema, fetchedAt: z.number() }).strict();
 export type SandboxPin = z.infer<typeof SandboxPinSchema>;
 
 // An earlier value of an entry, kept when a capture or a restore replaced it, so a capture can be undone and the app can
@@ -134,6 +172,11 @@ export const UNDO_MAX = 50;
 export const PhonePinSchema = z.object({ keys: KeyringPhoneKeysSchema, sandbox: z.string(), pairedAt: z.number() }).strict();
 export type PhonePin = z.infer<typeof PhonePinSchema>;
 
+// A paired keyring as this one keeps it: its sync key, the post-quantum half once pinned, and when it first sent a
+// post-quantum item (after which a classical one from it is refused, policy/keyring-seal.ts).
+export const SyncPeerSchema = KeyringSyncPeerSchema.extend({ hybridSince: z.number().optional() });
+export type SyncPeer = z.infer<typeof SyncPeerSchema>;
+
 // A removed entry as it was, value and history included, kept TRASH_KEEP_MS so Recently deleted can put it back
 // (passwords/removed.ts). Its tombstone stays in `entries`, which is what a paired keyring is told.
 export const TrashedEntrySchema = z.object({ entry: StoredEntrySchema, removedAt: z.number() }).strict();
@@ -149,7 +192,7 @@ export const VaultDocumentSchema = z
         entries: z.record(KeyringSecretNameSchema, StoredEntrySchema),
         inbox: KeyPairSchema,
         sync: KeyPairSchema,
-        peers: z.array(KeyringSyncPeerSchema),
+        peers: z.array(SyncPeerSchema),
         backends: z.array(BackendConfigSchema),
         pins: z.record(z.string(), SandboxPinSchema),
         // The vault revision each paired keyring was last sent, by its sync key: a change past it is sent next time.
@@ -185,7 +228,7 @@ export const OpenPartSchema = z
     .object({
         entries: z.array(EntryInfoSchema),
         backends: z.array(z.enum(["1password", "bitwarden", "keepassxc"])),
-        peers: z.array(KeyringSyncPeerSchema),
+        peers: z.array(SyncPeerSchema),
         revision: z.number().int().nonnegative(),
         copies: z.record(z.string(), z.array(CopySchema)),
         pendingInbox: z.array(PendingInboxSchema).max(PENDING_INBOX_MAX),
@@ -294,29 +337,112 @@ export const unwrapPassphrase = async (wraps: readonly Wrap[], passphrase: strin
 
 export const helloChallenge = (): string => randomBytes(32).toString("base64url");
 
-export const helloWrapKey = (signature: Buffer, challenge: string): Buffer =>
+// The DPAPI secret's length: as long as the vault key it helps wrap.
+const HELLO_SECRET_BYTES = 32;
+
+const helloV1WrapKey = (signature: Buffer, challenge: string): Buffer =>
     Buffer.from(hkdfSync("sha256", signature, Buffer.from(challenge, "base64url"), HELLO_INFO, VAULT_KEY_BYTES));
+
+// `secret` undefined: a `hello2` wrap made where DPAPI could not protect one.
+const helloWrapKey = (signature: Buffer, secret: Buffer | undefined, challenge: string): Buffer =>
+    Buffer.from(hkdfSync("sha256", secret === undefined ? signature : Buffer.concat([signature, secret]), Buffer.from(challenge, "base64url"), HELLO2_INFO, VAULT_KEY_BYTES));
+
+// "intentic-keyring/wrap/v2/hello" ‖ 0x00 ‖ SHA-256(the pinned key's DER) ‖ the credential's name (UTF-8): the hash has
+// a fixed length, so the name needs no delimiter.
+const helloAad = (credential: string, publicKey: string): Buffer =>
+    Buffer.concat([Buffer.from("intentic-keyring/wrap/v2/hello\0", "utf8"), createHash("sha256").update(Buffer.from(publicKey, "base64")).digest(), Buffer.from(credential, "utf8")]);
 
 export interface HelloEnrolment {
     readonly credential: string;
     readonly challenge: string;
+    // The credential's signature over `challenge`, which must verify under `publicKey`.
     readonly signature: Buffer;
-    readonly publicKey?: string;
+    readonly publicKey: string;
 }
 
-export const wrapWithHello = (vaultKey: Buffer, enrolment: HelloEnrolment): Wrap => {
-    const wrap: HelloWrap = {
-        method: "hello",
-        credential: enrolment.credential,
-        challenge: enrolment.challenge,
-        ...sealBox(helloWrapKey(enrolment.signature, enrolment.challenge), vaultKey, wrapAad("hello")),
-    };
-    return enrolment.publicKey === undefined ? wrap : { ...wrap, publicKey: enrolment.publicKey };
+export type HelloWrapping =
+    | {
+          readonly ok: true;
+          readonly wrap: Hello2Wrap;
+          // Why the wrap has no DPAPI secret, when it has none.
+          readonly withoutDpapi?: string;
+      }
+    | { readonly ok: false; readonly reason: string };
+
+/**
+ * The vault key wrapped for Windows Hello, as a `hello2` wrap: under the signature and a fresh DPAPI secret, or under
+ * the signature alone where `dpapi` is absent or fails (said in `withoutDpapi`). Refused for a signature that is not
+ * `publicKey`'s, which would make a wrap no Hello gesture ever opens.
+ */
+export const wrapWithHello = async (vaultKey: Buffer, enrolment: HelloEnrolment, dpapi: Dpapi | undefined): Promise<HelloWrapping> => {
+    if (!helloSigned(enrolment.publicKey, enrolment.challenge, enrolment.signature.toString("base64"))) {
+        return { ok: false, reason: "the Windows Hello signature does not verify under the key it came with" };
+    }
+    let secret: Buffer | undefined;
+    let blob: string | undefined;
+    let withoutDpapi: string | undefined = "DPAPI is not available here";
+    if (dpapi !== undefined) {
+        secret = randomBytes(HELLO_SECRET_BYTES);
+        const kept = await dpapi.protect(secret);
+        if (kept.ok) {
+            blob = kept.value;
+            withoutDpapi = undefined;
+        } else {
+            secret.fill(0);
+            secret = undefined;
+            withoutDpapi = kept.reason;
+        }
+    }
+    const box = sealBox(helloWrapKey(enrolment.signature, secret, enrolment.challenge), vaultKey, helloAad(enrolment.credential, enrolment.publicKey));
+    secret?.fill(0);
+    const wrap: Hello2Wrap = { method: "hello2", credential: enrolment.credential, challenge: enrolment.challenge, publicKey: enrolment.publicKey, ...box };
+    if (blob !== undefined) {
+        return { ok: true, wrap: { ...wrap, dpapi: blob } };
+    }
+    return withoutDpapi === undefined ? { ok: true, wrap } : { ok: true, wrap, withoutDpapi };
 };
 
-export const helloWrapOf = (wraps: readonly Wrap[]): HelloWrap | undefined => wraps.find((wrap): wrap is HelloWrap => wrap.method === "hello");
+export const isHelloWrap = (wrap: Wrap): wrap is HelloWrap => wrap.method === "hello" || wrap.method === "hello2";
 
-export const unwrapHello = (wrap: HelloWrap, signature: Buffer): Buffer | undefined => openBox(helloWrapKey(signature, wrap.challenge), wrap, wrapAad("hello"));
+export const helloWrapOf = (wraps: readonly Wrap[]): HelloWrap | undefined => wraps.find(isHelloWrap);
+
+/** Whether a Hello unlock should replace `wrap` with a fresh `hello2` one: a `hello` wrap with a pin, or a `hello2` one made without DPAPI where DPAPI is here now. */
+export const helloWrapOutdated = (wrap: HelloWrap, dpapiHere: boolean): boolean => (wrap.method === "hello" ? wrap.publicKey !== undefined : wrap.dpapi === undefined && dpapiHere);
+
+export type HelloUnwrap =
+    | { readonly kind: "opened"; readonly key: Buffer }
+    // The signature is not the pinned key's over the wrap's challenge: another credential (Hello was reset), or not Hello's.
+    | { readonly kind: "not-pinned" }
+    // The pinned key's signature, but the DPAPI secret did not come back (another computer, DPAPI's key lost): why.
+    | { readonly kind: "no-secret"; readonly reason: string }
+    // The signature checked out and the box still did not open: the wrap was changed (its credential, its key, its box).
+    | { readonly kind: "closed" };
+
+/**
+ * The vault key for a Hello signature. The signature is checked against the wrap's pinned key before anything else, a
+ * `hello` wrap's too (2026-12-01; before, any bytes that opened the box were taken). A `hello` wrap with no pinned key,
+ * from before keys were pinned, has nothing to check against and opens as it always did.
+ */
+export const unwrapHello = async (wrap: HelloWrap, signature: Buffer, dpapi: Dpapi | undefined): Promise<HelloUnwrap> => {
+    if (wrap.publicKey !== undefined && !helloSigned(wrap.publicKey, wrap.challenge, signature.toString("base64"))) {
+        return { kind: "not-pinned" };
+    }
+    if (wrap.method === "hello") {
+        const key = openBox(helloV1WrapKey(signature, wrap.challenge), wrap, wrapAad("hello"));
+        return key === undefined ? { kind: "closed" } : { kind: "opened", key };
+    }
+    let secret: Buffer | undefined;
+    if (wrap.dpapi !== undefined) {
+        const back = dpapi === undefined ? { ok: false as const, reason: "DPAPI is not available here" } : await dpapi.unprotect(wrap.dpapi);
+        if (!back.ok) {
+            return { kind: "no-secret", reason: back.reason };
+        }
+        secret = back.value;
+    }
+    const key = openBox(helloWrapKey(signature, secret, wrap.challenge), wrap, helloAad(wrap.credential, wrap.publicKey));
+    secret?.fill(0);
+    return key === undefined ? { kind: "closed" } : { kind: "opened", key };
+};
 
 // Whether two vault keys are the same key, without a timing side channel to say how far they agree.
 export const sameKey = (a: Buffer, b: Buffer): boolean => a.length === b.length && timingSafeEqual(a, b);

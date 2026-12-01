@@ -4,8 +4,8 @@ import {
     ExtensionIdentitySignSchema,
     type ExtensionIdentitySigned,
 } from "@intentic/sandbox-contract/extension-protocol";
-import { canonicalBytes, EXTENSION_SIGN_PAYLOAD_MAX_BYTES, extensionSignDomain, extensionSignProblem, hybridVerify } from "@intentic/sandbox-contract/s2s";
-import type { HybridSig, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import { canonicalBytes, EXTENSION_SIGN_PAYLOAD_MAX_BYTES, extensionSignDomain, extensionSignProblem, s2sVerify } from "@intentic/sandbox-contract/s2s";
+import type { S2sSigV2, SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import type { InstalledExtension } from "../../capabilities/extension-inventory/installed-extensions.js";
@@ -49,11 +49,11 @@ export const createExtensionIdentityDoors = (services: Pick<Services, "s2sIdenti
 
     // Signs under the current key set and answers it with the document that verifies it. A rotation between the two
     // reads is met by signing again once with the key the document now names.
-    const signed = async (domain: ReturnType<typeof extensionSignDomain>, bytes: Uint8Array): Promise<{ sig: HybridSig; document: SandboxIdentity }> => {
+    const signed = async (domain: ReturnType<typeof extensionSignDomain>, bytes: Uint8Array): Promise<{ sig: S2sSigV2; document: SandboxIdentityV2 }> => {
         for (let attempt = 0; ; attempt++) {
             const sig = await services.s2sIdentity.sign(domain, bytes);
             const document = await services.s2sIdentity.document();
-            if (hybridVerify(domain, bytes, sig, document.keys) || attempt > 0) {
+            if (s2sVerify(domain, bytes, sig, document.keys) || attempt > 0) {
                 return { sig, document };
             }
         }

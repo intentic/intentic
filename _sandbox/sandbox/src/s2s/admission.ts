@@ -17,7 +17,7 @@ import {
     type S2sGrants,
     type S2sPayloadKind,
     type S2sRefusalCode,
-    type S2sSigningKeys,
+    type S2sAnySigningKeys,
     type SandboxIdentity,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Caller } from "../auth/auth.js";
@@ -209,9 +209,14 @@ const rowFor = (rows: readonly ContactRow[], from: string, as: string | undefine
     return kind === "contact.request" || naming.length !== 1 || rows.some((row) => row.address === from) ? undefined : only;
 };
 
+// What an envelope of s2s/1, which no sandbox on s2s/2 opens afresh, is refused as: in words its sender's person acts on.
+const VERSION_REFUSAL = "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes: the sending sandbox needs an update";
+
 // What a stranger's self-signed request that did not open is refused as.
 const strangerOpenRefusal = (reason: OpenRefusal): AdmitRefusal => {
     switch (reason) {
+        case "version":
+            return refusal("malformed", VERSION_REFUSAL);
         case "signature":
             return refusal("signature", "a contact request must be signed by the key its own document carries");
         case "recipient":
@@ -224,7 +229,7 @@ const strangerOpenRefusal = (reason: OpenRefusal): AdmitRefusal => {
 /** Step 4 for a stranger: the document its address serves, which must hold the key it signed with. */
 const strangerSignerOf =
     (deps: Pick<AdmissionDeps, "resolve">) =>
-    async (from: string, fromFp: string, verify: (keys: S2sSigningKeys) => boolean): Promise<Step<SandboxIdentity>> => {
+    async (from: string, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean): Promise<Step<SandboxIdentity>> => {
         const resolved = await deps.resolve(from);
         if (!resolved.ok) {
             const transient = resolved.code === "unreachable" || resolved.code === "dns";
@@ -273,7 +278,7 @@ export const createAdmission = (deps: AdmissionDeps) => {
     };
 
     /** Step 4 for a contact: the document whose keys signed, after the rotation table where the key changed. */
-    const signerOf = async (row: ContactRow, fromFp: string, verify: (keys: S2sSigningKeys) => boolean): Promise<Step<SandboxIdentity>> => {
+    const signerOf = async (row: ContactRow, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean): Promise<Step<SandboxIdentity>> => {
         if (fromFp === row.document.fingerprint) {
             return verify(row.document.keys) ? ok(row.document) : refusal("signature", "the signature does not verify against the key this sandbox pinned for you");
         }
@@ -335,16 +340,20 @@ export type S2sAdmission = ReturnType<typeof createAdmission>;
 
 interface Steps {
     readonly contactFor: (from: string, as: string | undefined, fromFp: string, kind: string) => Promise<ContactLookup>;
-    readonly signerOf: (row: ContactRow, fromFp: string, verify: (keys: S2sSigningKeys) => boolean) => Promise<Step<SandboxIdentity>>;
-    readonly strangerSigner: (from: string, fromFp: string, verify: (keys: S2sSigningKeys) => boolean) => Promise<Step<SandboxIdentity>>;
+    readonly signerOf: (row: ContactRow, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean) => Promise<Step<SandboxIdentity>>;
+    readonly strangerSigner: (from: string, fromFp: string, verify: (keys: S2sAnySigningKeys) => boolean) => Promise<Step<SandboxIdentity>>;
     readonly strangerBudget: (from: string) => AdmitRefusal | undefined;
     readonly grantRefusal: (row: ContactRow, kind: S2sPayloadKind | S2sCallMethod) => AdmitRefusal | undefined;
     readonly floorRefusal: (row: ContactRow, scope: PassScope | undefined) => Promise<AdmitRefusal | undefined>;
     readonly perMinute: (key: string, max: number) => boolean;
 }
 
-// Step 1, past the parse the door made: an envelope to this sandbox, of a kind this build knows.
+// Step 1, past the parse the door made: an s2s/2 envelope to this sandbox, of a kind this build knows. An s2s/1 one is
+// refused first, before anything is read or fetched for it (2026-12-01).
 const addressed = async (deps: AdmissionDeps, envelope: S2sEnvelope): Promise<Step<S2sPayloadKind>> => {
+    if (envelope.v !== 2) {
+        return refusal("malformed", VERSION_REFUSAL);
+    }
     const identity = deps.identity();
     const [addresses, keys] = await Promise.all([identity.addresses(), identity.openWith()]);
     if (!addresses.includes(envelope.to) || !keys.some((key) => key.fingerprint === envelope.toFp)) {
@@ -381,6 +390,9 @@ const contactChecks = async (steps: Steps, row: ContactRow, envelope: S2sEnvelop
 const opened = async (deps: AdmissionDeps, envelope: S2sEnvelope, sender: SandboxIdentity, row: ContactRow): Promise<Admission> => {
     const open = openEnvelope(envelope, { sender: sender.keys, keys: await deps.identity().openWith() });
     if (!open.ok) {
+        if (open.reason === "version") {
+            return refusal("malformed", VERSION_REFUSAL);
+        }
         return open.reason === "recipient" ? refusal("recipient", "it is sealed to no key this sandbox holds") : refusal("malformed", `the body does not open (${open.reason})`);
     }
     return { kind: "admitted", received: { envelope, header: open.header, payload: open.payload, contact: row, sender, receivedAt: deps.now(), key: open.key } };

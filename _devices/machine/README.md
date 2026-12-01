@@ -1045,7 +1045,12 @@ whose it is.
   refused; an older one has no signature, and its sums list only the installers, so nothing moves onto an agent or
   ic that old. Anything that does not check out is deleted unrun, the binary in place stays, and the reason is the
   upgrade's failure (or ic's stale note). Rotating the key needs a release that agents with the old key can still
-  verify.
+  verify. (2026-12-01) A second, post-quantum signature over the same sums, `SHA256SUMS.slh.sig` (hsig-root/1: Ed25519
+  and SLH-DSA-SHA2-256s, [`release-pq-signature.ts`](src/release/release-pq-signature.ts), over `"<version>\n"` then
+  the sums), is fetched and checked once a post-quantum release key is built in
+  ([`release-pq-key.ts`](src/release/release-pq-key.ts)), and required from `PQ_SIGNED_SUMS_FROM` on. Both are null
+  until the owner makes the key (`_tools/scripts/README.md`), and until then nothing more is fetched. The log names a
+  download that passed both ("post-quantum signature included").
 - **A self-update is kept undoable** ([`agent-trial.ts`](src/agent-trial.ts)). The replaced binary stays as
   `<bin>.previous` until the new agent has run for ten minutes and written its "healthy since" marker. Three starts of a
   release within ten minutes, none ended by a stop, restart or upgrade, put `.previous` back (at that start, or at the

@@ -51,6 +51,7 @@ export const keyComment = (sandboxName: string): string => {
 };
 
 export const generateSshKey = (comment: string): SshKeyPair => {
+    // allow(crypto-primitives): an SSH user key: Ed25519 is what ssh servers and authorized_keys take (rule 7)
     const pair = generateKeyPairSync("ed25519");
     const publicPoint = Buffer.from(pair.publicKey.export({ format: "jwk" }).x ?? "", "base64url");
     const seed = Buffer.from(pair.privateKey.export({ format: "jwk" }).d ?? "", "base64url");

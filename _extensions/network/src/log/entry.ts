@@ -1,5 +1,5 @@
 import { PasskeyCosignSchema,canonicalBytes } from "@intentic/sandbox-contract/s2s";
-import { HybridSigSchema, S2sFingerprintSchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { S2sFingerprintSchema, S2sSignatureSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { z } from "zod";
 import { RecordSchema } from "../server/records.js";
@@ -28,7 +28,9 @@ export type Entry = z.infer<typeof EntrySchema>;
 
 export const SignedEntrySchema = z.object({
     entry: EntrySchema,
-    sig: HybridSigSchema,
+    // hsig/1 since the sandbox moved onto s2s/2 (2026-12-01); an entry signed before keeps its s2s/1 signature, which
+    // verifies under the key its document's `prev` names.
+    sig: S2sSignatureSchema,
     fingerprint: S2sFingerprintSchema.describe(`The key set that signed it, as the sandbox's identity document names it.`),
 });
 export type SignedEntry = z.infer<typeof SignedEntrySchema>;

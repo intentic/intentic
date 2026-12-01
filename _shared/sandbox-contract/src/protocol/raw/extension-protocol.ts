@@ -9,7 +9,7 @@ import { z } from "zod";
 import { MemberTierSchema } from "../../schemas/shared.js";
 import type { WebhookSignatureScheme } from "../../schemas/automations.js";
 import { CiFeedEventSchema } from "../../schemas/ci.js";
-import { HybridSigSchema, S2sFingerprintSchema, SandboxIdentitySchema } from "../../schemas/s2s-identity.js";
+import { S2sFingerprintSchema, S2sSignatureSchema, SandboxIdentitySchema } from "../../schemas/s2s-identity.js";
 import { rawRouteUrl } from "./raw-routes.js";
 
 // The wire between the daemon and an extension's own code, its backend in the shared host and its declared processes
@@ -443,9 +443,9 @@ export const extensionActivityUrl = (): string => rawRouteUrl("POST /extension/a
  * docs/architecture/messages.md "Identity"). GET /extension/identity answers the sandbox's public identity document, as
  * GET /s2s/identity serves it to anyone; every extension token reaches it undeclared. POST /extension/identity/sign has
  * the daemon sign a record as this sandbox, refused (403) unless the manifest declares `sign` in `permissions.identity`:
- * the extension never holds the key. The signature is hybrid, over the payload's canonical JSON, under the domain
- * `ext:<publisher.name>/<purpose>` (protocol/s2s/extension-sign.ts), so anyone holding the document verifies it with
- * `verifyExtensionPayload` and no extension's signature verifies as one of the core's. */
+ * the extension never holds the key. The signature is hybrid (hsig/1 since s2s/2, 2026-12-01), over the payload's
+ * canonical JSON, under the domain `ext:<publisher.name>/<purpose>` (protocol/s2s/extension-sign.ts), so anyone holding
+ * the document verifies it with `verifyExtensionPayload` and no extension's signature verifies as one of the core's. */
 
 export const ExtensionIdentityVerbSchema = z.enum(EXTENSION_IDENTITY_VERBS);
 
@@ -462,7 +462,7 @@ export type ExtensionIdentitySign = z.infer<typeof ExtensionIdentitySignSchema>;
 // publish all three together. `fingerprint` is the document's, the key set that signed.
 export const ExtensionIdentitySignedSchema = z.object({
     domain: z.string().describe("`ext:<publisher.name>/<purpose>`: the extension the daemon read off the token, and the purpose asked."),
-    sig: HybridSigSchema,
+    sig: S2sSignatureSchema.describe("hsig/1 under s2s/2, the only kind a daemon on s2s/2 answers; an older daemon answered s2s/1's."),
     fingerprint: S2sFingerprintSchema,
     document: SandboxIdentitySchema,
 });

@@ -4,13 +4,7 @@ import { rawRouteUrl } from "@intentic/sandbox-contract/protocol/raw/raw-routes"
 import { verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import { ROUTE_SECRET_HEADER, SANDBOX_PASS_HEADER, type SandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
 import { LINK_TURNS_PER_HOUR_DEFAULT } from "@intentic/sandbox-contract/schemas/links";
-import {
-    type S2sGrants,
-    S2sGrantsSchema,
-    type S2sUpgradeAnswer,
-    S2sUpgradeRequestSchema,
-    type S2sUpgradeRequest,
-} from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_IDENTITY_V2_MAX_BYTES, type S2sGrants, S2sGrantsSchema, type S2sUpgradeAnswer, type S2sUpgradeRequest, S2sUpgradeRequestSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Context } from "hono";
 import type { Logger } from "pino";
 import type { AppEnv } from "../../app-env.js";
@@ -37,8 +31,8 @@ import type { RouteSecretsStore } from "../route-secrets.js";
 // credential vouches for the new key exactly once: a repeat under it, for fifteen minutes and for the same key, reads the
 // answer again and changes nothing; after that the secret opens no door at all.
 
-// An identity document and room around it.
-const BODY_MAX = 64 * 1024;
+// An identity document (S2S_IDENTITY_V2_MAX_BYTES, since s2s/2's can carry a recovery key's 40 KB vouch) and room around it.
+const BODY_MAX = S2S_IDENTITY_V2_MAX_BYTES + 64 * 1024;
 const UPGRADE_MS = 15_000;
 
 /** What a person's route carried, as the contact's grants: their drops, reads and tasks, held to their floor at each use. */

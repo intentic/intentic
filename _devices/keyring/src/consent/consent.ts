@@ -23,8 +23,9 @@ export interface VaultOpener {
 export interface HelloOpener {
     readonly credential: string;
     readonly challenge: string;
-    // The vault key for a Hello signature over `challenge`, or undefined when it is not the enrolled credential's.
-    readonly withSignature: (signature: Buffer) => Buffer | undefined;
+    // The vault key for a Hello signature over `challenge`, or undefined when it is not the pinned credential's or the
+    // wrap does not open with it (vault.ts unwrapHello).
+    readonly withSignature: (signature: Buffer) => Promise<Buffer | undefined>;
 }
 
 export interface ConsentRequest {
@@ -209,8 +210,9 @@ export const helloConsent = (hello: HelloDriver, fallback: Consent): Consent => 
             if (!signed.ok) {
                 return signed.cancelled ? { ok: false, code: "declined", reason: "The person at the computer said no." } : await fallback.ask(request);
             }
-            const vaultKey = opener.withSignature(signed.value);
-            // A signature that opens nothing: the credential was replaced (Hello reset). The passphrase still opens it.
+            const vaultKey = await opener.withSignature(signed.value);
+            // A signature that opens nothing: the credential was replaced (Hello reset), or the wrap's DPAPI secret did
+            // not come back. The passphrase still opens it.
             return vaultKey === undefined ? await fallback.ask(request) : { ok: true, vaultKey, how: "hello" };
         }
         const verified = await hello.verify(notice);

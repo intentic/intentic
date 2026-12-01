@@ -1,23 +1,26 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import {
     S2S_ATTESTATION_VALID_MAX_MS,
+    type S2sAnySandboxVouch,
     type S2sAttestation,
     type S2sClaims,
     S2sClaimsSchema,
-    type S2sSandboxVouch,
     S2sSandboxVouchSchema,
+    type S2sSandboxVouchV2,
+    S2sSandboxVouchV2Schema,
     type SandboxIdentity,
 } from "../../schemas/s2s-identity.js";
 import { canonicalBytes, toBase32 } from "./canonical.js";
-import { verifyIdentity } from "./identity-doc.js";
-import { fingerprintOf, type S2sKeySet, secretKeysOf } from "./keys.js";
-import { hybridSign, hybridVerify } from "./sign.js";
+import { keysOfDocument, verifyIdentity } from "./identity-doc.js";
+import { fingerprintOf, type S2sKeySetV2 } from "./keys.js";
+import { s2sSign, s2sVerify } from "./sign.js";
 
 // ATTESTATIONS (schemas/s2s-identity.ts S2sAttestationSchema, docs/architecture/messages.md "Attestations"): one sandbox's
 // signed word about another, which the other carries in its own identity document. Pure: making one under a key set,
 // and checking one against the document of the sandbox it is about. A check says whether it is what it says (the
 // issuer's keys, its signature, its dates, its subject), and separately whether the reader trusts its issuer, which only
-// the reader's own list of fingerprints decides: nothing here vouches for any issuer.
+// the reader's own list of fingerprints decides: nothing here vouches for any issuer. This build signs s2s/2 vouches
+// (hsig/1, `v: 2`) and still checks an s2s/1 one a document carries, under the issuer's s2s/1 keys it carries.
 
 // How far ahead of the reader's clock an attestation may be dated, as for an envelope.
 const ISSUED_AHEAD_MAX_MS = 5 * 60 * 1000;
@@ -59,17 +62,17 @@ const signedBodyOf = (attestation: S2sAttestation): Uint8Array => {
  * A `sandbox-vouch` for the input, signed by this key set for `attestation`, carrying its public keys and fingerprint
  * so a reader checks it with nothing else. Throws on claims the schema refuses or dates past a year.
  */
-export const signAttestation = (input: AttestationInput, keySet: S2sKeySet): S2sSandboxVouch => {
+export const signAttestation = (input: AttestationInput, keySet: S2sKeySetV2): S2sSandboxVouchV2 => {
     const problem = datesProblem(input.issuedAt, input.validUntil);
     if (problem !== undefined) {
         throw new RangeError(`an attestation cannot be signed: ${problem}`);
     }
-    const issuer: S2sSandboxVouch["issuer"] = { sandbox: input.issuer.sandbox, address: input.issuer.address, fingerprint: keySet.fingerprint, keys: { ...keySet.public } };
+    const issuer: S2sSandboxVouchV2["issuer"] = { sandbox: input.issuer.sandbox, address: input.issuer.address, fingerprint: keySet.fingerprint, keys: { ...keySet.public } };
     if (input.issuer.name !== undefined) {
         issuer.name = input.issuer.name;
     }
-    const unsigned: Omit<S2sSandboxVouch, "sig"> = {
-        v: 1,
+    const unsigned: Omit<S2sSandboxVouchV2, "sig"> = {
+        v: 2,
         type: "sandbox-vouch",
         issuer,
         subject: { sandbox: input.subject.sandbox, address: input.subject.address, fingerprint: input.subject.fingerprint },
@@ -77,15 +80,15 @@ export const signAttestation = (input: AttestationInput, keySet: S2sKeySet): S2s
         issuedAt: input.issuedAt,
         validUntil: input.validUntil,
     };
-    return { ...unsigned, sig: hybridSign("attestation", canonicalBytes(unsigned), secretKeysOf(keySet.secret)) };
+    return { ...unsigned, sig: s2sSign("attestation", canonicalBytes(unsigned), keySet) };
 };
 
 /** An attestation's id: the base32 of the SHA-256 over it without `sig`, cut to 26 characters (130 bits). */
 export const attestationIdOf = (attestation: S2sAttestation): string => toBase32(sha256(signedBodyOf(attestation))).slice(0, 26);
 
-/** The attestation as a `sandbox-vouch` this build reads, or undefined when it is another type or does not parse as one. */
-export const sandboxVouchOf = (attestation: S2sAttestation): S2sSandboxVouch | undefined =>
-    attestation.type === "sandbox-vouch" ? S2sSandboxVouchSchema.safeParse(attestation).data : undefined;
+/** The attestation as a `sandbox-vouch` this build reads (of either version), or undefined when it is another type or does not parse as one. */
+export const sandboxVouchOf = (attestation: S2sAttestation): S2sAnySandboxVouch | undefined =>
+    attestation.type === "sandbox-vouch" ? (S2sSandboxVouchV2Schema.safeParse(attestation).data ?? S2sSandboxVouchSchema.safeParse(attestation).data) : undefined;
 
 // `trusted` only ever with `ok`: an attestation that is not what it says is trusted by nobody.
 export type AttestationCheck = { readonly ok: true; readonly trusted: boolean } | { readonly ok: false; readonly reason: string; readonly trusted: false };
@@ -99,11 +102,8 @@ export interface AttestationCheckOptions {
 
 const failed = (reason: string): AttestationCheck => ({ ok: false, reason, trusted: false });
 
-// The key set fingerprints a document stands for: its own, and the one its `prev` names when the previous key vouched.
-const keysOfDocument = (doc: SandboxIdentity): readonly string[] => (doc.prev?.by === "key" ? [doc.fingerprint, doc.prev.fingerprint] : [doc.fingerprint]);
-
 // What is wrong with a vouch about this document as of `now`, cheapest first, the signature last.
-const vouchProblem = (vouch: S2sSandboxVouch, subject: SandboxIdentity, now: number): string | undefined => {
+const vouchProblem = (vouch: S2sAnySandboxVouch, subject: SandboxIdentity, now: number): string | undefined => {
     const keys = keysOfDocument(subject);
     if (fingerprintOf(vouch.issuer.keys) !== vouch.issuer.fingerprint) {
         return "its issuer's fingerprint is not over the keys it carries";
@@ -127,7 +127,7 @@ const vouchProblem = (vouch: S2sSandboxVouch, subject: SandboxIdentity, now: num
     if (vouch.validUntil <= now) {
         return `it lapsed at ${new Date(vouch.validUntil).toISOString()}`;
     }
-    return hybridVerify("attestation", signedBodyOf(vouch), vouch.sig, vouch.issuer.keys) ? undefined : "its signature does not verify";
+    return s2sVerify("attestation", signedBodyOf(vouch), vouch.sig, vouch.issuer.keys) ? undefined : "its signature does not verify";
 };
 
 /**

@@ -1,4 +1,5 @@
 import { Prisma } from "@intentic/prisma";
+import type { DaemonHybridToken } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token-names";
 import type { CopiesState } from "./announce-copies.js";
 
 /* WHAT AN ACCEPTED ANNOUNCE WRITES ON ITS SANDBOX'S ROW (app.ts, the announce route). Where the daemon answers, which
@@ -8,7 +9,9 @@ import type { CopiesState } from "./announce-copies.js";
  * same token heals its own record. Two moments are written once and never again: the first announce, and (2026-11-26)
  * the first turn a person started that finished without failing, from the first announce that names one. That one is
  * never dated later than the announce that brought it, so a daemon whose clock runs ahead of ours cannot place an
- * activation in the future, and never moved once written. */
+ * activation in the future, and never moved once written. (2026-12-01) The version-2 tokens the daemon verifies are
+ * written from every announce, an empty list for a daemon that names none, so a daemon rolled back to a release without
+ * them is handed version 1 again from its first announce. */
 
 // The row as the announce read it: the two moments, null until written.
 export interface AnnouncedRow {
@@ -22,12 +25,14 @@ export interface AnnounceHeard {
     readonly version: string | null;
     readonly firstTurnAt: number | undefined;
     readonly copies: CopiesState | undefined;
+    readonly tokens: readonly DaemonHybridToken[] | undefined;
 }
 
 export const announcedRow = (row: AnnouncedRow, heard: AnnounceHeard, now: Date): Prisma.SandboxUpdateManyMutationInput => {
     const data: Prisma.SandboxUpdateManyMutationInput = {
         daemonUrl: heard.daemonUrl,
         daemonVersion: heard.version,
+        daemonTokens: [...(heard.tokens ?? [])],
         lastSeenAt: now,
         announceRefusal: Prisma.DbNull,
         removedAt: null,

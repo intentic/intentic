@@ -16,6 +16,7 @@ import { testConfig } from "../env.config.testing.js";
 import { clientFor, proven } from "../harness/route-client.testing.js";
 import { memoryMembersStore } from "../harness/route-stores.testing.js";
 import { services } from "../harness/route-services.testing.js";
+import { createPlatformIdentityKey } from "../auth/platform/platform-identity-key.js";
 import { runAgentTurn } from "../harness/route-turns.testing.js";
 import { accountOutboxOf } from "./account-outbox.js";
 import { legacyMessageIdOf } from "./messages/drop-threads.js";
@@ -56,7 +57,7 @@ const receiving = () => {
     const svc: Services = services({
         config: { ...testConfig, connectToken: RECEIVER_TOKEN, historyRoot },
         auth: { authorize: async () => proven(ADA, "collaborator") },
-        platformIdentityKey: { current: () => publicKey, learn: () => {}, settled: async () => publicKey },
+        platformIdentityKey: createPlatformIdentityKey(publicKey),
         members: memoryMembersStore([
             { email: ADA, tier: "collaborator" },
             { email: "vic@acme.test", tier: "viewer" },

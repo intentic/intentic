@@ -4,7 +4,7 @@
 
 export { keyringAddress, keyringPaths, KEYRING_HOME, type KeyringPaths } from "./address.js";
 export { askKeyring, KeyringUnavailable, type KeyringClientOptions } from "./client.js";
-export { MASTER_PASSWORD_PURPOSE, sealForKeyring, sealMasterPassword } from "./seal.js";
+export { inboxOf, MASTER_PASSWORD_PURPOSE, sealForKeyring, sealMasterPassword } from "./seal.js";
 export * from "./protocol.js";
 export { windowsServicePaths, windowsServiceInstalled, type WindowsServicePaths } from "./service/windows/paths-windows.js";
 export { linuxServicePaths, linuxServiceInstalled, type LinuxServicePaths } from "./service/linux/paths-linux.js";

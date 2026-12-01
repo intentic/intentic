@@ -2,6 +2,7 @@ import { OrgPolicySchema } from "@intentic/sandbox-contract/schemas/organisation
 import { SANDBOX_NAME_MAX } from "@intentic/constants";
 import { SANDBOX_ID } from "@intentic/sandbox-contract/ids/sandbox-id";
 import { PASS_SCOPES } from "@intentic/sandbox-contract/protocol/doors/pass-scopes";
+import { DAEMON_HYBRID_TOKENS } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token-names";
 import { TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import { z } from "zod";
 
@@ -135,6 +136,16 @@ export const AnnounceBodySchema = z.object({
     // (Sandbox.firstTurnAt). Absent until such a turn has finished, and from a daemon too old to record one; a value
     // that is not a moment is dropped like a label, never fatal.
     firstTurnAt: z.number().int().positive().max(8_640_000_000_000_000).optional().catch(undefined),
+    // (2026-12-01) The platform's version-2 tokens this daemon verifies (sandbox-contract policy/platform-tokens/hybrid-token.ts): `pa2`
+    // and `sp2` from every daemon new enough to send the field, `ot2` only from one that holds PLATFORM_PUBLIC_KEY_PQ. The
+    // platform mints those to it in place of `pa1`, `sp1` and `ot1`, and to a daemon that names none, version 1 as
+    // before. A name this platform does not know is dropped, and a list that does not parse reads as none.
+    tokens: z
+        .array(z.string().max(8))
+        .max(16)
+        .transform((names) => DAEMON_HYBRID_TOKENS.filter((known) => names.includes(known)))
+        .optional()
+        .catch(undefined),
 });
 export type AnnounceBody = z.input<typeof AnnounceBodySchema>;
 
@@ -314,6 +325,10 @@ export const IngressOkSchema = z.object({ ok: z.literal(true) });
 // `platformId` is this platform's own id for the sandbox's row: the daemon keeps it on its history volume, so the machine
 // that runs it can open it by the same id with no network (`ic sandbox session`, the desktop app's offline face). Absent
 // from a platform older than it.
+// `identityKeyPq` (2026-12-01) is the same key's hsig/1 twin (base64url, sandbox-contract policy/platform-tokens/hybrid-token.ts), which
+// verifies the version-2 assertion and pass. A daemon that has been answered one refuses the classical `pa1` and `sp1`
+// from then on (rule 5 of docs/architecture/cryptography.md), since the platform that answered it took the `tokens` its
+// announce named. Absent from a platform older than it, which an older daemon ignores in turn.
 // `presentationDigest` (2026-11-09) is `presentationDigest` below over the row's name and logo as they stand: the daemon
 // keeps a copy of both, so a client that reaches the sandbox while the platform is down still shows them, and asks for
 // them again (`presentation`) only when this differs from the digest of the copy it holds. Absent from a platform older
@@ -322,6 +337,7 @@ export const AnnounceAcceptedSchema = z.object({
     ok: z.literal(true),
     identity: z.string().min(1).optional(),
     identityKey: z.string().min(1).optional(),
+    identityKeyPq: z.string().min(1).optional(),
     platformId: z.string().min(1).optional(),
     presentationDigest: z.string().min(1).optional(),
     // (2026-11-11) Whether the announcing copy is the active one, which one is, and how many takeovers this sandbox has

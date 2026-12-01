@@ -3,12 +3,14 @@ import { LEAF_CRT, LEAF_KEY } from "@intentic/localhost-https/paths";
 import { createApp } from "./app.js";
 import { CONFIG_SECRETS, loadConfig } from "./config.js";
 import { secretsKeyRefusal } from "./crypto.js";
+import { hybridKeysRefusal } from "./token-signing/hybrid-keys.js";
 import { mask } from "./log.js";
 import { createLogger } from "./logger.js";
 import { createPrisma } from "./prisma.js";
 import { startHostedAbuse } from "./sandbox/hosted/abuse/hosted-abuse.js";
 import { startHostedBuilds } from "./sandbox/hosted/build/hosted-build.js";
 import { startEdgeCertificate } from "./sandbox/edge-certificate.js";
+import { startEdgeGrantWatch } from "./sandbox/edge-grants.js";
 import { startHostedCanary } from "./sandbox/hosted/hosted-canary.js";
 import { startHostedCleanup } from "./sandbox/hosted/hosted-cleanup.js";
 import { startHostedHealth } from "./sandbox/hosted/hosted-health.js";
@@ -40,6 +42,12 @@ if (!config.google.clientId || !config.google.clientSecret) {
 const secretsRefusal = secretsKeyRefusal(config);
 if (secretsRefusal !== undefined) {
     logger.fatal(secretsRefusal);
+    process.exit(1);
+}
+// A mistyped hybrid key is said here, not at the first token nobody could verify (hybrid-keys.ts).
+const hybridKeyRefusal = hybridKeysRefusal(config);
+if (hybridKeyRefusal !== undefined) {
+    logger.fatal(hybridKeyRefusal);
     process.exit(1);
 }
 if (!config.secrets.key) {
@@ -113,6 +121,8 @@ startHostedHealth(prisma, config, logger);
 startHostedProbation(prisma, config, logger);
 // Provisions a sandbox end to end and waits for its daemon, off unless HOSTED_CANARY_MINUTES is set.
 startHostedCanary(prisma, config, logger);
+// Asks the edge whether it verifies hybrid grants with this platform's key, which decides the grants minted (edge-grants.ts).
+startEdgeGrantWatch(config, logger);
 // Orders and renews the edge's certificate, off unless INGRESS_PLATFORM_TOKEN is set (edge-certificate.ts).
 startEdgeCertificate(prisma, config, logger);
 // Mails the owner once when a setup run on their own computer failed and nobody was watching (setup-failure-email.ts).

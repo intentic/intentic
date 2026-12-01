@@ -1,6 +1,13 @@
 import { rm } from "node:fs/promises";
-import { KeyringPointerSchema, KeyringPublicKeySchema, KeyringRememberSchema } from "@intentic/sandbox-contract/schemas/keyring";
+import {
+    KeyringPointerSchema,
+    KeyringPqPublicKeySchema,
+    KeyringPublicKeySchema,
+    KeyringRememberSchema,
+    type KeyringState,
+} from "@intentic/sandbox-contract/schemas/keyring";
 import { z } from "zod";
+import { opt } from "../../opt.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { writeJsonFile } from "../../store/json-file.js";
 import { openDocument } from "../../store/open-document.js";
@@ -25,12 +32,36 @@ const HeardSchema = z.object({
             // Which sources the person lets that keyring remember from (absent from one older than 2026-10-19): a sandbox
             // terminal's capture and the phone's are sent only where theirs is on.
             remember: KeyringRememberSchema.optional(),
+            // The signature suites it checks on a grant's `sigPq` (absent from one older than 2026-12-01, or behind a machine
+            // agent that old): a grant carries hsig/1 only where it is listed (keyring-link.ts).
+            grantSigs: z.array(z.string()).optional(),
         })
         .optional(),
-    pinned: z.object({ seal: KeyringPublicKeySchema, inbox: KeyringPublicKeySchema, at: z.number() }).optional(),
+    // The post-quantum halves (2026-12-01) are pinned the first time a keyring shows them and kept from then on
+    // (keyring-link.ts `pin`); `hybridSince` is when it first sealed a post-quantum box to this sandbox, after which a
+    // classical one from it is refused (policy/keyring-seal.ts, the no-downgrade rule).
+    pinned: z
+        .object({
+            seal: KeyringPublicKeySchema,
+            inbox: KeyringPublicKeySchema,
+            at: z.number(),
+            sealPq: KeyringPqPublicKeySchema.optional(),
+            inboxPq: KeyringPqPublicKeySchema.optional(),
+            hybridSince: z.number().optional(),
+        })
+        .optional(),
     heardAt: z.number(),
 });
 export type HeardKeyring = z.infer<typeof HeardSchema>;
+
+// What is kept of a keyring's state as it answered.
+export const heardStateOf = (state: KeyringState): NonNullable<HeardKeyring["keyring"]> => ({
+    version: state.version,
+    locked: state.locked,
+    pendingInbox: state.pendingInbox,
+    ...opt("remember", state.remember),
+    ...opt("grantSigs", state.grantSigs),
+});
 
 // Connection id (`rog`, `rog::wsl:archlinux`: each OS install runs a keyring of its own) -> what its keyring said.
 export const keyringDevicesDocument = defineDocument({ root: "auth", path: "keyring-devices.json", schema: HeardSchema, granularity: "record" });

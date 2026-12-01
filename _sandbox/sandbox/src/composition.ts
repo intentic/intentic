@@ -472,6 +472,7 @@ const createDaemonMembers = (
         | "scanPorts"
         | "ownerGrants"
         | "platformIdentityKey"
+        | "platformHybridKey"
         | "orgPolicy"
     > & { readonly manifestHost: ExtensionHost },
 ) => {
@@ -487,6 +488,7 @@ const createDaemonMembers = (
         boot,
         announcer: createAnnouncer(config, logger, {
             identityKey: deps.platformIdentityKey.learn,
+            identityKeyPq: deps.platformHybridKey.learn,
             platformId: (id) => void rememberPlatformRow(config.historyRoot, id).catch((error: Error) => logger.warn({ err: error }, "announce: the platform's id for this sandbox was not kept")),
             ...presentation.listeners,
         }),
@@ -781,6 +783,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
             manifestHost: capabilitiesParts.manifestHost,
             ownerGrants,
             platformIdentityKey: authSlice.platformIdentityKey,
+            platformHybridKey: authSlice.platformHybridKey,
             orgPolicy,
         }),
         browserRouters: createBrowserRouters(() => ({ ...whole(), turnNotice: turnNotice(conversations) })),

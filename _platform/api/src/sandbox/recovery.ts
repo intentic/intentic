@@ -3,11 +3,13 @@ import { errorMessage } from "@intentic/base/errors";
 import { ImageDataUrlSchema, type SandboxStanding } from "@intentic/api-contract";
 import { Prisma, type PrismaClient } from "@intentic/prisma";
 import { z } from "zod";
-import { verifyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
-import { publicKeyPemOf } from "@intentic/sandbox-contract/owner-ticket";
+import type { HsigKeyPair } from "@intentic/sandbox-contract/crypto";
+import { type GrantKeys, verifyAnyReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
+import { openHybridToken, signHybridToken } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import { SANDBOX_ID, sandboxIdFromToken, sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Config } from "../config.js";
 import { encryptSecret } from "../crypto.js";
+import { grantKeysOf, ingressSigningKeyPqOf } from "../token-signing/hybrid-keys.js";
 import { connectTokenIdentity } from "./mint-sandbox.js";
 import { ingressEnabled, sandboxHostname } from "./reachability.js";
 
@@ -123,10 +125,12 @@ export const standingsOf = async (
     });
 };
 
-// The owner's say-so for one adoption: which sandbox, for which account, until when. Signed with the grant's own
-// Ed25519 key under a prefix of its own (as owner-ticket.ts is), but read only by this platform; the daemon carries it
-// opaque. Long enough for the browser to hand it over and the daemon to spend it; replaying it inside the window
-// adopts nothing twice, since an adopted id answers `already` or a conflict.
+// The owner's say-so for one adoption: which sandbox, for which account, until when. Signed with the grant's own keys
+// under a prefix of its own (as owner-ticket.ts is), but read only by this platform; the daemon carries it opaque. Long
+// enough for the browser to hand it over and the daemon to spend it; replaying it inside the window adopts nothing twice,
+// since an adopted id answers `already` or a conflict. (2026-12-01) Minted as `at2`, hsig/1 over the same payload
+// (sandbox-contract policy/platform-tokens/hybrid-token.ts), since nothing but this platform reads it; `at1` is still read, so a ticket
+// minted before the release that switched lives out its ten minutes.
 const ADOPTION_PREFIX = `at1`;
 export const ADOPTION_TICKET_TTL_MS = 10 * 60_000;
 
@@ -139,28 +143,52 @@ export interface AdoptionClaim {
     readonly expiresAt: number;
 }
 
-export const mintAdoptionTicket = (privateKeyPem: string, claim: { readonly sandboxId: string; readonly userId: string; readonly issuedAtMs: number }): string => {
+type AdoptionTicketClaim = { readonly sandboxId: string; readonly userId: string; readonly issuedAtMs: number };
+
+const adoptionPayload = (claim: AdoptionTicketClaim): Buffer => {
     if (!SANDBOX_ID.test(claim.sandboxId)) {
         throw new Error(`an adoption ticket names a 12-hex sandbox id, got "${claim.sandboxId}"`);
     }
     const iat = Math.floor(claim.issuedAtMs / 1000);
     const exp = Math.floor((claim.issuedAtMs + ADOPTION_TICKET_TTL_MS) / 1000);
-    const payload = Buffer.from(JSON.stringify({ sub: claim.sandboxId, uid: claim.userId, iat, exp }), `utf8`);
+    return Buffer.from(JSON.stringify({ sub: claim.sandboxId, uid: claim.userId, iat, exp }), `utf8`);
+};
+
+// The classical form, read until no ticket minted before at2 can still be live.
+export const mintAdoptionTicket = (privateKeyPem: string, claim: AdoptionTicketClaim): string => {
+    const payload = adoptionPayload(claim);
+    // allow(crypto-primitives): at1, which this platform no longer hands out (mintAdoptionTicketFor mints at2 wherever it holds an ingress key): kept to make the classical tickets still read below
     const signature = edSign(null, payload, createPrivateKey(privateKeyPem));
     return `${ADOPTION_PREFIX}.${payload.toString(`base64url`)}.${signature.toString(`base64url`)}`;
 };
 
-// Undefined for any way of being invalid: another prefix, a signature this key did not make, a malformed claim, expired.
-export const verifyAdoptionTicket = (publicKeyPem: string, ticket: string, nowMs: number): AdoptionClaim | undefined => {
+// What the platform mints: `at2.<payload>.<hybrid signature>`, with the ingress key's hsig/1 twin (hybrid-keys.ts).
+export const mintAdoptionTicketPq = (keys: HsigKeyPair, claim: AdoptionTicketClaim): string => signHybridToken(`at2`, adoptionPayload(claim), keys);
+
+// The ticket this platform hands out: `at2` wherever it holds an ingress key, which is wherever it vouches at all.
+export const mintAdoptionTicketFor = (config: Config, claim: AdoptionTicketClaim): string => {
+    const hybrid = ingressSigningKeyPqOf(config);
+    return hybrid === undefined ? mintAdoptionTicket(config.ingress.signingKey, claim) : mintAdoptionTicketPq(hybrid, claim);
+};
+
+// The payload a classical ticket's signature covers, or undefined when it is not one this key made.
+const classicalPayload = (publicKeyPem: string, ticket: string): Buffer | undefined => {
     const parts = ticket.split(`.`);
     if (parts.length !== 3 || parts[0] !== ADOPTION_PREFIX) {
         return undefined;
     }
     try {
         const payload = Buffer.from(parts[1] ?? ``, `base64url`);
-        if (!edVerify(null, payload, createPublicKey(publicKeyPem), Buffer.from(parts[2] ?? ``, `base64url`))) {
-            return undefined;
-        }
+        // allow(crypto-primitives): reads at1 until no ticket minted before at2 can still be live
+        return edVerify(null, payload, createPublicKey(publicKeyPem), Buffer.from(parts[2] ?? ``, `base64url`)) ? payload : undefined;
+    } catch {
+        // allow(silent-catch): a key or signature that does not parse verifies nothing, answered as undefined.
+        return undefined;
+    }
+};
+
+const claimOf = (payload: Buffer, nowMs: number): AdoptionClaim | undefined => {
+    try {
         const parsed = AdoptionClaimWireSchema.safeParse(JSON.parse(payload.toString(`utf8`)));
         if (!parsed.success || parsed.data.exp * 1000 <= nowMs) {
             return undefined;
@@ -170,6 +198,14 @@ export const verifyAdoptionTicket = (publicKeyPem: string, ticket: string, nowMs
         // allow(silent-catch): a ticket that does not parse is one of the ways of being invalid, answered as undefined.
         return undefined;
     }
+};
+
+// Undefined for any way of being invalid: another prefix, a signature these keys did not make, a malformed claim,
+// expired. `at2` against the hybrid key, `at1` against the classical one.
+export const verifyAdoptionTicket = (keys: GrantKeys, ticket: string, nowMs: number): AdoptionClaim | undefined => {
+    const payload =
+        keys.publicKeyPq !== undefined && ticket.startsWith(`at2.`) ? openHybridToken(`at2`, ticket, keys.publicKeyPq) : classicalPayload(keys.publicKey, ticket);
+    return payload === undefined ? undefined : claimOf(payload, nowMs);
 };
 
 // What a daemon sends to be adopted (POST /sandbox/adopt): its connect token rides the header, as on every daemon route.
@@ -217,8 +253,8 @@ export const adoptSandbox = async (prisma: PrismaClient, config: Config, request
     if (!ingressEnabled(config)) {
         return refused(404, `this platform hands out no addresses, so it cannot vouch for a sandbox: connect it by its address instead`);
     }
-    const publicKey = publicKeyPemOf(config.ingress.signingKey);
-    const claim = verifyAdoptionTicket(publicKey, request.ticket, nowMs);
+    const keys = grantKeysOf(config);
+    const claim = verifyAdoptionTicket(keys, request.ticket, nowMs);
     if (claim === undefined) {
         return refused(401, `the adoption ticket is invalid or expired: press Reconnect again`);
     }
@@ -226,7 +262,7 @@ export const adoptSandbox = async (prisma: PrismaClient, config: Config, request
     if (tunnelId === undefined || claim.sandboxId !== tunnelId) {
         return refused(403, `this adoption ticket is for another sandbox`);
     }
-    if (verifyReachabilityGrant(publicKey, request.grant)?.sandboxId !== tunnelId) {
+    if (verifyAnyReachabilityGrant(keys, request.grant)?.sandboxId !== tunnelId) {
         return refused(403, `this sandbox's grant was not signed by this platform`);
     }
     if (new URL(request.daemonUrl).host !== sandboxHostname(config.ingress.zone, request.token)) {

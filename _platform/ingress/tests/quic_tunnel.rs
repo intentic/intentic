@@ -27,7 +27,7 @@ async fn dial_quic(door: &Door, grant: &str, name: &'static str) -> (Hello, Conn
     let mut roots = rustls::RootCertStore::empty();
     roots.add(door.trust.clone()).unwrap();
     let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(&[&rustls::version::TLS13])
     .unwrap()
@@ -203,7 +203,7 @@ async fn a_browser_over_http_3_reaches_a_sandbox_down_its_tunnel() {
     let mut roots = rustls::RootCertStore::empty();
     roots.add(door.trust.clone()).unwrap();
     let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(&[&rustls::version::TLS13])
     .unwrap()

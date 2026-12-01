@@ -414,6 +414,11 @@ flowchart LR
   setup and project operations hold an install, while the resumable onboarding downloads pause before it and resume
   on the next launch (or when the install fails). The update smoke checks both the installed bytes and the restarted
   app's native version, so an old window still on screen cannot count as a successful update.
+  (2026-12-01) A download is staged only once it passes two signatures: the updater's minisign one, and the release's
+  post-quantum one, `pqSignature` on its platform in `latest.json` (hsig-root/1 over the version, the platform and the
+  installer's SHA-256, `src-tauri/src/update/pq.rs`), against the key in `src-tauri/release-pq-key.json`. With that key
+  null, as it is until the owner makes it, nothing more is checked; with it, a signature that is there must verify and,
+  from its `requiredFrom` on, must be there. A copy from before ignores the field.
   deb and rpm installs cannot replace themselves and link to the download page instead. A local window never draws the
   editor's update banner: Devices says it instead. A deb or rpm upgraded under the running app (the file at the path
   it started from is no longer the one it runs, `update.rs` `replaced_on_disk`) is offered as a restart onto it ("Restart

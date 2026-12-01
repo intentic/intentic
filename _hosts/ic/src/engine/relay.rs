@@ -274,13 +274,14 @@ fn tls_config(certs: &Path) -> Result<Arc<ClientConfig>, String> {
         .map_err(|error| format!("cert.pem: {error}"))?;
     let key = PrivateKeyDer::from_pem_file(read("key.pem"))
         .map_err(|error| format!("key.pem: {error}"))?;
-    let config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()
-            .map_err(|error| error.to_string())?
-            .with_root_certificates(roots)
-            .with_client_auth_cert(chain, key)
-            .map_err(|error| format!("the client certificate: {error}"))?;
+    let config = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|error| error.to_string())?
+    .with_root_certificates(roots)
+    .with_client_auth_cert(chain, key)
+    .map_err(|error| format!("the client certificate: {error}"))?;
     Ok(Arc::new(config))
 }
 

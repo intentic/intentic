@@ -8,6 +8,8 @@ import type { OrpcContext } from "./context.js";
 import { HOST_REPORT_INTERVAL_MS, reporterOf } from "./sandbox/host-report.js";
 import { sandboxRoutes } from "./sandbox/sandbox.routes.js";
 import { identityKeyOf } from "./sign-in.js";
+import { identityKeyPqOf } from "./token-signing/hybrid-keys.js";
+import { hybridPublicKeyText, hybridSigningKeyOf, newHybridSigningKey } from "@intentic/sandbox-contract/policy/platform-tokens/hybrid-token";
 import { localWakeSignals, type WakeSignals } from "./sandbox/local-wake/wake-signals.js";
 import { INGRESS_TEST_PRIVATE_KEY, testIngressConfig } from "./testing.js";
 import { mintReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
@@ -845,6 +847,8 @@ describe(`POST /sandbox/announce`, () => {
             data: {
                 daemonUrl: `https://sandbox-abc.intentic.dev`,
                 daemonVersion: null,
+                // A daemon that names no version-2 tokens is handed version 1 of each, whatever an earlier one said.
+                daemonTokens: [],
                 lastSeenAt: expect.any(Date),
                 announceRefusal: Prisma.DbNull,
                 removedAt: null,
@@ -1004,6 +1008,7 @@ describe(`POST /sandbox/announce`, () => {
             identity: `a0028692-7cf2-4ef4-8429-86a98d60be8a`,
             platformId: `s1`,
             identityKey: identityKeyOf(config),
+            identityKeyPq: identityKeyPqOf(config),
             presentationDigest: `d2e9f563419699d12f7be092973f94a2`,
         });
     });
@@ -1025,12 +1030,14 @@ describe(`POST /sandbox/announce`, () => {
             ok: true,
             platformId: `s1`,
             identityKey: identityKeyOf(config),
+            identityKeyPq: identityKeyPqOf(config),
             presentationDigest: `02b432befa9d920e3ee21b6ef5d0a5e6`,
         });
         expect(await (await answerFor({ name: `workspace`, image: null })).json()).toEqual({
             ok: true,
             platformId: `s1`,
             identityKey: identityKeyOf(config),
+            identityKeyPq: identityKeyPqOf(config),
             presentationDigest: `d2e9f563419699d12f7be092973f94a2`,
         });
     });
@@ -1048,12 +1055,41 @@ describe(`POST /sandbox/announce`, () => {
             },
             platformIdentity: { findUnique: jest.fn().mockResolvedValue(null) },
         });
-        const res = await createApp({ ...config, identity: { signingKey: keys.privateKey } }, prisma, logger).app.request(`/sandbox/announce`, {
+        const seed = newHybridSigningKey();
+        const configured = { ...config, identity: { signingKey: keys.privateKey, signingKeyPq: seed } };
+        const res = await createApp(configured, prisma, logger).app.request(`/sandbox/announce`, {
             method: `POST`,
             headers: { "content-type": `application/json`, "x-intentic-connect": `tok` },
             body: JSON.stringify({ daemonUrl: `https://sandbox-abc.intentic.dev` }),
         });
-        expect(await res.json()).toEqual({ ok: true, identityKey: keys.publicKey, platformId: `s1`, presentationDigest: `d2e9f563419699d12f7be092973f94a2` });
+        expect(await res.json()).toEqual({
+            ok: true,
+            identityKey: keys.publicKey,
+            // The configured seed's public half, never the one BETTER_AUTH_SECRET would derive.
+            identityKeyPq: hybridPublicKeyText(hybridSigningKeyOf(seed).public),
+            platformId: `s1`,
+            presentationDigest: `d2e9f563419699d12f7be092973f94a2`,
+        });
+        expect(identityKeyPqOf(configured)).not.toBe(identityKeyPqOf(config));
+    });
+
+    // (2026-12-01) The version-2 tokens a daemon verifies ride its announce onto the row, which decides what it is minted.
+    it(`stores the version-2 tokens the daemon names, keeping only those this platform knows`, async () => {
+        const updateMany = jest.fn().mockResolvedValue({ count: 1 });
+        const prisma = fakePrisma({
+            sandbox: {
+                findUnique: jest.fn().mockResolvedValue({ id: `s1`, token: `tok`, setupPayload: null, daemonUrl: null, hosted: null, name: `workspace`, image: null }),
+                updateMany,
+            },
+            platformIdentity: { findUnique: jest.fn().mockResolvedValue(null) },
+        });
+        const res = await createApp(config, prisma, logger).app.request(`/sandbox/announce`, {
+            method: `POST`,
+            headers: { "content-type": `application/json`, "x-intentic-connect": `tok` },
+            body: JSON.stringify({ daemonUrl: `https://sandbox-abc.intentic.dev`, tokens: [`sp2`, `pa2`, `xx9`] }),
+        });
+        expect(res.status).toBe(200);
+        expect(updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ daemonTokens: [`pa2`, `sp2`] }) }));
     });
 
     it(`still accepts the announce when the database cannot say which it is`, async () => {
@@ -1072,6 +1108,7 @@ describe(`POST /sandbox/announce`, () => {
             ok: true,
             platformId: `s1`,
             identityKey: identityKeyOf(config),
+            identityKeyPq: identityKeyPqOf(config),
             presentationDigest: `d2e9f563419699d12f7be092973f94a2`,
         });
     });

@@ -87,7 +87,7 @@ async fn register(harness: &Harness, device: &str, token: &str) {
 
 // Lowercase hex SHA-256 of the token's UTF-8 bytes, as Node registers it.
 fn sha256_hex(token: &str) -> String {
-    ring::digest::digest(&ring::digest::SHA256, token.as_bytes())
+    aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, token.as_bytes())
         .as_ref()
         .iter()
         .map(|byte| format!("{byte:02x}"))

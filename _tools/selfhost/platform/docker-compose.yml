@@ -93,6 +93,8 @@ services:
             # its own, never INGRESS_SIGNING_KEY's. The api hands sandboxes the public half when they announce. Same
             # one-line `\n` treatment as INGRESS_SIGNING_KEY below.
             IDENTITY_SIGNING_KEY: ${IDENTITY_SIGNING_KEY:-}
+            # Its hybrid twin (hsig/1, a 64-byte seed in base64url); blank derives one from BETTER_AUTH_SECRET.
+            IDENTITY_SIGNING_KEY_PQ: ${IDENTITY_SIGNING_KEY_PQ:-}
             # Cloudflare is DNS-ONLY now (the reachability fabric is the ingress below): the loopback-certificate
             # records for same-machine sandboxes, and the sweep that clears their residue.
             INTENTIC_CLOUDFLARE_API_TOKEN: ${INTENTIC_CLOUDFLARE_API_TOKEN:-}
@@ -118,6 +120,9 @@ services:
             INGRESS_ZONE: ${INGRESS_ZONE:-}
             INGRESS_URL: ${INGRESS_URL:-}
             INGRESS_SIGNING_KEY: ${INGRESS_SIGNING_KEY:-}
+            # Its hybrid twin (hsig/1, a 64-byte seed in base64url), signing the `ig2` grant and the version-2 tickets;
+            # blank derives one from INGRESS_SIGNING_KEY. `bun src/token-signing/pq-keys.ts` prints the public half for the ingress.
+            INGRESS_SIGNING_KEY_PQ: ${INGRESS_SIGNING_KEY_PQ:-}
             # The token an edge presents for the wildcard certificate this api orders; blank = no edge certificate.
             INGRESS_PLATFORM_TOKEN: ${INGRESS_PLATFORM_TOKEN:-}
             # Hosted sandboxes: the platform creates each new user's machine on its OWN Fly account, so signing
@@ -299,6 +304,9 @@ services:
             #   openssl pkey -in ingress-key.pem -pubout
             # Required — the process exits rather than start unable to verify.
             INGRESS_PUBLIC_KEY: ${INGRESS_PUBLIC_KEY:?generate an ed25519 pair; the private half is the api's INGRESS_SIGNING_KEY}
+            # Optional: the hybrid key's public half (base64url, `docker compose run --rm api bun src/token-signing/pq-keys.ts`). With
+            # it the edge also takes the hybrid grant `ig2`; without it, the classical one alone, which the api then mints.
+            INGRESS_PUBLIC_KEY_PQ: ${INGRESS_PUBLIC_KEY_PQ:-}
             # Where to ask whether a sandbox still exists, which is the whole of revocation. Reached by service
             # name so the question never leaves this network. Unset ⇒ the check is off and every validly-signed
             # grant registers.

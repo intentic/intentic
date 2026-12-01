@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@intentic/prisma";
-import { verifySandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
+import { verifySandboxPass, verifySandboxPassPq } from "@intentic/sandbox-contract/sandbox-pass";
 import { Hono } from "hono";
 import { type Logger, pino } from "pino";
 import { z } from "zod";
 import { type Config, configSchema } from "../config.js";
 import { identityKeyOf } from "../sign-in.js";
+import { identitySigningKeyPqOf } from "../token-signing/hybrid-keys.js";
 import { projectsHttpRoutes } from "./projects.routes.js";
 
 // The directory is the whole fence of account-level report routing: a pass is the receiver's only proof of who is
@@ -39,6 +40,8 @@ interface Box {
     daemonUrl: string | null;
     token: string;
     org?: { id: string; name: string };
+    // What its daemon said on its last announce that it verifies; none unless the case says.
+    daemonTokens?: string[];
 }
 const BOXES: Box[] = [
     { id: `s1`, ownerId: `ada`, tunnelId: `aaaaaaaaaaaa`, name: `ops`, daemonUrl: `https://sandbox-aaaaaaaaaaaa.sbx.test`, token: `tok-ops` },
@@ -54,12 +57,14 @@ const BOXES: Box[] = [
         token: `tok-work`,
         org: { id: `org_acme`, name: `Acme` },
     },
+    { id: `s6`, ownerId: `ada`, tunnelId: `ffffffffffff`, name: `pq`, daemonUrl: `https://sandbox-ffffffffffff.sbx.test`, token: `tok-pq`, daemonTokens: [`pa2`, `sp2`] },
 ];
 const CLAIMS = [
     { ownerId: `ada`, sandboxId: `s2`, project: `github.com/acme/app` },
     { ownerId: `ada`, sandboxId: `s3`, project: `github.com/acme/fresh` },
     { ownerId: `eve`, sandboxId: `s4`, project: `github.com/eve/secret` },
     { ownerId: `ada`, sandboxId: `s5`, project: `github.com/acme/billing` },
+    { ownerId: `ada`, sandboxId: `s6`, project: `github.com/acme/pq` },
 ];
 
 // SAFETY: only the delegates projects.routes.ts calls, each answering in the shape its `select` asks for.
@@ -78,7 +83,7 @@ const fakePrisma = (): PrismaClient =>
                 const box = BOXES.find((row) => row.id === claim?.sandboxId);
                 return claim === undefined || box === undefined
                     ? null
-                    : { sandbox: { id: box.id, tunnelId: box.tunnelId, name: box.name, daemonUrl: box.daemonUrl, org: box.org ?? null } };
+                    : { sandbox: { id: box.id, tunnelId: box.tunnelId, name: box.name, daemonUrl: box.daemonUrl, daemonTokens: box.daemonTokens ?? [], org: box.org ?? null } };
             }),
             findMany: jest.fn(async ({ where }: { where: { sandboxId: string } }) =>
                 CLAIMS.filter((row) => row.sandboxId === where.sandboxId).map((row) => ({ project: row.project })),
@@ -113,6 +118,17 @@ describe(`project directory`, () => {
         expect(answer.body).toMatchObject({ project: `github.com/acme/app`, sandboxId: `bbbbbbbbbbbb`, name: `app`, address: BOXES[1]!.daemonUrl });
         const pass = verifySandboxPass(identityKeyOf(config), String(answer.body[`pass`]), NOW.getTime());
         expect(pass).toMatchObject({ from: `aaaaaaaaaaaa`, fromName: `ops`, to: `bbbbbbbbbbbb`, project: `github.com/acme/app` });
+    });
+
+    // (2026-12-01) The receiver's daemon decides the pass's version: sp2 where it said it verifies one, sp1 elsewhere.
+    it(`hands a receiver that verifies sp2 the hybrid pass, and every other the classical one`, async () => {
+        const call = client();
+        const hybrid = String((await call(`/projects/resolve`, `tok-ops`, { project: `github.com/acme/pq` })).body[`pass`]);
+        expect(hybrid.startsWith(`sp2.`)).toBe(true);
+        expect(verifySandboxPassPq(identitySigningKeyPqOf(config).public, hybrid, NOW.getTime())).toMatchObject({ from: `aaaaaaaaaaaa`, to: `ffffffffffff`, project: `github.com/acme/pq` });
+        expect(verifySandboxPass(identityKeyOf(config), hybrid, NOW.getTime())).toBeUndefined();
+        const classical = String((await call(`/projects/resolve`, `tok-ops`, { project: `github.com/acme/app` })).body[`pass`]);
+        expect(classical.startsWith(`sp1.`)).toBe(true);
     });
 
     // Crossing an organisation's line is allowed and said: in the answer, and in the pass the receiver trusts.

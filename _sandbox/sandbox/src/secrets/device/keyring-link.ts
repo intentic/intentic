@@ -1,4 +1,5 @@
 import {
+    KEYRING_GRANT_SIG_SUITE,
     KeyringRefusalCodeSchema,
     type KeyringDeviceKeys,
     type KeyringGrant,
@@ -11,10 +12,21 @@ import {
     type SignedKeyringGrant,
 } from "@intentic/sandbox-contract/schemas/keyring";
 import type { SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
-import { grantNonce, keyFingerprint, seal, signGrant, unseal } from "@intentic/sandbox-contract/keyring-seal";
+import {
+    classicalAccepted,
+    grantNonce,
+    keyFingerprint,
+    pqPinVerdict,
+    type PqPinVerdict,
+    seal,
+    SealDowngradeError,
+    signGrant,
+    unseal,
+    witnessed,
+} from "@intentic/sandbox-contract/keyring-seal";
 import { z } from "zod";
 import { opt } from "../../opt.js";
-import type { HeardKeyring } from "./keyring-stores.js";
+import { type HeardKeyring, heardStateOf } from "./keyring-stores.js";
 import type { KeyringClient, DevicePointer, KeyringComputer, KeyringPasswordsCalls, KeyringLink, KeyringLinkRunner, KeyringLinkDeps } from "./keyring-link-types.js";
 export type { KeyringLogger, KeyringClient, KeyringDevices, DevicePointer, KeyringComputer, KeyringLink, KeyringLinkRunner, KeyringLinkDeps } from "./keyring-link-types.js";
 
@@ -27,7 +39,11 @@ export type { KeyringLogger, KeyringClient, KeyringDevices, DevicePointer, Keyri
 // keyring's own keys are pinned the first time they are heard: a value this sandbox sends one is sealed to the pinned
 // key, and a keyring reporting different keys is refused for that until it reconnects, when the new keys are pinned
 // again with a warning in the log (a reinstalled keyring is the ordinary cause, and a person reconnecting it is the one
-// moment the sandbox can tell apart from a key swapped under a live connection).
+// moment the sandbox can tell apart from a key swapped under a live connection). A keyring's post-quantum keys
+// (2026-12-01) are pinned the first time it shows them and then held like the X25519 ones; a value sent to it is sealed
+// hybrid from then on, and once it has sealed a hybrid box here a classical one from it is refused (policy/keyring-seal.ts).
+// A grant carries hsig/1 beside Ed25519 (`sigPq`) only to a keyring whose last state listed it in `grantSigs`: an older
+// keyring, or one behind a machine agent that strips the list, refuses the field.
 
 // What a log line carries beside its sentence: the computer, the secret's name, the error, how many items a delivery
 // took. Never a value or a grant.
@@ -104,7 +120,10 @@ const sandboxOrRefused = async (state: LinkState): Promise<{ readonly url: strin
         (error: Error) => refused("unavailable", error.message),
     );
 
-const signed = async (state: LinkState, body: GrantBody, nonce: string): Promise<{ readonly grant: SignedKeyringGrant; readonly sandbox: string } | Refused> => {
+// Whether the keyring on `machine` said it checks a grant's hsig/1 signature, the last time it answered.
+const checksSigPq = async (state: LinkState, machine: string): Promise<boolean> => (await state.memory()).get(machine)?.keyring?.grantSigs?.includes(KEYRING_GRANT_SIG_SUITE) === true;
+
+const signed = async (state: LinkState, to: string, body: GrantBody, nonce: string): Promise<{ readonly grant: SignedKeyringGrant; readonly sandbox: string } | Refused> => {
     const address = await sandboxOrRefused(state);
     if ("ok" in address) {
         return address;
@@ -124,28 +143,56 @@ const signed = async (state: LinkState, body: GrantBody, nonce: string): Promise
         expiresAt: issuedAt + GRANT_TTL_MS,
     };
     try {
-        return { grant: signGrant((await state.deps.keys.pairs()).sign, grant), sandbox };
+        return { grant: signGrant((await state.deps.keys.pairs()).sign, grant, await checksSigPq(state, to)), sandbox };
     } catch {
         // A grant the schema refuses is a name or a target no keyring could carry; nothing about it is secret.
         return refused("not-shared", `"${body.secret}" is not a name a keyring entry can have, so no keyring can be asked for it.`);
     }
 };
 
+type Pinned = NonNullable<HeardKeyring["pinned"]>;
+
+// A pin's post-quantum key after a verdict: the one offered once it is taken, the pinned one otherwise.
+const pqAfter = (verdict: PqPinVerdict, pinned: string | undefined): string | undefined => (verdict.kind === "upgrade" ? verdict.pq : pinned);
+
+// The keys a keyring reported, pinned afresh: its post-quantum keys only where each belongs with its X25519 key.
+const freshPin = (state: LinkState, reported: KeyringDeviceKeys): Pinned => ({
+    seal: reported.seal,
+    inbox: reported.inbox,
+    at: state.now(),
+    ...opt("sealPq", pqAfter(pqPinVerdict(reported.seal, undefined, reported.sealPq), undefined)),
+    ...opt("inboxPq", pqAfter(pqPinVerdict(reported.inbox, undefined, reported.inboxPq), undefined)),
+});
+
 // The keys pinned for a keyring after this report: the first ones heard, kept while it reports the same, replaced only
-// after the computer reconnected (said in the log either way), never under a live connection.
+// after the computer reconnected (said in the log either way), never under a live connection. A post-quantum key
+// appearing beside the pinned X25519 key is taken without a word (the keyring was updated); one that changed counts
+// as a change of keys; one that went missing changes nothing, so what is sent stays hybrid.
 const pin = (state: LinkState, machine: string, previous: HeardKeyring | undefined, reported: KeyringDeviceKeys | undefined): HeardKeyring["pinned"] => {
     const pinned = previous?.pinned;
     if (reported === undefined) {
         return pinned;
     }
-    if (pinned === undefined || (pinned.seal === reported.seal && pinned.inbox === reported.inbox)) {
+    if (pinned === undefined) {
         state.mismatched.delete(machine);
-        return pinned ?? { seal: reported.seal, inbox: reported.inbox, at: state.now() };
+        return freshPin(state, reported);
+    }
+    const sameClassical = pinned.seal === reported.seal && pinned.inbox === reported.inbox;
+    const sealPq = pqPinVerdict(pinned.seal, pinned.sealPq, reported.sealPq);
+    const inboxPq = pqPinVerdict(pinned.inbox, pinned.inboxPq, reported.inboxPq);
+    if (sameClassical && sealPq.kind !== "mismatch" && inboxPq.kind !== "mismatch") {
+        state.mismatched.delete(machine);
+        return sealPq.kind === "same" && inboxPq.kind === "same"
+            ? pinned
+            : { ...pinned, ...opt("sealPq", pqAfter(sealPq, pinned.sealPq)), ...opt("inboxPq", pqAfter(inboxPq, pinned.inboxPq)) };
     }
     if (state.reconnected.has(machine)) {
         state.deps.logger.warn({ machine }, "keyring: the keyring on this computer reports new keys since it reconnected; they are pinned in place of the old ones");
         state.mismatched.delete(machine);
-        return { seal: reported.seal, inbox: reported.inbox, at: state.now() };
+        // The same X25519 keys with a new post-quantum key: the new one is pinned, a missing one keeps the old.
+        return sameClassical
+            ? { ...pinned, at: state.now(), ...opt("sealPq", reported.sealPq ?? pinned.sealPq), ...opt("inboxPq", reported.inboxPq ?? pinned.inboxPq) }
+            : freshPin(state, reported);
     }
     state.deps.logger.warn(
         { machine },
@@ -155,20 +202,40 @@ const pin = (state: LinkState, machine: string, previous: HeardKeyring | undefin
     return pinned;
 };
 
+// Whether a classical box from this keyring is still taken (the no-downgrade rule): not once it has sealed hybrid here.
+const hybridOnly = async (state: LinkState, machine: string): Promise<boolean> => !classicalAccepted((await state.memory()).get(machine)?.pinned);
+
+// Notes a box this keyring sent that opened: the first hybrid one is kept as the point after which classical is refused.
+const witness = async (state: LinkState, machine: string, box: SealedBox): Promise<void> => {
+    const book = await state.memory();
+    const heard = book.get(machine);
+    if (heard?.pinned === undefined) {
+        return;
+    }
+    const pinned = witnessed(heard.pinned, box, state.now());
+    if (pinned !== heard.pinned) {
+        const next = { ...heard, pinned };
+        book.set(machine, next);
+        await state.deps.book.set(machine, next);
+    }
+};
+
 // The copies one computer's keyring shares in `copy` mode, opened with this sandbox's key.
 const openCopies = async (state: LinkState, machine: string, client: KeyringClient, wanted: ReadonlySet<string>): Promise<Map<string, string>> => {
     const opened = new Map<string, string>();
     if (wanted.size === 0) {
         return opened;
     }
-    const [{ copies }, sandbox, { seal: own }] = await Promise.all([
+    const [{ copies }, sandbox, { seal: own }, strict] = await Promise.all([
         client.keyringCopies(undefined, { signal: AbortSignal.timeout(READING_TIMEOUT_MS) }),
         sandboxUrlOf(state),
         state.deps.keys.pairs(),
+        hybridOnly(state, machine),
     ]);
     for (const copy of copies.filter((entry) => wanted.has(entry.name))) {
         try {
-            opened.set(copy.name, unseal(own, copy.sealed, { kind: "copy", sandbox, secret: copy.name, updatedAt: copy.updatedAt }));
+            opened.set(copy.name, unseal(own, copy.sealed, { kind: "copy", sandbox, secret: copy.name, updatedAt: copy.updatedAt }, { hybridOnly: strict }));
+            await witness(state, machine, copy.sealed);
         } catch (error) {
             state.deps.logger.warn({ err: error, machine, secret: copy.name }, "keyring: a copy did not open with this sandbox's key; the one kept stays");
         }
@@ -227,10 +294,7 @@ const refreshOne = async (state: LinkState, machine: string): Promise<void> => {
     const previous = book.get(machine);
     const { keyring } = shares;
     const pinned = pin(state, machine, previous, keyring?.keys);
-    const kept =
-        keyring === undefined
-            ? previous?.keyring
-            : { version: keyring.version, locked: keyring.locked, pendingInbox: keyring.pendingInbox, ...opt("remember", keyring.remember) };
+    const kept = keyring === undefined ? previous?.keyring : heardStateOf(keyring);
     const heard: HeardKeyring = {
         pointers: keyring === undefined ? (previous?.pointers ?? []) : shares.pointers,
         ...opt("keyring", kept),
@@ -273,7 +337,7 @@ const keyringsOf = async (state: LinkState): Promise<readonly SandboxKeyring[]> 
             ...opt("version", heard?.keyring?.version),
             ...opt("pendingInbox", online ? heard?.keyring?.pendingInbox : undefined),
             shared: heard?.pointers.length ?? 0,
-            ...opt("sync", sync === undefined ? undefined : { fingerprint: keyFingerprint(sync.key), peers: [...sync.peers] }),
+            ...opt("sync", sync === undefined ? undefined : { fingerprint: keyFingerprint(sync.key, sync.keyPq), peers: [...sync.peers] }),
         };
     });
 };
@@ -281,7 +345,7 @@ const keyringsOf = async (state: LinkState): Promise<readonly SandboxKeyring[]> 
 const deviceKeysOf = async (state: LinkState, machine: string): Promise<KeyringDeviceKeys | undefined> => {
     const pinned = (await state.memory()).get(machine)?.pinned;
     const usable = pinned !== undefined && !state.mismatched.has(machine) && !state.notSetUp.has(machine);
-    return usable ? { seal: pinned.seal, inbox: pinned.inbox } : undefined;
+    return usable ? { seal: pinned.seal, inbox: pinned.inbox, ...opt("sealPq", pinned.sealPq), ...opt("inboxPq", pinned.inboxPq) } : undefined;
 };
 
 // Why nothing can be sealed to a keyring this sandbox holds no usable key for.
@@ -323,7 +387,7 @@ const releaseOne = async (state: LinkState, { machine, secret, lane, detail, con
         return refused("unavailable", offline(machine));
     }
     const nonce = grantNonce();
-    const grant = await signed(state, { secret, target: { kind: "sandbox", lane }, purpose: "agent", detail, conversationId }, nonce);
+    const grant = await signed(state, machine, { secret, target: { kind: "sandbox", lane }, purpose: "agent", detail, conversationId }, nonce);
     if ("ok" in grant) {
         return grant;
     }
@@ -336,10 +400,16 @@ const releaseOne = async (state: LinkState, { machine, secret, lane, detail, con
     }
     let value: string;
     try {
-        value = unseal((await state.deps.keys.pairs()).seal, answer.sealed, { kind: "release", sandbox: grant.sandbox, secret, nonce });
-    } catch {
-        return refused("bad-grant", `What the keyring on ${machine} sent for ${secret} did not open with this sandbox's key, so it was not used.`);
+        value = unseal((await state.deps.keys.pairs()).seal, answer.sealed, { kind: "release", sandbox: grant.sandbox, secret, nonce }, { hybridOnly: await hybridOnly(state, machine) });
+    } catch (error) {
+        return refused(
+            "bad-grant",
+            error instanceof SealDowngradeError
+                ? `The keyring on ${machine} sent ${secret} sealed without its post-quantum half, which it has used for this sandbox before, so it was not used.`
+                : `What the keyring on ${machine} sent for ${secret} did not open with this sandbox's key, so it was not used.`,
+        );
     }
+    await witness(state, machine, answer.sealed);
     // Kept to mask while its use prints, never to answer a second use (released-values in keyring-stores.ts).
     state.deps.released.add(secret, value, lane);
     return { ok: true, value, asked: answer.asked };
@@ -355,7 +425,7 @@ const relayed = async (state: LinkState, from: string, machine: string, body: Gr
     if ("ok" in keys) {
         return keys;
     }
-    const grant = await signed(state, { ...body, target: { kind: "relay", sealTo: keys.seal, toMachine: machine } }, nonce);
+    const grant = await signed(state, from, { ...body, target: { kind: "relay", sealTo: keys.seal, toMachine: machine } }, nonce);
     if ("ok" in grant) {
         return grant;
     }
@@ -374,7 +444,7 @@ const valueFor = async (state: LinkState, args: TypeArgs, body: GrantBody, nonce
         return keys;
     }
     const address = await sandboxOrRefused(state);
-    return "ok" in address ? address : seal(keys.seal, args.value, { kind: "type", sandbox: address.url, secret: args.secret, nonce });
+    return "ok" in address ? address : seal({ key: keys.seal, pq: keys.sealPq }, args.value, { kind: "type", sandbox: address.url, secret: args.secret, nonce });
 };
 
 const typeOne = async (state: LinkState, args: TypeArgs): Promise<KeyringTypeResult> => {
@@ -388,7 +458,7 @@ const typeOne = async (state: LinkState, args: TypeArgs): Promise<KeyringTypeRes
     if (sealed !== undefined && "ok" in sealed) {
         return sealed;
     }
-    const grant = await signed(state, body, nonce);
+    const grant = await signed(state, args.machine, body, nonce);
     if ("ok" in grant) {
         return grant;
     }
@@ -411,7 +481,7 @@ const inboxOne = async (state: LinkState, { machine, name, value, mode, kind, pr
         return address;
     }
     const sandbox = address.url;
-    const sealed = seal(keys.inbox, value, { kind: "inbox", sandbox, secret: name });
+    const sealed = seal({ key: keys.inbox, pq: keys.inboxPq }, value, { kind: "inbox", sandbox, secret: name });
     const answer = await client
         .keyringInbox({ name, sealed, mode, kind, programs, hosts, sandbox }, { signal: AbortSignal.timeout(ASKING_TIMEOUT_MS) })
         .catch(unanswered(state, machine, "an inbox item"));
@@ -435,6 +505,7 @@ const computersOf = async (state: LinkState): Promise<readonly KeyringComputer[]
                 locked: online ? heard.keyring?.locked : undefined,
                 remember: heard.keyring?.remember,
                 inbox: keys?.inbox,
+                inboxPq: keys?.inboxPq,
                 activeAt: state.answeredAt.get(machine) ?? heard.heardAt,
             };
         }),

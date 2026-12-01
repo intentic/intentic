@@ -1,5 +1,5 @@
 import type { IdentityPayload, IdentityReach } from "@intentic/extension-api";
-import { generateKeySet, secretKeysOf, signExtensionPayload, signIdentity, extensionSignDomain } from "@intentic/sandbox-contract/s2s";
+import { extensionSignDomain, generateKeySet, signExtensionPayload, signIdentity } from "@intentic/sandbox-contract/s2s";
 import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { EXTENSION_ID } from "../log/entry.js";
 
@@ -13,7 +13,7 @@ export const testIdentity = (host = `sandbox-a.sbx.test`, sandbox = `a`): Identi
         document: async () => document,
         sign: async (purpose: string, payload: IdentityPayload) => ({
             domain: extensionSignDomain(EXTENSION_ID, purpose),
-            sig: signExtensionPayload(EXTENSION_ID, purpose, payload, secretKeysOf(keySet.secret)),
+            sig: signExtensionPayload(EXTENSION_ID, purpose, payload, keySet),
             fingerprint: document.fingerprint,
             document,
         }),

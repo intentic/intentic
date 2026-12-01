@@ -1,5 +1,7 @@
 import { serialLock } from "@intentic/base/async";
 import {
+    KEYRING_GRANT_SIG_SUITE,
+    type KeyringDeviceKeys,
     type KeyringGrant,
     type KeyringInboxItem,
     type KeyringPointer,
@@ -8,7 +10,7 @@ import {
     type KeyringState,
     type SealedBox,
 } from "@intentic/sandbox-contract/schemas/keyring";
-import { keyFingerprint, newSealKeyPair, seal, unseal } from "@intentic/sandbox-contract/keyring-seal";
+import { classicalAccepted, isHybridBox, keyFingerprint, newSealKeyPair, pqPublicKey, seal, signPqKeyFits, unseal, withPq, witnessed } from "@intentic/sandbox-contract/keyring-seal";
 import { type Answer, type KeyringDeps, NOT_SET_UP, type Opened, type OpenRequest, type PendingParts, refuse, type ValueRead, type VaultAccess } from "./passwords/access.js";
 import { AppOps } from "./passwords/app-ops.js";
 import { Askpass } from "./askpass/answer.js";
@@ -20,9 +22,10 @@ import { Fills } from "./passwords/fills.js";
 import { type KeysFile, pinOf, samePin } from "./keys.js";
 import { Needs } from "./passwords/needs.js";
 import { Phones } from "./passwords/phone.js";
+import { pinChanged, pinOfFetched, repinOfFetched, SandboxPins } from "./passwords/pins.js";
 import { RecentlyDeleted, removedInfoOf, withoutExpired } from "./passwords/removed.js";
 import { Sync } from "./passwords/sync.js";
-import { passphraseProblem, Unlocking } from "./passwords/unlocking.js";
+import { helloOpener, type HelloSlot, passphraseProblem, Unlocking, wrapForHello } from "./passwords/unlocking.js";
 import {
     acceptGrant,
     applyPatch,
@@ -55,13 +58,11 @@ import {
     sealDocument,
     type SealedCopy,
     type StoredEntry,
-    unwrapHello,
     unwrapPassphrase,
     VALUE_MAX_BYTES,
     type VaultDocument,
     type VaultFile,
     type Wrap,
-    wrapWithHello,
     wrapWithPassphrase,
 } from "./vault.js";
 
@@ -143,6 +144,37 @@ const rulesWords = (rules: EntryRules): string => {
     return `${programs}; ${field}`;
 };
 
+// keys.json after a commit: the inbox and sync keys, their post-quantum halves, and the pins, as the vault holds them.
+const keysMirroring = (keys: KeysFile, doc: VaultDocument): KeysFile => {
+    const next: KeysFile = { ...keys, inbox: doc.inbox.publicKey, sync: doc.sync.publicKey, sandboxes: doc.pins };
+    const inboxPq = pqPublicKey(doc.inbox);
+    const syncPq = pqPublicKey(doc.sync);
+    if (inboxPq !== undefined) {
+        next.inboxPq = inboxPq;
+    }
+    if (syncPq !== undefined) {
+        next.syncPq = syncPq;
+    }
+    return next;
+};
+
+// The keys `state` shows, once there is an inbox: with their post-quantum halves (2026-12-01), which a machine agent that
+// new passes on, so what is sealed here is hybrid from then on.
+const publishedKeys = (keys: KeysFile): KeyringDeviceKeys | undefined => {
+    if (keys.inbox === undefined) {
+        return undefined;
+    }
+    const published: KeyringDeviceKeys = { seal: keys.seal.publicKey, inbox: keys.inbox };
+    const sealPq = pqPublicKey(keys.seal);
+    if (sealPq !== undefined) {
+        published.sealPq = sealPq;
+    }
+    if (keys.inboxPq !== undefined) {
+        published.inboxPq = keys.inboxPq;
+    }
+    return published;
+};
+
 export class Keyring {
     #file: VaultFile | undefined;
     #keys: KeysFile | undefined;
@@ -161,6 +193,7 @@ export class Keyring {
     readonly #removed: RecentlyDeleted;
     readonly #sync: Sync;
     readonly #unlocking: Unlocking;
+    readonly #pins: SandboxPins;
 
     constructor(private readonly deps: KeyringDeps) {
         this.#access = {
@@ -184,6 +217,7 @@ export class Keyring {
         this.#askpass = new Askpass(this.#access, this.#captures);
         this.#removed = new RecentlyDeleted(this.#access);
         this.#sync = new Sync(this.#access);
+        this.#pins = new SandboxPins(this.#access);
         this.#unlocking = new Unlocking({ ...this.#access, rewrap: async (wraps) => await this.#rewrap(wraps) });
     }
 
@@ -212,18 +246,17 @@ export class Keyring {
         this.deps.backends.forget();
     }
 
-    #opener(file: VaultFile): VaultOpener {
+    // `slot`: where an unlock is told of a Hello signature worth wrapping the key under again (passwords/unlocking.ts).
+    #opener(file: VaultFile, slot?: HelloSlot): VaultOpener {
         const withPassphrase = async (passphrase: string): Promise<Buffer | undefined> => await unwrapPassphrase(file.wraps, passphrase);
         const master = hasMasterPassword(file.wraps);
         const hello = helloWrapOf(file.wraps);
-        return hello === undefined
-            ? { withPassphrase, master }
-            : { withPassphrase, master, hello: { credential: hello.credential, challenge: hello.challenge, withSignature: (signature) => unwrapHello(hello, signature) } };
+        return hello === undefined ? { withPassphrase, master } : { withPassphrase, master, hello: helloOpener(this.deps, hello, slot) };
     }
 
     // Asks the person when `person` says to or the vault is locked, and opens the inner document with what the answer gave.
     // Offered choices, the person picks one in the keyring's own dialog first, and the verified yes then names it.
-    async #open(file: VaultFile, request: OpenRequest): Promise<Opened | Refusal> {
+    async #open(file: VaultFile, request: OpenRequest, slot?: HelloSlot): Promise<Opened | Refusal> {
         const held = this.#held();
         if (held !== undefined && !request.person) {
             return { doc: held.doc, key: held.key, asked: false, how: undefined };
@@ -235,7 +268,7 @@ export class Keyring {
         const chosen = picked.choice;
         const label = request.choices?.find((choice) => choice.id === chosen)?.label;
         const message = label === undefined ? request.message : `${request.message} You chose: ${label}.`;
-        const answer = await this.deps.consent.ask({ title: request.title, message, unlock: held === undefined, opener: this.#opener(file) });
+        const answer = await this.deps.consent.ask({ title: request.title, message, unlock: held === undefined, opener: this.#opener(file, slot) });
         if (!answer.ok) {
             return fromConsent(answer);
         }
@@ -273,7 +306,7 @@ export class Keyring {
             for (const share of entry.shares) {
                 const pin = doc.pins[share.sandbox];
                 if (share.mode === "copy" && entry.value !== undefined && pin !== undefined) {
-                    const sealed = seal(pin.seal, entry.value, { kind: "copy", sandbox: share.sandbox, secret: entry.name, updatedAt: entry.updatedAt });
+                    const sealed = seal({ key: pin.seal, pq: pin.sealPq }, entry.value, { kind: "copy", sandbox: share.sandbox, secret: entry.name, updatedAt: entry.updatedAt });
                     copies.set(share.sandbox, [...(copies.get(share.sandbox) ?? []), { name: entry.name, sealed, updatedAt: entry.updatedAt }]);
                 }
             }
@@ -303,8 +336,7 @@ export class Keyring {
         const next: VaultFile = { ...file, sealed: sealDocument(opened.key, doc), open };
         await this.deps.vault.write(next);
         this.#file = next;
-        const keys = await this.#load();
-        this.#keys = { ...keys, inbox: doc.inbox.publicKey, sync: doc.sync.publicKey, sandboxes: doc.pins };
+        this.#keys = keysMirroring(await this.#load(), doc);
         await this.deps.keys.write(this.#keys);
         if (this.#unlocked !== undefined) {
             this.#unlocked = { ...this.#unlocked, doc };
@@ -541,6 +573,8 @@ export class Keyring {
             unlock: helloReady ? ["hello", "passphrase"] : ["passphrase"],
             pendingInbox: file?.open.pendingInbox.length ?? 0,
             pendingCaptures: file?.open.pendingCaptures?.length ?? 0,
+            // A grant from a sandbox may carry its hsig/1 signature: this keyring checks it (policy.ts acceptGrant).
+            grantSigs: [KEYRING_GRANT_SIG_SUITE],
         };
         if (file !== undefined) {
             state.remember = (held === undefined ? file.open.settings : held.doc.settings)?.remember ?? DEFAULT_SETTINGS.remember;
@@ -551,8 +585,9 @@ export class Keyring {
         if (this.#unlocked !== undefined && held !== undefined) {
             state.unlockedUntil = this.#unlocked.until;
         }
-        if (file !== undefined && keys.inbox !== undefined) {
-            state.keys = { seal: keys.seal.publicKey, inbox: keys.inbox };
+        const published = file === undefined ? undefined : publishedKeys(keys);
+        if (published !== undefined) {
+            state.keys = published;
         }
         return { ok: true, state, setUp: file !== undefined };
     }
@@ -579,8 +614,9 @@ export class Keyring {
                 title: "Set up the Intentic keyring",
                 message: master === undefined ? "Windows Hello will unlock the keyring on this computer. Your recovery key still opens it if Hello is ever reset." : "Windows Hello will unlock the keyring on this computer. Your passphrase still opens it if Hello is ever reset, and your recovery key is the backup.",
             });
-            if (enrolled.ok) {
-                wraps.push(wrapWithHello(key, { credential: this.deps.helloCredential, challenge, signature: enrolled.value.signature, publicKey: enrolled.value.publicKey }));
+            const wrapped = enrolled.ok ? await wrapForHello(this.deps, key, { credential: this.deps.helloCredential, challenge, signature: enrolled.value.signature, publicKey: enrolled.value.publicKey }) : undefined;
+            if (wrapped?.ok === true) {
+                wraps.push(wrapped.wrap);
                 how = "hello";
             }
         }
@@ -600,31 +636,38 @@ export class Keyring {
         const captured = file.open.pendingCaptures?.length ?? 0;
         const waiting = pending.length === 0 ? "" : ` Waiting to be taken in: ${pending.map((item) => `${item.item.name} from ${hostOf(item.item.sandbox)}`).join(", ")}.`;
         const saving = captured === 0 ? "" : ` And save ${String(captured)} new ${captured === 1 ? "password" : "passwords"}.`;
-        const opened = await this.#open(file, {
-            title: "Unlock the Intentic keyring",
-            message: `For ${String(minutes)} minutes, entries shared "while you're here" go to their sandboxes without asking.${waiting}${saving}`,
-            person: true,
-        });
+        const slot: HelloSlot = {};
+        const title = "Unlock the Intentic keyring";
+        const opened = await this.#open(file, { title, message: `For ${String(minutes)} minutes, entries shared "while you're here" go to their sandboxes without asking.${waiting}${saving}`, person: true }, slot);
         if ("ok" in opened) {
+            slot.hello?.enrolment.signature.fill(0);
             await this.#record({ op: "unlock", outcome: "refused", code: opened.code });
             return opened;
         }
         const until = this.deps.now() + minutes * MINUTE_MS;
         this.#unlocked = { key: opened.key, doc: opened.doc, until };
+        await this.#unlocking.rewrapHello(slot, opened.key);
         await this.#takeInPending(opened);
         await this.#record({ op: "unlock", outcome: "done", how: opened.how });
+        // After the answer, behind whatever is asked next: each sandbox pinned before it showed a post-quantum key is
+        // asked for it from its own address (passwords/pins.ts), which may take a network round trip each.
+        // allow(silent-catch): a sandbox that cannot be reached keeps its pin as it is, and is asked again after the next unlock
+        void this.#lock(async () => await this.#pins.completeAll()).catch(() => undefined);
         return { ok: true, unlockedUntil: until };
     }
 
-    // What arrived while locked: inbox items (named in the unlock prompt, so its yes takes them in) and sync items.
+    // What arrived while locked: inbox items (named in the unlock prompt, so its yes takes them in) and sync items. And
+    // the inbox and sync keys of a vault from before post-quantum keys get their post-quantum seeds (2026-12-01): their
+    // X25519 keys stay, so every pairing and pin of them stays good.
     async #takeInPending(opened: { doc: VaultDocument; key: Buffer }): Promise<void> {
         const file = this.#file;
         const captures = file?.open.pendingCaptures ?? [];
         const seen = file?.open.pendingSeen ?? [];
-        if (file === undefined || (file.open.pendingInbox.length === 0 && file.open.pendingSync.length === 0 && captures.length === 0 && seen.length === 0)) {
+        const completed = opened.doc.inbox.pq === undefined || opened.doc.sync.pq === undefined;
+        if (file === undefined || (!completed && file.open.pendingInbox.length === 0 && file.open.pendingSync.length === 0 && captures.length === 0 && seen.length === 0)) {
             return;
         }
-        let doc = opened.doc;
+        let doc: VaultDocument = { ...opened.doc, inbox: withPq(opened.doc.inbox), sync: withPq(opened.doc.sync) };
         for (const { item } of file.open.pendingInbox) {
             const taken = await this.#inboxInto(doc, item);
             if (taken.ok) {
@@ -771,9 +814,10 @@ export class Keyring {
         if ("ok" in keys) {
             return keys;
         }
-        const fingerprint = keyFingerprint(keys.sign);
+        // Over the signing key and its post-quantum half when the sandbox shows one that belongs with it (rule 6).
+        const fingerprint = keyFingerprint(keys.sign, keys.signPq !== undefined && signPqKeyFits(keys.sign, keys.signPq) ? keys.signPq : undefined);
         const known = (await this.#load()).sandboxes[request.sandbox];
-        const changed = known !== undefined && (known.sign !== keys.sign || known.seal !== keys.seal);
+        const changed = known !== undefined && pinChanged(known, keys);
         const warning = changed ? " Its keys have CHANGED since this keyring last saw it: say no unless you know why." : "";
         const opened = await this.#open(file, {
             title: `Share ${request.name} with ${hostOf(request.sandbox)}?`,
@@ -790,7 +834,8 @@ export class Keyring {
         const now = this.deps.now();
         const share: ShareInfo = { sandbox: request.sandbox, machine: request.machine, mode: request.mode, sharedAt: now };
         const shared: StoredEntry = { ...entry, shares: [...entry.shares.filter((other) => other.sandbox !== request.sandbox), share], updatedAt: now, revision: opened.doc.revision + 1 };
-        const doc = withEntry({ ...opened.doc, pins: { ...opened.doc.pins, [request.sandbox]: { sign: keys.sign, seal: keys.seal, fetchedAt: now } } }, shared);
+        const pin = repinOfFetched(opened.doc.pins[request.sandbox], keys, now);
+        const doc = withEntry({ ...opened.doc, pins: { ...opened.doc.pins, [request.sandbox]: pin } }, shared);
         await this.#commit({ doc, key: opened.key });
         await this.#record({ op: "share", outcome: "done", secret: request.name, sandbox: request.sandbox, target: request.mode });
         return { ok: true, fingerprint };
@@ -887,15 +932,18 @@ export class Keyring {
             return granted;
         }
         const value = await this.#valueOf(granted.opened.doc, granted.entry);
-        const pin = granted.opened.doc.pins[sandboxKey(grant.sandbox)];
+        // A pin from before the sandbox showed a post-quantum key is completed first, so this value already goes hybrid.
+        const opened = { ...granted.opened, ...(await this.#pins.complete(granted.opened, [sandboxKey(grant.sandbox)])) };
+        const pin = opened.doc.pins[sandboxKey(grant.sandbox)];
         if (!value.ok || pin === undefined) {
             return value.ok ? refuse("not-shared", `${grant.secret} is not shared with ${hostOf(grant.sandbox)} here.`) : value;
         }
+        // A relay goes to the key the grant names, classical: a grant carries no post-quantum key for its target yet.
         const sealed =
             target.target.kind === "relay"
-                ? seal(target.target.sealTo, value.value, { kind: "type", sandbox: grant.sandbox, secret: grant.secret, nonce: grant.nonce })
-                : seal(pin.seal, value.value, { kind: "release", sandbox: grant.sandbox, secret: grant.secret, nonce: grant.nonce });
-        await this.#markUsed(granted.opened, granted.entry);
+                ? seal({ key: target.target.sealTo }, value.value, { kind: "type", sandbox: grant.sandbox, secret: grant.secret, nonce: grant.nonce })
+                : seal({ key: pin.seal, pq: pin.sealPq }, value.value, { kind: "release", sandbox: grant.sandbox, secret: grant.secret, nonce: grant.nonce });
+        await this.#markUsed(opened, granted.entry);
         await this.#record({
             op: "release",
             outcome: "granted",
@@ -1026,6 +1074,12 @@ export class Keyring {
         if (file === undefined) {
             return refuse("locked", NOT_SET_UP);
         }
+        // Judged as it arrives (the no-downgrade rule's (c)): a sandbox that has sent a post-quantum box here does not get a
+        // classical one in. One already waiting from before still opens at the unlock.
+        if (!isHybridBox(item.sealed) && !classicalAccepted((await this.#load()).sandboxes[sandboxKey(item.sandbox)])) {
+            await this.#record({ op: "inbox", outcome: "refused", code: "bad-grant", secret: item.name, sandbox: item.sandbox, reason: "classical after hybrid" });
+            return refuse("bad-grant", `${hostOf(item.sandbox)} has sent post-quantum boxes here before, so ${item.name} sealed without one was not taken.`);
+        }
         if (this.#held() === undefined) {
             const others = file.open.pendingInbox.filter((other) => other.item.name !== item.name || other.item.sandbox !== item.sandbox);
             await this.#writeOpen({ ...file.open, pendingInbox: [...others, { item, receivedAt: this.deps.now() }].slice(-PENDING_INBOX_MAX) });
@@ -1065,8 +1119,9 @@ export class Keyring {
             if ("ok" in fetched) {
                 return { ok: false, refusal: fetched };
             }
-            pin = { sign: fetched.sign, seal: fetched.seal, fetchedAt: now };
+            pin = pinOfFetched(fetched, now);
         }
+        pin = witnessed(pin, item.sealed, now);
         const before = doc.entries[item.name];
         const kept = before === undefined || before.deleted === true ? [] : before.shares.filter((share) => share.sandbox !== sandbox);
         const entry: StoredEntry = {

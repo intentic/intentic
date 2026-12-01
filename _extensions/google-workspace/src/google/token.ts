@@ -33,6 +33,7 @@ export const assertionFor = (credential: Extract<Credential, { mode: "domain" }>
             exp: now + 3600,
         }),
     );
+    // allow(crypto-primitives): Google's service-account JWT bearer grant takes RS256 only
     const signature = createSign("RSA-SHA256").update(`${header}.${claims}`).sign(credential.privateKey);
     return `${header}.${claims}.${b64url(signature)}`;
 };

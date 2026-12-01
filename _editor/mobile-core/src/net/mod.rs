@@ -54,6 +54,10 @@ impl Default for Http {
 
 impl Http {
     pub fn new() -> Http {
+        // reqwest is built without a provider of its own and takes the process's: aws-lc-rs, X25519MLKEM768 first.
+        if rustls::crypto::CryptoProvider::get_default().is_none() {
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+        }
         let client = reqwest::Client::builder()
             .user_agent(concat!("IntenticAndroid/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(10))
@@ -214,6 +218,18 @@ fn set_cookies(response: &reqwest::Response) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Harvest-now-decrypt-later: the session cookie and daemon tokens this client carries must ride a key exchange a
+    // future quantum computer cannot undo, so the hybrid group leads what it offers.
+    #[test]
+    fn the_client_offers_x25519mlkem768_first() {
+        let _ = Http::new();
+        let installed = rustls::crypto::CryptoProvider::get_default().unwrap();
+        assert_eq!(
+            installed.kx_groups[0].name(),
+            rustls::NamedGroup::X25519MLKEM768
+        );
+    }
 
     #[test]
     fn only_a_servers_own_json_error_names_its_refusal() {

@@ -125,7 +125,7 @@ export const DeviceSandboxOpSchema = z.enum([
     // (2026-11-11) A sandbox carried to another of the owner's computers (`sandboxes move`, the daemon's move-gate.ts),
     // each through `ic` with the flow's `move` object: `move-out` on the computer that runs it (its plan, then the send),
     // `move-prepare` on the one it goes to (checks, image, then the receive, one long run), and `move-in` there to hand
-    // the waiting receive the sender's public key. Sent only to an agent advertising `sandbox-move`.
+    // the waiting receive the sender's public key. Sent only to an agent advertising `sandbox-move` and `sandbox-move-pq`.
     "move-prepare",
     "move-out",
     "move-in",

@@ -430,13 +430,11 @@ fn notsent_lowat(tcp: &TcpStream, bytes: libc::c_int) {
 
 pub(crate) fn client_tls() -> Arc<rustls::ClientConfig> {
     Arc::new(
-        rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .expect("ring supports the default protocol versions")
-        .with_root_certificates(trusted())
-        .with_no_client_auth(),
+        rustls::ClientConfig::builder_with_provider(relay::tls::provider())
+            .with_safe_default_protocol_versions()
+            .expect("aws-lc-rs supports the default protocol versions")
+            .with_root_certificates(trusted())
+            .with_no_client_auth(),
     )
 }
 

@@ -53,6 +53,12 @@ export const configSchema = z.object({
             // Platform's Ed25519 public key (SPKI PEM) that verifies its identity assertions (PLATFORM_IDENTITY_KEY): set on
             // a hosted machine, which boots before it announces; every sandbox also learns it from its announce answers.
             identityKey: z.string().default(""),
+            // The hsig/1 twins of the two keys above (base64url, sandbox-contract policy/platform-tokens/hybrid-token.ts), set on a hosted
+            // machine like them: PLATFORM_PUBLIC_KEY_PQ verifies the version-2 owner ticket (`ot2`) and
+            // PLATFORM_IDENTITY_KEY_PQ the version-2 assertion and pass (`pa2`, `sp2`), which every sandbox also learns
+            // from its announce answers (auth/platform/platform-hybrid-key.ts).
+            publicKeyPq: z.string().default(""),
+            identityKeyPq: z.string().default(""),
         })
         .prefault({}),
     // ACME directory for the loopback cert; empty ⇒ Let's Encrypt production, else staging for testing.

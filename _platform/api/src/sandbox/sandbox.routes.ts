@@ -36,12 +36,13 @@ import { listTrash, restoreSandbox, SandboxHeldByOrganisation, trashSandbox, Tra
 import { arrivalMode, definitionSeedFor } from "./profiles/profiles.js";
 import { mintSetupCodeFor, ReachabilityUnavailable } from "./setup-code.js";
 import { sendSetupLinkEmail } from "./setup-email.js";
-import { mintOwnerTicket, OWNER_TICKET_TTL_MS } from "@intentic/sandbox-contract/owner-ticket";
+import { OWNER_TICKET_TTL_MS } from "@intentic/sandbox-contract/owner-ticket";
 import { arrivalTier, hostedArrivalFor } from "./hosted/free-lane.js";
 import { mintIdentityAssertionFor } from "./identity-assertion.js";
+import { mintTicketFor } from "../token-signing/platform-tokens.js";
 import { wakeHostedSandbox } from "./hosted/wake/hosted-wake.js";
 import { ingressEnabled } from "./reachability.js";
-import { ADOPTION_TICKET_TTL_MS, mintAdoptionTicket, standingsOf } from "./recovery.js";
+import { ADOPTION_TICKET_TTL_MS, mintAdoptionTicketFor, standingsOf } from "./recovery.js";
 import { hostedSummaryOf } from "./hosted/fly/hosted-state.js";
 import { buildRefusal } from "./hosted-refusals.js";
 import {
@@ -365,7 +366,8 @@ export const sandboxRoutes = {
         const sandboxId = sandboxIdFromToken(decryptSecret(context.config, sandbox.token)) ?? ``;
         const issuedAtMs = Date.now();
         return {
-            ticket: mintOwnerTicket(context.config.ingress.signingKey, { sandboxId, email: user.email.toLowerCase(), issuedAtMs }),
+            // `ot2` for a daemon that said it verifies one, `ot1` otherwise (platform-tokens.ts).
+            ticket: mintTicketFor(context.config, sandbox.daemonTokens, { sandboxId, email: user.email.toLowerCase(), issuedAtMs }),
             expiresAt: new Date(issuedAtMs + OWNER_TICKET_TTL_MS).toISOString(),
         };
     }),
@@ -396,7 +398,7 @@ export const sandboxRoutes = {
         }
         const issuedAtMs = Date.now();
         return {
-            ticket: mintAdoptionTicket(context.config.ingress.signingKey, { sandboxId: input.sandboxId, userId: user.id, issuedAtMs }),
+            ticket: mintAdoptionTicketFor(context.config, { sandboxId: input.sandboxId, userId: user.id, issuedAtMs }),
             expiresAt: new Date(issuedAtMs + ADOPTION_TICKET_TTL_MS).toISOString(),
         };
     }),

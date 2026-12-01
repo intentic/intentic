@@ -76,14 +76,25 @@ describe("the kept key", () => {
         expect(key.current()).toBe(kept);
     });
 
-    it("loses to the env's key at boot, and is not even read", async () => {
+    // (2026-12-01) Read all the same: a kept key is the evidence an announce taught one, whatever the env holds.
+    it("loses to the env's key at boot, and still says an announce taught one", async () => {
         const env = ed25519();
-        const stored = keptKey(ed25519());
-        const read = jest.spyOn(stored, "read");
-        const key = createPlatformIdentityKey(env, { stored });
+        const key = createPlatformIdentityKey(env, { stored: keptKey(ed25519()) });
+        expect(key.announced()).toBe(false);
         await landed();
         expect(key.current()).toBe(env);
-        expect(read).not.toHaveBeenCalled();
+        expect(key.announced()).toBe(true);
+    });
+
+    it("says no announce taught one from the env's key alone, and yes from the first announce", async () => {
+        const env = ed25519();
+        const key = createPlatformIdentityKey(env, { stored: keptKey() });
+        await landed();
+        expect(key.announced()).toBe(false);
+        key.learn("not a key");
+        expect(key.announced()).toBe(false);
+        key.learn(env);
+        expect(key.announced()).toBe(true);
     });
 
     it("is replaced by a newer key an announce teaches, which is written once however often it is announced", async () => {

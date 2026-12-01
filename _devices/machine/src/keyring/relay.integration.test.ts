@@ -1,5 +1,6 @@
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { KeyringInboxItem } from "@intentic/sandbox-contract/schemas/keyring";
+import { newSealKeyPair, pqPublicKey, recipientOf, seal } from "@intentic/sandbox-contract/keyring-seal";
 import { createRouterClient, ORPCError } from "@orpc/server";
 import { createHostRouter } from "../device/router.js";
 import { BOX, fakeKeyring, type FakeKeyring, GRANT, KEY_A, NO_KEYRING, POINTER, STATE } from "./keyring-testing.js";
@@ -87,6 +88,20 @@ describe("release and type", () => {
         expect(await keyringRelease(link(), GRANT)).toEqual({ ok: true, sealed: BOX, asked: true });
         expect(keyring.requests).toEqual([{ op: "release", grant: GRANT }]);
         expect(await keyringType(link(), { grant: GRANT })).toMatchObject({ ok: false, code: "guard" });
+    });
+
+    it("carry a post-quantum box through unchanged, and the keyring's post-quantum keys back in its state", async () => {
+        const pair = newSealKeyPair();
+        const hybrid = seal(recipientOf(pair), "a-released-value", { kind: "release", sandbox: SANDBOX, secret: "VPN_PASSWORD", nonce: "A".repeat(22) });
+        const keys = { seal: pair.publicKey, inbox: pair.publicKey, sealPq: pqPublicKey(pair), inboxPq: pqPublicKey(pair) };
+        await keyring.close();
+        keyring = await fakeKeyring({
+            state: () => ({ ok: true, state: { ...STATE, keys }, setUp: true }),
+            shares: () => ({ ok: true, pointers: [] }),
+            release: () => ({ ok: true, sealed: hybrid, asked: false }),
+        });
+        expect(await keyringRelease(link(), GRANT)).toEqual({ ok: true, sealed: hybrid, asked: false });
+        expect((await keyringShares(link())).keyring?.keys).toEqual(keys);
     });
 
     it("refuse with no-keyring where none answers", async () => {

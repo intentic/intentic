@@ -68,10 +68,12 @@ android {
 // The wire examples the sandbox and this app both test against; the unit tests read them from here.
 val goldenWire: File = rootProject.projectDir.resolve("../../_shared/sandbox-contract/golden/phone-wire.json").canonicalFile
 val goldenSeal: File = rootProject.projectDir.resolve("../../_shared/sandbox-contract/golden/keyring-seal.json").canonicalFile
+val goldenCrypto: File = rootProject.projectDir.resolve("../../_shared/sandbox-contract/golden/crypto-suites.json").canonicalFile
 
 tasks.withType<Test>().configureEach {
     systemProperty("intentic.golden.phoneWire", goldenWire.path)
     systemProperty("intentic.golden.keyringSeal", goldenSeal.path)
+    systemProperty("intentic.golden.cryptoSuites", goldenCrypto.path)
 }
 
 dependencies {

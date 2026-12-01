@@ -259,11 +259,12 @@ const STARTERS = new Set([`spawn`, `spawnSync`, `exec`, `execSync`, `execFile`, 
 const CHILD_PROCESS_IMPORT = /import\s+(type\s+)?([^;]*?)\s+from\s+["'](?:node:)?child_process["']/g;
 const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, `\\$&`);
 
-// The locals one file binds to child_process's starters, and the namespaces it binds the module to.
-const bindingsOf = (text) => {
+// The locals one file binds to the `wanted` names a module exports (its import read by `pattern`: the `type` keyword,
+// then the clause), and the namespaces it binds the module to.
+const bindingsOf = (text, pattern = CHILD_PROCESS_IMPORT, wanted = STARTERS) => {
     const named = new Map();
     const namespaces = [];
-    for (const match of text.matchAll(CHILD_PROCESS_IMPORT)) {
+    for (const match of text.matchAll(pattern)) {
         if (match[1] !== undefined) {
             continue;
         }
@@ -283,7 +284,7 @@ const bindingsOf = (text) => {
                 continue;
             }
             const [imported, local = imported] = spec.split(/\s+as\s+/).map((part) => part.trim());
-            if (STARTERS.has(imported)) {
+            if (wanted.has(imported)) {
                 named.set(local, imported);
             }
         }
@@ -446,7 +447,120 @@ const runSettings = {
     },
 };
 
+const TS_SOURCE = /\.(?:[cm]?[jt]sx?|vue)$/u;
+const RUST_SOURCE = /\.rs$/u;
+const KOTLIN_SOURCE = /\.kts?$/u;
+// The suites themselves (the wire contract's protocol/crypto, pq-suite, the phone's hkem/1 port), the writer of the
+// golden vectors that holds the three to one set of bytes, and this table, which spells the shapes.
+const CRYPTO_HOMES =
+    /^(?:_shared\/sandbox-contract\/src\/protocol\/crypto\/|_shared\/pq-suite\/|_devices\/android\/app\/src\/main\/kotlin\/dev\/intentic\/device\/passwords\/Hkem\.kt$|_shared\/sandbox-contract\/scripts\/write-crypto-golden\.mjs$|_tools\/checks\/doors\.rules\.mjs$)/u;
+// A suite and its fixtures stand a peer's classical key up on purpose: test files, testing modules, Rust's tests/ and
+// tests.rs, Gradle's test source sets. A declaration file holds no code.
+const CRYPTO_EXEMPT =
+    /(?:\.(?:test|spec|testing)\.[cm]?[jt]sx?$|(?:^|\/)testing\.[cm]?[jt]s$|\/(?:testing|fixtures?)\/|(?:^|\/)(?:tests?|androidTest)\/|(?:^|\/)tests?\.rs$|_tests?\.rs$|\.d\.[cm]?ts$)/u;
+// A module whose whole job is public-key cryptography, named in a string after `from`, `import` or `require(`.
+const PK_MODULE = String.raw`["'\x60](@noble\/(?:curves|post-quantum|ed25519|ed448|secp256k1)|tweetnacl(?:-[\w-]+)?|libsodium(?:-[\w-]+)?|sodium-(?:native|plus)|elliptic|node-forge|web-push)(?:\/[^"'\x60]*)?["'\x60]`;
+const SUITES = `hkem/1 encrypts to a key and hsig/1 signs, each with a post-quantum half`;
+
+const NODE_CRYPTO_IMPORT = /import\s+(type\s+)?([^;]*?)\s+from\s+["'](?:node:)?crypto["']/g;
+const ONE_SHOT = new Set([`sign`, `verify`]);
+
+// node:crypto's one-shot `sign` and `verify` are public-key whatever they are handed (Ed25519 with no hash, RSA, ECDSA
+// or DSA with one), so every call counts, under whatever local name or namespace the file imported them by.
+const nodeCryptoSignatures = (code) => {
+    const { named, namespaces } = bindingsOf(code, NODE_CRYPTO_IMPORT, ONE_SHOT);
+    const why = (imported) => `node:crypto's ${imported} is a classical signature alone (Ed25519, RSA or ECDSA): ${SUITES}`;
+    const found = [...named].flatMap(([local, imported]) =>
+        [...code.matchAll(new RegExp(String.raw`(?<![\w$.])${escaped(local)}\s*\(`, `g`))].map((match) => ({ index: match.index, why: why(imported) })),
+    );
+    for (const namespace of namespaces) {
+        for (const match of code.matchAll(new RegExp(String.raw`(?<![\w$.])${escaped(namespace)}\.(sign|verify)\s*\(`, `g`))) {
+            found.push({ index: match.index, why: why(match[1]) });
+        }
+    }
+    return found;
+};
+
+// EVERY PUBLIC-KEY USE TAKES A NAMED SUITE (docs/architecture/cryptography.md, rule 1): hkem/1 to encrypt to a key or
+// agree one, hsig/1 to sign, hsig-root/1 for a key that anchors others. A curve alone falls to a quantum computer and a
+// post-quantum scheme alone rests on younger assumptions; each suite takes both, in one home per language that the
+// golden vectors hold to the same bytes. A raw primitive anywhere else is how a classical-only key comes back.
+//
+// Refused outside those homes, tests and the golden writer, read by shape with comments blanked:
+//   1. TypeScript and JavaScript: node:crypto making a curve's or RSA's key pair, agreeing a key (`diffieHellman`,
+//      ECDH), signing or verifying one-shot with no hash (Ed25519) or an RSA/ECDSA hash, `createSign`/`createVerify`,
+//      RSA encryption; WebCrypto asked for an ECDH, ECDSA, X25519, Ed25519 or RSA key; and a value import of a
+//      public-key library (@noble/curves, @noble/post-quantum, tweetnacl, libsodium, elliptic, node-forge, web-push).
+//   2. Rust: ring's and aws-lc-rs's agreement, signature, kem and rsa modules, and the dalek, RustCrypto curve and
+//      post-quantum crates by path.
+//   3. Kotlin: BouncyCastle's agreements, signers and post-quantum classes, and JCA's KeyAgreement, KeyPairGenerator,
+//      Signature and RSA Cipher.
+// What the world fixes (WebAuthn, ACME and WebPKI, Web Push, Google's and Apple's JWTs, SSH keys, Windows Hello,
+// minisign, a version-1 form still read or written for an older peer) says so at the site with
+// `// allow(crypto-primitives): <why>` (rule 7).
+const cryptoPrimitives = {
+    roots: [],
+    subjects: (path) => (TS_SOURCE.test(path) || RUST_SOURCE.test(path) || KOTLIN_SOURCE.test(path)) && !CRYPTO_HOMES.test(path) && !CRYPTO_EXEMPT.test(path),
+    comments: `code`,
+    find: (code, path) => (TS_SOURCE.test(path) ? nodeCryptoSignatures(code) : []),
+    sort: true,
+    patterns: [
+        {
+            reach: /\bgenerateKeyPair(?:Sync)?\(\s*["'`](x25519|ed25519|x448|ed448|ec|rsa|rsa-pss|dsa|dh)["'`]/gu,
+            within: (path) => TS_SOURCE.test(path),
+            why: ([, type]) => `node:crypto makes a classical ${type} key pair alone: ${SUITES}`,
+        },
+        {
+            reach: /\b(?:diffieHellman|createECDH|createDiffieHellman(?:Group)?|getDiffieHellman)\(/gu,
+            within: (path) => TS_SOURCE.test(path),
+            why: ([call]) => `${call.slice(0, -1)} agrees a classical key alone: hkem/1 agrees one with ML-KEM-1024 beside X25519`,
+        },
+        {
+            reach: /\b(?:create(?:Sign|Verify)|(?:public|private)(?:Encrypt|Decrypt))\(/gu,
+            within: (path) => TS_SOURCE.test(path),
+            why: ([call]) => `${call.slice(0, -1)} is RSA or ECDSA alone: ${SUITES}`,
+        },
+        {
+            reach: /\bsubtle\??\.(?:generateKey|deriveBits|deriveKey|importKey|unwrapKey)\s*\([^;]{0,400}?["'`](ECDH|ECDSA|X25519|X448|Ed25519|Ed448|RSA-OAEP|RSA-PSS|RSASSA-PKCS1-v1_5)["'`]/gu,
+            within: (path) => TS_SOURCE.test(path),
+            why: ([, algorithm]) => `WebCrypto's ${algorithm} is classical alone: ${SUITES}`,
+        },
+        {
+            // A static import or re-export that is not type-only, a bare import, a dynamic import and a require.
+            reach: new RegExp(String.raw`\b(?:import|export)\s+(?!type\s)[^;]*?\bfrom\s*${PK_MODULE}|\bimport\s*${PK_MODULE}|\b(?:import|require)\s*\(\s*${PK_MODULE}`, `gu`),
+            within: (path) => TS_SOURCE.test(path),
+            why: (match) => `${match[1] ?? match[2] ?? match[3]} is public-key cryptography by hand: take hkem/1 or hsig/1 from @intentic/sandbox-contract's protocol/crypto`,
+        },
+        {
+            reach: /\b(ring|aws_lc_rs)::(?:unstable::)?(agreement|signature|kem|rsa)\b|\b(ring|aws_lc_rs)::\{[^;]*?\b(agreement|signature|kem|rsa)\b/gu,
+            within: (path) => RUST_SOURCE.test(path),
+            why: (match) => `${match[1] ?? match[3]}::${match[2] ?? match[4]} is one half of a suite at most: pq-suite's hkem, hsig and hsig_root take both`,
+        },
+        {
+            reach: /\b(x25519_dalek|ed25519_dalek|curve25519_dalek|ml_kem|ml_dsa|slh_dsa|p256|p384|p521|k256|rsa|ecdsa|ed25519|ed448|minisign_verify|pqcrypto_\w+|oqs)::/gu,
+            within: (path) => RUST_SOURCE.test(path),
+            why: ([, crate]) => `the ${crate} crate is one half of a suite at most: pq-suite's hkem, hsig and hsig_root take both`,
+        },
+        {
+            // A class, not a constant: `MLKEMGenerator`, never `MLKEM_SEED_BYTES`.
+            reach: /\b(X25519Agreement|X448Agreement|ECDHC?BasicAgreement|Ed25519(?:ctx|ph)?Signer|Ed448(?:ph)?Signer|ECDSASigner|RSAEngine|(?:Hash)?(?:MLKEM|MLDSA|SLHDSA)[A-Z][a-z]\w*)\b/gu,
+            within: (path) => KOTLIN_SOURCE.test(path),
+            why: ([, name]) => `BouncyCastle's ${name} is one half of a suite at most: the phone's hkem/1 is passwords/Hkem.kt`,
+        },
+        {
+            reach: /\b(KeyAgreement|KeyPairGenerator|Signature)\.getInstance\(|\bCipher\.getInstance\(\s*"RSA/gu,
+            within: (path) => KOTLIN_SOURCE.test(path),
+            why: (match) => `JCA's ${match[1] ?? `RSA Cipher`} is a classical primitive alone: the phone's hkem/1 is passwords/Hkem.kt`,
+        },
+    ],
+    report: {
+        heading: `a public-key primitive outside the named suites (docs/architecture/cryptography.md, rule 1): take hkem/1 to encrypt to a key and hsig/1 (hsig-root/1 for a root) to sign, from protocol/crypto in @intentic/sandbox-contract, pq-suite in Rust or Hkem.kt on the phone, or say at the site what fixes the algorithm (rule 7) with \`// allow(crypto-primitives): <why>\``,
+        vouched: ({ files }) => `${files} source files outside the suites: every public-key use takes hkem/1, hsig/1 or hsig-root/1, or says what fixes its algorithm`,
+    },
+};
+
 const RULES = {
+    "crypto-primitives": cryptoPrimitives,
     "clipboard-tiers": clipboardTiers,
     "modifier-tiers": modifierTiers,
     "format-tiers": formatTiers,

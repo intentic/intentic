@@ -38,7 +38,9 @@ class PasswordsAuthActivity : AppCompatActivity() {
             return refuse("Pair this phone with your sandbox first.")
         }
         val keys = Graph.passwords.phoneKeys.load(this, pairing.id, android.os.Build.MODEL)
-        val fill = PhoneFillRequest.build(keys.deviceId, origin, usernameHint)
+        // Until that keyring has answered hybrid, a keyring that showed its post-quantum key is told the phone's.
+        val offerPq = Graph.passwords.inboxKey(keyringDevice)?.pq != null && !Graph.passwords.settings.sealsHybrid(keyringDevice)
+        val fill = PhoneFillRequest.build(keys.deviceId, origin, usernameHint, if (offerPq) keys.sealPq else null)
         val executor: Executor = ContextCompat.getMainExecutor(this)
         val prompt = BiometricPrompt(
             this,
@@ -99,9 +101,14 @@ class PasswordsAuthActivity : AppCompatActivity() {
             is PasswordsClient.Result.Ok -> {
                 val nonce = fill.getString("nonce")
                 val password = try {
-                    Seal.unseal(keys.seal, answer.value.sealed, Seal.phoneAad(keys.deviceId, nonce))
+                    Seal.unseal(keys.seal, answer.value.sealed, Seal.phoneAad(keys.deviceId, nonce), hybridOnly = Graph.passwords.settings.sealsHybrid(keyringDevice))
+                } catch (error: Seal.DowngradeException) {
+                    return runOnUiThread { refuse("Your computer answered without post-quantum protection, which it has used before, so the answer was not used.") }
                 } catch (error: Exception) {
                     return runOnUiThread { refuse("The answer from your computer could not be opened.") }
+                }
+                if (answer.value.sealed.hybrid) {
+                    Graph.passwords.settings.setSealsHybrid(keyringDevice)
                 }
                 val presentation = RemoteViews(packageName, R.layout.autofill_chip).apply {
                     setTextViewText(R.id.autofill_label, "Fill with Intentic")

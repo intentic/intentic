@@ -29,7 +29,7 @@ const device = (hostId: string, over: Partial<Device> = {}): Device => ({
     card: hostId,
     machineId: `${hostId}-machine`,
     online: true,
-    facts: facts(["sandbox-move"]),
+    facts: facts(["sandbox-move", "sandbox-move-pq"]),
     sandboxes: [],
     ...over,
 });
@@ -141,6 +141,18 @@ describe("refusals before anything moves", () => {
         const refused = refusalOf(await approveMove(deps, ask()));
         expect(refused.type).toBe("unsupported");
         expect(refused.message).toContain("The agent on z440");
+        expect(sent).toEqual([]);
+    });
+
+    it("refuses when either side's ic only moves over the classical channel, naming the one to update", async () => {
+        // An ic from before 2026-12-01 says `sandbox-move` alone and speaks ICMOVE1, which a current ic no longer does.
+        const classical = device("rog", { sandboxes: [TRANSLATIONS], facts: facts(["sandbox-move"]) });
+        const { deps, sent } = fake({ devices: async () => [classical, Z440] });
+        const refused = refusalOf(await approveMove(deps, ask()));
+        expect(refused.type).toBe("unsupported");
+        expect(refused.message).toContain("The agent on rog");
+        expect(refused.message).toContain("post-quantum");
+        expect(refused.message).toContain("intentic-machine upgrade");
         expect(sent).toEqual([]);
     });
 

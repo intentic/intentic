@@ -85,6 +85,23 @@ flowchart LR
   public half (`identityKey`, derived from the private key), which is how a daemon on its owner's machine learns it,
   and a hosted machine also gets it in its environment as `PLATFORM_IDENTITY_KEY`. Whether an assertion opens anything
   is the daemon's decision ([topology.md](../../docs/architecture/topology.md#trust-model)).
+- (2026-12-01) Every token the platform signs has a hybrid version beside its Ed25519 one, signed with hsig/1 (Ed25519
+  and ML-DSA-87) over the same payload under a domain per kind
+  ([hybrid-token.ts](../../_shared/sandbox-contract/src/policy/platform-tokens/hybrid-token.ts)): the assertion `pa2` and the sandbox
+  pass `sp2` with the identity key's twin, the grant `ig2`, the owner ticket `ot2` and the adoption ticket `at2` with
+  the ingress key's. Each twin is `IDENTITY_SIGNING_KEY_PQ` or `INGRESS_SIGNING_KEY_PQ` (a 64-byte seed in base64url)
+  when set, otherwise derived with HKDF from `BETTER_AUTH_SECRET` or `INGRESS_SIGNING_KEY` under a label of its own
+  (`src/token-signing/hybrid-keys.ts`); a seed that is not 64 bytes stops the api at boot. `pnpm --filter @intentic/api pq-keys`
+  prints both public halves (`--new` a fresh seed). Who is handed which (`src/token-signing/platform-tokens.ts`): a daemon's
+  announce names the version-2 tokens it verifies (`tokens`), which its row keeps (`daemonTokens`), and the platform
+  mints `pa2`, `sp2` and `ot2` to a daemon that named them, the classical ones to every other. Every announce is
+  answered with the identity twin's public half (`identityKeyPq`), and a hosted machine gets both twins' in its env
+  (`PLATFORM_IDENTITY_KEY_PQ`, `PLATFORM_PUBLIC_KEY_PQ`). `ig2` waits for the edge (`src/sandbox/edge-grants.ts`, asked
+  at boot and every ten minutes): it is minted only once the edge's `/health` lists `ig2` under `grants` with a
+  `grantKeyPq` equal to the SHA-256 of this platform's own hybrid ingress key, so a mistyped key on the edge leaves the
+  platform minting `ig1` rather than grants nobody accepts. `at2` is minted always, since only this platform reads it,
+  and `at1` is still read for the ten minutes one may live. Every grant and ticket this platform checks is read in
+  either version. `src/sandbox/edge-transports.ts` reads the same `/health` for its transports, on its own clock.
 - The desktop handoff (`src/desktop`) carries a Google ID token for a Google account and none for an email account,
   whose webview asks for identity assertions with the session the one-time token gives it. The app finds a parked
   hand-off its deep link never brought by asking `desktop.pending` with its verifier (sessionless; it returns only the
@@ -117,8 +134,8 @@ flowchart LR
   30 days, beside `activation`, the time to connect. (2026-11-23) The funnel answers no "came back on a later day":
   the platform keeps no visit history (a session's `updatedAt` moves while a tab is merely open, and an expired session
   is deleted), so returns are read from product analytics instead.
-- Reachability is a signed grant. The api holds the Ed25519 private key (`INGRESS_SIGNING_KEY`), the edge holds only
-  the public half, and a deletion record revokes it (`src/sandbox/reachability.ts`). A trigger on `sandbox` records
+- Reachability is a signed grant. The api holds the Ed25519 private key (`INGRESS_SIGNING_KEY`) and its hybrid twin, the
+  edge holds only the public halves, and a deletion record revokes it (`src/sandbox/reachability.ts`). A trigger on `sandbox` records
   the tunnel id of every deleted row and every rotated token (`SandboxTombstone`), and `GET /api/reachability/:id`
   answers 404 for those alone, with `{ "error": "deleted sandbox", "deleted": true }`; an id with neither a row nor a
   record answers 200 with `known: false`. (2026-10-02) Deleting the row used to be the revocation, which made a database

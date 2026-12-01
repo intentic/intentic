@@ -9,16 +9,27 @@ clap = { version = "4", features = ["derive", "env"] }
 # ureq already parses with this, so naming it here costs no bytes — and the alternative for the one host
 # comparison in platform.rs is the `url` crate, whose idna tables a binary downloaded on every run would feel.
 http = "1"
-ureq = { version = "3", features = ["json"] }
+# Without its `rustls` feature, which names ring as the provider: ic installs rustls's aws-lc-rs below as the
+# process's provider first thing (src/tls.rs), and every agent takes it from there.
+ureq = { version = "3", default-features = false, features = ["json", "gzip", "rustls-no-provider", "rustls-webpki-roots"] }
+# aws-lc-rs with the hybrid post-quantum X25519MLKEM768 offered first (_shared/relay's README says why), for ureq's
+# HTTPS and the engine's named-pipe relay (src/engine/relay.rs). aws-lc-sys builds with the C compiler alone on every
+# target build-ic.sh makes (zig cc, clang-cl under cargo-xwin with its bundled NASM objects): no cmake, no NASM.
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "prefer-post-quantum", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 # The at-rest keys ic makes for its sandboxes (sandbox/at_rest.rs) are 32 bytes straight from the operating system's random
 # source. tempfile already builds this crate on every platform ic runs on, so naming it adds no crate and no bytes.
 getrandom = "0.4"
-# The screen PIN's salted hash and its constant-time check (os/lock.rs). ureq's rustls already builds ring, so naming it
-# adds no crate and no bytes.
-ring = "0.17"
+# The screen PIN's salted hash and its constant-time check (os/lock.rs), the backup's sealed at-rest key
+# (sandbox/backup_seal.rs) and a move's channel (sandbox/device_move/wire.rs). rustls already builds it, so naming it
+# adds no crate.
+aws-lc-rs = "1"
+# hkem/1 (X25519 + ML-KEM-1024, docs/architecture/cryptography.md) for a move's handshake (sandbox/device_move/wire.rs),
+# the same bytes the TypeScript suites make. On the aws-lc-rs above, so it adds no crate; by path, so every build of ic
+# needs the repository's `_shared/pq-suite` beside `_hosts/ic` (each one builds from a whole checkout).
+pq-suite = { path = "../../_shared/pq-suite" }
 tempfile = "3"
 # The time-limited capture the desktop app shares with this binary (bounded/src/lib.rs says why there is one).
 intentic-bounded = { path = "bounded" }
@@ -33,16 +44,19 @@ wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 # sway's IPC, shared with the desktop app's shell: the screen service holds sandbox windows to their rules (os/screen.rs).
 intentic-sway-ipc = { path = "sway-ipc" }
 
-# The engine's named-pipe relay (src/engine/relay.rs) speaks TLS to the engine with its client certificate. ureq already
-# builds this rustls with ring, so naming it here adds no crate and no bytes.
-[target.'cfg(windows)'.dependencies]
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-
 # The bootstrap shims download this binary on EVERY run, so size is user-visible; thin LTO + strip for the
 # same build-time/size trade the desktop crate settled on (its Cargo.toml carries the measurements).
 [profile.release]
 strip = true
 lto = "thin"
+
+# aws-lc-sys built for size, which its build script reads as OPENSSL_SMALL: the same outputs from generic code in place of
+# precomputed tables and AVX-512 routines (2026-12-01, x86_64-linux-gnu release: 8,804,576 bytes on ring, 10,943,680 on
+# aws-lc-rs at the default level, 9,420,184 with this). P-256 and P-384 run two to three times slower, which a CLI making
+# a few handshakes never feels; the edge and netd keep the fast build. Windows links prebuilt NASM objects this leaves as
+# they are, so only its C code shrinks there.
+[profile.release.package.aws-lc-sys]
+opt-level = "s"
 
 # `bounded`, `docker-host` and `sway-ipc` are crates of their own because the desktop app depends on them too; members
 # here so they share this crate's lock and target directory, and `cargo test --workspace` / `cargo fmt --all` reach them.

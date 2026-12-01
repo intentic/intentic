@@ -8,7 +8,6 @@ import {
     type AuthorizeOptions,
     type Authorizer,
     createAuthorizer,
-    identityAssertionVerifier,
     type IdTokenVerifier,
     fileMembersStore,
     fileOwnerStore,
@@ -19,12 +18,11 @@ import {
     ownerResetCommand,
     type OwnerStore,
     OwnerUnreadableError,
-    ownerTicketVerifier,
     type PasskeyPolicy,
     type Proof,
     type ProvenCaller,
 } from "./auth.js";
-import { assertionsPossible, authEnabled } from "./auth-enabled.js";
+import { authEnabled } from "./auth-enabled.js";
 import { fileBrowserAccess } from "./browser-access.js";
 import { allowedOriginsOf, originAllowedBy } from "./browser-origins.js";
 import { type AuthConnections, createAuthConnections } from "./connections.js";
@@ -33,6 +31,8 @@ import { createPasskeyCeremonies, filePasskeys, type PasskeyCeremonies, passkeys
 import { fencedMembers } from "../org/org-roster.js";
 import type { OrgPolicyHolder } from "../org/org-policy.js";
 import { createPlatformIdentityKey, fileIdentityKey, type PlatformIdentityKey } from "./platform/platform-identity-key.js";
+import { createPlatformHybridKey, fileHybridKey, type PlatformHybridKey } from "./platform/platform-hybrid-key.js";
+import { platformProofsOf } from "./platform/platform-proofs.js";
 import { createSessions, type MintedSession } from "./session.js";
 import { type ControlTokens, controlTokensDocument, fileControlTokens, minterBound } from "./tokens/control-tokens.js";
 import { type DoorTokens, doorTokensDocument, fileDoorTokens } from "./tokens/door-tokens.js";
@@ -89,6 +89,8 @@ export interface AuthSlice {
     readonly ownerEmail: () => Promise<string | undefined>;
     // The platform's identity key the authorizer verifies assertions with; the announcer hands it each key it is answered.
     readonly platformIdentityKey: PlatformIdentityKey;
+    // Its hsig/1 twin, for `pa2` and `sp2`, handed on the same way; once an announce has, `pa1` and `sp1` are refused.
+    readonly platformHybridKey: PlatformHybridKey;
     // The owner's guard on previews, and the passes members open them with (auth/previews/preview-guard.ts).
     readonly previewGuards: PreviewGuards;
     // When set, the daemon verifies the bearer on every route but /health and emits CORS; unset means loopback.
@@ -215,7 +217,7 @@ export const createAuthSlice = (
     const browserAccess = fileBrowserAccess(join(config.historyRoot, "browser-access-disabled"));
     // The env's key, else the newest an announce taught before a restart, kept on /history (platform-identity-key.ts).
     const platformIdentityKey = createPlatformIdentityKey(config.platform.identityKey, { stored: fileIdentityKey(config.historyRoot), logger });
-    const sandboxId = sandboxIdFromToken(config.connectToken) ?? "";
+    const platformHybridKey = createPlatformHybridKey(config.platform.identityKeyPq, { stored: fileHybridKey(config.historyRoot), logger });
     const authorizer = authEnabled(config)
         ? createAuthorizer({
                   verify: config.google.clientId !== "" ? createGoogleVerifier(config.google.clientId) : noGoogle,
@@ -226,13 +228,10 @@ export const createAuthSlice = (
                   browserAccess,
                   ...(config.connectToken !== "" ? { connectToken: config.connectToken } : {}),
                   ...(config.owner.email !== "" ? { expectedOwner: config.owner.email } : {}),
-                  // Hosted machines only: the provisioner sets the platform's key, checked against this sandbox's id.
-                  ...(config.platform.publicKey !== "" && config.connectToken !== ""
-                      ? { ownerTicket: ownerTicketVerifier(config.platform.publicKey, sandboxId) }
-                      : {}),
-                  // The platform's identity assertion: on a hosted machine for anyone on the roster, elsewhere only for
-                  // the owner who bound with one and the members the owner opted in (auth.ts `assertionsForAnyone`).
-                  identityAssertion: assertionsPossible(config) ? identityAssertionVerifier({ key: platformIdentityKey.settled, sandboxId }) : undefined,
+                  // The platform's owner ticket (hosted machines only) and identity assertion: on a hosted machine for anyone on
+                  // the roster, elsewhere only for the owner who bound with one and the members the owner opted in (auth.ts
+                  // `assertionsForAnyone`).
+                  ...platformProofsOf(config, { identity: platformIdentityKey, hybrid: platformHybridKey }),
                   assertionsForAnyone: config.sandbox.vm,
               })
         : undefined;
@@ -273,6 +272,7 @@ export const createAuthSlice = (
         ),
         ownerEmail: () => ownerStore.read(),
         platformIdentityKey,
+        platformHybridKey,
         previewGuards: createPreviewGuards({
             store: filePreviewGuardStore(join(authRootOf({ agentAuthDir: config.agentAuthDir, workspaceRoot }), previewGuardDocument.path)),
             key: filePreviewPassKey(join(config.historyRoot, "preview-pass.key")),

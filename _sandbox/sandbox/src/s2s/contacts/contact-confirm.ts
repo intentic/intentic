@@ -1,4 +1,4 @@
-import { type ResolvedAddress, speaksS2s, verifyIdentity } from "@intentic/sandbox-contract/s2s";
+import { protocolProblem, type ResolvedAddress, verifyIdentity } from "@intentic/sandbox-contract/s2s";
 import type { S2sRefusalCode, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 
 // A DOCUMENT A SANDBOX POSTED ABOUT ITSELF, CONFIRMED (docs/architecture/messages.md, "Two ways to make one"): what every
@@ -15,14 +15,15 @@ export interface ConfirmRefusal {
 
 const refusal = (status: ConfirmRefusal["status"], code: S2sRefusalCode, refused: string): ConfirmRefusal => ({ refused, status, code });
 
-/** The posted document's own problem: it does not verify, does not speak s2s/1, or is this sandbox's own. */
+/** The posted document's own problem: it does not verify, does not speak s2s/2 (one still on s2s/1 is told it needs an update), or is this sandbox's own. */
 export const postedDocumentProblem = (document: SandboxIdentity, ours: SandboxIdentity): ConfirmRefusal | undefined => {
     const check = verifyIdentity(document);
     if (!check.ok) {
         return refusal(400, "malformed", `that identity does not verify: ${check.reason}`);
     }
-    if (!speaksS2s(document)) {
-        return refusal(400, "malformed", "that identity does not speak s2s/1");
+    const protocol = protocolProblem(document);
+    if (protocol !== undefined) {
+        return refusal(400, "malformed", protocol);
     }
     return document.fingerprint === ours.fingerprint ? refusal(400, "malformed", "that is this sandbox") : undefined;
 };

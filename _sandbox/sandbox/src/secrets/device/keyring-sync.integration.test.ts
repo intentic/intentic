@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { KeyringSyncItem } from "@intentic/sandbox-contract/schemas/keyring";
-import { keyFingerprint, seal } from "@intentic/sandbox-contract/keyring-seal";
+import { keyFingerprint, pqPublicKey, seal } from "@intentic/sandbox-contract/keyring-seal";
 import { createKeyringSync, intoMailbox, KeyringPairRefused, MAILBOX_CAP } from "./keyring-sync.js";
 import { fakeDevices, fakeKeyring } from "./keyring.testing.js";
 
@@ -25,7 +25,7 @@ const itemFrom = (from: string, to: string, revision: number): KeyringSyncItem =
     from,
     to,
     revision,
-    sealed: seal(to, `entries at ${String(revision)}`, { kind: "sync", account: "owner", device: "rog", revision }),
+    sealed: seal({ key: to }, `entries at ${String(revision)}`, { kind: "sync", account: "owner", device: "rog", revision }),
 });
 
 test("the mailbox keeps the newest item per sender and recipient, and at most its cap, dropping the oldest", () => {
@@ -64,6 +64,48 @@ test("pairing asks each keyring to pair with the other, by device and sync key, 
     expect(await sync.pair("rog", "omen")).toEqual({ a: keyFingerprint(rog.keys.sync.publicKey), b: keyFingerprint(omen.keys.sync.publicKey) });
     expect(rog.calls.find((call) => call.procedure === "keyringSyncPair")?.input).toEqual({ peer: { device: "omen", key: omen.keys.sync.publicKey }, self: "rog" });
     expect(omen.calls.find((call) => call.procedure === "keyringSyncPair")?.input).toEqual({ peer: { device: "rog", key: rog.keys.sync.publicKey }, self: "omen" });
+});
+
+test("pairing hands each side the other's post-quantum key, and shows full fingerprints, only when both have one", async () => {
+    const rog = fakeKeyring();
+    const omen = fakeKeyring();
+    rog.syncPq = true;
+    omen.syncPq = true;
+    const sync = createKeyringSync({ devices: () => fakeDevices({ rog, omen }), mailboxPath: await mailboxPath(), logger: { warn: () => {} } });
+    const [rogPq, omenPq] = [pqPublicKey(rog.keys.sync), pqPublicKey(omen.keys.sync)];
+    expect(await sync.pair("rog", "omen")).toEqual({ a: keyFingerprint(rog.keys.sync.publicKey, rogPq), b: keyFingerprint(omen.keys.sync.publicKey, omenPq) });
+    expect(rog.calls.find((call) => call.procedure === "keyringSyncPair")?.input).toEqual({ peer: { device: "omen", key: omen.keys.sync.publicKey, keyPq: omenPq }, self: "rog" });
+    // An older keyring on one side: neither is told a post-quantum key, and both prompts show the classical figures.
+    const old = fakeKeyring();
+    const mixed = createKeyringSync({ devices: () => fakeDevices({ rog, old }), mailboxPath: await mailboxPath(), logger: { warn: () => {} } });
+    expect(await mixed.pair("rog", "old")).toEqual({ a: keyFingerprint(rog.keys.sync.publicKey), b: keyFingerprint(old.keys.sync.publicKey) });
+    expect(old.calls.find((call) => call.procedure === "keyringSyncPair")?.input).toEqual({ peer: { device: "rog", key: rog.keys.sync.publicKey }, self: "old" });
+    expect(rog.calls.findLast((call) => call.procedure === "keyringSyncPair")?.input).toEqual({ peer: { device: "old", key: old.keys.sync.publicKey }, self: "rog" });
+});
+
+test("an exchange completes a pair made before post-quantum keys, before collecting what the keyring sends", async () => {
+    const rog = fakeKeyring();
+    const omen = fakeKeyring();
+    rog.syncPq = true;
+    omen.syncPq = true;
+    rog.peers = [{ device: "omen", key: omen.keys.sync.publicKey, pairedAt: 1 }];
+    const sync = createKeyringSync({ devices: () => fakeDevices({ rog, omen }), mailboxPath: await mailboxPath(), logger: { warn: () => {} } });
+    await sync.exchange("omen");
+    await sync.exchange("rog");
+    const procedures = rog.calls.map((call) => call.procedure);
+    expect(procedures.indexOf("keyringSyncPair")).toBeLessThan(procedures.indexOf("keyringSyncOutbox"));
+    expect(rog.calls.find((call) => call.procedure === "keyringSyncPair")?.input).toEqual({
+        peer: { device: "omen", key: omen.keys.sync.publicKey, keyPq: pqPublicKey(omen.keys.sync) },
+        self: "rog",
+    });
+    // Once pinned, it is not sent again; and a keyring without one of its own is never sent the field.
+    rog.peers = [{ device: "omen", key: omen.keys.sync.publicKey, pairedAt: 1, keyPq: pqPublicKey(omen.keys.sync) }];
+    omen.syncPq = false;
+    omen.peers = [{ device: "rog", key: rog.keys.sync.publicKey, pairedAt: 1 }];
+    await sync.exchange("rog");
+    await sync.exchange("omen");
+    expect(rog.calls.filter((call) => call.procedure === "keyringSyncPair")).toHaveLength(1);
+    expect(omen.calls.some((call) => call.procedure === "keyringSyncPair")).toBe(false);
 });
 
 test("a keyring that says no, or a computer that is not connected, fails the pairing in words", async () => {

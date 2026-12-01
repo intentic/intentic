@@ -1,9 +1,19 @@
 import { scopeRefusal } from "@intentic/sandbox-contract/protocol/member-reach";
-import { type PassScope, ROUTE_SECRET_HEADER, SANDBOX_PASS_HEADER, type SandboxPass, verifySandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
+import type { HsigPublicKey } from "@intentic/sandbox-contract/crypto";
+import {
+    isSandboxPassPq,
+    type PassScope,
+    ROUTE_SECRET_HEADER,
+    SANDBOX_PASS_HEADER,
+    type SandboxPass,
+    verifySandboxPass,
+    verifySandboxPassPq,
+} from "@intentic/sandbox-contract/sandbox-pass";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Context } from "hono";
 import type { AppEnv } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
+import { refusesClassical } from "../auth/platform/platform-hybrid-key.js";
 import { rosterReader } from "../auth/members/member-caller.js";
 import type { Services } from "../composition.js";
 import { filePairingsStore, type PairingsStore } from "./pairings-store.js";
@@ -11,7 +21,8 @@ import { filePairingsStore, type PairingsStore } from "./pairings-store.js";
 /* ADMISSION AT EVERY PASS-ADMITTED `/account/*` DOOR (2026-11-24, docs/architecture/account-routing.md). In order, so a
  * refusal costs as little as the earliest gate that can say no:
  * 1. the pass: signed by the platform's key (waited for briefly on a sandbox that has not announced yet), addressed to this
- *    sandbox, for this door's scope;
+ *    sandbox, for this door's scope; `sp2` by its hybrid key, and `sp1` only until an announce pins that key (2026-12-01,
+ *    auth/platform/platform-hybrid-key.ts);
  * 2. the sender's minute for that scope: one runaway sandbox buys a minute of one kind of request here, and a sender
  *    guessing pairing secrets buys a handful of guesses;
  * 3. a report: its person is attribution only, kept when the roster here knows them and dropped otherwise;
@@ -38,6 +49,9 @@ export interface RouteAdmitted {
 
 export interface RouteAdmissionDeps {
     readonly identityKey: (waitMs: number) => Promise<string | undefined>;
+    // Its hsig/1 twin, for `sp2`, and whether `sp1` is refused by now; absent, only `sp1` is taken.
+    readonly identityKeyPq?: (waitMs: number) => Promise<HsigPublicKey | undefined>;
+    readonly refusesClassical?: () => boolean;
     // This sandbox's tunnel id.
     readonly self: string | undefined;
     readonly roster: () => Promise<{ readonly callerOf: (email: string) => Caller | undefined }>;
@@ -75,13 +89,25 @@ export const createRouteAdmission = (deps: RouteAdmissionDeps) => {
      * Admits a request at a door of `scope`, or answers the refusal. `wake` is a drop that asks to start a turn;
      * `upgraded` is the pairing upgrade's own door, where a pairing already upgraded still answers its repeat.
      */
-    const admitRoute = async (c: Context<AppEnv>, scope: PassScope, options: AdmitOptions = {}): Promise<RouteAdmitted | Response> => {
+    // The pass the header carries if the platform signed it, by its version; "unready" when the key it needs is not known yet.
+    const passOf = async (token: string): Promise<SandboxPass | undefined | "unready"> => {
+        if (isSandboxPassPq(token)) {
+            const keyPq = await deps.identityKeyPq?.(KEY_WAIT_MS);
+            return keyPq === undefined ? "unready" : verifySandboxPassPq(keyPq, token, now());
+        }
+        if (deps.refusesClassical?.() === true) {
+            return undefined;
+        }
         const key = await deps.identityKey(KEY_WAIT_MS);
-        if (key === undefined || deps.self === undefined) {
+        return key === undefined ? "unready" : verifySandboxPass(key, token, now());
+    };
+
+    const admitRoute = async (c: Context<AppEnv>, scope: PassScope, options: AdmitOptions = {}): Promise<RouteAdmitted | Response> => {
+        const pass = deps.self === undefined ? "unready" : await passOf(c.req.header(SANDBOX_PASS_HEADER) ?? "");
+        if (pass === "unready") {
             return refuse(c, 503, "unready", "this sandbox has not heard from the platform yet, so it cannot check a pass: try again shortly");
         }
-        const pass = verifySandboxPass(key, c.req.header(SANDBOX_PASS_HEADER) ?? "", now());
-        if (pass?.to !== deps.self || pass.scope !== scope) {
+        if (pass === undefined || pass.to !== deps.self || pass.scope !== scope) {
             return refuse(c, 401, "pass", "this pass is not one the platform signed for this sandbox and this door, or it has expired: resolve it again");
         }
         if (limited(`${pass.from}\u0000${scope}`, ROUTE_PER_MINUTE[scope])) {
@@ -134,6 +160,8 @@ export const routeAdmissionOf = (services: Services): AdmitRoute => {
     }
     const admit = createRouteAdmission({
         identityKey: (waitMs) => services.platformIdentityKey.settled(waitMs),
+        identityKeyPq: (waitMs) => services.platformHybridKey.settled(waitMs),
+        refusesClassical: () => refusesClassical(services.platformHybridKey, true),
         self: sandboxIdFromToken(services.config.connectToken),
         roster: rosterReader(() => services),
         pairings: () => filePairingsStore(services.config.historyRoot),

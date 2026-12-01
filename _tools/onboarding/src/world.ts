@@ -39,6 +39,7 @@ const MIGRATE_WITHOUT_BACKUP = `1`;
 // Trial switch: any non-empty value turns it on; off by default, so without this every model list is empty.
 const TRIAL_KEY = `onboarding-trial-key`;
 // A signing key alone hands out setup codes; `.test` is unroutable, so the tunnel dial fails harmlessly.
+// allow(crypto-primitives): the onboarding world's throwaway ingress key: the platform derives its hsig/1 twin from it (hybrid-keys.ts), and `.test` is never dialled
 const INGRESS_SIGNING_KEY = generateKeyPairSync(`ed25519`).privateKey.export({ type: `pkcs8`, format: `pem` }).toString();
 export const SANDBOX_ZONE = `sbx.onboarding.test`;
 const INGRESS_URL = `https://ingress.${SANDBOX_ZONE}`;

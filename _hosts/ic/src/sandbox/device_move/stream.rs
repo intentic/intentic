@@ -219,17 +219,13 @@ impl Watch {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::super::wire::{agree, Keys, Role};
+    use super::super::wire::pair;
     use super::*;
     use std::io::Cursor;
 
     #[test]
     fn a_section_carries_a_processes_output_into_another_process() {
-        let source = Keys::generate().unwrap();
-        let target = Keys::generate().unwrap();
-        let (sp, tp) = (source.public, target.public);
-        let mut sending = agree(source, &tp, Role::Source, "m").unwrap();
-        let mut receiving = agree(target, &sp, Role::Target, "m").unwrap();
+        let (mut sending, mut receiving) = pair("m");
         let mut wire = Vec::new();
         let mut command = Command::new("sh");
         command.args(["-c", "head -c 3000000 /dev/zero | tr '\\0' x"]);
@@ -274,10 +270,7 @@ mod tests {
 
     #[test]
     fn a_failing_reader_is_a_failed_section() {
-        let source = Keys::generate().unwrap();
-        let target = Keys::generate().unwrap();
-        let tp = target.public;
-        let mut sending = agree(source, &tp, Role::Source, "m").unwrap();
+        let (mut sending, _) = pair("m");
         let mut command = Command::new("sh");
         command.args(["-c", "echo partial; echo 'tar: broken' >&2; exit 2"]);
         let error = send(

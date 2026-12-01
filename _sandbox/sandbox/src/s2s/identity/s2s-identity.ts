@@ -3,26 +3,33 @@ import {
     type ExtensionSignDomain,
     formatTxtRecord,
     generateKeySet,
-    hybridSign,
     type RandomBytes,
     type S2sKeySet,
+    type S2sKeySetV2,
     type SignDomain,
-    secretKeysOf,
+    s2sSign,
     signIdentity,
     type TxtAnswer,
     txtRecordName,
+    vouchFor,
 } from "@intentic/sandbox-contract/s2s";
-import type { HybridSig, S2sAttestations, S2sClaims, S2sMe, S2sRecoveryMinted, S2sSandboxVouch, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sAttestations, S2sClaims, S2sMe, S2sRecoveryMinted, S2sSandboxVouchV2, S2sSigV2, SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { JsonFile } from "../../store/json-file.js";
 import { type AttestationRow, attestationChanges, idsOf, openIdentityAttestations, publishable } from "./identity-attestations.js";
-import { type DomainRow, openIdentityDomains, verifiedFor } from "./identity-domains.js";
-import { type IdentityKeys, keySetOf, openIdentityKeys, type StoredKeySet, storedOf } from "./identity-keys.js";
+import { type DomainExpected, type DomainRow, openIdentityDomains, verifiedFor } from "./identity-domains.js";
+import { currentKeySetOf, type IdentityKeys, keySetOf, openIdentityKeys, type StoredKeySet, storedOf, succeeded } from "./identity-keys.js";
 import { domainChanges, keyChanges } from "./identity-changes.js";
 
 // THIS SANDBOX'S S2S IDENTITY (docs/architecture/messages.md, "Identity"): its key set, made on first need; its signed
 // public document, signed again whenever a fact in it changes; its own domains and their TXT checks; rotation and
 // recovery (identity-changes.ts). The one seam the contacts, messages and calls modules reach the keys through: they
 // open and sign with it and never read the key file themselves.
+//
+// The move onto s2s/2 (2026-12-01) is automatic and happens once, on the first need after the update: a sandbox whose
+// current key set is an s2s/1 one makes a fresh s2s/2 set, the s2s/1 set vouching for it (the vouch signed as s2s/1
+// signs, so a contact that pinned the old key follows), retires the old set to `previous` where its seeds keep what was
+// sealed to it, and tells its contacts as any rotation does. Asking a person first was rejected: nothing new may be signed
+// under s2s/1, so a sandbox waiting for a yes could talk to nobody, and the key change is one its contacts accept unasked.
 
 // Who this sandbox is, as the daemon's config says: its id, its name and its host.
 export interface IdentitySelf {
@@ -34,7 +41,7 @@ export interface IdentitySelf {
 // A key change the contacts are told of (`identity.rotated`): the key it replaced, the new document, and who vouched.
 export interface S2sRotation {
     readonly previous: string | undefined;
-    readonly document: SandboxIdentity;
+    readonly document: SandboxIdentityV2;
     readonly by: "key" | "recovery";
 }
 
@@ -47,15 +54,16 @@ export interface IdentityRefusal {
 export const isIdentityRefusal = <T extends object>(value: T | IdentityRefusal): value is IdentityRefusal => "refused" in value;
 
 export interface S2sIdentity {
-    // The current key set, made on first need.
-    readonly current: () => Promise<S2sKeySet>;
+    // The current key set, made on first need: always s2s/2.
+    readonly current: () => Promise<S2sKeySetV2>;
     // This sandbox's own signed document, as GET /s2s/identity serves it.
-    readonly document: () => Promise<SandboxIdentity>;
-    // Every key set an envelope or a session may be sealed to: the current one first, then the kept previous ones.
+    readonly document: () => Promise<SandboxIdentityV2>;
+    // Every key set an envelope or a session may be sealed to: the current one first, then the kept previous ones (an
+    // s2s/1 one among them, whose seeds open what was sealed to it).
     readonly openWith: () => Promise<readonly S2sKeySet[]>;
-    // A hybrid signature under the current key set over the bytes, for what they are (protocol/s2s sign.ts SignDomain), or
+    // An s2s/2 signature under the current key set over the bytes, for what they are (protocol/s2s sign.ts SignDomain), or
     // (2026-11-28) for an extension's record (extension-sign.ts, the `/extension/identity/sign` door).
-    readonly sign: (domain: SignDomain | ExtensionSignDomain, bytes: Uint8Array) => Promise<HybridSig>;
+    readonly sign: (domain: SignDomain | ExtensionSignDomain, bytes: Uint8Array) => Promise<S2sSigV2>;
     // The addresses this sandbox answers to: its host, then the own domains its document lists.
     readonly addresses: () => Promise<readonly string[]>;
     // The Identity section's view.
@@ -86,7 +94,7 @@ export interface S2sIdentity {
         subject: { readonly sandbox: string; readonly address: string; readonly fingerprint: string },
         claims: S2sClaims,
         validUntil: number,
-    ) => Promise<S2sSandboxVouch | IdentityRefusal>;
+    ) => Promise<S2sSandboxVouchV2 | IdentityRefusal>;
 }
 
 export interface IdentityDeps {
@@ -107,14 +115,25 @@ export interface IdentityCore {
     readonly domainsFile: JsonFile<{ domains: DomainRow[] }>;
     readonly attestationsFile: JsonFile<{ attestations: AttestationRow[] }>;
     readonly keys: () => Promise<IdentityKeys & { readonly current: StoredKeySet }>;
-    readonly document: () => Promise<SandboxIdentity>;
+    readonly document: () => Promise<SandboxIdentityV2>;
     readonly me: () => Promise<S2sMe>;
+    // Tells the rotation listeners (S2sIdentity.onRotated) of a key change, and adds one.
+    readonly tell: (rotation: S2sRotation) => void;
+    readonly onRotated: (listener: (rotation: S2sRotation) => void) => () => void;
 }
 
-const domainView = (row: DomainRow, fingerprint: string, host: string): S2sMe["domains"][number] => {
+// What a domain's record must name for the key set stored as current: its key, or the key before it that vouched for it.
+export const domainExpected = (current: StoredKeySet, host: string): DomainExpected => ({
+    fingerprint: current.fingerprint,
+    previous: current.prev?.by === "key" ? current.prev.fingerprint : undefined,
+    host,
+});
+
+const domainView = (row: DomainRow, expected: DomainExpected): S2sMe["domains"][number] => {
+    const { fingerprint, host } = expected;
     const view: S2sMe["domains"][number] = {
         domain: row.domain,
-        verified: verifiedFor(row, fingerprint, host),
+        verified: verifiedFor(row, expected),
         record: { name: txtRecordName(row.domain), value: formatTxtRecord({ fingerprint, host }) },
         claimedAt: row.claimedAt,
     };
@@ -127,30 +146,78 @@ const domainView = (row: DomainRow, fingerprint: string, host: string): S2sMe["d
     return view;
 };
 
+// The keys as they must stand before anything is signed, and the s2s/1 fingerprint moved aside to get there, when one was.
+interface Upgraded {
+    readonly keys: IdentityKeys;
+    readonly from?: string;
+}
+
+// A current s2s/2 set, made on first need, or made now in place of an s2s/1 one, which vouches for it and retires.
+const upgraded = (stored: IdentityKeys, deps: Pick<IdentityDeps, "self" | "now" | "random">): Upgraded => {
+    if (stored.current === undefined) {
+        return { keys: { ...stored, current: storedOf(generateKeySet(deps.random), deps.now()) } };
+    }
+    const outgoing = keySetOf(stored.current);
+    if (outgoing.v === 2) {
+        return { keys: stored };
+    }
+    const at = deps.now();
+    const next = generateKeySet(deps.random);
+    const vouch = vouchFor(deps.self().sandbox, next, { by: "key", keySet: outgoing }, at);
+    return { keys: succeeded(stored, storedOf(next, at, vouch), at), from: outgoing.fingerprint };
+};
+
+const rotationListeners = (deps: Pick<IdentityDeps, "warn">) => {
+    const listeners = new Set<(rotation: S2sRotation) => void>();
+    const tell = (rotation: S2sRotation): void => {
+        for (const listener of listeners) {
+            try {
+                listener(rotation);
+            } catch (error) {
+                deps.warn?.("s2s identity: a rotation listener threw", error instanceof Error ? error : new Error(String(error)));
+            }
+        }
+    };
+    const onRotated = (listener: (rotation: S2sRotation) => void): (() => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+    };
+    return { tell, onRotated };
+};
+
 const createCore = (deps: IdentityDeps): IdentityCore => {
     const keysFile = openIdentityKeys(deps.keysPath);
     const domainsFile = openIdentityDomains(deps.domainsPath);
     const attestationsFile = openIdentityAttestations(deps.attestationsPath);
-    let signed: { readonly key: string; readonly document: SandboxIdentity } | undefined;
+    const { tell, onRotated } = rotationListeners(deps);
+    let signed: { readonly key: string; readonly document: SandboxIdentityV2 } | undefined;
 
-    // The keys with a current set, made under the file's own lock so two first needs make one.
+    // The keys with a current s2s/2 set, made (or moved onto s2s/2) under the file's own lock so two first needs make one.
+    // The contacts hear of a move as of any rotation, once the new document is signed.
     const keys = async (): Promise<IdentityKeys & { readonly current: StoredKeySet }> => {
-        const read = await keysFile.update((stored) =>
-            stored.current === undefined ? { ...stored, current: storedOf(generateKeySet(deps.random), deps.now()) } : stored,
-        );
+        let movedFrom: string | undefined;
+        const read = await keysFile.update((stored) => {
+            const next = upgraded(stored, deps);
+            movedFrom = next.from;
+            return next.keys;
+        });
         const { current } = read;
         if (current === undefined) {
             throw new Error("sandbox-identity.json: no current key set after making one");
+        }
+        if (movedFrom !== undefined) {
+            tell({ previous: movedFrom, document: await document(), by: "key" });
         }
         return { ...read, current };
     };
 
     // Signed again only when a fact it carries changed, so its issuedAt says when it last did.
-    const document = async (): Promise<SandboxIdentity> => {
+    const document = async (): Promise<SandboxIdentityV2> => {
         const stored = await keys();
-        const current = keySetOf(stored.current);
+        const current = currentKeySetOf(stored.current);
         const self = deps.self();
-        const domains = (await domainsFile.read()).domains.filter((row) => verifiedFor(row, current.fingerprint, self.host)).map((row) => row.domain);
+        const expected = domainExpected(stored.current, self.host);
+        const domains = (await domainsFile.read()).domains.filter((row) => verifiedFor(row, expected)).map((row) => row.domain);
         // Those that hold as of now: one that lapsed since the last signing changes the key, so the document is signed again.
         const attestations = publishable((await attestationsFile.read()).attestations, { sandbox: self.sandbox, fingerprint: current.fingerprint, prev: stored.current.prev }, deps.now());
         const facts = { ...self, domains, recovery: stored.recovery?.fingerprint, attestations };
@@ -170,20 +237,21 @@ const createCore = (deps: IdentityDeps): IdentityCore => {
     const me = async (): Promise<S2sMe> => {
         const doc = await document();
         const stored = await keys();
+        const expected = domainExpected(stored.current, doc.host);
         return {
             document: doc,
-            domains: (await domainsFile.read()).domains.map((row) => domainView(row, doc.fingerprint, doc.host)),
+            domains: (await domainsFile.read()).domains.map((row) => domainView(row, expected)),
             recovery: stored.recovery !== undefined,
             previousKeys: stored.previous.length,
         };
     };
 
-    return { deps, keysFile, domainsFile, attestationsFile, keys, document, me };
+    return { deps, keysFile, domainsFile, attestationsFile, keys, document, me, tell, onRotated };
 };
 
 export const createS2sIdentity = (deps: IdentityDeps): S2sIdentity => {
     const core = createCore(deps);
-    const current = async (): Promise<S2sKeySet> => keySetOf((await core.keys()).current);
+    const current = async (): Promise<S2sKeySetV2> => currentKeySetOf((await core.keys()).current);
     return {
         current,
         document: core.document,
@@ -191,7 +259,7 @@ export const createS2sIdentity = (deps: IdentityDeps): S2sIdentity => {
             const stored = await core.keys();
             return [keySetOf(stored.current), ...stored.previous.map(keySetOf)];
         },
-        sign: async (domain, bytes) => hybridSign(domain, bytes, secretKeysOf((await current()).secret)),
+        sign: async (domain, bytes) => s2sSign(domain, bytes, await current()),
         addresses: async () => {
             const doc = await core.document();
             return [doc.host, ...doc.domains];

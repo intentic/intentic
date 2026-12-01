@@ -139,8 +139,8 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
 fn hashed(pin: &[u8], salt: &[u8]) -> String {
     let rounds = NonZeroU32::new(ROUNDS).expect("rounds");
     let mut hash = [0u8; 32];
-    ring::pbkdf2::derive(
-        ring::pbkdf2::PBKDF2_HMAC_SHA256,
+    aws_lc_rs::pbkdf2::derive(
+        aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256,
         rounds,
         salt,
         pin,
@@ -165,7 +165,14 @@ fn matches(stored: &str, pin: &[u8]) -> bool {
     *kind == "pbkdf2-sha256"
         && salt.len() >= 16
         && hash.len() == 32
-        && ring::pbkdf2::verify(ring::pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, pin, &hash).is_ok()
+        && aws_lc_rs::pbkdf2::verify(
+            aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256,
+            rounds,
+            &salt,
+            pin,
+            &hash,
+        )
+        .is_ok()
 }
 
 /// The misses in a row since the last right PIN, and until when (seconds since the epoch) no PIN is checked.
@@ -449,6 +456,15 @@ mod tests {
         assert_eq!(parse_config(&rendered), settings);
         assert_eq!(rendered, "# intentic-lock {\"enabled\":true,\"idleMinutes\":12}\n# idle-minutes 12\nexec_always systemctl --user restart intentic-lock.service\nexec /usr/libexec/intentic-os/screen-lock\n");
         assert_eq!(config(&Settings::default()), "# intentic-lock {\"enabled\":false,\"idleMinutes\":5}\n# idle-minutes 5\nexec_always systemctl --user stop intentic-lock.service\n");
+    }
+
+    // A PIN stored before ic moved from ring to aws-lc-rs (2026-12-01) must still open the screen: PBKDF2-HMAC-SHA256 is
+    // the same bytes in any implementation, and this record was made by another one (Node's OpenSSL).
+    #[test]
+    fn a_pin_hashed_by_another_implementation_matches() {
+        let stored = "pbkdf2-sha256$210000$07070707070707070707070707070707$31c6cfd3be40bce26b4c0a9ccc042d8d3572e052134d3d625197857f868d7ae9";
+        assert_eq!(hashed(b"4821", &[7u8; 16]), stored);
+        assert!(matches(stored, b"4821"));
     }
 
     #[test]

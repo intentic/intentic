@@ -245,7 +245,14 @@ flowchart LR
   read often while a logo is up to 150 KB), and `POST /system/presentation/refresh` asks the platform now, answering
   the copy held with `refreshed: false` when it cannot. The newest identity key an announce taught is kept in
   `/history/platform-identity-key.pem` and read at boot when `PLATFORM_IDENTITY_KEY` is unset, so a daemon restarted
-  during an outage still verifies email-code sign-ins (`auth/platform/platform-identity-key.ts`).
+  during an outage still verifies email-code sign-ins (`auth/platform/platform-identity-key.ts`). (2026-12-01) Its
+  hsig/1 twin (`identityKeyPq`, `PLATFORM_IDENTITY_KEY_PQ` on a hosted machine) is kept the same way in
+  `/history/platform-identity-key-pq.txt` and verifies the platform's hybrid assertion and pass (`pa2`, `sp2`); a hosted
+  machine's `PLATFORM_PUBLIC_KEY_PQ` verifies the hybrid owner ticket (`ot2`). Every announce names those it verifies
+  (`tokens`), and once an announce answer has handed the daemon the twin (or the file says one did), the classical
+  `pa1`, `sp1` and, where it holds the ticket key, `ot1` are refused: rule 5 of
+  [cryptography.md](../../docs/architecture/cryptography.md), decided in one place
+  (`auth/platform/platform-hybrid-key.ts` `refusesClassical`).
 - (2026-11-03) A run on one of the owner's computers (`bin/devices run`, the Run dialog's Run on <device>) builds
   in the owner's own tree, the tree every land writes into, so while its build runs it holds that repository's lands
   (`hosts/runs/run-builds.ts`): a land into it waits (`conversations/land/turn-landing.ts` and `land-by-hand.ts` call
@@ -1584,7 +1591,7 @@ flowchart LR
   `system/` is this container and its link to the platform: boot, resources and memory admission, TLS, listeners and
   the platform client. `sandboxes/` creates other sandboxes on the owner's account, removes them, and (2026-11-11, `sandboxes move`,
   `move-gate.ts`) moves one between two of the owner's computers: resolved from the readings held, refused when either
-  computer lacks `sandbox-move` or "Manage sandboxes", when they are one computer, or when it is this sandbox; then
+  computer lacks `sandbox-move`, `sandbox-move-pq` (its `ic` speaks only the classical channel) or "Manage sandboxes", when they are one computer, or when it is this sandbox; then
   the source's read-only plan, the owner's card naming the size and the downtime, and the two machines' `ic` runs
   copying it to each other end to end encrypted, this daemon carrying only their public keys between the flows and, when
   they cannot dial each other, pumping their ciphertext through two `devices reach` tunnels (`move-relay.ts`); `links/` hands tasks to them and

@@ -367,4 +367,7 @@ export const KEYRING_RESPONSES = {
 export type KeyringResponse<K extends KeyringOp> = z.infer<(typeof KEYRING_RESPONSES)[K]>;
 
 // A line longer than this is not a request any caller makes; the server drops the connection rather than buffer it.
-export const KEYRING_LINE_MAX = 256 * 1024;
+// 16 MiB (2026-12-01, from 256 KiB): a post-quantum box carries 2 KiB more than a classical one, and an import of
+// KEYRING_CAPTURE_BATCH_MAX rows, or a sync delivery of 64 entries, rides one line; at 256 KiB a hybrid import stopped
+// near a hundred rows. Both ends of the pipe are one release whenever a hybrid box crosses it.
+export const KEYRING_LINE_MAX = 16 * 1024 * 1024;

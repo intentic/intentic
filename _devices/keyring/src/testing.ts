@@ -1,15 +1,17 @@
-import type { KeyringGrant, KeyringGrantTarget } from "@intentic/sandbox-contract/schemas/keyring";
-import { grantNonce, type KeyringKeyPair, newSealKeyPair, newSignKeyPair, signGrant } from "@intentic/sandbox-contract/keyring-seal";
+import { createCipheriv, generateKeyPairSync, hkdfSync, type KeyObject, randomBytes, sign as rsaSign } from "node:crypto";
+import type { KeyringGrant, KeyringGrantTarget, KeyringSandboxKeys } from "@intentic/sandbox-contract/schemas/keyring";
+import { grantNonce, type KeyringKeyPair, newSealKeyPair, newSignKeyPair, signGrant, pqPublicKey, signPqPublicKey } from "@intentic/sandbox-contract/keyring-seal";
 import { noAudit, type AuditRecord } from "./audit.js";
 import { BackendReader } from "./backends.js";
-import type { ChoiceNotice, Consent, ConsentRequest, HelloDriver, ValueAnswer, ValueNotice } from "./consent/consent.js";
+import { type ChoiceNotice, type Consent, type ConsentRequest, type HelloDriver, helloConsent, type ValueAnswer, type ValueNotice } from "./consent/consent.js";
 import { Keyring } from "./core.js";
+import type { Dpapi } from "./dpapi.js";
 import type { KeysFile } from "./keys.js";
 import type { EntryRules } from "./protocol.js";
 import type { Runner } from "./run.js";
 import type { Focus } from "./policy.js";
 import type { Place, Seen, Typist } from "./typing/typist.js";
-import type { VaultFile } from "./vault.js";
+import type { HelloV1Wrap, VaultFile } from "./vault.js";
 
 // Fakes for driving a Keyring in a test: a person who answers as told, a focused window that is whatever the test says,
 // a sandbox with its own keys that signs grants, and files kept in memory.
@@ -106,21 +108,31 @@ export interface FakeSandbox {
     readonly sign: KeyringKeyPair;
     readonly seal: KeyringKeyPair;
     readonly grant: (secret: string, target: KeyringGrantTarget, over?: Partial<KeyringGrant>) => { readonly signed: ReturnType<typeof signGrant>; readonly grant: KeyringGrant };
+    // Whether GET /keyring/keys shows its seal key's post-quantum half, as a sandbox from 2026-12-01 on does.
+    showsPq: boolean;
+    // Whether it shows its signing key's post-quantum half (`signPq`) there, and whether its grants carry an hsig/1
+    // signature (`sigPq`), as a sandbox from 2026-12-01 on does for a keyring that lists hsig/1 in `grantSigs`.
+    showsSignPq: boolean;
+    signsPq: boolean;
 }
 
 export const fakeSandbox = (url = "https://a1b2c3d4e5f6.intentic.dev", now: () => number = Date.now): FakeSandbox => {
     const sign = newSignKeyPair();
     const seal = newSealKeyPair();
-    return {
+    const sandbox: FakeSandbox = {
         url,
         sign,
         seal,
+        showsPq: false,
+        showsSignPq: false,
+        signsPq: false,
         grant: (secret, target, over = {}) => {
             const issuedAt = now();
             const grant: KeyringGrant = { v: 1, sandbox: url, secret, target, purpose: "agent", detail: "a test use", nonce: grantNonce(), issuedAt, expiresAt: issuedAt + 60_000, ...over };
-            return { signed: signGrant(sign, grant), grant };
+            return { signed: signGrant(sign, grant, sandbox.signsPq), grant };
         },
     };
+    return sandbox;
 };
 
 export interface Harness {
@@ -130,13 +142,18 @@ export interface Harness {
     readonly files: { vault: VaultFile | undefined; keys: KeysFile | undefined };
     readonly audit: AuditRecord[];
     readonly clock: { now: number };
+    // What the keyring said in the service's log.
+    readonly logged: string[];
 }
 
-export const keyringHarness = (sandboxes: readonly FakeSandbox[], runner?: Runner, hello?: HelloDriver): Harness => {
+// With `hello`, the person is asked as the Windows service asks: Windows Hello first, the passphrase where it cannot
+// answer (consent.ts helloConsent). `dpapi`: the Hello wrap's DPAPI (dpapi.testing.ts); absent, as off Windows.
+export const keyringHarness = (sandboxes: readonly FakeSandbox[], runner?: Runner, hello?: HelloDriver, dpapi?: Dpapi): Harness => {
     const person = fakePerson();
     const window = fakeWindow();
     const files: Harness["files"] = { vault: undefined, keys: undefined };
     const audit: AuditRecord[] = [];
+    const logged: string[] = [];
     const clock = { now: Date.now() };
     const keyring = new Keyring({
         vault: {
@@ -156,12 +173,24 @@ export const keyringHarness = (sandboxes: readonly FakeSandbox[], runner?: Runne
                 return Promise.resolve();
             },
         },
-        consent: hello === undefined ? person.consent : { ...person.consent, hello },
+        consent: hello === undefined ? person.consent : helloConsent(hello, person.consent),
         typist: window.typist,
         backends: new BackendReader(runner ?? (() => Promise.reject(new Error("no password manager in this test")))),
         fetchKeys: (url) => {
             const sandbox = sandboxes.find((candidate) => candidate.url === url);
-            return sandbox === undefined ? Promise.reject(new Error("no such sandbox")) : Promise.resolve({ sign: sandbox.sign.publicKey, seal: sandbox.seal.publicKey });
+            if (sandbox === undefined) {
+                return Promise.reject(new Error("no such sandbox"));
+            }
+            const sealPq = pqPublicKey(sandbox.seal);
+            const signPq = signPqPublicKey(sandbox.sign);
+            const keys: KeyringSandboxKeys = { sign: sandbox.sign.publicKey, seal: sandbox.seal.publicKey };
+            if (sandbox.showsPq && sealPq !== undefined) {
+                keys.sealPq = sealPq;
+            }
+            if (sandbox.showsSignPq && signPq !== undefined) {
+                keys.signPq = signPq;
+            }
+            return Promise.resolve(keys);
         },
         audit: (record) => {
             audit.push(record);
@@ -172,8 +201,10 @@ export const keyringHarness = (sandboxes: readonly FakeSandbox[], runner?: Runne
         version: "0.0.0-test",
         helloCredential: "intentic-keyring-test",
         scrypt: TEST_SCRYPT,
+        dpapi,
+        log: (message) => logged.push(message),
     });
-    return { keyring, person, window, files, audit, clock };
+    return { keyring, person, window, files, audit, clock, logged };
 };
 
 export const passwordRules = (over: Partial<EntryRules> = {}): EntryRules => ({
@@ -187,17 +218,47 @@ export const passwordRules = (over: Partial<EntryRules> = {}): EntryRules => ({
     ...over,
 });
 
-// Windows Hello that signs every challenge with the same fixed signature, as a TPM's deterministic RSA key does.
-export const fakeHello = (signature: Buffer = Buffer.alloc(256, 7)): HelloDriver & { readonly enrolled: string[] } => {
+// The RSA-2048 key a fake Hello signs with: one for every fake in a run, since making one takes a moment.
+let helloKeys: { readonly privateKey: KeyObject; readonly publicKey: KeyObject } | undefined;
+// allow(crypto-primitives): Windows Hello signs with RSA-2048 PKCS#1 v1.5, outside our control (cryptography.md rule 7)
+export const helloTestKeys = (): { readonly privateKey: KeyObject; readonly publicKey: KeyObject } => (helloKeys ??= generateKeyPairSync("rsa", { modulusLength: 2048 }));
+
+export interface FakeHello extends HelloDriver {
+    readonly enrolled: string[];
+    // Its public key as Hello hands it over (SubjectPublicKeyInfo, DER, base64): what a vault pins.
+    readonly publicKey: string;
+    // The signature it makes over `challenge`.
+    readonly signatureOver: (challenge: string) => Buffer;
+}
+
+// Windows Hello as a TPM's key answers: RSASSA-PKCS1-v1_5 with SHA-256, deterministic, so the same challenge always
+// gives the same signature. `keys`: another credential's (a Hello reset), where a test needs one.
+export const fakeHello = (keys: { readonly privateKey: KeyObject; readonly publicKey: KeyObject } = helloTestKeys()): FakeHello => {
     const enrolled: string[] = [];
+    const publicKey = keys.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+    const signatureOver = (challenge: string): Buffer => rsaSign("sha256", Buffer.from(challenge, "base64url"), keys.privateKey);
     return {
         enrolled,
+        publicKey,
+        signatureOver,
         available: () => Promise.resolve(true),
-        enrol: (credential) => {
+        enrol: (credential, challenge) => {
             enrolled.push(credential);
-            return Promise.resolve({ ok: true, value: { signature, publicKey: "AAAA" } });
+            return Promise.resolve({ ok: true, value: { signature: signatureOver(challenge), publicKey } });
         },
-        sign: () => Promise.resolve({ ok: true, value: signature }),
+        sign: (_credential, challenge) => Promise.resolve({ ok: true, value: signatureOver(challenge) }),
         verify: () => Promise.resolve({ ok: true, value: true }),
     };
+};
+
+// A `hello` wrap exactly as a keyring before 2026-12-01 wrote it, which vault.ts still reads: frozen here rather than
+// derived from the reader, since what it stands for is files already written.
+export const helloV1Wrap = (vaultKey: Buffer, enrolment: { readonly credential: string; readonly challenge: string; readonly signature: Buffer; readonly publicKey?: string }): HelloV1Wrap => {
+    const wrapKey = Buffer.from(hkdfSync("sha256", enrolment.signature, Buffer.from(enrolment.challenge, "base64url"), Buffer.from("intentic-keyring/hello/v1", "utf8"), 32));
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", wrapKey, iv);
+    cipher.setAAD(Buffer.from("intentic-keyring/wrap/v1/hello", "utf8"));
+    const data = Buffer.concat([cipher.update(vaultKey), cipher.final()]);
+    const wrap: HelloV1Wrap = { method: "hello", credential: enrolment.credential, challenge: enrolment.challenge, iv: iv.toString("base64url"), tag: cipher.getAuthTag().toString("base64url"), data: data.toString("base64url") };
+    return enrolment.publicKey === undefined ? wrap : { ...wrap, publicKey: enrolment.publicKey };
 };

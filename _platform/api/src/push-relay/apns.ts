@@ -38,6 +38,7 @@ const signProviderToken = (keyPem: string, keyId: string, teamId: string): strin
     const header = base64url(JSON.stringify({ alg: "ES256", kid: keyId, typ: "JWT" }));
     const payload = base64url(JSON.stringify({ iss: teamId, iat: Math.floor(Date.now() / 1000) }));
     const input = `${header}.${payload}`;
+    // allow(crypto-primitives): an APNs provider token is ES256, which Apple fixes
     const signature = createSign("SHA256")
         .update(input)
         .sign({ key: createPrivateKey(keyPem), dsaEncoding: "ieee-p1363" });

@@ -1,12 +1,14 @@
 import { sandboxSubdomain } from "@intentic/sandbox-contract/ids/hostnames";
-import { mintReachabilityGrant } from "@intentic/sandbox-contract/ingress-contract";
+import { mintReachabilityGrant, mintReachabilityGrantPq } from "@intentic/sandbox-contract/ingress-contract";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import type { Config } from "../config.js";
 import { decryptSecret } from "../crypto.js";
+import { ingressSigningKeyPqOf } from "../token-signing/hybrid-keys.js";
+import { edgeVerifiesHybridGrants } from "./edge-grants.js";
 
 // Reachability is a signed claim, not provisioned state: every public hostname carries its sandbox's 12-hex id, so
-// ownership is a parse the ingress does per request, and the only thing to mint is proof of identity (an Ed25519-signed
-// grant, ingress-contract.ts). Two synchronous, prisma-free functions; revocation is just the row's deletion.
+// ownership is a parse the ingress does per request, and the only thing to mint is proof of identity (a signed grant,
+// ingress-contract.ts). Two synchronous, prisma-free functions; revocation is just the row's deletion.
 
 // Off entirely without both a signing key and a url: a grant with nowhere to present it, or an address with no grant,
 // both fail identically. Empty is a valid off-state (dev, self-host with no ingress), not misconfiguration.
@@ -29,9 +31,13 @@ export interface Reachability {
 
 // The grant a sandbox presents on the tunnel upgrade. Idempotent for free: it signs the sandbox's own id, so every call
 // makes the same claim (bytes differ only in a meaningless `iat`). `?? ''`, not the row's cuid, which isn't a tunnel id;
-// the contract itself refuses an empty string.
-export const grantFor = (config: Config, connectToken: string): string =>
-    mintReachabilityGrant(config.ingress.signingKey, sandboxIdFromToken(connectToken) ?? ``, Date.now());
+// the contract itself refuses an empty string. `ig2` once the edge says it verifies one with this platform's key
+// (edge-grants.ts), `ig1` until then; the edge takes both.
+export const grantFor = (config: Config, connectToken: string): string => {
+    const hybrid = edgeVerifiesHybridGrants() ? ingressSigningKeyPqOf(config) : undefined;
+    const sandboxId = sandboxIdFromToken(connectToken) ?? ``;
+    return hybrid === undefined ? mintReachabilityGrant(config.ingress.signingKey, sandboxId, Date.now()) : mintReachabilityGrantPq(hybrid, sandboxId, Date.now());
+};
 
 // Synchronous and prisma-free; `token` is the encrypted column, decrypted here.
 export const ensureReachability = (config: Config, sandbox: { id: string; token: string }): Reachability => {

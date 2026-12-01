@@ -6,6 +6,7 @@ import { type KeyringPaths, keyringPaths } from "../address.js";
 import { fileAudit } from "../audit.js";
 import { BackendReader } from "../backends.js";
 import type { Consent } from "../consent/consent.js";
+import type { Dpapi } from "../dpapi.js";
 import { Keyring } from "../core.js";
 import { fetchSandboxKeys } from "../keyring-fetch.js";
 import { loadKeys, saveKeys } from "../keys.js";
@@ -36,6 +37,8 @@ export interface ServiceRun {
     readonly beforeWrite?: (file: VaultFile) => Promise<VaultFile>;
     // A setup that went through, with the vault key its recovery key opens: the Linux service wraps it under its own.
     readonly afterSetup?: (vaultKey: Buffer) => Promise<void>;
+    // DPAPI for the service's account, which the Windows Hello wrap keeps its secret under (dpapi.ts): Windows only.
+    readonly dpapi?: Dpapi;
     // The door file written where the user can read it, and nobody else.
     readonly publish: (door: DoorFile, log: (message: string) => void) => Promise<void>;
 }
@@ -113,6 +116,8 @@ export const runService = async (run: ServiceRun, runner: Runner): Promise<never
         sleep: async (ms) => await sleep(ms),
         version: KEYRING_VERSION,
         helloCredential: await run.helloCredential(files),
+        dpapi: run.dpapi,
+        log,
     });
     const token = randomBytes(32).toString("base64url");
     const { port } = await serveDoor(

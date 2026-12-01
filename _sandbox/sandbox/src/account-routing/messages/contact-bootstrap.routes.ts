@@ -1,12 +1,6 @@
 import { keyedLock } from "@intentic/base/async";
 import type { SandboxPass } from "@intentic/sandbox-contract/sandbox-pass";
-import {
-    type S2sContactBootstrapAnswer,
-    S2sContactBootstrapRequestSchema,
-    S2sGrantsSchema,
-    type S2sRefusalCode,
-    type SandboxIdentity,
-} from "@intentic/sandbox-contract/schemas/s2s";
+import { S2S_IDENTITY_V2_MAX_BYTES, type S2sContactBootstrapAnswer, S2sContactBootstrapRequestSchema, S2sGrantsSchema, type S2sRefusalCode, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import type { Services } from "../../composition.js";
@@ -28,8 +22,8 @@ import { type AdmitRoute, routeAdmissionOf } from "../admit-route.js";
 // about an existing contact changes. It answers its own document and the grants, and every later report is a message.
 // The platform is a notary for this one introduction and nothing after.
 
-// An identity document and room around it.
-const BODY_MAX = 64 * 1024;
+// An identity document (S2S_IDENTITY_V2_MAX_BYTES, since s2s/2's can carry a recovery key's 40 KB vouch) and room around it.
+const BODY_MAX = S2S_IDENTITY_V2_MAX_BYTES + 64 * 1024;
 
 export interface BootstrapRefusal {
     readonly refused: string;

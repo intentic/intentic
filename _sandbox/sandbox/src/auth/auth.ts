@@ -13,10 +13,10 @@ import {
     memberAccess,
     tierOf,
 } from "@intentic/sandbox-contract/schemas/members";
-import { EMAIL_SIGN_IN_OFF, PLATFORM_KEY_UNKNOWN } from "@intentic/sandbox-contract/schemas/system";
+import { EMAIL_SIGN_IN_OFF } from "@intentic/sandbox-contract/schemas/system";
 import { GrantedTierSchema, tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import { isIdentityAssertion, verifyIdentityAssertion } from "@intentic/sandbox-contract/identity-assertion";
-import { isOwnerTicket, verifyOwnerTicket } from "@intentic/sandbox-contract/owner-ticket";
+import { isIdentityAssertion } from "@intentic/sandbox-contract/identity-assertion";
+import { isOwnerTicket } from "@intentic/sandbox-contract/owner-ticket";
 import { sandboxIdFromToken } from "@intentic/sandbox-contract/tunnel-ids";
 import { z } from "zod";
 import { at as atPath, rename } from "../store/evolution/conversions.js";
@@ -28,7 +28,7 @@ import { memberRow } from "./members/member-row.js";
 import { memberCaller } from "./members/member-caller.js";
 import type { Listener } from "./proofs/listener.js";
 import { assertChannel, meetsPasskeyPolicy } from "./proofs/proof-methods.js";
-import { spentOnce } from "./proofs/spent-once.js";
+import type { AssertionVerifier } from "./platform/platform-proofs.js";
 
 export interface VerifiedIdentity {
     readonly email: string;
@@ -302,15 +302,6 @@ export class ForbiddenError extends Error {
     }
 }
 
-// An identity assertion arrived before this daemon learned the platform's key (it has not reached the platform yet),
-// mapped to a 401 that says so (sandbox-contract PLATFORM_KEY_UNKNOWN), so the editor can retry rather than re-prompt.
-export class PlatformKeyUnknownError extends Error {
-    readonly reason = PLATFORM_KEY_UNKNOWN;
-    constructor() {
-        super("this sandbox has not learned the platform's identity key yet");
-    }
-}
-
 // Identity verified and allowed, but this sandbox requires a passkey and the proof carries none; mapped to 428.
 // `enrolled` tells the browser whether to ask for the passkey the caller holds or to walk them through adding their
 // first.
@@ -366,53 +357,6 @@ export interface AuthorizeOptions {
     // Which way the request came in (listener.ts), for a proof bound to one; absent is any but netd's loopback port.
     readonly listener?: Listener;
 }
-
-// The platform's owner ticket, accepted as a sign-in proof on hosted machines only: verifies against the public key in
-// this machine's env and this sandbox's own id.
-// The email it names is then held to every rule a Google proof is (expected owner, roster); undefined for every other
-// bearer.
-// Not spent once: a ticket carries no nonce, so two minted in the same second for the same owner are the same string,
-// and refusing the second would refuse a person's second tab. The identity assertion below carries one and is.
-export const ownerTicketVerifier =
-    (publicKeyPem: string, sandboxId: string) =>
-    (bearer: string): VerifiedIdentity | undefined => {
-        const ticket = verifyOwnerTicket(publicKeyPem, bearer, Date.now());
-        return ticket !== undefined && ticket.sandboxId === sandboxId ? { email: ticket.email } : undefined;
-    };
-
-// How long a sign-in waits for the platform's identity key when the daemon has not learned it yet: its first announce
-// is usually seconds away, and a person who just opened the sandbox should not be refused for the race.
-export const PLATFORM_KEY_WAIT_MS = 10_000;
-
-// Verifies the platform's identity assertion (sandbox-contract policy/identity-assertion.ts) against the platform's key
-// and this sandbox's own id, spending each once. Throws for one that fails, so it is never handed to Google to fail more
-// slowly; PlatformKeyUnknownError when no key arrived in time.
-export type AssertionVerifier = (bearer: string) => Promise<VerifiedIdentity>;
-
-export const identityAssertionVerifier = (deps: {
-    // The platform's identity key, waiting up to `waitMs` for it when none is known yet.
-    readonly key: (waitMs: number) => Promise<string | undefined>;
-    readonly sandboxId: string;
-    readonly now?: () => number;
-}): AssertionVerifier => {
-    const spent = spentOnce();
-    const now = deps.now ?? Date.now;
-    return async (bearer) => {
-        const key = await deps.key(PLATFORM_KEY_WAIT_MS);
-        if (key === undefined) {
-            throw new PlatformKeyUnknownError();
-        }
-        const at = now();
-        const claim = verifyIdentityAssertion(key, bearer, at);
-        if (claim === undefined || claim.sandboxId !== deps.sandboxId) {
-            throw new Error("identity assertion refused: not for this sandbox, expired, or not the platform's");
-        }
-        if (!spent.spend(claim.nonce, claim.expiresAt * 1000, at)) {
-            throw new Error("identity assertion refused: already spent");
-        }
-        return { email: claim.email };
-    };
-};
 
 export interface Authorizer {
     // Verifies a bearer (session or Google ID token) and enforces access; the first request binds its email as owner

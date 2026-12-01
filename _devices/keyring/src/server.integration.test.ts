@@ -2,7 +2,7 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { askKeyring } from "./client.js";
-import { sealForKeyring } from "./seal.js";
+import { inboxOf, sealForKeyring } from "./seal.js";
 import { serveKeyring } from "./server.js";
 import { keyringHarness, passwordRules } from "./testing.js";
 
@@ -17,9 +17,9 @@ describe("the keyring's pipe", () => {
             expect(await askKeyring({ address }, { op: "setup", passphrase: "correct horse battery staple", hello: false })).toEqual({ ok: true });
             const state = await askKeyring({ address }, { op: "state" });
             expect(state).toMatchObject({ ok: true, setUp: true });
-            const inbox = state.ok && "state" in state ? state.state.keys?.inbox : undefined;
-            expect(inbox).toEqual(expect.any(String));
-            const sealed = sealForKeyring(inbox ?? "", "SSH_PROD", "ssh-prod-password");
+            const inbox = state.ok && "state" in state ? inboxOf(state.state.keys) : undefined;
+            expect(inbox?.pq).toEqual(expect.any(String));
+            const sealed = sealForKeyring(inbox ?? { key: "" }, "SSH_PROD", "ssh-prod-password");
             expect(await askKeyring({ address }, { op: "add", name: "SSH_PROD", sealed, rules: passwordRules({ askpass: ["ssh:radar@prod"] }), replace: false })).toEqual({ ok: true });
             expect(await askKeyring({ address }, { op: "askpass", prompt: "radar@prod's password: " })).toEqual({ ok: true, value: "ssh-prod-password" });
         } finally {

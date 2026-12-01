@@ -8,6 +8,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use aws_lc_rs::digest::{SHA256, digest};
 use bytes::Bytes;
 use http::{Method, Response, StatusCode};
 use http_body_util::BodyExt;
@@ -15,7 +16,6 @@ use intentic_ingress::body;
 use intentic_ingress::edge::{EdgeOptions, VERDICT_HEADER};
 use intentic_ingress::serve::{self, Listening};
 use intentic_ingress::wakes::{WAKE_PATH, Wakes};
-use ring::digest::{SHA256, digest};
 
 use support::{
     Keys, OTHER_ID, SANDBOX_ID, daemon_host, dial, get, lone, send, serving, start, upgrade,

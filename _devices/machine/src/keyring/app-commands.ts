@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
-import { askKeyring, type EntryPatch, KeyringSettingsPatchSchema, type KeyringClientOptions, keyringPaths, type KeyringRequest, MASTER_PASSWORD_MIN, sealForKeyring, sealMasterPassword } from "@intentic/keyring";
-import { seal } from "@intentic/sandbox-contract/keyring-seal";
+import { askKeyring, type EntryPatch, inboxOf, KeyringSettingsPatchSchema, type KeyringClientOptions, keyringPaths, type KeyringRequest, MASTER_PASSWORD_MIN, sealForKeyring, sealMasterPassword } from "@intentic/keyring";
+import { seal, type SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
 import { mergeRules, type OriginRules, rulesForOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { KEYRING_CAPTURE_BATCH_MAX, type KeyringCaptureItem, KeyringNeedAnswerSchema, KeyringOriginSchema, KeyringSecretNameSchema, type SealedBox } from "@intentic/sandbox-contract/schemas/keyring";
 import { buildRouteMap, type CommandContext } from "@stricli/core";
@@ -51,18 +51,21 @@ const readRequest = async <T>(schema: z.ZodType<T>, input: NodeJS.ReadableStream
     return result.data;
 };
 
-const inboxKey = async (): Promise<string> => {
+// The inbox key as `state` shows it, with its post-quantum half from a keyring that has one: what is sealed to it here
+// is then hybrid (policy/keyring-seal.ts).
+const inboxKey = async (): Promise<SealRecipient> => {
     const state = await ask({ op: "state" });
     if (!state.ok) {
         throw new KeyringCliError(state.code, state.refusal);
     }
-    if (!state.setUp || state.state.keys === undefined) {
+    const inbox = state.setUp ? inboxOf(state.state.keys) : undefined;
+    if (inbox === undefined) {
         throw new KeyringCliError("no-keyring", "Passwords is not set up on this computer yet.");
     }
-    return state.state.keys.inbox;
+    return inbox;
 };
 
-const sealedCapture = (inbox: string, value: string, at: number): SealedBox => seal(inbox, value, { kind: "capture", via: VIA, at });
+const sealedCapture = (inbox: SealRecipient, value: string, at: number): SealedBox => seal(inbox, value, { kind: "capture", via: VIA, at });
 
 const value = z.string().min(1).max(32 * 1024);
 const origins = z.array(KeyringOriginSchema).min(1).max(32);

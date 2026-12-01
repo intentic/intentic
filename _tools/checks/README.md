@@ -99,8 +99,8 @@ on raised entries. The complexity caps and the cyclomatic and length entries are
 
 ## Door checks
 
-Most tier checks answer one question: does this file reach past a concern's one door? `clipboard-tiers`, `modifier-tiers`,
-`format-tiers`, `primitive-tiers`, `process-tiers`, `home-dir`, `tones` and `run-settings` are each one entry in
+Most tier checks answer one question: does this file reach past a concern's one door? `crypto-primitives`, `clipboard-tiers`,
+`modifier-tiers`, `format-tiers`, `primitive-tiers`, `process-tiers`, `home-dir`, `tones` and `run-settings` are each one entry in
 `doors.rules.mjs` (the subjects, what counts as prose, the patterns or a `find`, the door, an optional baseline, the
 report) run by `lib/doors.mjs`; their `<check>.mjs` only names the entry. `buttons`, `inputs` and `rows` walk a tag
 stack and `recipes` parses call arguments, so they keep their own loops over `lib/templates.mjs`.
@@ -181,6 +181,7 @@ pnpm checks                                  # all of them; pnpm checks:tidy for
 | [sandbox-scope](sandbox-scope.mjs) | an editor file above the client reading the active sandbox without naming it: `activeSandboxId`, a `sandboxRpc` call with no `context: { at }`, an `rpcQuery` with no `at`, where `useSandboxScope()` names the sandbox the component stands in (ratcheted per file: `baselines/sandbox-scope.json`; `sandbox-scope.mjs --allow <file> --reason "<why>"` records one) |
 | [process-tiers](process-tiers.mjs) | a daemon process started by hand instead of through `runCheck`, `spawnAs` or `@intentic/base/git`'s `exec` (ratcheted: `baselines/process-tiers.json`) |
 | [quote-splices](quote-splices.mjs) | a value spliced into a command between bare quotes instead of through `@intentic/sandbox-run/quote`, or a file carrying secrets to a host that stopped importing it |
+| [crypto-primitives](crypto-primitives.mjs) | a raw public-key primitive (node:crypto's curves, RSA and one-shot signatures, WebCrypto's classical keys, `@noble/curves`, `@noble/post-quantum` and the like; ring's and aws-lc-rs's agreement, signature and kem, the dalek and post-quantum crates; BouncyCastle's and JCA's) outside the suites' homes and tests, with no `allow(crypto-primitives)` saying what fixes the algorithm ([cryptography](../../docs/architecture/cryptography.md), rules 1 and 7) |
 | [home-dir](home-dir.mjs) | `homedir()` in the device agent (`_devices/machine/src`) instead of `homeDir()` from `@intentic/local-agent` |
 | [primitive-tiers](primitive-tiers.mjs) | a hand-rolled copy of a job with one shared door: a header-only body cap, a local hop-by-hop list, a `..` prefix containment test, an inline sleep, a card deadline, raw browser storage, a promisified `execFile`, and, in a package that depends on `@intentic/base`, an inline `errorMessage`, a local `isRecord` or a hand-rolled write-then-rename for `writeFileAtomic` ([conventions](../../docs/architecture/conventions.md#one-door-per-concern); ratcheted: `baselines/primitive-tiers.json`) |
 | [dependency-text](dependency-text.mjs) | a new branch on another program's wording (a failure's message, a child's stderr) where its structure says the same ([conventions](../../docs/architecture/conventions.md#reading-another-programs-output); ratcheted: `baselines/dependency-text.json`) |

@@ -7,6 +7,7 @@ import { parseJsonWith } from "@intentic/base/json";
 import { runBounded } from "@intentic/base/process";
 import type { Log } from "@intentic/local-agent";
 import type { RemoteServiceAction, RemoteServiceResult } from "@intentic/sandbox-contract/schemas/device-remote";
+import { signPqKeyFits } from "@intentic/sandbox-contract/keyring-seal";
 import { KeyringSandboxKeysSchema } from "@intentic/sandbox-contract/schemas/keyring";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
@@ -46,28 +47,37 @@ const NOBODY_SIGNED_IN =
 const VERSION = /^\d+\.\d+\.\d+$/u;
 
 /** What remoted is run with for each action; `client` is the remoted the installed service serves, `result` the file an
- * elevated run writes its answer to, `trust` the sandbox signing keys an install pins for administrator runs. Pure. */
-export const serviceArgs = (action: RemoteServiceAction, client: string, result?: string, trust: readonly string[] = []): string[] => {
-    const args = action === "install" ? ["service", "install", "--client", client, ...trust.flatMap((key) => ["--trust", key])] : ["service", action];
+ * elevated run writes its answer to, `trust` the sandbox signing keys an install pins for administrator runs and
+ * `trustPq` their hsig/1 keys (2026-12-01), after which a grant must carry a signature by those too. Pure. */
+export const serviceArgs = (action: RemoteServiceAction, client: string, result?: string, trust: readonly string[] = [], trustPq: readonly string[] = []): string[] => {
+    const pins = [...trust.flatMap((key) => ["--trust", key]), ...trustPq.flatMap((key) => ["--trust-pq", key])];
+    const args = action === "install" ? ["service", "install", "--client", client, ...pins] : ["service", action];
     return result === undefined || action === "status" ? args : [...args, "--result", result];
 };
 
 // (2026-11-23) A sandbox's signing key, fetched from its own address over TLS (GET /keyring/keys, as the keyring fetches
 // it): what an install pins, so the service runs a command as administrator only on that sandbox's signed grant
 // (tools/admin/admin-run.ts). Never taken from whoever relays the request. No redirects: a key served from anywhere but the
-// sandbox's own address is not the sandbox's.
+// sandbox's own address is not the sandbox's. (2026-12-01) With it, its post-quantum half (`signPq`, hsig/1) when the
+// sandbox shows one that extends that key: pinned too, it makes the service require the grant's hsig/1 signature.
 export const sandboxKeysUrl = (sandboxUrl: string): URL => {
     const url = new URL(sandboxUrl);
     url.protocol = url.protocol === "wss:" ? "https:" : url.protocol === "ws:" ? "http:" : url.protocol;
     return new URL("/keyring/keys", url.origin);
 };
 
-const fetchSignKey = async (sandboxUrl: string): Promise<string> => {
+export interface SandboxSignKeys {
+    readonly sign: string;
+    readonly signPq?: string;
+}
+
+const fetchSignKeys = async (sandboxUrl: string): Promise<SandboxSignKeys> => {
     const response = await fetch(sandboxKeysUrl(sandboxUrl), { signal: AbortSignal.timeout(10_000), redirect: "error", headers: { accept: "application/json" } });
     if (!response.ok) {
         throw new Error(`it answered HTTP ${String(response.status)}`);
     }
-    return KeyringSandboxKeysSchema.parse(await response.json()).sign;
+    const keys = KeyringSandboxKeysSchema.parse(await response.json());
+    return keys.signPq !== undefined && signPqKeyFits(keys.sign, keys.signPq) ? { sign: keys.sign, signPq: keys.signPq } : { sign: keys.sign };
 };
 
 // remoted's exit code for "needs an administrator": an unelevated uninstall that could not reach the service's helper.
@@ -79,8 +89,16 @@ const HelperSchema = z.object({ session: z.int(), desktop: z.string().nullable()
 const ServiceLineSchema = z.union([
     z.object({ error: z.string() }),
     z.object({ supported: z.literal(false), reason: z.string().optional() }),
-    z.object({ supported: z.literal(true), installed: z.literal(false) }),
-    z.object({ supported: z.literal(true), installed: z.literal(true), state: z.string(), version: z.string(), helper: HelperSchema.nullable().optional() }),
+    // `trustPq` (2026-12-01): this remoted's install takes `--trust-pq`; one before says nothing and is never given it.
+    z.object({ supported: z.literal(true), installed: z.literal(false), trustPq: z.boolean().optional() }),
+    z.object({
+        supported: z.literal(true),
+        installed: z.literal(true),
+        state: z.string(),
+        version: z.string(),
+        helper: HelperSchema.nullable().optional(),
+        trustPq: z.boolean().optional(),
+    }),
 ]);
 export type ServiceLine = z.infer<typeof ServiceLineSchema>;
 type ServiceStatus = Exclude<ServiceLine, { readonly error: string }>;
@@ -157,8 +175,9 @@ export interface RemotedServiceSeams {
     readonly resultFile: () => string;
     readonly readResult: (path: string) => Promise<string | undefined>;
     readonly audit: (entry: { tool: string; ok: boolean; detail: string }) => Promise<void>;
-    // The asking sandbox's signing key, which an install pins for administrator runs; throws saying why it could not.
-    readonly signKey: (sandboxUrl: string) => Promise<string>;
+    // The asking sandbox's signing key, and its post-quantum half where it has one, which an install pins for
+    // administrator runs; throws saying why it could not.
+    readonly signKeys: (sandboxUrl: string) => Promise<SandboxSignKeys>;
 }
 
 // The link a call came in on: its sandbox, for the audit, and the log its lines go to.
@@ -207,15 +226,37 @@ const withReason = (outcome: ElevatedOutcome, answer: string | undefined): Eleva
     return outcome.kind === "failed" && line !== undefined && "error" in line ? { ...outcome, said: line.error.replace(/\.$/u, "") } : outcome;
 };
 
-// The keys an install pins: the asking sandbox's, or none when it cannot be fetched, which still sets up the lock screen
-// and leaves administrator runs refused as "untrusted" until the service is set up again.
-const trustOf = async (seams: RemotedServiceSeams, link: ServiceLink): Promise<string[]> => {
+interface Trust {
+    readonly trust: readonly string[];
+    readonly trustPq: readonly string[];
+}
+
+// Whether `binary`'s install takes `--trust-pq`, as its status line says: an older remoted refuses an argument it does not
+// know, and the whole install with it.
+const takesTrustPq = async (seams: RemotedServiceSeams, binary: string): Promise<boolean> => {
+    const line = readServiceLine((await seams.run(binary, ["service", "status"])).stdout);
+    return line !== undefined && "trustPq" in line && line.trustPq === true;
+};
+
+// The keys an install pins: the asking sandbox's, with its post-quantum key where it has one and this remoted takes it,
+// or none when they cannot be fetched, which still sets up the lock screen and leaves administrator runs refused as
+// "untrusted" until the service is set up again.
+const trustOf = async (seams: RemotedServiceSeams, link: ServiceLink, binary: string): Promise<Trust> => {
+    let keys: SandboxSignKeys;
     try {
-        return [await seams.signKey(link.sandboxUrl)];
+        keys = await seams.signKeys(link.sandboxUrl);
     } catch (error) {
         link.log(`${link.sandboxUrl}: its signing key could not be fetched (${errorMessage(error)}), so administrator runs will not be trusted from it`);
-        return [];
+        return { trust: [], trustPq: [] };
     }
+    if (keys.signPq === undefined) {
+        return { trust: [keys.sign], trustPq: [] };
+    }
+    if (!(await takesTrustPq(seams, binary))) {
+        link.log(`${link.sandboxUrl}: this computer's intentic-remoted does not take a post-quantum key yet, so only the sandbox's Ed25519 key is pinned`);
+        return { trust: [keys.sign], trustPq: [] };
+    }
+    return { trust: [keys.sign], trustPq: [keys.signPq] };
 };
 
 export const createRemotedService = (seams: RemotedServiceSeams): RemotedService => {
@@ -248,8 +289,8 @@ export const createRemotedService = (seams: RemotedServiceSeams): RemotedService
             }
             link.log(`${link.sandboxUrl}: asking for an administrator's yes to ${action} remoted's Windows service (client ${binary})`);
             const resultFile = seams.resultFile();
-            const trust = action === "install" ? await trustOf(seams, link) : [];
-            const outcome = withReason(await seams.elevated(binary, serviceArgs(action, binary, resultFile, trust)), await seams.readResult(resultFile));
+            const pins = action === "install" ? await trustOf(seams, link, binary) : { trust: [], trustPq: [] };
+            const outcome = withReason(await seams.elevated(binary, serviceArgs(action, binary, resultFile, pins.trust, pins.trustPq)), await seams.readResult(resultFile));
             const after = await statusOf(seams, binary);
             return finish(action, link, { ...after, ...outcomeFields(action, outcome, after) });
         } finally {
@@ -287,7 +328,7 @@ const realSeams = (): RemotedServiceSeams => ({
         }
     },
     audit,
-    signKey: fetchSignKey,
+    signKeys: fetchSignKeys,
 });
 
 let machine: RemotedService | undefined;

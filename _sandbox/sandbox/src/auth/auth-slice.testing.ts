@@ -1,4 +1,5 @@
 import { createAuthConnections } from "./connections.js";
+import { createPlatformHybridKey } from "./platform/platform-hybrid-key.js";
 import { createPasskeyCeremonies, type PasskeyStore, type StoredCredential, type StoredRecoveryCode } from "./passkeys/passkey-store.js";
 import type { ControlScope } from "./tokens/control-tokens.js";
 import { memoryDoorTokens } from "./tokens/door-tokens.js";
@@ -105,6 +106,9 @@ export const authSliceFake = ({ auth }: AuthFakeOverrides, passkeys: AuthSlice["
         appPasskeys: { relyingParty: async () => undefined, admitted: async () => undefined },
         // Real over memory: off until a suite turns it on, and a suite that does mints and checks real passes.
         previewGuards: memoryPreviewGuards(),
+        // Real, holding no key and never pinned: classical passes and assertions are taken, as by a daemon whose platform
+        // has not handed it a hybrid key (platform-hybrid-key.ts). A suite about the hybrid ones passes its own.
+        platformHybridKey: createPlatformHybridKey(""),
         // Loopback unless a test asks for the exposed daemon: it's the key's absence, not an override of `undefined`,
         // that means loopback. CORS is separate, emitted in every mode from config.webOrigin.
         auth:

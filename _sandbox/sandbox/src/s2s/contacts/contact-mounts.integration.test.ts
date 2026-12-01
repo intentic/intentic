@@ -101,7 +101,7 @@ test("each contact that gives tasks is a server named after it; one that gives n
         to: "ops-box-2",
         contact: "Ops Box!",
         address: "c1.example",
-        fingerprint: expect.stringMatching(/^isk1:/u),
+        fingerprint: expect.stringMatching(/^isk2:/u),
         scope: "sandbox",
         allows: { message: true, report: false, task: { role: "oncall", approve: true, turnsPerHour: 5 }, records: false, operate: false },
     });

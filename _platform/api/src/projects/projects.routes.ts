@@ -1,12 +1,12 @@
 import type { PrismaClient } from "@intentic/prisma";
 import { normalizeProjectId } from "@intentic/sandbox-contract/project-id";
-import { mintSandboxPass, SANDBOX_PASS_TTL_MS } from "@intentic/sandbox-contract/sandbox-pass";
+import { SANDBOX_PASS_TTL_MS } from "@intentic/sandbox-contract/sandbox-pass";
 import { sha256Hex } from "@intentic/sandbox-contract/tunnel-ids";
 import { Hono } from "hono";
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import { ingressServer } from "../ingress.js";
-import { identitySigningKeyOf } from "../sign-in.js";
+import { mintPassFor } from "../token-signing/platform-tokens.js";
 import { orgCrossing } from "./org-crossing.js";
 import { routeResolveHandler } from "./route-resolve.js";
 
@@ -51,7 +51,7 @@ export const projectsHttpRoutes = ({ config, prisma, now = () => new Date() }: P
         }
         const claim = await prisma.projectClaim.findUnique({
             where: { ownerId_project: { ownerId: caller.ownerId, project } },
-            select: { sandbox: { select: { id: true, tunnelId: true, name: true, daemonUrl: true, org: { select: { id: true, name: true } } } } },
+            select: { sandbox: { select: { id: true, tunnelId: true, name: true, daemonUrl: true, daemonTokens: true, org: { select: { id: true, name: true } } } } },
         });
         if (claim === null) {
             return kit.refuse(
@@ -69,7 +69,8 @@ export const projectsHttpRoutes = ({ config, prisma, now = () => new Date() }: P
         const issuedAtMs = now().getTime();
         // Reports cross an organisation's line freely (the owner's choice, 2026-11-24), but never silently.
         const crossesOrg = orgCrossing(caller.org, target.org);
-        const pass = mintSandboxPass(identitySigningKeyOf(config), {
+        // `sp2` for a receiver whose daemon said it verifies one, `sp1` otherwise (platform-tokens.ts).
+        const pass = mintPassFor(config, target.daemonTokens, {
             from: caller.tunnelId,
             fromName: caller.name,
             to: target.tunnelId,

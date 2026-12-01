@@ -14,7 +14,7 @@ use crate::wire::act::{
 };
 use crate::wire::lenient::True;
 use crate::wire::transcript::TranscriptRow;
-use ring::rand::{SecureRandom, SystemRandom};
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
 
 /// A message kept until the daemon takes it.

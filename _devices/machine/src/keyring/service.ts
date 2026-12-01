@@ -28,7 +28,7 @@ import { KEYRING_AUTOSTART } from "../autostart/autostart.js";
 import { type ElevatedCommand, elevatedRun, elevatedScriptCommand, runAsAdministrator } from "../admin/elevated.js";
 import { binDir } from "../config.js";
 import { askpassPath, downloadAsset, keyringAssetName, keyringPath, releaseAssetUrl, renameIfPresent } from "../release.js";
-import { verifyReleaseFiles } from "../release/release-verify.js";
+import { type SumsTrust, sumsTrustWords, verifyReleaseFiles } from "../release/release-verify.js";
 import { KeyringCliError } from "./flags.js";
 
 // INTENTIC-KEYRING ON THIS COMPUTER, AS THIS AGENT KEEPS IT: put down beside the agent from the release the agent itself
@@ -160,15 +160,16 @@ export const stageKeyring = async (version: string, log: Log): Promise<string> =
             { cause: error },
         );
     }
+    let trust: SumsTrust;
     try {
-        await verifyReleaseFiles(version, [{ name: keyringAssetName(), path: staged }]);
+        trust = await verifyReleaseFiles(version, [{ name: keyringAssetName(), path: staged }]);
     } catch (error) {
         // Deleted rather than kept for a resume: a complete file that is wrong would otherwise be resumed forever.
         // allow(silent-catch): the refusal below is what the person reads; a file left behind is swept next time
         await rm(staged, { force: true }).catch(() => undefined);
         throw new KeyringCliError("failed", `the downloaded keyring did not check out (${errorMessage(error)}), so it was deleted.`, { cause: error });
     }
-    log("Checked against the release's signed SHA256SUMS.");
+    log(sumsTrustWords(trust, version));
     await chmod(staged, 0o755);
     return staged;
 };

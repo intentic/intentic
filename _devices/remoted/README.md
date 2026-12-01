@@ -96,8 +96,10 @@ remoted is the agent's no longer:
 <uplinkToken>` and `x-intentic-device: <device>`; its binary messages carry one yamux session, exactly the ingress
 tunnel's carrier: the tunnel crate's `pump` (`Liveness::Listens`, since netd pings every 15 s; either end drops a peer
 silent 45 s) and `mux::server`. netd opens a stream per viewer and per daemon call and remoted serves each as one
-HTTP/1.1 connection ([`src/http.rs`](src/http.rs)); remoted opens none. TLS is rustls with ring, trusting the bundled
-Mozilla roots and this computer's own store.
+HTTP/1.1 connection ([`src/http.rs`](src/http.rs)); remoted opens none. TLS is rustls on aws-lc-rs, offering the hybrid
+post-quantum X25519MLKEM768 key exchange first, trusting the bundled Mozilla roots and this computer's own store
+(2026-12-01: ring before it has no ML-KEM, and aws-lc builds under cargo-xwin without cmake or NASM after all;
+[_shared/relay](../../_shared/relay/README.md) says why).
 
 - A drop is dialled again after 1 s, doubling to 30 s with a fifth of jitter, from the start again after an uplink that
   held 30 s: a sandbox restarting is back within one or two tries. A newer uplink of the same device closing this one
@@ -410,8 +412,8 @@ desktop: the credential screen of a sign-in or a lock, a UAC prompt, Ctrl+Alt+De
     a JSON envelope. The sandbox signs it with its keyring's signing key, the pair Passwords grants are signed with
     (under another domain string, so neither kind of grant stands for the other), once the owner said yes to that
     command. `service install --trust <key>` pins a sandbox's public key in `service.json` (`adminKeys`); a later
-    install adds its key to those pinned before, so a second sandbox setting the service up keeps the first's runs. The
-    helper starts nothing, and asks Windows for no token, until the grant verifies under a pinned key (`untrusted`
+    install adds its key to those pinned before, so a second sandbox setting the service up keeps the first's runs.
+    The helper starts nothing, and asks Windows for no token, until the grant verifies under a pinned key (`untrusted`
     when none is pinned), is an `admin-run` grant within its times (at most 5 minutes long, issued at most 30 s ahead
     of this clock, not expired), names a nonce no earlier run used (kept in memory until the grant's expiry), and
     covers exactly this command: `pwsh.exe` or `powershell.exe`, the machine agent's `-NoProfile -NonInteractive
@@ -420,6 +422,15 @@ desktop: the credential screen of a sign-in or a lock, a UAC prompt, Ctrl+Alt+De
     in the log with its reason. A program of the user can reach the pipe, but it cannot sign a grant, and a grant it
     copies from the agent's command line runs the approved script and nothing else, once. The grant does not cover
     the run's folder.
+  - **Post-quantum** (2026-12-01). The envelope also carries `sigPq`, the sandbox's `hsig/1` signature (Ed25519 and
+    ML-DSA-87, `_shared/pq-suite`) over the same payload under the domain `admin-run-grant`. `service install
+    --trust-pq <key>` pins the sandbox's hsig/1 key (base64url of its Ed25519 key then its ML-DSA-87 key, 3499
+    characters) in `adminKeysPq`, and trusts its Ed25519 half as `--trust` would. Once a post-quantum key is pinned for
+    a sandbox key, a grant that key signed must also carry a `sigPq` that verifies under one of them, or nothing runs.
+    This is the no-downgrade rule, `verify_grant` in [`src/service/admin.rs`](src/service/admin.rs). A later install
+    adds post-quantum keys and never drops one. A grant from a sandbox with none pinned runs on its Ed25519 signature,
+    as before. The machine agent passes `--trust-pq` with the key `GET /keyring/keys` shows as `signPq`, and only to a
+    remoted whose `service status` says `trustPq: true`, since an older one refuses the flag and the install with it.
   - The secure desktop's input path (cast-win's helper protocol on the desktop pipe) still rests on the older, weaker
     boundary: a program of the user that replaces or injects into the client remoted can drive it, and so can click
     Yes on a UAC prompt that is showing. Administrator runs no longer share that boundary.
@@ -440,7 +451,9 @@ desktop: the credential screen of a sign-in or a lock, a UAC prompt, Ctrl+Alt+De
   - It uses its own pipe and protocol rather than cast-win's: a change to cast-win's helper protocol makes every
     installed service refuse remoted until someone sets it up again through a UAC prompt.
 - `service status` needs no administrator: `{supported, installed, state, version, binary, clients, helper: {session,
-  pid, desktop}, adminRuns, adminKeys}`, `adminKeys` the number of sandbox keys pinned.
+  pid, desktop}, adminRuns, adminKeys, adminKeysPq, trustPq}`, `adminKeys` the number of sandbox keys pinned,
+  `adminKeysPq` the number of their hsig/1 keys, `trustPq` that this remoted's install takes `--trust-pq` (also on the
+  answer when nothing is installed).
 
 (2026-11-20) The helper is a capture and input backend behind remoted rather than the screen backend itself (remoted
 forwarding whole media sockets to a SYSTEM process). Measured on rog, a frame through the helper costs what one on

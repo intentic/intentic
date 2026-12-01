@@ -204,6 +204,15 @@ export const CHECKS = [
         about: "no value spliced into a command between bare quotes outside a file that imports @intentic/sandbox-run/quote, and the files that carry secrets to a host still import it",
     },
     {
+        id: "crypto-primitives",
+        applies: /\.(?:[cm]?[jt]sx?|vue|rs|kts?)$/u,
+        file: "crypto-primitives.mjs",
+        needs: "checkout",
+        gate: "tidy",
+        scoped: true,
+        about: "every public-key use takes a named suite (hkem/1, hsig/1, hsig-root/1), never a raw curve, RSA or post-quantum primitive, outside the suites' homes, tests, and the sites that say what fixes the algorithm",
+    },
+    {
         id: "home-dir",
         file: "home-dir.mjs",
         needs: "checkout",
@@ -441,6 +450,7 @@ export const CI_REPORTED = {
     "contract-paths": "how a route is spelled, not whether it works",
     "route-literal": "how an address is spelled, not whether it works",
     "home-dir": "a code pattern rule for the device agent",
+    "crypto-primitives": "a classical primitive outside the suites works today and is a policy debt, charged to the change that adds it",
     i18n: "translation catalog hygiene; a missing translation falls back to English",
     "i18n-keys": "i18n key hygiene: a missing key renders its own path, a wording bug rather than a broken product",
     "reduced-motion": "an accessibility style rule",

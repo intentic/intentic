@@ -60,6 +60,18 @@ describe("bodies an older machine sends still parse", () => {
         }
     });
 
+    it("an announce keeps the version-2 tokens it names that this platform knows, and drops anything else rather than the announce", () => {
+        const url = "https://abc123def456.intentic.dev";
+        expect(AnnounceBodySchema.parse({ daemonUrl: url, tokens: ["sp2", "zz9", "pa2"] })).toEqual({ daemonUrl: url, tokens: ["pa2", "sp2"] });
+        expect(AnnounceBodySchema.parse({ daemonUrl: url, tokens: ["pa2", "sp2", "ot2"] })).toEqual({ daemonUrl: url, tokens: ["pa2", "sp2", "ot2"] });
+        for (const tokens of ["pa2", [1, 2], Array.from({ length: 17 }, () => "pa2")]) {
+            expect(AnnounceBodySchema.parse({ daemonUrl: url, tokens })).toEqual({ daemonUrl: url });
+        }
+        // A daemon from before the field, and the answer's own new field, which an older daemon's parse strips.
+        expect(AnnounceBodySchema.parse({ daemonUrl: url })).toEqual({ daemonUrl: url });
+        expect(AnnounceAcceptedSchema.parse({ ok: true, identityKeyPq: "AAAA" })).toEqual({ ok: true, identityKeyPq: "AAAA" });
+    });
+
     it("an announce at an address that is not https is refused", () => {
         expect(AnnounceBodySchema.safeParse({ daemonUrl: "http://abc123def456.intentic.dev" }).success).toBe(false);
     });

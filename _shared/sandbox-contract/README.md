@@ -38,6 +38,26 @@ flowchart LR
   on an approval (`PasskeyCosignSchema`, `cosignChallenge`, `verifyPasskeyCosign`, which verifies with WebCrypto and is
   imported alone by `schemas/approvals.ts`, so no curve code loads with the schema). They are plain JavaScript on the
   `@noble` libraries, so Node, Bun and a browser run the same code; Bun has no ML-KEM in `node:crypto`.
+- The crypto suites (`docs/architecture/cryptography.md`) live in `src/protocol/crypto/`, imported as
+  `@intentic/sandbox-contract/crypto`: `hkem/1` (X25519 and ML-KEM-1024 into one HKDF-SHA256 key, then AES-256-GCM),
+  `hsig/1` (Ed25519 and ML-DSA-87) and `hsig-root/1` (Ed25519 and SLH-DSA-SHA2-256s), over raw bytes so the Rust port
+  (`_shared/pq-suite`) and the phone's Kotlin agree on them. `golden/crypto-suites.json` holds every port to the same
+  bytes; `scripts/write-crypto-golden.mjs` writes it again.
+- (2026-12-01) The platform's signed tokens each have an hsig/1 version beside the Ed25519 one: `pa2`, `sp2`, `ot2` and
+  `ig2` (`mint…Pq` and `verify…Pq` in identity-assertion.ts, sandbox-pass.ts, owner-ticket.ts and ingress-contract.ts),
+  the same payload signed under a domain per kind (`policy/platform-tokens/hybrid-token.ts`, whose names a browser bundle can take
+  alone from `hybrid-token-names.ts`). `ingress-contract.fixture.json` holds `ig2` cases beside the `ig1` ones
+  (`publicKeyPq`, `grantsPq`), which `scripts/write-grant-vectors.mjs` writes again and the Rust edge reads too.
+- The keyring's two primitives live in `src/policy/keyring-seal.ts`, shared by the daemon, the desktop keyring and the
+  machine agent: the sealed box (X25519, or `hkem/1` once the receiver has shown a post-quantum key) and the grant, the
+  sandbox's signed word for one use of one value. A grant is signed with Ed25519 (`sig`) and, from 2026-12-01, `hsig/1`
+  as well (`sigPq`, by the post-quantum half of the same signing key, published at `GET /keyring/keys` as `signPq`) for
+  a keyring that lists hsig/1 in `grantSigs`. The same file states the no-downgrade rule once for boxes, pins and grant
+  signatures: once a verifier has pinned the sandbox's hsig/1 key, a grant without a `sigPq` that verifies under it is
+  refused. `src/policy/admin/admin-grant.ts` signs an administrator run's grant with the same pair under its own
+  domains, always with `sigPq`, which remoted's Windows service verifies. `golden/keyring-seal.json` (the phone's
+  Kotlin) and `golden/admin-grant.json` (remoted's Rust) hold the other ends to these bytes, written again by
+  `scripts/write-keyring-golden.mjs` and `scripts/write-admin-grant-golden.mjs`.
 - The daemon names the routes it implements on the `/events` hello frame, and the browser diffs that list against its
   own build, so a route an older daemon lacks shows as a missing feature instead of a 404. The desktop app's folder
   sidecar sends the same frame with `surface: "folder"` and only the few routes it serves, which the browser offers

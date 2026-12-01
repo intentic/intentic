@@ -10,7 +10,7 @@ import {
     type DeviceSandboxMove,
     deviceMoveStepOf,
 } from "@intentic/sandbox-contract/schemas/devices";
-import { DEVICE_FEATURE_SANDBOX_MOVE, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
+import { DEVICE_FEATURE_SANDBOX_MOVE, DEVICE_FEATURE_SANDBOX_MOVE_PQ, deviceSupports } from "@intentic/sandbox-contract/schemas/hosts";
 import { createHeldAsks } from "../guard/held-asks.js";
 import { type CliAnswer, jsonAnswer, refusalAnswer } from "../http/cli-answer.js";
 import { opt } from "../opt.js";
@@ -23,7 +23,8 @@ computers, with no SSH and no agent ever holding a key.
 
 The order is the point, as with a create:
 1. Resolve, from readings already held: which linked computer runs the sandbox (by its name or slug), and the target.
-   Refused, with the sentence to act on, when either cannot move sandboxes (an older agent or ic: no `sandbox-move`),
+   Refused, with the sentence to act on, when either cannot move sandboxes (an older agent or ic: no `sandbox-move`, or
+   no `sandbox-move-pq`, an ic from before the post-quantum channel, which a current ic cannot talk to),
    either has "Manage sandboxes" off, they are one computer, or the sandbox is this one (moving it would cut the very
    daemon orchestrating the move; run it from another sandbox).
 2. The source's read-only plan (`move-out`, stage `plan`): what will be copied and how much, for the card.
@@ -178,6 +179,13 @@ const unableEnd = async (deps: Pick<MoveGateDeps, "manages">, device: Device & {
             409,
             "unsupported",
             `The agent on ${device.hostId}, or the ic it drives, is too old to move sandboxes between computers. Nothing was changed. Update that computer's agent (\`intentic-machine upgrade\` there), then try again.`,
+        );
+    }
+    if (!deviceSupports(device.facts, DEVICE_FEATURE_SANDBOX_MOVE_PQ)) {
+        return refusalAnswer(
+            409,
+            "unsupported",
+            `The agent on ${device.hostId}, or the ic it drives, is too old for the post-quantum channel a move now takes. Nothing was changed. Update that computer's agent (\`intentic-machine upgrade\` there), then try again.`,
         );
     }
     const card = device.card ?? device.hostId;

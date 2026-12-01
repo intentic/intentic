@@ -1,5 +1,5 @@
 import { verifyExtensionPayload, verifyIdentity, verifyPasskeyCosign } from "@intentic/sandbox-contract/s2s";
-import type { S2sSigningKeys, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import type { S2sAnySigningKeys, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { type Checkpoint, type CheckpointFacts, originOf, parseCheckpointBody } from "./checkpoint.js";
 import { CHECKPOINT_PURPOSE, digestOf, ENTRY_PURPOSE, entryLeaf, EXTENSION_ID, type ServedEntry, type SignedEntry } from "./entry.js";
 import { type Hash, rootOf } from "./merkle.js";
@@ -14,8 +14,9 @@ import { type Hash, rootOf } from "./merkle.js";
 export type Verdict<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: string };
 const fail = <T>(reason: string): Verdict<T> => ({ ok: false, reason });
 
-// The signing keys for a fingerprint the document vouches for: its own, or the key set its `prev` names.
-export const keysFor = (identity: SandboxIdentity, fingerprint: string): S2sSigningKeys | undefined => {
+// The signing keys for a fingerprint the document vouches for: its own, or the key set its `prev` names, which after the
+// move onto s2s/2 is the s2s/1 one every entry signed before it was signed with.
+export const keysFor = (identity: SandboxIdentity, fingerprint: string): S2sAnySigningKeys | undefined => {
     if (fingerprint === identity.fingerprint) {
         return identity.keys;
     }

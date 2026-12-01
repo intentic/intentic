@@ -244,13 +244,11 @@ fn edge_address(url: &str) -> Option<(String, u16)> {
 }
 
 fn client_config() -> quinn::ClientConfig {
-    let mut tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_protocol_versions(&[&rustls::version::TLS13])
-    .expect("ring supports TLS 1.3")
-    .with_root_certificates(trusted())
-    .with_no_client_auth();
+    let mut tls = rustls::ClientConfig::builder_with_provider(relay::tls::provider())
+        .with_protocol_versions(&[&rustls::version::TLS13])
+        .expect("aws-lc-rs supports TLS 1.3")
+        .with_root_certificates(trusted())
+        .with_no_client_auth();
     tls.alpn_protocols = vec![tunnel::quic::ALPN.to_vec()];
     let mut config = quinn::ClientConfig::new(Arc::new(
         QuicClientConfig::try_from(tls).expect("a TLS 1.3 config suits QUIC"),

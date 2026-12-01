@@ -1,4 +1,5 @@
 import { seal } from "@intentic/sandbox-contract/keyring-seal";
+import { inboxOf } from "../seal.js";
 import { gitOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { keyringPaths } from "../address.js";
 import { askKeyring, KeyringUnavailable } from "../client.js";
@@ -88,7 +89,7 @@ const store = async (credential: GitCredential, ask: NonNullable<GitIo["ask"]>, 
         return;
     }
     const state = await ask({ op: "state" });
-    const inbox = state.ok ? state.state.keys?.inbox : undefined;
+    const inbox = state.ok ? inboxOf(state.state.keys) : undefined;
     if (inbox === undefined) {
         return;
     }

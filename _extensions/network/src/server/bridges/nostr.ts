@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+// allow(crypto-primitives): verifies nostr events as NIP-01 fixes them (BIP-340 Schnorr over secp256k1); nothing of ours is signed with it
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { z } from "zod";
 import type { BridgeItem } from "../records.js";
