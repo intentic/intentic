@@ -126,7 +126,8 @@ type Turn = (finding: Finding, prior: Finding | undefined, fresh: boolean) => Tr
 const TURNS = {
     error: (finding, prior, fresh) => (finding.cameBack === true && prior?.cameBack !== true ? `error_back` : fresh ? `error_new` : undefined),
     alert: (finding, prior) => (finding.lane === `fix` && prior?.lane !== `fix` ? `alert_firing` : undefined),
-    health: (finding, _prior, fresh) => (fresh && (finding.lane === `fix` || finding.lane === `step`) ? `health_problem` : undefined),
+    health: (finding, prior, fresh) =>
+        (fresh && (finding.lane === `fix` || finding.lane === `step`)) || (finding.cameBack === true && prior?.cameBack !== true) ? `health_problem` : undefined,
     report: (finding, prior) => (finding.lane === `fix` && prior?.lane !== `fix` ? `report_ready` : undefined),
     setup: () => undefined,
     experiment: () => undefined,
@@ -147,6 +148,7 @@ export const transitionsOf = (previous: readonly Finding[] | undefined, current:
 
 interface Lists {
     readonly health: Read<readonly HealthIssue[]>;
+    readonly resolvedHealth: Read<readonly HealthIssue[]>;
     readonly errors: Read<readonly ErrorIssue[]>;
     readonly alerts: Read<readonly Alert[]>;
     readonly reports: Read<readonly Report[]>;
@@ -156,8 +158,9 @@ interface Lists {
 }
 
 const readLists = async (client: PostHogClient): Promise<Lists> => {
-    const [health, errors, alerts, reports, recommendations, experiments, destinations] = await Promise.all([
+    const [health, resolvedHealth, errors, alerts, reports, recommendations, experiments, destinations] = await Promise.all([
         settle(`health`, [], () => client.healthIssues()),
+        settle(`health`, [], () => client.resolvedHealthIssues()),
         settle(`error`, [], () => client.errorIssues(ERRORS_READ)),
         settle(`alert`, [], () => client.alerts()),
         settle(`report`, [], () => client.reports()),
@@ -165,7 +168,7 @@ const readLists = async (client: PostHogClient): Promise<Lists> => {
         settle(`experiment`, [], () => client.experiments()),
         settle(`setup`, [], () => client.alertDestinations()),
     ]);
-    return { health, errors, alerts, reports, recommendations, experiments, destinations };
+    return { health, resolvedHealth, errors, alerts, reports, recommendations, experiments, destinations };
 };
 
 // Reads the details not held yet, each kept with when it was read; one that fails waits for the next round.
@@ -283,7 +286,7 @@ export const pollConnection = async (deps: PollDeps, connectionId: string): Prom
     const details = await readDetails(client, connectionId, lists, held, ctx);
     const wired = wiredHere(lists.destinations.value, held.hookToken);
     const raw = [
-        ...healthFindings(ctx, lists.health.value, heldHealth(connectionId, lists.health.value, details.healthDetails)),
+        ...healthFindings(ctx, lists.health.value, heldHealth(connectionId, lists.health.value, details.healthDetails), lists.resolvedHealth.value),
         ...errorFindings(ctx, lists.errors.value, heldErrors(connectionId, lists.errors.value, details.errorDetails)),
         ...alertFindings(ctx, lists.alerts.value),
         ...reportFindings(ctx, lists.reports.value, held.claims),

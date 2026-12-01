@@ -56,7 +56,7 @@ const describers = {
               : t(`describe.quiet`),
         finding.summary === `` || finding.summary === finding.title ? undefined : finding.summary,
     ],
-    health: (finding) => [finding.summary],
+    health: (finding) => [finding.summary, finding.settlingUntil === undefined ? undefined : t(`describe.settling`, { when: formatDate(finding.settlingUntil) })],
     report: (finding) => [finding.summary],
     setup: () => [],
     experiment: (finding, now) => [finding.kind === `ended` ? t(`describe.ended`) : t(`describe.running`, { days: Math.floor((now - (finding.since ?? now)) / DAY_MS) })],

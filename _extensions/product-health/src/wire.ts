@@ -78,6 +78,9 @@ export const FindingSchema = z.object({
     lastSeen: z.number().optional(),
     // Marked fixed here before, and active in PostHog again: the fix did not hold.
     cameBack: z.boolean().optional(),
+    // A health check marked fixed here that PostHog raised again while it still reads traffic from before the fix (ms):
+    // watched, not owed, until then; still raised after it, it came back.
+    settlingUntil: z.number().optional(),
     // Its page in PostHog, on the connection's real host.
     link: z.string(),
     code: z.array(CodeLinkSchema),

@@ -56,6 +56,7 @@
         "ended": "ohne Ergebnis beendet",
         "cameBack": "wieder da",
         "snoozedUntil": "zurückgestellt bis {when}",
+        "settling": "als behoben markiert; PostHogs Prüfung liest noch Traffic von vor dem Fix und sollte bis {when} verschwinden",
         "otherConnection": "auf {connection}"
     },
     "row": {

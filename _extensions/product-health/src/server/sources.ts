@@ -12,6 +12,10 @@ const DAY_MS = 24 * 60 * 60_000;
 const NEW_FOR_MS = 7 * DAY_MS;
 // How many of the most frequent active errors are always shown, new or not.
 const TOP_ERRORS = 5;
+// How long after a check is marked fixed it may still find the same thing in traffic sent before the fix: PostHog's
+// checks read the last seven days (its own remediation says the warning "clears about a week after the fix"), and run
+// once a day. Inside it a re-raised check is settling, past it the fix did not hold.
+export const HEALTH_SETTLE_MS = 8 * DAY_MS;
 // An experiment running this long with no conclusion asks for a decision.
 const EXPERIMENT_DECIDE_MS = 14 * DAY_MS;
 // The longest stretch of event-supplied text a finding carries: enough to recognise, never a whole payload.
@@ -108,8 +112,37 @@ const adviceFor = (lane: FindingLane, detail: HealthIssueDetail | undefined): st
     return lane === `step` ? (remediation?.human ?? remediation?.agent) : (remediation?.agent ?? remediation?.human);
 };
 
-const healthFinding = (ctx: SourceContext, issue: HealthIssue, detail: HealthIssueDetail | undefined): Finding => {
-    const lane = healthLane(issue.kind, detail);
+// Which check an issue is, across PostHog's issues for it: the kind, and the SDK or the warning a kind is raised per.
+const CheckPayloadSchema = z.looseObject({ sdk_name: z.string().optional(), warning_type: z.string().optional() });
+const checkOf = (issue: HealthIssue): string => {
+    const payload = CheckPayloadSchema.safeParse(issue.payload ?? {});
+    return [issue.kind, payload.success ? (payload.data.sdk_name ?? payload.data.warning_type) : undefined].filter(Boolean).join(`:`);
+};
+
+/** When this check was last marked fixed from here, before PostHog raised this issue. A check that finds the same thing
+ *  again does not reopen the issue that was resolved: PostHog opens a NEW one, with a new id, the next morning. So the
+ *  press is found through PostHog's own resolved issues of the same check, each held against what was pressed here. */
+const markedFixedAt = (ctx: SourceContext, issue: HealthIssue, resolvedIssues: readonly HealthIssue[]): number | undefined => {
+    const check = checkOf(issue);
+    const raised = msOf(issue.created_at);
+    let latest = ctx.resolved[findingId(ctx.connection, `health`, issue.id)];
+    for (const earlier of resolvedIssues) {
+        const at = ctx.resolved[findingId(ctx.connection, `health`, earlier.id)];
+        if (earlier.status !== `resolved` || earlier.id === issue.id || at === undefined || checkOf(earlier) !== check || (raised !== undefined && at > raised)) {
+            continue;
+        }
+        latest = Math.max(latest ?? 0, at);
+    }
+    return latest;
+};
+
+const healthFinding = (ctx: SourceContext, issue: HealthIssue, detail: HealthIssueDetail | undefined, fixedAt: number | undefined): Finding => {
+    const asked = healthLane(issue.kind, detail);
+    // Marked fixed, and found again while the check still reads traffic from before the fix: nothing is owed until it
+    // has had the time to clear by itself. Found again after that: the fix did not hold.
+    const settlingUntil = fixedAt === undefined ? undefined : fixedAt + HEALTH_SETTLE_MS;
+    const settling = settlingUntil !== undefined && ctx.now < settlingUntil;
+    const lane = settling ? `watch` : asked;
     return finding(
         ctx,
         {
@@ -124,16 +157,25 @@ const healthFinding = (ctx: SourceContext, issue: HealthIssue, detail: HealthIss
             actions: lane === `fix` ? [`fix`, `resolve`, `snooze`] : [`resolve`, `snooze`],
         },
         {
-            advice: adviceFor(lane, detail),
+            advice: adviceFor(asked, detail),
             since: msOf(issue.created_at),
             snoozedUntil: msOf(issue.snoozed_until),
+            settlingUntil: settling ? settlingUntil : undefined,
+            cameBack: settlingUntil !== undefined && !settling ? true : undefined,
             untrusted: evidence({ title: detail?.title, summary: detail?.summary, payload: issue.payload === undefined ? undefined : JSON.stringify(issue.payload) }),
         },
     );
 };
 
-export const healthFindings = (ctx: SourceContext, issues: readonly HealthIssue[], details: ReadonlyMap<string, HealthIssueDetail>): Finding[] =>
-    issues.filter((issue) => issue.status === `active` && issue.dismissed !== true).map((issue) => healthFinding(ctx, issue, details.get(issue.id)));
+export const healthFindings = (
+    ctx: SourceContext,
+    issues: readonly HealthIssue[],
+    details: ReadonlyMap<string, HealthIssueDetail>,
+    resolvedIssues: readonly HealthIssue[] = [],
+): Finding[] =>
+    issues
+        .filter((issue) => issue.status === `active` && issue.dismissed !== true)
+        .map((issue) => healthFinding(ctx, issue, details.get(issue.id), markedFixedAt(ctx, issue, resolvedIssues)));
 
 // ---- error tracking --------------------------------------------------------------------------------------------------
 

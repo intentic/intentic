@@ -188,6 +188,7 @@ export interface WebhookAlert {
 export interface PostHogClient {
     readonly project: () => Promise<{ readonly id: string; readonly name: string | undefined }>;
     readonly healthIssues: () => Promise<readonly HealthIssue[]>;
+    readonly resolvedHealthIssues: () => Promise<readonly HealthIssue[]>;
     readonly healthIssue: (issueId: string) => Promise<HealthIssueDetail>;
     readonly errorIssues: (limit: number) => Promise<readonly ErrorIssue[]>;
     readonly errorIssue: (issueId: string) => Promise<ErrorIssueDetail>;
@@ -278,6 +279,9 @@ export const postHogClient = (connection: PostHogConnection, fetchFn: Fetch = fe
             return { id: project.id, name: project.name };
         },
         healthIssues: () => get(pageOf(HealthIssueSchema), `/health_issues/?status=active&limit=100`),
+        // The latest resolved ones, newest first: a check that finds the same thing again opens a new issue, and this is
+        // how sources.ts tells it was marked fixed before (`markedFixedAt`).
+        resolvedHealthIssues: () => get(pageOf(HealthIssueSchema), `/health_issues/?status=resolved&limit=100`),
         healthIssue: (issueId) => get(HealthIssueDetailSchema, `/health_issues/${one(issueId)}/`),
         // Active issues seen in the last 7 days, most occurrences first, test accounts left out: PostHog's own defaults.
         errorIssues: (limit) =>

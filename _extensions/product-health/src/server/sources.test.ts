@@ -7,6 +7,7 @@ import {
     experimentFindings,
     findingId,
     healthFindings,
+    HEALTH_SETTLE_MS,
     healthLane,
     reportFindings,
     reportLane,
@@ -66,6 +67,35 @@ describe(`health checks`, () => {
         expect(healthLane(`something_new`, { ...sdkDetail, remediation: { human: `Click here in PostHog.`, agent: undefined } })).toBe(`step`);
         expect(healthLane(`something_new`, undefined)).toBe(`fix`);
         expect(healthLane(`data_warehouse_sync_failed`, undefined)).toBe(`step`);
+    });
+
+    // The owner's project on 2026-11-30: marked fixed at 19:50 the evening before, raised again by the next morning's check
+    // as a NEW issue, because the check reads the last seven days and most of them predate the fix.
+    describe(`a check marked fixed that PostHog raises again`, () => {
+        const pressed = Date.parse(`2026-11-29T19:50:05Z`);
+        const before: HealthIssue = { ...sdkOutdated, status: `resolved` };
+        const again: HealthIssue = { ...sdkOutdated, id: `01a22b8e`, created_at: `2026-11-30T08:24:43Z` };
+        const at = (now: number, resolved: Record<string, number> = { [`analytics:health:01a1b008`]: pressed }): SourceContext => ({ ...ctx(resolved), now });
+
+        test(`is watched while the check still reads traffic from before the fix, and offers no agent`, () => {
+            const [finding] = healthFindings(at(Date.parse(`2026-12-01T00:40:00Z`)), [again], new Map(), [before]);
+            expect(finding).toMatchObject({ id: `analytics:health:01a22b8e`, lane: `watch`, settlingUntil: pressed + HEALTH_SETTLE_MS, actions: [`resolve`, `snooze`] });
+            expect(finding?.cameBack).toBeUndefined();
+        });
+
+        test(`came back once the check has had the time to clear and did not`, () => {
+            const [finding] = healthFindings(at(pressed + HEALTH_SETTLE_MS + 1), [again], new Map(), [before]);
+            expect(finding).toMatchObject({ lane: `fix`, cameBack: true, actions: [`fix`, `resolve`, `snooze`] });
+            expect(finding?.settlingUntil).toBeUndefined();
+        });
+
+        test(`is a plain finding when the earlier one was resolved elsewhere, or was another SDK's`, () => {
+            const now = Date.parse(`2026-12-01T00:40:00Z`);
+            expect(healthFindings(at(now, {}), [again], new Map(), [before])[0]).toMatchObject({ lane: `fix` });
+            const ios: HealthIssue = { ...before, payload: { sdk_name: `ios`, current_version: `3.0.0` } };
+            expect(healthFindings(at(now), [again], new Map(), [ios])[0]).toMatchObject({ lane: `fix` });
+            expect(healthFindings(at(now), [again], new Map(), [{ ...before, kind: `missing_session_id` }])[0]?.settlingUntil).toBeUndefined();
+        });
     });
 
     test(`a dismissed or resolved check is no finding`, () => {

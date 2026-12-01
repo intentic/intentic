@@ -56,6 +56,7 @@
         "ended": "zakończony bez wniosku",
         "cameBack": "wrócił",
         "snoozedUntil": "odłożone do {when}",
+        "settling": "oznaczone jako naprawione; test PostHoga wciąż czyta ruch sprzed poprawki i powinien zniknąć do {when}",
         "otherConnection": "w {connection}"
     },
     "row": {

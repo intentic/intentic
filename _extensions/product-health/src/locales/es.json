@@ -56,6 +56,7 @@
         "ended": "terminó sin conclusión",
         "cameBack": "volvió",
         "snoozedUntil": "pospuesto hasta {when}",
+        "settling": "marcado como corregido; la comprobación de PostHog aún lee tráfico de antes del arreglo y debería desaparecer antes del {when}",
         "otherConnection": "en {connection}"
     },
     "row": {

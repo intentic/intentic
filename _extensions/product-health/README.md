@@ -28,7 +28,7 @@ findings (`src/server/sources.ts`, pure and tested). A finding's **lane** is the
 
 | Source | PostHog | Lane |
 | --- | --- | --- |
-| Health checks | `health_issues`, plus each one's detail for PostHog's own `remediation` | `fix`; a PostHog setting (`authorized_urls`, anything about warehouse, billing or integrations, or guidance only for a person) is the owner's `step` |
+| Health checks | `health_issues` (active, and the recently resolved ones a re-raised check is matched to), plus each one's detail for PostHog's own `remediation` | `fix`; a PostHog setting (`authorized_urls`, anything about warehouse, billing or integrations, or guidance only for a person) is the owner's `step` |
 | Errors | `error_tracking/query/issues` (active, last 7 days): the top five always, past them only new ones or ones that came back | `fix` |
 | Insight alerts | `alerts` | firing is `fix`, a broken alert `setup`, the rest `watch` |
 | Inbox reports | `signals/reports` | ready and unclaimed is `fix`; waiting on a person is a `step`; claimed elsewhere or with a pull request open is `watch` |
@@ -59,7 +59,11 @@ the connection and leaves the others standing.
 - **A step the agent names outranks its stance.** A fix turn told that no commit fixes it ends with `Owner step: …`;
   the backend hears the run end (`permissions.events: ["run"]`) and the row shows the step as the owner's.
 - **Writes are presses, and a maintainer's.** Mark fixed resolves the issue in PostHog (`pending_release` is refused
-  there now), and PostHog's own reopening is what turns the row red again as "came back". A health issue's snooze is
+  there now), and PostHog's own reopening is what turns the row red again as "came back". A health check is never
+  reopened: one that finds the same thing again opens a new issue the next morning, so a round also reads PostHog's
+  resolved health issues and matches the new one to the press by check (kind, plus the SDK or warning it is about).
+  The checks read the last seven days, so for eight days after the press the new issue is watched, not owed ("should
+  clear by …"); still raised after that, it came back. A health issue's snooze is
   PostHog's own; anything else snoozes here for a week. Dismiss is only for setup advice. Starting an agent on an Inbox
   report claims it in PostHog, so its own agent or another sandbox's does not start on it too. Nothing writes to PostHog
   by itself.

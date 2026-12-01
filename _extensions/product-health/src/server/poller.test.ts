@@ -46,11 +46,12 @@ const error = (id: string): ErrorIssue => ({
 });
 
 // A PostHog that answers what the test says and refuses the rest, counting every detail read.
-const clientOf = (lists: { health?: HealthIssue[]; errors?: ErrorIssue[]; failExperiments?: boolean }) => {
+const clientOf = (lists: { health?: HealthIssue[]; resolvedHealth?: HealthIssue[]; errors?: ErrorIssue[]; failExperiments?: boolean }) => {
     const reads: string[] = [];
     const client: PostHogClient = {
         project: async () => ({ id: `503597`, name: `Default project` }),
         healthIssues: async () => lists.health ?? [],
+        resolvedHealthIssues: async () => lists.resolvedHealth ?? [],
         healthIssue: async (id) => {
             reads.push(`health:${id}`);
             return { ...sdk, id, title: `web SDK is outdated`, summary: `behind`, link: `/health/sdk-health`, remediation: { human: `h`, agent: `a` } };
@@ -164,6 +165,14 @@ describe(`transitions`, () => {
             [`r`, `report_ready`],
         ]);
         expect(transitionsOf(after, after, seen)).toEqual([]);
+    });
+
+    test(`a health check settling after its fix wakes nobody, and wakes once when it turns out to have come back`, () => {
+        const settling = base({ id: `h`, source: `health`, lane: `watch`, settlingUntil: 1 });
+        expect(transitionsOf([], [settling], {})).toEqual([]);
+        const back = base({ id: `h`, source: `health`, cameBack: true });
+        expect(transitionsOf([settling], [back], { h: 1 }).map(([finding, transition]) => [finding.id, transition])).toEqual([[`h`, `health_problem`]]);
+        expect(transitionsOf([back], [back], { h: 1 })).toEqual([]);
     });
 });
 
