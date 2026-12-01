@@ -150,6 +150,9 @@ export const SWITCH_LABELS = {
     destructive: "Run destructive commands",
     programs: "Run programs this sandbox sends",
     admin: "Run commands as administrator",
+    // The sandbox's hearing (schemas/device-audio.ts): remoted enforces them, read from the grant like the remote three.
+    hearOutput: "Hear what this computer plays",
+    hearMic: "Hear its microphone",
     // People's, never an agent's (remote/remote.ts): no tool asks for these, and remoteStart reads all three at once.
     remoteView: "Let people see the screen",
     remoteControl: "Let people use the mouse and keyboard",

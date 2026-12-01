@@ -1,4 +1,6 @@
+import { access } from "node:fs/promises";
 import type { Capability, DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
+import { opusPcmDecoder } from "@intentic/speech/opus";
 import type { DeviceFacts } from "@intentic/sandbox-contract/schemas/hosts";
 import type { CompositionCore } from "../composition.js";
 import { enrolledFleet, type SyncFleet, type SyncMode, syncPairBurns } from "../peers/desktop-sync.js";
@@ -16,8 +18,14 @@ import { HOST_PEER, type HostAnnounced, type HostClient, type HostHub, type Host
 import { hostDeviceReach, type HostDeviceReach } from "./self-host.js";
 import { createRemoteAccess, type RemoteAccess } from "./remote/remote-access.js";
 import { hubRemoteLink } from "./remote/remote-device.js";
-import { fileRemoteKeys } from "./remote/remote-keys.js";
+import { fileRemoteKeys, uplinkIdOf } from "./remote/remote-keys.js";
 import { remotedControl, socketOf } from "./remote/remoted-control.js";
+import { type AudioBroker, createAudioBroker } from "./audio/audio-broker.js";
+import { remotedAudio } from "./audio/remoted-audio.js";
+import { AUDIO_DIR, type AudioPulse, createAudioPulse, pulseSeams } from "./audio/audio-pulse.js";
+import { createListeningSessions, type ListeningSessions } from "./audio/listening.js";
+import { listeningFiles } from "./audio/listening-store.js";
+import { createListener } from "@intentic/speech/listen";
 
 // The owner's computers: the device door, its hub and reach, and desktop sync's pairings and fleet.
 export interface HostsSlice {
@@ -44,36 +52,89 @@ export interface HostsSlice {
     readonly runBuilds: RunBuilds;
     // A person's remote screen and terminals on these computers, served by each one's remoted (remote/remote-access.ts).
     readonly remoteAccess: RemoteAccess;
+    // The sandbox hearing these computers' sound, served by the same remoted (audio/audio-broker.ts): `sources()`,
+    // `open()`, `subscribe()`, for host-audio, the PulseAudio sources and the listening sessions.
+    readonly audio: AudioBroker;
+    // Those sources as PulseAudio sources any program here records from, while one is granted (audio/audio-pulse.ts);
+    // started at boot.
+    readonly audioPulse: AudioPulse;
+    // Those sources transcribed for agents and the editor (audio/listening.ts): start, stop, read, and the boot's
+    // `recover` of a session a previous daemon left running.
+    readonly listening: ListeningSessions;
 }
 
 export const hostsSlice = defineSlice<HostsSlice>({
-    build: ({ config: { historyRoot }, logger, peerTools, whole }: Pick<CompositionCore, "config" | "logger" | "peerTools" | "whole">) => ({
-        hosts: filePeerStore(historyRoot, HOST_PEER.store),
-        // Reads only readings already held (hosts/self-host.ts), so composing a turn never waits on a laptop.
-        hostReach: (granted) => hostDeviceReach(whole(), granted),
-        syncFleet: () => enrolledFleet(historyRoot),
-        hostHub: createPeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>(HOST_PEER.hub, logger, peerTools),
-        syncPairings: pairings<SyncMode>(syncPairBurns(historyRoot)),
-        redeemCodes: redeemCodes(),
-        deviceTunnels: createDeviceTunnels({ hub: () => whole().hostHub, logger }),
-        runGrants: createRunGrants(),
-        runBuilds: createRunBuilds(),
-        remoteAccess: createRemoteAccess({
-            link: hubRemoteLink(
-                () => whole().hostHub,
-                () => whole().capabilities.list(),
-            ),
-            keys: fileRemoteKeys(),
-            control: (uplinkId) => remotedControl(socketOf(uplinkId)),
-            iceServers: async () => (await whole().sandboxSettings.get()).remoteIceServers,
-            audit: (event) => whole().audit.record(event),
-            logger,
-        }),
-        deviceRuns: createDeviceRuns({
-            call: (device, tool, args, timeoutMs) => callTool(whole(), device, tool, { ...args }, AbortSignal.timeout(timeoutMs)),
-            tunnels: () => whole().deviceTunnels,
-            logger,
-            landsSince: (repo, since) => whole().runBuilds.landsSince(repo, since),
-        }),
-    }),
+    build: ({ config: { historyRoot, workspaceRoot }, logger, peerTools, whole }: Pick<CompositionCore, "config" | "logger" | "peerTools" | "whole">) => {
+        const cards = (): Promise<readonly Capability[]> => whole().capabilities.list();
+        const link = hubRemoteLink(() => whole().hostHub, cards);
+        return {
+            hosts: filePeerStore(historyRoot, HOST_PEER.store),
+            // Reads only readings already held (hosts/self-host.ts), so composing a turn never waits on a laptop.
+            hostReach: (granted) => hostDeviceReach(whole(), granted),
+            syncFleet: () => enrolledFleet(historyRoot),
+            hostHub: createPeerHub<HostClient, HostAnnounced, DeviceFacts, DeviceScopes>(HOST_PEER.hub, logger, peerTools),
+            syncPairings: pairings<SyncMode>(syncPairBurns(historyRoot)),
+            redeemCodes: redeemCodes(),
+            deviceTunnels: createDeviceTunnels({ hub: () => whole().hostHub, logger }),
+            runGrants: createRunGrants(),
+            runBuilds: createRunBuilds(),
+            remoteAccess: createRemoteAccess({
+                link,
+                keys: fileRemoteKeys(),
+                control: (uplinkId) => remotedControl(socketOf(uplinkId)),
+                iceServers: async () => (await whole().sandboxSettings.get()).remoteIceServers,
+                audit: (event) => whole().audit.record(event),
+                logger,
+            }),
+            deviceRuns: createDeviceRuns({
+                call: (device, tool, args, timeoutMs) => callTool(whole(), device, tool, { ...args }, AbortSignal.timeout(timeoutMs)),
+                tunnels: () => whole().deviceTunnels,
+                logger,
+                landsSince: (repo, since) => whole().runBuilds.landsSince(repo, since),
+            }),
+            audio: createAudioBroker({
+                // The hub's connections and the device cards, so a computer never connected still lists, saying why.
+                devices: async () => [...whole().hostHub.known(), ...(await cards()).filter((card) => card.kind === "device").map((card) => card.id)],
+                refusal: (device) => link.audioRefusal(device),
+                cardHears: (device) => link.cardHears(device),
+                // remoted is asked only while its uplink is up (netd serves the socket only then): listing never wakes a laptop.
+                listed: async (device) => {
+                    const socket = socketOf(uplinkIdOf(device));
+                    const up = await access(socket).then(
+                        () => true,
+                        () => false,
+                    );
+                    return up ? await remotedAudio(socket).sources() : undefined;
+                },
+                hold: (device) => whole().remoteAccess.holdAudio(device),
+                remoted: (uplinkId) => remotedAudio(socketOf(uplinkId)),
+                decoder: opusPcmDecoder,
+                audit: (event) => whole().audit.record(event),
+                logger,
+            }),
+            audioPulse: createAudioPulse({
+                broker: {
+                    sources: () => whole().audio.sources(),
+                    open: (ref, options) => whole().audio.open(ref, options),
+                    usePulse: (sourceOf) => whole().audio.usePulse(sourceOf),
+                },
+                seams: pulseSeams(),
+                dir: AUDIO_DIR,
+                logger,
+            }),
+            listening: createListeningSessions({
+                broker: {
+                    open: (ref, options) => whole().audio.open(ref, options),
+                    streams: () => whole().audio.streams(),
+                    subscribe: (listener) => whole().audio.subscribe(listener),
+                },
+                // Transcription runs in the speech process at background priority, so dictation goes first.
+                listener: (options) => createListener(whole().speech, options),
+                settings: async () => (await whole().sandboxSettings.get()).audio,
+                files: listeningFiles(workspaceRoot),
+                audit: (event) => whole().audit.record(event),
+                logger,
+            }),
+        };
+    },
 });

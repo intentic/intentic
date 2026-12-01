@@ -1,13 +1,14 @@
 <!-- THE FOLDED RAIL'S TOOLS, over the account (ShellDesktop.vue): what the sandbox is running, where the status bar used to
      say it (runtimeChips.ts). The terminal and Browsers sit last and always, so they never move; a standing state (a port
-     open to the internet, a tunnel up, the sandbox near a limit) is a tile above them only while it holds, and the foot
-     grows upward from them, so nothing else on the rail moves either. Each belongs to this one sandbox, so when the rail
+     open to the internet, a tunnel up, the sandbox near a limit, one of the owner's computers being heard) is a tile above
+     them only while it holds, and the foot grows upward from them, so nothing else on the rail moves either. Each belongs to this one sandbox, so when the rail
      unrolls onto every sandbox they fly into the bookmark with its sections (`data-rail-into`, railMorph.ts) and back out
      when it folds. -->
 <script setup lang="ts">
 import { computed, inject } from "vue";
 import { here } from "../../../lib/routes/links";
 import { LIVE_METRICS_KEY } from "../../../models/sandbox/liveMetrics";
+import ListeningTile from "./ListeningTile.vue";
 import MetricsAlertTile from "./MetricsAlertTile.vue";
 import type { RuntimeChip } from "./runtimeChips";
 import ToolTile from "./ToolTile.vue";
@@ -26,6 +27,7 @@ const dotOf = (chip: RuntimeChip): `live` | `busy` | `warning` | `success` | und
 </script>
 
 <template>
+    <ListeningTile />
     <MetricsAlertTile v-if="metrics !== undefined" :metrics="metrics" />
     <ToolTile
         v-for="chip in ordered"

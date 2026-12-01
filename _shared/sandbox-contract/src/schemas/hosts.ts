@@ -290,6 +290,10 @@ export const DeviceFeatureSchema = z.enum([
     // that starts the agent, and with it intentic's engine and its sandboxes, before anyone signs in. Advertised by
     // Windows' own side.
     "power-restart",
+    // (2026-12-01) The computer's sound, heard by this sandbox: intentic-remoted serves `GET /audio/sources` and `GET
+    // /audio/stream` on the uplink, held to the card's "Hear what this computer plays" and "Hear its microphone" switches
+    // (schemas/device-audio.ts). Advertised by an agent whose remoted has a capture backend on this platform.
+    "audio",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -318,6 +322,7 @@ export const DEVICE_FEATURE_STACKS_MANAGED: DeviceFeature = "stacks-managed";
 export const DEVICE_FEATURE_HOST_STATS: DeviceFeature = "host-stats";
 export const DEVICE_FEATURE_WSL_MEMORY: DeviceFeature = "wsl-memory";
 export const DEVICE_FEATURE_POWER_RESTART: DeviceFeature = "power-restart";
+export const DEVICE_FEATURE_AUDIO: DeviceFeature = "audio";
 // What `ic features --json` answers (_hosts/ic/src/features.rs, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });

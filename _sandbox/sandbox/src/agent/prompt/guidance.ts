@@ -5,6 +5,7 @@ import type { HostDeviceReach } from "../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../phones/phone-peer.js";
 import { EGRESS_FENCE_GUIDANCE, egressFenced } from "./guidance/egress-fence.js";
+import { hostAudioGuidance } from "./guidance/host-audio.js";
 import { hostGpu, hostGpuGuidance } from "./guidance/host-gpu.js";
 import { type GuidanceFacts, PRODUCT_GUIDE_DIR, toolName } from "./guidance/guidance-facts.js";
 import {
@@ -420,6 +421,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
     { id: "egress", when: () => egressFenced(), text: EGRESS_FENCE_GUIDANCE },
     // Only where this sandbox has the host's GPU (guidance/host-gpu.ts): on a Windows PC, the owner's display GPU.
     { id: "gpu", when: () => hostGpu(), text: () => hostGpuGuidance() },
+    // Only where the `audio` server is mounted (guidance/host-audio.ts): a computer this turn may reach can be heard.
+    { id: "audio", when: ({ audio }) => audio === true, text: hostAudioGuidance },
     {
         id: "outside",
         // Envelopes reach every runtime (Cursor seals tool results, automations and webchat wrap the message itself).

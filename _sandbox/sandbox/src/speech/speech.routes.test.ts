@@ -1,3 +1,4 @@
+import { unstubbed } from "@intentic/testing";
 import { createLogger } from "../logger.js";
 import { createPerfTracker } from "../system/resources/perf.js";
 import { testConfig } from "../env.config.testing.js";
@@ -21,6 +22,7 @@ const speechDeps = (speech: Partial<Speech>): SpeechRoutesDeps => ({
         hear: async () => "",
         guessable: () => false,
         subscribe: () => () => {},
+        background: unstubbed("speech.background", {}),
         close: () => {},
         ...speech,
     },

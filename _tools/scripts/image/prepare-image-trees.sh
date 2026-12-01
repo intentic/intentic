@@ -213,6 +213,13 @@ if [ ! -f "$out/.speech-models-complete" ]; then
     touch "$out/.speech-models-complete"
 fi
 static_layer speech-models "$out/speech-models" /opt/speech-models
+# The voice activity detector a listening session cuts speech with (2.2 MiB), in a layer of its own beside Parakeet's,
+# so adding it left that 640 MiB layer the same bytes it was.
+if [ ! -f "$out/.speech-vad-complete" ]; then
+    node _sandbox/speech/scripts/fetch-speech-models.mjs "$out/speech-vad" vad
+    touch "$out/.speech-vad-complete"
+fi
+static_layer speech-vad "$out/speech-vad/vad" /opt/speech-models/vad
 
 # The starter site a new sandbox opens on, scaffolded by this commit's CLI and installed (_sandbox/sandbox/starter/
 # starter.Dockerfile, which says why it is built here and not in the image). Its output is already a layer root with

@@ -5,14 +5,17 @@ import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { type SpeechEngine, speechEngineFor, speechLanguage, type SpeechStatus } from "@intentic/sandbox-contract/schemas/speech";
 import { createModelStore, type FetchLike, type ModelStore } from "./model-store.js";
-import { createSpeechProcess, shortNow, type SpeechProcess } from "./speech-engine.js";
+import type { EmbedderSpec } from "./speaker-embedding.js";
+import { createSpeechProcess, shortNow, type SpeechProcess, type VadStream } from "./speech-engine.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
-import { BAKED_SPEECH_MODELS_DIR, modelBytes, SPEECH_MODELS } from "./speech-models.js";
+import { BAKED_SPEECH_MODELS_DIR, modelBytes, SPEAKER_MODEL, SPEECH_MODELS, VAD_MODEL } from "./speech-models.js";
+import type { VadSpec } from "./speech-vad.js";
 import { wavSamples } from "./wav.js";
 
 // The sandbox's dictation: a phrase of audio in, its words out, heard on this machine. Parakeet hears the 25 European
 // languages it knows and is baked into the standard image; Whisper hears the rest and is fetched the first time one is
-// asked for. Serves the composer (speech.routes.ts, its HTTP door and its live stream) and Discord's voice calls.
+// asked for. Serves the composer (speech.routes.ts, its HTTP door and its live stream) and Discord's voice calls, and,
+// through `background`, a listener transcribing a computer's sound (listen.ts) in the same process, behind them.
 
 // Two cores of however many the box has, at most four: a phrase takes a fraction of a second at that, and the agents
 // the person is talking to share the machine.
@@ -38,7 +41,27 @@ export interface Speech {
     readonly guessable: (locale: string | undefined) => boolean;
     /** Told whenever a status could have moved: a fetch's progress, a model loaded or let go. */
     readonly subscribe: (listener: () => void) => () => void;
+    /** What a long-form listener (listen.ts, `createListener`) hears through. */
+    readonly background: SpeechBackground;
     readonly close: () => void;
+}
+
+/**
+ * The speech process and models as a listener uses them: the same ones dictation does, every phrase and voice asked at
+ * background priority, so a person's phrase is never queued behind a listener's backlog (speech-engine.ts).
+ */
+export interface SpeechBackground {
+    /** The recognizer for an engine, held to the locale's language where it takes one; fetches its model when missing. */
+    readonly recognizer: (engine: SpeechEngine, locale: string | undefined) => Promise<RecognizerSpec>;
+    /** The voice activity detector; fetched when the image did not bake it. */
+    readonly vad: () => Promise<VadSpec>;
+    /** The speaker embedding model; fetched the first time a listener labels voices. */
+    readonly speaker: () => Promise<EmbedderSpec>;
+    readonly stream: (spec: VadSpec) => VadStream;
+    readonly decode: (spec: RecognizerSpec, samples: Float32Array) => Promise<string>;
+    readonly embed: (spec: EmbedderSpec, samples: Float32Array) => Promise<Float32Array>;
+    /** Nothing is being heard or waits to be: when a running guess costs nobody a wait. */
+    readonly idle: () => boolean;
 }
 
 /** Why the model is being prepared: a person speaking now, or a guess that they are about to. */
@@ -124,6 +147,30 @@ export const runtimePresent = (log: (message: string) => void): boolean => {
     }
 };
 
+const specFor = (engine: SpeechEngine, dir: string, locale: string | undefined): RecognizerSpec => {
+    const language = engine === "whisper" ? speechLanguage(locale) : undefined;
+    return { engine, dir, threads: THREADS, ...(language === undefined ? {} : { language }) };
+};
+
+// The listener's seam over the same store and process; anything it needs refuses on a machine with no runtime.
+const backgroundOf = (store: ModelStore, speechProcess: SpeechProcess, isProvisioned: () => boolean): SpeechBackground => {
+    const runnable = async <T>(make: () => Promise<T>): Promise<T> => {
+        if (!isProvisioned()) {
+            throw new SpeechUnprovisionedError();
+        }
+        return make();
+    };
+    return {
+        recognizer: (engine, locale) => runnable(async () => specFor(engine, await store.ensure(SPEECH_MODELS[engine]), locale)),
+        vad: () => runnable(async () => ({ dir: await store.ensure(VAD_MODEL) })),
+        speaker: () => runnable(async () => ({ dir: await store.ensure(SPEAKER_MODEL), threads: THREADS })),
+        stream: (spec) => speechProcess.stream(spec),
+        decode: (spec, samples) => speechProcess.decode(spec, samples, "background"),
+        embed: (spec, samples) => speechProcess.embed(spec, samples),
+        idle: () => !speechProcess.busy(),
+    };
+};
+
 export interface SpeechDeps {
     // The workspace's download cache; models land in a directory of their own under it.
     readonly cacheDir: string;
@@ -164,11 +211,6 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
     let present: boolean | undefined;
     const isProvisioned = (): boolean => (present ??= provisioned === undefined ? runtimePresent(log) : provisioned());
 
-    const specFor = (engine: SpeechEngine, dir: string, locale: string | undefined): RecognizerSpec => {
-        const language = engine === "whisper" ? speechLanguage(locale) : undefined;
-        return { engine, dir, threads: THREADS, ...(language === undefined ? {} : { language }) };
-    };
-
     const statusOf = async (engine: SpeechEngine): Promise<SpeechStatus> => {
         if (!isProvisioned()) {
             return { provisioned: false, model: "absent", engine };
@@ -190,6 +232,8 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
     const fetchInBackground = (engine: SpeechEngine): Promise<string | undefined> =>
         // allow(silent-catch): the model store logs a failed fetch and keeps its error for the status to report
         store.ensure(SPEECH_MODELS[engine]).catch(() => undefined);
+
+    const background = backgroundOf(store, speechProcess, isProvisioned);
 
     const hear = async (samples: Float32Array, locale: string | undefined): Promise<string> => {
         if (!isProvisioned()) {
@@ -251,6 +295,7 @@ export const createSpeech = (deps: SpeechDeps): Speech => {
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
+        background,
         close: () => speechProcess.close(),
     };
 };

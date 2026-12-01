@@ -9,7 +9,7 @@ import { type DaemonBase, resolveDaemonBase } from "../../daemon-base.js";
 import { MACHINE_VERSION } from "../../version.js";
 import { audit } from "../audit.js";
 import { type HostLink, readLinks } from "../config.js";
-import { machineIndicator, onPauseChanged, type PersonKind, type PersonOnScreen, readPausedAt } from "../indicator.js";
+import { type Listener, machineIndicator, onPauseChanged, type PersonKind, type PersonOnScreen, readPausedAt } from "../indicator.js";
 import { SWITCH_LABELS } from "../policy.js";
 import { runningBeforeSignIn } from "../session.js";
 import { realRemotedIo, REMOTED_BIN_ENV, resolveRemoted } from "./remoted-binary.js";
@@ -19,6 +19,7 @@ import {
     allowsAnything,
     readRemotedConfig,
     type RemotedConfig,
+    type RemotedListening,
     type RemotedPerson,
     type RemotedStatus,
     remotedConfigPath,
@@ -37,10 +38,13 @@ import { detachRemoted, spawnRemoted } from "./remoted-spawn.js";
    any more. One intentic-remoted serves every link of this environment, one uplink per link, and runs only while some
    link holds one. What each uplink allows is that link's own three switches, read here and nowhere else: a switch
    turned off reaches remoted within a second (the grant's push rewrites its config, which remoted re-reads), and a link
-   with all three off, gone or revoked loses its uplink. The secrets ride in remoted.json, never in a log or the audit. */
+   with all three off, gone or revoked loses its uplink. The secrets ride in remoted.json, never in a log or the audit.
+   (2026-12-01) The same uplink carries this computer's sound to the link's sandbox (schemas/device-audio.ts), held to
+   the card's two hearing switches the same way, so a link with only those on holds an uplink too. While remoted says
+   a sandbox listens, the notice names it and what it hears, and the audit records each start and end: never the sound. */
 
-const { remoteView, remoteControl, remoteTerminal } = SWITCH_LABELS;
-export const NOTHING_ALLOWED = `Refused: "${remoteView}", "${remoteControl}" and "${remoteTerminal}" are all switched off for this device. Turn one on in its capability card to let people reach it.`;
+const { remoteView, remoteControl, remoteTerminal, hearOutput, hearMic } = SWITCH_LABELS;
+export const NOTHING_ALLOWED = `Refused: "${remoteView}", "${remoteControl}", "${remoteTerminal}", "${hearOutput}" and "${hearMic}" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it.`;
 
 // How long remoteStart waits for remoted's uplink to this sandbox to come up before it answers with why not.
 const UP_TIMEOUT_MS = 10_000;
@@ -66,6 +70,8 @@ export interface RemoteSeams {
     // The person's pause, as the `paused` file says it; a pause that cannot be read is a pause.
     readonly paused: () => Promise<boolean>;
     readonly people: (people: readonly PersonOnScreen[], log: Log) => void;
+    // The sandboxes hearing this computer now, for the notice.
+    readonly listening: (listeners: readonly Listener[], log: Log) => void;
     readonly audit: (entry: { tool: string; ok: boolean; detail: string }) => Promise<void>;
     readonly configPath: string;
     readonly statusPath: string;
@@ -90,8 +96,9 @@ export interface Remote {
 
 const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sandboxUrl;
 
+const onOff = (on: boolean | undefined): string => (on === true ? "on" : "off");
 const allowWords = (allow: RemoteAllow): string =>
-    `view ${allow.view ? "on" : "off"}, control ${allow.control ? "on" : "off"}, terminals ${allow.terminal ? "on" : "off"}`;
+    `view ${onOff(allow.view)}, control ${onOff(allow.control)}, terminals ${onOff(allow.terminal)}, hearing output ${onOff(allow.hearOutput)}, hearing the microphone ${onOff(allow.hearMic)}`;
 
 const KINDS: ReadonlySet<string> = new Set<PersonKind>(["view", "control", "terminal"]);
 
@@ -115,6 +122,58 @@ export const peopleMoved = (before: readonly RemotedPerson[], after: readonly Re
     const had = new Set(before.map(personKey));
     const has = new Set(after.map(personKey));
     return { came: after.filter((person) => !had.has(personKey(person))), went: before.filter((person) => !has.has(personKey(person))) };
+};
+
+// One sandbox hearing one source: its key, while any stream of that sandbox reads the source.
+const hearingKey = (uplink: string, source: string): string => `${uplink}\u0000${source}`;
+
+// One sandbox hearing one source, as the notice and the audit name it, from the earliest of its streams.
+export interface Heard {
+    readonly sandboxUrl: string;
+    readonly source: string;
+    readonly label: string;
+    readonly since: number;
+}
+
+// Every sandbox hearing every source in a status, one entry per sandbox and source however many streams it reads. Pure.
+export const heardIn = (listening: readonly RemotedListening[]): Heard[] => {
+    const heard = new Map<string, Heard>();
+    for (const capture of listening) {
+        for (const reader of capture.readers) {
+            const key = hearingKey(reader.uplink, capture.source);
+            const held = heard.get(key);
+            if (held === undefined || reader.since < held.since) {
+                heard.set(key, { sandboxUrl: reader.uplink, source: capture.source, label: capture.label, since: reader.since });
+            }
+        }
+    }
+    return [...heard.values()];
+};
+
+// Who started and who stopped hearing what between two statuses.
+export interface HearingMoved {
+    readonly started: readonly Heard[];
+    readonly stopped: readonly Heard[];
+}
+
+// Pure.
+export const hearingMoved = (before: readonly Heard[], after: readonly Heard[]): HearingMoved => {
+    const had = new Set(before.map((one) => hearingKey(one.sandboxUrl, one.source)));
+    const has = new Set(after.map((one) => hearingKey(one.sandboxUrl, one.source)));
+    return {
+        started: after.filter((one) => !had.has(hearingKey(one.sandboxUrl, one.source))),
+        stopped: before.filter((one) => !has.has(hearingKey(one.sandboxUrl, one.source))),
+    };
+};
+
+// A span as the audit says it: whole seconds, minutes past one, hours past one. Pure.
+export const durationWords = (ms: number): string => {
+    const seconds = Math.max(0, Math.round(ms / 1_000));
+    if (seconds < 60) {
+        return `${seconds}s`;
+    }
+    const minutes = Math.floor(seconds / 60);
+    return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 
 // The monitors as the contract has them, whole pixels, whatever else a newer remoted says of them. Pure.
@@ -171,10 +230,39 @@ const loadConfig = async (state: RemoteState): Promise<void> => {
     }
 };
 
+// Which sandbox started and stopped hearing what, said in the log and the audit (the source, its label, how long, never
+// the sound), and the notice told whenever it changed.
+const watchHearing = (seams: RemoteSeams, log: Log) => {
+    let heard: readonly Heard[] = [];
+    return (status: RemotedStatus | undefined): void => {
+        const now = heardIn(status?.listening ?? []);
+        const { started, stopped } = hearingMoved(heard, now);
+        heard = now;
+        for (const one of started) {
+            const detail = `${hostOf(one.sandboxUrl)} started hearing ${one.source} (${one.label})`;
+            log(`remoted: ${detail}`);
+            void seams.audit({ tool: "remote-hearing", ok: true, detail });
+        }
+        for (const one of stopped) {
+            const detail = `${hostOf(one.sandboxUrl)} stopped hearing ${one.source} (${one.label}) after ${durationWords(seams.now() - one.since)}`;
+            log(`remoted: ${detail}`);
+            void seams.audit({ tool: "remote-hearing", ok: true, detail });
+        }
+        if (started.length > 0 || stopped.length > 0) {
+            seams.listening(
+                now.map((one) => ({ sandboxUrl: one.sandboxUrl, label: one.label })),
+                log,
+            );
+        }
+    };
+};
+
 // Who came and who went, said in the log and the audit, and the notice told whenever it changed.
 const watchPeople = (seams: RemoteSeams, log: Log) => {
     let people: readonly RemotedPerson[] = [];
+    const hearing = watchHearing(seams, log);
     return (status: RemotedStatus | undefined): void => {
+        hearing(status);
         if (status === undefined) {
             // allow(silent-catch): a status file left behind names a pid that is gone, which `remote status` reads as not running
             void rm(seams.statusPath, { force: true }).catch(() => undefined);
@@ -312,7 +400,7 @@ const startRemote = async (state: RemoteState, link: RemoteLink, input: RemoteSt
     const allow = allowFrom(link.scopes);
     const asked = `${hostOf(link.sandboxUrl)} as device ${input.device}, ${allowWords(allow)}`;
     if (!allowsAnything(allow)) {
-        void seams.audit({ tool: "remoteStart", ok: false, detail: `${asked}: refused, every people switch is off` });
+        void seams.audit({ tool: "remoteStart", ok: false, detail: `${asked}: refused, every one of its switches is off` });
         throw new ORPCError("FORBIDDEN", { message: NOTHING_ALLOWED });
     }
     try {
@@ -362,7 +450,7 @@ const changeScopes = async (state: RemoteState, sandboxUrl: string, scopes: Devi
         await writeConfig(state, (config) => withAllow(config, sandboxUrl, allow));
         await settleRemoted(state);
     });
-    const said = allowsAnything(allow) ? `now ${allowWords(allow)}` : "dropped, every people switch is off";
+    const said = allowsAnything(allow) ? `now ${allowWords(allow)}` : "dropped, every one of its switches is off";
     state.log(`remoted: ${hostOf(sandboxUrl)}'s uplink ${said}`);
     void state.seams.audit({ tool: "remoteScopes", ok: true, detail: `${hostOf(sandboxUrl)}: uplink ${said}` });
 };
@@ -452,6 +540,11 @@ const realSeams = (): RemoteSeams => ({
     people: (people, log) => {
         if (!runningBeforeSignIn()) {
             void machineIndicator().people(people, log);
+        }
+    },
+    listening: (listeners, log) => {
+        if (!runningBeforeSignIn()) {
+            void machineIndicator().listening(listeners, log);
         }
     },
     audit,

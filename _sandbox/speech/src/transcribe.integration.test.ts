@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unstubbed } from "@intentic/testing";
 import { waitFor } from "@intentic/testing/bun";
 import type { SpeechEngine } from "@intentic/sandbox-contract/schemas/speech";
 import type { FetchLike } from "./model-store.js";
@@ -18,21 +19,22 @@ import { createSpeech, type SpeechDeps, SpeechModelNotReadyError, SpeechUnprovis
 const fakeProcess = (heard: (spec: RecognizerSpec, samples: Float32Array) => string = () => "words") => {
     const asked: { readonly kind: "load" | "decode"; readonly spec: RecognizerSpec }[] = [];
     const inMemory = new Set<SpeechEngine>();
-    const make = (onChange: () => void): SpeechProcess => ({
-        load: async (spec) => {
-            asked.push({ kind: "load", spec });
-            inMemory.add(spec.engine);
-            onChange();
-        },
-        decode: async (spec, samples) => {
-            asked.push({ kind: "decode", spec });
-            inMemory.add(spec.engine);
-            return heard(spec, samples);
-        },
-        loaded: (engine) => inMemory.has(engine),
-        busy: () => false,
-        close: () => inMemory.clear(),
-    });
+    const make = (onChange: () => void): SpeechProcess =>
+        unstubbed<SpeechProcess>("speech process", {
+            load: async (spec) => {
+                asked.push({ kind: "load", spec });
+                inMemory.add(spec.engine);
+                onChange();
+            },
+            decode: async (spec, samples) => {
+                asked.push({ kind: "decode", spec });
+                inMemory.add(spec.engine);
+                return heard(spec, samples);
+            },
+            loaded: (engine) => inMemory.has(engine),
+            busy: () => false,
+            close: () => inMemory.clear(),
+        });
     return { asked, make };
 };
 

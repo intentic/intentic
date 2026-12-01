@@ -1,6 +1,6 @@
 # cast-win
 
-The Windows platform for cast-core: each monitor captured with DXGI Desktop Duplication and kept on the GPU for NVENC or Media Foundation's hardware encoder, openh264 where neither passes, SendInput, the clipboard, the pointer's shape and WASAPI loopback.
+The Windows platform for cast-core: each monitor captured with DXGI Desktop Duplication and kept on the GPU for NVENC or Media Foundation's hardware encoder, openh264 where neither passes, SendInput, the clipboard, the pointer's shape and the computer's sound (what it plays, its microphone, one program's sound).
 
 ## Key files
 
@@ -111,9 +111,31 @@ H.264 High 4:4:4 is not used: browsers do not decode it, and paint-over sharpens
 - **Clipboard** ([clipboard.rs](src/clipboard.rs)): text, `HTML Format` (its fragment) and an image (`PNG`, a DIB made
   into one), both ways, polled every 250 ms by its sequence number; our own write and a viewer's content read back are
   never sent out again.
-- **Sound** ([audio.rs](src/audio.rs)): WASAPI loopback of the default output device, 48 kHz stereo 16-bit converted by
-  Windows, a 20 ms buffer drained every 2 ms, so a 10 ms packet leaves about 12 ms after it played; cast-core encodes it
-  with opus1 (libopus in Rust), since there is no libopus to link here.
+- **Sound** ([audio/](src/audio/mod.rs)): cast-core's `AudioSource`, each one WASAPI in shared mode with Windows
+  converting to 48 kHz stereo 16-bit. These are the sources intentic-remoted offers a sandbox (`output`, `mic`,
+  `app:<pid>`):
+  - `Loopback`: what the default output device plays.
+  - `Microphone`: the default microphone; a mono one is widened to stereo.
+  - `ProcessLoopback::new(pid, mode)`: process loopback of one program and every process it started (`IncludeTree`, the
+    source `app:<pid>`), or of everything except them (`ExcludeTree`, which keeps a sandbox from hearing its own speech
+    played there). Windows 10 2004 (build 19041) and later, which `process_loopback_supported()` says: Microsoft
+    documents 20348, OBS uses it from 19041. A target process that exits ends the capture.
+
+  `Loopback` and `Microphone` follow the default device: when it goes (headphones unplugged) or another becomes the
+  default (headphones plugged in, a microphone picked in Settings), the read fails and cast-core opens the source again
+  on the new one. `sessions()` lists the programs with sound on the default output, one per process (pid, executable,
+  display name, whether it plays now), and `default_device_label(Flow::Render | Flow::Capture)` the default device's
+  name, None on a computer with no such device. The buffer is 100 ms and is drained every 2 ms (process loopback when
+  WASAPI signals a packet), so a 10 ms packet leaves about 12 ms after it played. A read waits up to 30 ms for a stream
+  that was delivering a moment ago, so a late packet is not cut into silence; a quiet stream gives silence after 10 ms
+  (loopback delivers nothing while nothing plays), and a packet no louder than ±1 is made silence (process loopback
+  delivers a quiet program as such), so cast-core does not send either. cast-core encodes it with opus1 (libopus in
+  Rust), since there is no libopus to link here.
+
+  Measured on rog (2026-12-01, Windows 11 26300, Realtek output and microphone, `audioprobe --tone`, the probe playing a
+  1 kHz tone at amplitude 100): the output heard it at 77, the probe's own tree (`IncludeTree`) at 93, everything but
+  the probe (`ExcludeTree`) at 0; the microphone delivered 301 reads in 3.01 s; a process that exited a second in ended
+  its capture with an error a second in.
 
 ## Measured
 
@@ -252,7 +274,8 @@ one too: `probe` (adapters, monitors, a capture and screenshot of each, every en
 duplication answers per output), `dupwatch` (that, the session's state and whether GDI reads black, over time),
 `encbench`, `serve` (a monitor, or `--synthetic`, served over loopback TCP with cast-core's router) with cast-core's
 `viewer` example, and `pattern` (scroll, video or noise in a window of its own that never takes focus, `--size` for a
-window smaller than the monitor).
+window smaller than the monitor), and `audioprobe` (the default devices' names, the programs with sound, and a few
+seconds of each kind of source with its peak level; `--tone` plays a quiet tone from the probe and measures it in each).
 
 ## Credits
 

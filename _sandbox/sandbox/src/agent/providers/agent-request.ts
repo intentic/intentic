@@ -200,6 +200,8 @@ export interface TurnTools {
     readonly learnedPeaks?: LearnedPeaks;
     // Whether the diagnostics server is mounted; withheld from a role whose `files` power is `none`.
     readonly diagnostics?: boolean;
+    // Whether the `audio` server is mounted: a computer this turn may reach can be heard (harness-servers.ts audioServerFor).
+    readonly audio?: boolean;
     // False where the Claude Code loop withheld the `watch` server (harness-servers.ts watchServerFor); absent reads as
     // mounted, so the guidance names it only where it can be called.
     readonly watch?: boolean;

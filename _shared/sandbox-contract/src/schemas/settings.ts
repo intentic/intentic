@@ -9,7 +9,8 @@ import { ContactsSettingsSchema } from "./contacts-settings.js";
 import { KeepWarmSettingsSchema } from "./keep-warm.js";
 import { commitAttributionSetting } from "./commit-attribution.js";
 import { autoResumeOnRestartSetting, contextContinuesSetting, continueWhenNeedMetSetting } from "./context-continues.js";
-import { GpuSettingsSchema } from "./gpu-settings.js";
+import { audioSetting } from "./audio.js";
+import { gpuSetting } from "./gpu-settings.js";
 import { NightHoursSchema } from "./night-hours.js";
 import { proceedWithoutAskingSetting } from "./proceed-without-asking.js";
 import { LimitHandoffSchema } from "./providers/handoff.js";
@@ -652,9 +653,8 @@ export const SandboxSettingsSchema = z.object({
         ),
     // Speaking replies aloud (schemas/voice.ts): which voice speaks each language, and whether a hands-free turn is
     // answered out loud. Read by the daemon's voice engine on every utterance, so a change is heard on the next one.
-    gpu: GpuSettingsSchema.prefault({}).describe(
-        "This sandbox's use of the host GPU, where its GPU switch is on: whether agents' commands get it only through gpu-run or all of them do, how long one gpu-run command may run, and whether GPU work is paused after the host reported a GPU reset.",
-    ),
+    gpu: gpuSetting,
+    audio: audioSetting,
     voice: VoiceSettingsSchema.prefault({}).describe(
         "How the agent's replies are spoken aloud: whether a hands-free conversation is answered out loud, which voice speaks each language, and a speech provider of your own if you connected one.",
     ),

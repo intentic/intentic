@@ -19,6 +19,7 @@ import { useAuth } from "../client/auth/useAuth";
 import RailIcon from "./rail/RailIcon.vue";
 import PhoneRailMore from "./rail/phone/PhoneRailMore.vue";
 import PhoneSandboxTile from "./rail/phone/PhoneSandboxTile.vue";
+import ListeningTile from "./rail/tools/ListeningTile.vue";
 import { phoneRailFrame } from "./rail/railFrame";
 import { useRailSplit } from "./rail/railSplit";
 import { tileLabel, useSectionTiles } from "./rail/sectionTiles";
@@ -110,6 +111,8 @@ const frame = phoneRailFrame();
             <PhoneRailMore :tiles="tiles" />
         </div>
 
+        <!-- One of the owner's computers being heard by this sandbox, while it is (rail/tools/ListeningTile.vue). -->
+        <ListeningTile />
         <!-- A first run's checklist, until it is done or put away. -->
         <GettingStartedRing v-if="!isGuest" />
         <!-- The account, at the foot as on the desktop (its own `mt-auto`): who is signed in, Settings, sign out. -->

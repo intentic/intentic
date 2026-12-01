@@ -13,6 +13,8 @@ import { ScopeError } from "./policy.js";
 // that pauses every link's input until it is pressed again. Windows only; elsewhere nothing is shown or toggled.
 // (2026-11-20) The same notice stays up while people are connected through intentic-remoted (remote/remote.ts), and the
 // same hotkey pauses their input too: remoted reads the pause from its config, which follows the `paused` file.
+// (2026-12-01) And while a sandbox hears this computer's sound through remoted, naming the sandbox and what it hears; the
+// hotkey pauses that too (remoted closes the capture until it is pressed again).
 
 // The hotkey as the person reads it, which is also how desktop-automation parses it. Three modifiers: no app's own.
 export const PAUSE_HOTKEY = "Ctrl+Alt+Shift+P";
@@ -52,6 +54,13 @@ export interface PersonOnScreen {
     readonly sandboxUrl: string;
 }
 
+// A sandbox hearing this computer through intentic-remoted: which, and what it hears in the computer's own words
+// ("Speakers (Realtek(R) Audio)", the microphone's name, a program's).
+export interface Listener {
+    readonly sandboxUrl: string;
+    readonly label: string;
+}
+
 export interface Indicator {
     // Before every input action: shows the notice under the caller's name, and throws a ScopeError while paused.
     readonly control: (caller: Caller | undefined) => Promise<void>;
@@ -59,6 +68,8 @@ export interface Indicator {
     readonly release: (sandboxUrl: string) => void;
     // Everyone connected through remoted now: the notice stays up while anyone is, and `log` hears about the hotkey.
     readonly people: (people: readonly PersonOnScreen[], log: Log) => Promise<void>;
+    // Every sandbox hearing this computer now: the notice stays up, naming each, while any does.
+    readonly listening: (listeners: readonly Listener[], log: Log) => Promise<void>;
 }
 
 const PAUSED = `Refused: paused by the person at this computer: they pressed ${PAUSE_HOTKEY}, which stops agents from using its mouse and keyboard until they press it again. Tell the user; do not look for another way to do this on the screen.`;
@@ -90,16 +101,37 @@ export const peopleSentence = (people: readonly PersonOnScreen[]): string | unde
     return `${several ? "People are" : "A person is"} ${PERSON_DOING[foremost.kind]}`;
 };
 
+// "A", "A and B", "A, B and C". Pure.
+const listWords = (words: readonly string[]): string =>
+    words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`;
+
+// What the notice says of the sandboxes hearing this computer, one phrase per sandbox naming what it hears; undefined
+// for none. Pure.
+export const listeningSentence = (listeners: readonly Listener[]): string | undefined => {
+    const bySandbox = new Map<string, string[]>();
+    for (const { sandboxUrl, label } of listeners) {
+        const labels = bySandbox.get(sandboxUrl) ?? [];
+        if (!labels.includes(label)) {
+            labels.push(label);
+        }
+        bySandbox.set(sandboxUrl, labels);
+    }
+    const phrases = [...bySandbox].map(([sandboxUrl, labels]) => `${hostOf(sandboxUrl)} is listening to ${listWords(labels)}`);
+    return phrases.length === 0 ? undefined : phrases.join(" · ");
+};
+
 // What the notice shows: an agent driving first, under its sandbox (`agentUrl`, the link that acted last); people
-// connected after it, under theirs when no agent drives; and the hotkey, unless another program holds it. Pure.
+// connected after it, under theirs when no agent drives; the sandboxes listening, each under its own name; and the
+// hotkey, unless another program holds it. Pure.
 export interface NoticeState {
     readonly driving: boolean;
     readonly agentUrl: string | undefined;
     readonly people: readonly PersonOnScreen[];
+    readonly listeners: readonly Listener[];
     readonly paused: boolean;
     readonly hotkey: boolean;
 }
-const noticeText = ({ driving, agentUrl, people, paused, hotkey }: NoticeState): string => {
+const noticeText = ({ driving, agentUrl, people, listeners, paused, hotkey }: NoticeState): string => {
     const person = foremostPerson(people);
     const parts = [
         ...(driving ? [paused ? "Intentic agent paused" : "Intentic agent is controlling this computer"] : []),
@@ -107,8 +139,10 @@ const noticeText = ({ driving, agentUrl, people, paused, hotkey }: NoticeState):
     ];
     const host = driving ? agentUrl : person?.sandboxUrl;
     const who = host === undefined ? "" : ` · ${hostOf(host)}`;
+    const heard = listeningSentence(listeners);
+    const hearing = heard === undefined ? "" : `${parts.length > 0 ? " · " : ""}${heard}${paused ? " (paused)" : ""}`;
     const keys = hotkey ? ` · ${PAUSE_HOTKEY} ${paused ? "resumes" : "pauses"}` : "";
-    return `${parts.join(" · ")}${who}${keys}`;
+    return `${parts.join(" · ")}${who}${hearing}${keys}`;
 };
 
 // The helper window itself: opened when there is something to show, closed when there is nothing, and not opened again
@@ -162,8 +196,9 @@ const noticeWindow = (deps: IndicatorDeps, toggle: () => void, log: (message: st
 export const createIndicator = (deps: IndicatorDeps): Indicator => {
     // Every link that acted within IDLE_MS, the latest last; the notice is open exactly while this, or `connected`, is not empty.
     const driving = new Map<string, { readonly caller: Caller | undefined; readonly timer: ReturnType<typeof setTimeout> }>();
-    // The people remoted last said are connected, and the log that hears about them.
+    // The people remoted last said are connected and the sandboxes it said are listening, and the log that hears about them.
     let connected: readonly PersonOnScreen[] = [];
+    let listeners: readonly Listener[] = [];
     let peopleLog: Log | undefined;
     // Undefined until read from disk by the first action; only the hotkey changes it after that.
     let paused: boolean | undefined;
@@ -183,10 +218,18 @@ export const createIndicator = (deps: IndicatorDeps): Indicator => {
         helper.show();
     };
     const helper = noticeWindow(deps, toggle, log, (hotkey) =>
-        noticeText({ driving: driving.size > 0, agentUrl: latest()?.sandboxUrl, people: connected, paused: paused === true, hotkey }),
+        noticeText({ driving: driving.size > 0, agentUrl: latest()?.sandboxUrl, people: connected, listeners, paused: paused === true, hotkey }),
     );
-    // The notice as it should be now: up while anyone drives or is connected, else down.
-    const settle = (): void => (driving.size > 0 || connected.length > 0 ? helper.up() : helper.down());
+    // The notice as it should be now: up while anyone drives, is connected or listens, else down.
+    const settle = (): void => (driving.size > 0 || connected.length > 0 || listeners.length > 0 ? helper.up() : helper.down());
+    // The pause as the notice words it, read from disk the first time someone is connected or listening.
+    const readPause = async (): Promise<void> => {
+        if (paused === undefined) {
+            // allow(silent-catch): a pause that cannot be read is remoted's to apply from its config; the notice only words it
+            const onDisk = await deps.paused().catch(() => undefined);
+            paused ??= onDisk;
+        }
+    };
 
     const release = (sandboxUrl: string): void => {
         const entry = driving.get(sandboxUrl);
@@ -220,10 +263,16 @@ export const createIndicator = (deps: IndicatorDeps): Indicator => {
         people: async (people, said) => {
             connected = people;
             peopleLog = said;
-            if (people.length > 0 && paused === undefined) {
-                // allow(silent-catch): a pause that cannot be read is remoted's to apply from its config; the notice only words it
-                const onDisk = await deps.paused().catch(() => undefined);
-                paused ??= onDisk;
+            if (people.length > 0) {
+                await readPause();
+            }
+            settle();
+        },
+        listening: async (now, said) => {
+            listeners = now;
+            peopleLog = said;
+            if (now.length > 0) {
+                await readPause();
             }
             settle();
         },

@@ -261,6 +261,7 @@ export const planHarnessTurn = async (
         ...browserFields(deps.workspace.root, mounted),
         // Named in the prompt only where its tools can actually be called.
         ...(sdkServers["diagnostics"] === undefined ? {} : { diagnostics: true }),
+        ...opt("audio", sdkServers["audio"] === undefined ? undefined : true),
         ...opt("watch", sdkServers["watch"] === undefined ? false : undefined),
         hostDevices,
         ownBrowsers,

@@ -1,0 +1,193 @@
+import { brokerHarness, helloOf, packetAt } from "./audio-broker.testing.js";
+import { type AudioPulse, audioShellPrefix, createAudioPulse, LINGER_MS, type PulseSeams, RECORDERS_PASS_MS, REOPEN_AFTER_MS } from "./audio-pulse.js";
+
+// The Pulse sources' lifetime over a fake pactl and the real broker: the server only while a source is granted, a
+// broker reader only while something records, let go within two passes of the last recorder leaving.
+
+const DIR = "/run/intentic/audio";
+
+// PulseAudio as pactl answers it: modules loaded, the sources they make, and which sources are being recorded from.
+// A module as the fake loads it: what it is, and the source or sink it made.
+interface FakeModule {
+    name: string;
+    source?: string;
+    sink?: string;
+}
+
+const fakePulse = () => {
+    const modules = new Map<string, FakeModule>();
+    const recording = new Set<string>();
+    const writes: { readonly path: string; readonly bytes: number }[] = [];
+    const closedPipes: string[] = [];
+    const defaults: string[] = [];
+    let next = 0;
+    let up = false;
+    let stops = 0;
+    const sourceNames = (): string[] => [...modules.values()].flatMap((module) => (module.source === undefined ? [] : [module.source]));
+    const indexOf = (name: string): string => String(sourceNames().indexOf(name));
+    const arg = (args: readonly string[], key: string): string | undefined => args.find((one) => one.startsWith(`${key}=`))?.slice(key.length + 1);
+    const pactl = async (...args: string[]): Promise<string | undefined> => {
+        const said = args.join(" ");
+        if (said === "list short modules") {
+            return [...modules].map(([index, module]) => `${index}\t${module.name}\t`).join("\n");
+        }
+        if (said === "list short sources") {
+            return sourceNames().map((name, index) => `${index}\t${name}\tmodule\ts16le 2ch 48000Hz\tIDLE`).join("\n");
+        }
+        if (said === "list short sinks") {
+            return [...modules.values()].flatMap((module, index) => (module.sink === undefined ? [] : [`${index}\t${module.sink}`])).join("\n");
+        }
+        if (said === "list short source-outputs") {
+            return [...recording].map((name, index) => `${index}\t${indexOf(name)}\t7\tprotocol-native.c\ts16le 2ch 44100Hz`).join("\n");
+        }
+        if (args[0] === "load-module") {
+            next += 1;
+            const module: FakeModule = { name: args[1] ?? "" };
+            const source = arg(args, "source_name");
+            const sink = arg(args, "sink_name");
+            if (source !== undefined) {
+                module.source = source;
+            }
+            if (sink !== undefined) {
+                module.sink = sink;
+            }
+            modules.set(String(next), module);
+            return `${next}\n`;
+        }
+        if (args[0] === "unload-module") {
+            modules.delete(args[1] ?? "");
+            return "";
+        }
+        if (args[0]?.startsWith("set-default-") === true) {
+            defaults.push(said);
+            return "";
+        }
+        return undefined;
+    };
+    const seams: PulseSeams = {
+        available: async () => true,
+        start: async () => {
+            up = true;
+            return true;
+        },
+        stop: async () => {
+            up = false;
+            stops += 1;
+            modules.clear();
+        },
+        pactl,
+        openPipe: async (path) => ({
+            write: (bytes) => writes.push({ path, bytes: bytes.length }),
+            close: () => closedPipes.push(path),
+        }),
+    };
+    return { seams, modules, recording, writes, closedPipes, defaults, sourceNames, isUp: () => up, stops: () => stops };
+};
+
+const settle = async (): Promise<void> => {
+    for (let turn = 0; turn < 20; turn += 1) {
+        await Promise.resolve();
+    }
+};
+
+const NOTHING = { hearOutput: false, hearMic: false };
+const OUTPUT_ONLY = { hearOutput: true, hearMic: false };
+
+// Each test's keeper is taken down after it: the server's address is module state, as gpu-run's mode is.
+const keepers: { readonly audio: AudioPulse; readonly off: () => void }[] = [];
+
+const setup = (hears = OUTPUT_ONLY) => {
+    const harness = brokerHarness({ hears });
+    const pulse = fakePulse();
+    let now = 5_000_000;
+    const audio: AudioPulse = createAudioPulse({ broker: harness.broker, seams: pulse.seams, dir: DIR, logger: { info: () => undefined, warn: () => undefined }, now: () => now });
+    keepers.push({ audio, off: () => harness.setHears(NOTHING) });
+    return {
+        harness,
+        pulse,
+        audio,
+        advance: (ms: number) => {
+            now += ms;
+        },
+    };
+};
+
+afterEach(async () => {
+    for (const keeper of keepers.splice(0)) {
+        keeper.off();
+        await keeper.audio.sourcesPass();
+    }
+});
+
+test("no granted source runs no server and gives agent commands nothing", async () => {
+    const { pulse, audio } = setup(NOTHING);
+    await audio.sourcesPass();
+    expect(pulse.isUp()).toBe(false);
+    expect(audioShellPrefix()).toBe("");
+    expect(audio.status()).toEqual({ running: false, sources: [] });
+});
+
+test("a granted source is offered as a pipe source named for it, with a silent default, and nothing is heard until it is recorded", async () => {
+    const { harness, pulse, audio } = setup();
+    await audio.sourcesPass();
+    expect(pulse.isUp()).toBe(true);
+    expect(pulse.sourceNames()).toEqual(["intentic_silence", "rog.output"]);
+    expect(pulse.defaults).toEqual(["set-default-source intentic_silence", "set-default-sink intentic_discard"]);
+    expect(audioShellPrefix()).toBe(`env PULSE_SERVER=unix:${DIR}/pulse.sock `);
+    expect((await harness.broker.sources()).find((source) => source.ref === "rog:output")?.pulseSource).toBe("rog.output");
+    await audio.recordersPass();
+    expect(harness.remoted.opened).toEqual([]);
+    expect(audio.status()).toEqual({ running: true, server: `unix:${DIR}/pulse.sock`, sources: [{ ref: "rog:output", name: "rog.output", recording: false }] });
+});
+
+test("a recorder takes a broker reader that writes the sound in, and the last recorder leaving lets it go within two passes", async () => {
+    const { harness, pulse, audio, advance } = setup();
+    await audio.sourcesPass();
+    pulse.recording.add("rog.output");
+    await audio.recordersPass();
+    const stream = await harness.remoted.openedCount(1);
+    expect(stream.ask).toMatchObject({ source: "output", channels: 2 });
+    stream.push(helloOf(), packetAt(1, 0));
+    await settle();
+    // 20 ms at 48 kHz, stereo, 16-bit.
+    expect(pulse.writes).toEqual([{ path: `${DIR}/rog.output.fifo`, bytes: 3_840 }]);
+    pulse.recording.delete("rog.output");
+    advance(RECORDERS_PASS_MS);
+    await audio.recordersPass();
+    expect(stream.aborted()).toBe(false);
+    advance(LINGER_MS);
+    await audio.recordersPass();
+    expect(stream.aborted()).toBe(true);
+    expect(pulse.closedPipes).toEqual([`${DIR}/rog.output.fifo`]);
+    expect(harness.holds.map((hold) => hold.released)).toEqual([true]);
+});
+
+test("a stream that ends by itself is not reopened at once", async () => {
+    const { harness, pulse, audio, advance } = setup();
+    await audio.sourcesPass();
+    pulse.recording.add("rog.output");
+    await audio.recordersPass();
+    (await harness.remoted.openedCount(1)).push(helloOf(), { type: "end", reason: "revoked" });
+    await settle();
+    await audio.recordersPass();
+    expect(harness.remoted.opened).toHaveLength(1);
+    advance(REOPEN_AFTER_MS);
+    await audio.recordersPass();
+    expect((await harness.remoted.openedCount(2)).ask.source).toBe("output");
+});
+
+test("a source no longer granted is withdrawn with its reader, and the server goes once none is", async () => {
+    const { harness, pulse, audio } = setup({ hearOutput: true, hearMic: true });
+    await audio.sourcesPass();
+    pulse.recording.add("rog.mic");
+    await audio.recordersPass();
+    const mic = await harness.remoted.openedCount(1);
+    harness.setHears(OUTPUT_ONLY);
+    await audio.sourcesPass();
+    expect(pulse.sourceNames()).toEqual(["intentic_silence", "rog.output"]);
+    expect(mic.aborted()).toBe(true);
+    harness.setHears(NOTHING);
+    await audio.sourcesPass();
+    expect([pulse.isUp(), pulse.stops(), audioShellPrefix()]).toEqual([false, 1, ""]);
+    expect((await harness.broker.sources()).map((source) => source.pulseSource)).toEqual([undefined, undefined]);
+});

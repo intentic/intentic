@@ -18,6 +18,7 @@ import { type HeavyCommands, heavyEnvPrefix, QUEUE_RUN_BIN, queueRunEnabled } fr
 import { type LearnedPeaks, learnedQueuePrefix, learnedSignatureOf, SIGNATURE_FILE } from "../../system/resources/queue/learned-lines.js";
 import { shellPrefix } from "../../workload/workload-class.js";
 import { gpuShellPrefix } from "../../hosts/gpu/gpu-state.js";
+import { audioShellPrefix } from "../../hosts/audio/audio-pulse.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import {
     type BackgroundJob,
@@ -487,8 +488,9 @@ export const bashTmuxHooks = (
                         // Through run-files.ts: for a fenced turn this dir is in the turn's own temp dir.
                         writeRunFile(dir, "agent", `${PIPESTATUS_TRAP}${executed}\n`);
                         const heavyLine = await heavyPrefixes({ command, executed, cwd: input.cwd, dir, background: job !== undefined }, { heavy, offload, learned });
-                        // gpu-run in front only where the owner gave every agent command the GPU (settings gpu.shells).
-                        const run = `${POLITE_PREFIX}${NO_PROMPTS}${heavyLine}${gpuShellPrefix()}${agentScript(agentFile)}`;
+                        // gpu-run in front only where the owner gave every agent command the GPU (settings gpu.shells);
+                        // PULSE_SERVER only while the sandbox's audio server offers the owner's computers' sound.
+                        const run = `${POLITE_PREFIX}${NO_PROMPTS}${heavyLine}${audioShellPrefix()}${gpuShellPrefix()}${agentScript(agentFile)}`;
                         // Namespace hop and demotion sit inside the wrapper; the forked tree inherits both, tmux-run
                         // stays outside.
                         const inner = `${stamp}${paneHop(isolation)}${run}`;

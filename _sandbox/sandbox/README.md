@@ -351,6 +351,50 @@ flowchart LR
   on an agent advertising `remote-service`; the call waits on the UAC prompt the person at the computer answers, and
   each change is audited (`device.remote.service.*`) however it ended.
   `remote-terminal-netd.integration.test.ts` runs a terminal end to end on the real netd and remoted.
+- (2026-12-01) The sandbox hears the owner's computers (`hosts/audio/`, contract `schemas/audio.ts` and
+  `schemas/device-audio.ts`). The computer's `intentic-remoted` captures what it plays, its microphone or one program's
+  sound, and serves it as `GET /audio/stream` on the uplink it already holds, held to the card's "Hear what this computer
+  plays" and "Hear its microphone" switches, which remoted enforces. netd splices the daemon's device socket byte for
+  byte with no deadline, so a stream lasts as long as both ends keep it. The daemon's half:
+  `remoted-audio.ts` reads the listing and the frames (`device-audio-frames.ts`; a body cut without an `end`, or quiet
+  for 5 s while not paused, is `lost`). `audio-broker.ts` (`Services.audio`: `sources()`, `open()`, `subscribe()`) lists
+  every device's sources granted or not, from remoted where its uplink is up and from the card otherwise, without waking
+  a laptop. A source that cannot be heard names its switch by its card label. The broker opens one device stream per
+  source, shared by every reader (`audio-stream.ts`), and holds remoted up for it with no person viewing
+  (`remote-access.ts` `holdAudio`, only on an agent advertising `audio`). A dropped stream is reopened with backoff
+  while readers remain, and they read a `gap` for the hole. The last reader closing closes the stream on the computer at
+  once, and each stream is audited as it opens and closes (`device.audio.stream.*`: source, conversations, duration;
+  never sound). Each reader has its own bounded queue that drops its oldest sound, and its own Opus decoder
+  (`audio-reader.ts`), with silence the computer did not send filled in real time unless it asks to skip it.
+  `bin/host-audio` (`sources`, `record`, `status`; routes in `audio.routes.ts`) records WAV, raw PCM or Ogg Opus that
+  re-muxes the computer's own packets (`audio-formats.ts`). While a source is granted, `audio-pulse.ts` runs a PulseAudio
+  server of its own on `/run/intentic/audio/pulse.sock`, offering each source as a pipe source (`rog.output`,
+  `rog.app-4120`). Agent commands get `PULSE_SERVER` only while that server runs (`agent-terminals.ts`). A pipe source
+  nobody writes gives a recorder nothing, so a broker reader is taken only while `pactl list short source-outputs`
+  shows a recorder, and let go about a second after the last one leaves. The default source is a null source, so a
+  program that records "the microphone" never reaches a computer. A whole-workspace jail does not see the audio
+  socket (`turn-sandbox.ts` binds a fixed list of `/run/intentic` paths).
+  Listening sessions (`listening.ts`, `Services.listening`) transcribe a source for agents and the editor. A session
+  takes a broker reader at 16 kHz mono that skips silence, feeds `@intentic/speech/listen` its sound and a tick as
+  time passes (so a phrase closes when the sound stops), and appends final segments, gaps (reconnect, pause, overrun)
+  and notes to `.intentic/records/listening/<id>/transcript.jsonl` (`listening-store.ts`, beside `session.json`).
+  Partials stay in memory for a reader that asks. `read` long-polls up to a minute for the next final. A session stops
+  when asked, at `endsAt` (the shorter of its `maxMinutes` and `audio.maxListenMinutes`), when its source is revoked,
+  when the stream is lost for good, or when transcription fails for good. At most four run at once, one per source.
+  Nothing resumes one across a restart: the boot marks a session left running as stopped (`error`, with a note).
+  `record: true` adds a second reader of the device's own Opus packets, muxed into `recording.ogg`. With
+  `audio.keepRecordingsDays` at 0 the recording goes as the session stops; otherwise the retention sweep removes it
+  that many days later. The whole folder follows `retention.transcriptDays`. Each start and stop is audited
+  (`audio.listen.*`: who, source, duration, recorded or not). `wakeOn` (`listening-wake.ts`) continues the starting
+  conversation through `deliverWake` when a final segment holds the phrase (case-insensitive, whole words, any spacing
+  or punctuation between them). The wake quotes that segment and the two before it as outside content
+  (`audio:<ref>`), one message id per segment, at most once per 30 s per session. Agents reach all of it through the
+  `audio` MCP server (`audio-tools.ts`: `sources`, `listen`, `transcript`, `stop`, `sessions`), which is reserved as
+  outside content and mounted by `harness-servers.ts` and `daemon-servers.ts` (`audioServerFor`). It is mounted only
+  where a granted device card's held facts advertise `audio`, with no round trip. Its guidance paragraph
+  (`agent/prompt/guidance/host-audio.ts`) rides the same turns. The editor's procedures are `audio.sources`,
+  `audio.sessions`, `audio.start` (a person at maintainer or above), `audio.stop` (any viewer) and the `audio.watch`
+  stream (`audio-sessions.routes.ts`).
 - A device or desktop sync joins with a command that carries a short code, never a token
   (`peers/redeem-codes.ts`). The code is 8 characters, single-use and expires in 10 minutes. The device's script spends
   it at the public `POST /system/redeem/<code>`, which is rate-limited, and gets back what the command used to carry. Codes live
@@ -1558,7 +1602,8 @@ flowchart LR
   has a thirty-second budget; interrupted collection is retried on the next pass. Privacy vault: found values not matched since (`seen`, kept to the day)
   and the masked pictures beside them; taught lists stay until forgotten. Caches (fileq's `derived/`, `rendered/`,
   `derived-blobs/`, thumbnails) and raw output (`logs/raw-output`, `output-cache`, `terminals`, and each overlay's) by
-  write time. Hourly, restore points daily, and everything within a tick of the settings changing; each run logs
+  write time. A stopped listening session's folder follows `transcriptDays`, and its recording follows
+  `audio.keepRecordingsDays` (`hosts/audio/listening.ts` `expire`), both counted from when it stopped. Hourly, restore points daily, and everything within a tick of the settings changing; each run logs
   what it deleted per kind (`RetentionPass`), the seam an audit trail connects to (`record`).
 - Document shadows (`derived/shadow-keeper.ts`, 2026-10-13): every pdf, docx, xlsx, pptx, odt, ods, odp, rtf and
   epub in the main tree keeps a current text shadow under `.intentic/local/cache/derived/`, so agents can search what

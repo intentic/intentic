@@ -1,5 +1,5 @@
 import { opusPackets } from "@intentic/sandbox-contract/schemas/voice";
-import { opusAvailable, opusChunks, opusDecoder, opusEncoder, voiceCodecs } from "./opus.js";
+import { opusAvailable, opusChunks, opusDecoder, opusEncoder, opusPcmDecoder, voiceCodecs } from "./opus.js";
 
 // A voice's chunks out as Opus packets and the microphone's packets in, through libopus: about a tenth of the PCM's
 // bytes, back to audio that is the same speech.
@@ -82,4 +82,21 @@ test("a rate change sends the previous voice's partial packet before the new voi
         { sampleRate: 24_000, samples: 100, packets: 1 },
         { sampleRate: 16_000, samples: 320, packets: 1 },
     ]);
+});
+
+test("a stream's packets decode to interleaved samples at the reader's rate and channels, whatever they were coded in", () => {
+    const { frame } = opusEncoder()(tone(24_000, 0.2), 24_000);
+    const packets = opusPackets(frame);
+    const stereo16 = opusPcmDecoder(16_000, 2);
+    const decoded = packets.map((packet) => stereo16(packet));
+    // 20 ms at 16 kHz, two channels each.
+    expect(decoded.map((pcm) => pcm.length)).toEqual(packets.map(() => 640));
+    const last = decoded.at(-1) ?? new Int16Array();
+    expect(last.some((sample) => sample !== 0)).toBe(true);
+    // Left and right carry the same mono speech.
+    expect(Array.from({ length: 320 }, (_, index) => (last[index * 2] ?? 0) - (last[index * 2 + 1] ?? 0)).every((difference) => difference === 0)).toBe(true);
+    // The stream's 20 ms CELT silence, mono at 48 kHz: 960 samples, all zero.
+    const silence = opusPcmDecoder(48_000, 1)(Uint8Array.from([0xf8, 0xff, 0xfe]));
+    expect(silence.length).toBe(960);
+    expect(silence.every((sample) => sample === 0)).toBe(true);
 });

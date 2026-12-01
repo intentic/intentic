@@ -69,6 +69,29 @@ export const opusDecoder = (rate: number): ((packet: Uint8Array) => Float32Array
     };
 };
 
+/** The rates a decoder answers at, Opus's own; anything else is resampled by its reader. */
+export const OPUS_DECODE_RATES: ReadonlySet<number> = OPUS_RATES;
+
+/**
+ * A stream's decoder (2026-12-01, the daemon's audio broker): each packet as interleaved 16-bit samples at `rate` and
+ * `channels`, whatever the packet was coded in (libopus up- or downmixes). Stateful, so one per stream and reader.
+ */
+export const opusPcmDecoder = (rate: number, channels: 1 | 2): ((packet: Uint8Array) => Int16Array) => {
+    const loaded = mediaplex();
+    if (loaded === null) {
+        throw new Error("Opus is not available on this sandbox");
+    }
+    const decoder = new loaded.OpusEncoder(rate, channels);
+    return (packet) => {
+        const pcm = decoder.decode(Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength));
+        const bytes = Math.min(pcm.byteLength, packetSamples(packet, rate) * channels * 2);
+        // A copy, aligned: the binding's buffer may sit at an odd offset in a pool.
+        const samples = new Int16Array(bytes / 2);
+        Buffer.from(samples.buffer).set(pcm.subarray(0, bytes));
+        return samples;
+    };
+};
+
 export interface OpusChunk {
     readonly sampleRate: number;
     // The samples it carries before the last packet was padded out to 20 ms.

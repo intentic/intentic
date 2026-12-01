@@ -15,6 +15,7 @@ import { checkHooksOf, type HarnessHooksDeps } from "../../agent/run/harness/har
 import type { TurnHooks } from "../../agent/providers/agent-request.js";
 import {
     accountsFactoryFor,
+    audioServerFor,
     depsServerFor,
     diagnosticsServerFor,
     type HarnessServersDeps,
@@ -212,6 +213,7 @@ export const daemonServersFor = (deps: DaemonServersDeps, turn: DaemonServersTur
         watch: watchServerFor(deps, turn),
         deps: depsServerFor(deps, turn),
         diagnostics: diagnosticsServerFor(deps, turn),
+        audio: audioServerFor(deps, turn),
         code: codeServer(turn, relay, secrets),
         terminal: terminalServer(turn, relay),
         gate:

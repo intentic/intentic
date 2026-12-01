@@ -164,3 +164,68 @@ test("a phrase asked while a look waits on the memory reading keeps the process:
     expect(await phrase).toBe("kept");
     speech.close();
 });
+
+const VAD = { dir: "/models/vad" };
+const NOTHING_HEARD = { heard: 0, closed: [] };
+
+test("a person's phrase goes at once; a listener's waits for it, and only one listener ask is ever out", async () => {
+    // Every decode is held until the test answers it, by id.
+    const child = fakeChild((ask) => (ask.kind === "decode" ? undefined : { id: ask.id, ok: true, text: "" }));
+    const speech = createSpeechProcess({ log: () => {}, spawn: child.spawn });
+    const kinds = () => (child.spawned[0]?.asks ?? []).map((ask) => (ask.kind === "decode" ? `decode ${ask.samples.length}` : ask.kind));
+    const answer = (index: number, text: string) => {
+        const ask = child.spawned[0]?.asks[index];
+        child.spawned[0]?.emit("message", { id: ask?.id ?? -1, ok: true, text } satisfies WorkerAnswer);
+    };
+    const person = speech.decode(SPEC, new Float32Array(1));
+    const first = speech.decode(SPEC, new Float32Array(2), "background");
+    const second = speech.decode(SPEC, new Float32Array(3), "background");
+    await waitFor(() => expect(kinds()).toEqual(["decode 1"]));
+    expect(speech.busy()).toBe(true);
+    // Another phrase while the first is heard goes straight in too.
+    const again = speech.decode(SPEC, new Float32Array(4));
+    await waitFor(() => expect(kinds()).toEqual(["decode 1", "decode 4"]));
+    answer(0, "one");
+    answer(1, "four");
+    expect([await person, await again]).toEqual(["one", "four"]);
+    // Now the listener's, one at a time.
+    await waitFor(() => expect(kinds()).toEqual(["decode 1", "decode 4", "decode 2"]));
+    answer(2, "two");
+    expect(await first).toBe("two");
+    await waitFor(() => expect(kinds()).toEqual(["decode 1", "decode 4", "decode 2", "decode 3"]));
+    answer(3, "three");
+    expect(await second).toBe("three");
+    expect(speech.busy()).toBe(false);
+    speech.close();
+});
+
+test("an open stream keeps an idle process up, its detector pushes are not work, and closing it lets the process go", async () => {
+    const child = fakeChild((ask) => (ask.kind === "push" || ask.kind === "tick" ? { id: ask.id, ok: true, heard: NOTHING_HEARD } : { id: ask.id, ok: true, text: "" }));
+    const speech = createSpeechProcess({ log: () => {}, spawn: child.spawn, idleMs: 20 });
+    const stream = speech.stream(VAD);
+    expect(await stream.push(0, new Float32Array(512))).toEqual(NOTHING_HEARD);
+    expect(await stream.tick(512, 1024)).toEqual(NOTHING_HEARD);
+    expect(child.spawned[0]?.asks.map((ask) => ask.kind)).toEqual(["open", "push", "tick"]);
+    expect(speech.busy()).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(child.spawned[0]?.killed).toBe(false);
+    stream.close();
+    await waitFor(() => expect(child.spawned[0]?.killed).toBe(true));
+    expect(child.spawned[0]?.asks.map((ask) => ask.kind)).toEqual(["open", "push", "tick", "close"]);
+    await expect(stream.push(1536, new Float32Array(1))).rejects.toThrow("the speech stream is closed");
+});
+
+test("a stream whose process died is opened again in the fresh one, before its next push", async () => {
+    const child = fakeChild((ask) => (ask.kind === "push" ? { id: ask.id, ok: true, heard: NOTHING_HEARD } : { id: ask.id, ok: true, text: "" }));
+    const speech = createSpeechProcess({ log: () => {}, spawn: child.spawn });
+    const stream = speech.stream(VAD);
+    await stream.push(0, new Float32Array(512));
+    child.spawned[0]?.emit("exit", null, "SIGKILL");
+    await stream.push(512, new Float32Array(512));
+    expect(child.spawned.map((spawned) => spawned.asks.map((ask) => ask.kind))).toEqual([
+        ["open", "push"],
+        ["open", "push"],
+    ]);
+    stream.close();
+    speech.close();
+});

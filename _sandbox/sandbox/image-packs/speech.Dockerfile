@@ -13,3 +13,6 @@
 # this unchanged model as a new 464 MB layer.
 # Licence: CC-BY-4.0 (NVIDIA); the attribution travels in the directory with it.
 COPY --link --from=trees layers/speech-models/ /
+# Silero VAD v5 (2.2 MiB, MIT), which a listening session cuts a computer's sound into phrases with
+# (_sandbox/speech/src/listen.ts), at /opt/speech-models/vad. A layer of its own so Parakeet's stays the same bytes.
+COPY --link --from=trees layers/speech-vad/ /

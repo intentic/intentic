@@ -2,14 +2,23 @@ import { type ChildProcess, fork } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import type { SpeechEngine } from "@intentic/sandbox-contract/schemas/speech";
+import type { EmbedderSpec } from "./speaker-embedding.js";
 import type { RecognizerSpec } from "./speech-recognizers.js";
+import type { StreamHeard, VadSpec } from "./speech-vad.js";
 import type { WorkerAnswer, WorkerAsk } from "./speech-worker.js";
 
 // The daemon's side of the speech process (speech-worker.ts). A process of its own rather than a worker thread for
 // three reasons: a loaded model holds about a gigabyte that only an exit reliably hands back to the box, sherpa-onnx
 // brings an ONNX Runtime of its own that should not share an address space with the one OCR loads, and a native crash
 // in either takes down only this. Started by the first phrase or `load`, and stopped after IDLE_MS without one, or after
-// SHORT_IDLE_MS while memory is short; the next phrase starts it again in a few seconds.
+// SHORT_IDLE_MS while memory is short; the next phrase starts it again in a few seconds. An open listener's stream keeps
+// it up however long it is quiet.
+//
+// ONE THING AT A TIME, A PERSON FIRST (2026-12-01). The process works through its asks in order, so a phrase someone is
+// waiting on would queue behind a listener's backlog if both went straight in. A `person` ask (dictation) goes at once,
+// as it always did; a `background` one (a listener's phrase or voice) waits until nothing a person asked is in hand, and
+// only one is ever out at a time, so a phrase waits behind at most one of them. A listener's detector pushes go at once:
+// each is a few milliseconds of work.
 
 const IDLE_MS = 10 * 60_000;
 /* AN IDLE MODEL GIVES WAY TO SHORT MEMORY (2026-11-26). On the owner's laptop, its memory nearly gone, this process held
@@ -20,12 +29,26 @@ const SHORT_IDLE_MS = 2 * 60_000;
 // The tail of the process's stderr kept for the log line when it dies: ONNX Runtime explains itself there.
 const STDERR_KEPT = 4_000;
 
+/** Who is waiting on an ask: a `person` (dictation, sent at once) or nobody in particular (a listener, sent when free). */
+export type SpeechPriority = "person" | "background";
+
+/** A listener's stream through the voice activity detector, in the process. Samples are 16 kHz offsets into the stream. */
+export interface VadStream {
+    readonly push: (at: number, samples: Float32Array) => Promise<StreamHeard>;
+    readonly tick: (at: number, silence: number) => Promise<StreamHeard>;
+    readonly close: () => void;
+}
+
 export interface SpeechProcess {
     readonly load: (spec: RecognizerSpec) => Promise<void>;
-    readonly decode: (spec: RecognizerSpec, samples: Float32Array) => Promise<string>;
+    readonly decode: (spec: RecognizerSpec, samples: Float32Array, priority?: SpeechPriority) => Promise<string>;
+    // A voice to its embedding (speaker-embedding.ts), behind every phrase: only a listener asks.
+    readonly embed: (spec: EmbedderSpec, samples: Float32Array) => Promise<Float32Array>;
+    // Opens a stream through the detector; it holds the process up until it is closed.
+    readonly stream: (spec: VadSpec) => VadStream;
     // In memory now, so its next phrase is heard without a load first.
     readonly loaded: (engine: SpeechEngine) => boolean;
-    // Something is being heard or loaded right now: what a running guess at an unfinished phrase yields to.
+    // Something is being heard, measured or loaded right now, or waits to be: what a running guess yields to.
     readonly busy: () => boolean;
     readonly close: () => void;
 }
@@ -113,11 +136,153 @@ const idleClock = (
     return { arm, cancel };
 };
 
+type Answered = Extract<WorkerAnswer, { readonly ok: true }>;
+
+const textOf = (answer: Answered): string => {
+    if (!("text" in answer)) {
+        throw new Error("the speech process answered a phrase with something else");
+    }
+    return answer.text;
+};
+const heardOf = (answer: Answered): StreamHeard => {
+    if (!("heard" in answer)) {
+        throw new Error("the speech process answered a stream's samples with something else");
+    }
+    return answer.heard;
+};
+const embeddingOf = (answer: Answered): Float32Array => {
+    if (!("embedding" in answer)) {
+        throw new Error("the speech process answered a voice with something else");
+    }
+    return answer.embedding;
+};
+
+// Asks that are work (a phrase, a voice, a load) rather than a stream's detector pushes: what `busy` counts.
+const isWork = (ask: WorkerAsk): boolean => ask.kind === "load" || ask.kind === "decode" || ask.kind === "embed";
+
+type Ask = (build: (id: number) => WorkerAsk) => Promise<Answered>;
+
+interface PersonFirst {
+    readonly ask: (priority: SpeechPriority, build: (id: number) => WorkerAsk) => Promise<Answered>;
+    // Background asks not sent yet.
+    readonly waiting: () => number;
+    // Refuses every background ask not sent yet: the process is being stopped.
+    readonly refuse: (error: Error) => void;
+}
+
+// The order asks go to the process in (the header's ONE THING AT A TIME): a person's at once, a background one when
+// nothing a person asked is out and no other background ask is.
+const personFirst = (unsafeAsk: Ask): PersonFirst => {
+    // A process that cannot even be started throws where it is asked for: as a rejection, so the counts below still settle.
+    const ask: Ask = (build) => {
+        try {
+            return unsafeAsk(build);
+        } catch (error) {
+            return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+        }
+    };
+    const waiting: { readonly send: () => void; readonly reject: (error: Error) => void }[] = [];
+    let backgroundOut = false;
+    let personOut = 0;
+    const dispatch = (): void => {
+        if (personOut > 0 || backgroundOut) {
+            return;
+        }
+        const next = waiting.shift();
+        if (next !== undefined) {
+            backgroundOut = true;
+            next.send();
+        }
+    };
+    return {
+        ask: (priority, build) => {
+            if (priority === "person") {
+                personOut += 1;
+                return ask(build).finally(() => {
+                    personOut -= 1;
+                    dispatch();
+                });
+            }
+            return new Promise<Answered>((resolve, reject) => {
+                const send = (): void =>
+                    void ask(build)
+                        .then(resolve, reject)
+                        .finally(() => {
+                            backgroundOut = false;
+                            dispatch();
+                        });
+                waiting.push({ send, reject });
+                dispatch();
+            });
+        },
+        waiting: () => waiting.length,
+        refuse: (error) => {
+            for (const queued of waiting.splice(0)) {
+                queued.reject(error);
+            }
+        },
+    };
+};
+
+interface StreamTable {
+    readonly open: (spec: VadSpec) => VadStream;
+    readonly count: () => number;
+    // A new process has none of them open.
+    readonly forget: () => void;
+}
+
+// The listeners' streams: each re-opened, before its next push, in a process that has not seen it (a fresh one, after
+// the last died). `live` says whether a process is up to tell a closed stream to; `idle` re-arms the idle clock.
+const streamTable = (ask: Ask, live: () => boolean, idle: () => void): StreamTable => {
+    const streams = new Map<number, VadSpec>();
+    let opened = new Set<number>();
+    let nextStream = 0;
+    const streamAsk = (stream: number, build: (id: number) => WorkerAsk): Promise<StreamHeard> => {
+        const spec = streams.get(stream);
+        if (spec === undefined) {
+            return Promise.reject(new Error("the speech stream is closed"));
+        }
+        // A stream is new to a process that is down (the next ask starts a fresh one) as much as to one that never saw it.
+        const first = !live() || !opened.has(stream);
+        // The open goes first, so it starts the process if it is down and the push behind it finds the stream there.
+        const heard = first ? ask((id) => ({ id, kind: "open", stream, spec })) : undefined;
+        opened.add(stream);
+        // allow(silent-catch): an open that fails is told to every push to the stream (speech-worker.ts), which its listener hears.
+        void heard?.catch(() => undefined);
+        return ask(build).then(heardOf);
+    };
+    return {
+        open: (spec) => {
+            const stream = nextStream++;
+            streams.set(stream, spec);
+            return {
+                push: (at, samples) => streamAsk(stream, (id) => ({ id, kind: "push", stream, at, samples })),
+                tick: (at, silence) => streamAsk(stream, (id) => ({ id, kind: "tick", stream, at, silence })),
+                close: () => {
+                    if (!streams.delete(stream)) {
+                        return;
+                    }
+                    if (live() && opened.delete(stream)) {
+                        // allow(silent-catch): a stream closed in a process that is going away is closed all the same.
+                        void ask((id) => ({ id, kind: "close", stream })).catch(() => undefined);
+                    } else {
+                        idle();
+                    }
+                },
+            };
+        },
+        count: () => streams.size,
+        forget: () => {
+            opened = new Set();
+        },
+    };
+};
+
 export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
     const { log, onChange, spawn = spawnWorker } = deps;
     let child: ChildProcess | undefined;
     let nextId = 0;
-    const pending = new Map<number, { readonly resolve: (text: string) => void; readonly reject: (error: Error) => void }>();
+    const pending = new Map<number, { readonly work: boolean; readonly resolve: (answer: Answered) => void; readonly reject: (error: Error) => void }>();
     const inMemory = new Set<SpeechEngine>();
 
     const stop = (): void => {
@@ -125,26 +290,28 @@ export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
         const running = child;
         child = undefined;
         running?.kill();
+        order.refuse(new Error("the speech process was stopped"));
         if (inMemory.size > 0) {
             inMemory.clear();
             onChange?.();
         }
     };
-    const clock = idleClock(deps, () => pending.size === 0 && child !== undefined, stop);
+    const clock = idleClock(deps, () => pending.size === 0 && streams.count() === 0 && order.waiting() === 0 && child !== undefined, stop);
 
     const start = (): ChildProcess => {
         const spawned = spawn();
+        streams.forget();
         let stderr = "";
         spawned.stderr?.on("data", (chunk: Buffer) => {
             stderr = (stderr + chunk.toString()).slice(-STDERR_KEPT);
         });
         spawned.on("message", (answer: WorkerAnswer) => {
-            const waiting = pending.get(answer.id);
+            const waiter = pending.get(answer.id);
             pending.delete(answer.id);
             if (answer.ok) {
-                waiting?.resolve(answer.text);
+                waiter?.resolve(answer);
             } else {
-                waiting?.reject(new Error(answer.message));
+                waiter?.reject(new Error(answer.message));
             }
             clock.arm();
         });
@@ -160,8 +327,8 @@ export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
             if (pending.size > 0) {
                 log(failure.message);
             }
-            for (const waiting of pending.values()) {
-                waiting.reject(failure);
+            for (const waiter of pending.values()) {
+                waiter.reject(failure);
             }
             pending.clear();
             if (inMemory.size > 0) {
@@ -174,20 +341,23 @@ export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
         return spawned;
     };
 
-    const ask = (build: (id: number) => WorkerAsk): Promise<string> => {
+    const ask: Ask = (build) => {
         child ??= start();
         const id = nextId++;
         const running = child;
-        return new Promise<string>((resolve, reject) => {
-            pending.set(id, { resolve, reject });
+        const message = build(id);
+        return new Promise<Answered>((resolve, reject) => {
+            pending.set(id, { work: isWork(message), resolve, reject });
             clock.cancel();
-            running.send(build(id), (error) => {
+            running.send(message, (error) => {
                 if (error !== null && pending.delete(id)) {
                     reject(error);
                 }
             });
         });
     };
+    const order = personFirst(ask);
+    const streams = streamTable(ask, () => child !== undefined, () => clock.arm());
 
     const remember = (engine: SpeechEngine): void => {
         if (!inMemory.has(engine)) {
@@ -201,16 +371,18 @@ export const createSpeechProcess = (deps: SpeechProcessDeps): SpeechProcess => {
             if (inMemory.has(spec.engine) && child !== undefined) {
                 return;
             }
-            await ask((id) => ({ id, kind: "load", spec }));
+            await order.ask("person", (id) => ({ id, kind: "load", spec }));
             remember(spec.engine);
         },
-        decode: async (spec, samples) => {
-            const text = await ask((id) => ({ id, kind: "decode", spec, samples }));
+        decode: async (spec, samples, priority = "person") => {
+            const text = textOf(await order.ask(priority, (id) => ({ id, kind: "decode", spec, samples })));
             remember(spec.engine);
             return text;
         },
+        embed: async (spec, samples) => embeddingOf(await order.ask("background", (id) => ({ id, kind: "embed", spec, samples }))),
+        stream: streams.open,
         loaded: (engine) => child !== undefined && inMemory.has(engine),
-        busy: () => pending.size > 0,
+        busy: () => order.waiting() > 0 || [...pending.values()].some((waiter) => waiter.work),
         close: stop,
     };
 };

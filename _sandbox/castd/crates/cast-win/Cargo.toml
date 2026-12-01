@@ -1,5 +1,5 @@
 # The Windows platform for cast-core: DXGI Desktop Duplication, NVENC on D3D11 and Media Foundation's hardware encoders
-# fed straight from the GPU, SendInput, the clipboard, the pointer's shape and WASAPI loopback. Built for
+# fed straight from the GPU, SendInput, the clipboard, the pointer's shape and the sound (WASAPI). Built for
 # x86_64-pc-windows-msvc (cargo-xwin from Linux); on any other target it is an empty crate, so castd's workspace still
 # builds and tests on Linux.
 [package]
@@ -21,6 +21,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
+    # RtlGetVersion: the real Windows build, for process loopback (src/audio/process.rs).
+    "Wdk_System_SystemServices",
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
@@ -51,6 +53,8 @@ windows = { version = "0.62", features = [
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_HiDpi",
+    # IPropertyStore: an audio device's friendly name (src/audio/mod.rs).
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }

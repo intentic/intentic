@@ -1636,11 +1636,18 @@ some link wants it, and enforces the switches ([`device/remote/`](src/device/rem
   (`remoteView`), "Let people use the mouse and keyboard" (`remoteControl`) and "Let people open terminals"
   (`remoteTerminal`). Each link's uplink allows what that link's grant says. A grant pushed with one of them changed
   rewrites the uplink's `allow` at once, and remoted re-reads its config within half a second, so terminals that stay
-  allowed are not cut; all three off drops the uplink.
+  allowed are not cut; all three off drops the uplink. (2026-12-01) Two more ride the same `allow`, for the sandbox
+  itself rather than a person: "Hear what this computer plays" (`hearOutput`) and "Hear its microphone" (`hearMic`),
+  which remoted holds its `/audio` routes to (`schemas/device-audio.ts`); a link with only those on keeps an uplink
+  too, and all five off drops it.
+- **Hearing.** The agent advertises `audio` wherever it advertises `remote` on Windows or Linux. While remoted's status
+  lists a capture (`listening`), the notice names each sandbox and what it hears ("alpha.example.dev is listening to
+  Speakers (Realtek(R) Audio)"), and the pause hotkey pauses it with everything else; the audit says `remote-hearing`
+  once when a sandbox starts hearing a source and once when it stops, with the label and how long, never any sound.
 - **The procedures.** `remoteStart({ device, uplinkToken, mediaKey, iceServers? })` and `remoteStop()`, called by the
   daemon alone and only on an agent advertising `remote`; `iceServers` (the sandbox's `remoteIceServers` URLs) only to
-  one advertising `remote-ice` as well, since the input is strict and an older agent would refuse the call. `remoteStart` is refused as `FORBIDDEN`, naming the three switches, while all
-  three are off, and as `PRECONDITION_FAILED`, saying why, when no remoted can be had. Otherwise it writes the link's
+  one advertising `remote-ice` as well, since the input is strict and an older agent would refuse the call. `remoteStart` is refused as `FORBIDDEN`, naming the five switches, while all
+  five are off, and as `PRECONDITION_FAILED`, saying why, when no remoted can be had. Otherwise it writes the link's
   uplink under the next `generation`, starts remoted if it is not running, waits up to 10 s for its status to show the
   uplink `up` at that generation (not an `up` left from its last start), and answers remoted's version, what is allowed, the monitors and the environments. Past 10 s it answers
   `GATEWAY_TIMEOUT` with remoted's own last error for the uplink, which keeps dialling. `remoteStop` drops the link's

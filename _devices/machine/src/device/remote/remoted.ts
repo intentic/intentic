@@ -166,8 +166,10 @@ const killPid = (pid: number): void => {
     }
 };
 
-// Whether nothing is open for a person on the remoted this status is of: no terminal, nobody connected. Pure.
-export const idleStatus = (status: RemotedStatus): boolean => status.terminals === 0 && status.people.length === 0;
+// Whether nothing is open on the remoted this status is of: no terminal, nobody connected, no sandbox listening (a stale
+// remoted swapped mid-call would cut a live transcription). Pure.
+export const idleStatus = (status: RemotedStatus): boolean =>
+    status.terminals === 0 && status.people.length === 0 && (status.listening ?? []).length === 0;
 
 // Whether an adopted remoted is of another build than this agent starts. Pure.
 export const staleBuild = (adopted: string, ours: string | undefined): boolean => ours !== undefined && adopted !== ours;

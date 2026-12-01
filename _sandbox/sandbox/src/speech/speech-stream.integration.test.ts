@@ -49,6 +49,7 @@ const fakeSpeech = (options: { readonly guessable?: boolean; readonly delayMs?: 
             listeners.add(listener);
             return () => listeners.delete(listener);
         },
+        background: unstubbed("speech.background", {}),
         close: () => {},
     };
     const move = (next: SpeechStatus): void => {

@@ -33,6 +33,8 @@ export const REACH_DEVICE_GRANTS = [
     "destructive",
     "admin",
     "programs",
+    "hearOutput",
+    "hearMic",
     "remoteView",
     "remoteControl",
     "remoteTerminal",

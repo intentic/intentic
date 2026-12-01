@@ -4,6 +4,7 @@ import { exitWords } from "./remoted.js";
 import { REMOTED_BIN_ENV, type RemotedBinaryIo, remotedCanExist, remotedPublishedFor, RemotedUnavailable, resolveRemoted } from "./remoted-binary.js";
 import {
     allowFrom,
+    allowsAnything,
     EMPTY_REMOTED_CONFIG,
     parseStatusLine,
     type RemotedConfig,
@@ -31,7 +32,7 @@ const BETA = "https://beta.example.dev";
 const config = (...uplinks: RemotedUplink[]): RemotedConfig => ({ ...EMPTY_REMOTED_CONFIG, uplinks });
 
 describe("what a link's switches allow", () => {
-    test("each of the three people switches is its own permission, and the agents' switches are none of them", () => {
+    test("each of the three people switches and the two hearing switches is its own permission, and the agents' switches are none of them", () => {
         const agentsAll = DeviceScopesSchema.parse({
             shell: "on",
             write: "on",
@@ -41,15 +42,27 @@ describe("what a link's switches allow", () => {
             destructive: "on",
             programs: "on",
         });
-        expect(allowFrom(agentsAll)).toEqual({ view: false, control: false, terminal: false });
-        expect(allowFrom({ ...agentsAll, remoteView: "on" })).toEqual({ view: true, control: false, terminal: false });
-        expect(allowFrom({ ...agentsAll, remoteControl: "on" })).toEqual({ view: false, control: true, terminal: false });
-        expect(allowFrom({ ...agentsAll, remoteTerminal: "on" })).toEqual({ view: false, control: false, terminal: true });
+        const none = { view: false, control: false, terminal: false, hearOutput: false, hearMic: false };
+        expect(allowFrom(agentsAll)).toEqual(none);
+        expect(allowFrom({ ...agentsAll, remoteView: "on" })).toEqual({ ...none, view: true });
+        expect(allowFrom({ ...agentsAll, remoteControl: "on" })).toEqual({ ...none, control: true });
+        expect(allowFrom({ ...agentsAll, remoteTerminal: "on" })).toEqual({ ...none, terminal: true });
+        expect(allowFrom({ ...agentsAll, hearOutput: "on" })).toEqual({ ...none, hearOutput: true });
+        expect(allowFrom({ ...agentsAll, hearMic: "on" })).toEqual({ ...none, hearMic: true });
+    });
+
+    // remoteStart from a sandbox whose card lets it only hear this computer starts remoted like any other.
+    test("a link that may only hear this computer allows something, and one with every switch off allows nothing", () => {
+        expect(allowsAnything(allowFrom({ hearMic: "on" }))).toBe(true);
+        expect(allowsAnything(allowFrom({ hearOutput: "on" }))).toBe(true);
+        expect(allowsAnything(allowFrom({}))).toBe(false);
+        // An allow an agent wrote before the hearing switches says nothing of them.
+        expect(allowsAnything({ view: false, control: false, terminal: false })).toBe(false);
     });
 
     // device.json caches each link's last grant, and a grant cached by an agent from before the switches has none of them.
     test("a grant cached before the switches existed allows nothing", () => {
-        expect(allowFrom({})).toEqual({ view: false, control: false, terminal: false });
+        expect(allowFrom({})).toEqual({ view: false, control: false, terminal: false, hearOutput: false, hearMic: false });
     });
 });
 
@@ -72,6 +85,9 @@ describe("one uplink per link", () => {
             uplink(ALPHA, { allow: { view: true, control: true, terminal: false } }),
         ]);
         expect(withAllow(before, ALPHA, { view: false, control: false, terminal: false }).uplinks).toEqual([uplink(BETA)]);
+        // Hearing switched on rewrites it too, and keeps an uplink that allows people nothing.
+        const hearing = { view: false, control: false, terminal: false, hearOutput: true, hearMic: false };
+        expect(withAllow(before, ALPHA, hearing).uplinks).toEqual([uplink(BETA), uplink(ALPHA, { allow: hearing })]);
     });
 
     // The same object back is how the writer knows to leave the file alone.
@@ -79,6 +95,8 @@ describe("one uplink per link", () => {
         const before = config(uplink(ALPHA));
         expect(withAllow(before, ALPHA, { view: true, control: false, terminal: false })).toBe(before);
         expect(withAllow(before, BETA, { view: true, control: true, terminal: true })).toBe(before);
+        // An allow written before the hearing switches is the same as one with both off.
+        expect(withAllow(before, ALPHA, { view: true, control: false, terminal: false, hearOutput: false, hearMic: false })).toBe(before);
     });
 });
 
@@ -106,6 +124,22 @@ describe("remoted's status line", () => {
             cursor: { x: 1 },
         };
         expect(parseStatusLine(JSON.stringify(newer))).toEqual(newer);
+    });
+
+    test("the captures a sandbox is hearing are read with their readers, and a remoted from before hearing has none", () => {
+        const listening = [
+            {
+                source: "output",
+                label: "Speakers (Realtek(R) Audio)",
+                since: 5,
+                readers: [
+                    { uplink: ALPHA, since: 6 },
+                    { uplink: BETA, since: 7 },
+                ],
+            },
+        ];
+        expect(parseStatusLine(JSON.stringify({ ...LINE, listening }))?.listening).toEqual(listening);
+        expect(parseStatusLine(JSON.stringify(LINE))?.listening).toBeUndefined();
     });
 
     test("a line that is not a status is nothing: plain words, another type, a status missing what is read", () => {

@@ -1,5 +1,5 @@
 import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
-import { type Caller, createIndicator, IDLE_MS, PAUSE_HOTKEY, peopleSentence, type PersonOnScreen } from "./indicator.js";
+import { type Caller, createIndicator, IDLE_MS, listeningSentence, PAUSE_HOTKEY, peopleSentence, type PersonOnScreen } from "./indicator.js";
 import { ScopeError } from "./policy.js";
 import { fakeIndicatorDeps } from "./device-testing.js";
 
@@ -241,4 +241,40 @@ test("a pause read back at start is shown to the people's notice from its first 
     const indicator = createIndicator(fake.deps);
     await indicator.people([person("view")], (message) => void said.push(message));
     expect(fake.helpers[0]?.shown).toEqual([`A person is viewing this computer (input paused) · alpha.example.dev · ${PAUSE_HOTKEY} resumes`]);
+});
+
+// --- sandboxes hearing this computer through intentic-remoted (remote/remote.ts) -----------------------------------------
+
+const hears = (label: string, host = "alpha.example.dev") => ({ sandboxUrl: `https://${host}`, label });
+
+test("the notice names each sandbox listening and everything it hears, in the computer's words", () => {
+    expect(listeningSentence([])).toBeUndefined();
+    expect(listeningSentence([hears("Speakers (Realtek(R) Audio)")])).toBe("alpha.example.dev is listening to Speakers (Realtek(R) Audio)");
+    expect(listeningSentence([hears("Speakers"), hears("Microphone Array"), hears("Speakers")])).toBe(
+        "alpha.example.dev is listening to Speakers and Microphone Array",
+    );
+    expect(listeningSentence([hears("Speakers"), hears("Teams", "beta.example.dev"), hears("Microphone"), hears("Zoom")])).toBe(
+        "alpha.example.dev is listening to Speakers, Microphone and Zoom · beta.example.dev is listening to Teams",
+    );
+});
+
+test("a sandbox listening puts the notice up with the keys that pause it, beside people connected, and its end takes it down", async () => {
+    const fake = fakeIndicatorDeps();
+    const indicator = createIndicator(fake.deps);
+    const log = (message: string): void => void said.push(message);
+    await indicator.listening([hears("Speakers")], log);
+    expect(fake.helpers[0]?.shown).toEqual([`alpha.example.dev is listening to Speakers · ${PAUSE_HOTKEY} pauses`]);
+
+    await indicator.people([person("view", "beta.example.dev")], log);
+    expect(fake.helpers[0]?.shown.at(-1)).toBe(
+        `A person is viewing this computer · beta.example.dev · alpha.example.dev is listening to Speakers · ${PAUSE_HOTKEY} pauses`,
+    );
+    await indicator.people([], log);
+    expect(fake.helpers[0]?.closed).toBe(false);
+
+    fake.helpers[0]?.events.hotkey();
+    expect(fake.helpers[0]?.shown.at(-1)).toBe(`alpha.example.dev is listening to Speakers (paused) · ${PAUSE_HOTKEY} resumes`);
+
+    await indicator.listening([], log);
+    expect(fake.helpers.map((helper) => helper.closed)).toEqual([true]);
 });

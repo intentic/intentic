@@ -6,7 +6,7 @@
 //! | Route | Answer |
 //! |---|---|
 //! | `GET /health` | `{ok, version}` |
-//! | `GET /info` | `{version, monitors, environments, encoders, screen, allow, paused}`; `screen` says how screens are reached here |
+//! | `GET /info` | `{version, monitors, environments, encoders, screen, audio, allow, paused}`; `screen` says how screens are reached here, `audio` whether this build hears sound here |
 //! | `POST /terminals` | `{session, environment?, shell?, cwd?, cols?, rows?}` → 201 the terminal as listed; 400, 403, 409, 429, 500 |
 //! | `GET /terminals` | `[{session, title, environment, createdAt, viewers}]` |
 //! | `DELETE /terminals/<session>` | `{ok: true}`, or 404 |
@@ -15,6 +15,11 @@
 //! | `GET /screenshot/<session>` | a running screen's picture as viewers get it, PNG; 403 viewing off, 404 not running |
 //! | `GET /terminal/<session>?token=` | the terminal socket (upgrade); 401 without a token, 403 refused |
 //! | `GET /media/<session>?token=` | a screen's media socket (upgrade, media/mod.rs); 401, 403, 404 (no such screen) |
+//! | `GET /audio/sources` | `{sources: [{id, kind, label, pid?, process?, available, granted, reason?, listeners}]}`; programs listed only with `hearOutput` on |
+//! | `GET /audio/stream?source=<id>[&channels=1\|2][&exclude=<pid>]` | 200, a body of audio frames until either end closes (audio/mod.rs); 400, 403 `{error, switch}`, 404, 501, 503 |
+//!
+//! The two `/audio` routes are the daemon's own, without a token like `/info`, and each is held to its switch in the
+//! uplink's `allow` (`hearOutput`, `hearMic`); `schemas/device-audio.ts` is their contract.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -25,6 +30,7 @@ use http::header::{
     UPGRADE,
 };
 use http::{HeaderMap, Method, Request, Response, StatusCode};
+use http_body_util::Either;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
@@ -39,7 +45,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use crate::daemon::{Daemon, TerminalGate};
 use crate::status::PersonKind;
 use crate::term::{self, Refused as CreateRefused, socket};
-use crate::{media, token};
+use crate::{audio, media, token};
 
 /// The path a terminal socket arrives on, the session after it (browser-wire's `DEVICE_TERMINAL_UPSTREAM`).
 pub const TERMINAL_UPSTREAM: &str = "/terminal";
@@ -60,7 +66,7 @@ where
     let service = service_fn(move |request| {
         let daemon = daemon.clone();
         let uplink = uplink.clone();
-        async move { Ok::<_, Infallible>(route(request, daemon, uplink).await) }
+        async move { Ok::<_, Infallible>(respond(request, daemon, uplink).await) }
     });
     if let Err(error) = http1::Builder::new()
         .serve_connection(TokioIo::new(io), service)
@@ -70,6 +76,22 @@ where
         log::debug!("a stream's connection ended: {error}");
     }
 }
+
+// A stream of audio frames is the one answer whose body is not whole when it starts.
+async fn respond(
+    request: Request<Incoming>,
+    daemon: Arc<Daemon>,
+    uplink: String,
+) -> audio::route::Answer {
+    if request.method() == Method::GET && request.uri().path() == AUDIO_STREAM {
+        let query = request.uri().query().unwrap_or("").to_owned();
+        return audio::route::stream(&daemon, &uplink, &query).await;
+    }
+    route(request, daemon, uplink).await.map(Either::Left)
+}
+
+/// Where a stream of this computer's sound is opened (`schemas/device-audio.ts` `DEVICE_AUDIO_STREAM_PATH`).
+pub const AUDIO_STREAM: &str = "/audio/stream";
 
 fn answer(status: StatusCode, body: &Value) -> Answer {
     Response::builder()
@@ -103,6 +125,7 @@ async fn route(request: Request<Incoming>, daemon: Arc<Daemon>, uplink: String) 
         ),
         (&Method::GET, ["info"]) => info(&daemon, &uplink).await,
         (&Method::GET, ["stats"]) => stats(&daemon),
+        (&Method::GET, ["audio", "sources"]) => audio::route::sources(&daemon, &uplink).await,
         (&Method::GET, ["screenshot", session]) => {
             media::screenshot(&daemon, &uplink, session).await
         }
@@ -155,6 +178,7 @@ async fn info(daemon: &Daemon, uplink: &str) -> Answer {
             "environments": crate::environments::list().await,
             "encoders": daemon.screens.platform().encoders(),
             "screen": daemon.screens.platform().describe(),
+            "audio": daemon.hearing.sounds().backend(),
             "allow": allow,
             "paused": daemon.paused(),
         }),

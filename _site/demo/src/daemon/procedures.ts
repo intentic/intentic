@@ -8,6 +8,7 @@ import { agentDoors } from "./board/agent.handler";
 import { agentsDoors } from "./board/agents.handler";
 import { approvalsDoors } from "./board/approvals.handler";
 import { areasDoors } from "./account/areas.handler";
+import { audioDoors } from "./audio/audio.handler";
 import { auditDoors } from "./account/audit.handler";
 import { automationsDoors } from "./board/automations.handler";
 import { capabilitiesDoors } from "./account/capabilities.handler";
@@ -101,6 +102,8 @@ export const procedures = {
     push: pushDoors,
     // A person's screen and terminals on the owner's PC (machine/remote.handler.ts).
     remote: remoteDoors,
+    // The PC's sound as the sandbox hears it, and the listening sessions transcribing it (audio/audio.handler.ts).
+    audio: audioDoors,
     share: shareDoors,
     // Private conversations: who reads whose, and the ways into one (seal/seal.handler.ts).
     seal: sealDoors,

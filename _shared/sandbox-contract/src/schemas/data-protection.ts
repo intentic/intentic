@@ -39,7 +39,7 @@ export const RESTORE_POINT_KEEP_DAYS_DEFAULT = 30;
 // choice, since the settings page saves every field: renamed so a zero stored from now on is the owner's own.
 export const RetentionSettingsSchema = z.object({
     transcriptDays: retentionDays().describe(
-        "How many days a conversation's transcript is kept after its last message. After that the transcript and its backups are deleted for good, not archived. Zero keeps them forever.",
+        "How many days a conversation's transcript is kept after its last message, and a listening session's transcript after it stopped. After that the transcript and its backups are deleted for good, not archived. Zero keeps them forever.",
     ),
     restorePointKeepDays: retentionDays()
         .default(RESTORE_POINT_KEEP_DAYS_DEFAULT)

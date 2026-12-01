@@ -1,8 +1,9 @@
-//! Links what the enabled features ask for, from pkg-config: x264 (bound with bindgen), libyuv, Opus and PulseAudio. With
-//! `nvenc` it binds NVENC's API from the ffnvcodec headers (Debian's libffmpeg-nvenc-dev); nothing NVIDIA's is linked,
-//! the driver's library is opened at runtime. With no feature it links nothing and needs neither pkg-config nor clang,
-//! which is how it builds for Windows. A binary that wants an rpath to a patched x264 sets it in its own build script
-//! (castd's): a library's `rustc-link-arg-bins` reaches only its own binaries.
+//! Links what the enabled features ask for, from pkg-config: x264 (bound with bindgen), libyuv and Opus; PulseAudio is
+//! opened at run time (src/pulse.rs). With `nvenc` it binds NVENC's API from the ffnvcodec headers (Debian's
+//! libffmpeg-nvenc-dev); nothing NVIDIA's is linked, the driver's library is opened at runtime. With no feature it links
+//! nothing and needs neither pkg-config nor clang, which is how it builds for Windows. A binary that wants an rpath to a
+//! patched x264 sets it in its own build script (castd's): a library's `rustc-link-arg-bins` reaches only its own
+//! binaries.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -18,15 +19,13 @@ fn main() {
     }
     #[cfg(feature = "opus")]
     probe("opus", "apt-get install libopus-dev");
-    #[cfg(feature = "pulse")]
-    probe("libpulse-simple", "apt-get install libpulse-dev");
     #[cfg(feature = "nvenc")]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
         nvenc_bindings(&out_dir());
     }
 }
 
-#[cfg(any(feature = "opus", feature = "pulse"))]
+#[cfg(feature = "opus")]
 fn probe(lib: &str, hint: &str) {
     if let Err(e) = pkg_config::probe_library(lib) {
         panic!("{lib} ({hint}): {e}");

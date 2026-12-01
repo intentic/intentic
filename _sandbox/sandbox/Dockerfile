@@ -449,6 +449,7 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/sandboxes \
     _sandbox/sandbox/bin/preview \
     _sandbox/sandbox/bin/gpu-run \
+    _sandbox/sandbox/bin/host-audio \
     _sandbox/sandbox/bin/base \
     _sandbox/sandbox/bin/glance \
     _sandbox/sandbox/bin/glance-engine.mjs \

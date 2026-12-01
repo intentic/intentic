@@ -70,6 +70,7 @@ import { listenerOutboxDocument } from "../extensions/listener/listener-outbox.j
 import { extensionConversationsDocument } from "../extensions/runtime/extension-conversations.js";
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
 import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hook-approvals.js";
+import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
 import { connectionHubDocument } from "../hub/hub-store.js";
 import { contactTasksDocument } from "../links/contacts/contact-tasks-store.js";
@@ -224,10 +225,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     projectDeliveriesDocument,
     conversationRecordDocument,
     definitionDocument,
+    enginePolicyDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    enginePolicyDocument,
     engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
@@ -240,6 +241,8 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     memberCommitIdentityDocument,
     hookApprovalsDocument,
     hookRequestsDocument,
+    listeningSessionDocument,
+    transcriptDocument,
     hostSetupSeededDocument,
     connectionHubDocument,
     contactTasksDocument,

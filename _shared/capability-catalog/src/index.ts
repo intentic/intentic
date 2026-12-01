@@ -202,6 +202,21 @@ const HOST_SCOPE_FIELDS: readonly CapabilityField[] = [
         boolean: true,
         hint: "A program built in the sandbox (a Windows .exe, an app folder) is copied to this computer and started, watched and stopped by the agent. It runs as you, with your files and network.",
     },
+    // (2026-12-01) Agents hearing the computer's sound, captured there by intentic-remoted only while the sandbox reads it.
+    {
+        key: "hearOutput",
+        label: "Hear what this computer plays",
+        default: "off",
+        boolean: true,
+        hint: "This sandbox hears the computer's sound (a call, a video, one program alone) to transcribe or process it. Captured only while an agent listens; the computer shows it is listening, and each session is in the audit log.",
+    },
+    {
+        key: "hearMic",
+        label: "Hear its microphone",
+        default: "off",
+        boolean: true,
+        hint: "This sandbox hears this computer's microphone, the room it is in. Captured only while an agent listens; the computer shows it is listening, and each session is in the audit log.",
+    },
     // (2026-11-20) People's remote access, served by intentic-remoted on the computer: switches of their own, apart from
     // the agents' above, since what an agent may do and what a person at another screen may do are different grants.
     {

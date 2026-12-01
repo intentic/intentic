@@ -4,6 +4,7 @@ import { computed } from "vue";
 import { useRoute } from "vue-router";
 import SandboxDevices from "./SandboxDevices.vue";
 import DeviceScreenPage from "./remote/DeviceScreenPage.vue";
+import ListeningTranscript from "./sound/ListeningTranscript.vue";
 import { selectedKey } from "../../../models/sandbox/devices/deviceLinks";
 
 // The Devices view: what is on the other end of this sandbox, as a page of its own on the rail, the way Devices is
@@ -17,11 +18,14 @@ const route = useRoute();
 const width = computed(() => (selectedKey(route.query[`device`]) === undefined ? `wide` : `content`));
 // A machine's screen takes the whole view, edge to edge, rather than a column of the page (remote/DeviceScreenPage.vue).
 const screen = computed(() => selectedKey(route.query[`screen`]) !== undefined);
+// A listening session's transcript is read in the machine page's column, with its way back there (sound/).
+const transcript = computed(() => selectedKey(route.query[`transcript`]));
 </script>
 
 <template>
     <DeviceScreenPage v-if="screen" />
-    <Page v-else :width="width">
-        <SandboxDevices />
+    <Page v-else :width="transcript === undefined ? width : `content`">
+        <ListeningTranscript v-if="transcript !== undefined" :session="transcript" :machine-key="selectedKey(route.query[`device`])" />
+        <SandboxDevices v-else />
     </Page>
 </template>

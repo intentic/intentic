@@ -1,6 +1,7 @@
 import type { Capability, DeviceConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { RemoteAllow, RemoteServiceAction, RemoteServiceResult, RemoteStartInput, RemoteStartResult } from "@intentic/sandbox-contract/schemas/device-remote";
 import {
+    DEVICE_FEATURE_AUDIO,
     DEVICE_FEATURE_REMOTE,
     DEVICE_FEATURE_REMOTE_ICE,
     DEVICE_FEATURE_REMOTE_SERVICE,
@@ -10,7 +11,7 @@ import {
     parseHostConnection,
 } from "@intentic/sandbox-contract/schemas/hosts";
 import type { HostHub } from "../host-peer.js";
-import type { RemoteLink } from "./remote-access.js";
+import type { CardHears, RemoteLink } from "./remote-access.js";
 import { type ConnectionEnvironments, isDistro } from "./remote-environments.js";
 
 /* THE ONE MODULE THAT SPEAKS TO THE MACHINE AGENT ABOUT REMOTE ACCESS (2026-11-20): the device contract's `remoteStart`
@@ -25,7 +26,10 @@ import { type ConnectionEnvironments, isDistro } from "./remote-environments.js"
 
    remoteService({ action }) reads, installs or removes remoted's Windows service for the lock screen and administrator
    prompts, on an agent advertising `remote-service` (a Windows one); an install or a removal waits on the UAC prompt
-   the person at the computer answers, up to ten minutes, inside the hub's own ceiling on a device call. */
+   the person at the computer answers, up to ten minutes, inside the hub's own ceiling on a device call.
+
+   (2026-12-01) The sandbox's hearing (hosts/audio/) asks the same remoted, on an agent advertising `audio`
+   (DEVICE_FEATURE_AUDIO), held to the card's `hearOutput` and `hearMic`. */
 
 // What remoteStart answers, and what remoted's own `GET /info` is read as (remoted-control.ts).
 // What remoteStart answers, plus what only remoted's own `/info` says: why there is no screen to show (remoted-control.ts).
@@ -74,6 +78,19 @@ const cardAllows = (config: Partial<DeviceConfig> | undefined): RemoteAllow => (
     terminal: config?.remoteTerminal === "on",
 });
 
+// The card's hearing switches, read as cardAllows reads its remote three: a card from before them hears nothing.
+const cardHears = (config: Partial<DeviceConfig> | undefined): CardHears => ({
+    hearOutput: config?.hearOutput === "on",
+    hearMic: config?.hearMic === "on",
+});
+
+// The device's card config, by the connection's card.
+const cardConfigOf = async (cards: () => Promise<readonly Capability[]>, device: string): Promise<Partial<DeviceConfig> | undefined> => {
+    const { card } = parseHostConnection(device);
+    const found = (await cards()).find((capability) => capability.kind === "device" && capability.id === card);
+    return found?.kind === "device" ? found.config : undefined;
+};
+
 // A connection's own environment: what its agent said at connect, else what its key says.
 const environmentOf = (hub: HostHub, key: string): string => {
     const facts = hub.state(key).facts;
@@ -108,10 +125,15 @@ export const hubRemoteLink = (hub: () => HostHub, cards: () => Promise<readonly 
     online: (device) => hub().online(device),
     start: async (device, input) => await remoteStart(hub(), device, input),
     service: async (device, action) => await remoteService(hub(), device, action),
-    cardAllows: async (device) => {
-        const { card } = parseHostConnection(device);
-        const found = (await cards()).find((capability) => capability.kind === "device" && capability.id === card);
-        return cardAllows(found?.kind === "device" ? found.config : undefined);
-    },
+    cardAllows: async (device) => cardAllows(await cardConfigOf(cards, device)),
     environments: (device) => environmentsOf(hub(), device),
+    audioRefusal: (device) => {
+        if (hub().client(device) === undefined) {
+            return hub().offline(device);
+        }
+        return deviceSupports(hub().state(device).facts, DEVICE_FEATURE_AUDIO)
+            ? undefined
+            : `The agent on "${device}" is too old to let this sandbox hear its sound. Update that device's agent, then try again.`;
+    },
+    cardHears: async (device) => cardHears(await cardConfigOf(cards, device)),
 });

@@ -35,7 +35,10 @@ recordings and `/wait` happens here, whatever the platform. A platform brings fo
   added, scrolls as picture pixels that `ScrollAcc` turns into wheel notches without losing a fraction. The sink also
   says which DOM keys it types, so a key it cannot type never makes its viewer the driver.
 - **Optionally a sound source** (`AudioSource`): 10 ms of 48 kHz stereo at a time, which the `audio` thread encodes
-  to Opus while a viewer listens. The PulseAudio one is here too (`pulse`, Linux).
+  to Opus while a viewer listens. The PulseAudio one is here too (`pulse-source`, Linux), libpulse-simple opened at run
+  time rather than linked, so a binary with it still starts where PulseAudio is not installed. `OpusEncoder` is the
+  encoder alone, mono or stereo, any application and frame size, for a daemon that sends sound its own way
+  (intentic-remoted's `/audio/stream`: 20 ms mono for listening, against the screen's 10 ms stereo restricted low delay).
 
 The pointer and the clipboard go the other way: the platform calls `Hub::set_cursor` (with `clipboard::cursor` to make
 the PNG) and `Hub::clipboard_changed` when they change on the screen, and `Hub::pointer_at` as the pointer moves (screen
@@ -486,7 +489,7 @@ fails), once a process.
 
 `libyuv` (the default) converts BGRX to I420 with libyuv; without it a portable converter does libyuv's arithmetic in
 Rust. `x264` links libx264 (GPL-2.0), `nvenc` binds NVIDIA's encoder on CUDA (Linux), `vaapi` VA-API's (Linux, below),
-`opus` and `pulse` the sound.
+`opus` (libopus) and `pulse` (the PulseAudio source with libopus, castd's) the sound.
 With none of them cast-core links no C library and builds for Windows:
 
 Two features exist for a build with no GPL and nothing of the system's to link, a Windows one above all
@@ -497,7 +500,7 @@ mode, bitrate mode at the controller's cap, no frame skipping, so it passes the 
 whatever it is told, so a scene change (a window switch) may come out as an IDR nobody asked for. openh264 cannot move its
 QP range without a reset, so `crf` sets nothing and paint-over relies on a still picture converging under the cap.
 `opus1` encodes the sound with opus1 (libopus 1.6 ported to Rust, BSD-3-Clause) where `opus` (libopus) is off, the same
-restricted-low-delay 10 ms packets.
+packets for the same settings; intentic-remoted uses it on Linux as well, so its Linux binary links no libopus.
 
 ```
 cargo xwin build -p cast-core --target x86_64-pc-windows-msvc --no-default-features

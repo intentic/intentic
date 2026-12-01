@@ -1,7 +1,7 @@
 import type { AuditEvent } from "@intentic/sandbox-contract/schemas/audit";
 import type { RemoteService, RemoteTerminal } from "@intentic/sandbox-contract/schemas/remote-access";
 import type { FromNode } from "@intentic/sandbox-contract/netd-wire";
-import { createRemoteAccess, type RemoteAccess, type RemoteLink } from "./remote-access.js";
+import { type CardHears, createRemoteAccess, type RemoteAccess, type RemoteLink } from "./remote-access.js";
 import { netdUplinks, type NetdUplinks } from "./netd-uplinks.js";
 import type { RemoteAllow, RemoteServiceAction, RemoteStartInput } from "@intentic/sandbox-contract/schemas/device-remote";
 import { HOST_NATIVE_ENVIRONMENT, parseHostConnection } from "@intentic/sandbox-contract/schemas/hosts";
@@ -44,6 +44,9 @@ export const fakeLink = (
         // The card's distros connected with an agent of their own; by default the key says the environment.
         readonly ownConnections?: readonly string[];
         readonly service?: RemoteService;
+        // The card's hearing switches (both on by default), and an agent without the `audio` feature.
+        readonly hears?: CardHears;
+        readonly noAudio?: boolean;
     } = {},
 ): FakeLink => {
     const starts: RemoteStartInput[] = [];
@@ -69,6 +72,9 @@ export const fakeLink = (
             return options.service ?? SERVICE_NOT_SET_UP;
         },
         cardAllows: async () => options.card ?? ALL_ON,
+        audioRefusal: (device) =>
+            options.offline === true ? `"${device}" is not connected right now` : options.noAudio === true ? `The agent on "${device}" is too old to let this sandbox hear its sound.` : undefined,
+        cardHears: async () => options.hears ?? { hearOutput: true, hearMic: true },
         environments: (device): ConnectionEnvironments => ({
             own: parseHostConnection(device).environment ?? HOST_NATIVE_ENVIRONMENT,
             ownConnections: new Set(options.ownConnections ?? []),

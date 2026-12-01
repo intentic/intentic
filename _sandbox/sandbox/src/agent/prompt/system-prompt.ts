@@ -168,6 +168,8 @@ export interface SdkSystemPromptInput {
     // Whether turn-plan mounted the diagnostics server (withheld from a role whose files power is `none`); the
     // sentence rides only where it's loadable.
     readonly diagnostics?: boolean;
+    // Whether the `audio` server is mounted (a computer this turn may reach can be heard); its paragraph rides only then.
+    readonly audio?: boolean;
     // Whether the turn mounted the sandbox's own desktop; its sentence rides only then.
     readonly desktop?: boolean;
     // Whether the page tools ride the `ui` server (settings `chatPages`); their sentence rides only then.
@@ -204,7 +206,7 @@ export interface PromptRequest {
     readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "toolSearch">;
     readonly tools: Pick<
         TurnTools,
-        "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages" | "watch"
+        "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "audio" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages" | "watch"
     >;
 }
 
@@ -233,6 +235,7 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     ...opt("anonymousBrowser", tools.browserPorts === undefined ? undefined : tools.browserPorts[ANONYMOUS_BROWSER_SERVER] !== undefined),
     desktop: tools.desktop === true,
     diagnostics: tools.diagnostics === true,
+    ...opt("audio", tools.audio),
     pages: tools.pages !== undefined,
     ...opt("watch", tools.watch),
     terminal,
@@ -261,6 +264,7 @@ export const harnessGuidance = ({
     anonymousBrowser,
     desktop,
     diagnostics,
+    audio,
     pages,
     watch,
     terminal,
@@ -287,6 +291,7 @@ export const harnessGuidance = ({
                       ...opt("anonymousBrowser", anonymousBrowser),
                       desktop: desktop === true,
                       diagnostics: diagnostics === true,
+                      ...opt("audio", audio),
                       pages: pages === true,
                       ...opt("watch", watch),
                       terminal: terminal === true,

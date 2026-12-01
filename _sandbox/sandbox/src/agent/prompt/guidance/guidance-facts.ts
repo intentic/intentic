@@ -95,6 +95,8 @@ export interface GuidanceFacts {
     readonly browserAccounts: boolean;
     readonly desktop: boolean;
     readonly diagnostics: boolean;
+    // The `audio` server: a computer this turn may reach can be heard. Absent reads as not mounted.
+    readonly audio?: boolean;
     // Optional so a caller that predates pages composes the same block it always did.
     readonly pages?: boolean;
     readonly terminal: boolean;

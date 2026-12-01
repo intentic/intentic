@@ -216,8 +216,9 @@ phone), `POST /crop?x=&y=&w=&h=` (move a `--crop` castd's region without a resta
 ## Building
 
 castd is a Cargo workspace of its own, so netd builds without x264. It needs
-`libx264-dev libyuv-dev libopus-dev libpulse-dev libffmpeg-nvenc-dev pkg-config clang libclang-dev` to build and
-[image/runtime-packages.txt](image/runtime-packages.txt) to run; `--no-default-features` leaves out the `audio`
+`libx264-dev libyuv-dev libopus-dev libffmpeg-nvenc-dev pkg-config clang libclang-dev` to build and
+[image/runtime-packages.txt](image/runtime-packages.txt) to run (libpulse-simple is opened at run time, so it is a
+runtime package alone); `--no-default-features` leaves out the `audio`
 feature (Opus and PulseAudio) and the `nvenc` feature (NVENC's headers; nothing NVIDIA's is ever linked). castd's
 [build.rs](build.rs) only sets the binaries' rpath; cast-core's links the libraries its features name. cast-core alone
 builds for Windows with `cargo xwin build -p cast-core --target x86_64-pc-windows-msvc --no-default-features`.

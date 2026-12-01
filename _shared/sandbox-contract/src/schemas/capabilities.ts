@@ -185,6 +185,14 @@ export const DeviceScopesSchema = z.object({
     // agent's supervision (app_start). Narrower than `shell` in what it reaches and wider in what it trusts: the program
     // is the sandbox's, not one already on the machine.
     programs: hostScope.default("off"),
+    // (2026-12-01) Hearing this computer's sound, for agents (schemas/device-audio.ts): captured here by intentic-remoted
+    // only while the sandbox reads it, shown at the computer while it does, and audited. Two switches, default off: what
+    // the computer plays (a call, a video, every program's sound) and its microphone (the room) are different things to
+    // let a sandbox hear.
+    // Hear what this computer plays: everything, or one program's sound alone.
+    hearOutput: hostScope.default("off"),
+    // Hear this computer's microphone.
+    hearMic: hostScope.default("off"),
     // (2026-11-20) PEOPLE'S remote access, from the editor, served by intentic-remoted on the machine
     // (schemas/device-remote.ts). Three switches of their own, independent of the agents' `screen`, `control` and
     // `shell`: what an agent may do and what a person at another screen may do are different grants. All default off.

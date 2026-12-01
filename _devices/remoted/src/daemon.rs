@@ -1,5 +1,5 @@
-//! remoted as one value: the configuration as it stands, the terminals, every person's open socket, and the uplinks the
-//! configuration names, each run by a task of its own. A change to the configuration is enforced here: a switch turned
+//! remoted as one value: the configuration as it stands, the terminals, every person's open socket, the sound being
+//! heard, and the uplinks the configuration names, each run by a task of its own. A change to the configuration is enforced here: a switch turned
 //! off ends what it allowed and nothing else, `notBefore` moving drops every viewer, `paused` stops everyone's typing.
 
 use std::collections::{HashMap, HashSet};
@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use tokio::sync::watch;
 
+use crate::audio::{Hearing, Sounds};
 use crate::config::{Config, UplinkConfig};
 use crate::media::Screens;
 use crate::status::{Person, PersonKind, Status};
@@ -36,6 +37,8 @@ pub struct Daemon {
     pub terminals: Arc<Terminals>,
     /// The screens being served: one pipeline per monitor, shared by every uplink's viewers.
     pub screens: Arc<Screens>,
+    /// This computer's sound being heard: one capture per source, shared by every uplink's streams.
+    pub hearing: Arc<Hearing>,
     config: watch::Receiver<Config>,
     open: Mutex<HashMap<u64, Open>>,
     drops: Mutex<HashMap<String, Drops>>,
@@ -76,8 +79,19 @@ impl Daemon {
         config: watch::Receiver<Config>,
         screens: Arc<Screens>,
     ) -> Arc<Self> {
+        Self::with_platforms(status, config, screens, crate::audio::platform())
+    }
+
+    /// A daemon serving `screens` and hearing `sounds` (a test's own).
+    pub fn with_platforms(
+        status: Arc<Status>,
+        config: watch::Receiver<Config>,
+        screens: Arc<Screens>,
+        sounds: Arc<dyn Sounds>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             screens,
+            hearing: Hearing::new(sounds, status.clone(), config.clone()),
             terminals: Terminals::new(status.clone()),
             status,
             config,

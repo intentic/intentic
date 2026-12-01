@@ -38,7 +38,11 @@ import { RemotedRefused, type RemotedControl } from "./remoted-control.js";
 
    A Windows computer's lock screen and administrator prompts need remoted's own Windows service there (the device
    contract's `remoteService`): anyone who may see the device reads whether it is set up, and Full access alone sets it
-   up, updates or removes it, which the person at that computer still has to say yes to. Each change is audited. */
+   up, updates or removes it, which the person at that computer still has to say yes to. Each change is audited.
+
+   (2026-12-01) The sandbox's own hearing (hosts/audio/) keeps remoted up too, with no person on it: an audio hold,
+   refcounted, taken by the broker for each device stream it reads and released when the stream closes. Only an agent
+   advertising the `audio` feature is asked; the broker audits each stream, never this. */
 
 // A token opens sockets this long; the editor asks `refresh` before it lapses, and an open socket outlives its newest
 // token by the media grace (browser-wire's MEDIA_TOKEN_GRACE_SECONDS).
@@ -74,6 +78,24 @@ export interface RemoteLink {
     readonly cardAllows: (device: string) => Promise<RemoteAllow>;
     // The connection's own environment and its card's distros with a connection of their own (remote-environments.ts).
     readonly environments: (device: string) => ConnectionEnvironments;
+    // Offline, or an agent too old to serve its sound (no `audio` feature); undefined when it can.
+    readonly audioRefusal: (device: string) => string | undefined;
+    // The card's two hearing switches, before remoted has said.
+    readonly cardHears: (device: string) => Promise<CardHears>;
+}
+
+// The card's hearing switches (DeviceScopesSchema's `hearOutput`, `hearMic`).
+export interface CardHears {
+    readonly hearOutput: boolean;
+    readonly hearMic: boolean;
+}
+
+// One holder's claim on a device's remoted for audio. `up` has remoted running with its uplink at netd (starting it
+// through the agent when it is not) and answers the uplink id whose socket serves the stream; it throws CONFLICT, saying
+// why, when it cannot. Called again on every reconnect. `release` is the holder's last word; a second one does nothing.
+export interface AudioHold {
+    readonly up: () => Promise<string>;
+    readonly release: () => void;
 }
 
 export interface RemoteAccessDeps {
@@ -102,6 +124,10 @@ export interface RemoteAccess {
     readonly useNetd: (uplinks: NetdUplinks | undefined) => void;
     // netd's report of where the uplinks stand, handed to them.
     readonly heard: (report: DeviceUplinksReport) => void;
+    // A claim on `device`'s remoted for the sandbox's own hearing, held by no person (above).
+    readonly holdAudio: (device: string) => AudioHold;
+    // The devices held for audio now, each with its count of holds.
+    readonly audioHolds: () => ReadonlyMap<string, number>;
     readonly stop: () => void;
 }
 
@@ -144,6 +170,8 @@ interface Held {
     netd: NetdUplinks | undefined;
     readonly running: Map<string, { readonly uplinkId: string; readonly info: RemoteInfo }>;
     readonly starting: Map<string, Promise<RemoteInfo>>;
+    // Audio holds per device; a device leaves the map with its last hold.
+    readonly audio: Map<string, number>;
 }
 
 const tokenOf = (held: Held, keys: RemoteKeys, scope: string, readOnly: boolean): RemoteToken => {
@@ -211,10 +239,14 @@ const startOnce = (
     return started;
 };
 
-// remoted running for the device with its uplink up, starting it through the agent when it is not.
-const ensure = async (held: Held, device: string): Promise<{ readonly uplinkId: string; readonly info: RemoteInfo }> => {
+// remoted running for the device with its uplink up, starting it through the agent when it is not; refused for the
+// reason `refused` gives (a person's: no remote feature; audio's: no audio feature).
+const ensure = async (
+    held: Held,
+    device: string,
+    refused: string | undefined = refusalOf(held, device),
+): Promise<{ readonly uplinkId: string; readonly info: RemoteInfo }> => {
     const uplinks = held.netd;
-    const refused = refusalOf(held, device);
     if (refused !== undefined || uplinks === undefined) {
         throw conflict(refused ?? NETD_TOO_OLD);
     }
@@ -371,6 +403,35 @@ const changeService = async (held: Held, device: string, action: RemoteServiceCh
     }
 };
 
+// Why the device cannot be heard: netd too old, the device offline, or its agent without the `audio` feature.
+const audioRefusalOf = (held: Held, device: string): string | undefined => (held.netd?.supported() === true ? held.deps.link.audioRefusal(device) : NETD_TOO_OLD);
+
+// One hold on the device's remoted for audio: counted from now until its release.
+const holdAudio = (held: Held, device: string): AudioHold => {
+    held.audio.set(device, (held.audio.get(device) ?? 0) + 1);
+    let released = false;
+    return {
+        up: async () => {
+            if (released) {
+                throw conflict(`the hold on "${device}"'s sound was already released`);
+            }
+            return (await ensure(held, device, audioRefusalOf(held, device))).uplinkId;
+        },
+        release: () => {
+            if (released) {
+                return;
+            }
+            released = true;
+            const left = (held.audio.get(device) ?? 1) - 1;
+            if (left > 0) {
+                held.audio.set(device, left);
+            } else {
+                held.audio.delete(device);
+            }
+        },
+    };
+};
+
 // Withdraws the uplink of every device that went away.
 const sweep = (held: Held): void => {
     for (const [device, { uplinkId }] of held.running) {
@@ -392,7 +453,7 @@ const reconcile = (held: Held, devices: readonly string[]): void => {
 };
 
 export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
-    const held: Held = { deps, now: deps.now ?? Date.now, netd: undefined, running: new Map(), starting: new Map() };
+    const held: Held = { deps, now: deps.now ?? Date.now, netd: undefined, running: new Map(), starting: new Map(), audio: new Map() };
     let unreport: (() => void) | undefined;
     // Only while netd's link is up: nothing is registered without one.
     let sweeping: ReturnType<typeof setInterval> | undefined;
@@ -428,6 +489,8 @@ export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
             }
         },
         heard: (report) => held.netd?.heard(report),
+        holdAudio: (device) => holdAudio(held, device),
+        audioHolds: () => new Map(held.audio),
         stop,
     };
 };

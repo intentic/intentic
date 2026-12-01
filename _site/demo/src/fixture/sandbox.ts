@@ -142,6 +142,9 @@ export const demoCapabilities = (): CapabilitySummary[] => [
             remoteView: `on`,
             remoteControl: `off`,
             remoteTerminal: `on`,
+            // The sandbox may hear what it plays but not its microphone: the Sound section shows both (audio.handler.ts).
+            hearOutput: `on`,
+            hearMic: `off`,
         },
         secrets: [],
     },

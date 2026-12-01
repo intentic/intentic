@@ -13,6 +13,7 @@ import { sandboxDesktopTypist } from "../../../desktop/desktop-secret-typing.js"
 import type { Services } from "../../../composition.js";
 import { createHashlineServer } from "../../../hashline/hashline-tools.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
+import { audioDevicesOf, createAudioServer } from "../../../hosts/audio/audio-tools.js";
 import { mayDelegate, type TurnRole } from "../../../roles/roles.js";
 import { gateTargetOf } from "../../../secrets/credential-gates.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
@@ -37,6 +38,7 @@ export type HarnessServersDeps = Pick<
     Services,
     | "accountSignInUrls"
     | "agents"
+    | "audio"
     | "capabilities"
     | "cards"
     | "config"
@@ -45,8 +47,10 @@ export type HarnessServersDeps = Pick<
     | "deviceSecrets"
     | "gatewayHeld"
     | "hostGuardGate"
+    | "hostHub"
     | "keyringLink"
     | "keyringNeeds"
+    | "listening"
     | "programGuardFor"
     | "secretTickets"
     | "dependencies"
@@ -311,6 +315,23 @@ export const depsServerFor = (deps: HarnessServersDeps, { input, context, role }
 export const diagnosticsServerFor = (deps: HarnessServersDeps, { role }: DaemonServerTurn): McpSdkServerConfigWithInstance | undefined =>
     role.powers.files === "none" ? undefined : createDiagnosticsServer({ historyRoot: deps.config.historyRoot, usage: deps.usage });
 
+// The owner's computers' sound as words (hosts/audio/audio-tools.ts): only where a computer this turn may reach has an
+// agent that can be heard, judged from the facts it last gave, so building the turn waits on no laptop; withheld from a
+// `none` card like the records.
+export const audioServerFor = (
+    deps: HarnessServersDeps,
+    { input, context, role, granted }: DaemonServerTurn & { readonly granted: readonly Capability[] },
+): McpSdkServerConfigWithInstance | undefined => {
+    if (role.powers.files === "none") {
+        return undefined;
+    }
+    const cards = granted.filter((capability) => capability.kind === "device").map((capability) => capability.id);
+    const devices = audioDevicesOf(cards, (device) => deps.hostHub.state(device).facts);
+    return devices.length === 0
+        ? undefined
+        : createAudioServer({ sources: () => deps.audio.sources(), listening: deps.listening, devices, conversationId: input.conversationId, signal: context.base.signal });
+};
+
 // The in-process servers of a harness turn, every one named in this one literal: outside-results.test.ts reads it to
 // hold each to its classification, so a server mounted anywhere else would ship unchecked.
 export const harnessServers = (
@@ -329,6 +350,7 @@ export const harnessServers = (
     const typist = secretsServerFor(deps, { ...turn, conversationId: turn.input.conversationId, signal: turn.context.base.signal });
     const watcher = watchServerFor(deps, turn);
     const records = diagnosticsServerFor(deps, turn);
+    const sound = audioServerFor(deps, turn);
     return {
         ...(typist === undefined ? {} : { secrets: typist }),
         // hashlineEdits swaps the native Edit/Write (disabled in the policy) for hash-anchored file tools; a role that
@@ -338,6 +360,7 @@ export const harnessServers = (
         ...(watcher === undefined ? {} : { watch: watcher }),
         deps: depsServerFor(deps, turn),
         ...(records === undefined ? {} : { diagnostics: records }),
+        ...(sound === undefined ? undefined : { audio: sound }),
     };
 };
 

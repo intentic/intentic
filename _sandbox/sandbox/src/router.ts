@@ -32,6 +32,7 @@ import { createEndpointsRoutes } from "./endpoints/endpoints.routes.js";
 import { createGitRoutes } from "./git/git.routes.js";
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
 import { createRemoteRoutes } from "./hosts/remote/remote.routes.js";
+import { createAudioRoutes } from "./hosts/audio/audio-sessions.routes.js";
 import { createRunnerViewsRoutes } from "./runners/live/runner-views.routes.js";
 import { createBrowsingSystemRoutes } from "./browser/history/browsing.routes.js";
 import { createBookmarksRoutes } from "./browser/bookmarks/bookmarks.routes.js";
@@ -153,11 +154,12 @@ const storageRoutes = (services: Services) => {
     return createStorageRoutes(services, (storeDir) => pruneStore(storeDir, services.logger), storageBuildOutputs(reaper), storageCheckouts(services, reaper));
 };
 
-// What reaches into the owner's computers: a network disk through one (netdisk/), and a person's remote screen and
-// terminals on one (hosts/remote/).
+// What reaches into the owner's computers: a network disk through one (netdisk/), a person's remote screen and
+// terminals on one (hosts/remote/), and what this sandbox hears of them (hosts/audio/).
 const computerRoutes = (services: Services) => ({
     netdisk: createNetdiskRoutes(services),
     remote: createRemoteRoutes(services),
+    audio: createAudioRoutes(services),
 });
 
 const systemRoutes = (services: Services) => ({

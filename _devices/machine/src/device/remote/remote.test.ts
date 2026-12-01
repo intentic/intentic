@@ -1,8 +1,8 @@
 import { DeviceScopesSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { ORPCError } from "@orpc/server";
 import { peopleItems, uplinkItems } from "./commands.js";
-import { createRemote, NOTHING_ALLOWED, onScreen, peopleMoved, type RemoteSeams } from "./remote.js";
-import type { RemotedPerson } from "./remoted-files.js";
+import { createRemote, durationWords, type Heard, heardIn, hearingMoved, NOTHING_ALLOWED, onScreen, peopleMoved, type RemoteSeams } from "./remote.js";
+import type { RemotedListening, RemotedPerson } from "./remoted-files.js";
 
 /* The coordinator's decisions that need no remoted: the refusal while a link lets people do nothing, and who came and
    went between two statuses. The process and its config are remote.integration.test.ts's. */
@@ -20,6 +20,7 @@ const untouched = (audited: { tool: string; ok: boolean; detail: string }[]): Re
         spawn: reached("spawn"),
         paused: reached("the pause"),
         people: reached("the notice"),
+        listening: reached("the notice"),
         audit: async (entry) => void audited.push(entry),
         configPath: "/nonexistent/remoted.json",
         statusPath: "/nonexistent/remoted-status.json",
@@ -27,10 +28,10 @@ const untouched = (audited: { tool: string; ok: boolean; detail: string }[]): Re
     };
 };
 
-test("a link whose three people switches are all off is refused as FORBIDDEN, naming them, before anything is touched", async () => {
+test("a link whose three people and two hearing switches are all off is refused as FORBIDDEN, naming them, before anything is touched", async () => {
     const audited: { tool: string; ok: boolean; detail: string }[] = [];
     const remote = createRemote(untouched(audited), () => undefined);
-    // The agents' switches all on: none of them is a people switch.
+    // The agents' switches all on: none of them is a people or a hearing switch.
     const scopes = DeviceScopesSchema.parse({
         shell: "on",
         write: "on",
@@ -47,14 +48,14 @@ test("a link whose three people switches are all off is refused as FORBIDDEN, na
     await expect(started).rejects.toBeInstanceOf(ORPCError);
     await expect(started).rejects.toMatchObject({ code: "FORBIDDEN", message: NOTHING_ALLOWED });
     expect(NOTHING_ALLOWED).toBe(
-        'Refused: "Let people see the screen", "Let people use the mouse and keyboard" and "Let people open terminals" are all switched off for this device. Turn one on in its capability card to let people reach it.',
+        'Refused: "Let people see the screen", "Let people use the mouse and keyboard", "Let people open terminals", "Hear what this computer plays" and "Hear its microphone" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it.',
     );
     // Audited without the token or the key.
     expect(audited).toEqual([
         {
             tool: "remoteStart",
             ok: false,
-            detail: "alpha.example.dev as device rog, view off, control off, terminals off: refused, every people switch is off",
+            detail: "alpha.example.dev as device rog, view off, control off, terminals off, hearing output off, hearing the microphone off: refused, every one of its switches is off",
         },
     ]);
 });
@@ -108,4 +109,46 @@ test("`remote status` draws each uplink by its state, one a newer remoted names 
     expect(peopleItems(status)).toEqual([
         { tone: "ok", name: "terminal t-abc", meta: "from alpha.example.dev since 1970-01-01T00:00:00.000Z, read-only" },
     ]);
+});
+
+describe("who hears this computer between two statuses", () => {
+    const BETA = "https://beta.example.dev";
+    const capture = (source: string, label: string, readers: [string, number][]): RemotedListening => ({
+        source,
+        label,
+        since: 1,
+        readers: readers.map(([uplink, since]) => ({ uplink, since })),
+    });
+    const heard = (sandboxUrl: string, source: string, label: string, since: number): Heard => ({ sandboxUrl, source, label, since });
+
+    test("a sandbox hears a source once however many streams it reads, from the first of them", () => {
+        const listening = [
+            capture("output", "Speakers", [
+                [ALPHA, 30],
+                [ALPHA, 10],
+                [BETA, 20],
+            ]),
+            capture("mic", "Microphone Array", [[ALPHA, 40]]),
+        ];
+        expect(heardIn(listening)).toEqual([
+            heard(ALPHA, "output", "Speakers", 10),
+            heard(BETA, "output", "Speakers", 20),
+            heard(ALPHA, "mic", "Microphone Array", 40),
+        ]);
+        expect(heardIn([])).toEqual([]);
+    });
+
+    test("starting and stopping are by sandbox and source, so a second stream of the same source is neither", () => {
+        const before = [heard(ALPHA, "output", "Speakers", 10), heard(BETA, "mic", "Microphone", 20)];
+        const after = [heard(ALPHA, "output", "Speakers", 10), heard(ALPHA, "app:4242", "Teams", 50)];
+        expect(hearingMoved(before, after)).toEqual({ started: [heard(ALPHA, "app:4242", "Teams", 50)], stopped: [heard(BETA, "mic", "Microphone", 20)] });
+        expect(hearingMoved(after, after)).toEqual({ started: [], stopped: [] });
+    });
+
+    test("how long a sandbox listened is said in seconds, then minutes, then hours", () => {
+        expect(durationWords(0)).toBe("0s");
+        expect(durationWords(59_400)).toBe("59s");
+        expect(durationWords(61_000)).toBe("1m 1s");
+        expect(durationWords(3_600_000 + 5 * 60_000 + 9_000)).toBe("1h 5m");
+    });
 });

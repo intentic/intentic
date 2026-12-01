@@ -1,8 +1,13 @@
-//! A PulseAudio source as the screen's sound (voxl's): castd's is the window's sink's monitor. Linux, the `pulse`
-//! feature; PipeWire's Pulse server answers it too.
+//! A PulseAudio source as the screen's sound (voxl's): castd's is the window's sink's monitor. Linux, the
+//! `pulse-source` feature; PipeWire's Pulse server answers it too.
+//!
+//! libpulse-simple is opened at run time, never linked (2026-12-01): intentic-remoted's one Linux binary runs on
+//! computers with no PulseAudio at all, where opening a source says so instead of the binary refusing to start. castd's
+//! image has the library, so nothing changes for it but the moment a missing one is noticed.
 
 use crate::audio::{AudioSource, CHANNELS, FRAME, RATE};
 use std::ffi::{CString, c_char, c_int, c_void};
+use std::sync::OnceLock;
 
 #[repr(C)]
 struct PaSampleSpec {
@@ -18,21 +23,71 @@ struct PaBufferAttr {
     minreq: u32,
     fragsize: u32,
 }
-#[link(name = "pulse-simple")]
-unsafe extern "C" {
-    fn pa_simple_new(
-        server: *const c_char,
-        name: *const c_char,
-        dir: c_int,
-        dev: *const c_char,
-        stream: *const c_char,
-        ss: *const PaSampleSpec,
-        map: *const c_void,
-        attr: *const PaBufferAttr,
-        error: *mut c_int,
-    ) -> *mut c_void;
-    fn pa_simple_read(s: *mut c_void, data: *mut c_void, bytes: usize, error: *mut c_int) -> c_int;
-    fn pa_simple_free(s: *mut c_void);
+
+type SimpleNew = unsafe extern "C" fn(
+    server: *const c_char,
+    name: *const c_char,
+    dir: c_int,
+    dev: *const c_char,
+    stream: *const c_char,
+    ss: *const PaSampleSpec,
+    map: *const c_void,
+    attr: *const PaBufferAttr,
+    error: *mut c_int,
+) -> *mut c_void;
+type SimpleRead = unsafe extern "C" fn(
+    s: *mut c_void,
+    data: *mut c_void,
+    bytes: usize,
+    error: *mut c_int,
+) -> c_int;
+type SimpleFree = unsafe extern "C" fn(s: *mut c_void);
+
+/// libpulse-simple's three calls, from the library opened once for the process.
+struct Simple {
+    new: SimpleNew,
+    read: SimpleRead,
+    free: SimpleFree,
+    // Held so the functions above stay mapped.
+    _lib: libloading::Library,
+}
+
+// libpulse-simple's soname: the version every distribution has shipped since PulseAudio 0.9.
+const LIBRARY: &str = "libpulse-simple.so.0";
+
+fn simple() -> Result<&'static Simple, String> {
+    static SIMPLE: OnceLock<Result<Simple, String>> = OnceLock::new();
+    SIMPLE
+        .get_or_init(|| {
+            // SAFETY: libpulse-simple's initialisers have no preconditions, and each symbol is read with the type of
+            // its declaration in <pulse/simple.h>.
+            unsafe {
+                let lib = libloading::Library::new(LIBRARY)
+                    .map_err(|e| format!("PulseAudio is not installed ({e})"))?;
+                let new = *lib
+                    .get::<SimpleNew>(b"pa_simple_new\0")
+                    .map_err(|e| format!("{LIBRARY}: {e}"))?;
+                let read = *lib
+                    .get::<SimpleRead>(b"pa_simple_read\0")
+                    .map_err(|e| format!("{LIBRARY}: {e}"))?;
+                let free = *lib
+                    .get::<SimpleFree>(b"pa_simple_free\0")
+                    .map_err(|e| format!("{LIBRARY}: {e}"))?;
+                Ok(Simple {
+                    new,
+                    read,
+                    free,
+                    _lib: lib,
+                })
+            }
+        })
+        .as_ref()
+        .map_err(Clone::clone)
+}
+
+/// Whether libpulse-simple opens on this computer, and if not, why.
+pub fn available() -> Result<(), String> {
+    simple().map(|_| ())
 }
 
 // libpulse's PA_SAMPLE_S16LE and PA_STREAM_RECORD.
@@ -42,6 +97,8 @@ const PA_STREAM_RECORD: c_int = 2;
 /// One PulseAudio source, recorded 10 ms at a time while open.
 pub struct Pulse {
     source: CString,
+    /// The client and stream name the sound server shows (pavucontrol, GNOME's privacy indicator).
+    name: CString,
     stream: *mut c_void,
 }
 
@@ -55,15 +112,24 @@ impl Pulse {
             CString::new(source).map_err(|_| "--audio-source holds a NUL byte".to_string())?;
         Ok(Pulse {
             source,
+            name: c"castd".into(),
             stream: std::ptr::null_mut(),
         })
+    }
+
+    /// The same source under another client name than castd's.
+    pub fn named(mut self, name: &str) -> Pulse {
+        if let Ok(name) = CString::new(name) {
+            self.name = name;
+        }
+        self
     }
 }
 
 impl AudioSource for Pulse {
     fn open(&mut self) -> Result<(), String> {
         self.close();
-        let name = c"castd";
+        let simple = simple()?;
         let ss = PaSampleSpec {
             format: PA_SAMPLE_S16LE,
             rate: RATE,
@@ -80,12 +146,12 @@ impl AudioSource for Pulse {
         let mut err = 0;
         // SAFETY: NUL-terminated names and specs that outlive the call.
         let s = unsafe {
-            pa_simple_new(
+            (simple.new)(
                 std::ptr::null(),
-                name.as_ptr(),
+                self.name.as_ptr(),
                 PA_STREAM_RECORD,
                 self.source.as_ptr(),
-                name.as_ptr(),
+                self.name.as_ptr(),
                 &ss,
                 std::ptr::null(),
                 &attr,
@@ -103,10 +169,11 @@ impl AudioSource for Pulse {
         if self.stream.is_null() {
             return Err("pulse read on a closed source".into());
         }
+        let simple = simple()?;
         let mut err = 0;
         // SAFETY: an open stream, and pcm's own length in bytes.
         let read = unsafe {
-            pa_simple_read(
+            (simple.read)(
                 self.stream,
                 pcm.as_mut_ptr() as *mut c_void,
                 pcm.len() * 2,
@@ -121,8 +188,11 @@ impl AudioSource for Pulse {
 
     fn close(&mut self) {
         if !self.stream.is_null() {
-            // SAFETY: the stream pa_simple_new made, freed once.
-            unsafe { pa_simple_free(self.stream) };
+            // A stream exists only once the library opened.
+            if let Ok(simple) = simple() {
+                // SAFETY: the stream pa_simple_new made, freed once.
+                unsafe { (simple.free)(self.stream) };
+            }
             self.stream = std::ptr::null_mut();
         }
     }

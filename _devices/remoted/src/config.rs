@@ -5,7 +5,8 @@
 //! ```json
 //! { "paused": false, "notBefore": 0,
 //!   "uplinks": [{ "id": "…", "url": "https://…", "device": "…", "uplinkToken": "…", "mediaKey": "<base64url>",
-//!                 "allow": { "view": false, "control": false, "terminal": true }, "generation": 1,
+//!                 "allow": { "view": false, "control": false, "terminal": true, "hearOutput": false, "hearMic": false },
+//!                 "generation": 1,
 //!                 "iceServers": ["stun:stun.cloudflare.com:3478"] }] }
 //! ```
 //!
@@ -23,7 +24,8 @@ use crate::token;
 /// How often the file is looked at: well inside the 2 s a switch has to reach a running remoted.
 pub const WATCH_EVERY: Duration = Duration::from_millis(500);
 
-/// What one uplink's people may do, from that sandbox's own grant on this computer.
+/// What one uplink's people may do, from that sandbox's own grant on this computer, and what that sandbox may hear
+/// ([`crate::audio`]): what the computer plays (every program, or one alone) and its microphone.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Allow {
     #[serde(default)]
@@ -32,11 +34,15 @@ pub struct Allow {
     pub control: bool,
     #[serde(default)]
     pub terminal: bool,
+    #[serde(default, rename = "hearOutput")]
+    pub hear_output: bool,
+    #[serde(default, rename = "hearMic")]
+    pub hear_mic: bool,
 }
 
 impl Allow {
     pub fn any(self) -> bool {
-        self.view || self.control || self.terminal
+        self.view || self.control || self.terminal || self.hear_output || self.hear_mic
     }
 }
 
@@ -299,9 +305,8 @@ mod tests {
         assert_eq!(
             config.uplinks[0].allow,
             Allow {
-                view: false,
-                control: false,
-                terminal: true
+                terminal: true,
+                ..Allow::default()
             }
         );
         assert_eq!(config.uplinks[0].generation, 2);
@@ -325,6 +330,31 @@ mod tests {
             )
         );
         assert_eq!(config.uplinks[1].ice_servers, None);
+    }
+
+    #[test]
+    fn the_hearing_switches_read_by_their_card_names_and_count_as_allowing_something() {
+        let text = uplink("a").replace(
+            r#"{"terminal":true}"#,
+            r#"{"hearOutput":true,"hearMic":false}"#,
+        );
+        let allow = parse(&format!(r#"{{"uplinks":[{text}]}}"#), None)
+            .unwrap()
+            .uplinks[0]
+            .allow;
+        assert_eq!(
+            allow,
+            Allow {
+                hear_output: true,
+                ..Allow::default()
+            }
+        );
+        assert!(allow.any());
+        assert!(!Allow::default().any());
+        assert_eq!(
+            serde_json::to_value(allow).unwrap(),
+            serde_json::json!({"view": false, "control": false, "terminal": false, "hearOutput": true, "hearMic": false})
+        );
     }
 
     #[test]

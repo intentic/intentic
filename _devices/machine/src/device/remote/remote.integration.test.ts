@@ -6,7 +6,7 @@ import { DeviceScopesSchema, type DeviceScopes } from "@intentic/sandbox-contrac
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import type { HostLink } from "../config.js";
-import type { PersonOnScreen } from "../indicator.js";
+import type { Listener, PersonOnScreen } from "../indicator.js";
 import { createRemote, type Remote, type RemoteSeams } from "./remote.js";
 import { REMOTED_BIN_ENV, realRemotedIo, resolveRemoted } from "./remoted-binary.js";
 import { readRemotedConfig, readRemotedStatus, type RemotedConfig, type RemotedStatus } from "./remoted-files.js";
@@ -15,7 +15,7 @@ import { spawnRemoted } from "./remoted-spawn.js";
 /* The supervisor over a real child: a FAKE intentic-remoted, a script that reads the config it is handed as remoted does,
    reports every uplink `up` unless its address says it is unreachable, echoes what each allows and the pause back in its
    status, leaves when its stdin closes, and exits with code 3 when a `crash` file appears beside its config. People are
-   whatever a `people.json` beside the config lists. A POSIX shebang script, so not on Windows. */
+   whatever a `people.json` beside the config lists, and the captures being heard whatever a `listening.json` lists. A POSIX shebang script, so not on Windows. */
 
 const posix = requires(process.platform !== "win32", "a POSIX shebang script standing in for intentic-remoted");
 
@@ -51,7 +51,7 @@ const tick = () => {
         return { id: u.id, state, generation: u.generation, since: since.get(key), ...(state === "down" ? { error: "connection refused" } : {}) };
     });
     const status = {
-        type: "status", version: "0.0.0", pid: process.pid, uplinks, people: read(join(dir, "people.json"), []), terminals: 0,
+        type: "status", version: "0.0.0", pid: process.pid, uplinks, people: read(join(dir, "people.json"), []), listening: read(join(dir, "listening.json"), []), terminals: 0,
         environments: ["native"], monitors: [{ id: "1", name: "one", x: 0, y: 0, width: 1920, height: 1080, scale: 1.5, primary: true, refresh: 60 }],
         allow: cfg.uplinks.map((u) => u.allow), paused: cfg.paused, notBefore: cfg.notBefore,
     };
@@ -83,7 +83,7 @@ afterAll(async () => await rm(dir, { recursive: true, force: true }));
 afterEach(async () => {
     await remote?.shutdown();
     remote = undefined;
-    for (const name of ["remoted.json", "remoted-status.json", "people.json", "crash"]) {
+    for (const name of ["remoted.json", "remoted-status.json", "people.json", "listening.json", "crash"]) {
         await rm(join(dir, name), { force: true });
     }
 });
@@ -94,6 +94,7 @@ const harness = (over: Partial<RemoteSeams> = {}) => {
     const logged: string[] = [];
     const audited: { tool: string; ok: boolean; detail: string }[] = [];
     const shown: (readonly PersonOnScreen[])[] = [];
+    const heard: (readonly Listener[])[] = [];
     let paused = false;
     const log = (message: string): void => void logged.push(message);
     const seams: RemoteSeams = {
@@ -103,6 +104,7 @@ const harness = (over: Partial<RemoteSeams> = {}) => {
         spawn: spawnRemoted,
         paused: async () => paused,
         people: (people) => void shown.push(people),
+        listening: (listeners) => void heard.push(listeners),
         audit: async (entry) => void audited.push(entry),
         configPath: join(dir, "remoted.json"),
         statusPath: join(dir, "remoted-status.json"),
@@ -110,7 +112,7 @@ const harness = (over: Partial<RemoteSeams> = {}) => {
         ...over,
     };
     remote = createRemote(seams, log);
-    return { remote, logged, audited, shown, setPaused: (next: boolean) => void (paused = next) };
+    return { remote, logged, audited, shown, heard, setPaused: (next: boolean) => void (paused = next) };
 };
 
 const config = async (): Promise<RemotedConfig | undefined> => await readRemotedConfig(join(dir, "remoted.json"));
@@ -134,7 +136,7 @@ test.skipIf(!posix.runs)(posix.title("remoteStart writes the link's uplink 0600,
     const answer = await held.start(link(ALPHA, grant({ remoteView: "on", remoteTerminal: "on" })), input());
     expect(answer).toEqual({
         version: "0.0.0",
-        allow: { view: true, control: false, terminal: true },
+        allow: { view: true, control: false, terminal: true, hearOutput: false, hearMic: false },
         monitors: [{ id: "1", name: "one", x: 0, y: 0, width: 1920, height: 1080, scale: 1.5, primary: true }],
         environments: ["native"],
     });
@@ -148,7 +150,7 @@ test.skipIf(!posix.runs)(posix.title("remoteStart writes the link's uplink 0600,
                 device: "rog",
                 uplinkToken: "token-1",
                 mediaKey: KEY,
-                allow: { view: true, control: false, terminal: true },
+                allow: { view: true, control: false, terminal: true, hearOutput: false, hearMic: false },
                 generation: 1,
             },
         ],
@@ -160,7 +162,11 @@ test.skipIf(!posix.runs)(posix.title("remoteStart writes the link's uplink 0600,
     // stderr is a pipe of its own, so its line may come after the status that answered.
     await waitFor(() => expect(logged).toContain("remoted: 2026-11-20T13:00:00Z INFO remoted: fake listening"), SETTLES);
     expect(audited).toEqual([
-        { tool: "remoteStart", ok: true, detail: "alpha.example.dev as device rog, view on, control off, terminals on: remoted 0.0.0 up" },
+        {
+            tool: "remoteStart",
+            ok: true,
+            detail: "alpha.example.dev as device rog, view on, control off, terminals on, hearing output off, hearing the microphone off: remoted 0.0.0 up",
+        },
     ]);
     expect(JSON.stringify([logged, audited])).not.toContain("token-1");
     expect(JSON.stringify([logged, audited])).not.toContain(KEY);
@@ -175,14 +181,17 @@ test.skipIf(!posix.runs)(posix.title("remoteStart writes the link's uplink 0600,
 });
 
 test.skipIf(!posix.runs)(
-    posix.title("a switch turned on or off reaches remoted's config without restarting it; all three off drops the uplink and stops it"),
+    posix.title("a switch turned on or off reaches remoted's config without restarting it; every switch off drops the uplink and stops it"),
     async () => {
         const { remote: held, audited } = harness();
         await held.start(link(ALPHA, grant({ remoteTerminal: "on" })), input());
         const pid = held.status()?.pid ?? 0;
 
         await held.scopesChanged(ALPHA, grant({ remoteTerminal: "on", remoteControl: "on", remoteView: "on" }));
-        await waitFor(() => expect(fakeStatus(held)?.allow).toEqual([{ view: true, control: true, terminal: true }]), SETTLES);
+        await waitFor(
+            () => expect(fakeStatus(held)?.allow).toEqual([{ view: true, control: true, terminal: true, hearOutput: false, hearMic: false }]),
+            SETTLES,
+        );
         expect(held.status()?.pid).toBe(pid);
 
         await held.scopesChanged(ALPHA, grant({}));
@@ -191,8 +200,8 @@ test.skipIf(!posix.runs)(
         expect(held.status()).toBeUndefined();
         await waitFor(() => expect(existsSync(join(dir, "remoted-status.json"))).toBe(false), SETTLES);
         expect(audited.filter((entry) => entry.tool === "remoteScopes").map((entry) => entry.detail)).toEqual([
-            "alpha.example.dev: uplink now view on, control on, terminals on",
-            "alpha.example.dev: uplink dropped, every people switch is off",
+            "alpha.example.dev: uplink now view on, control on, terminals on, hearing output off, hearing the microphone off",
+            "alpha.example.dev: uplink dropped, every one of its switches is off",
         ]);
     },
 );
@@ -280,7 +289,10 @@ test.skipIf(!posix.runs)(
         ];
         const { remote: held } = harness();
         await held.keepLinks(links);
-        expect(await config()).toEqual({ ...left, uplinks: [{ ...uplink(ALPHA), allow: { view: false, control: true, terminal: false } }] });
+        expect(await config()).toEqual({
+            ...left,
+            uplinks: [{ ...uplink(ALPHA), allow: { view: false, control: true, terminal: false, hearOutput: false, hearMic: false } }],
+        });
         await waitFor(() => expect(held.status()?.uplinks.map((one) => [one.id, one.state])).toEqual([[ALPHA, "up"]]), SETTLES);
 
         // A link removed later takes its uplink with it, and remoted with the last.
@@ -310,5 +322,33 @@ test.skipIf(!posix.runs)(
             "a person's control session v-1 ended, from alpha.example.dev",
         ]);
         expect(JSON.parse(await readFile(join(dir, "remoted.json"), "utf8"))).toMatchObject({ paused: true });
+    },
+);
+
+test.skipIf(!posix.runs)(
+    posix.title("a link that may only hear this computer starts remoted, and each sandbox's listening is audited and put on the notice"),
+    async () => {
+        const { remote: held, audited, heard } = harness();
+        const answer = await held.start(link(ALPHA, grant({ hearOutput: "on" })), input());
+        expect(answer.allow).toEqual({ view: false, control: false, terminal: false, hearOutput: true, hearMic: false });
+
+        // Two streams of the same source from one sandbox are one sandbox hearing it.
+        const capture = {
+            source: "output",
+            label: "Speakers (Realtek(R) Audio)",
+            since: 1,
+            readers: [
+                { uplink: ALPHA, since: Date.now() - 61_000 },
+                { uplink: ALPHA, since: Date.now() },
+            ],
+        };
+        await writeFile(join(dir, "listening.json"), JSON.stringify([capture]));
+        await waitFor(() => expect(heard.at(-1)).toEqual([{ sandboxUrl: ALPHA, label: "Speakers (Realtek(R) Audio)" }]), SETTLES);
+        await rm(join(dir, "listening.json"));
+        await waitFor(() => expect(heard.at(-1)).toEqual([]), SETTLES);
+        const said = audited.filter((entry) => entry.tool === "remote-hearing").map((entry) => entry.detail);
+        expect(said[0]).toBe("alpha.example.dev started hearing output (Speakers (Realtek(R) Audio))");
+        expect(said[1]).toMatch(/^alpha\.example\.dev stopped hearing output \(Speakers \(Realtek\(R\) Audio\)\) after 1m [0-9]+s$/u);
+        expect(said).toHaveLength(2);
     },
 );

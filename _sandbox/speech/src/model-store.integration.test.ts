@@ -16,6 +16,7 @@ const ENCODER = bytesOf("encoder weights ".repeat(64));
 const TOKENS = bytesOf("tokens");
 
 const MODEL: SpeechModel = {
+    id: "parakeet",
     engine: "parakeet",
     repo: "example/model",
     revision: "abc",

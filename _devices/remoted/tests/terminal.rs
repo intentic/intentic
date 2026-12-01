@@ -489,7 +489,12 @@ async fn a_terminal_is_created_attached_typed_in_resized_shared_and_refused() {
     assert_eq!(status, 200);
     assert_eq!(
         info["allow"],
-        json!({ "view": false, "control": false, "terminal": true })
+        json!({ "view": false, "control": false, "terminal": true, "hearOutput": false, "hearMic": false })
+    );
+    // Whether this build hears this computer's sound: Linux's and Windows' do.
+    assert_eq!(
+        info["audio"],
+        json!(cfg!(any(target_os = "linux", windows)))
     );
     assert_eq!(info["environments"][0], "native");
     // The screens are this computer's (a virtual desktop wherever Xvfb is installed), and `screen` says how they are reached.

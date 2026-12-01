@@ -43,6 +43,7 @@ import { extensionBundleRawRoutes } from "./extensions/extension-bundle.routes.j
 import { listenerRawRoutes } from "./extensions/listener/listener.routes.js";
 import { extensionOwnRawRoutes } from "./extensions/runtime/own.routes.js";
 import { diffRawRoutes } from "./git/changes/diff-raw.routes.js";
+import { audioRawRoutes } from "./hosts/audio/audio.routes.js";
 import { desktopSyncRawRoutes } from "./hosts/desktop-sync.routes.js";
 import { deviceArtifactRawRoutes } from "./hosts/device-artifacts.routes.js";
 import { deviceDoorRawRoutes } from "./hosts/device-door.routes.js";
@@ -123,6 +124,7 @@ export const appRawRoutes = (services: Services) =>
         listenerRawRoutes(services),
         extensionOwnRawRoutes(services),
         diffRawRoutes(services),
+        audioRawRoutes(services),
         desktopSyncRawRoutes(services),
         deviceArtifactRawRoutes(services),
         deviceDoorRawRoutes(services),

@@ -5,7 +5,8 @@
 //! - [`nvenc`]: NVIDIA's encoder on D3D11 reading the captured textures in place; [`mft`]: Media Foundation's hardware
 //!   H.264 encoders (Intel Quick Sync, AMD, NVIDIA's own) the same way; openh264 (cast-core) in software.
 //! - [`select`]: which of them a monitor is encoded with, each proven by a self-test first.
-//! - [`input`]: SendInput; [`clipboard`]: the clipboard both ways; [`audio`]: WASAPI loopback.
+//! - [`input`]: SendInput; [`clipboard`]: the clipboard both ways; [`audio`]: the computer's sound (WASAPI loopback,
+//!   the microphone, one program's process loopback) and the programs and devices there are to listen to.
 //! - [`helper`]: the lock screen and admin prompts helper, SYSTEM in the session, which duplicates and types into the
 //!   secure desktop for remoted, and remoted's link to it.
 //! - [`session`]: why a desktop cannot be captured now (locked, a secure desktop, the display off, another session on

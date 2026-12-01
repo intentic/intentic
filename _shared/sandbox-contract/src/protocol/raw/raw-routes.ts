@@ -220,6 +220,13 @@ export const RAW_ROUTES = {
     "DELETE /devices/builds/{id}": { agent: true, control: "never" },
     "POST /devices/{name}/tunnels": { agent: true, control: "never" },
     "DELETE /devices/{name}/tunnels/{port}": { agent: true, control: "never" },
+    // (2026-12-01) The `host-audio` CLI (hosts/audio/audio.routes.ts): the owner's computers' sound as this sandbox hears
+    // it where their cards allow (schemas/audio.ts), listed, recorded as a held-open stream, and what is being heard now.
+    // Never the panel token's: a repository's process does not get a microphone by an agent having started it. Hearing
+    // floors at the maintainer, as a person's remote screen does.
+    "GET /audio/sources": { agent: true, control: "never", panel: false },
+    "GET /audio/status": { agent: true, control: "never", panel: false },
+    "GET /audio/stream": { agent: true, control: "never", panel: false, floor: "maintainer", stream: true },
     "GET /devices/tunnels": { agent: true },
     // What a computer said of itself (its OS, shell, home, allowed folders, WSL distros), for `devices exec` to write for
     // it; held to the same rule.

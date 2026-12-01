@@ -25,7 +25,7 @@ pub mod mp4;
 pub mod nvenc;
 #[cfg(feature = "openh264")]
 pub mod openh264;
-#[cfg(all(feature = "pulse", target_os = "linux"))]
+#[cfg(all(feature = "pulse-source", target_os = "linux"))]
 pub mod pulse;
 pub mod rate;
 pub mod record;

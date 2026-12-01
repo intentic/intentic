@@ -41,12 +41,16 @@ export const RemoteMonitorSchema = z
     .strict();
 export type RemoteMonitor = z.infer<typeof RemoteMonitorSchema>;
 
-// What people may do over this link's uplink, read from the link's three switches.
+// What people may do over this link's uplink, read from the link's three switches. (2026-12-01) And what this sandbox may
+// hear there (schemas/device-audio.ts), from the card's two hearing switches: optional, since a remoted or an agent from
+// before them says nothing of them, which reads as off.
 export const RemoteAllowSchema = z
     .object({
         view: z.boolean(),
         control: z.boolean(),
         terminal: z.boolean(),
+        hearOutput: z.boolean().optional(),
+        hearMic: z.boolean().optional(),
     })
     .strict();
 export type RemoteAllow = z.infer<typeof RemoteAllowSchema>;

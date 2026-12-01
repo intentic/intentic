@@ -47,7 +47,9 @@ import { startPoolSignalsFor } from "../agent/providers/accounts/pool-signals.js
 import { createCiPoller } from "../ci/poller.js";
 import { createOriginFollow, type OriginFollowDeps } from "../git/remote/follow-origin.js";
 import { autoKeepWarm, stopKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
+import type { TurnProfile } from "@intentic/sandbox-contract/schemas/agent";
 import type { BootPhase } from "./boot-phase.js";
+import { wakeConversation } from "../hosts/audio/listening-wake.js";
 import { inBackground } from "../system/background-git.js";
 import { publicAddressOf } from "../env.config.js";
 import { reportedPairings } from "../hosts/device-reports.js";
@@ -309,6 +311,19 @@ const startAcrossSandboxes = (services: BootPhase["services"], shutdown: BootPha
     );
 };
 
+// The owner's computers' sound (hosts/audio/, 2026-12-01): their sources as PulseAudio sources while one is granted, a
+// heard `wakeOn` continuing its conversation on that conversation's own routing, and any listening session the last
+// daemon left running marked stopped, since none is resumed across a restart.
+const startAudio = (services: BootPhase["services"], shutdown: BootPhase["shutdown"]): void => {
+    shutdown.push(inBackground("audio-pulse", () => services.audioPulse.start()));
+    const profileOf = (conversationId: string): TurnProfile | undefined => {
+        const entry = services.agents.entry(conversationId);
+        return entry === undefined ? undefined : conversationProfile(entry);
+    };
+    services.listening.useWake((ask) => wakeConversation({ profileOf, turns: services.turns }, ask));
+    void services.listening.recover().catch((error: Error) => services.logger.warn({ err: error }, "listening: sessions left running could not be marked stopped"));
+};
+
 // Each scheduler registers its stop whether or not this role starts it, so every role unwinds cleanly.
 export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPhase): void => {
     startAutomations({ role, services, shutdown });
@@ -320,6 +335,7 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     if (role.container) {
         shutdown.push(inBackground("needs", () => services.needs.start()));
         shutdown.push(inBackground("gpu-watch", () => startGpuWatch(services, logger)));
+        startAudio(services, shutdown);
         startAcrossSandboxes(services, shutdown);
     }
 

@@ -1,0 +1,296 @@
+#!/usr/bin/env node
+// The in-sandbox host-audio command: hear the sound of the owner's connected computers.
+//
+//   sources  every computer's sources (what it plays, its microphone, each program playing sound), granted or not
+//   record   one source's sound as WAV, raw 16-bit PCM or Ogg Opus, into a file or onto stdout
+//   status   what this sandbox is hearing now, and whether the PulseAudio sources are up
+//
+// The sound is captured ON the computer by its intentic-remoted, only while something here reads it, and only where its
+// card allows: "Hear what this computer plays" (everything it plays, or one program alone) and "Hear its microphone".
+// The computer shows it is listening for exactly as long, and each stream is in the audit log. This command owns no
+// audio logic: each subcommand is one call to the daemon's /audio routes (src/hosts/audio/audio.routes.ts).
+//
+// While a source is granted, the same sound is also a PulseAudio source any program records from with no setup:
+// `parecord -d rog.output out.wav`, `ffmpeg -f pulse -i rog.output …` (agent commands get PULSE_SERVER while it runs).
+
+import { closeSync, createWriteStream, openSync, readFileSync, writeSync } from "node:fs";
+import { request } from "node:http";
+
+const COMMAND = "host-audio";
+const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
+const PORT = process.env.SANDBOX_PORT ?? "8787";
+const CONVERSATION = process.env.INTENTIC_TURN_OWNER ?? "";
+// The proof that goes with that name, which this daemon run alone can make: a name sent without it is refused.
+const PROOF = process.env.INTENTIC_TURN_PROOF ?? "";
+const RATES = ["8000", "12000", "16000", "24000", "48000"];
+const FORMATS = ["wav", "s16le", "ogg"];
+
+const USAGE = `host-audio — hear the sound of the owner's connected computers
+
+  host-audio sources [--json]
+      Every connected computer's sources as <device>:<source>: <device>:output (everything it plays), <device>:mic (its
+      microphone) and <device>:app:<pid> (one program alone, listed while it plays sound and its output switch is on).
+      A source that cannot be heard says why: the card switch to turn on, by its label, or the computer offline or its
+      agent too old. --json prints the listing as the daemon answers it.
+
+  host-audio record <device>:<source> [--rate 16000] [--channels 1] [--format wav|s16le|ogg] [--seconds N] [-o FILE]
+      Record one source. WAV (the default) and s16le are 16-bit PCM at --rate (${RATES.join(", ")}) and --channels
+      (1 or 2); silence the computer sends none for is written as silence, so the recording runs in real time. ogg is the
+      computer's own Opus packets, 48 kHz, re-muxed without re-encoding. Without -o the sound goes to stdout (messages
+      to stderr); with -o FILE it goes to the file and Ctrl+C, SIGTERM or --seconds end it with a correct WAV header.
+      --seconds N stops after N seconds of sound. The computer listens only while this runs.
+
+  host-audio status
+      What this sandbox hears now (each source's readers and since when) and whether the PulseAudio sources run, with
+      their names.
+
+Exit 0: done. Exit 1: refused (the switch is off, the computer is offline or its agent too old, no such source) or the
+stream ended by itself (the switch was turned off, the source went away): the line says which. Exit 2: misuse or a
+transport failure.`;
+
+// Messages go where the caller reads them: stdout, unless the sound itself is going there.
+let soundOnStdout = false;
+const say = (line) => (soundOnStdout ? process.stderr : process.stdout).write(`${line}\n`);
+const die = (message, code = 2) => {
+    say(`${COMMAND}: ${message}`);
+    process.exit(code);
+};
+
+let tokenCache;
+const token = () => {
+    if (tokenCache === undefined) {
+        try {
+            tokenCache = readFileSync(TOKEN_PATH, "utf8").trim();
+        } catch {
+            return die(`no daemon token at ${TOKEN_PATH}: is the intentic daemon running in this container?`);
+        }
+    }
+    return tokenCache;
+};
+
+const refusalOf = (text) => {
+    try {
+        const parsed = JSON.parse(text);
+        if (typeof parsed?.error === "string") {
+            return parsed.error;
+        }
+    } catch {
+        // allow(silent-catch): not JSON, the raw text is all there is.
+    }
+    return text.trim() || "the daemon did not say why";
+};
+
+// One GET to the daemon; `onResponse` takes the response itself (a stream), else its whole body is answered.
+const get = (path, onResponse) =>
+    new Promise((done, fail) => {
+        const req = request({ host: "127.0.0.1", port: PORT, path, method: "GET" }, (response) => {
+            if (onResponse !== undefined && response.statusCode === 200) {
+                done({ status: 200, response, req });
+                return;
+            }
+            let raw = "";
+            response.on("data", (chunk) => {
+                raw += chunk.toString();
+            });
+            response.on("end", () => done({ status: response.statusCode ?? 502, text: raw }));
+        });
+        req.on("error", fail);
+        req.setHeader("x-intentic-agent", token());
+        if (CONVERSATION !== "") {
+            req.setHeader("x-intentic-conversation", CONVERSATION);
+            if (PROOF !== "") {
+                req.setHeader("x-intentic-turn-proof", PROOF);
+            }
+        }
+        req.end();
+    });
+
+const json = async (path) => {
+    let answer;
+    try {
+        answer = await get(path);
+    } catch (error) {
+        return die(`the daemon did not answer: ${error.message}`);
+    }
+    if (answer.status !== 200) {
+        return die(refusalOf(answer.text), answer.status >= 500 ? 2 : 1);
+    }
+    return JSON.parse(answer.text);
+};
+
+const sources = async (args) => {
+    const listed = await json("/audio/sources");
+    if (args.includes("--json")) {
+        say(JSON.stringify(listed, null, 2));
+        return;
+    }
+    if (listed.sources.length === 0) {
+        say("No computer is connected to this sandbox.");
+        return;
+    }
+    for (const source of listed.sources) {
+        const state = source.granted ? (source.live ? `live, ${source.readers} reading` : "can be heard") : "off";
+        const pulse = source.pulseSource === undefined ? "" : `  pulse: ${source.pulseSource}`;
+        say(`${source.ref.padEnd(24)} ${state.padEnd(16)} ${source.label}${pulse}`);
+        if (source.reason !== undefined) {
+            say(`${"".padEnd(24)} ${source.reason}`);
+        }
+    }
+};
+
+const status = async () => {
+    const { streams, pulse } = await json("/audio/status");
+    if (streams.length === 0) {
+        say("Hearing nothing now.");
+    }
+    for (const stream of streams) {
+        const since = stream.since === undefined ? "opening" : `since ${new Date(stream.since).toISOString()}`;
+        const who = stream.conversations.length === 0 ? "" : ` for ${stream.conversations.join(", ")}`;
+        say(`${stream.ref}: ${stream.live ? "live" : "reconnecting"}, ${stream.readers} reading, ${since}${who}`);
+    }
+    if (pulse.running) {
+        say(`PulseAudio sources at ${pulse.server}: ${pulse.sources.map((source) => `${source.name}${source.recording ? " (recording)" : ""}`).join(", ") || "none"}`);
+    } else {
+        say(`PulseAudio sources: not running${pulse.reason === undefined ? " (no source is granted)" : ` (${pulse.reason})`}`);
+    }
+};
+
+// The flags record takes, each with a value.
+const parseRecord = (args) => {
+    const options = { rate: "16000", channels: "1", format: "wav", seconds: undefined, out: undefined, ref: undefined };
+    for (let index = 0; index < args.length; index += 1) {
+        const arg = args[index];
+        const value = () => {
+            index += 1;
+            const next = args[index];
+            return next === undefined ? die(`${arg} needs a value`) : next;
+        };
+        if (arg === "--rate") {
+            options.rate = value();
+        } else if (arg === "--channels") {
+            options.channels = value();
+        } else if (arg === "--format") {
+            options.format = value();
+        } else if (arg === "--seconds") {
+            options.seconds = Number(value());
+        } else if (arg === "-o" || arg === "--output") {
+            options.out = value();
+        } else if (arg.startsWith("-")) {
+            die(`unknown option ${arg}\n\n${USAGE}`);
+        } else if (options.ref === undefined) {
+            options.ref = arg;
+        } else {
+            die(`one source at a time: "${options.ref}" and "${arg}"`);
+        }
+    }
+    if (options.ref === undefined) {
+        die(`name a source: host-audio record <device>:<source> (host-audio sources lists them)`);
+    }
+    if (!RATES.includes(options.rate)) {
+        die(`--rate takes ${RATES.join(", ")}`);
+    }
+    if (options.channels !== "1" && options.channels !== "2") {
+        die("--channels takes 1 or 2");
+    }
+    if (!FORMATS.includes(options.format)) {
+        die(`--format takes ${FORMATS.join(", ")}`);
+    }
+    if (options.seconds !== undefined && !(options.seconds > 0)) {
+        die("--seconds takes a number above zero");
+    }
+    return options;
+};
+
+// A WAV file's header, mended to the bytes written: RIFF's size and the data chunk's.
+const mendWav = (path, dataBytes) => {
+    const fd = openSync(path, "r+");
+    const sizes = Buffer.alloc(4);
+    sizes.writeUInt32LE(Math.min(0xffffffff, dataBytes + 36));
+    writeSync(fd, sizes, 0, 4, 4);
+    sizes.writeUInt32LE(Math.min(0xffffffff, dataBytes));
+    writeSync(fd, sizes, 0, 4, 40);
+    closeSync(fd);
+};
+
+const record = async (args) => {
+    const options = parseRecord(args);
+    soundOnStdout = options.out === undefined;
+    const query = new URLSearchParams({ source: options.ref, rate: options.rate, channels: options.channels, format: options.format });
+    let answer;
+    try {
+        answer = await get(`/audio/stream?${query.toString()}`, true);
+    } catch (error) {
+        return die(`the daemon did not answer: ${error.message}`);
+    }
+    if (answer.status !== 200) {
+        return die(refusalOf(answer.text), answer.status >= 500 ? 2 : 1);
+    }
+    const { response, req } = answer;
+    const sink = options.out === undefined ? process.stdout : createWriteStream(options.out);
+    // PCM's length is exact: the header, then rate × channels × 2 bytes a second. Ogg's ends on the clock.
+    const pcm = options.format !== "ogg";
+    const header = options.format === "wav" ? 44 : 0;
+    const limit = options.seconds === undefined || !pcm ? undefined : header + Math.round(options.seconds * Number(options.rate)) * Number(options.channels) * 2;
+    let written = 0;
+    let finished = false;
+    const finish = (why, code) => {
+        if (finished) {
+            return;
+        }
+        finished = true;
+        req.destroy();
+        const close = () => {
+            if (options.out !== undefined && options.format === "wav" && written >= header) {
+                mendWav(options.out, written - header);
+            }
+            if (why !== undefined) {
+                say(`${COMMAND}: ${why}`);
+            } else if (options.out !== undefined) {
+                say(`${options.out}: ${written} bytes`);
+            }
+            process.exit(code);
+        };
+        if (sink === process.stdout) {
+            close();
+        } else {
+            sink.end(close);
+        }
+    };
+    if (options.seconds !== undefined && !pcm) {
+        setTimeout(() => finish(undefined, 0), options.seconds * 1000).unref();
+    }
+    process.on("SIGINT", () => finish(undefined, 0));
+    process.on("SIGTERM", () => finish(undefined, 0));
+    sink.on("error", (error) => finish(error.code === "EPIPE" ? undefined : `could not write: ${error.message}`, error.code === "EPIPE" ? 0 : 2));
+    response.on("data", (chunk) => {
+        if (finished) {
+            return;
+        }
+        const room = limit === undefined ? chunk.length : Math.min(chunk.length, limit - written);
+        const part = room < chunk.length ? chunk.subarray(0, room) : chunk;
+        written += part.length;
+        if (!sink.write(part)) {
+            response.pause();
+            sink.once("drain", () => response.resume());
+        }
+        if (limit !== undefined && written >= limit) {
+            finish(undefined, 0);
+        }
+    });
+    response.on("end", () => finish("the stream ended: its switch may have been turned off, or the source went away (host-audio sources says why)", 1));
+    response.on("error", () => finish("the stream from the daemon broke", 2));
+};
+
+const [verb, ...rest] = process.argv.slice(2);
+if (verb === "sources") {
+    await sources(rest);
+} else if (verb === "record") {
+    await record(rest);
+} else if (verb === "status") {
+    await status();
+} else if (verb === undefined || verb === "--help" || verb === "-h" || verb === "help") {
+    say(USAGE);
+    process.exit(verb === undefined ? 2 : 0);
+} else {
+    die(`unknown command "${verb}"\n\n${USAGE}`);
+}

@@ -1,23 +1,23 @@
 #!/usr/bin/env node
-// Fetches the speech models the image bakes (image-packs/speech.Dockerfile) into <dest>/<engine>/, at the exact
+// Fetches the speech models the image bakes (image-packs/speech.Dockerfile) into <dest>/<id>/, at the exact
 // revisions and digests this package pins in src/speech-models.ts, which this imports rather than repeats: Node
 // strips that file's types itself, and it holds nothing but data. Run once per trees context by
 // _tools/scripts/image/prepare-image-trees.sh; a file already present at its pinned digest is not fetched again.
-// Usage: node scripts/fetch-speech-models.mjs <dest-dir> [engine...]   (default: parakeet)
+// Usage: node scripts/fetch-speech-models.mjs <dest-dir> [model id...]   (default: parakeet; also whisper, vad, speaker)
 import { createHash } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { modelFileUrl, SPEECH_MODELS } from "../src/speech-models.ts";
+import { modelFileUrl, PINNED_MODELS } from "../src/speech-models.ts";
 
 const [dest, ...asked] = process.argv.slice(2);
 if (dest === undefined) {
-    console.error("usage: fetch-speech-models.mjs <dest-dir> [engine...]");
+    console.error("usage: fetch-speech-models.mjs <dest-dir> [model id...]");
     process.exit(2);
 }
-const engines = asked.length === 0 ? ["parakeet"] : asked;
+const ids = asked.length === 0 ? ["parakeet"] : asked;
 
 const digestOf = (path) =>
     new Promise((resolve) => {
@@ -28,12 +28,12 @@ const digestOf = (path) =>
             .on("error", () => resolve(undefined));
     });
 
-for (const engine of engines) {
-    const model = SPEECH_MODELS[engine];
+for (const id of ids) {
+    const model = PINNED_MODELS[id];
     if (model === undefined) {
-        throw new Error(`no speech model named ${engine}; known: ${Object.keys(SPEECH_MODELS).join(", ")}`);
+        throw new Error(`no speech model named ${id}; known: ${Object.keys(PINNED_MODELS).join(", ")}`);
     }
-    const dir = join(dest, engine);
+    const dir = join(dest, id);
     await mkdir(dir, { recursive: true });
     for (const file of model.files) {
         const target = join(dir, file.path);
@@ -52,9 +52,9 @@ for (const engine of engines) {
             throw new Error(`${file.path} arrived with sha256 ${digest}, pinned ${file.sha256}`);
         }
         await rename(part, target);
-        console.log(`speech model ${engine}/${file.path}: ${(file.size / 1_048_576).toFixed(1)} MiB, sha256 ok`);
+        console.log(`speech model ${id}/${file.path}: ${(file.size / 1_048_576).toFixed(1)} MiB, sha256 ok`);
     }
-    // The attribution the models' CC-BY-4.0 licence asks for, beside the weights it covers.
+    // The attribution the models' licences ask for (Parakeet's CC-BY-4.0 above all), beside the weights it covers.
     await writeFile(join(dir, "NOTICE"), `${model.attribution}\nhttps://huggingface.co/${model.repo}/tree/${model.revision}\n`);
 }
-console.log(`speech models in ${dest}: ${engines.join(", ")}`);
+console.log(`speech models in ${dest}: ${ids.join(", ")}`);

@@ -29,3 +29,8 @@ export const GpuSettingsSchema = z.object({
         ),
 });
 export type GpuSettings = z.infer<typeof GpuSettingsSchema>;
+
+// The settings' `gpu` field, described here so settings.ts holds one line for it.
+export const gpuSetting = GpuSettingsSchema.prefault({}).describe(
+    "This sandbox's use of the host GPU, where its GPU switch is on: whether agents' commands get it only through gpu-run or all of them do, how long one gpu-run command may run, and whether GPU work is paused after the host reported a GPU reset.",
+);

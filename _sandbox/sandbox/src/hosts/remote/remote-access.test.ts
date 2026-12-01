@@ -296,3 +296,37 @@ describe("a Windows computer's lock-screen service", () => {
         ]);
     });
 });
+
+describe("the sandbox's own hearing holds remoted up", () => {
+    test("a hold starts remoted once, with no person, answers its uplink, and counts until each holder releases", async () => {
+        const { remote, link, netd } = remoteHarness();
+        const first = remote.holdAudio("rog");
+        const second = remote.holdAudio("rog");
+        expect(await Promise.all([first.up(), second.up()])).toEqual(["rog", "rog"]);
+        expect(link.starts).toHaveLength(1);
+        expect(netd.told).toHaveLength(1);
+        expect([...remote.audioHolds()]).toEqual([["rog", 2]]);
+        first.release();
+        first.release();
+        expect([...remote.audioHolds()]).toEqual([["rog", 1]]);
+        // A reconnect asks again: the uplink is up, so nothing starts twice.
+        expect(await second.up()).toBe("rog");
+        expect(link.starts).toHaveLength(1);
+        second.release();
+        expect([...remote.audioHolds()]).toEqual([]);
+        expect((await refusal(second.up())).message).toBe(`the hold on "rog"'s sound was already released`);
+    });
+
+    test("an agent without the audio feature, or a device offline, is refused saying so, and nothing starts", async () => {
+        const old = remoteHarness({ noAudio: true });
+        expect(await refusal(old.remote.holdAudio("rog").up())).toEqual({ code: "CONFLICT", message: `The agent on "rog" is too old to let this sandbox hear its sound.` });
+        expect(old.link.starts).toEqual([]);
+        const away = remoteHarness({ offline: true });
+        expect((await refusal(away.remote.holdAudio("rog").up())).message).toBe(`"rog" is not connected right now`);
+    });
+
+    test("a device whose agent refuses to start remoted says the agent's words", async () => {
+        const { remote } = remoteHarness({ refused: "every switch is off" });
+        expect((await refusal(remote.holdAudio("rog").up())).message).toBe(`"rog" did not start its remote access: every switch is off`);
+    });
+});

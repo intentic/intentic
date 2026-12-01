@@ -13,6 +13,7 @@ import {
     DEVICE_FEATURE_REMOTE_ICE,
     DEVICE_FEATURE_REMOTE_SERVICE,
     DEVICE_FEATURE_ADMIN_RUN,
+    DEVICE_FEATURE_AUDIO,
     DEVICE_FEATURE_STACKS,
     DEVICE_FEATURE_STACKS_MANAGED,
     DEVICE_FEATURE_HOST_STATS,
@@ -20,6 +21,7 @@ import {
     DEVICE_FEATURE_WSL_MEMORY,
     DEVICE_FEATURE_POWER_RESTART,
     type DeviceFacts,
+    type DeviceFeature,
 } from "@intentic/sandbox-contract/schemas/hosts";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type LinkReading, readLinkStates, unreachableIn } from "../config.js";
@@ -122,6 +124,23 @@ export const linkFacts = (stamped: Readonly<Record<string, LinkReading>> | undef
     };
 };
 
+// What an intentic-remoted brings, where one can be had (remote/remoted-binary.ts): people's remote access, its
+// lock-screen service and administrator runs on Windows alone (remote/remoted-service.ts), and the sandbox hearing this
+// computer where remoted has a capture backend: Windows (WASAPI) and Linux (PulseAudio or PipeWire, a WSL distro's WSLg
+// included).
+const remotedFeatures = (): DeviceFeature[] => {
+    if (!remotedAdvertised()) {
+        return [];
+    }
+    const os = platform();
+    return [
+        DEVICE_FEATURE_REMOTE,
+        DEVICE_FEATURE_REMOTE_ICE,
+        ...(os === "win32" ? [DEVICE_FEATURE_REMOTE_SERVICE, DEVICE_FEATURE_ADMIN_RUN] : []),
+        ...(os === "win32" || os === "linux" ? [DEVICE_FEATURE_AUDIO] : []),
+    ];
+};
+
 // `log` hears a failed read of the power settings, once until one works again (power/host-power.ts).
 export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined): Promise<DeviceFacts> => {
     const [os, engine, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, power] = await Promise.all([
@@ -157,9 +176,8 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         // a host on this machine's network, a file copied to or from a path, the compose stack tools, their managed deploys
         // and host_stats) always, since this build answers them: a machine without Docker answers the stack tools with
         // Docker's own error. The keyring only
-        // while one is installed here and answers (keyring/feature.ts); people's remote access only where an
-        // intentic-remoted can be had (remote/remoted-binary.ts), and its lock-screen service on Windows alone
-        // (remote/remoted-service.ts). The `power-stay-on` op on Windows' own side alone, the one environment whose power
+        // while one is installed here and answers (keyring/feature.ts); remoted's own where it can be had
+        // (remotedFeatures). The `power-stay-on` op on Windows' own side alone, the one environment whose power
         // plans the agent changes (power/apply.ts): a Linux or macOS fix needs root, and a WSL distro's are Windows'; so are the
         // `update-pause` and `before-sign-in` ops (power-restart), which answer Windows Update's restarts. The CI
         // runner tools on Linux alone (a WSL distro included), where runners are systemd units (tools/ci-runners/).
@@ -174,8 +192,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             DEVICE_FEATURE_STACKS_MANAGED,
             DEVICE_FEATURE_HOST_STATS,
             ...(keyring ? [DEVICE_FEATURE_KEYRING] : []),
-            ...(remotedAdvertised() ? [DEVICE_FEATURE_REMOTE, DEVICE_FEATURE_REMOTE_ICE] : []),
-            ...(remotedAdvertised() && platform() === "win32" ? [DEVICE_FEATURE_REMOTE_SERVICE, DEVICE_FEATURE_ADMIN_RUN] : []),
+            ...remotedFeatures(),
             ...(WINDOWS_SIDE ? [DEVICE_FEATURE_POWER, DEVICE_FEATURE_WSL_MEMORY, DEVICE_FEATURE_POWER_RESTART] : []),
             ...(platform() === "linux" ? [DEVICE_FEATURE_CI_RUNNERS] : []),
         ],

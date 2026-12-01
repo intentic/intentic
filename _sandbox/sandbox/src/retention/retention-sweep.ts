@@ -20,21 +20,26 @@ import { removeAgedFiles } from "./aged-files.js";
 // - privacy vault: privacy/privacy-vault.ts `expire` (values not seen since), with the masked pictures beside it
 // - caches: the converted documents, page renders and thumbnails under .intentic/local/cache, by write time
 // - raw output: the untrimmed command output and the pane captures under /history/logs, by write time
+// - listening: a stopped listening session's folder, its transcript with it, `transcriptDays` after it stopped
+//   (hosts/audio/listening.ts `expire`)
+// - recordings: a stopped listening session's recorded sound, `audio.keepRecordingsDays` after it stopped; zero there
+//   removes it as the session stops, so the sweep has nothing to do
 // Each run answers what it deleted per kind (a RetentionPass), which is logged and handed to `record`, the seam an
 // audit trail connects to.
 
-export type RetentionKind = "transcripts" | "restorePoints" | "privacyVault" | "caches" | "rawOutput";
+export type RetentionKind = "transcripts" | "restorePoints" | "privacyVault" | "caches" | "rawOutput" | "listening" | "recordings";
 
-export const RETENTION_KINDS: readonly RetentionKind[] = ["transcripts", "restorePoints", "privacyVault", "caches", "rawOutput"];
+export const RETENTION_KINDS: readonly RetentionKind[] = ["transcripts", "restorePoints", "privacyVault", "caches", "rawOutput", "listening", "recordings"];
 
-// Which setting each kind reads.
+// Which retention setting each kind reads; recordings read the audio settings' own (RetentionDeps.recordingDays).
 const SETTING = {
     transcripts: "transcriptDays",
     restorePoints: "restorePointKeepDays",
     privacyVault: "privacyVaultDays",
     caches: "cacheDays",
     rawOutput: "rawOutputDays",
-} as const satisfies Record<RetentionKind, keyof RetentionSettings>;
+    listening: "transcriptDays",
+} as const satisfies Record<Exclude<RetentionKind, "recordings">, keyof RetentionSettings>;
 
 export interface RetentionPass {
     readonly kind: RetentionKind;
@@ -60,6 +65,10 @@ export interface RetentionDeps {
     // The folders `cacheDays` and `rawOutputDays` empty by age; read at each run, since overlays come and go.
     readonly cacheDirs: () => Promise<readonly string[]>;
     readonly rawOutputDirs: () => Promise<readonly string[]>;
+    // Stopped listening sessions from before an instant: whole folders, or only their recordings; answers their ids.
+    readonly listening: (what: "transcripts" | "recordings", before: number) => Promise<readonly string[]>;
+    // `audio.keepRecordingsDays`, read at each run.
+    readonly recordingDays: () => Promise<number>;
     // Each pass that ran, as it finishes; where an audit trail is connected.
     readonly record?: (pass: RetentionPass) => void;
 }
@@ -89,6 +98,11 @@ const runKind = async (deps: RetentionDeps, kind: RetentionKind, days: number, n
             return { ...base, deleted: await sumAgedFiles(await deps.cacheDirs(), before) };
         case "rawOutput":
             return { ...base, deleted: await sumAgedFiles(await deps.rawOutputDirs(), before) };
+        case "listening":
+        case "recordings": {
+            const ids = await deps.listening(kind === "listening" ? "transcripts" : "recordings", before);
+            return { ...base, deleted: ids.length, ids };
+        }
     }
 };
 
@@ -99,11 +113,12 @@ export const runRetentionSweep = async (deps: RetentionDeps, kinds: readonly Ret
     const now = deps.now();
     const passes: RetentionPass[] = [];
     for (const kind of kinds) {
-        const days = settings[SETTING[kind]];
-        if (days <= 0) {
-            continue;
-        }
+        let days: number | undefined;
         try {
+            days = kind === "recordings" ? await deps.recordingDays() : settings[SETTING[kind]];
+            if (days <= 0) {
+                continue;
+            }
             const pass = await runKind(deps, kind, days, now);
             passes.push(pass);
             deps.record?.(pass);

@@ -91,6 +91,8 @@ describe("contributionEntry", () => {
             "destructive",
             "admin",
             "programs",
+            "hearOutput",
+            "hearMic",
             "remoteView",
             "remoteControl",
             "remoteTerminal",

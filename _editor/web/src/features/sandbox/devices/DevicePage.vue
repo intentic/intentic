@@ -36,6 +36,7 @@ import DeviceOpOutcome from "./runners/DeviceOpOutcome.vue";
 import DeviceVerbLog from "./runners/DeviceVerbLog.vue";
 import DeviceRunners from "./runners/DeviceRunners.vue";
 import DeviceRemote from "./remote/DeviceRemote.vue";
+import DeviceSound from "./sound/DeviceSound.vue";
 import DeviceUpdateProgress from "./runners/DeviceUpdateProgress.vue";
 import SandboxBatchBar from "./batch/SandboxBatchBar.vue";
 import SyncSwitchMenu from "./sync/SyncSwitchMenu.vue";
@@ -376,11 +377,10 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                 </template>
             </Row>
         </RowGroup>
-
         <DeviceRemote :machine="machine" />
-        <!-- One row per sandbox, the page's only disclosure: a row is a summary and its folder, ports, image and share are the evidence. -->
-        <!-- Either answer draws rows: a card granting sandbox management alone lists containers and describes no folders. -->
-        <!-- A section, not a group: each sandbox is a card on its own surface. -->
+        <DeviceSound :machine="machine" />
+        <!-- One row per sandbox, the page's only disclosure: a row is a summary, its folder, ports, image and share the evidence. Either
+             answer draws rows (a card granting sandbox management alone lists containers, no folders). A section: each sandbox is a card. -->
         <Section v-if="described" :label="t(`ui.devicePage.sandboxes`)">
             <!-- THE LIST'S HEADER: the machine's two switches, each one button whose menu holds its verbs, and the way into
                  acting on several sandboxes at once. -->

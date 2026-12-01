@@ -1,6 +1,6 @@
 # remoted
 
-`intentic-remoted`, the daemon on one of the owner's computers that serves people's terminals (and, from phase 2, its screens) to the editor over an uplink it dials to each sandbox that turned remote access on.
+`intentic-remoted`, the daemon on one of the owner's computers that serves people's terminals and screens to the editor, and the computer's sound to the sandbox itself, over an uplink it dials to each sandbox that turned remote access or hearing on.
 
 ```mermaid
 flowchart LR
@@ -38,8 +38,8 @@ runs in a child process of its own (below, "Encoders"), its answer one JSON line
 
 - **`--config`** is JSON the agent writes 0600 by rename, read again within 500 ms of a change
   ([`src/config.rs`](src/config.rs)), so a switch reaches remoted inside the 2 s the agent promises without a restart:
-  `{ paused, notBefore, uplinks: [{ id, url, device, uplinkToken, mediaKey, allow: {view, control, terminal},
-  generation, iceServers? }] }`. `url` is the sandbox's daemon base (loopback when it runs on this computer); `mediaKey`
+  `{ paused, notBefore, uplinks: [{ id, url, device, uplinkToken, mediaKey, allow: {view, control, terminal,
+  hearOutput, hearMic}, generation, iceServers? }] }`. `url` is the sandbox's daemon base (loopback when it runs on this computer); `mediaKey`
   is base64url and tokens are checked under its decoded bytes. `iceServers` are the sandbox's `remoteIceServers` URLs
   (`stun:host:port`), written by an agent that advertises `remote-ice`; absent, screens offer host candidates only. A file that does not parse leaves the last good one standing, said
   once. With `--sandbox-url` and `--device` the file holds one uplink's fields at its top level instead (by hand, tests).
@@ -53,10 +53,14 @@ runs in a child process of its own (below, "Encoders"), its answer one JSON line
   refuses new ones; its view switch turned off closes its screens' sockets, its control switch turned off leaves them
   watching; an uplink removed is closed and its terminals ended; `notBefore` moving drops every person's socket
   and refuses every token minted before it (`intentic-machine remote end`); `paused` (the person's pause hotkey) drops
-  everyone's typing. What stays allowed keeps running.
+  everyone's typing and closes every capture of the computer's sound until it lifts. A hearing switch turned off ends
+  that uplink's streams of what it covered within a second, each with `end {reason: "revoked"}` (below, "Sound"). What
+  stays allowed keeps running.
 - **Status**: one JSON line on stdout (and to the adopting agent) at start and on every change ([`src/status.rs`](src/status.rs)):
   `{type: "status", version, pid, uplinks: [{id, state, generation, since, error?}], people: [{uplink, kind, session,
-  readOnly, since}], terminals, environments, monitors, paused}`. `state` is `connecting`, `up`, `down`, `withdrawn` or
+  readOnly, since}], terminals, environments, monitors, paused, listening: [{source, label, since, readers: [{uplink,
+  since}]}]}`; `listening` is each capture of the computer's sound running, which the agent shows the person at the
+  computer and audits. `state` is `connecting`, `up`, `down`, `withdrawn` or
   `refused`; `generation` is the config's for that state, so the agent waits for `up` at the generation it just wrote.
   The log goes to stderr (`RUST_LOG`, default `info`), in castd's format; under `--control`, also to the adopting agent.
 
@@ -114,7 +118,7 @@ post-quantum X25519MLKEM768 key exchange first, trusting the bundled Mozilla roo
 | Route | Answer |
 |---|---|
 | `GET /health` | `{ok, version}` |
-| `GET /info` | `{version, monitors, environments, encoders, screen, allow, paused}`; `environments` is `native`, then `wsl:<distro>` for each distro on a Windows PC (Docker Desktop's own left out); `screen` says how this computer's screens are reached (below) |
+| `GET /info` | `{version, monitors, environments, encoders, screen, audio, allow, paused}`; `environments` is `native`, then `wsl:<distro>` for each distro on a Windows PC (Docker Desktop's own left out); `screen` says how this computer's screens are reached (below); `audio` whether this build hears sound here |
 | `POST /terminals` | `{session, environment?, shell?, cwd?, cols?, rows?}` → 201 `{session, title, environment, createdAt, viewers}`; 400 (a name not `[A-Za-z0-9_-]{1,64}`, an unknown environment or shell), 403 (terminal switch off), 409 (name taken), 429 (16 per uplink, 64 in all), 500 (the program did not start) |
 | `GET /terminals` | the uplink's terminals, oldest first |
 | `DELETE /terminals/<session>` | `{ok: true}`, or 404 |
@@ -123,6 +127,8 @@ post-quantum X25519MLKEM768 key exchange first, trusting the bundled Mozilla roo
 | `GET /screenshot/<session>` | a running screen's picture as its viewers get it (a placeholder included), PNG; 403 viewing switched off, 404 not running (a screenshot opens no screen) |
 | `GET /terminal/<session>?token=…` | a viewer's terminal socket (below); 401 without a token, 403 refused |
 | `GET /media/<session>?token=…` | a viewer's media socket on `screen-<monitor id>` (below); 401 without a token, 403 refused or viewing switched off, 404 no such screen |
+| `GET /audio/sources` | `{sources: [{id, kind, label, pid?, process?, available, granted, reason?, listeners}]}`: `output`, `mic`, and with `hearOutput` on each program with sound (`app:<pid>`) |
+| `GET /audio/stream?source=<id>[&channels=1\|2][&exclude=<pid>]` | 200 and a body of audio frames until either end closes (below, "Sound"); 400 a bad `channels` or `exclude`, 403 `{error, switch}` its switch off, 404 no such source, 501 not on this platform (`exclude` on Linux, process loopback before Windows 10 2004), 503 the capture would not open |
 
 The daemon's calls carry no token: the uplink is the sandbox's alone, and netd puts only viewer paths
 (`/terminal/…`, `/media/…`) down it for a browser.
@@ -358,6 +364,53 @@ openbox with the libraries z440 lacks were copied into a scratch directory and u
 overlay in a private mount namespace, Xvfb looking for it in /usr/bin only). On rog's Arch WSL (an
 NVIDIA laptop GPU through WSL's driver) NVENC passed remoted's self-test in 2.5 s and a 2560x1600 screen opened on it;
 no throughput was measured there, since WSLg's rootless Xwayland reports no damage on its root window.
+
+## Sound
+
+(2026-12-01) The sandbox itself, never a person, hears this computer: what it plays (`output`), its microphone (`mic`),
+or one program's sound (`app:<pid>`, the program's process tree), to transcribe a call for example. The two `/audio`
+routes are the daemon's own calls, like `/info`, held to the uplink's `hearOutput` (`output` and programs) and `hearMic`
+switches; [`schemas/device-audio.ts`](../../_shared/sandbox-contract/src/schemas/device-audio.ts) is their contract and
+holds the frames' test vector, which `src/audio/wire.rs`'s tests reproduce byte for byte.
+
+- **One capture per source, shared** ([`src/audio/mod.rs`](src/audio/mod.rs)): opened on the computer when the first
+  stream of it is read, closed as the last ends, whichever sandboxes read it; `output` with a program left out is a
+  capture of its own. Each runs on a thread of its own ([`src/audio/capture.rs`](src/audio/capture.rs)) that reads
+  10 ms at a time, stamps each 20 ms with the monotonic clock (QueryPerformanceCounter, CLOCK_MONOTONIC) at capture,
+  kept on a steady timeline across reads that come in bursts, and encodes it once per channel count being read. It
+  never waits for a reader: one more than a second behind loses its oldest packets and hears `overrun`.
+- **Opus**, cast-core's `OpusEncoder`: 48 kHz, 20 ms, application AUDIO, mono at 32 kbit/s by default (left and right
+  averaged), stereo at 64 kbit/s with `channels=2`. opus1 (libopus in Rust) on every platform, so no libopus is linked.
+  Silence is not sent: a jump in `monoNs` is time with nothing to hear, and a tick at most a second apart says the
+  stream lives.
+- **The frames**: `hello` (the source, its label, both clocks read once), `audio` (`seq`, `monoNs`, one packet),
+  `tick`, `event` (`device-changed`, `paused`, `resumed`, `overrun`) and `end` (`revoked`, `lost`, `shutdown`, `error`).
+  The person's pause closes every capture (nothing is captured), and each stream says `paused`, sends nothing at all,
+  then `resumed`. A source that fails is opened again up to five times a second apart, a new default device said as
+  `device-changed`, before its streams end `lost`.
+- **The status line's `listening`** names every capture and who reads it, which the agent puts on the computer's notice
+  ("alpha.example.dev is listening to Speakers") and audits, one line when a sandbox starts hearing a source and one
+  when it stops, with how long; never any sound.
+
+| | `output` | `mic` | `app:<pid>` | `exclude=<pid>` |
+|---|---|---|---|---|
+| Windows (cast-win, WASAPI) | loopback of the default output | the default capture device | process loopback of the program's tree (Windows 10 2004 and later) | process loopback of all but that tree (2004 and later) |
+| Linux (PulseAudio, or PipeWire's pulse server) | `@DEFAULT_MONITOR@` | `@DEFAULT_SOURCE@`; none when the default source is a monitor | `parec --monitor-stream` of the program's sink input, where `parec` is installed | 501 |
+
+On Linux libpulse-simple is opened at run time (cast-core's `pulse-source`), so the release, which links only libc,
+still starts where PulseAudio is not installed and lists its sources unavailable, saying why. Labels and programs come
+from `pactl -f json` (PulseAudio 16 or pipewire-pulse's); an older pactl leaves plain labels and lists no programs. A
+WSL distro's remoted hears WSLg's pulse server, which is the Windows side's sound. Labels on Windows are the devices'
+own names.
+
+What ran (2026-12-01): the hub, the frames, the pause, the revoke and two sandboxes sharing a capture against a source
+of the tests' own (`src/audio/tests.rs`). Through remoted's own route with the real sources: on rog (Windows 11, build
+26300) `output` streamed 148 mono packets in 3 s with no hole in `seq` and `monoNs` spanning 2,940 ms, an inaudible
+tone (amplitude 16) decoded back at its level, stereo at 64 kbit/s, `app:<pid>` heard the tone's program alone and
+`exclude=<pid>` left it out (ticks only); on Linux, against a PulseAudio null sink, `output`, `app:<pid>` through
+`parec`, the labels from `pactl`, and a monitor as default source refused as no microphone. In rog's Arch distro, with
+no libpulse installed, the same binary started and listed both sources unavailable, saying why. Not measured: a
+device change (`device-changed`) and the pause on a real source.
 
 ## The lock screen and admin prompts (Windows)
 

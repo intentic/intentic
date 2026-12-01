@@ -1,7 +1,7 @@
 {
     "name": "@intentic/speech",
     "version": "0.0.0",
-    "description": "speech, dictation and speaking on this machine: sherpa-onnx's Parakeet and Whisper hear, Kokoro and Piper speak, each in a process of its own, with the models fetched and pinned by digest",
+    "description": "speech, dictation, listening and speaking on this machine: sherpa-onnx's Parakeet and Whisper hear phrases and long streams cut by Silero VAD, Kokoro and Piper speak, each in a process of its own, with the models fetched and pinned by digest",
     "license": "MIT",
     "private": true,
     "type": "module",
@@ -11,6 +11,17 @@
         "directory": "_sandbox/speech"
     },
     "exports": {
+        "./listen": {
+            "types": "./dist/listen.d.ts",
+            "import": {
+                "@intentic/src": "./src/listen.ts",
+                "default": "./dist/listen.js"
+            },
+            "require": {
+                "@intentic/src": "./src/listen.ts",
+                "default": "./dist/listen.js"
+            }
+        },
         "./opus": {
             "types": "./dist/opus.d.ts",
             "import": {

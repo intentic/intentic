@@ -378,6 +378,8 @@ const STATE_FILES = [
         why: "Agent session transcripts; nothing derives from watching them, and descending into them would cost a fifth of the watcher.",
         portability: "carry",
     },
+    // (2026-12-01) One folder per listening session (hosts/audio/listening-store.ts): its record, transcript and sound.
+    { path: ".intentic/records/listening/", invalidates: [], why: "Listening sessions: each one's record, its transcript appended a segment at a time while it runs, and its sound when it asked to record. The editor follows sessions on the `audio.watch` stream, which says each change as it happens; a watcher here would refetch on every segment.", portability: "carry" },
     // `carry`, but the desktop backup declines all of it save the attachments below (2026-11-15): agents' output has no size
     // a backup can plan for. On rog it was 77 GB of frame sequences, re-hashed at 534 MB/s after a swap; the PC stuttered.
     // Its `browser/` page captures had been declined on their own before (1.1 GB in 6,315 files on a dogfooding machine).
@@ -389,12 +391,7 @@ const STATE_FILES = [
         backup: false,
     },
     // Nested under the artifacts above for the opposite reason: people's own uploads (150 MB of those 77 GB), still backed up.
-    {
-        path: ".intentic/records/artifacts/attachments/",
-        invalidates: [],
-        why: "Files people attached to their messages: uploaded before the message is sent, read back by the turn it starts.",
-        portability: "carry",
-    },
+    { path: ".intentic/records/artifacts/attachments/", invalidates: [], why: "Files people attached to their messages: uploaded before the message is sent, read back by the turn it starts.", portability: "carry" },
     {
         path: ".intentic/local/cache/",
         invalidates: [],

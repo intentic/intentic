@@ -34,6 +34,8 @@ const depsWith = (retention: Partial<RetentionSettings>, provided: Partial<Reten
     images: unstubbed<RetentionDeps["images"]>("images", {}),
     cacheDirs: unstubbed<{ dirs: RetentionDeps["cacheDirs"] }>("cacheDirs", {}).dirs,
     rawOutputDirs: unstubbed<{ dirs: RetentionDeps["rawOutputDirs"] }>("rawOutputDirs", {}).dirs,
+    listening: unstubbed<{ run: RetentionDeps["listening"] }>("listening", {}).run,
+    recordingDays: async () => 0,
     ...provided,
 });
 
@@ -74,15 +76,20 @@ test("each positive setting reaches its own store with its own cut, and each pas
                     },
                 },
                 images: { expire: async () => 1 },
+                listening: async (what, before) => {
+                    calls.push(`listening ${what} ${String((NOW - before) / DAY)}`);
+                    return ["listen-a"];
+                },
             },
         ),
         record: (pass) => recorded.push(pass),
     });
-    expect(calls).toEqual(["transcripts 30 at true", "restore points 7", "vault 90"]);
+    expect(calls).toEqual(["transcripts 30 at true", "restore points 7", "vault 90", "listening transcripts 30"]);
     expect(passes.map(({ kind, days, deleted }) => [kind, days, deleted])).toEqual([
         ["transcripts", 30, 2],
         ["restorePoints", 7, 5],
         ["privacyVault", 90, 4],
+        ["listening", 30, 1],
     ]);
     expect(passes[0]?.ids).toEqual(["a", "b"]);
     expect(recorded).toEqual(passes);
@@ -123,6 +130,25 @@ test("caches and raw output lose the files written before the cut, at any depth,
     expect(existsSync(join(cache, "derived", "new.docx.md"))).toBe(true);
     // The folder itself stays for its writers.
     expect(existsSync(logs)).toBe(true);
+});
+
+test("a listening session's recording goes by the audio setting's days, not a retention one", async () => {
+    const asked: [string, number][] = [];
+    const passes = await runRetentionSweep(
+        depsWith(
+            {},
+            {
+                recordingDays: async () => 7,
+                listening: async (what, before) => {
+                    asked.push([what, (NOW - before) / DAY]);
+                    return ["listen-a", "listen-b"];
+                },
+            },
+        ),
+        ["listening", "recordings"],
+    );
+    expect(asked).toEqual([["recordings", 7]]);
+    expect(passes).toEqual([{ kind: "recordings", days: 7, before: NOW - 7 * DAY, deleted: 2, ids: ["listen-a", "listen-b"] }]);
 });
 
 test("removeAgedFiles on a folder that does not exist removes nothing", async () => {

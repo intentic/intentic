@@ -18,6 +18,12 @@ export const screenRoute = (key: string, connection: string, monitor?: string): 
     query: monitor === undefined ? { device: key, screen: connection } : { device: key, screen: connection, monitor },
 });
 
+/** A listening session's transcript, read as it grows; from a machine's page, its way back goes there. */
+export const transcriptRoute = (session: string, machine?: string): RouteLocationRaw => ({
+    path: here(page.devices()),
+    query: machine === undefined ? { transcript: session } : { device: machine, transcript: session },
+});
+
 // The selected machine's key as the URL carries it. An array is what vue-router hands back for a repeated
 // param (`?device=a&device=b`), which names no single machine.
 export const selectedKey = (value: LocationQueryValue | LocationQueryValue[] | undefined): string | undefined =>

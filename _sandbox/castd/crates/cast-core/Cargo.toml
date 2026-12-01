@@ -29,8 +29,10 @@ openh264 = ["dep:openh264-sys2"]
 opus1 = ["dep:opus1"]
 # Opus for the sound an AudioSource captures (links libopus).
 opus = ["dep:pkg-config"]
-# A PulseAudio source (Linux; links libpulse-simple), and Opus to encode it.
-pulse = ["opus"]
+# A PulseAudio source (Linux): libpulse-simple opened at run time, so it links nothing and builds without its headers.
+pulse-source = ["dep:libloading"]
+# castd's sound: the PulseAudio source, and libopus to encode it.
+pulse = ["pulse-source", "opus"]
 
 [dependencies]
 browser-wire = { path = "../../../netd/crates/browser-wire" }
