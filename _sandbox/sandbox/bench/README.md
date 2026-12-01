@@ -76,3 +76,49 @@ CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic -
 - `--settings key=value` pins sandbox settings before the first turn. For example, `toolHotSetHoldout=0` puts every conversation in the hot-set arm.
 
 Receipts go to `/work/.intentic/records/artifacts/ademark/<run>/`: each repetition's capture and request bodies, `rows.jsonl`, `manifest.json` and `report.md`. The manifest records the image digest, the CLI versions and the handoff-code seed. The bench runs on bun, because ADEMark's modules read `import.meta.dir`. The C1 groups themselves run under `node --test`, as ADEMark grades them.
+
+## Harbor: Intentic on Terminal-Bench and the other Harbor datasets
+
+[Harbor](https://harborframework.com) runs an agent on a benchmark's tasks, each in a container of its own, and grades what the container holds afterwards. Terminal-Bench 2.1, Long-Horizon Terminal-Bench, SWE-bench and most of the datasets on Harbor Hub run on it. `bench:harbor` (`harbor/`) runs Intentic as shipped on them, beside Claude Code alone, so a result says what Intentic adds rather than what the model can do.
+
+Intentic can't be installed into a task's container (the sandbox image is 8 GB and runs a daemon), so it runs as a Harbor *external agent* (`harbor/intentic_harbor/agents.py`):
+
+- **A throwaway box per trial.** The agent boots one from the sandbox image (`intentic-box.ts`, the same box the ADEMark arm runs) in Harbor's setup phase. In the run phase it sends the task as a new chat, the way the editor does, and waits until the turn and every child it started have settled. The task's time limit covers the work and not the boot, as it covers Claude Code's run and not its install.
+- **The bridge.** The agent reaches the task's container only through `taskenv` (`harbor/taskenv.mjs`), which is on its PATH.
+  - `taskenv run` runs a bash script there.
+  - `taskenv get` and `taskenv put` copy a file each way.
+  - Each call goes over a Unix socket that is mounted into this trial's box and nowhere else, to the trial's bridge (`harbor/intentic_harbor/bridge.py`). The bridge answers with Harbor's own `exec`, `download_file` and `upload_file`.
+  - Every call is logged with its duration in the trial's `agent/bridge.jsonl`.
+- **What is reported.** Cost, from the daemon, with every child's spend included. Tokens, from Claude Code's session logs. The box's transcripts are copied into the trial's `agent/intentic/`.
+
+The arms, all on Opus 5.5 at high effort and Claude Code 2.1.332 (the version the sandbox image bundles), run at the same time so they share the machine's load:
+
+- **claude-code.** Harbor's own agent, installed in the task's container.
+- **claude-code-bridged.** Claude Code alone (`claude -p` in the ADEMark bench's `bare-cli` image), reaching the task through the same bridge with the same preamble. Its gap to `claude-code` is what working through the bridge costs.
+- **intentic.** Its gap to `claude-code-bridged` is what Intentic's layer adds.
+
+```sh
+# needs docker, uv and a Claude subscription token (claude setup-token prints one)
+CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor                 # the pilot: 10 TB 2.1 tasks x 3 arms
+CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --arms intentic --tasks fix-git --trials 3
+pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-01             # the table again, from the receipts
+```
+
+- `--tasks pilot` (the default) runs ten fixed TB 2.1 tasks: 3 easy, 4 medium and 3 hard, drawn by a seeded hash from those whose agent limit is at most 60 minutes. `--tasks all` runs the whole dataset, and `--dataset` picks another one.
+- `--dev <dir>` runs the Intentic arm on a dev snapshot (see ADEMark above) instead of the published image.
+- **Grading's downloads.** Most TB 2.x verifiers install curl, uv and pytest from public mirrors at grading time. On 2026-12-01, Ubuntu's archive and security hosts refused connections from this network for long stretches, which failed about half of all gradings, for every agent.
+  - So by default every arm's task commands, and every verifier, get `http_proxy` pointing at a local apt cache (`harbor/apt-cache.Dockerfile`, started by the bench as `harbor-apt-cache`). It serves Ubuntu from kernel.org's mirror, with Canonical's as the fallback.
+  - Only plain-HTTP traffic (apt) goes through it. The bridge passes the variable on to the bridged arms' commands, as Harbor does for its own agents.
+  - `--direct` leaves apt on the public mirrors.
+- `--verifier-timeout-multiplier` defaults to 2, for slow mirrors. The agents' own limits stay as the tasks set them.
+
+Receipts go to `/work/.intentic/records/artifacts/harbor/jobs/`:
+- One Harbor job per arm (`<prefix>-<arm>/`). Each trial keeps its `result.json`, its agent logs and its verifier's output.
+- `<prefix>-report.md` and `<prefix>-report.json`.
+- `--report a,b` reads several prefixes as one run, for a long run split into batches that each fit a session.
+
+A submission to a leaderboard needs that board's own rules. Long-Horizon Terminal-Bench, for example, allows no timeout multipliers. Run with `--direct --verifier-timeout-multiplier 1` on a network that reaches the mirrors.
+
+Opus 5.5's cyber safeguard flags some security tasks (`crack-7z-hash` every time on 2026-12-01). Claude Code then retries the session on Opus 4.8 by itself and usually solves the task. An Intentic turn stops for a person to choose instead (`CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK`, `src/agent/run/harness/pinned-env.ts`), so an unattended run fails such a task. That is a difference in behaviour, not in what the harness can do, and the report should be read with it in mind.
+
+The bridge's tests run without Harbor: `python3 -m unittest discover -s bench/harbor -p 'test_*.py'`.

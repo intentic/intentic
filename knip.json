@@ -154,7 +154,11 @@
                 "starter/*.mjs",
                 "bin/*.mjs",
                 "bin/*.test.mjs",
-                "scripts/*.{sh,mjs}"
+                "scripts/*.{sh,mjs}",
+                // The Harbor bench's turn runner is started by its Python agent, and `taskenv` is copied into the agents'
+                // containers and run there (bench/harbor/intentic_harbor/agents.py).
+                "bench/harbor/intentic-turn.ts",
+                "bench/harbor/taskenv.mjs"
             ],
             // @playwright/mcp is found with require.resolve (browser-tools.ts); pino-pretty is a transport loaded by
             // name (logger.ts).

@@ -5,7 +5,7 @@ import { dirname, join, relative } from "node:path";
 import { promisify } from "node:util";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { repoRoot } from "@intentic/constants/node";
-import { docker } from "./docker.js";
+import { docker } from "../docker.js";
 import type { Json } from "./score.js";
 
 // Runs the Intentic arm on code built from this checkout instead of the image's own, the way a dev sandbox does

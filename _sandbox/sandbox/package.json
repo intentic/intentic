@@ -32,6 +32,7 @@
         "bench:browser-cost": "tsx bench/browser-cost.ts",
         "bench:guidance": "tsx bench/guidance-stats.ts",
         "bench:handoff": "tsx bench/handoff-bench.ts",
+        "bench:harbor": "bun bench/harbor/harbor-bench.ts",
         "bench:home": "tsx bench/home-cost-stats.ts",
         "bench:map": "tsx bench/map-stats.ts"
     },

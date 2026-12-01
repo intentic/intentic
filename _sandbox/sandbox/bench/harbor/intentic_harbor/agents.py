@@ -1,0 +1,302 @@
+"""Harbor external agents whose model and tools live outside the task container.
+
+``IntenticAgent`` runs one turn of Intentic as shipped, in a throwaway box from the sandbox image, through
+``intentic-turn.ts``. ``BareClaudeBridgedAgent`` runs Claude Code alone, headless, in a container of its own. Both reach
+the task's environment the same way, through the trial's bridge (``bridge.py``) and the ``taskenv`` command, with the
+same preamble ahead of the task's instruction. So the pair isolates what Intentic's layer adds, and either one beside
+Harbor's own ``claude-code`` (installed in the task container) isolates what working through the bridge costs.
+
+    harbor run -d terminal-bench/terminal-bench-2-1 --agent-import-path intentic_harbor.agents:IntenticAgent \
+        -m anthropic/claude-opus-5-5 --ae CLAUDE_CODE_OAUTH_TOKEN=...
+
+with ``bench/harbor`` on PYTHONPATH (``bench:harbor`` sets it). Every path handed to docker is under the system temp
+folder, which the docker engine's machine shares with this one; a path under a conversation's own /work is not.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import secrets
+import shutil
+import tempfile
+import time
+from pathlib import Path
+from typing import Any
+
+from harbor.agents.base import BaseAgent
+from harbor.agents.capabilities import AgentCapabilities
+from harbor.agents.options import AgentOptions
+from harbor.environments.base import BaseEnvironment
+from harbor.models.agent.context import AgentContext
+from pydantic import Field
+
+from .bridge import Bridge
+
+HARBOR_DIR = Path(__file__).resolve().parent.parent
+SANDBOX_DIR = HARBOR_DIR.parent.parent
+SHIM = HARBOR_DIR / "taskenv.mjs"
+DEFAULT_MODEL = "claude-opus-5-5"
+
+PREAMBLE = """You are solving a task on a separate machine: the task environment, a Linux container. Your own workspace is NOT that machine; use it only as scratch space. Everything the task asks for (files, installed packages, running services, build outputs) must end up in the task environment, because the grader runs its tests there after you finish.
+
+Reach the task environment only with the `taskenv` command:
+- `taskenv run <<'EOF'` ... `EOF` runs a bash script there, prints its output and exits with its exit code. `--cwd DIR` sets the directory, `--timeout SEC` the time limit (default 600, at most 3600). `taskenv run COMMAND...` works for a one-liner.
+- `taskenv get REMOTE_FILE LOCAL_FILE` and `taskenv put LOCAL_FILE REMOTE_FILE` copy one file each way (put keeps the file's mode). To edit a file there, get it, edit your copy, and put it back, or write it with a heredoc inside `taskenv run`.
+Each `taskenv run` starts a fresh shell: nothing carries over between calls except what is on disk, and a service that must keep running has to be started detached (nohup or setsid) so it outlives the call.
+
+The task:
+
+"""
+
+
+class BridgedOptions(AgentOptions):
+    image: str | None = Field(default=None, description="The agent container's image.")
+    dev: str | None = Field(default=None, description="Intentic only: a dev snapshot whose dists replace the image's own.")
+    cap_minutes: int = Field(default=240, description="Longest the turn may run before the agent gives up on it.")
+
+
+def _model_id(model_name: str | None) -> str:
+    """``anthropic/claude-opus-5-5`` as Harbor names it, ``claude-opus-5-5`` as Claude Code does."""
+    return (model_name or DEFAULT_MODEL).split("/")[-1]
+
+
+async def _docker(*args: str, stdin: bytes | None = None, check: bool = True) -> tuple[int, bytes]:
+    process = await asyncio.create_subprocess_exec(
+        "docker", *args, stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+    )
+    stdout, stderr = await process.communicate(stdin)
+    if check and process.returncode != 0:
+        raise RuntimeError(f"docker {' '.join(args[:2])} exited {process.returncode}: {stderr.decode(errors='replace')[-2000:]}")
+    return process.returncode or 0, stdout
+
+
+class _BridgedAgent(BaseAgent):
+    """What both arms share: the bridge, the prompt, the token, and leaving nothing behind.
+
+    The agent's container is made ready in Harbor's setup phase (``_prepare``) and given the prompt in its run phase
+    (``_run_bridged``), so the task's time limit covers the work, as it covers Harbor's own ``claude-code`` run and not its
+    install. A cancel in either phase (Harbor's time limits) removes the container (``_discard``).
+    """
+
+    options_model = BridgedOptions
+    capabilities = AgentCapabilities(reasoning_effort=True)
+    # Booting an Intentic box takes one to three minutes on a loaded machine.
+    DEFAULT_SETUP_TIMEOUT_SEC = 900.0
+
+    _folder: Path | None = None
+    _bridge: Bridge | None = None
+
+    def version(self) -> str | None:
+        return None
+
+    def _token(self) -> str:
+        token = self._get_env("CLAUDE_CODE_OAUTH_TOKEN")
+        if not token:
+            raise RuntimeError("CLAUDE_CODE_OAUTH_TOKEN is not set (pass it with --ae)")
+        return token
+
+    def _container_name(self, arm: str) -> str:
+        return f"harbor-{arm}-{secrets.token_hex(4)}"
+
+    def _close_bridge(self) -> None:
+        if self._bridge is not None:
+            self.bridge_calls, self.bridge_ms = self._bridge.calls, self._bridge.busy_ms
+            self._bridge.close()
+            self._bridge = None
+        if self._folder is not None:
+            shutil.rmtree(self._folder, ignore_errors=True)
+            self._folder = None
+
+    async def setup(self, environment: BaseEnvironment) -> None:
+        self.logs_dir.mkdir(parents=True, exist_ok=True)
+        self._folder = Path(tempfile.mkdtemp(prefix="harbor-taskenv-"))
+        # `--ae http_proxy=…` reaches Harbor's own agents' commands in the task container; the bridge passes it on the same
+        # way, so every arm's commands see the same network. Read from --ae alone, never from this process's environment.
+        task_env = {name: self._extra_env[name] for name in ("http_proxy",) if self._extra_env.get(name)}
+        self._bridge = Bridge(environment, asyncio.get_running_loop(), self._folder / "bridge", self.logs_dir / "bridge.jsonl", task_env)
+        self._bridge.start()
+        try:
+            await self._prepare(self._folder)
+        except BaseException:
+            await self._discard()
+            self._close_bridge()
+            raise
+
+    async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
+        started = time.monotonic()
+        try:
+            await self._run_bridged(PREAMBLE + instruction, context)
+        except BaseException:
+            await self._discard()
+            raise
+        finally:
+            self._close_bridge()
+            context.metadata = {
+                **(context.metadata or {}),
+                "bridge_calls": getattr(self, "bridge_calls", 0),
+                "bridge_ms": getattr(self, "bridge_ms", 0),
+                "agent_wall_ms": int((time.monotonic() - started) * 1000),
+            }
+
+    async def _prepare(self, folder: Path) -> None:
+        raise NotImplementedError
+
+    async def _run_bridged(self, prompt: str, context: AgentContext) -> None:
+        raise NotImplementedError
+
+    async def _discard(self) -> None:
+        raise NotImplementedError
+
+
+class IntenticAgent(_BridgedAgent):
+    _process: asyncio.subprocess.Process | None = None
+    _name: str = ""
+
+    @staticmethod
+    def name() -> str:
+        return "intentic"
+
+    async def _prepare(self, folder: Path) -> None:
+        options: BridgedOptions = self.options  # type: ignore[assignment]
+        self._name = self._container_name("intentic")
+        args = [
+            "bun", str(HARBOR_DIR / "intentic-turn.ts"),
+            "--name", self._name,
+            "--socket-dir", str(folder / "bridge"),
+            "--logs", str(self.logs_dir / "intentic"),
+            "--model", _model_id(self.model_name),
+            "--effort", options.reasoning_effort or "high",
+            "--cap-ms", str(options.cap_minutes * 60_000),
+        ]
+        if options.image:
+            args += ["--image", options.image]
+        if options.dev:
+            args += ["--dev", options.dev]
+        self._stderr = (self.logs_dir / "intentic-turn.stderr.log").open("wb")
+        self._process = await asyncio.create_subprocess_exec(
+            *args, cwd=SANDBOX_DIR, env={**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": self._token()},
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=self._stderr,
+        )
+        assert self._process.stdout is not None
+        while True:
+            line = await self._process.stdout.readline()
+            if not line:
+                raise RuntimeError(f"intentic-turn.ts ended before its box was ready (see {self._stderr.name})")
+            if _json_line(line.decode(errors="replace")).get("ready") is True:
+                return
+            # Anything else it prints before the box is ready is a report of a failed boot.
+            report = _json_line(line.decode(errors="replace"))
+            if "error" in report:
+                raise RuntimeError(f"intentic-turn.ts: {report['error']}")
+
+    async def _run_bridged(self, prompt: str, context: AgentContext) -> None:
+        process = self._process
+        assert process is not None and process.stdin is not None and process.stdout is not None
+        process.stdin.write(prompt.encode())
+        await process.stdin.drain()
+        process.stdin.close()
+        # The result line comes as soon as the work has settled; the CLI then copies the box's records into the trial's
+        # logs and removes the box by itself, while Harbor grades, so that cleanup is not counted as the agent's time.
+        report: dict[str, Any] = {}
+        while not report:
+            line = await process.stdout.readline()
+            if not line:
+                raise RuntimeError(f"intentic-turn.ts printed no result (see {self._stderr.name})")
+            report = _json_line(line.decode(errors="replace"))
+        self._reaper = asyncio.ensure_future(self._reap())
+        if "error" in report:
+            raise RuntimeError(f"intentic-turn.ts: {report['error']}")
+        usage = report.get("usage") or {}
+        context.cost_usd = report.get("costUsd")
+        if usage:
+            context.n_input_tokens = usage["input"] + usage["cacheWrite"] + usage["cacheRead"]
+            context.n_cache_tokens = usage["cacheRead"]
+            context.n_output_tokens = usage["output"]
+        context.metadata = {
+            **(context.metadata or {}),
+            "intentic_version": report.get("version"),
+            "turn_done": report.get("done"),
+            "turn_wall_ms": report.get("wallMs"),
+            "conversations": report.get("conversations"),
+            "cache_write_tokens": usage.get("cacheWrite"),
+            "sessions": usage.get("sessions"),
+        }
+
+    async def _reap(self) -> None:
+        assert self._process is not None
+        await self._process.wait()
+        self._stderr.close()
+
+    async def _discard(self) -> None:
+        # The CLI removes its box when it ends by itself; a cancel kills it first, so the box and its volumes go here.
+        if self._process is not None and self._process.returncode is None:
+            self._process.kill()
+            await self._process.wait()
+        if self._name:
+            await _docker("rm", "-f", self._name, check=False)
+            await _docker("volume", "rm", "-f", f"{self._name}-work", f"{self._name}-history", f"{self._name}-docker", check=False)
+
+
+class BareClaudeBridgedAgent(_BridgedAgent):
+    """Claude Code alone, ``claude -p`` as an ordinary user (it refuses to bypass permissions as root)."""
+
+    _name: str = ""
+
+    @staticmethod
+    def name() -> str:
+        return "claude-code-bridged"
+
+    def _image(self) -> str:
+        options: BridgedOptions = self.options  # type: ignore[assignment]
+        return options.image or "ademark-bare-cli:2.1.332"
+
+    async def _prepare(self, folder: Path) -> None:
+        options: BridgedOptions = self.options  # type: ignore[assignment]
+        self._name = self._container_name("bare")
+        command = [
+            "claude", "-p", "--output-format", "stream-json", "--verbose",
+            "--model", _model_id(self.model_name), "--effort", options.reasoning_effort or "high",
+            "--dangerously-skip-permissions",
+        ]
+        await _docker(
+            "create", "-i", "--name", self._name, "--init", "-u", "node", "-w", "/home/node",
+            "-v", f"{folder / 'bridge'}:/run/taskenv", "-e", f"CLAUDE_CODE_OAUTH_TOKEN={self._token()}", self._image(), *command,
+        )
+        await _docker("cp", str(SHIM), f"{self._name}:/usr/local/bin/taskenv")
+
+    async def _run_bridged(self, prompt: str, context: AgentContext) -> None:
+        _, stdout = await _docker("start", "-a", "-i", self._name, stdin=prompt.encode(), check=False)
+        (self.logs_dir / "claude-stream.jsonl").write_bytes(stdout)
+        await _docker("cp", f"{self._name}:/home/node/.claude/projects", str(self.logs_dir / "claude-projects"), check=False)
+        await self._discard()
+        result = next((event for event in map(_json_line, reversed(stdout.decode(errors="replace").splitlines())) if event.get("type") == "result"), None)
+        if result is None:
+            raise RuntimeError("claude -p ended without a result event")
+        context.cost_usd = result.get("total_cost_usd")
+        models = list((result.get("modelUsage") or {}).values())
+        cache_read = sum(model.get("cacheReadInputTokens", 0) for model in models)
+        cache_write = sum(model.get("cacheCreationInputTokens", 0) for model in models)
+        context.n_input_tokens = sum(model.get("inputTokens", 0) for model in models) + cache_read + cache_write
+        context.n_cache_tokens = cache_read
+        context.n_output_tokens = sum(model.get("outputTokens", 0) for model in models)
+        context.metadata = {
+            **(context.metadata or {}),
+            "claude_version": (await _docker("run", "--rm", "--entrypoint", "claude", self._image(), "--version", check=False))[1].decode().strip(),
+            "num_turns": result.get("num_turns"),
+            "is_error": result.get("is_error"),
+            "cache_write_tokens": cache_write,
+        }
+
+    async def _discard(self) -> None:
+        if self._name:
+            await _docker("rm", "-f", self._name, check=False)
+
+
+def _json_line(line: str) -> dict[str, Any]:
+    try:
+        value = json.loads(line)
+    except json.JSONDecodeError:
+        return {}
+    return value if isinstance(value, dict) else {}

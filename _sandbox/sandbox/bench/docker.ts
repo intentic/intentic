@@ -1,12 +1,10 @@
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 
-// The docker CLI, the bench's one way to make, enter and remove its containers. Every container and the network it
-// makes are named `ademark-*`, so a run left behind is easy to find and `teardown` removes exactly what it made.
+// The docker CLI, the benches' one way to make, enter and remove their containers. Each bench names what it makes after
+// itself (`ademark-*`, `harbor-*`), so a run left behind is easy to find and removing it touches nothing else.
 
 const run = promisify(execFile);
-
-export const NETWORK = "ademark-net";
 
 export const docker = async (args: readonly string[], timeoutMs = 600_000): Promise<string> => {
     const { stdout } = await run("docker", [...args], { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
@@ -68,12 +66,6 @@ export const execLines = (container: string, command: readonly string[], onLine:
         child.on("error", reject);
         child.on("close", () => finish("ended"));
     });
-
-export const ensureNetwork = async (): Promise<void> => {
-    if (!(await dockerOk(["network", "inspect", NETWORK]))) {
-        await docker(["network", "create", NETWORK]);
-    }
-};
 
 export const remove = async (container: string): Promise<void> => {
     await dockerOk(["rm", "-f", container]);

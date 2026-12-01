@@ -1,6 +1,7 @@
 import { type Arm, type ArmInput, EFFORT, envArgs, MODEL, type TurnResult } from "./arms.js";
 import { PROXY_ENV } from "./capture.js";
-import { docker, dockerOk, exec, execWithInput, NETWORK, remove } from "./docker.js";
+import { docker, dockerOk, exec, execWithInput, remove } from "../docker.js";
+import { NETWORK } from "./network.js";
 import { sleep } from "@intentic/base/async";
 
 // Claude Code alone, interactive in tmux: ADEMark's control is interactive Claude Code, whose system prompt is not `-p`'s.

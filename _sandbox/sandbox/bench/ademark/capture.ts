@@ -1,7 +1,8 @@
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { docker, dockerOk, ensureNetwork, exec, NETWORK, remove } from "./docker.js";
+import { docker, dockerOk, exec, remove } from "../docker.js";
+import { ensureNetwork, NETWORK } from "./network.js";
 import { sleep } from "@intentic/base/async";
 
 // The capture sidecar: mitmdump running ADEMark's own addon (bench/capture/addon.py), the same one their Track B used,

@@ -8,11 +8,12 @@ import { promisify } from "node:util";
 import type { Arm } from "./arms.js";
 import { bareArm } from "./bare-arm.js";
 import { CAPTURE, startCapture } from "./capture.js";
-import { remove } from "./docker.js";
+import { remove } from "../docker.js";
 import { sleep } from "@intentic/base/async";
 import { type C1Grade, fillCodes, gradeC1, handoffCodes } from "./grade.js";
 import { overlayDevNote, snapshotDev } from "./dev-overlay.js";
-import { intenticArm, type SettingValue } from "./intentic-arm.js";
+import type { SettingValue } from "../intentic-box.js";
+import { intenticArm } from "./intentic-arm.js";
 import { report, type Row } from "./results-table.js";
 import { type Ademark, anatomy, captureSpanMs, loadAdemark, scoreRep } from "./score.js";
 
