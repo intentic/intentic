@@ -28663,6 +28663,7 @@
                     "normalizeDomain",
                     "openCall",
                     "openEnvelope",
+                    "openSealedBody",
                     "openSelfSigned",
                     "openSession",
                     "parseTxtRecord",
@@ -29319,6 +29320,7 @@
                     "S2sRefusalSchema",
                     "S2sReportPayloadSchema",
                     "S2sSandboxVouchSchema",
+                    "S2sSentBySchema",
                     "S2sSessionAnswerSchema",
                     "S2sSessionOpenSchema",
                     "S2sSigningKeysSchema",
@@ -29343,7 +29345,7 @@
                     "attestationText",
                     "isS2sPayloadKind"
                 ],
-                "schemas": "8d5562faf074e71cb476cb4559908f6a8a365e592ebbaa060ab308dcebd8dd75"
+                "schemas": "d54f45689d5284c8c0c4f9a1bd86c3bd477c0042e606d9086c9d73c65c651374"
             },
             "@intentic/sandbox-contract/schemas/services": {
                 "exports": [

@@ -2,7 +2,7 @@
 import { Button, EmptyState, RowNote, SplitView } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { RouterLink, useRoute, useRouter } from "vue-router";
 import { useTier } from "../../client/sandbox/useTier";
 import { here, page } from "../../lib/routes/links";
 import { chatList } from "../../models/messages/conversations";
@@ -38,8 +38,10 @@ const request = computed(() => list.value.requests.find((contact) => contact.id 
 const partner = computed(() => list.value.partners.find((each) => each.id === picked.value));
 const detailOpen = computed(() => adding.value || picked.value !== undefined);
 
-const open = (contact: string | undefined): void => void router.push(here(page.messages(contact)));
-const startAdding = (): void => void router.push(here(page.messages(undefined, { query: { add: `1` } })));
+// Picking a contact and Add contact are links (the list's rows, the buttons below). A pane that is finished (added,
+// declined, blocked, closed) takes its own entry's place, so Back never returns to a pane that is done.
+const addLink = computed(() => here(page.messages(undefined, { query: { add: `1` } })));
+const show = (contact: string | undefined): void => void router.replace(here(page.messages(contact)));
 </script>
 
 <template>
@@ -48,17 +50,17 @@ const startAdding = (): void => void router.push(here(page.messages(undefined, {
     </div>
     <SplitView v-else :title="t(`sandbox.messages.view.title`)" mobile="swap" :detail-open="detailOpen" scroll="panes">
         <template #info>
-            <Button :label="t(`sandbox.messages.view.add`)" size="small" tier="boring" data-add-contact @click="startAdding">
+            <Button :label="t(`sandbox.messages.view.add`)" size="small" tier="boring" data-add-contact :as="RouterLink" :to="addLink">
                 <template #icon><Icon name="plus" /></template>
             </Button>
         </template>
         <template #rail>
-            <ContactList :list="list" :picked="picked" :loaded="loaded" @open="open" />
+            <ContactList :list="list" :picked="picked" :loaded="loaded" />
         </template>
         <template #detail="{ compact }">
-            <AddContact v-if="adding" :manages="canShip" :compact="compact" @done="open" @cancel="open(undefined)" />
-            <ContactRequest v-else-if="request" :key="request.id" :contact="request" :manages="canShip" :compact="compact" @closed="open(undefined)" />
-            <Conversation v-else-if="partner" :key="partner.id" :partner="partner" :compact="compact" @closed="open(undefined)" />
+            <AddContact v-if="adding" :manages="canShip" :compact="compact" @done="show" @cancel="show(undefined)" />
+            <ContactRequest v-else-if="request" :key="request.id" :contact="request" :manages="canShip" :compact="compact" @closed="show(undefined)" />
+            <Conversation v-else-if="partner" :key="partner.id" :partner="partner" :compact="compact" @closed="show(undefined)" />
             <EmptyState
                 v-else
                 class="flex-1"
@@ -68,7 +70,7 @@ const startAdding = (): void => void router.push(here(page.messages(undefined, {
                 :line="list.partners.length === 0 && list.requests.length === 0 ? t(`sandbox.messages.view.noneYet`) : ``"
             >
                 <template v-if="list.partners.length === 0 && list.requests.length === 0" #actions>
-                    <Button :label="t(`sandbox.messages.view.add`)" tier="accent" size="small" @click="startAdding">
+                    <Button :label="t(`sandbox.messages.view.add`)" tier="accent" size="small" :as="RouterLink" :to="addLink">
                         <template #icon><Icon name="plus" /></template>
                     </Button>
                 </template>

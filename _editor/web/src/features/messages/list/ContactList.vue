@@ -6,7 +6,9 @@ import { countBadgePlate, countBadgeText } from "@intentic/ui/count-badge";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
 import { identityHue } from "../../../lib/identityHue";
+import { messagesPath } from "../../../models/sandbox/sandboxNav";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge } from "../../../models/messages/conversations";
 
 // THE CONTACTS, as a messenger lists them (the Messages page's index): sandboxes asking to be one first, since they wait on
@@ -20,9 +22,10 @@ const props = defineProps<{
     picked: string | undefined;
     loaded: Loaded<unknown>;
 }>();
-const emit = defineEmits<{ open: [contact: string] }>();
 
 const t = useT();
+// Each row is a link to its conversation (`messages/<contact>`), so a modified click opens it elsewhere and hover says where.
+const linkTo = messagesPath;
 const query = ref(``);
 
 type Item = { readonly kind: `request`; readonly contact: S2sContact } | { readonly kind: `partner`; readonly partner: ChatPartner };
@@ -73,59 +76,57 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as cons
 <template>
     <NavRail v-model="query" :groups="groups" filterable :placeholder="t(`sandbox.messages.list.filter`)" :aria-label="t(`sandbox.messages.list.label`)">
         <template #row="{ item }">
-            <Row
-                v-if="item.kind === `request`"
-                as="button"
-                lead="face"
-                density="dense"
-                :title="item.contact.name"
-                :description="t(`sandbox.messages.list.wantsToConnect`)"
-                :selected="item.contact.id === picked"
-                class="rounded-md"
-                :data-request="item.contact.id"
-                @click="emit(`open`, item.contact.id)"
-            >
-                <template #lead="{ mark }">
-                    <Avatar :size="mark" :name="item.contact.name" :hue="identityHue(item.contact.id)" />
-                </template>
-                <template #meta>
-                    <span class="inline-flex size-2 rounded-full bg-primary" :aria-label="t(`sandbox.messages.list.waitsOnYou`)" />
-                </template>
-            </Row>
-            <Row
-                v-else
-                as="button"
-                lead="face"
-                density="dense"
-                :title="item.partner.name"
-                :selected="item.partner.id === picked"
-                class="rounded-md"
-                :data-partner="item.partner.id"
-                @click="emit(`open`, item.partner.id)"
-            >
-                <template #lead="{ mark }">
-                    <Avatar :size="mark" :name="item.partner.name" :hue="identityHue(item.partner.id)" />
-                </template>
-                <template v-if="partnerBadge(item.partner) > 0" #title>
-                    <span class="font-semibold">{{ item.partner.name }}</span>
-                </template>
-                <template #description>
-                    <span class="block truncate" :class="TONES[lineOf(item.partner).tone]">{{ lineOf(item.partner).text }}</span>
-                </template>
-                <template #meta>
-                    <span class="flex shrink-0 flex-col items-end gap-0.5 text-2xs text-subtle">
-                        <span v-if="item.partner.lastAt > 0" class="tabular-nums">{{ timeAgo(item.partner.lastAt, { days: true }) }}</span>
-                        <span
-                            v-if="partnerBadge(item.partner) > 0"
-                            class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
-                            :class="countBadgePlate()"
-                            :aria-label="t(`sandbox.messages.list.waitingCount`, { count: partnerBadge(item.partner) }, partnerBadge(item.partner))"
-                            >{{ countBadgeText(partnerBadge(item.partner)) }}</span
-                        >
-                        <Icon v-else-if="item.partner.attention" name="exclamation-circle" class="size-3 text-warning" :aria-label="t(`sandbox.messages.list.lookAtIt`)" />
-                    </span>
-                </template>
-            </Row>
+            <RouterLink v-if="item.kind === `request`" :to="linkTo(item.contact.id)" class="block rounded-md" :data-request="item.contact.id">
+                <Row
+                    interactive
+                    lead="face"
+                    density="dense"
+                    :title="item.contact.name"
+                    :description="t(`sandbox.messages.list.wantsToConnect`)"
+                    :selected="item.contact.id === picked"
+                    class="rounded-md"
+                >
+                    <template #lead="{ mark }">
+                        <Avatar :size="mark" :name="item.contact.name" :hue="identityHue(item.contact.id)" />
+                    </template>
+                    <template #meta>
+                        <span class="inline-flex size-2 rounded-full bg-primary" :aria-label="t(`sandbox.messages.list.waitsOnYou`)" />
+                    </template>
+                </Row>
+            </RouterLink>
+            <RouterLink v-else :to="linkTo(item.partner.id)" class="block rounded-md" :data-partner="item.partner.id">
+                <Row
+                    interactive
+                    lead="face"
+                    density="dense"
+                    :title="item.partner.name"
+                    :selected="item.partner.id === picked"
+                    class="rounded-md"
+                >
+                    <template #lead="{ mark }">
+                        <Avatar :size="mark" :name="item.partner.name" :hue="identityHue(item.partner.id)" />
+                    </template>
+                    <template v-if="partnerBadge(item.partner) > 0" #title>
+                        <span class="font-semibold">{{ item.partner.name }}</span>
+                    </template>
+                    <template #description>
+                        <span class="block truncate" :class="TONES[lineOf(item.partner).tone]">{{ lineOf(item.partner).text }}</span>
+                    </template>
+                    <template #meta>
+                        <span class="flex shrink-0 flex-col items-end gap-0.5 text-2xs text-subtle">
+                            <span v-if="item.partner.lastAt > 0" class="tabular-nums">{{ timeAgo(item.partner.lastAt, { days: true }) }}</span>
+                            <span
+                                v-if="partnerBadge(item.partner) > 0"
+                                class="inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-3xs font-semibold tabular-nums"
+                                :class="countBadgePlate()"
+                                :aria-label="t(`sandbox.messages.list.waitingCount`, { count: partnerBadge(item.partner) }, partnerBadge(item.partner))"
+                                >{{ countBadgeText(partnerBadge(item.partner)) }}</span
+                            >
+                            <Icon v-else-if="item.partner.attention" name="exclamation-circle" class="size-3 text-warning" :aria-label="t(`sandbox.messages.list.lookAtIt`)" />
+                        </span>
+                    </template>
+                </Row>
+            </RouterLink>
         </template>
         <template #empty>
             <Await :of="loaded">
