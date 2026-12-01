@@ -2,7 +2,7 @@ import { GOOGLE_CLIENT_ID } from "@intentic/constants";
 import { defaultEnv } from "./environment.default";
 
 // Deploy: $API_URL is substituted (envsubst) when the container starts, so one build artifact serves
-// any environment. esbuild bundles this into dist/assets/js/env.js during `vite build` (see package.json).
+// any environment. `vite build` bundles this into dist/assets/js/env.js (vite.runtime-config.ts).
 window.env = {
     ...defaultEnv,
     production: true,

@@ -737,6 +737,11 @@ flowchart LR
 - **Gotcha.** The dev server must stay on `https://localhost:47145`: CORS, Better Auth and the Google OAuth client
   trust that exact origin. It serves with the local certificate from
   [localhost-https](../../_tools/localhost-https).
+- **`/assets/js/env.js` is never a file in the source tree** (2026-12-01, `vite.runtime-config.ts`). The dev server
+  bundles `environment.local.ts` for each request, with `$API_URL` as the api it calls, and `vite build` emits
+  `environment.deployment.ts` into `dist`. It used to be written into `public/` by `pnpm dev` and committed. It inlines
+  the route table and constants it imports, so every change to those left the committed copy stale until some
+  checkout's next `pnpm dev` rewrote it, as an uncommitted change no conversation had made.
 - **The optimizer's cache is shared and named by its inputs** (2026-10-27, `vite.shared.ts` `sharedCacheConfig`). It
   lives in `/tmp/intentic-vite/<app>-<hash>/node_modules/.vite`, not in the package's own `node_modules/.vite`, keyed by
   the installed lockfile, the config files, the optimizeDeps list and the resolve map. In a sandbox every conversation's

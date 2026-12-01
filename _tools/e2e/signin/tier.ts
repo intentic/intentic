@@ -9,8 +9,8 @@ export const REPO = repoRoot(import.meta.url);
 export const CACHE_DIR = join(import.meta.dirname, `..`, `.cache`, `signin`);
 export const RESULTS_DIR = join(import.meta.dirname, `..`, `.cache`, `signin-results`);
 
-// The web build the tier serves: the artifact the platform image ships (`vite build`, then env.js from
-// environment.deployment.ts), not the dev server.
+// The web build the tier serves: the artifact the platform image ships (`vite build`, env.js from
+// environment.deployment.ts included), not the dev server.
 const WEB_PACKAGE = join(REPO, `_editor/web`);
 export const WEB_DIST = join(WEB_PACKAGE, `dist`);
 export const API_PACKAGE = join(REPO, `_platform/api`);

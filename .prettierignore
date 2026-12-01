@@ -16,7 +16,6 @@ pnpm-lock.yaml
 # The path is `_shared/`: this entry pointed at the package's old home and had quietly stopped matching, so
 # `pnpm format` reflowed the lock and broke that test until it was regenerated.
 _shared/sandbox-contract/contract.lock.json
-**/assets/js/env.js
 _sandbox/sandbox/operator-templates
 # The demo's copies of the listed extensions at their pinned commits (_site/demo/vendor/README.md): the built
 # bundles must stay byte-identical to what an install clones, and the engine copy diffable against its origin.

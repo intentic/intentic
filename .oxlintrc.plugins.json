@@ -84,7 +84,6 @@
         "**/generated",
         "**/out-tsc",
         "**/tmp",
-        "**/assets/js/env.js",
         "_editor/web/public/ext-shims",
         // The listed extensions at the registry's pinned commits, copied in by the demo's sync (vendor/README.md):
         // built bundles that must stay byte-identical to an install, and an engine copy diffable against its origin.

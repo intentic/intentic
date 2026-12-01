@@ -35,7 +35,7 @@
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 <!-- THE LOTUS, AND THE SAME FILES THE SITE SERVES. -->
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-<!-- Runtime config: esbuild bundles environment.local|deployment.ts into public/assets/js/env.js. -->
+<!-- Runtime config: vite.runtime-config.ts bundles environment.local.ts (dev server) or environment.deployment.ts (build) as this file. -->
         <script src="/assets/js/env.js"></script>
 <!-- Import map for EXTENSION bundles only: they are single-file ESM with `vue` and `@intentic/extension-api` external. -->
         <script type="importmap">

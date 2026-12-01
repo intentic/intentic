@@ -4,6 +4,7 @@ import { LEAF_CRT, LEAF_KEY } from "@intentic/localhost-https/paths";
 import { defineConfig, type Plugin } from "vite";
 import { BUILD_ID, buildStamp, shared, sharedCacheConfig } from "./vite.shared.ts";
 import { offlinePrecache } from "./vite.offline.ts";
+import { runtimeConfig } from "./vite.runtime-config.ts";
 
 // Resolve a path relative to this config file (which lives at the app root, _editor/web/).
 const here = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
@@ -58,8 +59,9 @@ const cache = sharedCacheConfig(
 
 export default defineConfig(({ command }) => ({
     ...shared,
-    // offlinePrecache: the chunks public/sw.js keeps for when this origin cannot answer (vite.offline.ts).
-    plugins: [...shared.plugins, buildStamp(), contractFreshness(), offlinePrecache(BUILD_ID), cache.plugin],
+    // runtimeConfig: /assets/js/env.js, served in dev and emitted by a build (vite.runtime-config.ts); before
+    // offlinePrecache, the chunks public/sw.js keeps for when this origin cannot answer (vite.offline.ts).
+    plugins: [...shared.plugins, buildStamp(), contractFreshness(), runtimeConfig(), offlinePrecache(BUILD_ID), cache.plugin],
     cacheDir: cache.cacheDir,
     server: {
         host: "localhost",
