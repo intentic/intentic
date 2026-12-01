@@ -187,4 +187,7 @@
 // beside the s2s/2 ones (`s2sSign`, `s2sVerify`, `SandboxIdentityV2Schema`, `S2sSigV2Schema`…). A schema an extension
 // parses was reshaped (the document, the envelope and the session request are unions; fingerprints admit `isk2:`), so
 // code reading `document.keys.ed25519` narrows on `document.v` first. The recorded surface grows the two s2s subpaths.
+// 2.61.0 also lets a card-less tool server name what a turn must hold before its tools mount: the manifest grows an
+// optional `contributes.tools.needs` ("browser", "owner-browser" or one of the extension's own cli cards). Additive: a
+// manifest without it mounts as before. The recorded surface's manifest schema hash moves.
 export const extensionApiVersion = "2.61.0";

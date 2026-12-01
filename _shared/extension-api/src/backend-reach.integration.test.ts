@@ -163,7 +163,7 @@ describe("api.identity", () => {
         const extension = await fake({ manifest: { publisher: "acme", name: "plain" } });
         const document = await extension.api.identity.document();
         expect(document).toEqual(extension.identity.document());
-        expect(document).toMatchObject({ ...FAKE_SANDBOX_IDENTITY, v: 1 });
+        expect(document).toMatchObject({ ...FAKE_SANDBOX_IDENTITY, v: 2 });
         expect(verifyIdentity(document)).toEqual({ ok: true });
         expect(extension.calls).toEqual([{ line: "GET /extension/identity", admitted: true }]);
     });

@@ -29720,7 +29720,7 @@
             "onDidChangeRefs",
             "onDidChangeRepos"
         ],
-        "manifestSchema": "847f33156f11f37b3c5afecca74b6dae0fbabe68329db384e2f404774cb8f639",
+        "manifestSchema": "f38cfa4ca105e5a40e99b6036a34b61d0c9b8048e80718ab3c04bf1c50f88add",
         "moduleExports": [
             "allLoaded",
             "conversions",
