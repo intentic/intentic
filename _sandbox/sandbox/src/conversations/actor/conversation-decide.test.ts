@@ -39,6 +39,10 @@ const idle = (turn: Partial<ConversationState["turn"]> = {}, held = 0): Conversa
     land: { held },
 });
 const rewinding = (): ConversationState => ({ ...idleConversation(), phase: { kind: "rewinding" } });
+// A stopped turn the ladder is booked to retry, as the resume pass holds it.
+const STOPPED_HELD = { input: { conversationId: "c1", prompt: "go" }, reason: "stopped", ran: true, recordedAt: 1_000, fired: false, tries: 0 } as const;
+// What a hold taken off the actor writes: the entry's kept hold goes too.
+const HOLD_GONE: ConversationEffect[] = [{ kind: "hold-written", hold: undefined }, { kind: "persist" }];
 
 const QUESTION: AgentEvent = { kind: "question", requestId: "q-1", questions: [] };
 const PLAN: AgentEvent = { kind: "plan", requestId: "p-1", text: "# Ship the parser\n1. go" };
@@ -769,6 +773,40 @@ const rows: readonly Row[] = [
         effects: [{ kind: "entry-abandoned", failure: "gone for good" }, { kind: "persist" }, { kind: "broadcast" }],
         reply: true,
     },
+    // Issue #62: a cancel dropped a retry and left the card reading "resuming" for good, with nothing booked behind it.
+    {
+        name: "a drop takes the resuming its re-run held up with it",
+        from: { ...idle({ resuming: true }), resume: { ...idle().resume, held: STOPPED_HELD } },
+        event: { kind: "resume-dropped" },
+        entry: ENTRY,
+        to: idle(),
+        effects: [...BROADCAST, ...HOLD_GONE],
+    },
+    {
+        name: "a cancel's drop files the turn its card promised as stopped",
+        from: { ...idle({ resuming: true }), resume: { ...idle().resume, held: STOPPED_HELD } },
+        event: { kind: "resume-dropped", cancelled: true },
+        entry: ENTRY,
+        to: idle(),
+        effects: [{ kind: "entry-stopped" }, { kind: "persist" }, { kind: "broadcast" }, ...HOLD_GONE],
+    },
+    {
+        name: "a cancel's drop with nothing booked still takes back a resuming left behind",
+        from: idle({ resuming: true }),
+        event: { kind: "resume-dropped", cancelled: true },
+        entry: ENTRY,
+        to: idle(),
+        effects: [{ kind: "entry-stopped" }, { kind: "persist" }, { kind: "broadcast" }],
+    },
+    {
+        name: "a drop under a live turn leaves its resuming to the turn",
+        from: running({}, { resuming: true }),
+        event: { kind: "resume-dropped", cancelled: true },
+        entry: ENTRY,
+        to: running({}, { resuming: true }),
+        effects: [],
+    },
+    { name: "a drop with nothing held and nothing promised changes nothing", from: idle(), event: { kind: "resume-dropped" }, to: idle(), effects: [] },
     {
         name: "the first land lease shows the card landing",
         from: idle(),

@@ -1,4 +1,4 @@
-import { CODEX_ADVISORY, discoverCodexModels, discoverTranslatorCodexModels, isCodexModel, isCodexModelInvalid } from "./codex-models.js";
+import { CODEX_ADVISORY, discoverCodexModels, discoverTranslatorCodexModels, isCodexModel, isCodexModelInvalid, isCodexSafetyFlag } from "./codex-models.js";
 
 const jsonResponse = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status });
 
@@ -57,6 +57,13 @@ test("isCodexModelInvalid matches the ChatGPT-account rejection", () => {
     expect(isCodexModelInvalid("rate limit reached")).toBe(false);
     // A tool's failure in the same words is not the model's: read as one, it unpinned a model that was serving.
     expect(isCodexModelInvalid("apply_patch failed: src/app.ts does not exist")).toBe(false);
+});
+
+// Issue #62: uncoded, the refusal climbed the stop ladder and was retried three times into the same flag.
+test("isCodexSafetyFlag matches OpenAI's cyber safeguard refusal and nothing else", () => {
+    expect(isCodexSafetyFlag("This content was flagged for possible cybersecurity risk. Try rephrasing your request.")).toBe(true);
+    expect(isCodexSafetyFlag("stream disconnected before completion")).toBe(false);
+    expect(isCodexSafetyFlag("The audit flagged 3 packages with a known risk")).toBe(false);
 });
 
 test("the metadata advisory is a warning, not a rejection: reading it as one would drop a working model", () => {

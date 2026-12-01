@@ -23,6 +23,8 @@ export interface ConversationBooks {
     readonly book: (turn: BeginTurn, now: number) => void;
     readonly settle: (id: string, flush: SettleFlush, now: number) => void;
     readonly abandon: (id: string, failure: string | undefined, now: number) => void;
+    // A cancel ended the turn the card read as coming back (conversation-decide.ts onDropped).
+    readonly stopped: (id: string, now: number) => void;
     // The settled turn was turned away at the door, its words handed back (turn-failure.ts turnedAwayEntry).
     readonly turnedAway: (id: string, over: PriorEnding) => void;
     // None of the words that refusal held wait any more: the entry goes back to the ending it set aside.
@@ -157,6 +159,7 @@ const effectsOn = (books: ConversationBooks): { readonly [K in ConversationEffec
     "journal-cleared": (id) => books.unjournal(id),
     "entry-settled": (id, effect, now) => books.settle(id, effect.flush, now),
     "entry-abandoned": (id, effect, now) => books.abandon(id, effect.failure, now),
+    "entry-stopped": (id, _effect, now) => books.stopped(id, now),
     "entry-turned-away": (id, effect) => books.turnedAway(id, effect.over),
     "refusal-withdrawn": (id) => books.withdrawRefusal(id),
     "session-bound": (id, effect) => books.bindSession(id, effect.sessionId, effect.account),

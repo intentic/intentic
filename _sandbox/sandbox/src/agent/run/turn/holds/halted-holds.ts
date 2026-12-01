@@ -12,7 +12,7 @@ export const droppedForHalt = (services: Pick<Services, "conversations" | "logge
         return false;
     }
     if (!held.fired && services.conversations.state(conversationId)?.resume.held === held) {
-        services.conversations.send(conversationId, { kind: "resume-dropped" });
+        services.conversations.send(conversationId, { kind: "resume-dropped", cancelled: true });
         services.logger.info({ conversationId, reason: held.reason }, "resume pass: the conversation was stopped by a cancel, its booked re-run is dropped");
     }
     return true;

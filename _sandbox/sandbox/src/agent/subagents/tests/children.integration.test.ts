@@ -2333,6 +2333,40 @@ describe("a child whose allowance runs out", () => {
         });
     });
 
+    // Issue #62: a refused turn the stop ladder was to retry reads "resuming"; cancelled, it read so for good, with nothing
+    // booked behind it and every later cancel answering that there was nothing to cancel.
+    it("a cancelled retry leaves the card stopped, not resuming, and a resuming left behind is cancelled too", async () => {
+        const { fleet, services } = await refusingFleet();
+        const result = await spawnChild(services, parent, { prompt: "Upgrade the deps", provider: "codex", model: "gpt-5.1-codex" });
+        if (!result.ok) {
+            throw new Error(result.message);
+        }
+        await waitForSubagent(fleet.conversations, parent.conversationId, { target: result.id, until: ["blocked"], timeoutMs: 5_000 });
+        await fleet.conversations.send(result.id, {
+            kind: "turn-held",
+            held: { input: { conversationId: result.id, prompt: "Upgrade the deps" }, reason: "stopped", ran: true },
+        }).settled;
+        fleet.conversations.send(result.id, { kind: "resume-promised" });
+        expect(fleet.agents.get(result.id)?.status).toBe("resuming");
+
+        expect(await cancelChild(services, parent, result.id)).toMatchObject({ ok: true });
+        expect(fleet.conversations.state(result.id)?.resume.held).toBeUndefined();
+        expect(fleet.agents.get(result.id)?.status).toBe("stopped");
+
+        // A card some other path left promising a resume with nothing booked: the cancel takes it back and says so.
+        fleet.conversations.send(result.id, { kind: "resume-promised" });
+        expect(fleet.agents.get(result.id)?.status).toBe("resuming");
+        expect(await cancelChild(services, parent, result.id)).toEqual({
+            ok: true,
+            note: 'Cancelled: its own turn had already ended. It also cleared the "resuming" its card still showed with nothing booked to resume it, so it now reads as stopped.',
+        });
+        expect(fleet.agents.get(result.id)?.status).toBe("stopped");
+        expect(await cancelChild(services, parent, result.id)).toEqual({
+            ok: false,
+            message: "It is not running, and nothing is booked to run it again: there is nothing to cancel.",
+        });
+    });
+
     // The parent archived, purged or discarded stops its children with it: nothing re-runs for a parent that will never
     // read the report. The child's file no longer says paused either, so no boot puts the pause back.
     it("a parent leaving the board cancels its paused child as its own cancel would, and strikes the pause off", async () => {

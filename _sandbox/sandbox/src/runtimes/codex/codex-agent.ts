@@ -46,7 +46,7 @@ import { codexAllowlistConfig, codexHooksConfig, type CodexHookSession, createCo
 import { GATE_SERVER } from "../daemon-tools/policy-gate-server.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
 import { CODEX_FAST_TIER } from "./codex-model-list.js";
-import { CODEX_ADVISORY, CODEX_COMPACTION_NOTICE, CODEX_MODEL_RESUMED_ELSEWHERE, CODEX_RECONNECTING, isCodexModelInvalid } from "./codex-models.js";
+import { CODEX_ADVISORY, CODEX_COMPACTION_NOTICE, CODEX_MODEL_RESUMED_ELSEWHERE, CODEX_RECONNECTING, isCodexModelInvalid, isCodexSafetyFlag } from "./codex-models.js";
 import type { ParkedCards } from "../../conversations/actor/parked-cards.js";
 import { nightPickedNote } from "../../sessions/vocabulary/question-answers.js";
 import { containerKeyEnv } from "../../seams/sealed-env.js";
@@ -316,8 +316,11 @@ const codexError = (event: Extract<CodexEvent, { type: "error" }>, retries: { co
 };
 
 // Codex's own words for a model it cannot use, read before the sentences every runtime shares (codedFailure), so the
-// client reloads the catalog and drops the bad pin.
-const CODEX_FAILURES: readonly FailureRule[] = [[isCodexModelInvalid, "codex-model-invalid"]];
+// client reloads the catalog and drops the bad pin; and OpenAI's safety flag, held for a person rather than retried.
+const CODEX_FAILURES: readonly FailureRule[] = [
+    [isCodexModelInvalid, "codex-model-invalid"],
+    [isCodexSafetyFlag, "safeguard-flagged"],
+];
 
 // Waits before re-running a turn the translator never got to the model, in ms: long enough for a stalled resolver or a
 // refused dial to pass, short enough that the user is still watching. One entry per retry, so the list is the cap.

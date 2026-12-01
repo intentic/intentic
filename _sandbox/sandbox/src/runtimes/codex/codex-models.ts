@@ -68,3 +68,12 @@ export const CODEX_MODEL_RESUMED_ELSEWHERE = new RegExp(`recorded with model.+${
 const CODEX_MODEL_UNSUPPORTED = /\bmodel is not supported\b/i;
 
 export const isCodexModelInvalid = (message: string): boolean => isModelRefusalText(message, CODEX_MODEL_UNSUPPORTED);
+
+// OpenAI's cyber safeguard refusing the request ("This content was flagged for possible cybersecurity risk …"): the
+// provider's classifier, held for a person as every vendor's flag is (classify-failure.ts dressFlagged), never re-run by
+// the stop ladder, where the same words only meet the same flag. Uncoded, on 2026-11-30 (issue #62) one booked three
+// retries of a routine dependency upgrade.
+// allow(dependency-text): OpenAI's API; an unmatched wording stays an uncoded failure, retried as a stop.
+const CODEX_SAFETY_FLAG = /\bflagged for possible cybersecurity risk\b/i;
+
+export const isCodexSafetyFlag = (message: string): boolean => CODEX_SAFETY_FLAG.test(message);

@@ -444,14 +444,16 @@ const RUNGS: { readonly [R in HeldReason]?: Rung } = {
             return outage === undefined || outage.attempt >= OUTAGE_MAX_ATTEMPTS ? staleAt : Math.min(outage.retryAt, staleAt);
         },
         spent: "resume-dropped",
-        // Counted and dropped at dispatch, so the breaker's window closes even if starting conflicts.
+        // Counted and dropped at dispatch, so the breaker's window closes even if starting conflicts; a turn on its way
+        // from the drop, which takes the card's `resuming` with it (held-decide.ts onDropped), until the re-run begins.
         fire: async (services, held, _routing, now) => {
-            if (!stillHeld(services, held.input.conversationId, held)) {
-                return;
+            if (stillHeld(services, held.input.conversationId, held)) {
+                await carryingOn(services.conversations, held.input.conversationId, "held-rerun", async () => {
+                    outageRetryFired(providerOf(held), now);
+                    services.conversations.send(held.input.conversationId, { kind: "resume-dropped" });
+                    await rerun(services, held);
+                });
             }
-            outageRetryFired(providerOf(held), now);
-            services.conversations.send(held.input.conversationId, { kind: "resume-dropped" });
-            await rerun(services, held);
         },
     },
     // A bounded ladder, since it fires repeatedly: spent, it stands down and says so, leaving the hold for a press. A hold

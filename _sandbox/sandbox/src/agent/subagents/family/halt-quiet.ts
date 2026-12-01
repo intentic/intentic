@@ -8,8 +8,9 @@ import type { HaltedBy } from "../../../conversations/actor/conversation-halt.js
 // WHAT A HALTED CONVERSATION COULD STILL BE WOKEN BY, TAKEN AWAY (conversations/actor/conversation-halt.ts). Run once its turn has stopped, or at once
 // for one at rest that waits on a wake of its own: the background jobs it left running are stopped (a server it kept for
 // the person stays theirs), every watch it armed or that a job of its was handed to is disarmed, the re-run the sandbox
-// booked for it is dropped, and the sandbox's words queued for it are taken out. A person's queued words stay: they are
-// the person's to send or take back. Each of these is on the record, so a restart afterwards finds nothing to wake it.
+// booked for it is dropped, a card still reading "resuming" with nothing booked behind it is taken back, and the
+// sandbox's words queued for it are taken out. A person's queued words stay: they are the person's to send or take back.
+// Each of these is on the record, so a restart afterwards finds nothing to wake it.
 
 export interface HaltQuietDeps {
     readonly conversations: Pick<ConversationActors, "holdings" | "send" | "state" | "queued">;
@@ -21,6 +22,8 @@ export interface Quieted {
     readonly jobs: number;
     readonly watches: number;
     readonly rerun: boolean;
+    // A "resuming" its card still showed with nothing booked or running to resume it (withdrawPromise).
+    readonly promise: boolean;
     readonly words: number;
 }
 
@@ -40,7 +43,21 @@ const dropRerun = (deps: HaltQuietDeps, conversationId: string): boolean => {
     if (held === undefined || held.fired || held.input.speaker?.kind === "person") {
         return false;
     }
-    deps.conversations.send(conversationId, { kind: "resume-dropped" });
+    deps.conversations.send(conversationId, { kind: "resume-dropped", cancelled: true });
+    return true;
+};
+
+// A card reading "resuming" with no turn running and nothing booked to resume it: the promise is taken back, and the turn
+// it promised filed as stopped (held-decide.ts onDropped). A drop takes the promise with it now, but a cancel must end
+// whatever a card says goes on: on 2026-11-30 (issue #62) a cancelled child read "resuming" for a day after its retry
+// was dropped, while every cancel answered that there was nothing to cancel. A person's own booked re-run stays theirs.
+const withdrawPromise = (deps: HaltQuietDeps, conversationId: string): boolean => {
+    const state = deps.conversations.state(conversationId);
+    const held = state?.resume.held;
+    if (state?.turn.resuming !== true || state.phase.kind === "running" || (held !== undefined && !held.fired)) {
+        return false;
+    }
+    deps.conversations.send(conversationId, { kind: "resume-dropped", cancelled: true });
     return true;
 };
 
@@ -55,16 +72,17 @@ const dropSandboxWords = (deps: HaltQuietDeps, conversationId: string): number =
 
 /** Takes away everything that could wake a halted conversation by itself; never throws, since it runs off a cancel. */
 export const quietHalted = async (deps: HaltQuietDeps, conversationId: string, by: HaltedBy): Promise<Quieted> => {
-    let quieted: Quieted = { jobs: 0, watches: 0, rerun: false, words: 0 };
+    let quieted: Quieted = { jobs: 0, watches: 0, rerun: false, promise: false, words: 0 };
     try {
         // Jobs first: stopping one disarms the watch it was handed to, which then wakes nothing.
         const jobs = await stopJobs(deps, conversationId, by);
         const watches = await cancelWatchersFor(conversationId);
-        quieted = { jobs, watches, rerun: dropRerun(deps, conversationId), words: dropSandboxWords(deps, conversationId) };
+        const rerun = dropRerun(deps, conversationId);
+        quieted = { jobs, watches, rerun, promise: !rerun && withdrawPromise(deps, conversationId), words: dropSandboxWords(deps, conversationId) };
     } catch (error) {
         deps.logger.warn({ err: error, conversationId }, "cancel: what could wake the cancelled conversation could not all be taken away");
     }
-    if (quieted.jobs + quieted.watches + quieted.words > 0 || quieted.rerun) {
+    if (quieted.jobs + quieted.watches + quieted.words > 0 || quieted.rerun || quieted.promise) {
         deps.logger.info({ conversationId, by, ...quieted }, "cancel: took away what would have woken the cancelled conversation");
     }
     return quieted;

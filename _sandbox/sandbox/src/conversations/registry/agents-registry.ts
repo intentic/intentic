@@ -780,6 +780,7 @@ export const createFleet = (
         settle: (id, flush, now) => rewrite(id, (entry) => settledEntry(entry, flush, now)),
         // The daemon's own sentence about a resume that never came; the original failure's classification goes with it.
         abandon: (id, failure, now) => rewrite(id, (entry) => ({ ...entry, ending: { kind: "failed", ...opt("failure", failure), own: true }, updatedAt: now })),
+        stopped: (id, now) => rewrite(id, (entry) => ({ ...entry, ending: { kind: "stopped" }, updatedAt: now })),
         turnedAway: (id, over) => rewrite(id, (entry) => turnedAwayEntry(entry, over)),
         withdrawRefusal: (id) => rewrite(id, withdrawnEntry),
         // Written through at once, not only at the settle: a daemon killed mid-turn otherwise loses the only key into the

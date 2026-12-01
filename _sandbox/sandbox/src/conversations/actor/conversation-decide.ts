@@ -17,7 +17,7 @@ import { keptHold, type StoredLimitHold, storedLimitHold } from "./limit-hold.js
 import type { HeldReading } from "./limit-booking.js";
 import { comingBackNow, endingSetAside, failureOf, onReturned, sanitizeFailure, withdrawRefusal } from "./turn-failure.js";
 import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./decision-parts.js";
-import { onHandoffChosen, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./held-decide.js";
+import { onDropped, onHandoffChosen, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./held-decide.js";
 import {
     type Booking,
     edited,
@@ -153,8 +153,8 @@ export type ConversationEvent =
     | { readonly kind: "resume-superseded" }
     // A re-mint attempt starting or ending.
     | { readonly kind: "auth-firing"; readonly firing: boolean }
-    // The held turn the resume pass is finished with.
-    | { readonly kind: "resume-dropped" }
+    // The held turn the resume pass is finished with, or a cancel took away (`cancelled`); see onDropped.
+    | { readonly kind: "resume-dropped"; readonly cancelled?: true }
     // The held turn's one dispatch, a limit's appointment or a stop-ladder rung; answers whether it may go. `judged` is
     // the record the dispatcher decided on, as it read it: only that very record fires (onHeldFired).
     | { readonly kind: "held-fired"; readonly ladder: boolean; readonly judged: HeldRecord }
@@ -252,6 +252,8 @@ export type ConversationEffect =
     | { readonly kind: "journal-cleared" }
     | { readonly kind: "entry-settled"; readonly flush: SettleFlush }
     | { readonly kind: "entry-abandoned"; readonly failure: string | undefined }
+    // A cancel ended a turn the card still read as coming back: it is filed as stopped, as a cancelled live turn is.
+    | { readonly kind: "entry-stopped" }
     // The settled turn was turned away at the door, its words handed back: its refusal keeps `over`, the ending its
     // `begin` replaced, and it is not counted as a turn (turn-failure.ts turnedAwayEntry).
     | { readonly kind: "entry-turned-away"; readonly over: PriorEnding }
@@ -715,11 +717,7 @@ const HANDLERS: { readonly [K in ConversationEvent["kind"]]: Handler<K> } = {
     "turn-got-somewhere": (state) => unchanged(withResume(state, { stopTries: 0 }), undefined),
     "resume-superseded": (state) => withQueue(withResume(state, { held: undefined }), superseded(state.queue), state.resume.held),
     "auth-firing": (state, event) => unchanged(withResume(state, { authFiring: event.firing }), undefined),
-    // Told to every window: the card's `next` reads this hold, and nothing else moves when a cancel or a give-up drops it.
-    "resume-dropped": (state) =>
-        state.resume.held === undefined
-            ? unchanged(state, undefined)
-            : { state: withResume(state, { held: undefined }), effects: BROADCAST, reply: undefined },
+    "resume-dropped": (state, event, _now, entry) => onDropped(state, event.cancelled === true, entry),
     "held-fired": (state, event) => onHeldFired(state, event.ladder, event.judged),
     "hold-restored": (state, event) =>
         state.resume.held === undefined && state.phase.kind === "idle"

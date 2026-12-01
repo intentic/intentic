@@ -859,6 +859,20 @@ test("one failure reported on both of Codex's channels reddens the turn once", a
     ]);
 });
 
+test("OpenAI's safety flag is coded as one, so it is held for a person rather than retried", async () => {
+    const flagged = "This content was flagged for possible cybersecurity risk.";
+    const { runner } = fakeCodexRunner([
+        { type: "thread.started", thread_id: "thr-f" },
+        { type: "error", message: flagged },
+        { type: "turn.failed", error: { message: flagged } },
+    ]);
+    expect(await collect(createTestAgent(runner), request)).toEqual([
+        { kind: "session", sessionId: "thr-f" },
+        { kind: "error", code: "safeguard-flagged", message: flagged },
+        { kind: "done" },
+    ]);
+});
+
 test("a turn the translator never got to the model is re-run, not surfaced", async () => {
     const { runner, calls } = fakeCodexRunner(
         [

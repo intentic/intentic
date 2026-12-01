@@ -516,10 +516,10 @@ describe("a conversation a cancel stopped", () => {
     it("at rest, has the jobs it waits on stopped as the cancel's, and a second quieting finds nothing left", async () => {
         const { job } = await running("conv-halted-rest");
         settledBackgroundJobs(actors, "conv-halted-rest");
-        expect(await quietHalted({ conversations: actors, logger }, "conv-halted-rest", "person")).toEqual({ jobs: 1, watches: 0, rerun: false, words: 0 });
+        expect(await quietHalted({ conversations: actors, logger }, "conv-halted-rest", "person")).toEqual({ jobs: 1, watches: 0, rerun: false, promise: false, words: 0 });
         expect(card("conv-halted-rest", job.id)?.stoppedBy).toBe("person");
         await ended(job);
-        expect(await quietHalted({ conversations: actors, logger }, "conv-halted-rest", "person")).toEqual({ jobs: 0, watches: 0, rerun: false, words: 0 });
+        expect(await quietHalted({ conversations: actors, logger }, "conv-halted-rest", "person")).toEqual({ jobs: 0, watches: 0, rerun: false, promise: false, words: 0 });
     });
 });
 

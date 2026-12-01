@@ -163,13 +163,24 @@ export const CANCEL_NOTES = {
 // A cancel that found nothing at all to stop or take away.
 export const NOTHING_TO_CANCEL = "It is not running, and nothing is booked to run it again: there is nothing to cancel.";
 
+// What a cancel took away that would have woken the conversation it named by itself.
+interface QuietedWords {
+    readonly jobs: number;
+    readonly watches: number;
+    readonly rerun: boolean;
+    readonly promise?: boolean;
+}
+
+const tookWords = (quieted: QuietedWords): string[] => [
+    ...(quieted.jobs > 0 ? [`stopped ${quieted.jobs} background job${quieted.jobs === 1 ? "" : "s"} it left running`] : []),
+    ...(quieted.watches > 0 ? [`disarmed ${quieted.watches} watch${quieted.watches === 1 ? "" : "es"} that would have woken it`] : []),
+    ...(quieted.rerun ? ["dropped the re-run the sandbox had booked for it"] : []),
+    ...(quieted.promise === true ? ['cleared the "resuming" its card still showed with nothing booked to resume it, so it now reads as stopped'] : []),
+];
+
 // What else a cancel reached: the subagents below the one it named, and what would have woken that one by itself.
-export const cancelledWords = (below: number, quieted: { readonly jobs: number; readonly watches: number; readonly rerun: boolean } | undefined): string => {
-    const took = quieted === undefined ? [] : [
-        ...(quieted.jobs > 0 ? [`stopped ${quieted.jobs} background job${quieted.jobs === 1 ? "" : "s"} it left running`] : []),
-        ...(quieted.watches > 0 ? [`disarmed ${quieted.watches} watch${quieted.watches === 1 ? "" : "es"} that would have woken it`] : []),
-        ...(quieted.rerun ? ["dropped the re-run the sandbox had booked for it"] : []),
-    ];
+export const cancelledWords = (below: number, quieted: QuietedWords | undefined): string => {
+    const took = quieted === undefined ? [] : tookWords(quieted);
     return [
         ...(took.length === 0 ? [] : [`It also ${took.join(", ")}.`]),
         ...(below === 0 ? [] : [`${below} subagent${below === 1 ? "" : "s"} below it (ones it started, and theirs) ${below === 1 ? "was" : "were"} cancelled with it, and stay stopped until a message reaches them.`]),

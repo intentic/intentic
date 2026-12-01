@@ -2,12 +2,13 @@ import { handoffAvailable } from "@intentic/sandbox-contract/schemas/providers/h
 import { opt } from "../../opt.js";
 import type { ConversationEvent, Decision } from "./conversation-decide.js";
 import type { ConversationState, HeldRecord } from "./conversation-state.js";
+import type { PersistedAgent } from "../registry/agents-store.js";
 import type { HeldReading } from "./limit-booking.js";
 import { BROADCAST, unchanged, withResume } from "./decision-parts.js";
 
 // How a conversation's holds move by their own events. A held turn once it is held: a person's pick of an account
-// re-points it, the resume pass reads where it can go, and a person picks how it continues. The hold on an idle
-// conversation's prompt cache (cache-keepwarm.ts): armed, refreshed, ended.
+// re-points it, the resume pass reads where it can go, a person picks how it continues, and a drop takes it away. The
+// hold on an idle conversation's prompt cache (cache-keepwarm.ts): armed, refreshed, ended.
 
 // Only an unfired limit hold is re-pointed: every other wall is not about which account pays. A pick undoes a booked
 // move, since the person has just said where it goes. The reading taken for the old route says nothing of the new one:
@@ -104,4 +105,23 @@ export const onKeepWarmEnded = (
         effects: BROADCAST,
         reply: undefined,
     };
+};
+
+/* A booked re-run taken away: the resume pass done with it, or a cancel. Told to every window, since the card's `next`
+   reads the hold. The card's word that the turn is coming back (`resuming`) goes with it while no turn runs: kept, it
+   read "resuming" for good with nothing booked behind it. On 2026-11-30 (issue #62) a parent cancelled a child whose
+   refused turn the stop ladder was about to retry: the cancel dropped the retry, the card read "resuming" for a day
+   after, and every later cancel answered that there was nothing to cancel. A cancel's drop files that turn as stopped, as
+   a cancel of a live turn is: its failure was never filed, being booked to come back (comingBackNow), so the entry still
+   read as the turn before it. Every other drop has its re-run under way, which holds the card as a turn on its way
+   (conversation-holdings.ts) until it begins, or has nothing left to carry it on. */
+export const onDropped = (state: ConversationState, cancelled: boolean, entry: PersistedAgent | undefined): Decision<undefined> => {
+    const withdrawn = state.turn.resuming && state.phase.kind !== "running";
+    if (state.resume.held === undefined && !withdrawn) {
+        return unchanged(state, undefined);
+    }
+    const dropped = withResume(state, { held: undefined });
+    const next = withdrawn ? { ...dropped, turn: { ...dropped.turn, resuming: false } } : dropped;
+    const stopped = withdrawn && cancelled && entry !== undefined;
+    return { state: next, effects: stopped ? [{ kind: "entry-stopped" }, { kind: "persist" }, ...BROADCAST] : BROADCAST, reply: undefined };
 };

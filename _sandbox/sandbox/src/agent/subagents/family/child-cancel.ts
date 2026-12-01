@@ -87,7 +87,7 @@ const cancelRecord = async (services: ChildCancelDeps, childId: string, kid: Chi
         endPause(kid);
         const held = services.conversations.state(childId)?.resume.held;
         if (held !== undefined && !held.fired) {
-            services.conversations.send(childId, { kind: "resume-dropped" });
+            services.conversations.send(childId, { kind: "resume-dropped", cancelled: true });
         }
         settleChild(services.conversations, childId, { status: "killed", report: kid.report ?? "", error: `${failure} ${CANCELLED}` });
         // Its file is the only place the pause lives, and no turn follows to write over it: a boot would put it back.
@@ -198,7 +198,7 @@ const stopMember = async (deps: ChildCancelDeps, family: Family, child: string, 
         return;
     }
     if (move.drop) {
-        deps.conversations.send(child, { kind: "resume-dropped" });
+        deps.conversations.send(child, { kind: "resume-dropped", cancelled: true });
     }
     const run = move.stop ? liveRunOf(deps.conversations, child) : undefined;
     if (run !== undefined) {
@@ -207,7 +207,7 @@ const stopMember = async (deps: ChildCancelDeps, family: Family, child: string, 
 };
 
 // Whether quieting found anything that would have woken it.
-const tookAnything = (quieted: Quieted): boolean => quieted.jobs + quieted.watches + quieted.words > 0 || quieted.rerun;
+const tookAnything = (quieted: Quieted): boolean => quieted.jobs + quieted.watches + quieted.words > 0 || quieted.rerun || quieted.promise;
 
 // Who a family's end is said to have come from: a person's press, or an agent's cancel.
 const haltedByOf = (why: FamilyEnd): HaltedBy => (why === "cancelled" ? "agent" : "person");
