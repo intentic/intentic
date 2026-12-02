@@ -19,7 +19,14 @@ import type { Chore } from "../chore-clock.js";
    - it is online, and the machine that set it up is connected here (only that machine can reach its Docker);
    - no turn of this sandbox has run on it at this look or at the one before, since the update restarts its container.
    An update that did not bring the runner level (a channel with nothing newer yet, a machine refusing) is tried again
-   later, each time later still, so a runner that cannot move costs a request a day, not one per look. */
+   later, each time later still, so a runner that cannot move costs a request a day, not one per look.
+
+   A RUNNER THIS SANDBOX WOULD REFUSE IS UPDATED WHATEVER THE BUILDS (2026-12-02). The first rule leaves a checkout build
+   alone, on either side, since neither names a release to compare. But a runner whose hello lacks a guarantee this
+   sandbox needs (RUNNER_CAPABILITIES) gets no turn at all, and nothing else moves it: omen's runner, built from a
+   checkout on 11-21 under this dev parent, refused every turn from 11-24 on, each one telling the owner to press an
+   Update button its machine refused too. Such a runner is updated under the same idle, online and back-off guards; its
+   machine moves a runner built from a checkout onto the published release (ic recreate.rs update_leaves_checkout). */
 
 // How often the runners are looked at. The second idle look is what lets an update go, so a runner is updated within
 // about two of these after its last turn ends.
@@ -30,7 +37,8 @@ const RETRY_MS = [60 * 60_000, 3 * 60 * 60_000, 6 * 60 * 60_000, 24 * 60 * 60_00
 export const runnerUpdateRetryMs = (tries: number): number => (tries <= 0 ? 0 : RETRY_MS[Math.min(tries, RETRY_MS.length) - 1] ?? 0);
 
 // The runner as this decision reads it: its summary's identity, where it lives and what it runs.
-export type RunnerUpdateView = Pick<RunnerSummary, "id" | "host" | "online" | "version">;
+// `refused` is its hello lacking a guarantee this sandbox needs (missingRunnerCapabilities), so no turn is sent there.
+export type RunnerUpdateView = Pick<RunnerSummary, "id" | "host" | "online" | "version"> & { readonly refused?: boolean };
 
 // What is remembered of one runner between looks.
 export interface RunnerUpdateWatch {
@@ -55,11 +63,13 @@ export const judgeRunnerUpdate = (
     watch: RunnerUpdateWatch,
     now: number,
 ): RunnerUpdateVerdict => {
-    if (own === DEV_VERSION || runner.version === undefined || runner.version === DEV_VERSION) {
-        return { kind: "leave", why: "dev-build" };
-    }
-    if (!isNewer(own, runner.version)) {
-        return { kind: "leave", why: "current" };
+    if (runner.refused !== true) {
+        if (own === DEV_VERSION || runner.version === undefined || runner.version === DEV_VERSION) {
+            return { kind: "leave", why: "dev-build" };
+        }
+        if (!isNewer(own, runner.version)) {
+            return { kind: "leave", why: "current" };
+        }
     }
     if (!runner.online) {
         return { kind: "leave", why: "offline" };

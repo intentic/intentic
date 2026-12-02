@@ -328,11 +328,15 @@ fn recreate(
         return Ok(());
     }
 
-    /* AN UPDATE DOES NOT REFRESH AN IMAGE BUILT FROM A CHECKOUT, IT REPLACES IT. */
-    if matches!(mode, Mode::Update { force: false, .. })
+    /* AN UPDATE DOES NOT REFRESH AN IMAGE BUILT FROM A CHECKOUT, IT REPLACES IT. Refused unless forced, for a person's
+    own sandbox: the working tree it came from would be the only way back. A runner is not refused: its image is its
+    parent's to decide, and a runner left on an old checkout build is refused every turn by a parent that needs more of
+    it (sandbox-contract RUNNER_CAPABILITIES), whose notice sends the owner to exactly this update (2026-12-02: omen's
+    runner, built from a checkout on 11-21, refused every turn its dev parent sent from 11-24 on). */
+    let leaving_checkout = matches!(mode, Mode::Update { .. })
         && image_override.is_none()
-        && built_from_checkout(current_base.as_deref(), sandbox_image.as_deref())
-    {
+        && built_from_checkout(current_base.as_deref(), sandbox_image.as_deref());
+    if leaving_checkout && !update_leaves_checkout(&mode, crate::runner::is_runner(&slug)) {
         bail!(
             "{}",
             ui::explain(
@@ -398,7 +402,7 @@ fn recreate(
             cannot compose for itself builds, and the base it names is the one the update moves along. */
             stage_overlay(&container, &overlay_path)?;
             let approved = std::fs::read_to_string(&overlay_path)?;
-            let base_ref = overlay_base(&approved).unwrap_or_else(|| registry_image.clone());
+            let base_ref = update_base(overlay_base(&approved), leaving_checkout, &registry_image);
 
             /* WHAT `prepare` LEFT READY, when it is still the right thing to swap onto — the whole point of preparing. It
             is, while the base it was built on still composes what it was built from (composition.rs): an owner who
@@ -2254,6 +2258,23 @@ fn built_from_checkout(current_base: Option<&str>, sandbox_image: Option<&str>) 
     current_base.or(sandbox_image) == Some(DEV_TAG)
 }
 
+/// Whether an update may move a sandbox built from a checkout onto the published image: when the owner forced it, and
+/// always for a runner, whose image is its parent's decision rather than a developer's working tree. Pure.
+fn update_leaves_checkout(mode: &Mode, runner: bool) -> bool {
+    runner || matches!(mode, Mode::Update { force: true, .. })
+}
+
+/// The base an update moves the overlay along: the one its FROM names, or the registry image when the owner forced a
+/// sandbox built from a checkout onto the published release (or updated a runner built from one). Without that, the overlay's `FROM intentic-sandbox:dev`
+/// was composed and built again, so `--force` either rebuilt on the dev image or, where that image was gone (a runner
+/// on another machine, 2026-12-02), failed pulling it from a registry that never had it.
+fn update_base(overlay_from: Option<String>, leaving_checkout: bool, registry_image: &str) -> String {
+    match overlay_from {
+        Some(from) if !leaving_checkout => from,
+        _ => registry_image.to_string(),
+    }
+}
+
 fn follows_registry(current_base: Option<&str>, sandbox_image: Option<&str>) -> bool {
     current_base.or(sandbox_image).is_some_and(|followed| {
         followed
@@ -2674,6 +2695,33 @@ mod tests {
         ));
         // A container older than the run contract stamps neither, and is left updatable.
         assert!(!built_from_checkout(None, None));
+    }
+
+    #[test]
+    fn a_forced_update_off_a_checkout_moves_the_overlay_onto_the_registry() {
+        let registry = "ghcr.io/intentic/sandbox:stable";
+        // --force on a checkout build: the overlay's dev FROM is left behind, or the update rebuilds on (or tries to
+        // pull) the very image it was asked to leave.
+        assert_eq!(update_base(Some(DEV_TAG.to_string()), true, registry), registry);
+        // An ordinary update moves along whatever base the overlay names.
+        assert_eq!(
+            update_base(Some("ghcr.io/intentic/sandbox:beta".to_string()), false, registry),
+            "ghcr.io/intentic/sandbox:beta"
+        );
+        // No overlay: the registry image either way.
+        assert_eq!(update_base(None, false, registry), registry);
+        assert_eq!(update_base(None, true, registry), registry);
+    }
+
+    #[test]
+    fn a_runner_built_from_a_checkout_updates_without_being_forced() {
+        let plain = Mode::Update { channel: None, force: false };
+        let forced = Mode::Update { channel: None, force: true };
+        // A person's dogfood sandbox keeps its guard: only --force leaves the checkout build behind.
+        assert!(!update_leaves_checkout(&plain, false));
+        assert!(update_leaves_checkout(&forced, false));
+        // A runner's image is its parent's call: the Update button and the parent's own update move it.
+        assert!(update_leaves_checkout(&plain, true));
     }
 
     #[test]

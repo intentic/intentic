@@ -35,6 +35,21 @@ test("a runner is left alone whenever an update would not help or would cut work
     expect(judgeRunnerUpdate("1.408.0", OMEN, true, false, { ...IDLE_BEFORE, retryAt: 10 }, 5)).toEqual(leave("backing-off"));
 });
 
+test("a runner this sandbox would refuse is updated even between checkout builds, under the same guards", () => {
+    // The 2026-12-02 omen case: a dev parent, and a runner built from a checkout before it said `sync-keeps-work`.
+    const stale: RunnerUpdateView = { ...OMEN, id: "omen", version: "0.0.0", refused: true };
+    expect(judgeRunnerUpdate("0.0.0", stale, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "update" });
+    expect(judgeRunnerUpdate("1.408.0", { ...stale, version: "1.408.0" }, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "update" });
+    expect(judgeRunnerUpdate("0.0.0", { ...stale, version: undefined }, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "update" });
+    // Work and reach still come first.
+    expect(judgeRunnerUpdate("0.0.0", stale, true, true, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "busy" });
+    expect(judgeRunnerUpdate("0.0.0", { ...stale, online: false }, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "offline" });
+    expect(judgeRunnerUpdate("0.0.0", stale, false, false, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "host-offline" });
+    expect(judgeRunnerUpdate("0.0.0", stale, true, false, { ...IDLE_BEFORE, retryAt: 10 }, 5)).toEqual({ kind: "leave", why: "backing-off" });
+    // Once it says the guarantee, a dev build is left alone again.
+    expect(judgeRunnerUpdate("0.0.0", { ...stale, refused: false }, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "dev-build" });
+});
+
 test("an update that did not bring the runner level waits longer each time, up to a day", () => {
     expect([0, 1, 2, 3, 4, 9].map(runnerUpdateRetryMs)).toEqual([0, 3_600_000, 10_800_000, 21_600_000, 86_400_000, 86_400_000]);
 });

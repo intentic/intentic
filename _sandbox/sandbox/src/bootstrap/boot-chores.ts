@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { missingRunnerCapabilities } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { panelKeyOf } from "@intentic/sandbox-contract/session-names";
 import { dockerPruneChore } from "../capabilities/handlers/docker-prune.js";
 import { parkedRefRetentionChore } from "../conversations/land/parked-ref-retention.js";
@@ -257,7 +258,8 @@ const runnerReleaseChore = ({ logger, services }: BootPhase): Chore =>
         runners: async () =>
             (await services.runners.list()).map((runner) => {
                 const state = services.runnerHub.state(runner.id);
-                return { id: runner.id, host: runner.host, online: state.online, version: state.announced?.version };
+                const refused = state.announced !== undefined && missingRunnerCapabilities(state.announced.capabilities).length > 0;
+                return { id: runner.id, host: runner.host, online: state.online, version: state.announced?.version, refused };
             }),
         hostConnected: (host) => services.hostHub.client(host) !== undefined,
         busy: (runnerId) => services.agents.ids().some((id) => worktreeOf(services.agents.entry(id))?.runner === runnerId && services.conversations.running(id)),
