@@ -8,6 +8,7 @@ import { errorMessage } from "@intentic/base/errors";
 import { HISTORY_ROOT } from "@intentic/constants";
 import { opt } from "../../src/opt.js";
 import { docker, dockerOk, exec } from "../docker.js";
+import type { Json } from "../ademark/score.js";
 import { type AgentSummary, removeBox, startBox } from "../intentic-box.js";
 
 // One Harbor trial's turn in a throwaway Intentic box, for the Python agent (intentic_harbor/agents.py) to call: boots the
@@ -23,6 +24,7 @@ import { type AgentSummary, removeBox, startBox } from "../intentic-box.js";
 const IMAGE = "ghcr.io/intentic/sandbox:stable";
 const SOCKET_MOUNT = "/run/taskenv";
 const SHIM = "/usr/local/bin/taskenv";
+const CAPTURE_CA = "/usr/local/share/ca-certificates/harbor-capture.pem";
 
 // Claude Code's own session logs, read inside the box: every assistant message's usage by message id (a message with
 // several content blocks is written as several lines, each with its usage as it then stood), and which model wrote it, so a turn
@@ -60,6 +62,8 @@ interface TurnReport {
     readonly wallMs?: number;
     readonly answer?: string | undefined;
     readonly version?: string;
+    // Each experiment's switch and holdout as the box ran them (intentic-box.ts heldAtSwitch).
+    readonly experiments?: Readonly<Record<string, Json>>;
     // Conversations the run held at the end, the lead and every child it spawned.
     readonly conversations?: number;
     readonly costUsd?: number;
@@ -99,6 +103,8 @@ const { values } = parseArgs({
         // A docker network for the box, with the HTTP proxy that is its only way out (agents.py: a task without internet).
         network: { type: "string" },
         proxy: { type: "string" },
+        // A certificate the box trusts, the request capture's (harbor-bench.ts --capture), whose proxy re-signs the TLS.
+        ca: { type: "string" },
     },
 });
 
@@ -172,10 +178,10 @@ const main = async (): Promise<TurnReport> => {
         token,
         volumePrefix: name,
         mounts: [`${required("socket-dir")}:${SOCKET_MOUNT}`],
-        files: [{ from: values.shim, to: SHIM }],
+        files: [{ from: values.shim, to: SHIM }, ...(values.ca === undefined ? [] : [{ from: values.ca, to: CAPTURE_CA }])],
         dev: values.dev,
         network: values.network,
-        env: proxyEnv(values.proxy),
+        env: { ...proxyEnv(values.proxy), ...opt("NODE_EXTRA_CA_CERTS", values.ca === undefined ? undefined : CAPTURE_CA) },
     });
     await exec(name, ["chmod", "755", SHIM]);
     const version = (await docker(["image", "inspect", values.image, "--format", "{{index .RepoDigests 0}}"])).trim();
@@ -216,6 +222,7 @@ const main = async (): Promise<TurnReport> => {
         wallMs: turn?.wallMs ?? Date.now() - started,
         answer: turn?.answer,
         version: values.dev === undefined ? version : `${version} + dev dists from ${values.dev}`,
+        experiments: box.experiments,
         conversations: fleet.length,
         costUsd: fleet.reduce((sum, agent) => sum + (agent.costUsd ?? 0), 0),
         usage,

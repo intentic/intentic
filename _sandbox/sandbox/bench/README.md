@@ -39,7 +39,7 @@ The cost runner and the agent tasks need the sandbox's Chromium, and Xvfb for a 
 
 The arms:
 
-- **intentic.** A throwaway container from the sandbox image, with no account and no skills or devices added. It is driven through the daemon's `POST /agent` and `/agent/attach`, with the body the editor sends for a new chat. The arena is the workspace root, the way a folder opened in the desktop app is. The container gets the canonical run's capabilities and fresh volumes for `/work`, `/history` and `/var/lib/docker`.
+- **intentic.** A throwaway container from the sandbox image, with no account and no skills or devices added. It is driven through the daemon's `POST /agent` and `/agent/attach`, with the body the editor sends for a new chat. The arena is the workspace root, the way a folder opened in the desktop app is. The container gets the canonical run's capabilities and fresh volumes for `/work`, `/history` and `/var/lib/docker`. Every per-conversation A/B experiment is held at its switch: each `…Holdout` setting is set to 0 before the first turn, so every conversation runs the one configuration the switches name. Left alone, each run is a new conversation drawn into a random mix of arms (`intentic-box.ts` `heldAtSwitch`; six LHTB trials on 2026-12-02 ran at least three different system prompts).
   - The volumes matter. Without them, a turn's checkout can't be mounted at `/work`, and its tools name the conversation's own path. Every new chat then misses the prompt cache, and a "hi" cost $0.26 instead of $0.01.
 - **bare-\<version\>.** Claude Code alone, interactive in tmux, as an ordinary user. ADEMark's control is interactive Claude Code, and `--dangerously-skip-permissions` refuses root. Run it once at the version the image bundles, which isolates Intentic's own layer, and once at ADEMark's 2.1.303.
 
@@ -66,7 +66,7 @@ To measure this checkout rather than the published image, run the Intentic arm o
 ```sh
 pnpm exec turbo run build --filter=@intentic/sandbox...      # from the repository root
 bun bench/ademark/ademark-bench.ts --snapshot-dev /tmp/dists/after --extensions network
-CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic --tests B1,B3 --dev /tmp/dists/after --settings toolHotSetHoldout=0
+CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic --tests B1,B3 --dev /tmp/dists/after --settings toolHotSet=false
 ```
 
 - `--snapshot-dev <dir>` copies what `scripts/dev-mounts.mjs` would mount into `<dir>`, so a later build can't change what a run measures:
@@ -75,7 +75,7 @@ CLAUDE_CODE_OAUTH_TOKEN=… bun bench/ademark/ademark-bench.ts --arms intentic -
   - the manifests `dev-heal-manifests.mjs` reads.
 - `--extensions` adds named built-in extensions' builds to the snapshot.
 - `--dev <dir>` copies a snapshot into the created container before it starts.
-- `--settings key=value` pins sandbox settings before the first turn. For example, `toolHotSetHoldout=0` puts every conversation in the hot-set arm.
+- `--settings key=value` pins sandbox settings before the first turn, over the holdouts the box has already set to 0. To measure an experiment, set its holdout back: `toolHotSetHoldout=1` puts every conversation in the hot-set experiment's control group.
 
 Receipts go to `/work/.intentic/records/artifacts/ademark/<run>/`: each repetition's capture and request bodies, `rows.jsonl`, `manifest.json` and `report.md`. The manifest records the image digest, the CLI versions and the handoff-code seed. The bench runs on bun, because ADEMark's modules read `import.meta.dir`. The C1 groups themselves run under `node --test`, as ADEMark grades them.
 
@@ -92,7 +92,7 @@ Intentic can't be installed into a task's container (the sandbox image is 8 GB a
   - `taskenv get` and `taskenv put` copy a file each way.
   - Each call goes over a Unix socket that is mounted into this trial's box and nowhere else, to the trial's bridge (`harbor/intentic_harbor/bridge.py`). The bridge answers with Harbor's own `exec`, `download_file` and `upload_file`.
   - Every call is logged with its duration in the trial's `agent/bridge.jsonl`.
-- **What is reported.** Cost, from the daemon, with every child's spend included. Tokens, the messages each model wrote and the times a session's context was compacted, from Claude Code's session logs, read inside the box. The box's transcripts and session logs are copied into the trial's `agent/intentic/`. The box's `~/.claude/projects` is a link into its own workspace, so the copy follows it; copied as a link, it named this sandbox's own sessions.
+- **What is reported.** Cost, from the daemon, with every child's spend included. Tokens, the messages each model wrote and the times a session's context was compacted, from Claude Code's session logs, read inside the box. Each experiment's switch and holdout as the box ran them, in the trial's `experiments` metadata. The box's transcripts and session logs are copied into the trial's `agent/intentic/`. The box's `~/.claude/projects` is a link into its own workspace, so the copy follows it; copied as a link, it named this sandbox's own sessions.
 - **At the time limit.** Harbor cancels an agent that reaches the task's limit and grades the task environment as it stands. Both bridged agents then stop their run and say what it spent before their container goes: `intentic-turn.ts` takes SIGTERM, stops the turn and every child (`/agents/<id>/stop-family`) and reports as it would have at the end; bridged Claude Code is stopped and its usage read from its own stream, once per message. A CLI stopped this way never reports a dollar cost, so the report also gives every trial's spend in input-token equivalents (`src/agent/run/spend/burn-weight.ts`), which it always has.
 - **A task without internet.** Harbor gives its own Claude Code the model's API and nothing else there, and turns its WebSearch and WebFetch off. The bridged agents get the same:
   - Their container joins `harbor-egress`, an internal docker network whose only way out is `harbor-egress-proxy` (`harbor/egress-proxy.Dockerfile`), a squid that allows `api.anthropic.com` and refuses and logs everything else. The bench starts both.
@@ -121,6 +121,10 @@ CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --suite
   - LHTB: six tasks that fit two arms side by side (at most 2 CPUs and 4 GB each), split by whether the task runs until its limit and whether it has internet, drawn by a seeded hash with at most one of a family. The list and the rule are in `harbor-bench.ts`.
 - `--tasks all` runs the whole dataset, and `--dataset` picks another one. `--agent-timeout <sec>` replaces the suite's limit, e.g. to smoke-test what happens at it.
 - `--dev <dir>` runs the Intentic arm on a dev snapshot (see ADEMark above) instead of the published image.
+- `--capture` saves every model request the Intentic arm sends (`harbor/capture.py`), for finding where a conversation's prompt stopped matching the provider's cache.
+  - mitmproxy on the egress network re-signs the TLS, with a certificate the box trusts, and sends everything on through the egress proxy. So a captured box reaches the model's API and nothing else, whatever the task's network.
+  - Bodies go to `<prefix>-capture/requests/`. Each line of `index.jsonl` names one request's box (by address), model, status, message id and usage.
+  - Run one trial at a time (`--concurrency 1`, the default), or tell the boxes apart by their address.
 - **Grading's downloads.** Most TB 2.x verifiers install curl, uv and pytest from public mirrors at grading time. On 2026-12-01, Ubuntu's archive and security hosts refused connections from this network for long stretches, which failed about half of all gradings, for every agent.
   - So by default every arm's task commands, and every verifier, get `http_proxy` pointing at a local apt cache (`harbor/apt-cache.Dockerfile`, started by the bench as `harbor-apt-cache`). It serves Ubuntu from kernel.org's mirror, with Canonical's as the fallback.
   - Only plain-HTTP traffic (apt) goes through it. The bridge passes the variable on to the bridged arms' commands, as Harbor does for its own agents.

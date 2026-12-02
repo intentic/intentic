@@ -23,14 +23,19 @@ const REVIEW_ENV = { CLAUDE_CODE_REPORT_FINDINGS: "1" } as const;
 
 export const PINNED_ENV = { ...CHECKLIST_ENV, ...REVIEW_ENV } as const;
 
-// The CLI's nudges to a person-facing session, off for a spawned child (TurnSpec.spawnDepth above 0), which nobody
-// watches and whose parent reads only its final report. Both were found on children's requests (2026-12-01), named in
-// the bundled CLI 2.1.332: "The user hasn't heard from you in a while…" is the `silent_turn_reminder` attachment, whose
-// model gate the tri-state CLAUDE_CODE_SILENT_TURN_REMINDER overrides ("0" is off); "The task tools haven't been used
-// recently…" is the `task_reminder` attachment (and `todo_reminder` beside it), skipped while
-// CLAUDE_CODE_TODO_REMINDER_MODE is "off" (it takes "baseline" or "off"). The Task tools themselves stay on
-// (CHECKLIST_ENV): a child's checklist is still read off its card on the board. A top-level conversation keeps both.
-const SPAWNED_CHILD_ENV = { CLAUDE_CODE_SILENT_TURN_REMINDER: "0", CLAUDE_CODE_TODO_REMINDER_MODE: "off" } as const;
+// The CLI's nudges to a person-facing session, off where no person reads along: a spawned child (TurnSpec.spawnDepth above
+// 0), whose parent reads only its final report, and an unattended turn (TurnPolicy.unattended: an automation, a loop, a
+// scheduled run, a benchmark), whose prompt says nobody is watching. Both were found on children's requests (2026-12-01),
+// named in the bundled CLI 2.1.332: "The user hasn't heard from you in a while…" is the `silent_turn_reminder`
+// attachment, whose model gate the tri-state CLAUDE_CODE_SILENT_TURN_REMINDER overrides ("0" is off); "The task tools
+// haven't been used recently…" is the `task_reminder` attachment (and `todo_reminder` beside it), skipped while
+// CLAUDE_CODE_TODO_REMINDER_MODE is "off" (it takes "baseline" or "off"). An unattended 90-minute benchmark turn got 50 of
+// the first and 55 of the second (2026-12-02, LHTB chess-mate) under a prompt saying nobody was watching. The Task tools
+// themselves stay on (CHECKLIST_ENV): a child's checklist is still read off its card on the board. A top-level turn a
+// person can watch keeps both.
+const UNWATCHED_ENV = { CLAUDE_CODE_SILENT_TURN_REMINDER: "0", CLAUDE_CODE_TODO_REMINDER_MODE: "off" } as const;
 
-// What a turn's CLI pins for how deep its conversation sits under the spawns above it (TurnSpec.spawnDepth).
-export const spawnedChildEnv = (spawnDepth: number | undefined): Readonly<Record<string, string>> => ((spawnDepth ?? 0) > 0 ? SPAWNED_CHILD_ENV : {});
+// What a turn's CLI pins for whether a person reads along: how deep its conversation sits under the spawns above it
+// (TurnSpec.spawnDepth), and whether the turn runs unattended (TurnPolicy.unattended).
+export const unwatchedEnv = (spawnDepth: number | undefined, unattended: boolean): Readonly<Record<string, string>> =>
+    (spawnDepth ?? 0) > 0 || unattended ? UNWATCHED_ENV : {};

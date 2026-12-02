@@ -8,6 +8,7 @@ import type { PdfReading } from "../pdf-pages.js";
 import type { ImageReading, LocalReaders } from "../readers.js";
 import { tokenOf } from "../tokens.js";
 import { createReadingMemo, emptyTally, maskingShield, watchingShield } from "../gateway/request-shield.js";
+import { createSentForms, sentScope } from "../gateway/sent-forms.js";
 import type { ShieldBinary } from "../gateway/shield-types.js";
 
 // What an image or a PDF bound for an untrusted provider becomes: masked, an image goes with what the reader finds in
@@ -298,4 +299,71 @@ test("a request keeps the first of each token for the log, and no more than the 
     expect(tally.replacements).toHaveLength(PRIVACY_REPLACEMENTS_MAX);
     expect(new Set(tally.replacements.map((each) => each.token)).size).toBe(PRIVACY_REPLACEMENTS_MAX);
     expect(tally.replacements[0]).toEqual({ token: tokenOf("EMAIL", 1), class: "email", excerpt: `write to ${tokenOf("EMAIL", 1)}` });
+});
+
+// What a conversation already sent a provider goes again as it went (sent-forms.ts): on 2026-12-02 a name the vault
+// learned mid-conversation re-masked a file listing the provider had read minutes before, and the next request missed
+// the provider's cache back to its instructions. Each test first shows the vault's new value masked where nothing was
+// sent before, so a pass is never a value the masker failed to find.
+describe("sent as sent", () => {
+    const NAME = "Qzarnwick Teodorski";
+    const setup = () => {
+        const { privacyShield } = privacySliceFake();
+        const masker = createMasker({
+            vault: privacyShield.vault,
+            policy: { classes: ["person-name", "national-id"], allow: [], names: "dictionary" },
+            memo: createMaskMemo(),
+        });
+        const forms = createSentForms();
+        const request = (conversationId: string, provider = "claude", reader: LocalReaders = readers(undefined)) => {
+            const given = new Set<string>();
+            const shield = maskingShield({ masker, readers: reader, readings: createReadingMemo(), images: "mask", tally: emptyTally(), given, sent: sentScope(forms, conversationId, provider) });
+            return { shield, given };
+        };
+        return { vault: privacyShield.vault, request };
+    };
+
+    test("a string a conversation already sent goes as it went after the vault learns a value in it, and anywhere else masked", async () => {
+        const { vault, request } = setup();
+        const text = `call summary, ${NAME}, final`;
+        expect(await request("c1").shield.mask(text)).toBe(text);
+        await vault.load();
+        vault.tokenFor(NAME, "person-name");
+        expect(await request("c1").shield.mask(text)).toBe(text);
+        // The same string in another conversation, or to another provider in this one, is masked with what the vault knows.
+        expect(await request("c2").shield.mask(text)).not.toContain(NAME);
+        expect(await request("c1", "codex").shield.mask(text)).not.toContain(NAME);
+        // A new string in the conversation that sent the old one is masked in full too.
+        expect(await request("c1").shield.mask(`${NAME} called back`)).not.toContain(NAME);
+    });
+
+    test("re-sent, a string's tokens are given again, so the reply may still write them back", async () => {
+        const { request } = setup();
+        const text = `PESEL ${PESEL}`;
+        const first = await request("c1").shield.mask(text);
+        expect(first).toBe(`PESEL ${NATIONAL_ID_1}`);
+        const again = request("c1");
+        expect(await again.shield.mask(text)).toBe(first);
+        expect([...again.given]).toEqual(["NATIONAL_ID_1"]);
+    });
+
+    test("a painted image a conversation already sent goes as the same bytes after the vault learns more in it, its tokens given again", async () => {
+        const { vault, request } = setup();
+        const reader = readers(`PESEL ${PESEL} ${NAME}`);
+        const image = { mediaType: "image/png", data: await page() };
+        const first = await request("c1", "claude", reader).shield.image(image);
+        await vault.load();
+        vault.tokenFor(NAME, "person-name");
+        const again = request("c1", "claude", reader);
+        expect(await again.shield.image(image)).toEqual(first);
+        expect([...again.given]).toEqual(["NATIONAL_ID_1"]);
+        // Elsewhere the name the vault learned is painted over too, so the picture differs.
+        const elsewhere = request("c2", "claude", reader);
+        expect(await elsewhere.shield.image(image)).not.toEqual(first);
+        expect([...elsewhere.given].sort()).toEqual(["NATIONAL_ID_1", "PERSON_1"]);
+    });
+
+    test("without a conversation to name, nothing is kept and every request is masked afresh", () => {
+        expect(sentScope(createSentForms(), undefined, "claude")).toBeUndefined();
+    });
 });

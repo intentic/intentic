@@ -4,6 +4,7 @@ import { mkdtemp, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { sleep } from "@intentic/base/async";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import { opt } from "../../src/opt.js";
@@ -123,6 +124,9 @@ const { values } = parseArgs({
         image: { type: "string" },
         dev: { type: "string" },
         report: { type: "string" },
+        // Every model request the Intentic arm sends, saved whole beside an index of what each was charged (capture.py),
+        // in `<prefix>-capture` beside the job: for finding where a conversation's prompt stopped matching the cache.
+        capture: { type: "boolean", default: false },
     },
 });
 
@@ -182,6 +186,28 @@ const ensureEgress = async (): Promise<void> => {
     await docker(["network", "connect", EGRESS_NETWORK, EGRESS_PROXY]);
 };
 
+const CAPTURE = "harbor-capture";
+const CAPTURE_IMAGE = "mitmproxy/mitmproxy:12.3.1";
+const CAPTURE_CA = "/home/mitmproxy/.mitmproxy/mitmproxy-ca-cert.pem";
+
+// The request capture (capture.py): mitmdump on the egress network, sending everything on through the egress proxy, so a
+// captured box still reaches the model's API and nothing else. Answers its certificate's path here, for the box to trust.
+const startCapture = async (): Promise<string> => {
+    await dockerOk(["rm", "-f", CAPTURE]);
+    await docker(["pull", "-q", CAPTURE_IMAGE]);
+    const upstream = `upstream:http://${EGRESS_PROXY}:3128`;
+    await docker(["create", "--name", CAPTURE, "--network", EGRESS_NETWORK, CAPTURE_IMAGE, "mitmdump", "--mode", upstream, "--listen-port", "8080", "-s", "/home/mitmproxy/capture.py"]);
+    await docker(["cp", join(import.meta.dirname, "capture.py"), `${CAPTURE}:/home/mitmproxy/capture.py`]);
+    await docker(["start", CAPTURE]);
+    await docker(["exec", "-u", "0", CAPTURE, "sh", "-c", "mkdir -p /capture && chmod 777 /capture"]);
+    for (let attempt = 0; attempt < 60 && !(await dockerOk(["exec", CAPTURE, "test", "-f", CAPTURE_CA])); attempt += 1) {
+        await sleep(500);
+    }
+    const ca = join(await mkdtemp(join(tmpdir(), "harbor-capture-")), "ca.pem");
+    await docker(["cp", `${CAPTURE}:${CAPTURE_CA}`, ca]);
+    return ca;
+};
+
 // The arm's agent in a job config file: the one way to give it the suite's time limit (override_timeout_sec), which
 // Harbor's command line has no flag for and drops when `-a` names the agent.
 const agentConfig = async (arm: ArmName): Promise<string> => {
@@ -191,9 +217,10 @@ const agentConfig = async (arm: ArmName): Promise<string> => {
     return file;
 };
 
-const runArm = async (arm: ArmName, token: string, proxy: string | undefined): Promise<number> => {
+const runArm = async (arm: ArmName, token: string, proxy: string | undefined, captureCa: string | undefined): Promise<number> => {
     const spec = ARMS[arm];
-    const extra = arm === "intentic" ? [...(values.image === undefined ? [] : ["--ak", `image=${values.image}`]), ...(values.dev === undefined ? [] : ["--ak", `dev=${values.dev}`])] : [];
+    const intentic = { image: values.image, dev: values.dev, capture_ca: captureCa };
+    const extra = arm === "intentic" ? Object.entries(intentic).flatMap(([key, value]) => (value === undefined ? [] : ["--ak", `${key}=${value}`])) : [];
     // Asked to hold on a flag: Harbor's own agent through the CLI's own switch, the bridged ones through their option.
     const asking = values["ask-on-flag"] ? (arm === "claude-code" ? ["--ae", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1"] : ["--ak", "ask_on_flag=true"]) : [];
     const proxyEnv = proxy === undefined ? {} : { http_proxy: proxy };
@@ -249,15 +276,23 @@ if (values.report !== undefined) {
     if (arms.some((arm) => arm !== "claude-code")) {
         await ensureEgress();
     }
+    if (values.capture && arms.some((arm) => arm !== "intentic")) {
+        throw new Error("--capture covers the intentic arm alone");
+    }
+    const captureCa = values.capture ? await startCapture() : undefined;
     const proxy = values.direct || suite.direct === true ? undefined : await ensureAptCache();
     // Arms started at once can trip over each other fetching the same new tasks into Harbor's cache: an arm whose Harbor
     // fails before it has made its job folder (seen once, on the pilot's second batch) is started once more.
     const started = async (arm: ArmName): Promise<number> => {
-        const code = await runArm(arm, token, proxy);
+        const code = await runArm(arm, token, proxy, captureCa);
         const made = (await stat(join(values.jobs, `${prefix}-${arm}`)).catch(undefinedIfMissing)) !== undefined;
-        return code === 0 || made ? code : runArm(arm, token, proxy);
+        return code === 0 || made ? code : runArm(arm, token, proxy, captureCa);
     };
     const codes = await Promise.all(arms.map(started));
+    if (captureCa !== undefined) {
+        await docker(["cp", `${CAPTURE}:/capture/.`, join(values.jobs, `${prefix}-capture`)]);
+        await dockerOk(["rm", "-f", CAPTURE]);
+    }
     arms.forEach((arm, at) => process.stderr.write(`${arm}: harbor exited ${codes[at]}\n`));
     process.stdout.write(`\n${await report(values.jobs, [prefix], arms)}\n`);
 }

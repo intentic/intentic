@@ -44,6 +44,8 @@ DEFAULT_MODEL = "claude-opus-5-5"
 # task without internet joins it and reaches the model's API and nothing else, as Harbor's own Claude Code does there.
 EGRESS_NETWORK = "harbor-egress"
 EGRESS_PROXY = "http://harbor-egress-proxy:3128"
+# The request capture (harbor-bench.ts --capture, capture.py), on EGRESS_NETWORK in front of EGRESS_PROXY.
+CAPTURE_PROXY = "http://harbor-capture:8080"
 PROXY_ENV = {"HTTPS_PROXY": EGRESS_PROXY, "https_proxy": EGRESS_PROXY, "HTTP_PROXY": EGRESS_PROXY, "http_proxy": EGRESS_PROXY, "NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1"}
 # Claude Code's managed settings, which outrank every other settings file and hold under bypassPermissions: what Harbor's
 # own Claude Code gets as --disallowedTools when the task's network is restricted (WebSearch runs on the provider's side,
@@ -72,6 +74,10 @@ class BridgedOptions(AgentOptions):
     ask_on_flag: bool = Field(
         default=False,
         description="Hold a turn the provider's safety classifier stops, instead of going on with the CLI's fallback model as a bare Claude Code does.",
+    )
+    capture_ca: str | None = Field(
+        default=None,
+        description="Intentic only: the request capture's certificate (harbor-bench.ts --capture). The box sends its model requests through the capture and reaches nothing else, whatever the task's network.",
     )
 
 
@@ -173,7 +179,7 @@ class _BridgedAgent(BaseAgent):
             self._close_bridge()
             try:
                 await asyncio.wait_for(self._harvest(context), HARVEST_SEC)
-            except (asyncio.TimeoutError, Exception) as error:  # noqa: BLE001 - the stop itself must still go through
+            except Exception as error:  # noqa: BLE001 - a timeout or any failure: the stop itself must still go through
                 self.logger.warning("could not read what the stopped agent spent: %r", error)
             context.metadata = {**(context.metadata or {}), "stopped_at_limit": True}
             await self._discard()
@@ -235,7 +241,9 @@ class IntenticAgent(_BridgedAgent):
             args += ["--dev", options.dev]
         if options.ask_on_flag:
             args += ["--ask-on-flag"]
-        if self._offline:
+        if options.capture_ca:
+            args += ["--network", EGRESS_NETWORK, "--proxy", CAPTURE_PROXY, "--ca", options.capture_ca]
+        elif self._offline:
             args += ["--network", EGRESS_NETWORK, "--proxy", EGRESS_PROXY]
         self._stderr = (self.logs_dir / "intentic-turn.stderr.log").open("wb")
         self._process = await asyncio.create_subprocess_exec(
@@ -307,6 +315,7 @@ class IntenticAgent(_BridgedAgent):
         context.metadata = {
             **(context.metadata or {}),
             "intentic_version": report.get("version"),
+            "experiments": report.get("experiments"),
             "turn_done": report.get("done"),
             "turn_wall_ms": report.get("wallMs"),
             "conversations": report.get("conversations"),

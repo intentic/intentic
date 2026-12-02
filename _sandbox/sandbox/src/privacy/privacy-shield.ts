@@ -19,6 +19,7 @@ import type { PrivacyVault } from "./privacy-vault.js";
 import type { LocalReaders } from "./readers.js";
 import type { GatewaySession, SessionTokens } from "./gateway/session-token.js";
 import { createReadingMemo, type ReadingMemo } from "./gateway/request-shield.js";
+import { createSentForms, type SentForms } from "./gateway/sent-forms.js";
 import { distinctFinds, paintRegions, readingText, regionsFor } from "./image-mask.js";
 import { documentWords } from "./pdf-pages.js";
 import { TOKEN_LABEL, TOKEN_SOURCE } from "./tokens.js";
@@ -132,6 +133,8 @@ export interface PrivacyShield {
     readonly images: PrivacyImageArchive;
     readonly readers: LocalReaders;
     readonly readings: ReadingMemo;
+    // What each conversation's requests already sent each provider, re-sent as it went (sent-forms.ts).
+    readonly sent: SentForms;
     readonly tokens: SessionTokens;
     // The local name model when installed, whatever the policy asks for: what a scan for leaks reads names with.
     readonly recognizer: () => Promise<EntityRecognizer | undefined>;
@@ -214,6 +217,7 @@ const labelOf = (kind: PersonalDataClass): string => TOKEN_LABEL[kind].toLowerCa
 export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
     const memo = createMaskMemo();
     const readings = createReadingMemo();
+    const sent = createSentForms();
     const warn = deps.warn ?? (() => undefined);
     const note = (line: EgressNote): void => noteEgress(deps.ledger, line, warn);
     const masker = async (policy: PrivacyShieldPolicy): Promise<Masker> =>
@@ -454,6 +458,7 @@ export const createPrivacyShield = (deps: PrivacyShieldDeps): PrivacyShield => {
         images: deps.images,
         readers: deps.readers,
         readings,
+        sent,
         tokens: deps.tokens,
         recognizer: deps.recognizer,
     };

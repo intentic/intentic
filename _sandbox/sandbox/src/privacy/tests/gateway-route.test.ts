@@ -150,6 +150,22 @@ describe("masking for an untrusted provider", () => {
         expect(provider.seen[0]?.body).toBe(provider.seen[1]?.body);
     });
 
+    // 2026-12-02: a name learned mid-conversation re-masked what the provider had already read, and the next request
+    // missed its cache back to the instructions (sent-forms.ts).
+    test("what the conversation already sent goes again as it went after the vault learns a value in it, and new text is masked with it", async () => {
+        const learned = "Qzarnwick Teodorski";
+        const { fake, provider, send } = await harness({ mode: "on" }, "claude");
+        const listing = `call summary, ${learned}, final`;
+        await send("/v1/messages", request(listing));
+        await fake.privacyShield.vault.load();
+        fake.privacyShield.vault.tokenFor(learned, "person-name");
+        await send("/v1/messages", request(listing));
+        await send("/v1/messages", request(`${learned} called back`));
+        expect(provider.seen[0]?.body).toContain(learned);
+        expect(provider.seen[1]?.body).toBe(provider.seen[0]?.body);
+        expect(provider.seen[2]?.body).not.toContain(learned);
+    });
+
     test("a request on a path no walker knows is refused, not sent as it came", async () => {
         const { provider, send, fake } = await harness({ mode: "on" }, "claude");
         const response = await send("/v1/unknown", { text: `PESEL ${PESEL}` });

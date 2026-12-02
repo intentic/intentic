@@ -67,7 +67,7 @@ import { defaultQuery, promptInput, type QueryFn, streamSdk, type TurnPosture } 
 import { checklistCloseHooks } from "../checklist-close.js";
 import { heldChildrenHooks } from "../../subagents/held-children-close.js";
 import { commandNotesHooks, commandWire } from "../command-turn.js";
-import { PINNED_ENV, refusalEnv, spawnedChildEnv } from "./pinned-env.js";
+import { PINNED_ENV, refusalEnv, unwatchedEnv } from "./pinned-env.js";
 import { reviewHooks, reviewTurn } from "./review-findings.js";
 import { turnCheckHooks } from "../turn-checks.js";
 import { catchUpHooks, stopCatchUp } from "../main-catch-up.js";
@@ -255,8 +255,8 @@ const turnEnv = (request: HarnessRequest) => ({
     // The CLI features the prompt and the chat depend on, and whether a safety stop may swap the model (pinned-env.ts).
     ...PINNED_ENV,
     ...refusalEnv(request.policy.safeguardFallback === true),
-    // A spawned child's CLI leaves out the nudges written for a person reading along (pinned-env.ts).
-    ...spawnedChildEnv(request.spec.spawnDepth),
+    // A spawned child's or an unattended turn's CLI leaves out the nudges written for a person reading along (pinned-env.ts).
+    ...unwatchedEnv(request.spec.spawnDepth, request.policy.unattended === true),
     // Where tmux-run talks to tmux: the daemon's namespace, not the turn's, so it starts a server there if
     // needed. A fenced turn's sandbox has a tmux server of its own instead, and its own temp and log dirs.
     ...anchorEnv(request.spec.isolation?.anchor),

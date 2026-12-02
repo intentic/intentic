@@ -29,7 +29,8 @@ export type ImageVerdict = "keep" | { readonly text: string } | { readonly image
 export type DocumentVerdict = "keep" | { readonly text: string } | { readonly document: ShieldBinary };
 
 export interface RequestShield {
-    // One string bound for the provider, masked. The same input gives the same output for as long as the vault holds,
+    // One string bound for the provider, masked. The same input gives the same output across one conversation's requests
+    // to one provider, whatever the vault learns meanwhile (sent-forms.ts), and otherwise for as long as the vault holds:
     // which is what keeps a provider's prompt cache and a signed transcript stable across requests.
     readonly mask: (text: string) => Promise<string>;
     // A string the provider itself wrote (its replies, the calls it made), on its way back to it: what the vault holds

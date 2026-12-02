@@ -11,6 +11,7 @@ import { isRecord, isText, type Json, toJson } from "./protocols/walk.js";
 import type { Masker } from "../masker.js";
 import { noteCoinedCall } from "./coined-calls.js";
 import { emptyTally, maskingShield, watchingShield } from "./request-shield.js";
+import { sentScope } from "./sent-forms.js";
 import type { GatewaySession } from "./session-token.js";
 import type { RestoreText, ShieldTally } from "./shield-types.js";
 
@@ -215,6 +216,7 @@ export const createGatewayRoute = ({ shield, warn, fetch: send = fetch }: Gatewa
                               tally,
                               given,
                               archive: shield.images,
+                              sent: sentScope(shield.sent, session.conversationId, session.provider),
                           })
                         : watchingShield({ masker, tally, images: policy.images });
                     const shielded = await shieldRequest(protocol, parsed, walker);

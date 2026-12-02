@@ -408,8 +408,9 @@ test("a spawned child's turn tells the CLI to write five-minute cache entries, a
 });
 
 // "The user hasn't heard from you in a while…" and "The task tools haven't been used recently…" reached children nobody
-// reads along with (2026-12-01); a conversation nobody spawned keeps both, whatever the credential.
-test("a spawned child's turn switches off the CLI's silent-turn and task reminders, and a top-level turn does not", async () => {
+// reads along with (2026-12-01) and an unattended benchmark turn 105 times in 90 minutes (2026-12-02); a top-level turn a
+// person can watch keeps both, whatever the credential.
+test("a spawned child's or an unattended turn switches off the CLI's silent-turn and task reminders, and a watched top-level turn does not", async () => {
     const captured: Options[] = [];
     const capture: QueryFn = async function* (args) {
         captured.push(args.options);
@@ -417,14 +418,23 @@ test("a spawned child's turn switches off the CLI's silent-turn and task reminde
         yield { type: "result", subtype: "success" } as SDKMessage;
     };
 
-    await collect({ ...request, spec: { ...request.spec, spawnDepth: 2 } }, capture);
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_SILENT_TURN_REMINDER"]).toBe("0");
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_TODO_REMINDER_MODE"]).toBe("off");
-    // The checklist tools stay on for a child: only the nudge to use them goes.
-    expect(captured.at(-1)?.env?.["CLAUDE_CODE_ENABLE_TASKS"]).toBe("1");
+    for (const unwatched of [
+        { ...request, spec: { ...request.spec, spawnDepth: 2 } },
+        { ...request, spec: { ...request.spec, spawnDepth: 0 }, policy: { ...request.policy, unattended: true } },
+    ]) {
+        await collect(unwatched, capture);
+        expect(captured.at(-1)?.env?.["CLAUDE_CODE_SILENT_TURN_REMINDER"]).toBe("0");
+        expect(captured.at(-1)?.env?.["CLAUDE_CODE_TODO_REMINDER_MODE"]).toBe("off");
+        // The checklist tools stay on: only the nudge to use them goes.
+        expect(captured.at(-1)?.env?.["CLAUDE_CODE_ENABLE_TASKS"]).toBe("1");
+    }
 
-    for (const spec of [{ ...request.spec, spawnDepth: 0 }, request.spec]) {
-        await collect({ ...request, spec }, capture);
+    for (const watched of [
+        { ...request, spec: { ...request.spec, spawnDepth: 0 } },
+        request,
+        { ...request, policy: { ...request.policy, unattended: false } },
+    ]) {
+        await collect(watched, capture);
         expect(captured.at(-1)?.env?.["CLAUDE_CODE_SILENT_TURN_REMINDER"]).toBe(ambient("CLAUDE_CODE_SILENT_TURN_REMINDER"));
         expect(captured.at(-1)?.env?.["CLAUDE_CODE_TODO_REMINDER_MODE"]).toBe(ambient("CLAUDE_CODE_TODO_REMINDER_MODE"));
     }

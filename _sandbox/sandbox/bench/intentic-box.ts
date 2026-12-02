@@ -49,6 +49,8 @@ export interface BoxOptions {
     readonly files?: readonly { readonly from: string; readonly to: string }[] | undefined;
     // A dev snapshot (ademark/dev-overlay.ts) whose dists replace the image's own.
     readonly dev?: string | undefined;
+    // Laid over the box's settings, after every experiment is held at its switch (heldAtSwitch): a bench measuring one
+    // names its holdout here.
     readonly settings?: Readonly<Record<string, SettingValue>> | undefined;
     // A folder copied in as the workspace root, the way a folder opened in the desktop app is.
     readonly workspace?: string | undefined;
@@ -76,12 +78,24 @@ export interface BoxTurn {
 
 export interface IntenticBox {
     readonly name: string;
+    // Each per-conversation experiment's switch and holdout as the box runs them, for a bench's receipt.
+    readonly experiments: Readonly<Record<string, Json>>;
     readonly daemon: (method: "GET" | "POST", path: string, body?: RouteBody) => Promise<string>;
     readonly fleet: () => Promise<AgentSummary[]>;
     // One prompt in a new chat, until the turn and everything it started have ended (or the cap).
     readonly sendTurn: (conversationId: string, prompt: string, options: TurnOptions) => Promise<BoxTurn>;
     readonly stop: () => Promise<void>;
 }
+
+const HOLDOUT = "Holdout";
+
+// Every per-conversation A/B experiment held at its switch. A holdout of 0 draws no arm (src/agent/run/decide/
+// experiments.ts armOf), so every conversation in the box runs the configuration the switches name, rather than the arms
+// its id hashes to: until 2026-12-02 each bench run was a new conversation in a random mix of them (six LHTB trials ran at
+// least three different system prompts), which no comparison between arms can tell from the arm itself. Found by name, so
+// an experiment added later is held too.
+const heldAtSwitch = (current: Readonly<Record<string, Json>>): Record<string, SettingValue> =>
+    Object.fromEntries(Object.keys(current).filter((key) => key.endsWith(HOLDOUT)).map((key) => [key, 0]));
 
 // The assistant text a frame of the attach stream carries, if any: a patched row, or the transcript an attach opens with.
 const assistantText = (frame: string): string | undefined => {
@@ -153,11 +167,18 @@ const boxClient = (name: string) => {
         return false;
     };
 
-    // POST /settings writes the settings whole, so the current ones are read, the pinned keys laid over, and all written back.
-    const pinSettings = async (settings: Readonly<Record<string, SettingValue>>): Promise<void> => {
+    // POST /settings writes the settings whole, so the current ones are read, the pinned keys laid over, and all written
+    // back. Answers each experiment's switch and holdout as written.
+    const pinSettings = async (settings: Readonly<Record<string, SettingValue>>): Promise<Readonly<Record<string, Json>>> => {
         const current: Readonly<Record<string, Json>> = JSON.parse(await exec(name, ["curl", "-sf", `${DAEMON}/settings`]));
-        const body = JSON.stringify({ ...current, ...settings });
-        await exec(name, ["curl", "-sf", "-X", "POST", `${DAEMON}/settings`, "-H", "content-type: application/json", "-d", body]);
+        const pinned = { ...current, ...heldAtSwitch(current), ...settings };
+        await exec(name, ["curl", "-sf", "-X", "POST", `${DAEMON}/settings`, "-H", "content-type: application/json", "-d", JSON.stringify(pinned)]);
+        return Object.fromEntries(
+            Object.keys(heldAtSwitch(current)).flatMap((holdout) => {
+                const toggle = holdout.slice(0, -HOLDOUT.length);
+                return [...(toggle in pinned ? [[toggle, pinned[toggle] ?? null]] : []), [holdout, pinned[holdout] ?? null]];
+            }),
+        );
     };
 
     return { daemon, fleet, attach, settle, pinSettings };
@@ -196,9 +217,7 @@ export const startBox = async (options: BoxOptions): Promise<IntenticBox> => {
     if (!ready) {
         throw new Error(`the Intentic daemon in ${name} never reported ready`);
     }
-    if (options.settings !== undefined) {
-        await pinSettings(options.settings);
-    }
+    const experiments = await pinSettings(options.settings ?? {});
 
     const sendTurn = async (conversationId: string, prompt: string, { model, effort, capMs, quietMs, ...flags }: TurnOptions): Promise<BoxTurn> => {
         const started = Date.now();
@@ -223,5 +242,5 @@ export const startBox = async (options: BoxOptions): Promise<IntenticBox> => {
         return { done: first.ended && settled, answer: last.answer ?? first.answer, wallMs: Date.now() - started };
     };
 
-    return { name, daemon, fleet, sendTurn, stop: () => removeBox(name, options.volumePrefix) };
+    return { name, experiments, daemon, fleet, sendTurn, stop: () => removeBox(name, options.volumePrefix) };
 };
