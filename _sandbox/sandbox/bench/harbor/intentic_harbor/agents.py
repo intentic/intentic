@@ -21,6 +21,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import tempfile
 import time
 from pathlib import Path
@@ -39,6 +40,18 @@ HARBOR_DIR = Path(__file__).resolve().parent.parent
 SANDBOX_DIR = HARBOR_DIR.parent.parent
 SHIM = HARBOR_DIR / "taskenv.mjs"
 DEFAULT_MODEL = "claude-opus-5-5"
+# The internal network and its one way out (egress-proxy.Dockerfile, started by harbor-bench.ts): an agent container for a
+# task without internet joins it and reaches the model's API and nothing else, as Harbor's own Claude Code does there.
+EGRESS_NETWORK = "harbor-egress"
+EGRESS_PROXY = "http://harbor-egress-proxy:3128"
+PROXY_ENV = {"HTTPS_PROXY": EGRESS_PROXY, "https_proxy": EGRESS_PROXY, "HTTP_PROXY": EGRESS_PROXY, "http_proxy": EGRESS_PROXY, "NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1"}
+# Claude Code's managed settings, which outrank every other settings file and hold under bypassPermissions: what Harbor's
+# own Claude Code gets as --disallowedTools when the task's network is restricted (WebSearch runs on the provider's side,
+# so a closed network alone does not stop it).
+MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json"
+NO_WEB_TOOLS = json.dumps({"permissions": {"deny": ["WebSearch", "WebFetch"]}})
+# How long a trial Harbor stopped at its time limit has to say what it spent before its container goes.
+HARVEST_SEC = 120
 
 PREAMBLE = """You are solving a task on a separate machine: the task environment, a Linux container. Your own workspace is NOT that machine; use it only as scratch space. Everything the task asks for (files, installed packages, running services, build outputs) must end up in the task environment, because the grader runs its tests there after you finish.
 
@@ -96,12 +109,17 @@ class _BridgedAgent(BaseAgent):
     """
 
     options_model = BridgedOptions
-    capabilities = AgentCapabilities(reasoning_effort=True)
+    # native_web_tools: Harbor turns them off (options.disable_web_search) for a task whose network is restricted, as it
+    # does for its own Claude Code; run() applies that before the prompt goes.
+    capabilities = AgentCapabilities(reasoning_effort=True, native_web_tools=True)
     # Booting an Intentic box takes one to three minutes on a loaded machine.
     DEFAULT_SETUP_TIMEOUT_SEC = 900.0
 
     _folder: Path | None = None
     _bridge: Bridge | None = None
+    # The task's environment has no internet: the agent's container joins EGRESS_NETWORK (decided at setup, when the
+    # container is made; the environment's baseline policy is the one its phases run under for every task that ships).
+    _offline: bool = False
 
     def version(self) -> str | None:
         return None
@@ -126,6 +144,7 @@ class _BridgedAgent(BaseAgent):
 
     async def setup(self, environment: BaseEnvironment) -> None:
         self.logs_dir.mkdir(parents=True, exist_ok=True)
+        self._offline = _offline(environment)
         self._folder = Path(tempfile.mkdtemp(prefix="harbor-taskenv-"))
         # `--ae http_proxy=…` reaches Harbor's own agents' commands in the task container; the bridge passes it on the same
         # way, so every arm's commands see the same network. Read from --ae alone, never from this process's environment.
@@ -141,8 +160,24 @@ class _BridgedAgent(BaseAgent):
 
     async def run(self, instruction: str, environment: BaseEnvironment, context: AgentContext) -> None:
         started = time.monotonic()
+        wall_ms: int | None = None
+        options: BridgedOptions = self.options  # type: ignore[assignment]
         try:
+            if options.disable_web_search:
+                await self._deny_web_tools()
             await self._run_bridged(PREAMBLE + instruction, context)
+        except asyncio.CancelledError:
+            # Harbor's time limit (a task that runs until it, or a turn that overran): the work in the task's environment
+            # stands and is graded, so what the agent spent is read before its container goes, not lost with it.
+            wall_ms = int((time.monotonic() - started) * 1000)
+            self._close_bridge()
+            try:
+                await asyncio.wait_for(self._harvest(context), HARVEST_SEC)
+            except (asyncio.TimeoutError, Exception) as error:  # noqa: BLE001 - the stop itself must still go through
+                self.logger.warning("could not read what the stopped agent spent: %r", error)
+            context.metadata = {**(context.metadata or {}), "stopped_at_limit": True}
+            await self._discard()
+            raise
         except BaseException:
             await self._discard()
             raise
@@ -152,13 +187,22 @@ class _BridgedAgent(BaseAgent):
                 **(context.metadata or {}),
                 "bridge_calls": getattr(self, "bridge_calls", 0),
                 "bridge_ms": getattr(self, "bridge_ms", 0),
-                "agent_wall_ms": int((time.monotonic() - started) * 1000),
+                "agent_wall_ms": wall_ms if wall_ms is not None else int((time.monotonic() - started) * 1000),
+                "offline": self._offline,
+                "web_tools": not options.disable_web_search,
             }
 
     async def _prepare(self, folder: Path) -> None:
         raise NotImplementedError
 
     async def _run_bridged(self, prompt: str, context: AgentContext) -> None:
+        raise NotImplementedError
+
+    async def _deny_web_tools(self) -> None:
+        raise NotImplementedError
+
+    async def _harvest(self, context: AgentContext) -> None:
+        """Stops the agent at Harbor's time limit and fills ``context`` with what it spent."""
         raise NotImplementedError
 
     async def _discard(self) -> None:
@@ -191,6 +235,8 @@ class IntenticAgent(_BridgedAgent):
             args += ["--dev", options.dev]
         if options.ask_on_flag:
             args += ["--ask-on-flag"]
+        if self._offline:
+            args += ["--network", EGRESS_NETWORK, "--proxy", EGRESS_PROXY]
         self._stderr = (self.logs_dir / "intentic-turn.stderr.log").open("wb")
         self._process = await asyncio.create_subprocess_exec(
             *args, cwd=SANDBOX_DIR, env={**os.environ, "CLAUDE_CODE_OAUTH_TOKEN": self._token()},
@@ -208,6 +254,20 @@ class IntenticAgent(_BridgedAgent):
             if "error" in report:
                 raise RuntimeError(f"intentic-turn.ts: {report['error']}")
 
+    async def _deny_web_tools(self) -> None:
+        await _docker("exec", "-i", self._name, "sh", "-c", f"mkdir -p {os.path.dirname(MANAGED_SETTINGS)} && cat > {MANAGED_SETTINGS}", stdin=NO_WEB_TOOLS.encode())
+
+    async def _read_report(self) -> dict[str, Any]:
+        process = self._process
+        assert process is not None and process.stdout is not None
+        report: dict[str, Any] = {}
+        while not report:
+            line = await process.stdout.readline()
+            if not line:
+                raise RuntimeError(f"intentic-turn.ts printed no result (see {self._stderr.name})")
+            report = _json_line(line.decode(errors="replace"))
+        return report
+
     async def _run_bridged(self, prompt: str, context: AgentContext) -> None:
         process = self._process
         assert process is not None and process.stdin is not None and process.stdout is not None
@@ -216,17 +276,30 @@ class IntenticAgent(_BridgedAgent):
         process.stdin.close()
         # The result line comes as soon as the work has settled; the CLI then copies the box's records into the trial's
         # logs and removes the box by itself, while Harbor grades, so that cleanup is not counted as the agent's time.
-        report: dict[str, Any] = {}
-        while not report:
-            line = await process.stdout.readline()
-            if not line:
-                raise RuntimeError(f"intentic-turn.ts printed no result (see {self._stderr.name})")
-            report = _json_line(line.decode(errors="replace"))
+        report = await self._read_report()
         self._reaper = asyncio.ensure_future(self._reap())
         if "error" in report:
             raise RuntimeError(f"intentic-turn.ts: {report['error']}")
+        self._fill(report, context)
+
+    async def _harvest(self, context: AgentContext) -> None:
+        # SIGTERM tells intentic-turn.ts to stop the turn and every child in the box, then report as it would have at the
+        # end, copy the box's records and remove the box; it is waited for, so the records land before the box goes.
+        process = self._process
+        if process is None or process.returncode is not None:
+            return
+        process.send_signal(signal.SIGTERM)
+        report = await self._read_report()
+        if "error" not in report:
+            self._fill(report, context)
+        await process.wait()
+        self._stderr.close()
+
+    def _fill(self, report: dict[str, Any], context: AgentContext) -> None:
         usage = report.get("usage") or {}
-        context.cost_usd = report.get("costUsd")
+        # A turn stopped at the limit ended without the CLI's result, the only thing that prices a turn: the daemon counts
+        # its tokens but files no cost for it ("unpriced"), so a cost read then would be the part before the stop, or 0.
+        context.cost_usd = None if report.get("stoppedAtLimit") else report.get("costUsd")
         if usage:
             context.n_input_tokens = usage["input"] + usage["cacheWrite"] + usage["cacheRead"]
             context.n_cache_tokens = usage["cacheRead"]
@@ -242,6 +315,7 @@ class IntenticAgent(_BridgedAgent):
             "models": usage.get("models"),
             "fell_back_to": _fallback_models(_model_id(self.model_name), usage.get("models") or {}),
             "flagged": report.get("flagged"),
+            "compactions": usage.get("compactions"),
         }
 
     async def _reap(self) -> None:
@@ -281,8 +355,9 @@ class BareClaudeBridgedAgent(_BridgedAgent):
             "--dangerously-skip-permissions",
         ]
         refusal = ["-e", "CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK=1"] if options.ask_on_flag else []
+        network = ["--network", EGRESS_NETWORK, *[arg for name, value in PROXY_ENV.items() for arg in ("-e", f"{name}={value}")]] if self._offline else []
         await _docker(
-            "create", "-i", "--name", self._name, "--init", "-u", "node", "-w", "/home/node",
+            "create", "-i", "--name", self._name, "--init", "-u", "node", "-w", "/home/node", *network,
             "-v", f"{folder / 'bridge'}:/run/taskenv", "-e", f"CLAUDE_CODE_OAUTH_TOKEN={self._token()}", *refusal, self._image(), *command,
         )
         # docker cp keeps the source's mode, and the checkout's copy is not executable: a 0644 shim answered the agent
@@ -292,35 +367,110 @@ class BareClaudeBridgedAgent(_BridgedAgent):
         os.chmod(shim, 0o755)
         await _docker("cp", str(shim), f"{self._name}:/usr/local/bin/taskenv")
 
+    async def _deny_web_tools(self) -> None:
+        # The container is made but not started yet: the settings folder is copied in whole, which creates it.
+        assert self._folder is not None
+        settings = self._folder / "claude-code"
+        settings.mkdir(exist_ok=True)
+        (settings / os.path.basename(MANAGED_SETTINGS)).write_text(NO_WEB_TOOLS)
+        await _docker("cp", str(settings), f"{self._name}:{os.path.dirname(os.path.dirname(MANAGED_SETTINGS))}/")
+
     async def _run_bridged(self, prompt: str, context: AgentContext) -> None:
         _, stdout = await _docker("start", "-a", "-i", self._name, stdin=prompt.encode(), check=False)
+        await self._fill(stdout, context, require_result=True)
+
+    async def _harvest(self, context: AgentContext) -> None:
+        # The CLI is stopped as a person's Ctrl+C would; its stream so far is in the container's log.
+        await _docker("stop", "-t", "20", self._name, check=False)
+        _, stdout = await _docker("logs", self._name, check=False)
+        await self._fill(stdout, context, require_result=False)
+
+    async def _fill(self, stdout: bytes, context: AgentContext, require_result: bool) -> None:
         (self.logs_dir / "claude-stream.jsonl").write_bytes(stdout)
         await _docker("cp", f"{self._name}:/home/node/.claude/projects", str(self.logs_dir / "claude-projects"), check=False)
         await self._discard()
-        result = next((event for event in map(_json_line, reversed(stdout.decode(errors="replace").splitlines())) if event.get("type") == "result"), None)
-        if result is None:
-            raise RuntimeError("claude -p ended without a result event")
-        context.cost_usd = result.get("total_cost_usd")
-        models = list((result.get("modelUsage") or {}).values())
-        cache_read = sum(model.get("cacheReadInputTokens", 0) for model in models)
-        cache_write = sum(model.get("cacheCreationInputTokens", 0) for model in models)
-        context.n_input_tokens = sum(model.get("inputTokens", 0) for model in models) + cache_read + cache_write
-        context.n_cache_tokens = cache_read
-        context.n_output_tokens = sum(model.get("outputTokens", 0) for model in models)
         events = [_json_line(line) for line in stdout.decode(errors="replace").splitlines()]
+        result = next((event for event in reversed(events) if event.get("type") == "result"), None)
+        if result is None and require_result:
+            raise RuntimeError("claude -p ended without a result event")
+        if result is not None:
+            context.cost_usd = result.get("total_cost_usd")
+            models = list((result.get("modelUsage") or {}).values())
+            usage = {
+                "input": sum(model.get("inputTokens", 0) for model in models),
+                "cacheRead": sum(model.get("cacheReadInputTokens", 0) for model in models),
+                "cacheWrite": sum(model.get("cacheCreationInputTokens", 0) for model in models),
+                "output": sum(model.get("outputTokens", 0) for model in models),
+            }
+        else:
+            # Stopped before its result: each message's usage from the session log. The stream carries a message's usage as
+            # its first block stood, before the output was counted: 0.6K output tokens for 90 minutes of 2048 (2026-12-02).
+            usage = _session_usage(self.logs_dir / "claude-projects") or _stream_usage(events)
+        context.n_input_tokens = usage["input"] + usage["cacheRead"] + usage["cacheWrite"]
+        context.n_cache_tokens = usage["cacheRead"]
+        context.n_output_tokens = usage["output"]
         context.metadata = {
             **(context.metadata or {}),
             "fell_back_to": sorted({str(event["fallback_model"]) for event in events if event.get("subtype") == "model_refusal_fallback" and event.get("fallback_model")}),
             "flagged": sum(1 for event in events if event.get("subtype") == "model_refusal_no_fallback"),
             "claude_version": (await _docker("run", "--rm", "--entrypoint", "claude", self._image(), "--version", check=False))[1].decode().strip(),
-            "num_turns": result.get("num_turns"),
-            "is_error": result.get("is_error"),
-            "cache_write_tokens": cache_write,
+            "num_turns": result.get("num_turns") if result else None,
+            "is_error": result.get("is_error") if result else None,
+            "cache_write_tokens": usage["cacheWrite"],
+            "compactions": sum(1 for event in events if event.get("type") == "system" and event.get("subtype") == "compact_boundary"),
+            "subagents": sum(1 for event in events if event.get("type") == "assistant" and any(block.get("type") == "tool_use" and block.get("name") in ("Task", "Agent") for block in (event.get("message") or {}).get("content") or [] if isinstance(block, dict))),
         }
 
     async def _discard(self) -> None:
         if self._name:
             await _docker("rm", "-f", self._name, check=False)
+
+
+def _offline(environment: object) -> bool:
+    """Whether the task's environment runs without the open internet: its network policy is anything but ``public``."""
+    policy = getattr(environment, "network_policy", None)
+    mode = getattr(policy, "network_mode", "public")
+    return str(getattr(mode, "value", mode)) != "public"
+
+
+def _session_usage(root: Path) -> dict[str, int] | None:
+    """Token totals from Claude Code's session logs under ``root``: each assistant message by id, at the most each kind reached."""
+    if not root.is_dir():
+        return None
+    most: dict[str, dict[str, int]] = {}
+    kinds = {"input": "input_tokens", "cacheRead": "cache_read_input_tokens", "cacheWrite": "cache_creation_input_tokens", "output": "output_tokens"}
+    for log in root.rglob("*.jsonl"):
+        with log.open(encoding="utf-8", errors="replace") as lines:
+            for line in lines:
+                record = _json_line(line) if '"usage"' in line else {}
+                message = record.get("message")
+                if record.get("type") != "assistant" or not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+                    continue
+                seen = most.setdefault(str(message.get("id")), dict.fromkeys(kinds, 0))
+                for kind, field in kinds.items():
+                    seen[kind] = max(seen[kind], message["usage"].get(field) or 0)
+    if not most:
+        return None
+    return {kind: sum(seen[kind] for seen in most.values()) for kind in kinds}
+
+
+def _stream_usage(events: list[dict[str, Any]]) -> dict[str, int]:
+    """Token totals of a ``stream-json`` run that ended before its result event: each assistant message once by id."""
+    seen: set[str] = set()
+    usage = {"input": 0, "cacheRead": 0, "cacheWrite": 0, "output": 0}
+    for event in events:
+        message = event.get("message")
+        if event.get("type") != "assistant" or not isinstance(message, dict):
+            continue
+        counts, message_id = message.get("usage"), str(message.get("id"))
+        if not isinstance(counts, dict) or message_id in seen:
+            continue
+        seen.add(message_id)
+        usage["input"] += counts.get("input_tokens") or 0
+        usage["cacheRead"] += counts.get("cache_read_input_tokens") or 0
+        usage["cacheWrite"] += counts.get("cache_creation_input_tokens") or 0
+        usage["output"] += counts.get("output_tokens") or 0
+    return usage
 
 
 def _json_line(line: str) -> dict[str, Any]:

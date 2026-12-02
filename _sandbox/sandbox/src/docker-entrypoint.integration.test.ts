@@ -256,3 +256,31 @@ describe(`entrypoint workload bounds`, () => {
         expect(ran.max).toBe(String(workloadMemoryMax(16 * GIB)));
     });
 });
+
+/* Behind an HTTP proxy the daemon's own fetch (the privacy gateway's upstream) must use it too (2026-12-02). */
+describe(`entrypoint proxy`, () => {
+    const block = /^if \[ -n "\$\{HTTPS_PROXY:-\}[^\n]*\n(?:.*\n)*?fi\n/mu.exec(entrypoint)?.[0] ?? "";
+    const run = (env: Record<string, string>) => {
+        const out = spawnSync("sh", ["-c", `${block}printf '%s|%s|%s' "\${NODE_USE_ENV_PROXY:-}" "\${NO_PROXY:-}" "\${no_proxy:-}"`], { env: { PATH: process.env["PATH"] ?? "", ...env }, encoding: "utf8" });
+        const [use = "", upper = "", lower = ""] = out.stdout.split("|");
+        return { use, upper, lower };
+    };
+
+    it(`turns Node's env proxy on when a proxy is set, keeping loopback and any list already given off it`, () => {
+        expect(run({ HTTPS_PROXY: "http://proxy:3128", no_proxy: "internal.example" })).toEqual({
+            use: "1",
+            upper: "internal.example,localhost,127.0.0.1,::1",
+            lower: "internal.example,localhost,127.0.0.1,::1",
+        });
+    });
+
+    it(`changes nothing without a proxy, and leaves an explicit NODE_USE_ENV_PROXY alone`, () => {
+        expect(run({})).toEqual({ use: "", upper: "", lower: "" });
+        expect(run({ http_proxy: "http://apt-cache:3142", NODE_USE_ENV_PROXY: "0" })).toEqual({ use: "0", upper: "", lower: "" });
+    });
+
+    it(`runs before the daemon starts`, () => {
+        expect(block).not.toBe("");
+        expect(entrypoint.indexOf("exec /opt/sandbox/netd/intentic-netd")).toBeGreaterThan(entrypoint.indexOf(block));
+    });
+});

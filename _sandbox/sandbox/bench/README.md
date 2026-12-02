@@ -92,7 +92,12 @@ Intentic can't be installed into a task's container (the sandbox image is 8 GB a
   - `taskenv get` and `taskenv put` copy a file each way.
   - Each call goes over a Unix socket that is mounted into this trial's box and nowhere else, to the trial's bridge (`harbor/intentic_harbor/bridge.py`). The bridge answers with Harbor's own `exec`, `download_file` and `upload_file`.
   - Every call is logged with its duration in the trial's `agent/bridge.jsonl`.
-- **What is reported.** Cost, from the daemon, with every child's spend included. Tokens, and the messages each model wrote, from Claude Code's session logs, read inside the box. The box's transcripts and session logs are copied into the trial's `agent/intentic/`. The box's `~/.claude/projects` is a link into its own workspace, so the copy follows it; copied as a link, it named this sandbox's own sessions.
+- **What is reported.** Cost, from the daemon, with every child's spend included. Tokens, the messages each model wrote and the times a session's context was compacted, from Claude Code's session logs, read inside the box. The box's transcripts and session logs are copied into the trial's `agent/intentic/`. The box's `~/.claude/projects` is a link into its own workspace, so the copy follows it; copied as a link, it named this sandbox's own sessions.
+- **At the time limit.** Harbor cancels an agent that reaches the task's limit and grades the task environment as it stands. Both bridged agents then stop their run and say what it spent before their container goes: `intentic-turn.ts` takes SIGTERM, stops the turn and every child (`/agents/<id>/stop-family`) and reports as it would have at the end; bridged Claude Code is stopped and its usage read from its own stream, once per message. A CLI stopped this way never reports a dollar cost, so the report also gives every trial's spend in input-token equivalents (`src/agent/run/spend/burn-weight.ts`), which it always has.
+- **A task without internet.** Harbor gives its own Claude Code the model's API and nothing else there, and turns its WebSearch and WebFetch off. The bridged agents get the same:
+  - Their container joins `harbor-egress`, an internal docker network whose only way out is `harbor-egress-proxy` (`harbor/egress-proxy.Dockerfile`), a squid that allows `api.anthropic.com` and refuses and logs everything else. The bench starts both.
+  - Claude Code's managed settings (`/etc/claude-code/managed-settings.json`) deny WebSearch and WebFetch, which then aren't offered to the model at all, bypassed permissions included.
+  - An Intentic box behind a proxy needs `NODE_USE_ENV_PROXY=1`: Claude Code's model requests go through the daemon's privacy gateway, whose Node fetch ignores the proxy variables without it. Every request came back 502 until it was set. The image's entrypoint sets it whenever a proxy is configured.
 
 The arms, all on Opus 5.5 at high effort and Claude Code 2.1.332 (the version the sandbox image bundles), run at the same time so they share the machine's load:
 
@@ -105,14 +110,22 @@ The arms, all on Opus 5.5 at high effort and Claude Code 2.1.332 (the version th
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor                 # the pilot: 10 TB 2.1 tasks x 3 arms
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --arms intentic --tasks fix-git --trials 3
 pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot-2026-12-01             # the table again, from the receipts
+CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:harbor --suite lhtb --arms intentic,claude-code-bridged   # the LHTB pilot
 ```
 
-- `--tasks pilot` (the default) runs ten fixed TB 2.1 tasks: 3 easy, 4 medium and 3 hard, drawn by a seeded hash from those whose agent limit is at most 60 minutes. `--tasks all` runs the whole dataset, and `--dataset` picks another one.
+- `--suite` picks the benchmark, with its dataset, its pilot and its rules:
+  - `tb21` (the default) is Terminal-Bench 2.1.
+  - `lhtb` is Long-Horizon Terminal-Bench, pinned to the 46-task version its board ranks. Every task's agent gets 90 minutes (`override_timeout_sec` in a job config, which Harbor's command line has no flag for), and verifiers get no multiplier. Rewards are fractions, and a task counts as solved at 0.95 or more, as on its board.
+- `--tasks pilot` (the default) runs the suite's fixed pilot:
+  - TB 2.1: ten tasks, 3 easy, 4 medium and 3 hard, drawn by a seeded hash from those whose agent limit is at most 60 minutes.
+  - LHTB: six tasks that fit two arms side by side (at most 2 CPUs and 4 GB each), split by whether the task runs until its limit and whether it has internet, drawn by a seeded hash with at most one of a family. The list and the rule are in `harbor-bench.ts`.
+- `--tasks all` runs the whole dataset, and `--dataset` picks another one. `--agent-timeout <sec>` replaces the suite's limit, e.g. to smoke-test what happens at it.
 - `--dev <dir>` runs the Intentic arm on a dev snapshot (see ADEMark above) instead of the published image.
 - **Grading's downloads.** Most TB 2.x verifiers install curl, uv and pytest from public mirrors at grading time. On 2026-12-01, Ubuntu's archive and security hosts refused connections from this network for long stretches, which failed about half of all gradings, for every agent.
   - So by default every arm's task commands, and every verifier, get `http_proxy` pointing at a local apt cache (`harbor/apt-cache.Dockerfile`, started by the bench as `harbor-apt-cache`). It serves Ubuntu from kernel.org's mirror, with Canonical's as the fallback.
   - Only plain-HTTP traffic (apt) goes through it. The bridge passes the variable on to the bridged arms' commands, as Harbor does for its own agents.
   - `--direct` leaves apt on the public mirrors.
+  - A client that honours `http_proxy` sends every plain-HTTP request there, a task's own services included: on 2026-12-02 Long-Horizon TB's `chess-mate` could not reach its `game:8080` through the cache, in both arms. So `--suite lhtb` runs direct (its verifiers install over https alone, which the cache never sees).
 - `--verifier-timeout-multiplier` defaults to 2, for slow mirrors. The agents' own limits stay as the tasks set them.
 
 Receipts go to `/work/.intentic/records/artifacts/harbor/jobs/`:
@@ -120,7 +133,7 @@ Receipts go to `/work/.intentic/records/artifacts/harbor/jobs/`:
 - `<prefix>-report.md` and `<prefix>-report.json`.
 - `--report a,b` reads several prefixes as one run, for a long run split into batches that each fit a session.
 
-A submission to a leaderboard needs that board's own rules. Long-Horizon Terminal-Bench, for example, allows no timeout multipliers. Run with `--direct --verifier-timeout-multiplier 1` on a network that reaches the mirrors.
+A submission to a leaderboard needs that board's own rules. Long-Horizon Terminal-Bench takes all 46 tasks run once (`--suite lhtb --tasks all --trials 1 --direct`, on a network that reaches the mirrors) with the job folders and a `metadata.yaml` in a pull request to its Hugging Face dataset. Its board also counts reading its site or repository as reward hacking, so the report counts, per arm, the trials whose logs name them (no task's instruction does).
 
 Opus 5.5's cyber safeguard flags some security tasks: `crack-7z-hash` was flagged in every arm on 2026-12-01. Claude Code then goes on with Opus 4.8 by itself. An Intentic turn holds for a person to choose instead, unless the turn asks for the fallback (`safeguardFallback`, `src/agent/run/harness/pinned-env.ts`), which the bench does. The report's last row counts, per arm, the trials that fell back and those a flag held; a cell reads "on Claude Opus 4.8" when another model went on.
 

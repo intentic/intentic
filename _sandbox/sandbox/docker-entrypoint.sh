@@ -355,6 +355,20 @@ fi
 # 113 MiB at 16, in the same time. At 16 scavenges come more often, and each still copies only what survives.
 semi_space_mb=16
 
+# A sandbox whose only way out is an HTTP proxy (a company network, the Harbor bench's tasks without internet) is handed
+# HTTPS_PROXY, and Claude Code honours it, but Claude Code's model requests go through the daemon's privacy gateway on
+# loopback, and Node's own fetch ignores the proxy variables unless NODE_USE_ENV_PROXY says otherwise. 2026-12-02,
+# Long-Horizon TB behind an allowlisting proxy: every model request came back 502 "The model provider could not be
+# reached (fetch failed)" while Claude Code alone, on the same network, worked. So the daemon is told, and loopback is
+# kept off the proxy: the CLI, the gateway and the daemon's own services talk over 127.0.0.1. An explicit
+# NODE_USE_ENV_PROXY (0 included) is left as it is.
+if [ -n "${HTTPS_PROXY:-}${https_proxy:-}${HTTP_PROXY:-}${http_proxy:-}" ] && [ -z "${NODE_USE_ENV_PROXY:-}" ]; then
+    export NODE_USE_ENV_PROXY=1
+    no_proxy_list="${NO_PROXY:-${no_proxy:-}}"
+    export NO_PROXY="${no_proxy_list:+$no_proxy_list,}localhost,127.0.0.1,::1"
+    export no_proxy="$NO_PROXY"
+fi
+
 # netd owns every port and the tunnel, and supervises the daemon behind it: a daemon crash is restarted while the
 # browser's sockets stay open, and the daemon's own exit 0 (a stop, an idle machine) or 78 still ends the container.
 # exec, so netd takes this shell's place and the container's stop signal reaches it, which hands Node its graceful

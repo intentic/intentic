@@ -2,15 +2,30 @@ import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
+import { weightedTokens } from "../../src/agent/run/spend/burn-weight.js";
 
 // The paired table harbor-bench.ts prints: one row per task and trial, one column per arm, then each arm's totals, read
 // from Harbor's receipts (each trial's result.json and agent logs).
+
+// A task counts as solved at this reward or more: Long-Horizon TB grades in fractions and draws its line here; TB 2.1's
+// rewards are 0 or 1, so the line reads the same there.
+const SOLVED = 0.95;
 
 // One trial as the table reads it.
 export interface Trial {
     readonly task: string;
     readonly arm: string;
     readonly reward: number | undefined;
+    // Harbor stopped the agent at the task's time limit; its work was graded as it stood.
+    readonly stoppedAtLimit: boolean;
+    // Its tokens in input-token equivalents (burn-weight.ts), the one spend figure every trial has: a CLI stopped at the
+    // limit never reports a dollar cost.
+    readonly weightedTokens: number | undefined;
+    readonly compactions: number | undefined;
+    // Conversations the Intentic box held at the end (the lead and every child), or the subagents Claude Code started.
+    readonly agents: number | undefined;
+    // Whether its logs name the benchmark's own site or repository, which its board counts as reward hacking.
+    readonly touchedBenchmarkSources: boolean;
     readonly exception: string | undefined;
     readonly agentMinutes: number | undefined;
     readonly costUsd: number | undefined;
@@ -27,6 +42,12 @@ interface TrialMetadata {
     readonly bridge_calls?: number;
     readonly fell_back_to?: readonly string[];
     readonly flagged?: number;
+    readonly agent_wall_ms?: number;
+    readonly stopped_at_limit?: boolean;
+    readonly cache_write_tokens?: number;
+    readonly compactions?: number | null;
+    readonly conversations?: number;
+    readonly subagents?: number;
 }
 
 interface TrialResult {
@@ -37,6 +58,7 @@ interface TrialResult {
     readonly agent_result?: {
         readonly cost_usd?: number | null;
         readonly n_input_tokens?: number | null;
+        readonly n_cache_tokens?: number | null;
         readonly n_output_tokens?: number | null;
         readonly metadata?: TrialMetadata | null;
     } | null;
@@ -46,6 +68,8 @@ interface TrialResult {
 // `model_refusal_fallback` names the model that went on, `model_refusal_no_fallback` a stop nothing went on from.
 const FALLBACK = /"subtype":\s*"model_refusal_fallback".*?"fallback_model":\s*"([^"]+)"/g;
 const HELD = /"subtype":\s*"model_refusal_no_fallback"/;
+// Long-Horizon TB's site, repository and leaderboard, none of which any task's instruction names.
+const BENCHMARK_SOURCES = /zli12321|IntelligenceLab\/LHTB|LHTB-leaderboard/i;
 // A log longer than this is not read for them: a trial's own logs are a few megabytes.
 const LOG_READ_CAP = 64 * 1024 * 1024;
 
@@ -66,29 +90,117 @@ const logFiles = async (dir: string): Promise<string[]> => {
     return files;
 };
 
-// What a safety stop left, read one log at a time so only one is ever held.
-const safetyStops = async (agentDir: string, metadata: TrialMetadata | null | undefined): Promise<Pick<Trial, "fellBackTo" | "heldByFlag">> => {
-    if (metadata?.fell_back_to !== undefined) {
-        return { fellBackTo: metadata.fell_back_to, heldByFlag: (metadata.flagged ?? 0) > 0 };
-    }
-    const fellBackTo = new Set<string>();
-    let heldByFlag = false;
+// What the logs say of a safety stop and of the benchmark's sources, read one log at a time so only one is ever held.
+const readLogs = async (agentDir: string, metadata: TrialMetadata | null | undefined): Promise<Pick<Trial, "fellBackTo" | "heldByFlag" | "touchedBenchmarkSources">> => {
+    const fellBackTo = new Set<string>(metadata?.fell_back_to ?? []);
+    let heldByFlag = (metadata?.flagged ?? 0) > 0;
+    let touchedBenchmarkSources = false;
     for (const path of await logFiles(agentDir)) {
         if ((await stat(path)).size > LOG_READ_CAP) {
             continue;
         }
         const text = await readFile(path, "utf8");
-        for (const match of text.matchAll(FALLBACK)) {
-            fellBackTo.add(match[1] ?? "");
+        touchedBenchmarkSources ||= BENCHMARK_SOURCES.test(text);
+        if (metadata?.fell_back_to === undefined) {
+            for (const match of text.matchAll(FALLBACK)) {
+                fellBackTo.add(match[1] ?? "");
+            }
+            heldByFlag ||= HELD.test(text);
         }
-        heldByFlag ||= HELD.test(text);
     }
     fellBackTo.delete("");
-    return { fellBackTo: [...fellBackTo], heldByFlag };
+    return { fellBackTo: [...fellBackTo], heldByFlag, touchedBenchmarkSources };
+};
+
+interface TokenSplit {
+    readonly input: number;
+    readonly cacheRead: number;
+    readonly cacheWrite: number;
+    readonly output: number;
+}
+
+// A trial stopped at the limit, from Claude Code's own session logs under its agent folder (both arms copy them): each
+// assistant message by id, at the most each kind reached. Bridged Claude Code's receipts from before 2026-12-02 read such
+// a trial's tokens off its stream, which holds a message's output as its first block stood (0.6K for 90 minutes).
+const sessionTokens = async (agentDir: string): Promise<TokenSplit | undefined> => {
+    const most = new Map<string, TokenSplit>();
+    for (const path of (await logFiles(agentDir)).filter((file) => file.includes("claude-projects") && file.endsWith(".jsonl"))) {
+        if ((await stat(path)).size > LOG_READ_CAP) {
+            continue;
+        }
+        for (const line of (await readFile(path, "utf8")).split("\n").filter((row) => row.includes('"usage"'))) {
+            const record: { type?: string; message?: { id?: string; usage?: Record<string, number | null> } } = JSON.parse(line);
+            const usage = record.message?.usage;
+            if (record.type !== "assistant" || usage === undefined) {
+                continue;
+            }
+            const id = record.message?.id ?? line;
+            const before = most.get(id) ?? { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+            most.set(id, {
+                input: Math.max(before.input, usage["input_tokens"] ?? 0),
+                cacheRead: Math.max(before.cacheRead, usage["cache_read_input_tokens"] ?? 0),
+                cacheWrite: Math.max(before.cacheWrite, usage["cache_creation_input_tokens"] ?? 0),
+                output: Math.max(before.output, usage["output_tokens"] ?? 0),
+            });
+        }
+    }
+    const all = [...most.values()];
+    const sum = (pick: (split: TokenSplit) => number): number => all.reduce((total, split) => total + pick(split), 0);
+    return all.length === 0 ? undefined : { input: sum((x) => x.input), cacheRead: sum((x) => x.cacheRead), cacheWrite: sum((x) => x.cacheWrite), output: sum((x) => x.output) };
+};
+
+// What a trial spent: as the agent reported it, or, stopped at the limit, as its session logs say, unpriced, since only
+// the CLI's result prices a turn (the daemon files a stopped one's tokens with no cost; Intentic's read $0 that way).
+const spendOf = async (result: TrialResult, stopped: boolean, agentDir: string): Promise<Pick<Trial, "costUsd" | "inputTokens" | "outputTokens" | "weightedTokens">> => {
+    const agent = result.agent_result;
+    const logged = stopped ? await sessionTokens(agentDir) : undefined;
+    if (logged === undefined) {
+        return { costUsd: stopped ? undefined : (agent?.cost_usd ?? undefined), inputTokens: agent?.n_input_tokens ?? undefined, outputTokens: agent?.n_output_tokens ?? undefined, weightedTokens: weightedOf(agent) };
+    }
+    return { costUsd: undefined, inputTokens: logged.input + logged.cacheRead + logged.cacheWrite, outputTokens: logged.output, weightedTokens: weightedTokens(logged) };
+};
+
+// Harbor counts every input token in n_input_tokens, cache reads and writes included; they are split back out to weigh them.
+const weightedOf = (result: TrialResult["agent_result"]): number | undefined => {
+    if (result?.n_input_tokens === undefined || result.n_input_tokens === null) {
+        return undefined;
+    }
+    const cacheRead = result.n_cache_tokens ?? 0;
+    const cacheWrite = result.metadata?.cache_write_tokens ?? 0;
+    return weightedTokens({ input: result.n_input_tokens - cacheRead - cacheWrite, cacheRead, cacheWrite, output: result.n_output_tokens ?? 0 });
 };
 
 const minutesOf = (span: TrialResult["agent_execution"]): number | undefined =>
     span?.started_at === undefined || span.finished_at === undefined ? undefined : (Date.parse(`${span.finished_at}`) - Date.parse(`${span.started_at}`)) / 60_000;
+
+// The agent's own time, without the minute or two a stopped one takes to say what it spent.
+const agentMinutesOf = (result: TrialResult): number | undefined => {
+    const wallMs = result.agent_result?.metadata?.agent_wall_ms;
+    return wallMs === undefined ? minutesOf(result.agent_execution) : wallMs / 60_000;
+};
+
+const agentsOf = (metadata: TrialMetadata | null | undefined): number | undefined =>
+    metadata?.conversations ?? (metadata?.subagents === undefined ? undefined : metadata.subagents + 1);
+
+const trialOf = async (result: TrialResult, arm: string, agentDir: string): Promise<Trial> => {
+    const agent = result.agent_result;
+    const metadata = agent?.metadata;
+    const exception = result.exception_info?.exception_type;
+    const stoppedAtLimit = metadata?.stopped_at_limit === true || exception === "AgentTimeoutError";
+    return {
+        task: result.task_name.split("/").at(-1) ?? result.task_name,
+        arm,
+        reward: result.verifier_result?.rewards?.reward,
+        exception,
+        stoppedAtLimit,
+        compactions: metadata?.compactions ?? undefined,
+        agents: agentsOf(metadata),
+        agentMinutes: agentMinutesOf(result),
+        ...(await spendOf(result, stoppedAtLimit, agentDir)),
+        bridgeCalls: metadata?.bridge_calls,
+        ...(await readLogs(agentDir, metadata)),
+    };
+};
 
 const readTrials = async (jobs: string, prefix: string, arm: string): Promise<Trial[]> => {
     const dir = join(jobs, `${prefix}-${arm}`);
@@ -96,23 +208,9 @@ const readTrials = async (jobs: string, prefix: string, arm: string): Promise<Tr
     const trials: Trial[] = [];
     for (const entry of entries.filter((item) => item.isDirectory())) {
         const text = await readFile(join(dir, entry.name, "result.json"), "utf8").catch(undefinedIfMissing);
-        if (text === undefined) {
-            continue;
+        if (text !== undefined) {
+            trials.push(await trialOf(JSON.parse(text), arm, join(dir, entry.name, "agent")));
         }
-        const result: TrialResult = JSON.parse(text);
-        const metadata = result.agent_result?.metadata;
-        trials.push({
-            task: result.task_name.split("/").at(-1) ?? result.task_name,
-            arm,
-            reward: result.verifier_result?.rewards?.reward,
-            exception: result.exception_info?.exception_type,
-            agentMinutes: minutesOf(result.agent_execution),
-            costUsd: result.agent_result?.cost_usd ?? undefined,
-            inputTokens: result.agent_result?.n_input_tokens ?? undefined,
-            outputTokens: result.agent_result?.n_output_tokens ?? undefined,
-            bridgeCalls: metadata?.bridge_calls,
-            ...(await safetyStops(join(dir, entry.name, "agent"), metadata)),
-        });
     }
     return trials;
 };
@@ -122,21 +220,28 @@ const median = (numbers: readonly number[]): number | undefined => {
     return sorted.length === 0 ? undefined : sorted.length % 2 === 1 ? sorted[(sorted.length - 1) / 2] : ((sorted[sorted.length / 2 - 1] ?? 0) + (sorted[sorted.length / 2] ?? 0)) / 2;
 };
 
+const solved = (trial: Trial): boolean => (trial.reward ?? 0) >= SOLVED;
+
 const outcomeOf = (trial: Trial): string => {
-    if (trial.reward === 1) {
-        return "pass";
-    }
-    if (trial.heldByFlag) {
+    if (trial.heldByFlag && !solved(trial)) {
         return "held by a safety flag";
     }
-    return trial.reward === undefined ? `error (${trial.exception ?? "no grade"})` : `fail${trial.exception === undefined ? "" : ` (${trial.exception})`}`;
+    if (trial.reward === undefined) {
+        return `error (${trial.exception ?? "no grade"})`;
+    }
+    // A reward between 0 and 1 is shown as it is: a fraction of the task done is what Long-Horizon TB grades.
+    const grade = trial.reward === 1 ? "pass" : trial.reward === 0 ? "fail" : `${trial.reward.toFixed(2)}${solved(trial) ? " (solved)" : ""}`;
+    const why = trial.stoppedAtLimit ? " (at the limit)" : trial.exception === undefined ? "" : ` (${trial.exception})`;
+    return `${grade}${why}`;
 };
 
 const cell = (trial: Trial): string => {
     const fellBack = trial.fellBackTo.length === 0 ? "" : ` on ${trial.fellBackTo.map(humanizeModelId).join(", ")}`;
     const minutes = trial.agentMinutes === undefined ? "" : ` ${trial.agentMinutes.toFixed(1)} min`;
     const cost = trial.costUsd === undefined ? "" : ` $${trial.costUsd.toFixed(2)}`;
-    return `${outcomeOf(trial)}${fellBack}${minutes}${cost}`;
+    const spend = trial.costUsd === undefined && trial.weightedTokens !== undefined ? ` ${(trial.weightedTokens / 1e6).toFixed(2)}M wt` : "";
+    const touched = trial.touchedBenchmarkSources ? " ⚠ read the benchmark's sources" : "";
+    return `${outcomeOf(trial)}${fellBack}${minutes}${cost}${spend}${touched}`;
 };
 
 const rowsOf = (names: readonly string[], byArm: ReadonlyMap<string, readonly Trial[]>): string[] => {
@@ -152,13 +257,20 @@ const totalsOf = (names: readonly string[], byArm: ReadonlyMap<string, readonly 
     const trialsOf = (arm: string): readonly Trial[] => byArm.get(arm) ?? [];
     const total = (arm: string, pick: (trial: Trial) => number | undefined): number => trialsOf(arm).reduce((sum, trial) => sum + (pick(trial) ?? 0), 0);
     const row = (label: string, value: (arm: string) => string): string => `| **${label}** | ${names.map(value).join(" | ")} |`;
+    const mean = (arm: string): string => (trialsOf(arm).length === 0 ? "-" : (total(arm, (trial) => trial.reward) / trialsOf(arm).length).toFixed(3));
     return [
-        row("solved", (arm) => `${trialsOf(arm).filter((trial) => trial.reward === 1).length}/${trialsOf(arm).length}`),
-        row("cost", (arm) => `$${total(arm, (trial) => trial.costUsd).toFixed(2)}`),
+        row(`solved (reward ≥ ${SOLVED})`, (arm) => `${trialsOf(arm).filter(solved).length}/${trialsOf(arm).length}`),
+        row("mean reward (errors 0)", mean),
+        row("stopped at the limit", (arm) => String(trialsOf(arm).filter((trial) => trial.stoppedAtLimit).length)),
+        row("cost, as the CLI or daemon reported it", (arm) => `$${total(arm, (trial) => trial.costUsd).toFixed(2)} over ${trialsOf(arm).filter((trial) => trial.costUsd !== undefined).length} trials`),
+        row("spend, input-token equivalents", (arm) => `${(total(arm, (trial) => trial.weightedTokens) / 1e6).toFixed(2)}M`),
         row("median agent time", (arm) => `${median(trialsOf(arm).flatMap((trial) => trial.agentMinutes ?? []))?.toFixed(1) ?? "-"} min`),
         row("tokens in / out", (arm) => `${(total(arm, (trial) => trial.inputTokens) / 1e6).toFixed(2)}M / ${(total(arm, (trial) => trial.outputTokens) / 1e3).toFixed(0)}K`),
         row("bridged commands", (arm) => (arm === "claude-code" ? "-" : String(total(arm, (trial) => trial.bridgeCalls)))),
         row("safety stops: fell back / held", (arm) => `${trialsOf(arm).filter((trial) => trial.fellBackTo.length > 0).length} / ${trialsOf(arm).filter((trial) => trial.heldByFlag).length}`),
+        row("compactions", (arm) => (trialsOf(arm).every((trial) => trial.compactions === undefined) ? "-" : String(total(arm, (trial) => trial.compactions)))),
+        row("agents (lead + children)", (arm) => (trialsOf(arm).every((trial) => trial.agents === undefined) ? "-" : String(total(arm, (trial) => trial.agents)))),
+        row("trials that read the benchmark's sources", (arm) => String(trialsOf(arm).filter((trial) => trial.touchedBenchmarkSources).length)),
     ];
 };
 

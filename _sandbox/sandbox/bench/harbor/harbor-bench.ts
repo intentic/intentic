@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 import { spawn } from "node:child_process";
-import { stat } from "node:fs/promises";
+import { mkdtemp, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
+import { opt } from "../../src/opt.js";
 import { docker, dockerOk } from "../docker.js";
 import { report } from "./harbor-report.js";
 
@@ -16,22 +18,22 @@ import { report } from "./harbor-report.js";
 // pnpm --filter @intentic/sandbox bench:harbor                      # the pilot: 10 TB 2.1 tasks x 3 arms x 1 trial
 // pnpm --filter @intentic/sandbox bench:harbor --arms intentic --tasks fix-git,sqlite-db-truncate --trials 3
 // pnpm --filter @intentic/sandbox bench:harbor --report tb21-pilot  # the table again, from the receipts
+// pnpm --filter @intentic/sandbox bench:harbor --suite lhtb --arms intentic,claude-code-bridged   # Long-Horizon TB pilot
 //
 // Needs docker, uv and CLAUDE_CODE_OAUTH_TOKEN (claude setup-token prints one), and spends real tokens.
 
 const HARBOR = "harbor==0.27.0";
 const MODEL = "anthropic/claude-opus-5-5";
 const EFFORT = "high";
-const DATASET = "terminal-bench/terminal-bench-2-1";
 // Claude Code's version in the sandbox image the Intentic arm runs, so all three arms run the same harness underneath.
 const CLAUDE_VERSION = "2.1.332";
 // Receipts go where the owner can open them, and where the docker engine sees the same path for its bind mounts.
 const JOBS = join(WORKSPACE_ROOT, STATE_DIR, "records/artifacts/harbor/jobs");
 
-// The pilot's tasks: 3 easy, 4 medium and 3 hard from TB 2.1's 89, among those whose agent limit is at most 60 minutes,
-// each stratum ordered by sha256("intentic-harbor-pilot-1:<task>") and its first ones taken. Fixed here so a rerun
-// measures the same tasks however the dataset moves.
-const PILOT = [
+// The TB 2.1 pilot's tasks: 3 easy, 4 medium and 3 hard from TB 2.1's 89, among those whose agent limit is at most 60
+// minutes, each stratum ordered by sha256("intentic-harbor-pilot-1:<task>") and its first ones taken. Fixed here so a
+// rerun measures the same tasks however the dataset moves.
+const TB21_PILOT = [
     "prove-plus-comm",
     "fix-git",
     "cobol-modernization",
@@ -44,10 +46,53 @@ const PILOT = [
     "video-processing",
 ] as const;
 
+// The Long-Horizon TB pilot's tasks, from its 46 (all "hard"): those that fit two arms side by side on one machine (at
+// most 2 CPUs and 4 GB, the task's own request), with the security ones left out (the safeguard fallback was measured on
+// TB 2.1), split by whether the task runs until its limit (`continue_until_timeout`) and whether its environment has
+// internet, each stratum ordered by sha256("intentic-lhtb-pilot-1:<task>"), at most one task of a family (the apex-*
+// matters). Two from the two big strata, one from each small one.
+const LHTB_PILOT = [
+    "apex-management-consulting-matter", // ends by itself, offline
+    "2048", // ends by itself, offline
+    "gdal-proj-raster-regression", // runs until the limit, online
+    "matpower-opf-regression", // runs until the limit, online
+    "chess-mate", // ends by itself, online
+    "spot-scheduler-traces", // runs until the limit, offline
+] as const;
+
+interface Suite {
+    readonly dataset: string;
+    readonly pilot: readonly string[];
+    // The agent's limit for every task, in place of each task's own (a board's rule); absent keeps the task's.
+    readonly agentTimeoutSec?: number;
+    readonly verifierTimeoutMultiplier: string;
+    // Leave every command on the network as the task gives it, with no apt cache as http_proxy (see ensureAptCache).
+    readonly direct?: boolean;
+}
+
+const SUITES = {
+    tb21: { dataset: "terminal-bench/terminal-bench-2-1", pilot: TB21_PILOT, verifierTimeoutMultiplier: "2" },
+    // The board's own rules (zli12321.github.io/LHTB/leaderboard.html): 90 minutes for every task, no multipliers. The
+    // dataset is pinned to the 46-task version its board ranks, not the 77-task 2.0 that shares its name.
+    lhtb: {
+        dataset: "silrlab/long-horizon-terminal-bench@sha256:3930551e9f2d21c4f96b8c36722e8ba62601b586fb05a5bb829a177e27c86855",
+        pilot: LHTB_PILOT,
+        agentTimeoutSec: 5400,
+        verifierTimeoutMultiplier: "1",
+        // Its verifiers install over https alone, which the cache never sees, and its tasks run their own HTTP services
+        // beside the agent's container (chess-mate's `game:8080`): a client that honours http_proxy sent those to the
+        // cache, which cannot reach them. 2026-12-02, the first pilot: `chess status` hung 180 s in both arms.
+        direct: true,
+    },
+} as const satisfies Record<string, Suite>;
+type SuiteName = keyof typeof SUITES;
+const isSuite = (name: string): name is SuiteName => Object.hasOwn(SUITES, name);
+
+// Each arm's agent as Harbor's job config names it: a built-in agent by name, ours by import path.
 const ARMS = {
-    "claude-code": { agent: ["-a", "claude-code", "--ak", `version=${CLAUDE_VERSION}`], env: { CLAUDE_FORCE_OAUTH: "1" } },
-    "claude-code-bridged": { agent: ["-a", "intentic_harbor.agents:BareClaudeBridgedAgent", "--ak", `image=ademark-bare-cli:${CLAUDE_VERSION}`], env: {} },
-    intentic: { agent: ["-a", "intentic_harbor.agents:IntenticAgent"], env: {} },
+    "claude-code": { agent: { name: "claude-code" }, kwargs: [`version=${CLAUDE_VERSION}`], env: { CLAUDE_FORCE_OAUTH: "1" } },
+    "claude-code-bridged": { agent: { import_path: "intentic_harbor.agents:BareClaudeBridgedAgent" }, kwargs: [`image=ademark-bare-cli:${CLAUDE_VERSION}`], env: {} },
+    intentic: { agent: { import_path: "intentic_harbor.agents:IntenticAgent" }, kwargs: [], env: {} },
 } as const;
 type ArmName = keyof typeof ARMS;
 const isArm = (name: string): name is ArmName => Object.hasOwn(ARMS, name);
@@ -57,16 +102,19 @@ const utcDay = new Date().toISOString().slice(0, 10);
 
 const { values } = parseArgs({
     options: {
+        suite: { type: "string", default: "tb21" },
         arms: { type: "string", default: Object.keys(ARMS).join(",") },
         tasks: { type: "string", default: "pilot" },
-        dataset: { type: "string", default: DATASET },
+        dataset: { type: "string" },
         trials: { type: "string", default: "1" },
         concurrency: { type: "string", default: "1" },
-        prefix: { type: "string", default: `tb21-pilot-${utcDay}` },
+        prefix: { type: "string" },
         jobs: { type: "string", default: JOBS },
-        // Grading installs its tools from public mirrors at test time; a longer grading limit keeps a slow mirror from
-        // costing any arm a result. The agents' own limits stay as the tasks set them.
-        "verifier-timeout-multiplier": { type: "string", default: "2" },
+        // Grading installs its tools from public mirrors at test time; on TB 2.1 a longer grading limit keeps a slow
+        // mirror from costing any arm a result. The agents' own limits stay as the suite sets them.
+        "verifier-timeout-multiplier": { type: "string" },
+        // Every task's agent limit in seconds, in place of the suite's (a smoke test of what happens at the limit).
+        "agent-timeout": { type: "string" },
         // Leave apt traffic on the public mirrors instead of the local cache (apt-cache.Dockerfile).
         direct: { type: "boolean", default: false },
         // Hold a turn the provider's safety classifier stops, in every arm, instead of going on with the CLI's fallback
@@ -84,7 +132,14 @@ const arms = values.arms.split(",").map((name) => {
     }
     return name;
 });
-const tasks = values.tasks === "pilot" ? [...PILOT] : values.tasks === "all" ? [] : values.tasks.split(",");
+if (!isSuite(values.suite)) {
+    throw new Error(`unknown suite ${values.suite}; suites are ${Object.keys(SUITES).join(", ")}`);
+}
+const suite: Suite = values["agent-timeout"] === undefined ? SUITES[values.suite] : { ...SUITES[values.suite], agentTimeoutSec: Number(values["agent-timeout"]) };
+const dataset = values.dataset ?? suite.dataset;
+const prefix = values.prefix ?? `${values.suite}-pilot-${utcDay}`;
+const verifierTimeoutMultiplier = values["verifier-timeout-multiplier"] ?? suite.verifierTimeoutMultiplier;
+const tasks = values.tasks === "pilot" ? [...suite.pilot] : values.tasks === "all" ? [] : values.tasks.split(",");
 
 // The bridged arm's image: Claude Code alone at the pinned version, the ADEMark bench's own Dockerfile.
 const ensureBareImage = async (): Promise<void> => {
@@ -109,7 +164,34 @@ const ensureAptCache = async (): Promise<string> => {
     return `http://${gateway}:${APT_CACHE_PORT}`;
 };
 
-const runArm = (arm: ArmName, token: string, proxy: string | undefined): Promise<number> => {
+const EGRESS_NETWORK = "harbor-egress";
+const EGRESS_PROXY = "harbor-egress-proxy";
+
+// The internal network a bridged agent joins for a task without internet, and its one way out (egress-proxy.Dockerfile),
+// reachable on that network by name. The bridged arms need it; Harbor's own agent gets its network from Harbor.
+const ensureEgress = async (): Promise<void> => {
+    if (!(await dockerOk(["network", "inspect", EGRESS_NETWORK]))) {
+        await docker(["network", "create", "--internal", EGRESS_NETWORK]);
+    }
+    if ((await docker(["ps", "-q", "--filter", `name=^${EGRESS_PROXY}$`])).trim() !== "") {
+        return;
+    }
+    await dockerOk(["rm", "-f", EGRESS_PROXY]);
+    await docker(["build", "-q", "-t", `${EGRESS_PROXY}:local`, "-f", join(import.meta.dirname, "egress-proxy.Dockerfile"), import.meta.dirname]);
+    await docker(["run", "-d", "--name", EGRESS_PROXY, "--restart", "unless-stopped", `${EGRESS_PROXY}:local`]);
+    await docker(["network", "connect", EGRESS_NETWORK, EGRESS_PROXY]);
+};
+
+// The arm's agent in a job config file: the one way to give it the suite's time limit (override_timeout_sec), which
+// Harbor's command line has no flag for and drops when `-a` names the agent.
+const agentConfig = async (arm: ArmName): Promise<string> => {
+    const file = join(await mkdtemp(join(tmpdir(), "harbor-config-")), `${arm}.json`);
+    const agent = { ...ARMS[arm].agent, model_name: MODEL, ...opt("override_timeout_sec", suite.agentTimeoutSec) };
+    await writeFile(file, `${JSON.stringify({ agents: [agent] }, null, 2)}\n`);
+    return file;
+};
+
+const runArm = async (arm: ArmName, token: string, proxy: string | undefined): Promise<number> => {
     const spec = ARMS[arm];
     const extra = arm === "intentic" ? [...(values.image === undefined ? [] : ["--ak", `image=${values.image}`]), ...(values.dev === undefined ? [] : ["--ak", `dev=${values.dev}`])] : [];
     // Asked to hold on a flag: Harbor's own agent through the CLI's own switch, the bridged ones through their option.
@@ -123,15 +205,15 @@ const runArm = (arm: ArmName, token: string, proxy: string | undefined): Promise
         HARBOR,
         "harbor",
         "run",
+        "-c",
+        await agentConfig(arm),
         "-d",
-        values.dataset,
+        dataset,
         // Harbor matches full task names (`terminal-bench/fix-git`) with fnmatch; a bare name matches under any org.
         ...tasks.flatMap((task) => ["-i", task.includes("/") ? task : `*/${task}`]),
-        ...spec.agent,
+        ...spec.kwargs.flatMap((kwarg) => ["--ak", kwarg]),
         ...extra,
         ...asking,
-        "-m",
-        MODEL,
         "--ak",
         `reasoning_effort=${EFFORT}`,
         ...env,
@@ -141,11 +223,11 @@ const runArm = (arm: ArmName, token: string, proxy: string | undefined): Promise
         "-n",
         values.concurrency,
         "--verifier-timeout-multiplier",
-        values["verifier-timeout-multiplier"],
+        verifierTimeoutMultiplier,
         "-o",
         values.jobs,
         "--job-name",
-        `${values.prefix}-${arm}`,
+        `${prefix}-${arm}`,
     ];
     return new Promise((resolve, reject) => {
         const child = spawn("uvx", args, { env: { ...process.env, PYTHONPATH: import.meta.dirname }, stdio: ["ignore", "inherit", "inherit"] });
@@ -164,15 +246,18 @@ if (values.report !== undefined) {
     if (arms.includes("claude-code-bridged")) {
         await ensureBareImage();
     }
-    const proxy = values.direct ? undefined : await ensureAptCache();
+    if (arms.some((arm) => arm !== "claude-code")) {
+        await ensureEgress();
+    }
+    const proxy = values.direct || suite.direct === true ? undefined : await ensureAptCache();
     // Arms started at once can trip over each other fetching the same new tasks into Harbor's cache: an arm whose Harbor
     // fails before it has made its job folder (seen once, on the pilot's second batch) is started once more.
     const started = async (arm: ArmName): Promise<number> => {
         const code = await runArm(arm, token, proxy);
-        const made = (await stat(join(values.jobs, `${values.prefix}-${arm}`)).catch(undefinedIfMissing)) !== undefined;
+        const made = (await stat(join(values.jobs, `${prefix}-${arm}`)).catch(undefinedIfMissing)) !== undefined;
         return code === 0 || made ? code : runArm(arm, token, proxy);
     };
     const codes = await Promise.all(arms.map(started));
     arms.forEach((arm, at) => process.stderr.write(`${arm}: harbor exited ${codes[at]}\n`));
-    process.stdout.write(`\n${await report(values.jobs, [values.prefix], arms)}\n`);
+    process.stdout.write(`\n${await report(values.jobs, [prefix], arms)}\n`);
 }

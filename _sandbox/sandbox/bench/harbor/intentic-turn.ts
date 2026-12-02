@@ -3,8 +3,10 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { text as readAll } from "node:stream/consumers";
 import { parseArgs } from "node:util";
+import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { HISTORY_ROOT } from "@intentic/constants";
+import { opt } from "../../src/opt.js";
 import { docker, dockerOk, exec } from "../docker.js";
 import { type AgentSummary, removeBox, startBox } from "../intentic-box.js";
 
@@ -22,24 +24,28 @@ const IMAGE = "ghcr.io/intentic/sandbox:stable";
 const SOCKET_MOUNT = "/run/taskenv";
 const SHIM = "/usr/local/bin/taskenv";
 
-// Claude Code's own session logs, read inside the box: every assistant message's usage, once per message id (a message
-// with several content blocks is written as several lines carrying the same usage), and which model wrote it, so a turn
+// Claude Code's own session logs, read inside the box: every assistant message's usage by message id (a message with
+// several content blocks is written as several lines, each with its usage as it then stood), and which model wrote it, so a turn
 // the CLI moved onto another model after a safety stop shows it. Subagents' sessions and the daemon's side calls included.
 const USAGE = `
 const fs = require("fs"), path = require("path");
 const roots = process.argv.slice(1).filter((root) => fs.existsSync(root));
-const seen = new Set(); const sum = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, messages: 0, sessions: 0, models: {} };
+const seen = new Map(); const sum = { input: 0, cacheWrite: 0, cacheRead: 0, output: 0, messages: 0, sessions: 0, compactions: 0, models: {} };
 const walk = (dir) => { for (const e of fs.readdirSync(dir, { withFileTypes: true })) { const p = path.join(dir, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith(".jsonl")) read(p); } };
 const read = (file) => {
   let found = false;
   for (const line of fs.readFileSync(file, "utf8").split("\\n")) {
+    if (line.includes('"subtype":"compact_boundary"')) sum.compactions += 1;
     if (!line.startsWith("{") || !line.includes('"usage"')) continue;
     let record; try { record = JSON.parse(line); } catch { continue; }
     const message = record.message; const usage = message?.usage;
-    if (record.type !== "assistant" || !usage || seen.has(message.id)) continue;
-    seen.add(message.id); found = true; sum.messages += 1; sum.models[message.model] = (sum.models[message.model] ?? 0) + 1;
-    sum.input += usage.input_tokens ?? 0; sum.cacheWrite += usage.cache_creation_input_tokens ?? 0;
-    sum.cacheRead += usage.cache_read_input_tokens ?? 0; sum.output += usage.output_tokens ?? 0;
+    if (record.type !== "assistant" || !usage) continue;
+    // Each kind at the most it reached for the message: a re-read adds only its growth (message-tally.ts's rule).
+    const before = seen.get(message.id) ?? { input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+    const now = { input: usage.input_tokens ?? 0, cacheWrite: usage.cache_creation_input_tokens ?? 0, cacheRead: usage.cache_read_input_tokens ?? 0, output: usage.output_tokens ?? 0 };
+    if (!seen.has(message.id)) { sum.messages += 1; sum.models[message.model] = (sum.models[message.model] ?? 0) + 1; }
+    for (const kind of ["input", "cacheWrite", "cacheRead", "output"]) { const most = Math.max(before[kind], now[kind]); sum[kind] += most - before[kind]; before[kind] = most; }
+    seen.set(message.id, before); found = true;
   }
   if (found) sum.sessions += 1;
 };
@@ -49,6 +55,8 @@ process.stdout.write(JSON.stringify(sum));`;
 // What the Python agent reads back: the run, or the error that ended it.
 interface TurnReport {
     readonly done?: boolean;
+    // Harbor's time limit came first: the turn and every child were stopped, and this is what they had spent by then.
+    readonly stoppedAtLimit?: boolean;
     readonly wallMs?: number;
     readonly answer?: string | undefined;
     readonly version?: string;
@@ -67,6 +75,8 @@ interface Usage {
     readonly output: number;
     readonly messages: number;
     readonly sessions: number;
+    // Times Claude Code compacted a session's context to fit it in the window.
+    readonly compactions: number;
     // Messages each model wrote.
     readonly models: Readonly<Record<string, number>>;
 }
@@ -86,6 +96,9 @@ const { values } = parseArgs({
         // Hold a turn the provider's safety classifier stops for a person, Intentic's default for a chat, instead of going
         // on with the CLI's fallback model as a bare Claude Code does (AgentTurn.safeguardFallback).
         "ask-on-flag": { type: "boolean", default: false },
+        // A docker network for the box, with the HTTP proxy that is its only way out (agents.py: a task without internet).
+        network: { type: "string" },
+        proxy: { type: "string" },
     },
 });
 
@@ -110,10 +123,46 @@ if (token === undefined || token === "") {
 // Copies what the box recorded into the trial's logs: the conversations' transcripts and Claude Code's session logs. The
 // box's ~/.claude/projects is a link into its workspace's records, so it is followed (-L): copied as a link it names a
 // path that, read on this machine, is this sandbox's own sessions.
+// Harbor's time limit: agents.py sends SIGTERM, and the turn and everything it started are stopped and reported as
+// they stand, rather than the box going with nothing said of what it spent.
+let reachLimit: () => void = () => undefined;
+const atLimit = new Promise<undefined>((resolve) => {
+    reachLimit = () => resolve(undefined);
+});
+process.once("SIGTERM", () => reachLimit());
+
+// NODE_USE_ENV_PROXY: the daemon's privacy gateway forwards Claude Code's model requests with Node's own fetch, which
+// ignores the proxy variables without it. The image's entrypoint sets it from 2026-12-02 on; an older image needs it here.
+const proxyEnv = (proxy: string | undefined): Record<string, string> =>
+    proxy === undefined
+        ? {}
+        : {
+              HTTPS_PROXY: proxy,
+              https_proxy: proxy,
+              HTTP_PROXY: proxy,
+              http_proxy: proxy,
+              NO_PROXY: "localhost,127.0.0.1,::1",
+              no_proxy: "localhost,127.0.0.1,::1",
+              NODE_USE_ENV_PROXY: "1",
+          };
+
 const collect = async (): Promise<void> => {
     await mkdir(logs, { recursive: true });
     await dockerOk(["cp", `${name}:${HISTORY_ROOT}/conversations`, join(logs, "conversations")]);
     await dockerOk(["cp", "-L", `${name}:/root/.claude/projects`, join(logs, "claude-projects")]);
+};
+
+// Until nothing in the box is busy, so the CLI has written its last usage to its session log, or `timeoutMs`.
+const settled = async (fleet: () => Promise<AgentSummary[]>, timeoutMs: number): Promise<void> => {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+        // allow(silent-catch): a missed poll is retried a second on, inside the same deadline.
+        const agents = await fleet().catch((): AgentSummary[] => []);
+        if (!agents.some((agent) => agent.status === "running" || agent.status === "stopping")) {
+            return;
+        }
+        await sleep(1000);
+    }
 };
 
 const main = async (): Promise<TurnReport> => {
@@ -125,16 +174,24 @@ const main = async (): Promise<TurnReport> => {
         mounts: [`${required("socket-dir")}:${SOCKET_MOUNT}`],
         files: [{ from: values.shim, to: SHIM }],
         dev: values.dev,
+        network: values.network,
+        env: proxyEnv(values.proxy),
     });
     await exec(name, ["chmod", "755", SHIM]);
     const version = (await docker(["image", "inspect", values.image, "--format", "{{index .RepoDigests 0}}"])).trim();
     process.stdout.write(`${JSON.stringify({ ready: true })}\n`);
-    const prompt = await readAll(process.stdin);
+    // A stop before the prompt (the trial cancelled while it was being set up) ends the run, box and all.
+    const prompt = await Promise.race([readAll(process.stdin), atLimit]);
+    if (prompt === undefined) {
+        throw new Error("stopped before the prompt arrived");
+    }
     if (prompt.trim() === "") {
         throw new Error("no prompt arrived on stdin");
     }
     // Nobody is watching a bench run, as nobody watches a headless CLI's: the turn is told so, and its cards would wait.
-    const turn = await box.sendTurn(`harbor-${Date.now().toString(36)}`, prompt, {
+    const conversationId = `harbor-${Date.now().toString(36)}`;
+    const started = Date.now();
+    const sent = box.sendTurn(conversationId, prompt, {
         model: values.model,
         effort: values.effort,
         capMs: Number(values["cap-ms"]),
@@ -142,13 +199,22 @@ const main = async (): Promise<TurnReport> => {
         unattended: true,
         safeguardFallback: values["ask-on-flag"] !== true,
     });
+    const turn = await Promise.race([sent, atLimit]);
+    if (turn === undefined) {
+        // allow(silent-catch): the abandoned attach ends when the box goes, which is the only way it can end now.
+        sent.catch(() => undefined);
+        // allow(silent-catch): the box goes in a moment either way; a stop that fails only leaves the spend a little short.
+        await box.daemon("POST", `/agents/${conversationId}/stop-family`, {}).catch(() => "");
+        await settled(box.fleet, 30_000);
+    }
     const fleet: AgentSummary[] = await box.fleet();
     // allow(silent-catch): a box with no session logs reports no token split; the daemon's own cost still stands.
     const usage: Usage | undefined = await exec(name, ["node", "-e", USAGE, "/root/.claude/projects", HISTORY_ROOT]).then((text) => JSON.parse(text), () => undefined);
     return {
-        done: turn.done,
-        wallMs: turn.wallMs,
-        answer: turn.answer,
+        done: turn?.done ?? false,
+        ...opt("stoppedAtLimit", turn === undefined ? true : undefined),
+        wallMs: turn?.wallMs ?? Date.now() - started,
+        answer: turn?.answer,
         version: values.dev === undefined ? version : `${version} + dev dists from ${values.dev}`,
         conversations: fleet.length,
         costUsd: fleet.reduce((sum, agent) => sum + (agent.costUsd ?? 0), 0),
@@ -174,3 +240,5 @@ try {
 } finally {
     await removeBox(name, name);
 }
+// A turn stopped at the limit leaves its attach stream's poll loop behind; nothing else is left to wait for.
+process.exit(0);
