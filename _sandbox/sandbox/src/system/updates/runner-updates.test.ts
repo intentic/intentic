@@ -22,7 +22,6 @@ test("a runner on an older release than its parent, idle for two looks, is updat
 
 test("a runner is left alone whenever an update would not help or would cut work", () => {
     const leave = (why: Extract<RunnerUpdateVerdict, { kind: "leave" }>["why"]): RunnerUpdateVerdict => ({ kind: "leave", why });
-    expect(judgeRunnerUpdate("0.0.0", OMEN, true, false, IDLE_BEFORE, 0)).toEqual(leave("dev-build"));
     expect(judgeRunnerUpdate("1.408.0", { ...OMEN, version: "0.0.0" }, true, false, IDLE_BEFORE, 0)).toEqual(leave("dev-build"));
     expect(judgeRunnerUpdate("1.408.0", { ...OMEN, version: undefined }, true, false, IDLE_BEFORE, 0)).toEqual(leave("dev-build"));
     expect(judgeRunnerUpdate("1.408.0", { ...OMEN, version: "1.408.0" }, true, false, IDLE_BEFORE, 0)).toEqual(leave("current"));
@@ -46,8 +45,14 @@ test("a runner this sandbox would refuse is updated even between checkout builds
     expect(judgeRunnerUpdate("0.0.0", { ...stale, online: false }, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "offline" });
     expect(judgeRunnerUpdate("0.0.0", stale, false, false, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "host-offline" });
     expect(judgeRunnerUpdate("0.0.0", stale, true, false, { ...IDLE_BEFORE, retryAt: 10 }, 5)).toEqual({ kind: "leave", why: "backing-off" });
-    // Once it says the guarantee, a dev build is left alone again.
+    // Once it says the guarantee, a runner that is itself a checkout build is left alone again.
     expect(judgeRunnerUpdate("0.0.0", { ...stale, refused: false }, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "dev-build" });
+});
+
+test("a checkout-built sandbox keeps a published runner on its channel's newest, under the same guards", () => {
+    expect(judgeRunnerUpdate("0.0.0", OMEN, true, false, IDLE_BEFORE, 0)).toEqual({ kind: "update" });
+    expect(judgeRunnerUpdate("0.0.0", OMEN, true, true, IDLE_BEFORE, 0)).toEqual({ kind: "leave", why: "busy" });
+    expect(judgeRunnerUpdate("0.0.0", OMEN, true, false, { ...IDLE_BEFORE, retryAt: 10 }, 5)).toEqual({ kind: "leave", why: "backing-off" });
 });
 
 test("an update that did not bring the runner level waits longer each time, up to a day", () => {

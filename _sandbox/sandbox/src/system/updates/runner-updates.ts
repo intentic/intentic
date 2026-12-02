@@ -26,7 +26,13 @@ import type { Chore } from "../chore-clock.js";
    sandbox needs (RUNNER_CAPABILITIES) gets no turn at all, and nothing else moves it: omen's runner, built from a
    checkout on 11-21 under this dev parent, refused every turn from 11-24 on, each one telling the owner to press an
    Update button its machine refused too. Such a runner is updated under the same idle, online and back-off guards; its
-   machine moves a runner built from a checkout onto the published release (ic recreate.rs update_leaves_checkout). */
+   machine moves a runner built from a checkout onto the published release (ic recreate.rs update_leaves_checkout).
+
+   A CHECKOUT-BUILT SANDBOX KEEPS ITS PUBLISHED RUNNERS CURRENT (2026-12-02). Its own version names no release, so the
+   first rule above would leave a stable runner under it on the release it was set up with for good. The owner runs
+   this sandbox from a checkout and its runners on stable, so such a runner is asked to update to the newest of its
+   channel under the same guards; one already there answers that nothing is newer, and the back-off makes that a
+   request a day. */
 
 // How often the runners are looked at. The second idle look is what lets an update go, so a runner is updated within
 // about two of these after its last turn ends.
@@ -64,10 +70,12 @@ export const judgeRunnerUpdate = (
     now: number,
 ): RunnerUpdateVerdict => {
     if (runner.refused !== true) {
-        if (own === DEV_VERSION || runner.version === undefined || runner.version === DEV_VERSION) {
+        if (runner.version === undefined || runner.version === DEV_VERSION) {
             return { kind: "leave", why: "dev-build" };
         }
-        if (!isNewer(own, runner.version)) {
+        // A checkout build names no release to bring the runner up to, so it keeps a published runner on the newest of
+        // its own channel instead: the machine's update says when there is nothing newer, and the back-off spaces that.
+        if (own !== DEV_VERSION && !isNewer(own, runner.version)) {
             return { kind: "leave", why: "current" };
         }
     }
