@@ -6,7 +6,7 @@ import { DeviceScopesSchema, type DeviceScopes } from "@intentic/sandbox-contrac
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { requires } from "@intentic/testing/requires";
 import type { HostLink } from "../config.js";
-import type { Listener, PersonOnScreen } from "../indicator.js";
+import type { Listener, PersonOnScreen, Watcher } from "../indicator.js";
 import { createRemote, type Remote, type RemoteSeams } from "./remote.js";
 import { REMOTED_BIN_ENV, realRemotedIo, resolveRemoted } from "./remoted-binary.js";
 import { readRemotedConfig, readRemotedStatus, type RemotedConfig, type RemotedStatus } from "./remoted-files.js";
@@ -15,7 +15,8 @@ import { spawnRemoted } from "./remoted-spawn.js";
 /* The supervisor over a real child: a FAKE intentic-remoted, a script that reads the config it is handed as remoted does,
    reports every uplink `up` unless its address says it is unreachable, echoes what each allows and the pause back in its
    status, leaves when its stdin closes, and exits with code 3 when a `crash` file appears beside its config. People are
-   whatever a `people.json` beside the config lists, and the captures being heard whatever a `listening.json` lists. A POSIX shebang script, so not on Windows. */
+   whatever a `people.json` beside the config lists, the captures being heard whatever a `listening.json` lists, and the
+   cameras being watched whatever a `watching.json` lists. A POSIX shebang script, so not on Windows. */
 
 const posix = requires(process.platform !== "win32", "a POSIX shebang script standing in for intentic-remoted");
 
@@ -51,7 +52,7 @@ const tick = () => {
         return { id: u.id, state, generation: u.generation, since: since.get(key), ...(state === "down" ? { error: "connection refused" } : {}) };
     });
     const status = {
-        type: "status", version: "0.0.0", pid: process.pid, uplinks, people: read(join(dir, "people.json"), []), listening: read(join(dir, "listening.json"), []), terminals: 0,
+        type: "status", version: "0.0.0", pid: process.pid, uplinks, people: read(join(dir, "people.json"), []), listening: read(join(dir, "listening.json"), []), watching: read(join(dir, "watching.json"), []), terminals: 0,
         environments: ["native"], monitors: [{ id: "1", name: "one", x: 0, y: 0, width: 1920, height: 1080, scale: 1.5, primary: true, refresh: 60 }],
         allow: cfg.uplinks.map((u) => u.allow), paused: cfg.paused, notBefore: cfg.notBefore,
     };
@@ -83,7 +84,7 @@ afterAll(async () => await rm(dir, { recursive: true, force: true }));
 afterEach(async () => {
     await remote?.shutdown();
     remote = undefined;
-    for (const name of ["remoted.json", "remoted-status.json", "people.json", "listening.json", "crash"]) {
+    for (const name of ["remoted.json", "remoted-status.json", "people.json", "listening.json", "watching.json", "crash"]) {
         await rm(join(dir, name), { force: true });
     }
 });
@@ -95,6 +96,7 @@ const harness = (over: Partial<RemoteSeams> = {}) => {
     const audited: { tool: string; ok: boolean; detail: string }[] = [];
     const shown: (readonly PersonOnScreen[])[] = [];
     const heard: (readonly Listener[])[] = [];
+    const seen: (readonly Watcher[])[] = [];
     let paused = false;
     const log = (message: string): void => void logged.push(message);
     const seams: RemoteSeams = {
@@ -105,6 +107,7 @@ const harness = (over: Partial<RemoteSeams> = {}) => {
         paused: async () => paused,
         people: (people) => void shown.push(people),
         listening: (listeners) => void heard.push(listeners),
+        watching: (watchers) => void seen.push(watchers),
         audit: async (entry) => void audited.push(entry),
         configPath: join(dir, "remoted.json"),
         statusPath: join(dir, "remoted-status.json"),
@@ -112,7 +115,7 @@ const harness = (over: Partial<RemoteSeams> = {}) => {
         ...over,
     };
     remote = createRemote(seams, log);
-    return { remote, logged, audited, shown, heard, setPaused: (next: boolean) => void (paused = next) };
+    return { remote, logged, audited, shown, heard, seen, setPaused: (next: boolean) => void (paused = next) };
 };
 
 const config = async (): Promise<RemotedConfig | undefined> => await readRemotedConfig(join(dir, "remoted.json"));
@@ -136,7 +139,7 @@ test.skipIf(!posix.runs)(posix.title("remoteStart writes the link's uplink 0600,
     const answer = await held.start(link(ALPHA, grant({ remoteView: "on", remoteTerminal: "on" })), input());
     expect(answer).toEqual({
         version: "0.0.0",
-        allow: { view: true, control: false, terminal: true, hearOutput: false, hearMic: false },
+        allow: { view: true, control: false, terminal: true, hearOutput: false, hearMic: false, seeCamera: false },
         monitors: [{ id: "1", name: "one", x: 0, y: 0, width: 1920, height: 1080, scale: 1.5, primary: true }],
         environments: ["native"],
     });
@@ -150,7 +153,7 @@ test.skipIf(!posix.runs)(posix.title("remoteStart writes the link's uplink 0600,
                 device: "rog",
                 uplinkToken: "token-1",
                 mediaKey: KEY,
-                allow: { view: true, control: false, terminal: true, hearOutput: false, hearMic: false },
+                allow: { view: true, control: false, terminal: true, hearOutput: false, hearMic: false, seeCamera: false },
                 generation: 1,
             },
         ],
@@ -165,7 +168,7 @@ test.skipIf(!posix.runs)(posix.title("remoteStart writes the link's uplink 0600,
         {
             tool: "remoteStart",
             ok: true,
-            detail: "alpha.example.dev as device rog, view on, control off, terminals on, hearing output off, hearing the microphone off: remoted 0.0.0 up",
+            detail: "alpha.example.dev as device rog, view on, control off, terminals on, hearing output off, hearing the microphone off, seeing through its cameras off: remoted 0.0.0 up",
         },
     ]);
     expect(JSON.stringify([logged, audited])).not.toContain("token-1");
@@ -189,7 +192,7 @@ test.skipIf(!posix.runs)(
 
         await held.scopesChanged(ALPHA, grant({ remoteTerminal: "on", remoteControl: "on", remoteView: "on" }));
         await waitFor(
-            () => expect(fakeStatus(held)?.allow).toEqual([{ view: true, control: true, terminal: true, hearOutput: false, hearMic: false }]),
+            () => expect(fakeStatus(held)?.allow).toEqual([{ view: true, control: true, terminal: true, hearOutput: false, hearMic: false, seeCamera: false }]),
             SETTLES,
         );
         expect(held.status()?.pid).toBe(pid);
@@ -200,7 +203,7 @@ test.skipIf(!posix.runs)(
         expect(held.status()).toBeUndefined();
         await waitFor(() => expect(existsSync(join(dir, "remoted-status.json"))).toBe(false), SETTLES);
         expect(audited.filter((entry) => entry.tool === "remoteScopes").map((entry) => entry.detail)).toEqual([
-            "alpha.example.dev: uplink now view on, control on, terminals on, hearing output off, hearing the microphone off",
+            "alpha.example.dev: uplink now view on, control on, terminals on, hearing output off, hearing the microphone off, seeing through its cameras off",
             "alpha.example.dev: uplink dropped, every one of its switches is off",
         ]);
     },
@@ -291,7 +294,7 @@ test.skipIf(!posix.runs)(
         await held.keepLinks(links);
         expect(await config()).toEqual({
             ...left,
-            uplinks: [{ ...uplink(ALPHA), allow: { view: false, control: true, terminal: false, hearOutput: false, hearMic: false } }],
+            uplinks: [{ ...uplink(ALPHA), allow: { view: false, control: true, terminal: false, hearOutput: false, hearMic: false, seeCamera: false } }],
         });
         await waitFor(() => expect(held.status()?.uplinks.map((one) => [one.id, one.state])).toEqual([[ALPHA, "up"]]), SETTLES);
 
@@ -330,7 +333,7 @@ test.skipIf(!posix.runs)(
     async () => {
         const { remote: held, audited, heard } = harness();
         const answer = await held.start(link(ALPHA, grant({ hearOutput: "on" })), input());
-        expect(answer.allow).toEqual({ view: false, control: false, terminal: false, hearOutput: true, hearMic: false });
+        expect(answer.allow).toEqual({ view: false, control: false, terminal: false, hearOutput: true, hearMic: false, seeCamera: false });
 
         // Two streams of the same source from one sandbox are one sandbox hearing it.
         const capture = {
@@ -350,5 +353,38 @@ test.skipIf(!posix.runs)(
         expect(said[0]).toBe("alpha.example.dev started hearing output (Speakers (Realtek(R) Audio))");
         expect(said[1]).toMatch(/^alpha\.example\.dev stopped hearing output \(Speakers \(Realtek\(R\) Audio\)\) after 1m [0-9]+s$/u);
         expect(said).toHaveLength(2);
+    },
+);
+
+test.skipIf(!posix.runs)(
+    posix.title("a link that may only see through this computer's cameras starts remoted, and each sandbox's watching is audited and put on the notice"),
+    async () => {
+        const { remote: held, audited, seen } = harness();
+        const answer = await held.start(link(ALPHA, grant({ seeCamera: "on" })), input());
+        expect(answer.allow).toEqual({ view: false, control: false, terminal: false, hearOutput: false, hearMic: false, seeCamera: true });
+        expect((await config())?.uplinks[0]?.allow.seeCamera).toBe(true);
+
+        // A stream and a snapshot of the same camera from one sandbox are one sandbox watching it.
+        const capture = {
+            camera: "asus-fhd-webcam-27fc7a",
+            label: "ASUS FHD webcam",
+            since: 1,
+            readers: [
+                { uplink: ALPHA, since: Date.now() - 61_000 },
+                { uplink: ALPHA, since: Date.now() },
+            ],
+        };
+        await writeFile(join(dir, "watching.json"), JSON.stringify([capture]));
+        await waitFor(() => expect(seen.at(-1)).toEqual([{ sandboxUrl: ALPHA, label: "ASUS FHD webcam" }]), SETTLES);
+        await rm(join(dir, "watching.json"));
+        await waitFor(() => expect(seen.at(-1)).toEqual([]), SETTLES);
+        const said = audited.filter((entry) => entry.tool === "remote-camera").map((entry) => entry.detail);
+        expect(said[0]).toBe("alpha.example.dev started watching ASUS FHD webcam (asus-fhd-webcam-27fc7a)");
+        expect(said[1]).toMatch(/^alpha\.example\.dev stopped watching ASUS FHD webcam \(asus-fhd-webcam-27fc7a\) after 1m [0-9]+s$/u);
+        expect(said).toHaveLength(2);
+
+        // The switch turned off drops the uplink: nothing else allowed.
+        await held.scopesChanged(ALPHA, grant({}));
+        await waitFor(() => expect(held.status()).toBeUndefined(), SETTLES);
     },
 );

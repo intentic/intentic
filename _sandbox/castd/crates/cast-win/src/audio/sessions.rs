@@ -3,7 +3,7 @@
 //! session (pid 0) is left out, and so is a session whose process has exited, which Windows keeps listing a while.
 //! These are the `app:<pid>` sources [`ProcessLoopback`](super::ProcessLoopback) captures.
 
-use super::Com;
+use super::{Com, take_co_string};
 use std::collections::BTreeMap;
 use windows::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, HANDLE, S_OK};
 use windows::Win32::Media::Audio::{
@@ -13,7 +13,7 @@ use windows::Win32::Media::Audio::{
 use windows::Win32::Storage::FileSystem::{
     GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -178,21 +178,5 @@ fn file_description(path: &str) -> Option<String> {
         // A string value's length is in characters, its terminating zero included.
         let chars = std::slice::from_raw_parts(p as *const u16, len as usize);
         Some(crate::displays::from_wide(chars).trim().to_string())
-    }
-}
-
-/// A string COM allocated for the caller, read and freed.
-///
-/// # Safety
-/// `p` is null or a CoTaskMemAlloc'd, zero-terminated string nothing else frees.
-unsafe fn take_co_string(p: PWSTR) -> String {
-    if p.is_null() {
-        return String::new();
-    }
-    // SAFETY: the caller's string, read once and freed once.
-    unsafe {
-        let s = p.to_string().unwrap_or_default();
-        CoTaskMemFree(Some(p.0 as *const _));
-        s
     }
 }

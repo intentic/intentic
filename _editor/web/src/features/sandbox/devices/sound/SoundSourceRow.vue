@@ -1,7 +1,9 @@
 <!-- One source of a computer's sound, as the sandbox lists it (schemas/audio.ts AudioSource): what it is, and either why it
      cannot be heard (the card switch that is off, said in the sandbox's words, with the way to that card for those who can
      turn it on), or that it is being heard now, by a session (who started it, for how long, its Stop and its transcript)
-     or by a program here. The owner and maintainers start a session on a source that can be heard. -->
+     or by a program here. The owner and maintainers start a session on a source that can be heard. A source that follows
+     the default output or microphone is titled so, with the device it follows now under it; one output or microphone by
+     name is marked when it is the default (2026-12-02). -->
 <script setup lang="ts">
 import type { AudioSource, ListeningSession } from "@intentic/sandbox-contract/schemas/audio";
 import { Button, Icon, Row, StatusBadge } from "@intentic/ui";
@@ -9,7 +11,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
 import { useTier } from "../../../../client/sandbox/useTier";
-import { sourceIcon } from "../../../../models/sandbox/audio/hearing";
+import { followsDefault, sourceIcon } from "../../../../models/sandbox/audio/hearing";
 import { transcriptRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import SessionLine from "../../audio/SessionLine.vue";
 import ListenStart from "./ListenStart.vue";
@@ -38,6 +40,13 @@ const emit = defineEmits<{ stop: [id: string] }>();
 const t = useT();
 const { canShip } = useTier();
 const heard = computed(() => session !== undefined || readers > 0);
+const following = computed(() => followsDefault(source));
+const title = computed(() => {
+    if (!following.value) {
+        return source.label;
+    }
+    return t(source.kind === `mic` ? `sandbox.deviceSound.defaultMic` : `sandbox.deviceSound.defaultOutput`);
+});
 const startable = computed(() => canShip.value && source.granted && source.available && session === undefined);
 
 const starting = ref(false);
@@ -47,14 +56,16 @@ const anchor = computed(() => (listenButton.value?.$el instanceof HTMLElement ? 
 
 <template>
     <Row :icon="sourceIcon(source.kind)">
-        <template #title>{{ source.label }}</template>
-        <template v-if="session || !source.available || readers > 0" #description>
+        <template #title>{{ title }}</template>
+        <template v-if="session || !source.available || readers > 0 || following" #description>
             <SessionLine v-if="session" :session="session" />
             <template v-else-if="!source.available">{{ source.reason }}</template>
-            <template v-else>{{ t(`sandbox.listening.raw`, { count: readers }, readers) }}</template>
+            <template v-else-if="readers > 0">{{ t(`sandbox.listening.raw`, { count: readers }, readers) }}</template>
+            <template v-else>{{ source.label }}</template>
         </template>
-        <template v-if="heard" #meta>
-            <StatusBadge variant="danger" size="xs" :dot="true" :label="t(`sandbox.deviceSound.live`)" class="shrink-0" />
+        <template v-if="heard || source.isDefault" #meta>
+            <StatusBadge v-if="source.isDefault" variant="neutral" size="xs" :label="t(`sandbox.deviceSound.isDefault`)" class="shrink-0" />
+            <StatusBadge v-if="heard" variant="danger" size="xs" :dot="true" :label="t(`sandbox.deviceSound.live`)" class="shrink-0" />
         </template>
         <template #control>
             <div class="flex shrink-0 items-center gap-1">

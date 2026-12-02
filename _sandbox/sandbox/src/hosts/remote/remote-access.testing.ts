@@ -47,6 +47,8 @@ export const fakeLink = (
         // The card's hearing switches (both on by default), and an agent without the `audio` feature.
         readonly hears?: CardHears;
         readonly noAudio?: boolean;
+        // An agent without the `camera` feature.
+        readonly noCamera?: boolean;
     } = {},
 ): FakeLink => {
     const starts: RemoteStartInput[] = [];
@@ -75,6 +77,12 @@ export const fakeLink = (
         audioRefusal: (device) =>
             options.offline === true ? `"${device}" is not connected right now` : options.noAudio === true ? `The agent on "${device}" is too old to let this sandbox hear its sound.` : undefined,
         cardHears: async () => options.hears ?? { hearOutput: true, hearMic: true },
+        cameraRefusal: (device) =>
+            options.offline === true
+                ? `"${device}" is not connected right now`
+                : options.noCamera === true
+                  ? `The agent on "${device}" is too old to let this sandbox see through its cameras.`
+                  : undefined,
         environments: (device): ConnectionEnvironments => ({
             own: parseHostConnection(device).environment ?? HOST_NATIVE_ENVIRONMENT,
             ownConnections: new Set(options.ownConnections ?? []),

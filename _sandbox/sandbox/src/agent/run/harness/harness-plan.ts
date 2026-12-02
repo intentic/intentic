@@ -212,6 +212,14 @@ const pagesPlan = (deps: HarnessPlanDeps, granted: readonly Capability[]) => ({
 // A Claude turn loads the devices server when it asks for it (devices-on-demand.ts), and its prompt says so.
 const onDemandReach = (reach: HostDeviceReach | undefined): HostDeviceReach | undefined => (reach === undefined ? undefined : { ...reach, onDemand: true });
 
+// The servers the prompt names, each only where its tools can actually be called.
+const mountedFlags = (sdkServers: ReturnType<typeof harnessServers>): Pick<TurnTools, "diagnostics" | "audio" | "camera" | "watch"> => ({
+    ...opt("diagnostics", sdkServers["diagnostics"] === undefined ? undefined : true),
+    ...opt("audio", sdkServers["audio"] === undefined ? undefined : true),
+    ...opt("camera", sdkServers["camera"] === undefined ? undefined : true),
+    ...opt("watch", sdkServers["watch"] === undefined ? false : undefined),
+});
+
 export const planHarnessTurn = async (
     deps: HarnessPlanDeps,
     input: RoutedAgentTurn,
@@ -259,10 +267,7 @@ export const planHarnessTurn = async (
         ...(remote.length > 0 ? { remote } : {}),
         sdkServers,
         ...browserFields(deps.workspace.root, mounted),
-        // Named in the prompt only where its tools can actually be called.
-        ...(sdkServers["diagnostics"] === undefined ? {} : { diagnostics: true }),
-        ...opt("audio", sdkServers["audio"] === undefined ? undefined : true),
-        ...opt("watch", sdkServers["watch"] === undefined ? false : undefined),
+        ...mountedFlags(sdkServers),
         hostDevices,
         ownBrowsers,
         ownPhones,

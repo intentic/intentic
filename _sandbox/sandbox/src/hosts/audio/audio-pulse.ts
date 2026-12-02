@@ -12,7 +12,8 @@ import type { AudioBroker, AudioReader } from "./audio-broker.js";
 import { pulseSourceName } from "./audio-listing.js";
 
 /* THE OWNER'S COMPUTERS AS PULSEAUDIO SOURCES (2026-12-01): any program in the sandbox records `rog.output` (or
-   `rog.mic`, `rog.app-4120`) like a microphone, with no setup: `parecord -d rog.output`, ffmpeg's `-f pulse -i
+   `rog.mic`, one device's `rog.mic.<endpoint>` / `rog.output.<endpoint>`, `rog.app-4120`) like a microphone, with no
+   setup: `parecord -d rog.output`, ffmpeg's `-f pulse -i
    rog.output`, a browser's getUserMedia. One PulseAudio server of its own, on /run/intentic/audio/pulse.sock (apart from
    the displays' one in the cast directory, cast-audio.ts), runs only while at least one source is granted; every agent
    command gets PULSE_SERVER pointing at it only while it runs (audioShellPrefix, agent-terminals.ts).

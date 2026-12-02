@@ -17,17 +17,21 @@ export const running = (session: ListeningSession): boolean => session.state !==
 
 const deviceOf = (ref: string): string => parseAudioSourceRef(ref)?.device ?? ref;
 
-/** A source's own kind of sound in a word or two, for a ref no session or listing has named: `Sound it plays`. */
+/** A source's own kind of sound in a word or two, for a ref no session or listing has named: `Sound it plays`, and one
+ * output or microphone with its endpoint after it, `Microphone (usb-microphone-3f2a1c)`. */
 export const sourceWords = (ref: string): string => {
     const source = parseAudioSourceRef(ref)?.source ?? ``;
-    if (source === `output`) {
-        return t(`sandbox.listening.output`);
-    }
-    if (source === `mic`) {
-        return t(`sandbox.listening.mic`);
+    const [kind = ``, endpoint] = source.split(`:`);
+    if (kind === `output` || kind === `mic`) {
+        const words = t(kind === `output` ? `sandbox.listening.output` : `sandbox.listening.mic`);
+        return endpoint === undefined ? words : `${words} (${endpoint})`;
     }
     return t(`sandbox.listening.program`, { pid: source.replace(/^app:/u, ``) });
 };
+
+/** Whether a source follows the computer's default output or microphone (`output`, `mic`) rather than naming one device
+ * (`output:<endpoint>`, `mic:<endpoint>`) or a program. */
+export const followsDefault = (source: Pick<AudioSource, `source`>): boolean => source.source === `output` || source.source === `mic`;
 
 /** The glyph a source is drawn with: the speaker for what a computer plays, the microphone, the tiles of a program. */
 export const sourceIcon = (kind: AudioSource[`kind`]): IconName => {
@@ -41,10 +45,11 @@ export const sourceIcon = (kind: AudioSource[`kind`]): IconName => {
     }
 };
 
-/** The kind of a ref, read off its source id. */
+/** The kind of a ref, read off its source id: `output` and `output:<endpoint>` are outputs, `mic` and `mic:<endpoint>`
+ * microphones. */
 export const kindOf = (ref: string): AudioSource[`kind`] => {
-    const source = parseAudioSourceRef(ref)?.source ?? ``;
-    return source === `output` || source === `mic` ? source : `app`;
+    const kind = (parseAudioSourceRef(ref)?.source ?? ``).split(`:`)[0];
+    return kind === `output` || kind === `mic` ? kind : `app`;
 };
 
 /**

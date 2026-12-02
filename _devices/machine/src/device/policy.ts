@@ -153,6 +153,8 @@ export const SWITCH_LABELS = {
     // The sandbox's hearing (schemas/device-audio.ts): remoted enforces them, read from the grant like the remote three.
     hearOutput: "Hear what this computer plays",
     hearMic: "Hear its microphone",
+    // (2026-12-02) Seeing through its cameras and driving their controls (schemas/device-camera.ts), remoted's to enforce too.
+    seeCamera: "See through its cameras",
     // People's, never an agent's (remote/remote.ts): no tool asks for these, and remoteStart reads all three at once.
     remoteView: "Let people see the screen",
     remoteControl: "Let people use the mouse and keyboard",

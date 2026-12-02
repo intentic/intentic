@@ -30,11 +30,13 @@ describe(`stripOf`, () => {
             `programs`,
             `hearOutput`,
             `hearMic`,
+            `seeCamera`,
         ]);
         expect(strip?.groups[1]?.slots.map((slot) => slot.key)).toEqual([`remoteView`, `remoteControl`, `remoteTerminal`]);
         expect(lit(strip, `agents`)).toEqual([`shell`, `screen`, `hearMic`]);
-        // Hearing is the agents' and drawn as the computer's Sound section draws it, not as a switch this build cannot name.
-        expect(strip?.groups[0]?.slots.slice(-2).map((slot) => slot.icon)).toEqual([`volume-up`, `microphone`]);
+        // Hearing and seeing are the agents' and drawn as the computer's Sound and Camera sections draw them, not as a
+        // switch this build cannot name.
+        expect(strip?.groups[0]?.slots.slice(-3).map((slot) => slot.icon)).toEqual([`volume-up`, `microphone`, `camera`]);
         expect(lit(strip, `people`)).toEqual([`remoteView`]);
         expect(strip?.others).toBe(2);
     });

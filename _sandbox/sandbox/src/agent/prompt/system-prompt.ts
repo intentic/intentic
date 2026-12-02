@@ -170,6 +170,8 @@ export interface SdkSystemPromptInput {
     readonly diagnostics?: boolean;
     // Whether the `audio` server is mounted (a computer this turn may reach can be heard); its paragraph rides only then.
     readonly audio?: boolean;
+    // Whether the `camera` server is mounted (a computer this turn may reach can lend its cameras); its paragraph rides only then.
+    readonly camera?: boolean;
     // Whether the turn mounted the sandbox's own desktop; its sentence rides only then.
     readonly desktop?: boolean;
     // Whether the page tools ride the `ui` server (settings `chatPages`); their sentence rides only then.
@@ -206,7 +208,7 @@ export interface PromptRequest {
     readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "toolSearch">;
     readonly tools: Pick<
         TurnTools,
-        "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "audio" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages" | "watch"
+        "browserOutputDir" | "browserAccounts" | "browserPorts" | "desktop" | "diagnostics" | "audio" | "camera" | "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure" | "pages" | "watch"
     >;
 }
 
@@ -236,6 +238,7 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     desktop: tools.desktop === true,
     diagnostics: tools.diagnostics === true,
     ...opt("audio", tools.audio),
+    ...opt("camera", tools.camera),
     pages: tools.pages !== undefined,
     ...opt("watch", tools.watch),
     terminal,
@@ -265,6 +268,7 @@ export const harnessGuidance = ({
     desktop,
     diagnostics,
     audio,
+    camera,
     pages,
     watch,
     terminal,
@@ -292,6 +296,7 @@ export const harnessGuidance = ({
                       desktop: desktop === true,
                       diagnostics: diagnostics === true,
                       ...opt("audio", audio),
+                      ...opt("camera", camera),
                       pages: pages === true,
                       ...opt("watch", watch),
                       terminal: terminal === true,

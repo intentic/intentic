@@ -227,6 +227,18 @@ export const RAW_ROUTES = {
     "GET /audio/sources": { agent: true, control: "never", panel: false },
     "GET /audio/status": { agent: true, control: "never", panel: false },
     "GET /audio/stream": { agent: true, control: "never", panel: false, floor: "maintainer", stream: true },
+    // (2026-12-02) The `host-capabilities` CLI (hosts/lent/lent.routes.ts): what the owner's computers lend this sandbox
+    // (schemas/host-capabilities.ts), read from facts already held. Says which switches are on, so never a panel's.
+    "GET /host-capabilities": { agent: true, control: "never", panel: false },
+    // (2026-12-02) The owner's computers' cameras (hosts/camera/camera.routes.ts, schemas/camera.ts): listed, what is open
+    // now, one settled frame as JPEG, a live MJPEG stream (`host-camera` and the editor's preview), and a camera's
+    // controls. Never the panel token's, as sound is not; frames and a change of control floor at the maintainer.
+    "GET /camera/list": { agent: true, control: "never", panel: false },
+    "GET /camera/status": { agent: true, control: "never", panel: false },
+    "GET /camera/snapshot": { agent: true, control: "never", panel: false, floor: "maintainer" },
+    "GET /camera/stream": { agent: true, control: "never", panel: false, floor: "maintainer", stream: true },
+    "GET /camera/controls": { agent: true, control: "never", panel: false, floor: "maintainer" },
+    "POST /camera/controls": { agent: true, control: "never", panel: false, floor: "maintainer" },
     "GET /devices/tunnels": { agent: true },
     // What a computer said of itself (its OS, shell, home, allowed folders, WSL distros), for `devices exec` to write for
     // it; held to the same rule.

@@ -97,6 +97,8 @@ export interface GuidanceFacts {
     readonly diagnostics: boolean;
     // The `audio` server: a computer this turn may reach can be heard. Absent reads as not mounted.
     readonly audio?: boolean;
+    // The `camera` server: a computer this turn may reach can lend its cameras. Absent reads as not mounted.
+    readonly camera?: boolean;
     // Optional so a caller that predates pages composes the same block it always did.
     readonly pages?: boolean;
     readonly terminal: boolean;

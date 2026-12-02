@@ -8,8 +8,8 @@ import { z } from "zod";
 import { baseDir } from "../../config.js";
 
 /* WHAT THE AGENT AND intentic-remoted SAY TO EACH OTHER THROUGH FILES (2026-11-20). The agent writes `remoted.json`,
-   which remoted re-reads within 500 ms of a change: one uplink per link, what each allows (people's three switches and
-   the sandbox's two hearing ones), the person's pause, and the
+   which remoted re-reads within 500 ms of a change: one uplink per link, what each allows (people's three switches, the
+   sandbox's two hearing ones and its camera one), the person's pause, and the
    moment before which every person is dropped. remoted answers with a status line on its stdout whenever anything in it
    changes, which the agent keeps as `remoted-status.json` for `intentic-machine remote status`. Both live beside the
    agent's own state; the config holds the uplinks' secrets, so it is written 0600, whole, by rename. */
@@ -48,28 +48,33 @@ export const EMPTY_REMOTED_CONFIG: RemotedConfig = { paused: false, notBefore: 0
 
 // What people may do over a link's uplink: its three switches, read as `on` or not, so a grant cached before the
 // switches existed reads as all off. (2026-12-01) And what the link's sandbox may hear (schemas/device-audio.ts): its
-// two hearing switches, which remoted enforces on `/audio/stream` the same way. Pure.
+// two hearing switches, which remoted enforces on `/audio/stream` the same way. (2026-12-02) And whether it may see
+// through this computer's cameras (schemas/device-camera.ts), which remoted enforces on every `/camera` route but the list.
+// Pure.
 export const allowFrom = (
-    scopes: Partial<Pick<DeviceScopes, "remoteView" | "remoteControl" | "remoteTerminal" | "hearOutput" | "hearMic">>,
+    scopes: Partial<Pick<DeviceScopes, "remoteView" | "remoteControl" | "remoteTerminal" | "hearOutput" | "hearMic" | "seeCamera">>,
 ): RemoteAllow => ({
     view: scopes.remoteView === "on",
     control: scopes.remoteControl === "on",
     terminal: scopes.remoteTerminal === "on",
     hearOutput: scopes.hearOutput === "on",
     hearMic: scopes.hearMic === "on",
+    seeCamera: scopes.seeCamera === "on",
 });
 
-// Whether a link's uplink is worth holding: a sandbox that may only hear this computer needs remoted as much as people do.
+// Whether a link's uplink is worth holding: a sandbox that may only hear this computer, or only see through its cameras,
+// needs remoted as much as people do.
 export const allowsAnything = (allow: RemoteAllow): boolean =>
-    allow.view || allow.control || allow.terminal || allow.hearOutput === true || allow.hearMic === true;
+    allow.view || allow.control || allow.terminal || allow.hearOutput === true || allow.hearMic === true || allow.seeCamera === true;
 
-// An allow written before the hearing switches says nothing of them, which is off.
+// An allow written before the hearing or camera switches says nothing of them, which is off.
 const sameAllow = (a: RemoteAllow, b: RemoteAllow): boolean =>
     a.view === b.view &&
     a.control === b.control &&
     a.terminal === b.terminal &&
     (a.hearOutput ?? false) === (b.hearOutput ?? false) &&
-    (a.hearMic ?? false) === (b.hearMic ?? false);
+    (a.hearMic ?? false) === (b.hearMic ?? false) &&
+    (a.seeCamera ?? false) === (b.seeCamera ?? false);
 
 // The config with this uplink in place of any other of its id. Pure.
 export const withUplink = (config: RemotedConfig, uplink: RemotedUplink): RemotedConfig => ({
@@ -152,6 +157,14 @@ const ListeningSchema = z.looseObject({
     since: z.number(),
     readers: z.array(z.looseObject({ uplink: z.string(), since: z.number() })),
 });
+// (2026-12-02) One of this computer's cameras a sandbox is watching (remoted's src/camera): the camera's id there, its
+// label in the computer's words, and every stream or snapshot reading it, by uplink (the link's sandbox URL).
+const WatchingSchema = z.looseObject({
+    camera: z.string(),
+    label: z.string(),
+    since: z.number(),
+    readers: z.array(z.looseObject({ uplink: z.string(), since: z.number() })),
+});
 const StatusSchema = z.looseObject({
     type: z.literal("status"),
     version: z.string(),
@@ -163,10 +176,13 @@ const StatusSchema = z.looseObject({
     monitors: z.array(MonitorSchema),
     // Absent from a remoted before hearing, which hears nothing.
     listening: z.array(ListeningSchema).optional(),
+    // Absent from a remoted before cameras, which watches nothing.
+    watching: z.array(WatchingSchema).optional(),
 });
 export type RemotedStatus = z.infer<typeof StatusSchema>;
 export type RemotedPerson = RemotedStatus["people"][number];
 export type RemotedListening = NonNullable<RemotedStatus["listening"]>[number];
+export type RemotedWatching = NonNullable<RemotedStatus["watching"]>[number];
 
 // One stdout line of remoted's as its status, or undefined for anything else: a line that is not JSON, or another type.
 export const parseStatusLine = (line: string): RemotedStatus | undefined => {

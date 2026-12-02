@@ -16,6 +16,7 @@ import type { TurnHooks } from "../../agent/providers/agent-request.js";
 import {
     accountsFactoryFor,
     audioServerFor,
+    cameraServerFor,
     depsServerFor,
     diagnosticsServerFor,
     type HarnessServersDeps,
@@ -214,6 +215,7 @@ export const daemonServersFor = (deps: DaemonServersDeps, turn: DaemonServersTur
         deps: depsServerFor(deps, turn),
         diagnostics: diagnosticsServerFor(deps, turn),
         audio: audioServerFor(deps, turn),
+        camera: cameraServerFor(deps, turn),
         code: codeServer(turn, relay, secrets),
         terminal: terminalServer(turn, relay),
         gate:

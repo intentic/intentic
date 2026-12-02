@@ -1,4 +1,4 @@
-# intentic-remoted: a person's terminals and screens on one of the owner's computers, and its sound for the sandbox
+# intentic-remoted: a person's terminals and screens on one of the owner's computers, and its sound and cameras for the sandbox
 # itself, served over one uplink per linked sandbox. A workspace of its own: it ships beside intentic-machine on Windows and Linux, and builds
 # for windows-msvc with cargo-xwin, so nothing of netd's or castd's Linux-only build may reach it.
 [workspace]
@@ -60,6 +60,9 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
+# JPEG for a camera that sends raw frames (YUY2, NV12, an infrared camera's grey) rather than its own MJPEG (src/camera):
+# pure Rust, no dependencies, baseline with its Huffman tables as the contract wants.
+jpeg-encoder = "0.7"
 log = "0.4"
 # ConPTY on Windows, openpty on Unix (wezterm's, MIT).
 portable-pty = "0.9"
@@ -102,7 +105,7 @@ zbus = { version = "5", default-features = false, features = ["tokio"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Windows platform: DXGI duplication, NVENC and Media Foundation's encoders on D3D11, SendInput, the clipboard and
-# WASAPI loopback. Its software encoder (openh264) and its Opus (opus1, libopus in Rust) are built from source and link
+# WASAPI loopback (src/camera has Media Foundation's capture sources of its own). Its software encoder (openh264) and its Opus (opus1, libopus in Rust) are built from source and link
 # nothing of the system's, so a Windows build always has both.
 cast-win = { path = "../../_sandbox/castd/crates/cast-win" }
 cast-core = { path = "../../_sandbox/castd/crates/cast-core", default-features = false, features = ["openh264", "opus1"] }
@@ -112,6 +115,12 @@ parking_lot = "0.12"
 # token, their environment block and a cancellable read of the command's output.
 windows = { version = "0.62", features = [
     "Win32_Foundation",
+    # The cameras (src/camera/windows.rs): Media Foundation's capture sources and source reader, their controls through
+    # DirectShow's IAMCameraControl and IAMVideoProcAmp, the sensor-camera category, the process's MTA held open.
+    "Win32_Media_DirectShow",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
     "Win32_Security",
     "Win32_Security_Authorization",
     "Win32_Security_Cryptography",
@@ -129,6 +138,8 @@ windows = { version = "0.62", features = [
 
 [dev-dependencies]
 hyper = { version = "1", features = ["client", "http1"] }
+# The camera's frames decoded back, in its tests and examples/cameraprobe.rs (their size, brightness, not one colour).
+jpeg-decoder = { version = "0.3", default-features = false }
 tokio = { version = "1", features = ["full", "test-util"] }
 
 # Downloaded beside the agent on every computer that turns people's access on: strip and LTO like ic's.

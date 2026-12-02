@@ -71,6 +71,7 @@ import { extensionConversationsDocument } from "../extensions/runtime/extension-
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
 import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hook-approvals.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
+import { watchEventsDocument, watchingSessionDocument } from "../hosts/camera/watching-store.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
 import { connectionHubDocument } from "../hub/hub-store.js";
 import { contactTasksDocument } from "../links/contacts/contact-tasks-store.js";
@@ -226,10 +227,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     conversationRecordDocument,
     definitionDocument,
     enginePolicyDocument,
+    engineStateDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
-    engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
@@ -243,6 +244,8 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     hookRequestsDocument,
     listeningSessionDocument,
     transcriptDocument,
+    watchEventsDocument,
+    watchingSessionDocument,
     hostSetupSeededDocument,
     connectionHubDocument,
     contactTasksDocument,

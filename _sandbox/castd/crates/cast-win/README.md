@@ -113,20 +113,30 @@ H.264 High 4:4:4 is not used: browsers do not decode it, and paint-over sharpens
   never sent out again.
 - **Sound** ([audio/](src/audio/mod.rs)): cast-core's `AudioSource`, each one WASAPI in shared mode with Windows
   converting to 48 kHz stereo 16-bit. These are the sources intentic-remoted offers a sandbox (`output`, `mic`,
-  `app:<pid>`):
-  - `Loopback`: what the default output device plays.
-  - `Microphone`: the default microphone; a mono one is widened to stereo.
+  `output:<endpoint>`, `mic:<endpoint>`, `app:<pid>`):
+  - `Loopback`: what the default output device plays; `Loopback::of(id)` what one output plays, whichever is the
+    default.
+  - `Microphone`: the default microphone, or `Microphone::of(id)` one; a mono one is widened to stereo.
   - `ProcessLoopback::new(pid, mode)`: process loopback of one program and every process it started (`IncludeTree`, the
     source `app:<pid>`), or of everything except them (`ExcludeTree`, which keeps a sandbox from hearing its own speech
     played there). Windows 10 2004 (build 19041) and later, which `process_loopback_supported()` says: Microsoft
     documents 20348, OBS uses it from 19041. A target process that exits ends the capture.
 
-  `Loopback` and `Microphone` follow the default device: when it goes (headphones unplugged) or another becomes the
-  default (headphones plugged in, a microphone picked in Settings), the read fails and cast-core opens the source again
-  on the new one. `sessions()` lists the programs with sound on the default output, one per process (pid, executable,
-  display name, whether it plays now), and `default_device_label(Flow::Render | Flow::Capture)` the default device's
-  name, None on a computer with no such device. The buffer is 100 ms and is drained every 2 ms (process loopback when
-  WASAPI signals a packet), so a 10 ms packet leaves about 12 ms after it played. A read waits up to 30 ms for a stream
+  `Loopback::new` and `Microphone::new` follow the default device: when it goes (headphones unplugged) or another
+  becomes the default (headphones plugged in, a microphone picked in Settings), the read fails and cast-core opens the
+  source again on the new one. `of(id)` holds its device by Windows' endpoint id: its read fails when that device is
+  removed or disabled, and so does every open until it is back. `endpoints(Flow::Render | Flow::Capture)` lists the
+  active devices (Windows' id, name, whether it is the default), `sessions()` the programs with sound on the default
+  output, one per process (pid, executable, display name, whether it plays now), and
+  `default_device_label(Flow::Render | Flow::Capture)` the default device's name, None on a computer with no such
+  device. The buffer is 100 ms unless `with_backlog_ms` asks for more, and `backlog_ns()` says what WASAPI gave; it is
+  drained every 2 ms (process loopback when WASAPI signals a packet), so a 10 ms packet leaves about 12 ms after it
+  played whatever its size. The screen's sound keeps 100 ms, a live viewer being better served by a short cut than by
+  stale sound after a stall; remoted's hearing asks for two seconds (2026-12-02), so a capture thread a busy computer
+  stops scheduling for a while reads the held sound late instead of losing it. Packets WASAPI flags
+  `AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY` are counted (`discontinuities()`, the gap measured by the packets' capture
+  times) and logged; one that follows a reader not draining for about the buffer's length is the buffer having run
+  over, and the reader's timeline, knowing `backlog_ns`, measures that loss itself. A read waits up to 30 ms for a stream
   that was delivering a moment ago, so a late packet is not cut into silence; a quiet stream gives silence after 10 ms
   (loopback delivers nothing while nothing plays), and a packet no louder than ±1 is made silence (process loopback
   delivers a quiet program as such), so cast-core does not send either. cast-core encodes it with opus1 (libopus in
@@ -135,7 +145,12 @@ H.264 High 4:4:4 is not used: browsers do not decode it, and paint-over sharpens
   Measured on rog (2026-12-01, Windows 11 26300, Realtek output and microphone, `audioprobe --tone`, the probe playing a
   1 kHz tone at amplitude 100): the output heard it at 77, the probe's own tree (`IncludeTree`) at 93, everything but
   the probe (`ExcludeTree`) at 0; the microphone delivered 301 reads in 3.01 s; a process that exited a second in ended
-  its capture with an error a second in.
+  its capture with an error a second in. (2026-12-02, `audioprobe --only mic-device,output-device,stall --tone`):
+  `endpoints` listed Speakers and Headphones and the two Realtek microphones with the default of each; the
+  non-default Microphone Array, held by id, peaked at -12 dBFS, and loopback of the non-default Headphones heard the tone
+  played on them. The reader sleeping 500 ms lost 399 ms with the 100 ms buffer (flagged, overflow 399 ms; a timeline
+  stamped as remoted's called it 386 ms) and nothing with two seconds (3,010 ms of sound in 3,007 ms, stamps in order);
+  sleeping 2.6 s, the two-second buffer lost 600 ms (flagged 600, the timeline 585).
 
 ## Measured
 
@@ -274,8 +289,10 @@ one too: `probe` (adapters, monitors, a capture and screenshot of each, every en
 duplication answers per output), `dupwatch` (that, the session's state and whether GDI reads black, over time),
 `encbench`, `serve` (a monitor, or `--synthetic`, served over loopback TCP with cast-core's router) with cast-core's
 `viewer` example, and `pattern` (scroll, video or noise in a window of its own that never takes focus, `--size` for a
-window smaller than the monitor), and `audioprobe` (the default devices' names, the programs with sound, and a few
-seconds of each kind of source with its peak level; `--tone` plays a quiet tone from the probe and measures it in each).
+window smaller than the monitor), and `audioprobe` (the default devices' names, every output and microphone, the
+programs with sound, and a few seconds of each kind of source with its peak level; `--tone` plays a quiet tone from the
+probe and measures it in each, `mic-device` and `output-device` capture a device that is not the default by its id,
+`stall` sleeps the reader and says what each buffer size lost).
 
 ## Credits
 

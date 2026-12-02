@@ -15,7 +15,7 @@ import { transcriptRoute } from "../../../models/sandbox/devices/deviceLinks";
 import SessionLine from "./SessionLine.vue";
 import { useSessionStop } from "./sessionStop";
 
-const { hearings } = defineProps<{ hearings: readonly Hearing[] }>();
+const { hearings, label } = defineProps<{ hearings: readonly Hearing[]; label?: string | undefined }>();
 const emit = defineEmits<{ leave: [] }>();
 
 const t = useT();
@@ -32,7 +32,7 @@ const rawLine = (hearing: Extract<Hearing, { kind: `stream` }>): string => {
 <template>
     <div class="flex flex-col gap-2">
         <Notice v-if="failure" :of="noticeOf(failure)" />
-        <RowGroup>
+        <RowGroup :label="label">
             <Row v-for="hearing in hearings" :key="hearing.kind === `session` ? hearing.session.id : `raw:${hearing.ref}`" :icon="sourceIcon(kindOf(hearing.ref))">
                 <template #title>{{ hearingName(hearing) }}</template>
                 <template #description>

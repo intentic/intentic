@@ -302,8 +302,8 @@ const keyringProcedures = (os: DeviceImplementer, keyring: KeyringLink) => ({
 });
 
 // PEOPLE'S REMOTE DESKTOP AND TERMINALS (remote/remote.ts): this link's uplink in intentic-remoted, started or dropped.
-// Behind the link's own three people switches and two hearing switches (the sandbox hearing this computer over the same
-// uplink), read as each call arrives; not tools, so no agent can call them, and
+// Behind the link's own three people switches, two hearing switches and its camera switch (the sandbox hearing this
+// computer and seeing through its cameras over the same uplink), read as each call arrives; not tools, so no agent can call them, and
 // audited without the token or the key. And WINDOWS' LOCK SCREEN AND ADMINISTRATOR PROMPTS (remote/remoted-service.ts):
 // remoted's own Windows service read, or installed or removed through one UAC prompt the person at this computer
 // answers; the daemon calls it for a person with Full access.
@@ -351,9 +351,9 @@ export const createHostRouter = (runtime: HostRuntime) => {
             const { scopes, unknown } = readGrant(input);
             runtime.setScopes(scopes);
             runtime.log(
-                `permissions updated: commands ${scopes.shell}, writes ${scopes.write}, screen ${scopes.screen}; people may view ${scopes.remoteView}, control ${scopes.remoteControl}, open terminals ${scopes.remoteTerminal}; the sandbox may hear output ${scopes.hearOutput}, the microphone ${scopes.hearMic}`,
+                `permissions updated: commands ${scopes.shell}, writes ${scopes.write}, screen ${scopes.screen}; people may view ${scopes.remoteView}, control ${scopes.remoteControl}, open terminals ${scopes.remoteTerminal}; the sandbox may hear output ${scopes.hearOutput}, the microphone ${scopes.hearMic}, see through its cameras ${scopes.seeCamera}`,
             );
-            // People's and the hearing switches reach remoted at once, without waiting for its next remoteStart
+            // People's, the hearing and the camera switches reach remoted at once, without waiting for its next remoteStart
             // (remote/remote.ts).
             void machineRemote(runtime.log)
                 .scopesChanged(runtime.sandboxUrl, scopes)

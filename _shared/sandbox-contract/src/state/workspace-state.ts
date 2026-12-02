@@ -380,6 +380,8 @@ const STATE_FILES = [
     },
     // (2026-12-01) One folder per listening session (hosts/audio/listening-store.ts): its record, transcript and sound.
     { path: ".intentic/records/listening/", invalidates: [], why: "Listening sessions: each one's record, its transcript appended a segment at a time while it runs, and its sound when it asked to record. The editor follows sessions on the `audio.watch` stream, which says each change as it happens; a watcher here would refetch on every segment.", portability: "carry" },
+    // (2026-12-02) What this sandbox saw through the owner's cameras (hosts/camera/watching-store.ts); pictures of a room, so not backed up.
+    { path: ".intentic/records/camera/", invalidates: [], why: "Watching sessions (each one's record, its events appended as frames are kept, and the frames) and the snapshots agents took. The editor follows sessions on the `camera.watch` stream; a watcher here would refetch on every kept frame. Removed `camera.keepFramesDays` after they were kept.", portability: "carry", backup: false },
     // `carry`, but the desktop backup declines all of it save the attachments below (2026-11-15): agents' output has no size
     // a backup can plan for. On rog it was 77 GB of frame sequences, re-hashed at 534 MB/s after a swap; the PC stuttered.
     // Its `browser/` page captures had been declined on their own before (1.1 GB in 6,315 files on a dogfooding machine).

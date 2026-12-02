@@ -42,7 +42,10 @@ import { RemotedRefused, type RemotedControl } from "./remoted-control.js";
 
    (2026-12-01) The sandbox's own hearing (hosts/audio/) keeps remoted up too, with no person on it: an audio hold,
    refcounted, taken by the broker for each device stream it reads and released when the stream closes. Only an agent
-   advertising the `audio` feature is asked; the broker audits each stream, never this. */
+   advertising the `audio` feature is asked; the broker audits each stream, never this.
+
+   (2026-12-02) Its cameras (hosts/camera/) the same way: a camera hold for each device stream, snapshot or controls call
+   the camera broker makes, only on an agent advertising `camera` (the link's `cameraRefusal`). */
 
 // A token opens sockets this long; the editor asks `refresh` before it lapses, and an open socket outlives its newest
 // token by the media grace (browser-wire's MEDIA_TOKEN_GRACE_SECONDS).
@@ -82,6 +85,9 @@ export interface RemoteLink {
     readonly audioRefusal: (device: string) => string | undefined;
     // The card's two hearing switches, before remoted has said.
     readonly cardHears: (device: string) => Promise<CardHears>;
+    // Offline, or an agent too old to lend its cameras (no `camera` feature); undefined when it can. Absent: no camera
+    // can be held (a link that predates them).
+    readonly cameraRefusal?: (device: string) => string | undefined;
 }
 
 // The card's hearing switches (DeviceScopesSchema's `hearOutput`, `hearMic`).
@@ -97,6 +103,9 @@ export interface AudioHold {
     readonly up: () => Promise<string>;
     readonly release: () => void;
 }
+
+// The same claim for any of the sandbox's own sensors on the computer: its sound, its cameras.
+export type SensorHold = AudioHold;
 
 export interface RemoteAccessDeps {
     readonly link: RemoteLink;
@@ -128,6 +137,9 @@ export interface RemoteAccess {
     readonly holdAudio: (device: string) => AudioHold;
     // The devices held for audio now, each with its count of holds.
     readonly audioHolds: () => ReadonlyMap<string, number>;
+    // A claim on `device`'s remoted for the sandbox's own sight of its cameras, held by no person (above).
+    readonly holdCamera: (device: string) => SensorHold;
+    readonly cameraHolds: () => ReadonlyMap<string, number>;
     readonly stop: () => void;
 }
 
@@ -170,8 +182,9 @@ interface Held {
     netd: NetdUplinks | undefined;
     readonly running: Map<string, { readonly uplinkId: string; readonly info: RemoteInfo }>;
     readonly starting: Map<string, Promise<RemoteInfo>>;
-    // Audio holds per device; a device leaves the map with its last hold.
+    // Audio and camera holds per device; a device leaves its map with its last hold.
     readonly audio: Map<string, number>;
+    readonly camera: Map<string, number>;
 }
 
 const tokenOf = (held: Held, keys: RemoteKeys, scope: string, readOnly: boolean): RemoteToken => {
@@ -406,31 +419,45 @@ const changeService = async (held: Held, device: string, action: RemoteServiceCh
 // Why the device cannot be heard: netd too old, the device offline, or its agent without the `audio` feature.
 const audioRefusalOf = (held: Held, device: string): string | undefined => (held.netd?.supported() === true ? held.deps.link.audioRefusal(device) : NETD_TOO_OLD);
 
-// One hold on the device's remoted for audio: counted from now until its release.
-const holdAudio = (held: Held, device: string): AudioHold => {
-    held.audio.set(device, (held.audio.get(device) ?? 0) + 1);
+// Why the device's cameras cannot be seen: netd too old, a link without cameras, the device offline, or its agent
+// without the `camera` feature.
+const cameraRefusalOf = (held: Held, device: string): string | undefined => {
+    if (held.netd?.supported() !== true) {
+        return NETD_TOO_OLD;
+    }
+    const refusal = held.deps.link.cameraRefusal;
+    return refusal === undefined ? `This sandbox cannot see through "${device}"'s cameras.` : refusal(device);
+};
+
+// One hold on the device's remoted for a sensor (`what` it is held for, in the words a stale hold is refused with),
+// counted in `counts` from now until its release.
+const holdSensor = (held: Held, counts: Map<string, number>, device: string, what: string, refusal: () => string | undefined): SensorHold => {
+    counts.set(device, (counts.get(device) ?? 0) + 1);
     let released = false;
     return {
         up: async () => {
             if (released) {
-                throw conflict(`the hold on "${device}"'s sound was already released`);
+                throw conflict(`the hold on "${device}"'s ${what} was already released`);
             }
-            return (await ensure(held, device, audioRefusalOf(held, device))).uplinkId;
+            return (await ensure(held, device, refusal())).uplinkId;
         },
         release: () => {
             if (released) {
                 return;
             }
             released = true;
-            const left = (held.audio.get(device) ?? 1) - 1;
+            const left = (counts.get(device) ?? 1) - 1;
             if (left > 0) {
-                held.audio.set(device, left);
+                counts.set(device, left);
             } else {
-                held.audio.delete(device);
+                counts.delete(device);
             }
         },
     };
 };
+
+// One hold on the device's remoted for audio: counted from now until its release.
+const holdAudio = (held: Held, device: string): AudioHold => holdSensor(held, held.audio, device, "sound", () => audioRefusalOf(held, device));
 
 // Withdraws the uplink of every device that went away.
 const sweep = (held: Held): void => {
@@ -453,7 +480,7 @@ const reconcile = (held: Held, devices: readonly string[]): void => {
 };
 
 export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
-    const held: Held = { deps, now: deps.now ?? Date.now, netd: undefined, running: new Map(), starting: new Map(), audio: new Map() };
+    const held: Held = { deps, now: deps.now ?? Date.now, netd: undefined, running: new Map(), starting: new Map(), audio: new Map(), camera: new Map() };
     let unreport: (() => void) | undefined;
     // Only while netd's link is up: nothing is registered without one.
     let sweeping: ReturnType<typeof setInterval> | undefined;
@@ -491,6 +518,8 @@ export const createRemoteAccess = (deps: RemoteAccessDeps): RemoteAccess => {
         heard: (report) => held.netd?.heard(report),
         holdAudio: (device) => holdAudio(held, device),
         audioHolds: () => new Map(held.audio),
+        holdCamera: (device) => holdSensor(held, held.camera, device, "cameras", () => cameraRefusalOf(held, device)),
+        cameraHolds: () => new Map(held.camera),
         stop,
     };
 };

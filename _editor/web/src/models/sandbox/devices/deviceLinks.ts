@@ -3,7 +3,7 @@ import type { LocationQueryValue, RouteLocationRaw } from "vue-router";
 import { here, page } from "../../../lib/routes/links";
 import type { DeviceCardFix } from "./deviceAttention";
 
-// The Devices view's two addresses. Selection lives in the URL so a machine is deep-linkable and the back
+// The Devices view's addresses. Selection lives in the URL so a machine is deep-linkable and the back
 // button works; kept here so the board's cards, the device page's back link and the view's own reader cannot
 // disagree about the shape. Each is made in the frame and sandbox the reader is in (lib/routes/links.ts `here`).
 
@@ -22,6 +22,12 @@ export const screenRoute = (key: string, connection: string, monitor?: string): 
 export const transcriptRoute = (session: string, machine?: string): RouteLocationRaw => ({
     path: here(page.devices()),
     query: machine === undefined ? { transcript: session } : { device: machine, transcript: session },
+});
+
+/** A watching session's kept frames and events, read as they grow; from a machine's page, its way back goes there. */
+export const watchingRoute = (session: string, machine?: string): RouteLocationRaw => ({
+    path: here(page.devices()),
+    query: machine === undefined ? { watching: session } : { device: machine, watching: session },
 });
 
 // The selected machine's key as the URL carries it. An array is what vue-router hands back for a repeated

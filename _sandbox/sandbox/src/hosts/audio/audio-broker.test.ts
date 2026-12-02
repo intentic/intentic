@@ -173,12 +173,52 @@ describe("opening is refused at once, in the owner's words", () => {
         const { broker } = brokerHarness({ devices: ["rog", "omen"], refusal: (device) => (device === "omen" ? `"omen" is asleep` : undefined), hears: { hearOutput: false, hearMic: true } });
         expect(await refusalOf(broker.open("rog"))).toEqual({
             status: 400,
-            message: `"rog" is not a source: name one as <device>:output, <device>:mic or <device>:app:<pid> (host-audio sources lists them)`,
+            message: `"rog" is not a source: name one as <device>:output, <device>:mic, <device>:output:<endpoint>, <device>:mic:<endpoint> or <device>:app:<pid> (host-audio sources lists them)`,
         });
         expect(await refusalOf(broker.open("z440:output"))).toEqual({ status: 404, message: `no computer called "z440" is connected to this sandbox` });
         expect(await refusalOf(broker.open("omen:mic"))).toEqual({ status: 409, message: `"omen" is asleep` });
         expect(await refusalOf(broker.open("rog:app:4120"))).toEqual({ status: 403, message: `Turn on "Hear what this computer plays" on rog's card to let this sandbox hear it.` });
+        expect(await refusalOf(broker.open("rog:output:headphones-realtek-r-audio-6ec75a"))).toEqual({
+            status: 403,
+            message: `Turn on "Hear what this computer plays" on rog's card to let this sandbox hear it.`,
+        });
+        expect((await refusalOf(broker.open("rog:mic:Microphone"))).status).toBe(400);
         expect(await refusalOf(broker.open("rog:mic", { rate: 44_100 }))).toEqual({ status: 400, message: "a rate of 44100 Hz cannot be decoded: ask for 8000, 12000, 16000, 24000, 48000" });
+    });
+});
+
+describe("one output or microphone by its endpoint", () => {
+    const ARRAY = "mic:microphone-array-realtek-r-audio-3f2a1c";
+    const HEADPHONES = "output:headphones-realtek-r-audio-6ec75a";
+
+    test("each endpoint is listed with the default marked and offered as its own Pulse source, under its kind's switch", async () => {
+        const { broker, remoted } = brokerHarness({ devices: ["rog"], hears: { hearOutput: true, hearMic: false } });
+        remoted.list([
+            { id: "mic", kind: "mic", label: "Microphone (Realtek(R) Audio)", available: true, granted: false, listeners: 0 },
+            { id: HEADPHONES, kind: "output", label: "Headphones (Realtek(R) Audio)", endpoint: "headphones-realtek-r-audio-6ec75a", isDefault: false, available: true, granted: true, listeners: 0 },
+            { id: ARRAY, kind: "mic", label: "Microphone Array (Realtek(R) Audio)", endpoint: "microphone-array-realtek-r-audio-3f2a1c", isDefault: true, available: true, granted: false, listeners: 0 },
+        ]);
+        broker.usePulse((ref) => pulseSourceName(ref));
+        const listed = await broker.sources();
+        expect(listed.map(({ ref, endpoint, isDefault, granted, pulseSource }) => ({ ref, endpoint, isDefault, granted, pulseSource }))).toEqual([
+            { ref: "rog:mic", endpoint: undefined, isDefault: undefined, granted: false, pulseSource: undefined },
+            { ref: `rog:${HEADPHONES}`, endpoint: "headphones-realtek-r-audio-6ec75a", isDefault: false, granted: true, pulseSource: "rog.output.headphones-realtek-r-audio-6ec75a" },
+            { ref: `rog:${ARRAY}`, endpoint: "microphone-array-realtek-r-audio-3f2a1c", isDefault: true, granted: false, pulseSource: undefined },
+        ]);
+        expect(listed[2]?.reason).toBe(`Turn on "Hear its microphone" on rog's card to let this sandbox hear it.`);
+        expect((await refusalOf(broker.open(`rog:${ARRAY}`))).status).toBe(403);
+    });
+
+    test("a stream of one endpoint asks the computer for that endpoint alone, and ends lost when it is removed", async () => {
+        const { broker, remoted } = brokerHarness({ hears: { hearOutput: false, hearMic: true } });
+        const reader = await broker.open(`rog:${ARRAY}`);
+        const stream = await remoted.openedCount(1);
+        expect(stream.ask.source).toBe(ARRAY);
+        stream.push(helloOf({ source: ARRAY, label: "Microphone Array (Realtek(R) Audio)" }), packetAt(1, 0));
+        await readUntil(reader.next, (item) => item.type === "pcm");
+        stream.push({ type: "end", reason: "lost", message: "the device was removed" });
+        expect((await readUntil(reader.next, (item) => item.type === "end")).at(-1)).toEqual({ type: "end", reason: "lost", message: "the device was removed" });
+        expect(broker.streams()).toEqual([]);
     });
 });
 

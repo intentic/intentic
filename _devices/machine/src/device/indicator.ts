@@ -14,7 +14,8 @@ import { ScopeError } from "./policy.js";
 // (2026-11-20) The same notice stays up while people are connected through intentic-remoted (remote/remote.ts), and the
 // same hotkey pauses their input too: remoted reads the pause from its config, which follows the `paused` file.
 // (2026-12-01) And while a sandbox hears this computer's sound through remoted, naming the sandbox and what it hears; the
-// hotkey pauses that too (remoted closes the capture until it is pressed again).
+// hotkey pauses that too (remoted closes the capture until it is pressed again). (2026-12-02) The same while a sandbox
+// watches one of its cameras ("alpha.example.dev is watching ASUS FHD webcam"), the hotkey stopping the camera too.
 
 // The hotkey as the person reads it, which is also how desktop-automation parses it. Three modifiers: no app's own.
 export const PAUSE_HOTKEY = "Ctrl+Alt+Shift+P";
@@ -61,6 +62,13 @@ export interface Listener {
     readonly label: string;
 }
 
+// A sandbox watching one of this computer's cameras through intentic-remoted: which, and the camera in the computer's
+// own words ("ASUS FHD webcam").
+export interface Watcher {
+    readonly sandboxUrl: string;
+    readonly label: string;
+}
+
 export interface Indicator {
     // Before every input action: shows the notice under the caller's name, and throws a ScopeError while paused.
     readonly control: (caller: Caller | undefined) => Promise<void>;
@@ -70,6 +78,8 @@ export interface Indicator {
     readonly people: (people: readonly PersonOnScreen[], log: Log) => Promise<void>;
     // Every sandbox hearing this computer now: the notice stays up, naming each, while any does.
     readonly listening: (listeners: readonly Listener[], log: Log) => Promise<void>;
+    // Every sandbox watching one of its cameras now: the same.
+    readonly watching: (watchers: readonly Watcher[], log: Log) => Promise<void>;
 }
 
 const PAUSED = `Refused: paused by the person at this computer: they pressed ${PAUSE_HOTKEY}, which stops agents from using its mouse and keyboard until they press it again. Tell the user; do not look for another way to do this on the screen.`;
@@ -105,33 +115,42 @@ export const peopleSentence = (people: readonly PersonOnScreen[]): string | unde
 const listWords = (words: readonly string[]): string =>
     words.length <= 1 ? (words[0] ?? "") : `${words.slice(0, -1).join(", ")} and ${words.at(-1) ?? ""}`;
 
-// What the notice says of the sandboxes hearing this computer, one phrase per sandbox naming what it hears; undefined
-// for none. Pure.
-export const listeningSentence = (listeners: readonly Listener[]): string | undefined => {
+// One phrase per sandbox naming everything it uses ("alpha.example.dev is listening to Speakers and Microphone"),
+// joined; undefined for none. Pure.
+const sandboxPhrases = (uses: readonly { readonly sandboxUrl: string; readonly label: string }[], verb: string): string | undefined => {
     const bySandbox = new Map<string, string[]>();
-    for (const { sandboxUrl, label } of listeners) {
+    for (const { sandboxUrl, label } of uses) {
         const labels = bySandbox.get(sandboxUrl) ?? [];
         if (!labels.includes(label)) {
             labels.push(label);
         }
         bySandbox.set(sandboxUrl, labels);
     }
-    const phrases = [...bySandbox].map(([sandboxUrl, labels]) => `${hostOf(sandboxUrl)} is listening to ${listWords(labels)}`);
+    const phrases = [...bySandbox].map(([sandboxUrl, labels]) => `${hostOf(sandboxUrl)} is ${verb} ${listWords(labels)}`);
     return phrases.length === 0 ? undefined : phrases.join(" · ");
 };
 
+// What the notice says of the sandboxes hearing this computer, one phrase per sandbox naming what it hears; undefined
+// for none. Pure.
+export const listeningSentence = (listeners: readonly Listener[]): string | undefined => sandboxPhrases(listeners, "listening to");
+
+// What the notice says of the sandboxes watching its cameras, one phrase per sandbox naming the cameras; undefined for
+// none. Pure.
+export const watchingSentence = (watchers: readonly Watcher[]): string | undefined => sandboxPhrases(watchers, "watching");
+
 // What the notice shows: an agent driving first, under its sandbox (`agentUrl`, the link that acted last); people
-// connected after it, under theirs when no agent drives; the sandboxes listening, each under its own name; and the
-// hotkey, unless another program holds it. Pure.
+// connected after it, under theirs when no agent drives; the sandboxes listening, then those watching a camera, each
+// under its own name; and the hotkey, unless another program holds it. Pure.
 export interface NoticeState {
     readonly driving: boolean;
     readonly agentUrl: string | undefined;
     readonly people: readonly PersonOnScreen[];
     readonly listeners: readonly Listener[];
+    readonly watchers: readonly Watcher[];
     readonly paused: boolean;
     readonly hotkey: boolean;
 }
-const noticeText = ({ driving, agentUrl, people, listeners, paused, hotkey }: NoticeState): string => {
+const noticeText = ({ driving, agentUrl, people, listeners, watchers, paused, hotkey }: NoticeState): string => {
     const person = foremostPerson(people);
     const parts = [
         ...(driving ? [paused ? "Intentic agent paused" : "Intentic agent is controlling this computer"] : []),
@@ -139,10 +158,10 @@ const noticeText = ({ driving, agentUrl, people, listeners, paused, hotkey }: No
     ];
     const host = driving ? agentUrl : person?.sandboxUrl;
     const who = host === undefined ? "" : ` · ${hostOf(host)}`;
-    const heard = listeningSentence(listeners);
-    const hearing = heard === undefined ? "" : `${parts.length > 0 ? " · " : ""}${heard}${paused ? " (paused)" : ""}`;
+    const sensors = [listeningSentence(listeners), watchingSentence(watchers)].filter((said) => said !== undefined).join(" · ");
+    const sensing = sensors === "" ? "" : `${parts.length > 0 ? " · " : ""}${sensors}${paused ? " (paused)" : ""}`;
     const keys = hotkey ? ` · ${PAUSE_HOTKEY} ${paused ? "resumes" : "pauses"}` : "";
-    return `${parts.join(" · ")}${who}${hearing}${keys}`;
+    return `${parts.join(" · ")}${who}${sensing}${keys}`;
 };
 
 // The helper window itself: opened when there is something to show, closed when there is nothing, and not opened again
@@ -196,9 +215,11 @@ const noticeWindow = (deps: IndicatorDeps, toggle: () => void, log: (message: st
 export const createIndicator = (deps: IndicatorDeps): Indicator => {
     // Every link that acted within IDLE_MS, the latest last; the notice is open exactly while this, or `connected`, is not empty.
     const driving = new Map<string, { readonly caller: Caller | undefined; readonly timer: ReturnType<typeof setTimeout> }>();
-    // The people remoted last said are connected and the sandboxes it said are listening, and the log that hears about them.
+    // The people remoted last said are connected and the sandboxes it said are listening or watching, and the log that
+    // hears about them.
     let connected: readonly PersonOnScreen[] = [];
     let listeners: readonly Listener[] = [];
+    let watchers: readonly Watcher[] = [];
     let peopleLog: Log | undefined;
     // Undefined until read from disk by the first action; only the hotkey changes it after that.
     let paused: boolean | undefined;
@@ -218,11 +239,12 @@ export const createIndicator = (deps: IndicatorDeps): Indicator => {
         helper.show();
     };
     const helper = noticeWindow(deps, toggle, log, (hotkey) =>
-        noticeText({ driving: driving.size > 0, agentUrl: latest()?.sandboxUrl, people: connected, listeners, paused: paused === true, hotkey }),
+        noticeText({ driving: driving.size > 0, agentUrl: latest()?.sandboxUrl, people: connected, listeners, watchers, paused: paused === true, hotkey }),
     );
-    // The notice as it should be now: up while anyone drives, is connected or listens, else down.
-    const settle = (): void => (driving.size > 0 || connected.length > 0 || listeners.length > 0 ? helper.up() : helper.down());
-    // The pause as the notice words it, read from disk the first time someone is connected or listening.
+    // The notice as it should be now: up while anyone drives, is connected, listens or watches, else down.
+    const settle = (): void =>
+        driving.size > 0 || connected.length > 0 || listeners.length > 0 || watchers.length > 0 ? helper.up() : helper.down();
+    // The pause as the notice words it, read from disk the first time someone is connected, listening or watching.
     const readPause = async (): Promise<void> => {
         if (paused === undefined) {
             // allow(silent-catch): a pause that cannot be read is remoted's to apply from its config; the notice only words it
@@ -270,6 +292,14 @@ export const createIndicator = (deps: IndicatorDeps): Indicator => {
         },
         listening: async (now, said) => {
             listeners = now;
+            peopleLog = said;
+            if (now.length > 0) {
+                await readPause();
+            }
+            settle();
+        },
+        watching: async (now, said) => {
+            watchers = now;
             peopleLog = said;
             if (now.length > 0) {
                 await readPause();

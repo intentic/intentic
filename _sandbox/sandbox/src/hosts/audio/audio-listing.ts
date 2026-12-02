@@ -5,9 +5,10 @@ import { opt } from "../../opt.js";
 import type { CardHears } from "../remote/remote-access.js";
 
 /* WHAT THE BROKER LISTS (schemas/audio.ts AudioSource). Every device, its sources granted or not, so an agent can tell
-   the owner which switch to turn on rather than guess: remoted's own listing where its uplink is up (the programs
-   playing sound included), else the card's two switches and what the hub holds of the device, without waking it. A
-   source that cannot be opened says why in one sentence, naming its card switch by the label the card shows. */
+   the owner which switch to turn on rather than guess: remoted's own listing where its uplink is up (each output and
+   microphone, the default among them marked, and the programs playing sound), else the card's two switches and what the
+   hub holds of the device, without waking it. A source that cannot be opened says why in one sentence, naming its card
+   switch by the label the card shows. */
 
 export type HearSwitch = "hearOutput" | "hearMic";
 
@@ -24,10 +25,12 @@ export const switchOffWords = (device: string, key: HearSwitch): string => `Turn
 export const refusedWords = (device: string, refusal: { readonly error: string; readonly switch?: HearSwitch }): string =>
     refusal.switch === undefined ? `"${device}" refused: ${refusal.error}` : switchOffWords(device, refusal.switch);
 
-/** The PulseAudio source a ref is offered as: `rog:output` → `rog.output`, `rog:app:4120` → `rog.app-4120`. Pure. */
+/** The PulseAudio source a ref is offered as: `rog:output` → `rog.output`, `rog:mic:usb-microphone-3f2a1c` →
+ * `rog.mic.usb-microphone-3f2a1c`, `rog:app:4120` → `rog.app-4120`. Pure. */
 export const pulseSourceName = (ref: string): string => {
     const at = ref.indexOf(":");
-    return `${ref.slice(0, at)}.${ref.slice(at + 1).replaceAll(":", "-")}`;
+    const source = ref.slice(at + 1);
+    return `${ref.slice(0, at)}.${source.startsWith("app:") ? source.replace(":", "-") : source.replace(":", ".")}`;
 };
 
 export interface DeviceFactsForListing {
@@ -60,6 +63,8 @@ const entry = (device: string, source: Omit<DeviceAudioSource, "listeners">, liv
         source: source.id,
         kind: source.kind,
         label: source.label,
+        ...opt("endpoint", source.endpoint),
+        ...opt("isDefault", source.isDefault),
         ...opt("pid", source.pid),
         ...opt("process", source.process),
         available: source.available,

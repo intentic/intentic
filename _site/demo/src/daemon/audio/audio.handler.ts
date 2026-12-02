@@ -8,8 +8,8 @@ import { capabilityList } from "../account/capabilities";
 import { FEATURED_ID } from "../board/roster";
 import type { Doors } from "../doors";
 
-// THE OWNER'S PC'S SOUND, AS THE DEMO SANDBOX HEARS IT (the sandbox's hosts/audio/): what the PC plays, its microphone and
-// two programs playing sound, each granted as the PC's card's two hearing switches say (flipped on that card's form,
+// THE OWNER'S PC'S SOUND, AS THE DEMO SANDBOX HEARS IT (the sandbox's hosts/audio/): what the PC plays, its microphone,
+// each of its two outputs and two microphones by name (the default marked), and two programs playing sound, each granted as the PC's card's two hearing switches say (flipped on that card's form,
 // written to the capability store, read back here: what it plays on, its microphone off). Every mode but Everything opens
 // with nothing heard, so a visitor starts a session from the PC's page; Everything opens with an agent transcribing a call
 // in Zoom, as the rail's listening tile and the Sound section draw it. A running session "hears" a scripted meeting, a
@@ -21,6 +21,13 @@ const SWITCH_LABELS = { hearOutput: `Hear what this computer plays`, hearMic: `H
 const PROGRAMS = [
     { pid: 9312, process: `Zoom.exe`, label: `Zoom Meetings` },
     { pid: 4120, process: `Spotify.exe`, label: `Spotify` },
+] as const;
+// Each output and microphone by name, as remoted lists them: the name slugged, then six hex digits of the OS's id.
+const ENDPOINTS = [
+    { kind: `output`, endpoint: `speakers-realtek-audio-4b1e07`, label: `Speakers (Realtek Audio)`, isDefault: true },
+    { kind: `output`, endpoint: `headphones-realtek-audio-9c22d4`, label: `Headphones (Realtek Audio)`, isDefault: false },
+    { kind: `mic`, endpoint: `microphone-shure-mv7-31a0f5`, label: `Microphone (Shure MV7)`, isDefault: true },
+    { kind: `mic`, endpoint: `microphone-array-realtek-audio-e8d613`, label: `Microphone Array (Realtek Audio)`, isDefault: false },
 ] as const;
 
 // One line of speech every this long, its words revealed one by one while it is the guess.
@@ -77,7 +84,7 @@ const sourcesNow = (): AudioSource[] => {
             listed.process = program.process;
         }
         if (granted) {
-            listed.pulseSource = `${DEVICE}.${id.replace(`:`, `-`)}`;
+            listed.pulseSource = `${DEVICE}.${kind === `app` ? id.replace(`:`, `-`) : id.replace(`:`, `.`)}`;
         } else {
             listed.reason = switchOff(key);
         }
@@ -86,6 +93,11 @@ const sourcesNow = (): AudioSource[] => {
     return [
         source(`output`, `output`, `Speakers (Realtek Audio)`, `hearOutput`),
         source(`mic`, `mic`, `Microphone (Shure MV7)`, `hearMic`),
+        ...ENDPOINTS.map((one) => ({
+            ...source(`${one.kind}:${one.endpoint}`, one.kind, one.label, one.kind === `mic` ? `hearMic` : `hearOutput`),
+            endpoint: one.endpoint,
+            isDefault: one.isDefault,
+        })),
         ...PROGRAMS.map((program) => source(`app:${String(program.pid)}`, `app`, program.label, `hearOutput`, program)),
     ];
 };

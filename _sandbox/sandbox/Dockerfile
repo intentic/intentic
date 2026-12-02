@@ -448,8 +448,10 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/on-screen \
     _sandbox/sandbox/bin/sandboxes \
     _sandbox/sandbox/bin/preview \
+    _sandbox/sandbox/bin/host-capabilities \
     _sandbox/sandbox/bin/gpu-run \
     _sandbox/sandbox/bin/host-audio \
+    _sandbox/sandbox/bin/host-camera \
     _sandbox/sandbox/bin/base \
     _sandbox/sandbox/bin/glance \
     _sandbox/sandbox/bin/glance-engine.mjs \

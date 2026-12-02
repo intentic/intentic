@@ -57,6 +57,8 @@ const DEVICE_GLYPHS = {
     // The glyphs the computer's Sound section draws its sources with (models/sandbox/audio/hearing.ts).
     hearOutput: `volume-up`,
     hearMic: `microphone`,
+    // A camera the computer lends (schemas/device-camera.ts).
+    seeCamera: `camera`,
     remoteView: `eye`,
     remoteControl: `pointer`,
     remoteTerminal: `terminal`,

@@ -12,6 +12,7 @@ import { approvalsContract } from "./contracts/approvals.contract.js";
 import { areasContract } from "./contracts/areas.contract.js";
 import { auditContract } from "./contracts/audit.contract.js";
 import { audioContract } from "./contracts/audio.contract.js";
+import { cameraContract } from "./contracts/camera.contract.js";
 import { automationsContract } from "./contracts/automations.contract.js";
 import { basesContract } from "./contracts/bases.contract.js";
 import { bookmarksContract } from "./contracts/bookmarks.contract.js";
@@ -73,6 +74,7 @@ export const sandboxContract: {
     approvals: typeof approvalsContract;
     areas: typeof areasContract;
     audio: typeof audioContract;
+    camera: typeof cameraContract;
     audit: typeof auditContract;
     automations: typeof automationsContract;
     bases: typeof basesContract;
@@ -129,6 +131,7 @@ export const sandboxContract: {
     approvals: approvalsContract,
     areas: areasContract,
     audio: audioContract,
+    camera: cameraContract,
     audit: auditContract,
     automations: automationsContract,
     bases: basesContract,

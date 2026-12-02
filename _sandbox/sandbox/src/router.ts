@@ -33,6 +33,7 @@ import { createGitRoutes } from "./git/git.routes.js";
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
 import { createRemoteRoutes } from "./hosts/remote/remote.routes.js";
 import { createAudioRoutes } from "./hosts/audio/audio-sessions.routes.js";
+import { createCameraRoutes } from "./hosts/camera/camera-sessions.routes.js";
 import { createRunnerViewsRoutes } from "./runners/live/runner-views.routes.js";
 import { createBrowsingSystemRoutes } from "./browser/history/browsing.routes.js";
 import { createBookmarksRoutes } from "./browser/bookmarks/bookmarks.routes.js";
@@ -155,11 +156,12 @@ const storageRoutes = (services: Services) => {
 };
 
 // What reaches into the owner's computers: a network disk through one (netdisk/), a person's remote screen and
-// terminals on one (hosts/remote/), and what this sandbox hears of them (hosts/audio/).
+// terminals on one (hosts/remote/), and what this sandbox hears and sees of them (hosts/audio/, hosts/camera/).
 const computerRoutes = (services: Services) => ({
     netdisk: createNetdiskRoutes(services),
     remote: createRemoteRoutes(services),
     audio: createAudioRoutes(services),
+    camera: createCameraRoutes(services),
 });
 
 const systemRoutes = (services: Services) => ({

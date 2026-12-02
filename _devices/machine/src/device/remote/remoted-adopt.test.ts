@@ -201,11 +201,12 @@ describe("a remoted that is this agent's child", () => {
 });
 
 describe("pure readings", () => {
-    test("idle is no terminal, nobody connected and no sandbox listening", () => {
+    test("idle is no terminal, nobody connected and no sandbox listening or watching", () => {
         expect(idleStatus(status())).toBe(true);
         expect(idleStatus(status({ terminals: 1 }))).toBe(false);
         expect(idleStatus(status({ people: [{ uplink: "a", kind: "terminal", session: "t", since: 1 }] }))).toBe(false);
         expect(idleStatus(status({ listening: [{ source: "output", label: "Speakers", since: 1, readers: [{ uplink: "a", since: 1 }] }] }))).toBe(false);
+        expect(idleStatus(status({ watching: [{ camera: "webcam-000001", label: "Webcam", since: 1, readers: [{ uplink: "a", since: 1 }] }] }))).toBe(false);
     });
 
     test("another build is stale only where this agent knows its own", () => {

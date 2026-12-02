@@ -10,6 +10,7 @@ import { KeepWarmSettingsSchema } from "./keep-warm.js";
 import { commitAttributionSetting } from "./commit-attribution.js";
 import { autoResumeOnRestartSetting, contextContinuesSetting, continueWhenNeedMetSetting } from "./context-continues.js";
 import { audioSetting } from "./audio.js";
+import { cameraSetting } from "./camera.js";
 import { gpuSetting } from "./gpu-settings.js";
 import { NightHoursSchema } from "./night-hours.js";
 import { proceedWithoutAskingSetting } from "./proceed-without-asking.js";
@@ -19,7 +20,7 @@ import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolic
 import { ZoneSchema } from "../time/zone.js";
 import { DEFAULT_SEARCH_ENGINE, RecordAgentBrowsingSchema, SearchEngineSchema } from "./browsing.js";
 import { DEFAULT_SANDBOX_MODE, SandboxModeSchema } from "./sandbox-mode.js";
-import { VoiceSettingsSchema } from "./voice.js";
+import { voiceSetting } from "./voice.js";
 import { remoteIceServersSetting } from "./remote-access.js";
 import {
     AiNoticeSchema,
@@ -651,13 +652,12 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "How many failures in a row before an automation switches itself off. Zero means never, which is the default, because the failure is not always the automation's fault and a job disabled at three in the morning is one nobody re-enables. Only real errors count: a guard deciding there was nothing to do, or the sandbox dying mid-run, say nothing about the automation.",
         ),
-    // Speaking replies aloud (schemas/voice.ts): which voice speaks each language, and whether a hands-free turn is
-    // answered out loud. Read by the daemon's voice engine on every utterance, so a change is heard on the next one.
+    // What the sandbox may borrow from its host and the owner's computers (schemas/host-capabilities.ts), then how its
+    // replies are spoken aloud (schemas/voice.ts).
     gpu: gpuSetting,
     audio: audioSetting,
-    voice: VoiceSettingsSchema.prefault({}).describe(
-        "How the agent's replies are spoken aloud: whether a hands-free conversation is answered out loud, which voice speaks each language, and a speech provider of your own if you connected one.",
-    ),
+    camera: cameraSetting,
+    voice: voiceSetting,
     // What a data protection officer asks about (schemas/data-protection.ts). Restore points default to thirty days;
     // the other policies preserve the earlier behaviour until the owner changes them or applies the public-office preset.
     retention: RetentionSettingsSchema.prefault({}).describe(

@@ -193,6 +193,11 @@ export const DeviceScopesSchema = z.object({
     hearOutput: hostScope.default("off"),
     // Hear this computer's microphone.
     hearMic: hostScope.default("off"),
+    // (2026-12-02) Seeing through this computer's cameras and changing their controls, for agents
+    // (schemas/device-camera.ts): opened here by intentic-remoted only while the sandbox reads a stream or a snapshot,
+    // shown at the computer while it does, and audited. One switch, default off: a control changes what the camera sees
+    // and nothing else, so it rides with seeing.
+    seeCamera: hostScope.default("off"),
     // (2026-11-20) PEOPLE'S remote access, from the editor, served by intentic-remoted on the machine
     // (schemas/device-remote.ts). Three switches of their own, independent of the agents' `screen`, `control` and
     // `shell`: what an agent may do and what a person at another screen may do are different grants. All default off.

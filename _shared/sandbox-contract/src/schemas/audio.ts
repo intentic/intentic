@@ -8,9 +8,12 @@ import { SpeechEngineSchema } from "./speech.js";
    listening session that transcribes it into a transcript an agent reads through its `audio` tools. One device stream
    feeds every reader of a source, and closes when the last one stops. */
 
-// A source as this sandbox names it: the device, then its id there. `rog:output`, `rog:mic`, `rog:app:4120`.
-export const AUDIO_SOURCE_REF = /^([A-Za-z0-9_-]{1,64}):((?:output|mic|app:[1-9][0-9]{0,9}))$/u;
-export const AudioSourceRefSchema = z.string().regex(AUDIO_SOURCE_REF, "`<device>:output`, `<device>:mic` or `<device>:app:<pid>`");
+// A source as this sandbox names it: the device, then its id there. `rog:output`, `rog:mic`,
+// `rog:mic:microphone-array-realtek-r-audio-3f2a1c`, `rog:app:4120`.
+export const AUDIO_SOURCE_REF = /^([A-Za-z0-9_-]{1,64}):((?:(?:output|mic)(?::[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{6})?|app:[1-9][0-9]{0,9}))$/u;
+export const AudioSourceRefSchema = z
+    .string()
+    .regex(AUDIO_SOURCE_REF, "`<device>:output`, `<device>:mic`, `<device>:output:<endpoint>`, `<device>:mic:<endpoint>` or `<device>:app:<pid>`");
 export type AudioSourceRef = z.infer<typeof AudioSourceRefSchema>;
 
 /** A ref split into its device and the source id there; undefined for one that is not a ref. */
@@ -27,6 +30,8 @@ export const AudioSourceSchema = z.object({
     source: DeviceAudioSourceIdSchema,
     kind: DeviceAudioSourceKindSchema,
     label: z.string(),
+    endpoint: z.string().optional(),
+    isDefault: z.boolean().optional(),
     pid: z.int().positive().optional(),
     process: z.string().optional(),
     available: z.boolean(),
@@ -36,8 +41,8 @@ export const AudioSourceSchema = z.object({
     // A device stream of it is open now, and how many readers in this sandbox share it.
     live: z.boolean(),
     readers: z.int().nonnegative(),
-    // The PulseAudio source it is offered as here (`rog.output`), recordable by any program while the sandbox's audio
-    // server runs.
+    // The PulseAudio source it is offered as here (`rog.output`, `rog.mic.<endpoint>`, `rog.app-4120`), recordable by any
+    // program while the sandbox's audio server runs.
     pulseSource: z.string().optional(),
 });
 export type AudioSource = z.infer<typeof AudioSourceSchema>;
@@ -55,7 +60,9 @@ export type ListeningStopReason = z.infer<typeof ListeningStopReasonSchema>;
 
 // A start's fields as they stand, for the `audio` tools' `listen`, which takes them as its arguments.
 export const ListenStartArgs = {
-    source: AudioSourceRefSchema.describe("What to listen to: `<device>:output` (everything the computer plays), `<device>:mic`, or `<device>:app:<pid>` (one program alone)."),
+    source: AudioSourceRefSchema.describe(
+        "What to listen to: `<device>:output` (everything the computer plays), `<device>:mic` (its default microphone), `<device>:output:<endpoint>` or `<device>:mic:<endpoint>` (one output or microphone, as `sources` lists them), or `<device>:app:<pid>` (one program alone).",
+    ),
     language: z
         .string()
         .min(2)

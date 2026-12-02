@@ -71,6 +71,8 @@ const retentionDepsOf = ({ config, logger, services }: BootPhase): RetentionDeps
     rawOutputDirs: () => rawOutputDirsOf(config.historyRoot),
     listening: (what, before) => services.listening.expire(what, before),
     recordingDays: async () => (await services.sandboxSettings.get()).audio.keepRecordingsDays,
+    cameraFrames: async (before) => [...(await services.watching.expire(before)), ...(await services.cameraSnapshots.expire(before))],
+    cameraFrameDays: async () => (await services.sandboxSettings.get()).camera.keepFramesDays,
     // Every pass that ran goes on the audit trail: what kind, how far back, how many went, and the deleted
     // conversations' ids (never anything they said), so an office can show what retention erased and when.
     record: (pass) =>
@@ -99,7 +101,7 @@ const retentionAuditDetails = (pass: RetentionPass): RetentionAuditDetails => {
 
 const dataRetentionChores = (phase: BootPhase): Chore[] => {
     const deps = retentionDepsOf(phase);
-    const hourly: RetentionKind[] = ["transcripts", "privacyVault", "caches", "rawOutput", "listening", "recordings"];
+    const hourly: RetentionKind[] = ["transcripts", "privacyVault", "caches", "rawOutput", "listening", "recordings", "cameraFrames"];
     // What the settings read last time; the first look only notes them, since the hourly and daily runs cover a boot.
     let seen: string | undefined;
     return [

@@ -26,6 +26,7 @@ export const SETUP_HOST_SCOPES = {
     programs: "off",
     hearOutput: "off",
     hearMic: "off",
+    seeCamera: "off",
     remoteView: "off",
     remoteControl: "off",
     remoteTerminal: "off",

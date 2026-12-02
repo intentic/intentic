@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The in-sandbox host-audio command: hear the sound of the owner's connected computers.
 //
-//   sources  every computer's sources (what it plays, its microphone, each program playing sound), granted or not
+//   sources  every computer's sources (what it plays, its microphone, each output and microphone by name, each program
+//            playing sound), granted or not
 //   record   one source's sound as WAV, raw 16-bit PCM or Ogg Opus, into a file or onto stdout
 //   status   what this sandbox is hearing now, and whether the PulseAudio sources are up
 //
@@ -11,7 +12,8 @@
 // audio logic: each subcommand is one call to the daemon's /audio routes (src/hosts/audio/audio.routes.ts).
 //
 // While a source is granted, the same sound is also a PulseAudio source any program records from with no setup:
-// `parecord -d rog.output out.wav`, `ffmpeg -f pulse -i rog.output …` (agent commands get PULSE_SERVER while it runs).
+// `parecord -d rog.output out.wav`, `ffmpeg -f pulse -i rog.mic.<endpoint> …` (agent commands get PULSE_SERVER while it
+// runs).
 
 import { closeSync, createWriteStream, openSync, readFileSync, writeSync } from "node:fs";
 import { request } from "node:http";
@@ -28,10 +30,12 @@ const FORMATS = ["wav", "s16le", "ogg"];
 const USAGE = `host-audio — hear the sound of the owner's connected computers
 
   host-audio sources [--json]
-      Every connected computer's sources as <device>:<source>: <device>:output (everything it plays), <device>:mic (its
-      microphone) and <device>:app:<pid> (one program alone, listed while it plays sound and its output switch is on).
-      A source that cannot be heard says why: the card switch to turn on, by its label, or the computer offline or its
-      agent too old. --json prints the listing as the daemon answers it.
+      Every connected computer's sources as <device>:<source>: <device>:output (everything its default output plays)
+      and <device>:mic (its default microphone), both following the default; <device>:output:<endpoint> and
+      <device>:mic:<endpoint> (one output or microphone by name, the default marked "default"); and <device>:app:<pid>
+      (one program alone, listed while it plays sound and its output switch is on). A source that cannot be heard says
+      why: the card switch to turn on, by its label, or the computer offline or its agent too old. --json prints the
+      listing as the daemon answers it.
 
   host-audio record <device>:<source> [--rate 16000] [--channels 1] [--format wav|s16le|ogg] [--seconds N] [-o FILE]
       Record one source. WAV (the default) and s16le are 16-bit PCM at --rate (${RATES.join(", ")}) and --channels
@@ -131,7 +135,8 @@ const sources = async (args) => {
     for (const source of listed.sources) {
         const state = source.granted ? (source.live ? `live, ${source.readers} reading` : "can be heard") : "off";
         const pulse = source.pulseSource === undefined ? "" : `  pulse: ${source.pulseSource}`;
-        say(`${source.ref.padEnd(24)} ${state.padEnd(16)} ${source.label}${pulse}`);
+        const marked = source.isDefault === true ? " (default)" : "";
+        say(`${source.ref.padEnd(24)} ${state.padEnd(16)} ${source.label}${marked}${pulse}`);
         if (source.reason !== undefined) {
             say(`${"".padEnd(24)} ${source.reason}`);
         }

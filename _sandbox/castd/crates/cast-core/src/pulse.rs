@@ -99,8 +99,13 @@ pub struct Pulse {
     source: CString,
     /// The client and stream name the sound server shows (pavucontrol, GNOME's privacy indicator).
     name: CString,
+    /// How many 10 ms fragments the server holds while nobody reads (`maxlength`), past which it drops the oldest.
+    backlog_frags: u32,
     stream: *mut c_void,
 }
+
+/// castd's own: a viewer's sound is live, and 80 ms behind is already too late to hear with the picture.
+const LIVE_BACKLOG_FRAGS: u32 = 8;
 
 // The stream is used by one thread at a time: the audio thread that owns the source.
 unsafe impl Send for Pulse {}
@@ -113,8 +118,18 @@ impl Pulse {
         Ok(Pulse {
             source,
             name: c"castd".into(),
+            backlog_frags: LIVE_BACKLOG_FRAGS,
             stream: std::ptr::null_mut(),
         })
+    }
+
+    /// The same source with the server holding up to `ms` of sound while the reader stalls, instead of castd's 80 ms.
+    /// (2026-12-02) remoted's hearing asks for seconds: a transcript that loses a phrase's first words because a busy
+    /// computer descheduled the capture thread for a quarter of a second is wrong, a second of latency is not. It
+    /// costs no latency while the reader keeps up: `fragsize` alone sets when sound is handed over.
+    pub fn with_backlog_ms(mut self, ms: u32) -> Pulse {
+        self.backlog_frags = (ms / 10).max(LIVE_BACKLOG_FRAGS);
+        self
     }
 
     /// The same source under another client name than castd's.
@@ -137,7 +152,7 @@ impl AudioSource for Pulse {
         };
         let frag = (FRAME * 4) as u32;
         let attr = PaBufferAttr {
-            maxlength: frag * 8,
+            maxlength: frag * self.backlog_frags,
             tlength: u32::MAX,
             prebuf: u32::MAX,
             minreq: u32::MAX,
@@ -195,6 +210,10 @@ impl AudioSource for Pulse {
             }
             self.stream = std::ptr::null_mut();
         }
+    }
+
+    fn backlog_ns(&self) -> u64 {
+        u64::from(self.backlog_frags) * 10_000_000
     }
 }
 

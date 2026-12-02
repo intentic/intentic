@@ -158,7 +158,10 @@ const sources = async (state: BrokerState): Promise<AudioSource[]> => {
 const refusalOf = async (state: BrokerState, ref: string): Promise<{ readonly device: string; readonly source: string }> => {
     const parsed = parseAudioSourceRef(ref);
     if (parsed === undefined) {
-        throw new AudioRefused(400, `"${ref}" is not a source: name one as <device>:output, <device>:mic or <device>:app:<pid> (host-audio sources lists them)`);
+        throw new AudioRefused(
+            400,
+            `"${ref}" is not a source: name one as <device>:output, <device>:mic, <device>:output:<endpoint>, <device>:mic:<endpoint> or <device>:app:<pid> (host-audio sources lists them)`,
+        );
     }
     const known = await state.deps.devices();
     if (!known.includes(parsed.device)) {

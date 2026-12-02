@@ -30,6 +30,7 @@ const WATCH_SERVER = "watch";
 const SUBAGENTS_SERVER = "subagents";
 const TERMINAL_SERVER = "terminal";
 const AUDIO_SERVER = "audio";
+const CAMERA_SERVER = "camera";
 
 // The loops whose shell runs through the terminal panel and files a command it hands back still running as a job: Codex's
 // command and Pi's bash through the one judged runner (runtimes/decorators/shell-line.ts), OpenCode's through its shell
@@ -78,6 +79,7 @@ const runtimeGuidanceFacts = async (deps: RuntimeGuidanceDeps, turn: RuntimeGuid
         desktop: mounted.has(DESKTOP_SERVER),
         diagnostics: request.tools.diagnostics === true,
         audio: mounted.has(AUDIO_SERVER),
+        camera: mounted.has(CAMERA_SERVER),
         pages: turn.chatPages && mounted.has(UI_SERVER),
         // The terminal hand-off, where the door mounted it (daemon-servers.ts terminalServer).
         terminal: mounted.has(TERMINAL_SERVER),

@@ -24,14 +24,18 @@ import { removeAgedFiles } from "./aged-files.js";
 //   (hosts/audio/listening.ts `expire`)
 // - recordings: a stopped listening session's recorded sound, `audio.keepRecordingsDays` after it stopped; zero there
 //   removes it as the session stops, so the sweep has nothing to do
+// - camera frames: a stopped watching session's folder (its frames, events and record) and the snapshots agents took,
+//   `camera.keepFramesDays` after they stopped or were taken (hosts/camera/watching.ts `expire`, watching-store.ts);
+//   zero removes a session's frames as it stops
 // Each run answers what it deleted per kind (a RetentionPass), which is logged and handed to `record`, the seam an
 // audit trail connects to.
 
-export type RetentionKind = "transcripts" | "restorePoints" | "privacyVault" | "caches" | "rawOutput" | "listening" | "recordings";
+export type RetentionKind = "transcripts" | "restorePoints" | "privacyVault" | "caches" | "rawOutput" | "listening" | "recordings" | "cameraFrames";
 
-export const RETENTION_KINDS: readonly RetentionKind[] = ["transcripts", "restorePoints", "privacyVault", "caches", "rawOutput", "listening", "recordings"];
+export const RETENTION_KINDS: readonly RetentionKind[] = ["transcripts", "restorePoints", "privacyVault", "caches", "rawOutput", "listening", "recordings", "cameraFrames"];
 
-// Which retention setting each kind reads; recordings read the audio settings' own (RetentionDeps.recordingDays).
+// Which retention setting each kind reads; recordings and camera frames read their own (RetentionDeps.recordingDays,
+// RetentionDeps.cameraFrameDays).
 const SETTING = {
     transcripts: "transcriptDays",
     restorePoints: "restorePointKeepDays",
@@ -39,7 +43,7 @@ const SETTING = {
     caches: "cacheDays",
     rawOutput: "rawOutputDays",
     listening: "transcriptDays",
-} as const satisfies Record<Exclude<RetentionKind, "recordings">, keyof RetentionSettings>;
+} as const satisfies Record<Exclude<RetentionKind, "recordings" | "cameraFrames">, keyof RetentionSettings>;
 
 export interface RetentionPass {
     readonly kind: RetentionKind;
@@ -69,6 +73,10 @@ export interface RetentionDeps {
     readonly listening: (what: "transcripts" | "recordings", before: number) => Promise<readonly string[]>;
     // `audio.keepRecordingsDays`, read at each run.
     readonly recordingDays: () => Promise<number>;
+    // Stopped watching sessions' folders and snapshots from before an instant; answers what went.
+    readonly cameraFrames: (before: number) => Promise<readonly string[]>;
+    // `camera.keepFramesDays`, read at each run.
+    readonly cameraFrameDays: () => Promise<number>;
     // Each pass that ran, as it finishes; where an audit trail is connected.
     readonly record?: (pass: RetentionPass) => void;
 }
@@ -103,6 +111,10 @@ const runKind = async (deps: RetentionDeps, kind: RetentionKind, days: number, n
             const ids = await deps.listening(kind === "listening" ? "transcripts" : "recordings", before);
             return { ...base, deleted: ids.length, ids };
         }
+        case "cameraFrames": {
+            const ids = await deps.cameraFrames(before);
+            return { ...base, deleted: ids.length, ids };
+        }
     }
 };
 
@@ -115,7 +127,7 @@ export const runRetentionSweep = async (deps: RetentionDeps, kinds: readonly Ret
     for (const kind of kinds) {
         let days: number | undefined;
         try {
-            days = kind === "recordings" ? await deps.recordingDays() : settings[SETTING[kind]];
+            days = kind === "recordings" ? await deps.recordingDays() : kind === "cameraFrames" ? await deps.cameraFrameDays() : settings[SETTING[kind]];
             if (days <= 0) {
                 continue;
             }

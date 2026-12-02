@@ -174,6 +174,9 @@ jest.mock(`../access/ControlTokensSection.vue`, () => ({ default: defineComponen
 // agent that started one, which reaches the conversations' model and its active sandbox at module eval: none of it a
 // row's, and its own suites are models/sandbox/audio/.
 jest.mock(`./sound/DeviceSound.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+// Its Camera section and a watching session's page likewise: their models are models/sandbox/camera/, tested there.
+jest.mock(`./camera/DeviceCamera.vue`, () => ({ default: defineComponent({ render: () => null }) }));
+jest.mock(`./camera/WatchingSession.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 // Which machine is on screen lives in the URL, so the harness carries a real (reactive) one: the tab reads
 // `?device=`, and its own auto-select writes it back through `replace`.
 const route = reactive<{ query: Record<string, string> }>({ query: {} });

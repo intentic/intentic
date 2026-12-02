@@ -1,8 +1,9 @@
-//! intentic-remoted: a person's terminals and screens on one of the owner's computers, and its sound for the sandbox
-//! itself, served over one uplink per linked sandbox. `main.rs` is the command line; everything else is here so the
+//! intentic-remoted: a person's terminals and screens on one of the owner's computers, and its sound and cameras for
+//! the sandbox itself, served over one uplink per linked sandbox. `main.rs` is the command line; everything else is here so the
 //! integration tests can stand the pieces up on their own.
 
 pub mod audio;
+pub mod camera;
 pub mod config;
 pub mod control;
 pub mod daemon;

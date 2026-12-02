@@ -1,5 +1,6 @@
-<!-- A COMPUTER'S SOUND, AS THIS SANDBOX MAY HEAR IT (2026-12-01): every source the sandbox lists for it (what it plays, its
-     microphone, each program playing sound where its agent names them), granted or not, the ones being heard now marked
+<!-- A COMPUTER'S SOUND, AS THIS SANDBOX MAY HEAR IT (2026-12-01): every source the sandbox lists for it (what its default
+     output plays and its default microphone, then each output and microphone by name with the default marked, and each
+     program playing sound, where its agent names them), granted or not, the ones being heard now marked
      live from the sandbox's watch, with each session's Stop for anyone here and a Listen for the owner and maintainers.
      Whether the sandbox may hear a source is the computer's card's to say (hearOutput, hearMic), beside its other
      permissions, and is not repeated here as switches: a source whose switch is off says which, and links to that card. -->

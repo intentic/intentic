@@ -195,13 +195,16 @@ async fn run(args: Args, first: config::Config) -> i32 {
     };
     log::info!("stopping: {why}");
     daemon.terminals.end_all(None, "remoted stopped");
-    // Every stream of this computer's sound hears `shutdown` as its last frame.
+    // Every stream of this computer's sound and cameras hears `shutdown` as its last frame.
     daemon.hearing.shutdown();
+    daemon.seeing.shutdown();
     // The screens' input lets go of every key and restores the keymap; a virtual desktop remoted started ends.
     let screens = daemon.screens.clone();
     let _ = tokio::task::spawn_blocking(move || screens.stop_all()).await;
     let deadline = tokio::time::Instant::now() + END_PATIENCE;
-    while (daemon.terminals.count() > 0 || daemon.hearing.streams() > 0)
+    while (daemon.terminals.count() > 0
+        || daemon.hearing.streams() > 0
+        || daemon.seeing.streams() > 0)
         && tokio::time::Instant::now() < deadline
     {
         tokio::time::sleep(Duration::from_millis(50)).await;

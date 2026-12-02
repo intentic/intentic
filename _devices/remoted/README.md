@@ -1,6 +1,6 @@
 # remoted
 
-`intentic-remoted`, the daemon on one of the owner's computers that serves people's terminals and screens to the editor, and the computer's sound to the sandbox itself, over an uplink it dials to each sandbox that turned remote access or hearing on.
+`intentic-remoted`, the daemon on one of the owner's computers that serves people's terminals and screens to the editor, and the computer's sound and cameras to the sandbox itself, over an uplink it dials to each sandbox that turned remote access, hearing or seeing on.
 
 ```mermaid
 flowchart LR
@@ -39,7 +39,7 @@ runs in a child process of its own (below, "Encoders"), its answer one JSON line
 - **`--config`** is JSON the agent writes 0600 by rename, read again within 500 ms of a change
   ([`src/config.rs`](src/config.rs)), so a switch reaches remoted inside the 2 s the agent promises without a restart:
   `{ paused, notBefore, uplinks: [{ id, url, device, uplinkToken, mediaKey, allow: {view, control, terminal,
-  hearOutput, hearMic}, generation, iceServers? }] }`. `url` is the sandbox's daemon base (loopback when it runs on this computer); `mediaKey`
+  hearOutput, hearMic, seeCamera}, generation, iceServers? }] }`. `url` is the sandbox's daemon base (loopback when it runs on this computer); `mediaKey`
   is base64url and tokens are checked under its decoded bytes. `iceServers` are the sandbox's `remoteIceServers` URLs
   (`stun:host:port`), written by an agent that advertises `remote-ice`; absent, screens offer host candidates only. A file that does not parse leaves the last good one standing, said
   once. With `--sandbox-url` and `--device` the file holds one uplink's fields at its top level instead (by hand, tests).
@@ -53,14 +53,16 @@ runs in a child process of its own (below, "Encoders"), its answer one JSON line
   refuses new ones; its view switch turned off closes its screens' sockets, its control switch turned off leaves them
   watching; an uplink removed is closed and its terminals ended; `notBefore` moving drops every person's socket
   and refuses every token minted before it (`intentic-machine remote end`); `paused` (the person's pause hotkey) drops
-  everyone's typing and closes every capture of the computer's sound until it lifts. A hearing switch turned off ends
-  that uplink's streams of what it covered within a second, each with `end {reason: "revoked"}` (below, "Sound"). What
-  stays allowed keeps running.
+  everyone's typing and closes every capture of the computer's sound and stops every camera until it lifts. A hearing
+  switch turned off ends that uplink's streams of what it covered within a second, each with `end {reason: "revoked"}`
+  (below, "Sound"), and `seeCamera` turned off its camera streams the same way (below, "Cameras"). What stays allowed
+  keeps running.
 - **Status**: one JSON line on stdout (and to the adopting agent) at start and on every change ([`src/status.rs`](src/status.rs)):
   `{type: "status", version, pid, uplinks: [{id, state, generation, since, error?}], people: [{uplink, kind, session,
   readOnly, since}], terminals, environments, monitors, paused, listening: [{source, label, since, readers: [{uplink,
-  since}]}]}`; `listening` is each capture of the computer's sound running, which the agent shows the person at the
-  computer and audits. `state` is `connecting`, `up`, `down`, `withdrawn` or
+  since}]}], watching: [{camera, label, since, readers: [{uplink, since}]}]}`; `listening` is each capture of the
+  computer's sound running and `watching` each camera being captured, which the agent shows the person at the computer
+  and audits. `state` is `connecting`, `up`, `down`, `withdrawn` or
   `refused`; `generation` is the config's for that state, so the agent waits for `up` at the generation it just wrote.
   The log goes to stderr (`RUST_LOG`, default `info`), in castd's format; under `--control`, also to the adopting agent.
 
@@ -118,7 +120,7 @@ post-quantum X25519MLKEM768 key exchange first, trusting the bundled Mozilla roo
 | Route | Answer |
 |---|---|
 | `GET /health` | `{ok, version}` |
-| `GET /info` | `{version, monitors, environments, encoders, screen, audio, allow, paused}`; `environments` is `native`, then `wsl:<distro>` for each distro on a Windows PC (Docker Desktop's own left out); `screen` says how this computer's screens are reached (below); `audio` whether this build hears sound here |
+| `GET /info` | `{version, monitors, environments, encoders, screen, audio, camera, allow, paused}`; `environments` is `native`, then `wsl:<distro>` for each distro on a Windows PC (Docker Desktop's own left out); `screen` says how this computer's screens are reached (below); `audio` whether this build hears sound here, `camera` whether it sees cameras here |
 | `POST /terminals` | `{session, environment?, shell?, cwd?, cols?, rows?}` → 201 `{session, title, environment, createdAt, viewers}`; 400 (a name not `[A-Za-z0-9_-]{1,64}`, an unknown environment or shell), 403 (terminal switch off), 409 (name taken), 429 (16 per uplink, 64 in all), 500 (the program did not start) |
 | `GET /terminals` | the uplink's terminals, oldest first |
 | `DELETE /terminals/<session>` | `{ok: true}`, or 404 |
@@ -127,8 +129,13 @@ post-quantum X25519MLKEM768 key exchange first, trusting the bundled Mozilla roo
 | `GET /screenshot/<session>` | a running screen's picture as its viewers get it (a placeholder included), PNG; 403 viewing switched off, 404 not running (a screenshot opens no screen) |
 | `GET /terminal/<session>?token=…` | a viewer's terminal socket (below); 401 without a token, 403 refused |
 | `GET /media/<session>?token=…` | a viewer's media socket on `screen-<monitor id>` (below); 401 without a token, 403 refused or viewing switched off, 404 no such screen |
-| `GET /audio/sources` | `{sources: [{id, kind, label, pid?, process?, available, granted, reason?, listeners}]}`: `output`, `mic`, and with `hearOutput` on each program with sound (`app:<pid>`) |
+| `GET /audio/sources` | `{sources: [{id, kind, label, endpoint?, isDefault?, pid?, process?, available, granted, reason?, listeners}]}`: `output`, `mic`, each output and microphone (`output:<endpoint>`, `mic:<endpoint>`, with `isDefault`), and with `hearOutput` on each program with sound (`app:<pid>`) |
 | `GET /audio/stream?source=<id>[&channels=1\|2][&exclude=<pid>]` | 200 and a body of audio frames until either end closes (below, "Sound"); 400 a bad `channels` or `exclude`, 403 `{error, switch}` its switch off, 404 no such source, 501 not on this platform (`exclude` on Linux, process loopback before Windows 10 2004), 503 the capture would not open |
+| `GET /camera/list` | `{cameras: [{id, label, kind, facing, available, granted, reason?, formats?, controls?, watchers}]}`; formats and controls only with `seeCamera` on |
+| `GET /camera/stream?camera=<id>[&width=W][&height=H][&fps=N][&quality=Q]` | 200 and a body of camera frames until either end closes (below, "Cameras"); 400 a bad number, 403 `{error, switch}` `seeCamera` off, 404 no such camera, 409 held by a program that will not share it, 501 not on this platform, 503 it would not open (`error` says why) |
+| `GET /camera/snapshot?camera=<id>[&width=W][&height=H][&quality=Q]` | 200 `image/jpeg`, one settled frame, `x-intentic-captured: <monoNs> <wallMs>`; 400, 403, 404, 409, 501, 503 |
+| `GET /camera/controls?camera=<id>` | `{controls}` as they stand, read without starting the camera; 403, 404, 501, 503 |
+| `POST /camera/controls?camera=<id>` | `{set: {<control>: <value> \| "auto"}}`, applied in order, all or none → `{controls}`; 400 `{error, control}` (nothing changed), 403, 404, 501, 503 |
 
 The daemon's calls carry no token: the uplink is the sandbox's alone, and netd puts only viewer paths
 (`/terminal/…`, `/media/…`) down it for a browser.
@@ -368,9 +375,14 @@ no throughput was measured there, since WSLg's rootless Xwayland reports no dama
 ## Sound
 
 (2026-12-01) The sandbox itself, never a person, hears this computer: what it plays (`output`), its microphone (`mic`),
-or one program's sound (`app:<pid>`, the program's process tree), to transcribe a call for example. The two `/audio`
-routes are the daemon's own calls, like `/info`, held to the uplink's `hearOutput` (`output` and programs) and `hearMic`
-switches; [`schemas/device-audio.ts`](../../_shared/sandbox-contract/src/schemas/device-audio.ts) is their contract and
+or one program's sound (`app:<pid>`, the program's process tree), to transcribe a call for example. `output` and `mic`
+follow the default devices; each output and microphone is also a source of its own, `output:<endpoint>` and
+`mic:<endpoint>` (2026-12-02: rog has Speakers and Headphones and two microphones, and the default alone reached one of
+each), listed with whether it is the default now. An endpoint id is the device's name slugged, then six hex digits of a
+SHA-256 of the OS's id for it (Windows' endpoint id, the Pulse sink's or source's name), stable across restarts, as
+`mic:microphone-array-realtek-r-audio-3f2a1c` ([`src/audio/endpoint.rs`](src/audio/endpoint.rs)). The two `/audio`
+routes are the daemon's own calls, like `/info`, held to the uplink's `hearOutput` (every output and the programs) and
+`hearMic` (every microphone) switches; [`schemas/device-audio.ts`](../../_shared/sandbox-contract/src/schemas/device-audio.ts) is their contract and
 holds the frames' test vector, which `src/audio/wire.rs`'s tests reproduce byte for byte.
 
 - **One capture per source, shared** ([`src/audio/mod.rs`](src/audio/mod.rs)): opened on the computer when the first
@@ -379,6 +391,13 @@ holds the frames' test vector, which `src/audio/wire.rs`'s tests reproduce byte 
   10 ms at a time, stamps each 20 ms with the monotonic clock (QueryPerformanceCounter, CLOCK_MONOTONIC) at capture,
   kept on a steady timeline across reads that come in bursts, and encodes it once per channel count being read. It
   never waits for a reader: one more than a second behind loses its oldest packets and hears `overrun`.
+- (2026-12-02) **A busy computer loses nothing it can hold.** The sound server or WASAPI holds `HEARING_BACKLOG_MS`
+  (2 s) for a capture thread that is not scheduled, where castd keeps 80 ms for a live viewer; the timeline
+  ([`src/audio/clock.rs`](src/audio/clock.rs) `Stamper`, told the source's `backlog_ns`) places the burst read after a
+  stall where it was captured, and only a stall longer than the backlog is sound lost, which every reader hears as
+  `overrun` (a gap in the transcript) unless what follows it is silence. The end-to-end run over netd found the old
+  80 ms and a timeline that collapsed the burst into one instant: on a machine at load 20, the first ~0.4 s of a
+  phrase went missing with nothing said.
 - **Opus**, cast-core's `OpusEncoder`: 48 kHz, 20 ms, application AUDIO, mono at 32 kbit/s by default (left and right
   averaged), stereo at 64 kbit/s with `channels=2`. opus1 (libopus in Rust) on every platform, so no libopus is linked.
   Silence is not sent: a jump in `monoNs` is time with nothing to hear, and a tick at most a second apart says the
@@ -387,21 +406,24 @@ holds the frames' test vector, which `src/audio/wire.rs`'s tests reproduce byte 
   `tick`, `event` (`device-changed`, `paused`, `resumed`, `overrun`) and `end` (`revoked`, `lost`, `shutdown`, `error`).
   The person's pause closes every capture (nothing is captured), and each stream says `paused`, sends nothing at all,
   then `resumed`. A source that fails is opened again up to five times a second apart, a new default device said as
-  `device-changed`, before its streams end `lost`.
+  `device-changed`, before its streams end `lost`: so an endpoint unplugged or disabled ends its streams `lost` within
+  about five seconds, and a new stream of it is 404 until it is back.
 - **The status line's `listening`** names every capture and who reads it, which the agent puts on the computer's notice
   ("alpha.example.dev is listening to Speakers") and audits, one line when a sandbox starts hearing a source and one
   when it stops, with how long; never any sound.
 
-| | `output` | `mic` | `app:<pid>` | `exclude=<pid>` |
-|---|---|---|---|---|
-| Windows (cast-win, WASAPI) | loopback of the default output | the default capture device | process loopback of the program's tree (Windows 10 2004 and later) | process loopback of all but that tree (2004 and later) |
-| Linux (PulseAudio, or PipeWire's pulse server) | `@DEFAULT_MONITOR@` | `@DEFAULT_SOURCE@`; none when the default source is a monitor | `parec --monitor-stream` of the program's sink input, where `parec` is installed | 501 |
+| | `output` | `mic` | `output:<endpoint>` | `mic:<endpoint>` | `app:<pid>` | `exclude=<pid>` |
+|---|---|---|---|---|---|---|
+| Windows (cast-win, WASAPI) | loopback of the default output | the default capture device | loopback of each active output, by its endpoint id | each active capture device, by its endpoint id | process loopback of the program's tree (Windows 10 2004 and later) | process loopback of all but that tree (2004 and later), `output` alone |
+| Linux (PulseAudio, or PipeWire's pulse server) | `@DEFAULT_MONITOR@` | `@DEFAULT_SOURCE@`; none when the default source is a monitor | each sink's monitor | each source that is no sink's monitor | `parec --monitor-stream` of the program's sink input, where `parec` is installed | 501 |
 
 On Linux libpulse-simple is opened at run time (cast-core's `pulse-source`), so the release, which links only libc,
 still starts where PulseAudio is not installed and lists its sources unavailable, saying why. Labels and programs come
 from `pactl -f json` (PulseAudio 16 or pipewire-pulse's); an older pactl leaves plain labels and lists no programs. A
 WSL distro's remoted hears WSLg's pulse server, which is the Windows side's sound. Labels on Windows are the devices'
-own names.
+own names. PulseAudio moves a stream whose device goes to the default rather than ending it, so a Linux endpoint is
+looked for every second while it is heard (`pactl list short`), and once it is gone its read fails rather than quietly
+hearing another device.
 
 What ran (2026-12-01): the hub, the frames, the pause, the revoke and two sandboxes sharing a capture against a source
 of the tests' own (`src/audio/tests.rs`). Through remoted's own route with the real sources: on rog (Windows 11, build
@@ -410,7 +432,77 @@ tone (amplitude 16) decoded back at its level, stereo at 64 kbit/s, `app:<pid>` 
 `exclude=<pid>` left it out (ticks only); on Linux, against a PulseAudio null sink, `output`, `app:<pid>` through
 `parec`, the labels from `pactl`, and a monitor as default source refused as no microphone. In rog's Arch distro, with
 no libpulse installed, the same binary started and listed both sources unavailable, saying why. Not measured: a
-device change (`device-changed`) and the pause on a real source.
+device change (`device-changed`) and the pause on a real source. Endpoints (2026-12-02): the listing, a stream of one
+microphone under `hearMic` and its unplugging ending `lost`, against the tests' own source; on rog, through cast-win's
+`audioprobe`, the non-default Microphone Array and loopback of the non-default Headphones captured by their Windows ids
+(cast-win's README has the levels); remoted's own route was not run on rog with an endpoint.
+
+End to end (2026-12-02), over this checkout's netd and the uplink, with the daemon's remote-access taking the audio
+hold through a stand-in agent that writes remoted.json: on rog, the Windows remoted (dialling netd through a relay on
+rog's loopback) carried the speakers' sound to a listening session that transcribed every phrase word for word about
+1.2 s after it ended, `host-audio record` shared the same stream, and `hearOutput` turned off ended the session
+`revoked` 0.5-0.6 s after remoted read its new config. On Linux the same, at load 28, every phrase whole after the
+backlog fix. `src/hosts/audio/audio-netd.integration.test.ts` in the daemon keeps the Linux half (a tone, no speech
+model). Not run: the machine agent's own config writer and notice, which the stand-in replaced.
+
+## Cameras
+
+(2026-12-02) The sandbox itself sees through this computer's cameras and drives their controls (zoom, focus, exposure,
+white balance, pan and tilt): the four `/camera` routes, the daemon's own calls like `/info`, every one but the list held
+to the uplink's `seeCamera`; [`schemas/device-camera.ts`](../../_shared/sandbox-contract/src/schemas/device-camera.ts)
+is their contract and holds the frames' test vector, which `src/camera/wire.rs`'s tests reproduce byte for byte.
+
+- **A camera's id** is its name slugged (accents dropped) and six hex digits of a hash of the OS's path for it, the
+  Windows symbolic link without its interface class or the Linux `/dev/v4l/by-path` link, so it stays the same across
+  restarts and replugs into the same port: `asus-fhd-webcam-27fc7a`. `default` is the first colour camera the OS lists
+  that can be opened.
+- **One capture per camera, shared** ([`src/camera/mod.rs`](src/camera/mod.rs)): started when the first stream or
+  snapshot of it is read, stopped (its light off) as the last ends, whichever sandboxes read it. A reader asking another
+  format while it runs gets the running one, its `hello` saying which: a camera captures in one format at a time. The
+  capture thread ([`src/camera/capture.rs`](src/camera/capture.rs)) never waits for a reader: each holds one slot with
+  the newest frame, never a queue, so a reader that falls behind gets the newest frame next and a gap in `seq`.
+- **The format** ([`src/camera/choose.rs`](src/camera/choose.rs)): the smallest native size at or above what was asked
+  (the largest when none is), so a frame is never upscaled; at that size the slowest rate at or above the one asked; the
+  camera's own MJPEG over raw frames. Nothing asked is the camera's current format. MJPEG is passed on as the camera made
+  it, the standard Huffman tables put back where a camera leaves them out; YUY2, NV12 and grey (an infrared camera's)
+  are encoded once per asked `quality` (80 by default) with jpeg-encoder, straight from the camera's planes
+  ([`src/camera/jpeg.rs`](src/camera/jpeg.rs)).
+- **The frames**: `hello` (the camera, its label, the format, both clocks read once), `frame` (`seq` counting the frames
+  captured, `monoNs`, one whole JPEG), `tick` every second without a frame (a camera stalled in the dark), `event`
+  (`paused`, `resumed`, `format-changed`, `controls-changed`) and `end` (`revoked` within a second of the switch going
+  off, `lost` after five restarts a second apart, `shutdown`, `error`). The person's pause stops every camera; each
+  stream says `paused`, sends nothing at all, then `resumed`.
+- **A snapshot** takes a running capture's newest frame once it has settled; otherwise it starts the camera, discards
+  the frames of the first 750 ms after the first one while exposure settles, takes the next and stops it. It holds its
+  seat half a second at least, so the status line the agent audits shows it either way.
+- **Controls** are read and set on the running capture's own device between frames, or on the device opened for the call
+  alone (never its capture). A set is checked whole first (an unknown control, out of range, off its step, no auto mode:
+  400 naming it); one the driver then refuses puts back those applied before it. A change is said to every stream of
+  the camera as `controls-changed`.
+- **The status line's `watching`** names every camera captured and who reads it, which the agent puts on the computer's
+  notice ("alpha.example.dev is watching ASUS FHD webcam") and audits.
+
+| | Cameras | Frames | Controls |
+|---|---|---|---|
+| Windows ([`src/camera/windows.rs`](src/camera/windows.rs)) | Media Foundation's video capture sources: webcams, and sensor cameras (Windows Hello's, `kind: "infrared"`) | a synchronous `IMFSourceReader` on the media source, set to a native MJPG, YUY2, NV12 or L8 type | `IAMVideoProcAmp` and `IAMCameraControl` on the media source ([`src/camera/names.rs`](src/camera/names.rs)) |
+| Linux ([`src/camera/linux.rs`](src/camera/linux.rs)) | V4L2: `/dev/video*` that capture by streaming; grey alone is `infrared` | mmap streaming of MJPG, JPEG, YUYV, NV12 or GREY | QUERYCTRL, QUERYMENU, G_CTRL, S_CTRL over the user and camera classes, each auto control folded into the one it drives |
+
+On Windows the camera privacy setting (CapabilityAccessManager's ConsentStore `webcam`: the computer's, the user's and
+desktop apps') lists every camera unavailable, saying which switch is off, and Windows refusing a camera
+(`E_ACCESSDENIED`) is a 503 in the same words; a camera preempted or held without sharing is a 409. Windows 11's frame
+server shares a camera between programs, so on rog a second capture at another format started rather than being
+refused.
+
+What ran (2026-12-02): the hub, the routes, the frames, the pause, the revoke, a slow reader, a stalled and a lost
+camera, snapshots cold and warm and controls all or none against a camera of the tests' own (`src/camera/tests.rs`).
+On rog (Windows 11, build 26300), through `examples/cameraprobe.rs`: the ASUS FHD webcam (raw formats only, 1920x1080
+down to 640x360 at 30 and 15 fps, eleven controls), the IR camera as a sensor camera (`AvStream Media Device`, 640x360
+grey at 15 fps, listed infrared) and a phone through Windows' virtual camera; brightness set a step, read back and put
+back; a 1080p frame encoded to JPEG in 11 ms; through remoted's own routes, a 640x360 stream with no hole in `seq`, a
+warm snapshot, a control set through the running capture, a cold snapshot in 1.7 s and the camera stopped about
+100 ms after its last reader left. The webcam was behind its privacy switch, so its frames were Windows' "camera turned
+off" picture (decoded intact); the IR camera's and the phone's frames held the room. Not run: Linux on a camera (none
+here), a 409 from a camera held exclusively, `format-changed`.
 
 ## The lock screen and admin prompts (Windows)
 
@@ -535,6 +627,13 @@ cargo xwin test --no-run --target x86_64-pc-windows-msvc   # then copy intentic-
 .\terminal.exe --test-threads=1                             # on the PC; add `--ignored wsl` for a distro's terminal
 ```
 
+`examples/cameraprobe.rs` checks a camera backend on the computer itself: `cargo xwin build --release --example
+cameraprobe --target x86_64-pc-windows-msvc`, then `cameraprobe.exe [--camera <id>] [--only
+list,controls,snapshot,stream,busy,route] [--width W] [--seconds N] [--out <dir>]` lists the cameras with their formats
+and controls, sets a control and puts it back, takes a snapshot (written to `--out`, decoded back to its size and
+brightness), streams a few seconds (frames a second, frames missing), opens the camera twice, and runs the same through
+remoted's own routes.
+
 `tests/screen_windows.rs` runs the screens the same way (`CARGO_BIN_EXE_intentic-remoted` naming the remoted): a
 monitor streamed at its native size with its `/stats` status and a screenshot, and the same through the helper, run by
 hand as the user from a folder standing in for the service's (`INTENTIC_REMOTED_SERVICE_HOME`; no administrator, and
@@ -562,6 +661,8 @@ into `REMOTED_SHOTS`), which with the real service installed is how the secure d
 - [src/media/linux/wayland/pipewire.rs](src/media/linux/wayland/pipewire.rs) — libpipewire at run time, the stream,
   the capture and the cursor metadata.
 - [tests/terminal.rs](tests/terminal.rs) — the binary end to end against a fake sandbox's uplink.
+- [src/camera/mod.rs](src/camera/mod.rs) — the cameras: one capture per camera, its readers' newest-frame slots,
+  controls through the running capture; [src/camera/route.rs](src/camera/route.rs) the `/camera` routes.
 - [src/service/mod.rs](src/service/mod.rs) — the lock screen and admin prompts service: install, the SYSTEM helper, who
   may talk to it.
 - [src/service/windows/admin.rs](src/service/windows/admin.rs) — administrator runs: the elevated token, the process

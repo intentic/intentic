@@ -14,6 +14,7 @@ import {
     DEVICE_FEATURE_REMOTE_SERVICE,
     DEVICE_FEATURE_ADMIN_RUN,
     DEVICE_FEATURE_AUDIO,
+    DEVICE_FEATURE_CAMERA,
     DEVICE_FEATURE_STACKS,
     DEVICE_FEATURE_STACKS_MANAGED,
     DEVICE_FEATURE_HOST_STATS,
@@ -127,7 +128,8 @@ export const linkFacts = (stamped: Readonly<Record<string, LinkReading>> | undef
 // What an intentic-remoted brings, where one can be had (remote/remoted-binary.ts): people's remote access, its
 // lock-screen service and administrator runs on Windows alone (remote/remoted-service.ts), and the sandbox hearing this
 // computer where remoted has a capture backend: Windows (WASAPI) and Linux (PulseAudio or PipeWire, a WSL distro's WSLg
-// included).
+// included). (2026-12-02) Its cameras under the same rule: remoted has a backend on Windows (Media Foundation) and Linux
+// (V4L2); a computer with no camera lists none.
 const remotedFeatures = (): DeviceFeature[] => {
     if (!remotedAdvertised()) {
         return [];
@@ -137,7 +139,7 @@ const remotedFeatures = (): DeviceFeature[] => {
         DEVICE_FEATURE_REMOTE,
         DEVICE_FEATURE_REMOTE_ICE,
         ...(os === "win32" ? [DEVICE_FEATURE_REMOTE_SERVICE, DEVICE_FEATURE_ADMIN_RUN] : []),
-        ...(os === "win32" || os === "linux" ? [DEVICE_FEATURE_AUDIO] : []),
+        ...(os === "win32" || os === "linux" ? [DEVICE_FEATURE_AUDIO, DEVICE_FEATURE_CAMERA] : []),
     ];
 };
 

@@ -93,6 +93,7 @@ describe("contributionEntry", () => {
             "programs",
             "hearOutput",
             "hearMic",
+            "seeCamera",
             "remoteView",
             "remoteControl",
             "remoteTerminal",

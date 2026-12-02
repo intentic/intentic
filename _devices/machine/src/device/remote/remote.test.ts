@@ -2,7 +2,8 @@ import { DeviceScopesSchema } from "@intentic/sandbox-contract/schemas/capabilit
 import { ORPCError } from "@orpc/server";
 import { peopleItems, uplinkItems } from "./commands.js";
 import { createRemote, durationWords, type Heard, heardIn, hearingMoved, NOTHING_ALLOWED, onScreen, peopleMoved, type RemoteSeams } from "./remote.js";
-import type { RemotedListening, RemotedPerson } from "./remoted-files.js";
+import type { RemotedListening, RemotedPerson, RemotedWatching } from "./remoted-files.js";
+import { type Seen, seeingMoved, seenIn } from "./watching.js";
 
 /* The coordinator's decisions that need no remoted: the refusal while a link lets people do nothing, and who came and
    went between two statuses. The process and its config are remote.integration.test.ts's. */
@@ -21,6 +22,7 @@ const untouched = (audited: { tool: string; ok: boolean; detail: string }[]): Re
         paused: reached("the pause"),
         people: reached("the notice"),
         listening: reached("the notice"),
+        watching: reached("the notice"),
         audit: async (entry) => void audited.push(entry),
         configPath: "/nonexistent/remoted.json",
         statusPath: "/nonexistent/remoted-status.json",
@@ -28,7 +30,7 @@ const untouched = (audited: { tool: string; ok: boolean; detail: string }[]): Re
     };
 };
 
-test("a link whose three people and two hearing switches are all off is refused as FORBIDDEN, naming them, before anything is touched", async () => {
+test("a link whose three people, two hearing and camera switches are all off is refused as FORBIDDEN, naming them, before anything is touched", async () => {
     const audited: { tool: string; ok: boolean; detail: string }[] = [];
     const remote = createRemote(untouched(audited), () => undefined);
     // The agents' switches all on: none of them is a people or a hearing switch.
@@ -48,14 +50,14 @@ test("a link whose three people and two hearing switches are all off is refused 
     await expect(started).rejects.toBeInstanceOf(ORPCError);
     await expect(started).rejects.toMatchObject({ code: "FORBIDDEN", message: NOTHING_ALLOWED });
     expect(NOTHING_ALLOWED).toBe(
-        'Refused: "Let people see the screen", "Let people use the mouse and keyboard", "Let people open terminals", "Hear what this computer plays" and "Hear its microphone" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it.',
+        'Refused: "Let people see the screen", "Let people use the mouse and keyboard", "Let people open terminals", "Hear what this computer plays", "Hear its microphone" and "See through its cameras" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it or see through its cameras.',
     );
     // Audited without the token or the key.
     expect(audited).toEqual([
         {
             tool: "remoteStart",
             ok: false,
-            detail: "alpha.example.dev as device rog, view off, control off, terminals off, hearing output off, hearing the microphone off: refused, every one of its switches is off",
+            detail: "alpha.example.dev as device rog, view off, control off, terminals off, hearing output off, hearing the microphone off, seeing through its cameras off: refused, every one of its switches is off",
         },
     ]);
 });
@@ -150,5 +152,43 @@ describe("who hears this computer between two statuses", () => {
         expect(durationWords(59_400)).toBe("59s");
         expect(durationWords(61_000)).toBe("1m 1s");
         expect(durationWords(3_600_000 + 5 * 60_000 + 9_000)).toBe("1h 5m");
+    });
+});
+
+describe("who watches this computer's cameras between two statuses", () => {
+    const BETA = "https://beta.example.dev";
+    const capture = (camera: string, label: string, readers: [string, number][]): RemotedWatching => ({
+        camera,
+        label,
+        since: 1,
+        readers: readers.map(([uplink, since]) => ({ uplink, since })),
+    });
+    const seen = (sandboxUrl: string, camera: string, label: string, since: number): Seen => ({ sandboxUrl, camera, label, since });
+
+    test("a sandbox watches a camera once however many streams and snapshots it reads, from the first of them", () => {
+        const watching = [
+            capture("asus-fhd-webcam-27fc7a", "ASUS FHD webcam", [
+                [ALPHA, 30],
+                [ALPHA, 10],
+                [BETA, 20],
+            ]),
+            capture("avstream-media-device-823692", "AvStream Media Device", [[ALPHA, 40]]),
+        ];
+        expect(seenIn(watching)).toEqual([
+            seen(ALPHA, "asus-fhd-webcam-27fc7a", "ASUS FHD webcam", 10),
+            seen(BETA, "asus-fhd-webcam-27fc7a", "ASUS FHD webcam", 20),
+            seen(ALPHA, "avstream-media-device-823692", "AvStream Media Device", 40),
+        ]);
+        expect(seenIn([])).toEqual([]);
+    });
+
+    test("starting and stopping are by sandbox and camera", () => {
+        const before = [seen(ALPHA, "webcam-000001", "Webcam", 10), seen(BETA, "webcam-000001", "Webcam", 20)];
+        const after = [seen(ALPHA, "webcam-000001", "Webcam", 10), seen(ALPHA, "c920-000002", "HD Pro Webcam C920", 50)];
+        expect(seeingMoved(before, after)).toEqual({
+            started: [seen(ALPHA, "c920-000002", "HD Pro Webcam C920", 50)],
+            stopped: [seen(BETA, "webcam-000001", "Webcam", 20)],
+        });
+        expect(seeingMoved(after, after)).toEqual({ started: [], stopped: [] });
     });
 });

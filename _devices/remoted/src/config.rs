@@ -5,7 +5,8 @@
 //! ```json
 //! { "paused": false, "notBefore": 0,
 //!   "uplinks": [{ "id": "…", "url": "https://…", "device": "…", "uplinkToken": "…", "mediaKey": "<base64url>",
-//!                 "allow": { "view": false, "control": false, "terminal": true, "hearOutput": false, "hearMic": false },
+//!                 "allow": { "view": false, "control": false, "terminal": true, "hearOutput": false, "hearMic": false,
+//!                            "seeCamera": false },
 //!                 "generation": 1,
 //!                 "iceServers": ["stun:stun.cloudflare.com:3478"] }] }
 //! ```
@@ -24,8 +25,9 @@ use crate::token;
 /// How often the file is looked at: well inside the 2 s a switch has to reach a running remoted.
 pub const WATCH_EVERY: Duration = Duration::from_millis(500);
 
-/// What one uplink's people may do, from that sandbox's own grant on this computer, and what that sandbox may hear
-/// ([`crate::audio`]): what the computer plays (every program, or one alone) and its microphone.
+/// What one uplink's people may do, from that sandbox's own grant on this computer, what that sandbox may hear
+/// ([`crate::audio`]): what the computer plays (every program, or one alone) and its microphone, and whether it may see
+/// through the computer's cameras and drive their controls ([`crate::camera`]).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Allow {
     #[serde(default)]
@@ -38,11 +40,18 @@ pub struct Allow {
     pub hear_output: bool,
     #[serde(default, rename = "hearMic")]
     pub hear_mic: bool,
+    #[serde(default, rename = "seeCamera")]
+    pub see_camera: bool,
 }
 
 impl Allow {
     pub fn any(self) -> bool {
-        self.view || self.control || self.terminal || self.hear_output || self.hear_mic
+        self.view
+            || self.control
+            || self.terminal
+            || self.hear_output
+            || self.hear_mic
+            || self.see_camera
     }
 }
 
@@ -353,8 +362,29 @@ mod tests {
         assert!(!Allow::default().any());
         assert_eq!(
             serde_json::to_value(allow).unwrap(),
-            serde_json::json!({"view": false, "control": false, "terminal": false, "hearOutput": true, "hearMic": false})
+            serde_json::json!({"view": false, "control": false, "terminal": false, "hearOutput": true, "hearMic": false,
+                "seeCamera": false})
         );
+    }
+
+    #[test]
+    fn the_camera_switch_reads_by_its_card_name_and_counts_as_allowing_something() {
+        let text = uplink("a").replace(r#"{"terminal":true}"#, r#"{"seeCamera":true}"#);
+        let allow = parse(&format!(r#"{{"uplinks":[{text}]}}"#), None)
+            .unwrap()
+            .uplinks[0]
+            .allow;
+        assert_eq!(
+            allow,
+            Allow {
+                see_camera: true,
+                ..Allow::default()
+            }
+        );
+        assert!(allow.any());
+        // An agent from before the camera says nothing of it: off.
+        let before = parse(&format!(r#"{{"uplinks":[{}]}}"#, uplink("a")), None).unwrap();
+        assert!(!before.uplinks[0].allow.see_camera);
     }
 
     #[test]

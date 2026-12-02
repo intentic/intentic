@@ -35,6 +35,7 @@ export const REACH_DEVICE_GRANTS = [
     "programs",
     "hearOutput",
     "hearMic",
+    "seeCamera",
     "remoteView",
     "remoteControl",
     "remoteTerminal",

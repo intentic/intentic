@@ -1,5 +1,5 @@
 //! remoted as one value: the configuration as it stands, the terminals, every person's open socket, the sound being
-//! heard, and the uplinks the configuration names, each run by a task of its own. A change to the configuration is enforced here: a switch turned
+//! heard, the cameras being watched, and the uplinks the configuration names, each run by a task of its own. A change to the configuration is enforced here: a switch turned
 //! off ends what it allowed and nothing else, `notBefore` moving drops every viewer, `paused` stops everyone's typing.
 
 use std::collections::{HashMap, HashSet};
@@ -10,6 +10,7 @@ use std::time::Instant;
 use tokio::sync::watch;
 
 use crate::audio::{Hearing, Sounds};
+use crate::camera::{Cameras, Seeing};
 use crate::config::{Config, UplinkConfig};
 use crate::media::Screens;
 use crate::status::{Person, PersonKind, Status};
@@ -39,6 +40,8 @@ pub struct Daemon {
     pub screens: Arc<Screens>,
     /// This computer's sound being heard: one capture per source, shared by every uplink's streams.
     pub hearing: Arc<Hearing>,
+    /// This computer's cameras being watched: one capture per camera, shared by every uplink's streams and snapshots.
+    pub seeing: Arc<Seeing>,
     config: watch::Receiver<Config>,
     open: Mutex<HashMap<u64, Open>>,
     drops: Mutex<HashMap<String, Drops>>,
@@ -89,9 +92,21 @@ impl Daemon {
         screens: Arc<Screens>,
         sounds: Arc<dyn Sounds>,
     ) -> Arc<Self> {
+        Self::with_cameras(status, config, screens, sounds, crate::camera::platform())
+    }
+
+    /// A daemon serving `screens`, hearing `sounds` and seeing through `cameras` (a test's own).
+    pub fn with_cameras(
+        status: Arc<Status>,
+        config: watch::Receiver<Config>,
+        screens: Arc<Screens>,
+        sounds: Arc<dyn Sounds>,
+        cameras: Arc<dyn Cameras>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             screens,
             hearing: Hearing::new(sounds, status.clone(), config.clone()),
+            seeing: Seeing::new(cameras, status.clone(), config.clone()),
             terminals: Terminals::new(status.clone()),
             status,
             config,

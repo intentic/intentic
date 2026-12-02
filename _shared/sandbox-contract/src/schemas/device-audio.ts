@@ -12,7 +12,7 @@ import { z } from "zod";
 
    | Route | Answer |
    |---|---|
-   | `GET /audio/sources` | `{ sources: DeviceAudioSource[] }`; the programs playing sound are listed only while `hearOutput` is on |
+   | `GET /audio/sources` | `{ sources: DeviceAudioSource[] }`: the defaults, each output and microphone endpoint, and the programs playing sound (listed only while `hearOutput` is on) |
    | `GET /audio/stream?source=<id>[&channels=1\|2][&exclude=<pid>,…]` | 200, `DEVICE_AUDIO_CONTENT_TYPE`, a body of frames (below) until either end closes; 403 `{error, switch}` with the switch off, 404 no such source, 501 not on this platform, 503 capture would not open |
 
    A source opens on the computer only while a stream of it is being read, and closes when the last one ends: the person
@@ -38,16 +38,25 @@ export const DEVICE_AUDIO_SWITCH = {
     app: "hearOutput",
 } as const satisfies Record<DeviceAudioSourceKind, "hearOutput" | "hearMic">;
 
-// A source's id on its computer: `output`, `mic`, or `app:<pid>` (the program's process tree is heard, so a browser's or
-// a meeting app's helper processes come with it).
-export const DEVICE_AUDIO_SOURCE_ID = /^(?:output|mic|app:[1-9][0-9]{0,9})$/u;
-export const DeviceAudioSourceIdSchema = z.string().regex(DEVICE_AUDIO_SOURCE_ID, "`output`, `mic` or `app:<pid>`");
+// A source's id on its computer: `output` and `mic` (whichever output and microphone are the computer's default, followed
+// when the default changes), `output:<endpoint>` and `mic:<endpoint>` (one device alone, as `mic:usb-microphone-3f2a1c`,
+// the endpoint id made like a camera's: its name slugged, then six hex digits of a hash of the OS's id for it), or
+// `app:<pid>` (the program's process tree is heard, so a browser's or a meeting app's helper processes come with it).
+// (2026-12-02) Endpoints added: rog has Speakers and Headphones, a microphone array and a jack microphone, and the
+// default alone could reach one of each.
+export const DEVICE_AUDIO_ENDPOINT_ID = /^[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{6}$/u;
+export const DEVICE_AUDIO_SOURCE_ID = /^(?:(?:output|mic)(?::[a-z0-9][a-z0-9-]{0,40}-[0-9a-f]{6})?|app:[1-9][0-9]{0,9})$/u;
+export const DeviceAudioSourceIdSchema = z.string().regex(DEVICE_AUDIO_SOURCE_ID, "`output`, `mic`, `output:<endpoint>`, `mic:<endpoint>` or `app:<pid>`");
 
 export const DeviceAudioSourceSchema = z.object({
     id: DeviceAudioSourceIdSchema,
     kind: DeviceAudioSourceKindSchema,
     // In the computer's own words: the output device's name ("Speakers (Realtek)"), the microphone's, the program's.
     label: z.string(),
+    // For `output:<endpoint>` and `mic:<endpoint>`, the endpoint id; and whether this endpoint is the computer's default
+    // now (so `output` or `mic` hears the same).
+    endpoint: z.string().regex(DEVICE_AUDIO_ENDPOINT_ID).optional(),
+    isDefault: z.boolean().optional(),
     // A program's process id and executable name ("Teams.exe"), for `app` alone.
     pid: z.int().positive().optional(),
     process: z.string().optional(),

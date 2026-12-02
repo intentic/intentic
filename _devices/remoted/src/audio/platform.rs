@@ -1,9 +1,10 @@
 //! What a computer's sound is made of, one implementation per OS: the sources there are, and opening one. The hub
 //! ([`super::Hearing`]) owns the rest: one capture per source shared by every reader, the encoding, the frames.
 //!
-//! - Linux (`super::linux`): PulseAudio, or PipeWire's pulse server, through libpulse-simple opened at run time; one
-//!   program's sound through `parec`.
-//! - Windows (`super::windows`, cast-win): WASAPI loopback, capture and process loopback.
+//! - Linux (`super::linux`): PulseAudio, or PipeWire's pulse server, through libpulse-simple opened at run time (each
+//!   sink's monitor, each source); one program's sound through `parec`.
+//! - Windows (`super::windows`, cast-win): WASAPI loopback and capture of the default devices or of each endpoint, and
+//!   process loopback.
 
 use cast_core::audio::AudioSource;
 
@@ -17,6 +18,8 @@ pub struct Listed {
     pub label: String,
     /// A program's executable name, for `app` alone.
     pub process: Option<String>,
+    /// For one output or microphone (`output:<endpoint>`, `mic:<endpoint>`), whether it is the default now.
+    pub is_default: bool,
     pub available: bool,
     pub reason: Option<String>,
 }
@@ -27,6 +30,7 @@ impl Listed {
             id,
             label,
             process: None,
+            is_default: false,
             available: true,
             reason: None,
         }
@@ -37,8 +41,17 @@ impl Listed {
             id,
             label,
             process: None,
+            is_default: false,
             available: false,
             reason: Some(reason),
+        }
+    }
+
+    /// One output or microphone, open-able, and whether it is the default.
+    pub fn endpoint(id: SourceId, label: String, is_default: bool) -> Listed {
+        Listed {
+            is_default,
+            ..Listed::available(id, label)
         }
     }
 }
@@ -68,10 +81,13 @@ pub trait Sounds: Send + Sync + 'static {
     /// Whether this build captures sound on this platform at all: `/info`'s `audio`.
     fn backend(&self) -> bool;
 
-    /// The output and the microphone, and with `apps` the programs playing sound, each with whether it can be opened.
+    /// The default output and microphone, then each output and microphone connected (each `output:<endpoint>` and
+    /// `mic:<endpoint>`, the default among them said), and with `apps` the programs playing sound, each with whether it
+    /// can be opened.
     fn list(&self, apps: bool) -> Vec<Listed>;
 
-    /// The source for `id`; `exclude` is a program left out of `output` (Windows 10 2004 and later).
+    /// The source for `id`; `exclude` is a program left out of `output` (Windows 10 2004 and later). An endpoint not
+    /// connected now is [`Refused::NoSuch`].
     fn open(&self, id: &SourceId, exclude: Option<u32>) -> Result<Opened, Refused>;
 }
 

@@ -1,7 +1,8 @@
 //! What remoted tells the machine agent: one JSON object per line, the whole picture every time any of it changes (and
 //! once at the start), on stdout and on the control connection of the agent that adopted it ([`crate::control`]). The
-//! agent waits on an uplink's `up` to answer the sandbox's start, shows the person at the computer who is connected and
-//! who is listening ([`Listening`]), and restarts remoted when it exits. Logs go to stderr, never here.
+//! agent waits on an uplink's `up` to answer the sandbox's start, shows the person at the computer who is connected,
+//! who is listening ([`Listening`]) and who is watching ([`Watching`]), and restarts remoted when it exits. Logs go to
+//! stderr, never here.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -81,6 +82,26 @@ pub struct Listener {
     pub since: u64,
 }
 
+/// One camera being captured ([`crate::camera`]): its id, its name in the computer's words, since when, and every stream
+/// or snapshot reading it, by uplink.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Watching {
+    /// remoted's id for the camera (`asus-fhd-webcam-3f2a1c`).
+    pub camera: String,
+    pub label: String,
+    pub since: u64,
+    pub readers: Vec<Watcher>,
+}
+
+/// One stream or snapshot of a camera: which sandbox reads it, since when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Watcher {
+    pub uplink: String,
+    pub since: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Line {
@@ -95,6 +116,7 @@ pub struct Line {
     pub monitors: Vec<crate::media::Monitor>,
     pub paused: bool,
     pub listening: Vec<Listening>,
+    pub watching: Vec<Watching>,
 }
 
 #[derive(Default)]
@@ -105,6 +127,7 @@ struct Held {
     environments: Vec<String>,
     paused: bool,
     listening: BTreeMap<String, Listening>,
+    watching: BTreeMap<String, Watching>,
 }
 
 /// The status as it stands, and a wake for the line writer.
@@ -207,6 +230,14 @@ impl Status {
         });
     }
 
+    /// A camera's capture as it runs now, by its id, or gone with None.
+    pub fn watching(&self, key: &str, now: Option<Watching>) {
+        self.change(|held| match now {
+            Some(now) => held.watching.insert(key.to_owned(), now.clone()).as_ref() != Some(&now),
+            None => held.watching.remove(key).is_some(),
+        });
+    }
+
     pub fn people(&self) -> Vec<Person> {
         self.held
             .lock()
@@ -230,13 +261,17 @@ impl Status {
             monitors: crate::media::monitors(),
             paused: held.paused,
             listening: held.listening.values().cloned().collect(),
+            watching: held.watching.values().cloned().collect(),
         }
     }
 
-    /// Whether anything is open: a terminal, someone on a screen or a terminal, or a sandbox listening.
+    /// Whether anything is open: a terminal, someone on a screen or a terminal, or a sandbox listening or watching.
     pub fn busy(&self) -> bool {
         let held = self.held.lock().expect("status poisoned");
-        held.terminals > 0 || !held.people.is_empty() || !held.listening.is_empty()
+        held.terminals > 0
+            || !held.people.is_empty()
+            || !held.listening.is_empty()
+            || !held.watching.is_empty()
     }
 
     /// Resolves at the next change (registered as it is called, before it is polled).
@@ -304,6 +339,7 @@ mod tests {
         );
         assert_eq!(json["terminals"], 2);
         assert_eq!(json["listening"], serde_json::json!([]));
+        assert_eq!(json["watching"], serde_json::json!([]));
         // Whatever screens this computer has (a virtual desktop wherever Xvfb is installed): a list either way.
         assert!(json["monitors"].is_array());
     }
@@ -333,6 +369,33 @@ mod tests {
         );
         status.listening("output", None);
         assert!(status.line().listening.is_empty());
+        assert!(!status.busy());
+    }
+
+    #[test]
+    fn a_camera_is_listed_with_its_readers_while_it_is_captured_and_keeps_anything_open() {
+        let status = Status::default();
+        status.watching(
+            "asus-fhd-webcam-3f2a1c",
+            Some(Watching {
+                camera: "asus-fhd-webcam-3f2a1c".into(),
+                label: "ASUS FHD webcam".into(),
+                since: 5,
+                readers: vec![Watcher {
+                    uplink: "link-a".into(),
+                    since: 6,
+                }],
+            }),
+        );
+        assert!(status.busy());
+        let json: serde_json::Value = serde_json::to_value(status.line()).unwrap();
+        assert_eq!(
+            json["watching"],
+            serde_json::json!([{"camera": "asus-fhd-webcam-3f2a1c", "label": "ASUS FHD webcam", "since": 5,
+                "readers": [{"uplink": "link-a", "since": 6}]}])
+        );
+        status.watching("asus-fhd-webcam-3f2a1c", None);
+        assert!(status.line().watching.is_empty());
         assert!(!status.busy());
     }
 

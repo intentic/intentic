@@ -42,19 +42,21 @@ describe("what a link's switches allow", () => {
             destructive: "on",
             programs: "on",
         });
-        const none = { view: false, control: false, terminal: false, hearOutput: false, hearMic: false };
+        const none = { view: false, control: false, terminal: false, hearOutput: false, hearMic: false, seeCamera: false };
         expect(allowFrom(agentsAll)).toEqual(none);
         expect(allowFrom({ ...agentsAll, remoteView: "on" })).toEqual({ ...none, view: true });
         expect(allowFrom({ ...agentsAll, remoteControl: "on" })).toEqual({ ...none, control: true });
         expect(allowFrom({ ...agentsAll, remoteTerminal: "on" })).toEqual({ ...none, terminal: true });
         expect(allowFrom({ ...agentsAll, hearOutput: "on" })).toEqual({ ...none, hearOutput: true });
         expect(allowFrom({ ...agentsAll, hearMic: "on" })).toEqual({ ...none, hearMic: true });
+        expect(allowFrom({ ...agentsAll, seeCamera: "on" })).toEqual({ ...none, seeCamera: true });
     });
 
     // remoteStart from a sandbox whose card lets it only hear this computer starts remoted like any other.
     test("a link that may only hear this computer allows something, and one with every switch off allows nothing", () => {
         expect(allowsAnything(allowFrom({ hearMic: "on" }))).toBe(true);
         expect(allowsAnything(allowFrom({ hearOutput: "on" }))).toBe(true);
+        expect(allowsAnything(allowFrom({ seeCamera: "on" }))).toBe(true);
         expect(allowsAnything(allowFrom({}))).toBe(false);
         // An allow an agent wrote before the hearing switches says nothing of them.
         expect(allowsAnything({ view: false, control: false, terminal: false })).toBe(false);
@@ -62,7 +64,7 @@ describe("what a link's switches allow", () => {
 
     // device.json caches each link's last grant, and a grant cached by an agent from before the switches has none of them.
     test("a grant cached before the switches existed allows nothing", () => {
-        expect(allowFrom({})).toEqual({ view: false, control: false, terminal: false, hearOutput: false, hearMic: false });
+        expect(allowFrom({})).toEqual({ view: false, control: false, terminal: false, hearOutput: false, hearMic: false, seeCamera: false });
     });
 });
 

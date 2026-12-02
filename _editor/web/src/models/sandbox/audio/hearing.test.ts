@@ -2,7 +2,7 @@
 // a stopped session not at all, and several collapsed to a count.
 import { STATE_DIR, WORKSPACE_ROOT } from "@intentic/constants";
 import type { ListeningSession } from "@intentic/sandbox-contract/schemas/audio";
-import { hearingName, hearingsOf, hearingSummary, sessionFacts, sessionsByRef, sourceWords } from "./hearing";
+import { followsDefault, hearingName, hearingsOf, hearingSummary, kindOf, sessionFacts, sessionsByRef, sourceWords } from "./hearing";
 
 const session = (id: string, source: string, label: string, extra: Partial<ListeningSession> = {}): ListeningSession => ({
     id,
@@ -42,6 +42,15 @@ it("lists a source read raw beside a session on it, and collapses several to a c
     expect(hearingSummary(hearings)).toBe(`3 sources`);
     expect(hearingsOf(undefined)).toEqual([]);
     expect(sourceWords(`rog:app:4120`)).toBe(`Program 4120`);
+});
+
+it("reads one output or microphone by its endpoint as that kind, named with its endpoint, apart from the defaults", () => {
+    expect(kindOf(`rog:mic:microphone-array-realtek-r-audio-3f2a1c`)).toBe(`mic`);
+    expect(kindOf(`rog:output:headphones-6ec75a`)).toBe(`output`);
+    expect(kindOf(`rog:app:4120`)).toBe(`app`);
+    expect(sourceWords(`rog:mic:microphone-array-realtek-r-audio-3f2a1c`)).toBe(`Microphone (microphone-array-realtek-r-audio-3f2a1c)`);
+    expect(sourceWords(`rog:output:headphones-6ec75a`)).toBe(`Sound it plays (headphones-6ec75a)`);
+    expect([followsDefault({ source: `mic` }), followsDefault({ source: `output` }), followsDefault({ source: `mic:usb-mic-3f2a1c` })]).toEqual([true, true, false]);
 });
 
 it("says how long a session has run, when it stops by itself, and that its sound is kept", () => {

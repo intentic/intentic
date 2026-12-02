@@ -5,19 +5,26 @@
 //! The labels and the programs come from `pactl -f json` (PulseAudio 16, or pipewire-pulse's); an older pactl, or
 //! none, leaves plain labels and no programs. Leaving a program out of what the computer plays has no Pulse
 //! equivalent: 501.
+//!
+//! Each sink is an output of its own (`output:<endpoint>`, recorded from its monitor) and each source that is no sink's
+//! monitor a microphone (`mic:<endpoint>`), both recorded by name ([`Held`]), their ids made from the sink's or
+//! source's name, which the sound server keeps across restarts. The server moves a stream whose device goes to the
+//! default rather than ending it, so a held device is looked for every second and a read after it went fails: its
+//! streams end `lost`, never quietly hear another device.
 
 use std::collections::VecDeque;
 use std::io::Read;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use cast_core::audio::{AudioSource, CHANNELS, FRAME, RATE};
 use cast_core::pulse::Pulse;
 use serde_json::Value;
 
-use super::SourceId;
 use super::platform::{Listed, Opened, Refused, Sounds};
+use super::{EndpointId, SourceId};
 
 /// The client name the sound server shows (pavucontrol, GNOME's microphone indicator).
 const CLIENT: &str = "Intentic";
@@ -28,6 +35,9 @@ const PACTL_PATIENCE: Duration = Duration::from_secs(2);
 /// How long a program's stream may deliver nothing (paused, corked) before a read hands out silence.
 const QUIET_AFTER: Duration = Duration::from_millis(50);
 
+/// How often a held output or microphone is looked for.
+const HELD_LOOK_EVERY: Duration = Duration::from_secs(1);
+
 pub struct Linux;
 
 /// The defaults as the sound server names them, with their descriptions.
@@ -37,6 +47,19 @@ struct Defaults {
     mic: Option<String>,
     /// The default source is a sink's monitor: no microphone.
     mic_is_monitor: bool,
+}
+
+/// One output (a sink, heard through its monitor) or microphone (a source that is no sink's monitor) as the sound server
+/// lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Device {
+    id: SourceId,
+    /// The sink's or source's name, by which it is looked for while held.
+    name: String,
+    /// What is recorded: the sink's monitor, or the source itself.
+    record: String,
+    label: String,
+    is_default: bool,
 }
 
 /// One program playing sound: its first sink input.
@@ -111,6 +134,83 @@ fn defaults() -> Defaults {
         pactl(&["list", "sinks"]).as_ref(),
         pactl(&["list", "sources"]).as_ref(),
     )
+}
+
+/// Every sink and every source that is no sink's monitor in `pactl info`, `list sinks` and `list sources` answers, sinks
+/// first, each in the server's order.
+fn devices_of(info: Option<&Value>, sinks: Option<&Value>, sources: Option<&Value>) -> Vec<Device> {
+    let default_sink = info.and_then(|info| info["default_sink_name"].as_str());
+    let default_source = info.and_then(|info| info["default_source_name"].as_str());
+    let entries = |list: Option<&Value>| -> Vec<Value> {
+        list.and_then(Value::as_array).cloned().unwrap_or_default()
+    };
+    let named = |device: &Value| -> Option<(String, String)> {
+        let name = device["name"].as_str().filter(|name| !name.is_empty())?;
+        let label = device["description"]
+            .as_str()
+            .filter(|words| !words.is_empty())
+            .unwrap_or(name);
+        Some((name.to_owned(), label.to_owned()))
+    };
+    let mut monitors: Vec<String> = Vec::new();
+    let mut found: Vec<Device> = Vec::new();
+    for sink in entries(sinks) {
+        let Some((name, label)) = named(&sink) else {
+            continue;
+        };
+        let record = sink["monitor_source"]
+            .as_str()
+            .filter(|monitor| !monitor.is_empty())
+            .map_or_else(|| format!("{name}.monitor"), str::to_owned);
+        monitors.push(record.clone());
+        found.push(Device {
+            id: SourceId::OutputAt(EndpointId::of(&label, &name)),
+            is_default: default_sink == Some(name.as_str()),
+            record,
+            name,
+            label,
+        });
+    }
+    for source in entries(sources) {
+        let Some((name, label)) = named(&source) else {
+            continue;
+        };
+        let of_sink = source["monitor_of_sink"]
+            .as_str()
+            .is_some_and(|sink| !sink.is_empty() && sink != "n/a");
+        if of_sink || name.ends_with(".monitor") || monitors.contains(&name) {
+            continue;
+        }
+        found.push(Device {
+            id: SourceId::MicAt(EndpointId::of(&label, &name)),
+            is_default: default_source == Some(name.as_str()),
+            record: name.clone(),
+            name,
+            label,
+        });
+    }
+    found
+}
+
+fn devices() -> Vec<Device> {
+    devices_of(
+        pactl(&["info"]).as_ref(),
+        pactl(&["list", "sinks"]).as_ref(),
+        pactl(&["list", "sources"]).as_ref(),
+    )
+}
+
+/// Whether `name` is among the sinks or sources a `pactl list short sinks|sources` answer lists. Pure.
+fn listed_in(short: &str, name: &str) -> bool {
+    short
+        .lines()
+        .any(|line| line.split('\t').nth(1) == Some(name))
+}
+
+/// Whether the sink or source `name` is there now (`list` is `sinks` or `sources`); None when the server will not say.
+fn present(list: &str, name: &str) -> Option<bool> {
+    let out = run_bounded(Command::new("pactl").args(["list", "short", list]))?;
+    Some(listed_in(&String::from_utf8_lossy(&out), name))
 }
 
 /// The programs in a `pactl list sink-inputs` answer, one per process (its first stream), by pid.
@@ -189,11 +289,19 @@ impl Sounds for Linux {
             ),
             (Ok(()), false) => Listed::available(SourceId::Mic, mic_label),
         });
+        if pulse.is_ok() {
+            listed.extend(
+                devices()
+                    .into_iter()
+                    .map(|device| Listed::endpoint(device.id, device.label, device.is_default)),
+            );
+        }
         if apps && pulse.is_ok() && parec_exists() {
             listed.extend(programs().into_iter().map(|program| Listed {
                 id: SourceId::App(program.pid),
                 label: program.name,
                 process: program.binary,
+                is_default: false,
                 available: true,
                 reason: None,
             }));
@@ -234,6 +342,26 @@ impl Sounds for Linux {
                     })),
                 })
             }
+            SourceId::OutputAt(_) | SourceId::MicAt(_) => {
+                let output = matches!(id, SourceId::OutputAt(_));
+                let Some(device) = devices().into_iter().find(|device| device.id == *id) else {
+                    return Err(Refused::NoSuch(format!(
+                        "no {} called {} is connected to this computer",
+                        if output { "output" } else { "microphone" },
+                        id.endpoint().map(|e| e.to_string()).unwrap_or_default()
+                    )));
+                };
+                Ok(Opened {
+                    source: Box::new(Held {
+                        pulse: pulse(&device.record)?,
+                        list: if output { "sinks" } else { "sources" },
+                        name: device.name,
+                        watch: None,
+                    }),
+                    label: device.label,
+                    relabel: None,
+                })
+            }
             SourceId::App(pid) => {
                 if !parec_exists() {
                     return Err(Refused::NotHere(
@@ -259,8 +387,99 @@ impl Sounds for Linux {
 
 fn pulse(source: &str) -> Result<Pulse, Refused> {
     Pulse::new(source.into())
-        .map(|pulse| pulse.named(CLIENT))
+        .map(|pulse| {
+            pulse
+                .named(CLIENT)
+                .with_backlog_ms(super::HEARING_BACKLOG_MS)
+        })
         .map_err(Refused::Unavailable)
+}
+
+/// One output's monitor or one microphone, recorded by name while its device is there: opening fails once the device is
+/// gone, and a thread of its own looks every [`HELD_LOOK_EVERY`] whether it still is, so a read after it went fails
+/// instead of the server's moving the stream to the default.
+struct Held {
+    pulse: Pulse,
+    /// `sinks` or `sources`: where the device is looked for.
+    list: &'static str,
+    name: String,
+    watch: Option<Watch>,
+}
+
+impl AudioSource for Held {
+    fn open(&mut self) -> Result<(), String> {
+        self.close();
+        if present(self.list, &self.name) == Some(false) {
+            return Err(format!("{} is not connected any more", self.name));
+        }
+        self.pulse.open()?;
+        self.watch = Some(Watch::start(self.list, self.name.clone()));
+        Ok(())
+    }
+
+    fn read(&mut self, pcm: &mut [i16]) -> Result<(), String> {
+        if self
+            .watch
+            .as_ref()
+            .is_some_and(|watch| watch.gone.load(Ordering::Relaxed))
+        {
+            return Err(format!("{} was removed", self.name));
+        }
+        self.pulse.read(pcm)
+    }
+
+    fn close(&mut self) {
+        self.watch = None;
+        self.pulse.close();
+    }
+
+    fn backlog_ns(&self) -> u64 {
+        self.pulse.backlog_ns()
+    }
+}
+
+/// A held device looked for until dropped: `gone` set once the server stops listing it. A server that does not answer
+/// is not taken for the device gone.
+struct Watch {
+    stop: Arc<AtomicBool>,
+    gone: Arc<AtomicBool>,
+}
+
+impl Watch {
+    fn start(list: &'static str, name: String) -> Watch {
+        let (stop, gone) = (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let (stopped, went, held) = (stop.clone(), gone.clone(), name.clone());
+        let looking = std::thread::Builder::new()
+            .name("hear-held".into())
+            .spawn(move || {
+                while !stopped.load(Ordering::Relaxed) {
+                    let next = Instant::now() + HELD_LOOK_EVERY;
+                    while Instant::now() < next {
+                        if stopped.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    if present(list, &held) == Some(false) {
+                        went.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                }
+            });
+        if let Err(e) = looking {
+            log::warn!("hearing {name}: not watched for its removal ({e})");
+        }
+        Watch { stop, gone }
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
 }
 
 /// One program's sound: `parec` recording its sink input's monitor, raw 48 kHz stereo s16 on stdout, read by a thread
@@ -381,6 +600,12 @@ impl AudioSource for Parec {
         self.pending.clear();
         self.odd = None;
     }
+
+    // What its reader thread's channel holds (64 reads of 10 ms) before parec's pipe and the server's own buffer
+    // fill, counted low.
+    fn backlog_ns(&self) -> u64 {
+        640_000_000
+    }
 }
 
 impl Drop for Parec {
@@ -416,6 +641,84 @@ mod tests {
         assert!(found.mic_is_monitor);
         assert_eq!(found.output, None);
         assert_eq!(defaults_of(None, None, None), Defaults::default());
+    }
+
+    #[test]
+    fn each_sink_is_an_output_and_each_source_but_a_monitor_a_microphone_the_defaults_said() {
+        let info = json!({"default_sink_name": "alsa_output.headphones", "default_source_name": "alsa_input.array"});
+        let sinks = json!([
+            {"name": "alsa_output.speakers", "description": "Speakers", "monitor_source": "alsa_output.speakers.monitor"},
+            {"name": "alsa_output.headphones", "description": "Headphones", "monitor_source": "alsa_output.headphones.monitor"},
+            {"name": "bluez_sink.nameless"}
+        ]);
+        let sources = json!([
+            {"name": "alsa_output.speakers.monitor", "description": "Monitor of Speakers", "monitor_of_sink": "alsa_output.speakers"},
+            {"name": "alsa_output.headphones.monitor", "description": "Monitor of Headphones"},
+            {"name": "alsa_input.array", "description": "Microphone Array", "monitor_of_sink": "n/a"},
+            {"name": "alsa_input.jack", "description": "Microphone", "monitor_of_sink": null}
+        ]);
+        let found = devices_of(Some(&info), Some(&sinks), Some(&sources));
+        let seen: Vec<(String, &str, &str, bool)> = found
+            .iter()
+            .map(|d| {
+                (
+                    d.id.to_string(),
+                    d.record.as_str(),
+                    d.label.as_str(),
+                    d.is_default,
+                )
+            })
+            .collect();
+        let id =
+            |kind: &str, label: &str, name: &str| format!("{kind}:{}", EndpointId::of(label, name));
+        assert_eq!(
+            seen,
+            vec![
+                (
+                    id("output", "Speakers", "alsa_output.speakers"),
+                    "alsa_output.speakers.monitor",
+                    "Speakers",
+                    false
+                ),
+                (
+                    id("output", "Headphones", "alsa_output.headphones"),
+                    "alsa_output.headphones.monitor",
+                    "Headphones",
+                    true
+                ),
+                (
+                    id("output", "bluez_sink.nameless", "bluez_sink.nameless"),
+                    "bluez_sink.nameless.monitor",
+                    "bluez_sink.nameless",
+                    false
+                ),
+                (
+                    id("mic", "Microphone Array", "alsa_input.array"),
+                    "alsa_input.array",
+                    "Microphone Array",
+                    true
+                ),
+                (
+                    id("mic", "Microphone", "alsa_input.jack"),
+                    "alsa_input.jack",
+                    "Microphone",
+                    false
+                ),
+            ]
+        );
+        assert!(seen[0].0.starts_with("output:speakers-"));
+        assert!(seen[3].0.starts_with("mic:microphone-array-"));
+        assert_eq!(devices_of(None, None, None), Vec::new());
+    }
+
+    #[test]
+    fn a_held_device_is_there_while_the_short_listing_names_it() {
+        let short = "0\talsa_output.speakers.monitor\tmodule-alsa-card.c\ts16le 2ch 48000Hz\tSUSPENDED\n\
+                     1\talsa_input.array\tmodule-alsa-card.c\ts16le 2ch 48000Hz\tRUNNING\n";
+        assert!(listed_in(short, "alsa_input.array"));
+        assert!(!listed_in(short, "alsa_input.jack"));
+        assert!(!listed_in(short, "module-alsa-card.c"));
+        assert!(!listed_in("", "alsa_input.array"));
     }
 
     #[test]
@@ -460,5 +763,13 @@ mod tests {
             Linux.open(&SourceId::Output, Some(4)),
             Err(Refused::NotHere(_))
         ));
+    }
+
+    #[test]
+    fn an_endpoint_not_connected_is_no_such_source() {
+        let gone = SourceId::MicAt(EndpointId::parse("usb-microphone-000000").unwrap());
+        if cast_core::pulse::available().is_ok() {
+            assert!(matches!(Linux.open(&gone, None), Err(Refused::NoSuch(_))));
+        }
     }
 }

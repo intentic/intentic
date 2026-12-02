@@ -28,6 +28,8 @@ test("it names the tools as the runtime spells them, the raw-sound doors, the co
     expect(claude).toContain("Load them with ToolSearch (`+audio`).");
     expect(claude).toContain("`host-audio record <device>:output -o out.wav`");
     expect(claude).toContain("`ffmpeg -f pulse -i <device>.output out.wav`");
+    expect(claude).toContain("`<device>:mic:<endpoint>`");
+    expect(claude).toContain("`<device>.mic.<endpoint>`");
     expect(claude).toContain("never start listening or recording unasked");
     expect(claude).toContain('`capabilities request <device> --set hearOutput=on --why "…"`');
     expect(claude).toContain("never route around it");

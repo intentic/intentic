@@ -1,5 +1,5 @@
 import { advanceTimersByTimeAsync, waitFor } from "@intentic/testing/bun";
-import { type Caller, createIndicator, IDLE_MS, listeningSentence, PAUSE_HOTKEY, peopleSentence, type PersonOnScreen } from "./indicator.js";
+import { type Caller, createIndicator, IDLE_MS, listeningSentence, PAUSE_HOTKEY, peopleSentence, type PersonOnScreen, watchingSentence } from "./indicator.js";
 import { ScopeError } from "./policy.js";
 import { fakeIndicatorDeps } from "./device-testing.js";
 
@@ -276,5 +276,36 @@ test("a sandbox listening puts the notice up with the keys that pause it, beside
     expect(fake.helpers[0]?.shown.at(-1)).toBe(`alpha.example.dev is listening to Speakers (paused) · ${PAUSE_HOTKEY} resumes`);
 
     await indicator.listening([], log);
+    expect(fake.helpers.map((helper) => helper.closed)).toEqual([true]);
+});
+
+// --- sandboxes watching this computer's cameras through intentic-remoted (remote/watching.ts) -------------------------
+
+test("the notice names each sandbox watching and every camera it watches", () => {
+    expect(watchingSentence([])).toBeUndefined();
+    expect(watchingSentence([hears("ASUS FHD webcam")])).toBe("alpha.example.dev is watching ASUS FHD webcam");
+    expect(watchingSentence([hears("ASUS FHD webcam"), hears("HD Pro Webcam C920", "beta.example.dev"), hears("ASUS FHD webcam")])).toBe(
+        "alpha.example.dev is watching ASUS FHD webcam · beta.example.dev is watching HD Pro Webcam C920",
+    );
+});
+
+test("a sandbox watching a camera puts the notice up beside one listening, the hotkey pauses both, and its end takes it down", async () => {
+    const fake = fakeIndicatorDeps();
+    const indicator = createIndicator(fake.deps);
+    const log = (message: string): void => void said.push(message);
+    await indicator.watching([hears("ASUS FHD webcam")], log);
+    expect(fake.helpers[0]?.shown).toEqual([`alpha.example.dev is watching ASUS FHD webcam · ${PAUSE_HOTKEY} pauses`]);
+
+    await indicator.listening([hears("Speakers")], log);
+    expect(fake.helpers[0]?.shown.at(-1)).toBe(
+        `alpha.example.dev is listening to Speakers · alpha.example.dev is watching ASUS FHD webcam · ${PAUSE_HOTKEY} pauses`,
+    );
+    await indicator.listening([], log);
+    expect(fake.helpers[0]?.closed).toBe(false);
+
+    fake.helpers[0]?.events.hotkey();
+    expect(fake.helpers[0]?.shown.at(-1)).toBe(`alpha.example.dev is watching ASUS FHD webcam (paused) · ${PAUSE_HOTKEY} resumes`);
+
+    await indicator.watching([], log);
     expect(fake.helpers.map((helper) => helper.closed)).toEqual([true]);
 });

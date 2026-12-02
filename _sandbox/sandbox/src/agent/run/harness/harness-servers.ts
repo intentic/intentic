@@ -14,6 +14,7 @@ import type { Services } from "../../../composition.js";
 import { createHashlineServer } from "../../../hashline/hashline-tools.js";
 import { createDiagnosticsServer } from "../../../logs/diagnostics-tools.js";
 import { audioDevicesOf, createAudioServer } from "../../../hosts/audio/audio-tools.js";
+import { cameraDevicesOf, createCameraServer } from "../../../hosts/camera/camera-tools.js";
 import { mayDelegate, type TurnRole } from "../../../roles/roles.js";
 import { gateTargetOf } from "../../../secrets/credential-gates.js";
 import { createDepsServer } from "../../../workspace/deps/deps-tools.js";
@@ -39,6 +40,8 @@ export type HarnessServersDeps = Pick<
     | "accountSignInUrls"
     | "agents"
     | "audio"
+    | "camera"
+    | "cameraSnapshots"
     | "capabilities"
     | "cards"
     | "config"
@@ -53,6 +56,7 @@ export type HarnessServersDeps = Pick<
     | "listening"
     | "programGuardFor"
     | "secretTickets"
+    | "watching"
     | "dependencies"
     | "logger"
     | "openBrowserAccount"
@@ -332,6 +336,30 @@ export const audioServerFor = (
         : createAudioServer({ sources: () => deps.audio.sources(), listening: deps.listening, devices, conversationId: input.conversationId, signal: context.base.signal });
 };
 
+// The owner's computers' cameras (hosts/camera/camera-tools.ts): only where a computer this turn may reach has an agent
+// that can lend them, judged from the facts it last gave, so building the turn waits on no laptop; withheld from a
+// `none` card like the records, since a snapshot lands in the workspace.
+export const cameraServerFor = (
+    deps: HarnessServersDeps,
+    { input, role, granted }: DaemonServerTurn & { readonly granted: readonly Capability[] },
+): McpSdkServerConfigWithInstance | undefined => {
+    if (role.powers.files === "none") {
+        return undefined;
+    }
+    const cards = granted.filter((capability) => capability.kind === "device").map((capability) => capability.id);
+    const devices = cameraDevicesOf(cards, (device) => deps.hostHub.state(device).facts);
+    return devices.length === 0
+        ? undefined
+        : createCameraServer({
+              broker: deps.camera,
+              watching: deps.watching,
+              snapshots: deps.cameraSnapshots,
+              workspaceRoot: deps.config.workspaceRoot,
+              devices,
+              conversationId: input.conversationId,
+          });
+};
+
 // The in-process servers of a harness turn, every one named in this one literal: outside-results.test.ts reads it to
 // hold each to its classification, so a server mounted anywhere else would ship unchecked.
 export const harnessServers = (
@@ -351,6 +379,7 @@ export const harnessServers = (
     const watcher = watchServerFor(deps, turn);
     const records = diagnosticsServerFor(deps, turn);
     const sound = audioServerFor(deps, turn);
+    const sight = cameraServerFor(deps, turn);
     return {
         ...(typist === undefined ? {} : { secrets: typist }),
         // hashlineEdits swaps the native Edit/Write (disabled in the policy) for hash-anchored file tools; a role that
@@ -361,6 +390,7 @@ export const harnessServers = (
         deps: depsServerFor(deps, turn),
         ...(records === undefined ? {} : { diagnostics: records }),
         ...(sound === undefined ? undefined : { audio: sound }),
+        ...(sight === undefined ? undefined : { camera: sight }),
     };
 };
 

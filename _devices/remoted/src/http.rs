@@ -6,7 +6,7 @@
 //! | Route | Answer |
 //! |---|---|
 //! | `GET /health` | `{ok, version}` |
-//! | `GET /info` | `{version, monitors, environments, encoders, screen, audio, allow, paused}`; `screen` says how screens are reached here, `audio` whether this build hears sound here |
+//! | `GET /info` | `{version, monitors, environments, encoders, screen, audio, camera, allow, paused}`; `screen` says how screens are reached here, `audio` whether this build hears sound here, `camera` whether it sees cameras here |
 //! | `POST /terminals` | `{session, environment?, shell?, cwd?, cols?, rows?}` → 201 the terminal as listed; 400, 403, 409, 429, 500 |
 //! | `GET /terminals` | `[{session, title, environment, createdAt, viewers}]` |
 //! | `DELETE /terminals/<session>` | `{ok: true}`, or 404 |
@@ -18,8 +18,15 @@
 //! | `GET /audio/sources` | `{sources: [{id, kind, label, pid?, process?, available, granted, reason?, listeners}]}`; programs listed only with `hearOutput` on |
 //! | `GET /audio/stream?source=<id>[&channels=1\|2][&exclude=<pid>]` | 200, a body of audio frames until either end closes (audio/mod.rs); 400, 403 `{error, switch}`, 404, 501, 503 |
 //!
-//! The two `/audio` routes are the daemon's own, without a token like `/info`, and each is held to its switch in the
-//! uplink's `allow` (`hearOutput`, `hearMic`); `schemas/device-audio.ts` is their contract.
+//! | `GET /camera/list` | `{cameras: [{id, label, kind, facing, available, granted, reason?, formats?, controls?, watchers}]}`; formats and controls only with `seeCamera` on |
+//! | `GET /camera/stream?camera=<id>[&width=W][&height=H][&fps=N][&quality=Q]` | 200, a body of camera frames until either end closes (camera/mod.rs); 400, 403 `{error, switch}`, 404, 409, 501, 503 |
+//! | `GET /camera/snapshot?camera=<id>[&width=W][&height=H][&quality=Q]` | 200 `image/jpeg`, `x-intentic-captured: <monoNs> <wallMs>`; 400, 403, 404, 409, 501, 503 |
+//! | `GET /camera/controls?camera=<id>` | `{controls}`; 403, 404, 501, 503 |
+//! | `POST /camera/controls?camera=<id>` | `{set: {<control>: <value> \| "auto"}}` → `{controls}`, all or none; 400 `{error, control}`, 403, 404, 501, 503 |
+//!
+//! The `/audio` and `/camera` routes are the daemon's own, without a token like `/info`, and each is held to its switch
+//! in the uplink's `allow` (`hearOutput`, `hearMic`, `seeCamera`; the camera list to none); `schemas/device-audio.ts`
+//! and `schemas/device-camera.ts` are their contracts.
 
 use std::convert::Infallible;
 use std::sync::Arc;
@@ -45,7 +52,7 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use crate::daemon::{Daemon, TerminalGate};
 use crate::status::PersonKind;
 use crate::term::{self, Refused as CreateRefused, socket};
-use crate::{audio, media, token};
+use crate::{audio, camera, media, token};
 
 /// The path a terminal socket arrives on, the session after it (browser-wire's `DEVICE_TERMINAL_UPSTREAM`).
 pub const TERMINAL_UPSTREAM: &str = "/terminal";
@@ -77,21 +84,40 @@ where
     }
 }
 
-// A stream of audio frames is the one answer whose body is not whole when it starts.
+/// Every answer's body: whole, or a stream of audio or camera frames, the answers whose body is not whole when they start.
+type Body = Either<Full<Bytes>, Either<audio::route::Frames, camera::route::Frames>>;
+
 async fn respond(
     request: Request<Incoming>,
     daemon: Arc<Daemon>,
     uplink: String,
-) -> audio::route::Answer {
+) -> Response<Body> {
     if request.method() == Method::GET && request.uri().path() == AUDIO_STREAM {
         let query = request.uri().query().unwrap_or("").to_owned();
-        return audio::route::stream(&daemon, &uplink, &query).await;
+        return audio::route::stream(&daemon, &uplink, &query)
+            .await
+            .map(|body| match body {
+                Either::Left(whole) => Either::Left(whole),
+                Either::Right(frames) => Either::Right(Either::Left(frames)),
+            });
+    }
+    if request.method() == Method::GET && request.uri().path() == CAMERA_STREAM {
+        let query = request.uri().query().unwrap_or("").to_owned();
+        return camera::route::stream(&daemon, &uplink, &query)
+            .await
+            .map(|body| match body {
+                Either::Left(whole) => Either::Left(whole),
+                Either::Right(frames) => Either::Right(Either::Right(frames)),
+            });
     }
     route(request, daemon, uplink).await.map(Either::Left)
 }
 
 /// Where a stream of this computer's sound is opened (`schemas/device-audio.ts` `DEVICE_AUDIO_STREAM_PATH`).
 pub const AUDIO_STREAM: &str = "/audio/stream";
+
+/// Where a stream of one of this computer's cameras is opened (`schemas/device-camera.ts` `DEVICE_CAMERA_STREAM_PATH`).
+pub const CAMERA_STREAM: &str = "/camera/stream";
 
 fn answer(status: StatusCode, body: &Value) -> Answer {
     Response::builder()
@@ -126,6 +152,18 @@ async fn route(request: Request<Incoming>, daemon: Arc<Daemon>, uplink: String) 
         (&Method::GET, ["info"]) => info(&daemon, &uplink).await,
         (&Method::GET, ["stats"]) => stats(&daemon),
         (&Method::GET, ["audio", "sources"]) => audio::route::sources(&daemon, &uplink).await,
+        (&Method::GET, ["camera", "list"]) => camera::route::list(&daemon, &uplink).await,
+        (&Method::GET, ["camera", "snapshot"]) => {
+            let query = request.uri().query().unwrap_or("").to_owned();
+            camera::route::snapshot(&daemon, &uplink, &query).await
+        }
+        (&Method::GET, ["camera", "controls"]) => {
+            let query = request.uri().query().unwrap_or("").to_owned();
+            camera::route::controls(&daemon, &uplink, &query).await
+        }
+        (&Method::POST, ["camera", "controls"]) => {
+            set_camera_controls(request, &daemon, &uplink).await
+        }
         (&Method::GET, ["screenshot", session]) => {
             media::screenshot(&daemon, &uplink, session).await
         }
@@ -179,6 +217,7 @@ async fn info(daemon: &Daemon, uplink: &str) -> Answer {
             "encoders": daemon.screens.platform().encoders(),
             "screen": daemon.screens.platform().describe(),
             "audio": daemon.hearing.sounds().backend(),
+            "camera": daemon.seeing.cameras().backend(),
             "allow": allow,
             "paused": daemon.paused(),
         }),
@@ -196,6 +235,22 @@ fn stats(daemon: &Daemon) -> Answer {
             "uplinks": daemon.status.line().uplinks,
         }),
     )
+}
+
+/// `POST /camera/controls`: the body read here, the rest in camera/route.rs.
+async fn set_camera_controls(
+    request: Request<Incoming>,
+    daemon: &Arc<Daemon>,
+    uplink: &str,
+) -> Answer {
+    let query = request.uri().query().unwrap_or("").to_owned();
+    match Limited::new(request.into_body(), BODY_MAX).collect().await {
+        Ok(body) => camera::route::set_controls(daemon, uplink, &query, &body.to_bytes()).await,
+        Err(error) => refusal(
+            StatusCode::BAD_REQUEST,
+            &format!("the body did not arrive: {error}"),
+        ),
+    }
 }
 
 async fn create(request: Request<Incoming>, daemon: &Daemon, uplink: &str) -> Answer {

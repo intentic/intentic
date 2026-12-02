@@ -44,10 +44,12 @@ import { listenerRawRoutes } from "./extensions/listener/listener.routes.js";
 import { extensionOwnRawRoutes } from "./extensions/runtime/own.routes.js";
 import { diffRawRoutes } from "./git/changes/diff-raw.routes.js";
 import { audioRawRoutes } from "./hosts/audio/audio.routes.js";
+import { cameraRawRoutes } from "./hosts/camera/camera.routes.js";
 import { desktopSyncRawRoutes } from "./hosts/desktop-sync.routes.js";
 import { deviceArtifactRawRoutes } from "./hosts/device-artifacts.routes.js";
 import { deviceDoorRawRoutes } from "./hosts/device-door.routes.js";
 import { deviceFileRawRoutes } from "./hosts/device-files.routes.js";
+import { lentRawRoutes } from "./hosts/lent/lent.routes.js";
 import { deviceRunRawRoutes } from "./hosts/runs/device-runs.routes.js";
 import { s2sContactTasksRawRoutes } from "./links/contacts/contact-tasks.routes.js";
 import { linkOperateRawRoutes } from "./links/link-operate.js";
@@ -125,10 +127,12 @@ export const appRawRoutes = (services: Services) =>
         extensionOwnRawRoutes(services),
         diffRawRoutes(services),
         audioRawRoutes(services),
+        cameraRawRoutes(services),
         desktopSyncRawRoutes(services),
         deviceArtifactRawRoutes(services),
         deviceDoorRawRoutes(services),
         deviceFileRawRoutes(services),
+        lentRawRoutes(services),
         deviceRunRawRoutes(services),
         s2sContactTasksRawRoutes(services),
         linkOperateRawRoutes(services),

@@ -49,7 +49,7 @@ const askFor = (ref: string): string | undefined => {
 };
 
 const sourceLine = (source: AudioSource): string => {
-    const head = `${source.ref} — ${source.label}${source.process === undefined ? "" : ` (${source.process})`}`;
+    const head = `${source.ref} — ${source.label}${source.process === undefined ? "" : ` (${source.process})`}${source.isDefault === true ? " (the default now)" : ""}`;
     if (!source.granted) {
         return `${head}: not granted. ${source.reason ?? ""} ${askFor(source.ref) ?? ""}`.trim();
     }
@@ -118,9 +118,11 @@ export const createAudioServer = (deps: AudioToolDeps): McpSdkServerConfigWithIn
         tools: [
             sdk().tool(
                 "sources",
-                "What this sandbox may hear on the owner's computers, as `<device>:<source>`: `<device>:output` (everything it plays), " +
-                    "`<device>:mic` (its microphone) and `<device>:app:<pid>` (one program alone, listed while it plays). A source not granted " +
-                    "names the card switch that is off and the `capabilities request` that asks the owner for it. Starts nothing.",
+                "What this sandbox may hear on the owner's computers, as `<device>:<source>`: `<device>:output` (everything its default output " +
+                    "plays) and `<device>:mic` (its default microphone), each following the default; `<device>:output:<endpoint>` and " +
+                    "`<device>:mic:<endpoint>` (one output or microphone by name, whichever is the default, the default marked); and " +
+                    "`<device>:app:<pid>` (one program alone, listed while it plays). A source not granted names the card switch that is off " +
+                    "and the `capabilities request` that asks the owner for it. Starts nothing.",
                 {},
                 async () => {
                     const listed = (await deps.sources()).filter((source) => deps.devices.includes(source.device));

@@ -145,9 +145,14 @@ export const demoCapabilities = (): CapabilitySummary[] => [
             // The sandbox may hear what it plays but not its microphone: the Sound section shows both (audio.handler.ts).
             hearOutput: `on`,
             hearMic: `off`,
+            // And see through its cameras (camera.handler.ts).
+            seeCamera: `on`,
         },
         secrets: [],
     },
+    // The build server's card, with its camera switch left off: the Camera section shows a camera the sandbox may not see
+    // (daemon/camera/camera.handler.ts), and this form is where the switch turns on.
+    { id: `build-box`, kind: `device`, status: { state: `active` }, config: { platform: `linux`, seeCamera: `off` }, secrets: [] },
     // The brand's identity and the X account born in its browser, which Owen's role carries: the map threads the three.
     { id: `brand`, kind: `identity`, status: { state: `active` }, config: { email: `brand@acme.dev`, openAccounts: `on`, hasPassword: true }, secrets: [] },
     { id: `x-brand`, kind: `browser`, status: { state: `active` }, config: { platform: `x`, identity: `brand`, username: `acmeshop` }, secrets: [] },

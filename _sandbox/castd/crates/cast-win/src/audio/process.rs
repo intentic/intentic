@@ -12,7 +12,7 @@
 //! The target process is held open while it is captured, so its exit is seen (a read fails, and cast-core's open after
 //! it fails too, since there is nothing left to hear) and its pid cannot be reused by another program meanwhile.
 
-use super::{Stream, join_mta};
+use super::{DEFAULT_BACKLOG_MS, Discontinuities, Stream, join_mta};
 use cast_core::audio::AudioSource;
 use std::mem::ManuallyDrop;
 use std::sync::OnceLock;
@@ -84,6 +84,8 @@ pub enum LoopbackMode {
 pub struct ProcessLoopback {
     pid: u32,
     mode: LoopbackMode,
+    /// The buffer asked for at each open.
+    backlog_ms: u32,
     stream: Option<Stream>,
     /// The target process, held open while it is captured (SYNCHRONIZE: signalled when it exits); None where Windows
     /// would not let it be opened (a protected process), whose exit then goes unnoticed.
@@ -98,9 +100,24 @@ impl ProcessLoopback {
         ProcessLoopback {
             pid,
             mode,
+            backlog_ms: DEFAULT_BACKLOG_MS,
             stream: None,
             process: None,
         }
+    }
+
+    /// The same, keeping `ms` of sound for a reader that falls behind (see [`super::DEFAULT_BACKLOG_MS`]).
+    pub fn with_backlog_ms(mut self, ms: u32) -> ProcessLoopback {
+        self.backlog_ms = ms;
+        self
+    }
+
+    /// The packets flagged as discontinuous since it last opened.
+    pub fn discontinuities(&self) -> Discontinuities {
+        self.stream
+            .as_ref()
+            .map(|stream| stream.discontinuities)
+            .unwrap_or_default()
     }
 
     /// The client for this process tree, activated on the virtual process loopback device.
@@ -214,6 +231,7 @@ impl AudioSource for ProcessLoopback {
                         | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
                         | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
                     2,
+                    self.backlog_ms,
                 )
             })
         };
@@ -243,6 +261,14 @@ impl AudioSource for ProcessLoopback {
             // SAFETY: the handle `open` took, closed once.
             let _ = unsafe { CloseHandle(p) };
         }
+    }
+
+    // The buffer WASAPI gave while open, else the one asked for.
+    fn backlog_ns(&self) -> u64 {
+        self.stream.as_ref().map_or_else(
+            || u64::from(self.backlog_ms) * 1_000_000,
+            |stream| stream.buffer_ns,
+        )
     }
 }
 

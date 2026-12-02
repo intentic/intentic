@@ -1,7 +1,8 @@
 //! A linked sandbox hearing this computer: what it plays, its microphone, or one program's sound, captured here and sent
-//! down that sandbox's uplink as Opus (`schemas/device-audio.ts`). The daemon's own calls, like `GET /info`: no token,
-//! the uplink being the sandbox's alone, and each held to its switch in that uplink's `allow` (`hearOutput` for `output`
-//! and `app:<pid>`, `hearMic` for `mic`).
+//! down that sandbox's uplink as Opus (`schemas/device-audio.ts`). `output` and `mic` follow the default devices;
+//! `output:<endpoint>` and `mic:<endpoint>` ([`EndpointId`]) hold one output or microphone whatever the default. The
+//! daemon's own calls, like `GET /info`: no token, the uplink being the sandbox's alone, and each held to its switch in
+//! that uplink's `allow` (`hearOutput` for every output and `app:<pid>`, `hearMic` for every microphone).
 //!
 //! - [`Sounds`] is what each OS brings ([`platform`]): its sources, and opening one.
 //! - [`Hearing`] holds one capture per source (and per program left out of `output`), shared by every stream of every
@@ -14,6 +15,7 @@
 
 mod capture;
 pub mod clock;
+mod endpoint;
 pub mod platform;
 pub mod route;
 pub mod wire;
@@ -34,6 +36,7 @@ use bytes::Bytes;
 use serde::Serialize;
 use tokio::sync::{Notify, watch};
 
+pub use endpoint::EndpointId;
 pub use platform::{Listed, Opened, Refused, Sounds};
 
 use crate::config::{Allow, Config};
@@ -99,21 +102,30 @@ impl Kind {
     }
 }
 
-/// A source's id on this computer: `output`, `mic`, or `app:<pid>`.
+/// A source's id on this computer: `output` and `mic` (the defaults, followed), `output:<endpoint>` and
+/// `mic:<endpoint>` (one device), or `app:<pid>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum SourceId {
     Output,
     Mic,
+    OutputAt(EndpointId),
+    MicAt(EndpointId),
     App(u32),
 }
 
 impl SourceId {
-    /// The contract's `^(?:output|mic|app:[1-9][0-9]{0,9})$`, with the pid a u32.
+    /// The contract's `DEVICE_AUDIO_SOURCE_ID`, with the pid a u32.
     pub fn parse(text: &str) -> Option<SourceId> {
         match text {
             "output" => Some(SourceId::Output),
             "mic" => Some(SourceId::Mic),
             _ => {
+                if let Some(endpoint) = text.strip_prefix("output:") {
+                    return EndpointId::parse(endpoint).map(SourceId::OutputAt);
+                }
+                if let Some(endpoint) = text.strip_prefix("mic:") {
+                    return EndpointId::parse(endpoint).map(SourceId::MicAt);
+                }
                 let pid = text.strip_prefix("app:")?;
                 let digits = !pid.is_empty()
                     && pid.len() <= 10
@@ -126,9 +138,17 @@ impl SourceId {
 
     pub fn kind(self) -> Kind {
         match self {
-            SourceId::Output => Kind::Output,
-            SourceId::Mic => Kind::Mic,
+            SourceId::Output | SourceId::OutputAt(_) => Kind::Output,
+            SourceId::Mic | SourceId::MicAt(_) => Kind::Mic,
             SourceId::App(_) => Kind::App,
+        }
+    }
+
+    /// The one device it holds, for `output:<endpoint>` and `mic:<endpoint>`.
+    pub fn endpoint(self) -> Option<EndpointId> {
+        match self {
+            SourceId::OutputAt(endpoint) | SourceId::MicAt(endpoint) => Some(endpoint),
+            _ => None,
         }
     }
 }
@@ -138,6 +158,8 @@ impl fmt::Display for SourceId {
         match self {
             SourceId::Output => f.write_str("output"),
             SourceId::Mic => f.write_str("mic"),
+            SourceId::OutputAt(endpoint) => write!(f, "output:{endpoint}"),
+            SourceId::MicAt(endpoint) => write!(f, "mic:{endpoint}"),
             SourceId::App(pid) => write!(f, "app:{pid}"),
         }
     }
@@ -162,6 +184,12 @@ impl Key {
 
 /// How far a reader may fall behind before its oldest packets are dropped: a second of sound.
 pub const QUEUE_PACKETS: usize = 50;
+
+/// How much sound the system holds for a capture whose thread is not scheduled, in ms (2026-12-02). The end-to-end run
+/// over netd found a busy computer (load 20 on 16 cores) descheduling the capture thread for a few hundred ms: with the
+/// 80 ms castd keeps for a live viewer, the sound server dropped the start of a phrase and nobody was told. Two seconds
+/// costs no latency (sound is handed over as it comes) and turns those stalls into a burst read late.
+pub const HEARING_BACKLOG_MS: u32 = 2_000;
 
 /// One Opus packet, its first sample captured at `mono_ns`.
 #[derive(Debug, Clone)]

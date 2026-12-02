@@ -43,6 +43,18 @@ const depsWith = (listening: Partial<Pick<ListeningSessions, "start" | "stop" | 
         source({ ref: "rog:output", device: "rog", source: "output", kind: "output", pulseSource: "rog.output", live: true, readers: 1 }),
         source({ ref: "rog:mic", device: "rog", source: "mic", kind: "mic", granted: false, available: false, reason: 'Turn on "Hear its microphone" on rog\'s card to let this sandbox hear it.' }),
         source({ ref: "omen:output", device: "omen", source: "output", kind: "output" }),
+        source({
+            ref: "rog:mic:microphone-array-3f2a1c",
+            device: "rog",
+            source: "mic:microphone-array-3f2a1c",
+            kind: "mic",
+            label: "Microphone Array",
+            endpoint: "microphone-array-3f2a1c",
+            isDefault: true,
+            granted: false,
+            available: false,
+            reason: 'Turn on "Hear its microphone" on rog\'s card to let this sandbox hear it.',
+        }),
     ],
     listening: unstubbed<AudioToolDeps["listening"]>("listening", listening),
     devices,
@@ -54,6 +66,7 @@ test("sources lists only the computers this turn may hear, and for one not grant
     expect(text.split("\n")).toEqual([
         "rog:output — rog:output: granted, heard now by 1 reader(s), PulseAudio source `rog.output`",
         'rog:mic — rog:mic: not granted. Turn on "Hear its microphone" on rog\'s card to let this sandbox hear it. To ask the owner: `capabilities request rog --set hearMic=on --why "…"`. A switch they turned off is their decision: do not route around it.',
+        'rog:mic:microphone-array-3f2a1c — Microphone Array (the default now): not granted. Turn on "Hear its microphone" on rog\'s card to let this sandbox hear it. To ask the owner: `capabilities request rog --set hearMic=on --why "…"`. A switch they turned off is their decision: do not route around it.',
     ]);
 });
 

@@ -1,5 +1,6 @@
 //! The hub and the stream route against a source of our own: one capture shared by every reader, the frames a reader
-//! gets, the person's pause, a switch turned off, and the status the machine agent reads.
+//! gets, the person's pause, a switch turned off, one output or microphone heard alone and removed, and the status the
+//! machine agent reads.
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -13,7 +14,7 @@ use tokio::sync::{Notify, watch};
 
 use super::platform::{Listed, Opened, Refused, Sounds};
 use super::route::{self, Frames};
-use super::{Inbox, Packet, QUEUE_PACKETS, Reader, SourceId};
+use super::{EndpointId, Inbox, Packet, QUEUE_PACKETS, Reader, SourceId};
 use crate::config::{Allow, Config, UplinkConfig};
 use crate::daemon::Daemon;
 use crate::media::Screens;
@@ -54,7 +55,33 @@ impl AudioSource for Tone {
     }
 }
 
-#[derive(Default)]
+fn speakers() -> SourceId {
+    SourceId::OutputAt(EndpointId::of("Speakers", "{0.0.0.00000000}.{speakers}"))
+}
+
+fn headphones() -> SourceId {
+    SourceId::OutputAt(EndpointId::of(
+        "Headphones",
+        "{0.0.0.00000000}.{headphones}",
+    ))
+}
+
+fn array() -> SourceId {
+    SourceId::MicAt(EndpointId::of(
+        "Microphone Array (Realtek(R) Audio)",
+        "{0.0.1.00000000}.{array}",
+    ))
+}
+
+/// The outputs and microphones connected, with their labels and whether each is the default.
+fn connected() -> Vec<(SourceId, &'static str, bool)> {
+    vec![
+        (speakers(), "Speakers", true),
+        (headphones(), "Headphones", false),
+        (array(), "Microphone Array (Realtek(R) Audio)", false),
+    ]
+}
+
 struct Fake {
     /// Every open of a source, and the sources open now.
     opens: Arc<AtomicUsize>,
@@ -62,6 +89,19 @@ struct Fake {
     refuse: Mutex<Option<Refused>>,
     /// The device unplugged: every source opened from here fails to read and to open again.
     gone: Arc<AtomicBool>,
+    endpoints: Mutex<Vec<(SourceId, &'static str, bool)>>,
+}
+
+impl Default for Fake {
+    fn default() -> Fake {
+        Fake {
+            opens: Arc::default(),
+            open: Arc::default(),
+            refuse: Mutex::default(),
+            gone: Arc::default(),
+            endpoints: Mutex::new(connected()),
+        }
+    }
 }
 
 impl Sounds for Fake {
@@ -77,21 +117,39 @@ impl Sounds for Fake {
                 "this computer has no microphone".into(),
             ),
         ];
+        listed.extend(
+            self.endpoints
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|&(id, label, is_default)| Listed::endpoint(id, label.into(), is_default)),
+        );
         if apps {
             listed.push(Listed {
                 id: SourceId::App(42),
                 label: "Teams".into(),
                 process: Some("Teams.exe".into()),
+                is_default: false,
                 available: true,
                 reason: None,
             });
         }
         listed
     }
-    fn open(&self, _id: &SourceId, _exclude: Option<u32>) -> Result<Opened, Refused> {
+    fn open(&self, id: &SourceId, _exclude: Option<u32>) -> Result<Opened, Refused> {
         if let Some(refused) = self.refuse.lock().unwrap().clone() {
             return Err(refused);
         }
+        let label = match id.endpoint() {
+            None => "Speakers",
+            Some(endpoint) => {
+                let endpoints = self.endpoints.lock().unwrap();
+                let Some(&(_, label, _)) = endpoints.iter().find(|(held, ..)| held == id) else {
+                    return Err(Refused::NoSuch(format!("no device {endpoint}")));
+                };
+                label
+            }
+        };
         Ok(Opened {
             source: Box::new(Tone {
                 t: 0,
@@ -99,7 +157,7 @@ impl Sounds for Fake {
                 open: self.open.clone(),
                 gone: self.gone.clone(),
             }),
-            label: "Speakers".into(),
+            label: label.into(),
             relabel: None,
         })
     }
@@ -124,6 +182,13 @@ const HEAR: Allow = Allow {
     terminal: false,
     hear_output: true,
     hear_mic: false,
+    see_camera: false,
+};
+
+const HEAR_MIC: Allow = Allow {
+    hear_output: false,
+    hear_mic: true,
+    ..HEAR
 };
 
 fn daemon(uplinks: Vec<UplinkConfig>) -> (Arc<Daemon>, Arc<Fake>, watch::Sender<Config>) {
@@ -342,6 +407,14 @@ async fn a_stream_is_refused_with_its_switch_off_or_its_source_missing_and_liste
             {"id": "output", "kind": "output", "label": "Speakers", "available": true, "granted": true, "listeners": 0},
             {"id": "mic", "kind": "mic", "label": "Microphone", "available": false, "granted": false, "listeners": 0,
              "reason": "this computer has no microphone"},
+            {"id": speakers().to_string(), "kind": "output", "label": "Speakers", "endpoint": speakers().endpoint().unwrap().as_str(),
+             "isDefault": true, "available": true, "granted": true, "listeners": 0},
+            {"id": headphones().to_string(), "kind": "output", "label": "Headphones",
+             "endpoint": headphones().endpoint().unwrap().as_str(), "isDefault": false, "available": true, "granted": true,
+             "listeners": 0},
+            {"id": array().to_string(), "kind": "mic", "label": "Microphone Array (Realtek(R) Audio)",
+             "endpoint": array().endpoint().unwrap().as_str(), "isDefault": false, "available": true, "granted": false,
+             "listeners": 0},
             {"id": "app:42", "kind": "app", "label": "Teams", "pid": 42, "process": "Teams.exe", "available": true,
              "granted": true, "listeners": 0},
         ]})
@@ -363,7 +436,59 @@ async fn a_stream_is_refused_with_its_switch_off_or_its_source_missing_and_liste
             .unwrap()
             .to_bytes(),
     );
-    assert_eq!(listed["sources"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        listed["sources"].as_array().unwrap().len(),
+        5,
+        "the defaults and the three endpoints"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_microphone_is_heard_alone_under_its_switch_and_its_streams_end_lost_once_it_is_removed()
+ {
+    let (daemon, fake, _config) = daemon(vec![uplink("a", HEAR_MIC), uplink("b", HEAR)]);
+    let query = format!("source={}", array());
+    // A microphone endpoint is held to hearMic, an output endpoint to hearOutput, as the defaults are.
+    let answer = route::stream(&daemon, "b", &query).await;
+    assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        route::stream(&daemon, "a", &format!("source={}", headphones()))
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    let mut stream = Stream::open(&daemon, "a", &query).await;
+    let hello = json(&stream.until(1).await);
+    assert_eq!(hello["source"], array().to_string());
+    assert_eq!(hello["label"], "Microphone Array (Realtek(R) Audio)");
+    stream.until(2).await;
+    assert_eq!(daemon.hearing.listeners().get(&array()), Some(&1));
+    assert_eq!(daemon.hearing.listeners().get(&SourceId::Mic), None);
+    let line = daemon.status.line();
+    assert_eq!(line.listening[0].source, array().to_string());
+    // Unplugged: reads fail, every open after fails, and once the tries run out the stream ends `lost`.
+    fake.endpoints
+        .lock()
+        .unwrap()
+        .retain(|(id, ..)| *id != array());
+    fake.gone.store(true, Ordering::SeqCst);
+    let end = tokio::time::timeout(Duration::from_secs(15), stream.until(5))
+        .await
+        .expect("the stream ends within the reopen's tries");
+    assert_eq!(json(&end)["reason"], "lost");
+    assert!(stream.next().await.is_none(), "the body ends after `end`");
+    // Gone from the listing, a new stream of it is no such source.
+    assert_eq!(
+        route::stream(&daemon, "a", &query).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !daemon.status.line().listening.is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the lost capture leaves the status");
 }
 
 #[test]
@@ -389,6 +514,31 @@ fn a_source_id_is_the_contracts_and_nothing_else() {
         SourceId::parse("app:4294967295"),
         Some(SourceId::App(u32::MAX))
     );
+    let endpoint = EndpointId::parse("microphone-array-realtek-r-audio-3f2a1c").unwrap();
+    assert_eq!(
+        SourceId::parse("mic:microphone-array-realtek-r-audio-3f2a1c"),
+        Some(SourceId::MicAt(endpoint))
+    );
+    assert_eq!(
+        SourceId::parse("output:speakers-00aa11"),
+        Some(SourceId::OutputAt(
+            EndpointId::parse("speakers-00aa11").unwrap()
+        ))
+    );
+    assert_eq!(
+        SourceId::MicAt(endpoint).to_string(),
+        "mic:microphone-array-realtek-r-audio-3f2a1c"
+    );
+    for refused in [
+        "mic:",
+        "output:",
+        "mic:speakers",
+        "mic:speakers-3F2A1C",
+        "app:speakers-3f2a1c",
+        "mic:usb-mic-3f2a1c:x",
+    ] {
+        assert_eq!(SourceId::parse(refused), None, "{refused}");
+    }
 }
 
 #[test]
@@ -399,7 +549,9 @@ fn a_program_is_heard_under_what_the_computer_plays_and_the_microphone_under_its
     };
     assert!(SourceId::App(7).kind().switch().on(&allow));
     assert!(SourceId::Output.kind().switch().on(&allow));
+    assert!(speakers().kind().switch().on(&allow));
     assert!(!SourceId::Mic.kind().switch().on(&allow));
+    assert!(!array().kind().switch().on(&allow));
     assert_eq!(SourceId::Mic.kind().switch().name(), "hearMic");
 }
 

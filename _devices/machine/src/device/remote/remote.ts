@@ -9,7 +9,7 @@ import { type DaemonBase, resolveDaemonBase } from "../../daemon-base.js";
 import { MACHINE_VERSION } from "../../version.js";
 import { audit } from "../audit.js";
 import { type HostLink, readLinks } from "../config.js";
-import { type Listener, machineIndicator, onPauseChanged, type PersonKind, type PersonOnScreen, readPausedAt } from "../indicator.js";
+import { type Listener, machineIndicator, onPauseChanged, type PersonKind, type PersonOnScreen, readPausedAt, type Watcher } from "../indicator.js";
 import { SWITCH_LABELS } from "../policy.js";
 import { runningBeforeSignIn } from "../session.js";
 import { realRemotedIo, REMOTED_BIN_ENV, resolveRemoted } from "./remoted-binary.js";
@@ -32,6 +32,9 @@ import {
 } from "./remoted-files.js";
 import { createRemotedProcess, type RemotedControlSeams, type RemotedProcess, type SpawnRemoted } from "./remoted.js";
 import { detachRemoted, spawnRemoted } from "./remoted-spawn.js";
+import { durationWords, watchSeeing } from "./watching.js";
+
+export { durationWords } from "./watching.js";
 
 /* PEOPLE'S REMOTE ACCESS ON THIS COMPUTER, AS THE AGENT KEEPS IT (2026-11-20). The daemon calls `remoteStart` on a link
    when a person in its editor opens this computer's screen or a terminal, and `remoteStop` when nobody there needs it
@@ -41,10 +44,13 @@ import { detachRemoted, spawnRemoted } from "./remoted-spawn.js";
    with all three off, gone or revoked loses its uplink. The secrets ride in remoted.json, never in a log or the audit.
    (2026-12-01) The same uplink carries this computer's sound to the link's sandbox (schemas/device-audio.ts), held to
    the card's two hearing switches the same way, so a link with only those on holds an uplink too. While remoted says
-   a sandbox listens, the notice names it and what it hears, and the audit records each start and end: never the sound. */
+   a sandbox listens, the notice names it and what it hears, and the audit records each start and end: never the sound.
+   (2026-12-02) Its cameras too (schemas/device-camera.ts), held to the card's "See through its cameras": while remoted
+   says a sandbox watches one, the notice names it and the camera, and the audit records each start and end, never a
+   frame. */
 
-const { remoteView, remoteControl, remoteTerminal, hearOutput, hearMic } = SWITCH_LABELS;
-export const NOTHING_ALLOWED = `Refused: "${remoteView}", "${remoteControl}", "${remoteTerminal}", "${hearOutput}" and "${hearMic}" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it.`;
+const { remoteView, remoteControl, remoteTerminal, hearOutput, hearMic, seeCamera } = SWITCH_LABELS;
+export const NOTHING_ALLOWED = `Refused: "${remoteView}", "${remoteControl}", "${remoteTerminal}", "${hearOutput}", "${hearMic}" and "${seeCamera}" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it or see through its cameras.`;
 
 // How long remoteStart waits for remoted's uplink to this sandbox to come up before it answers with why not.
 const UP_TIMEOUT_MS = 10_000;
@@ -72,6 +78,8 @@ export interface RemoteSeams {
     readonly people: (people: readonly PersonOnScreen[], log: Log) => void;
     // The sandboxes hearing this computer now, for the notice.
     readonly listening: (listeners: readonly Listener[], log: Log) => void;
+    // The sandboxes watching its cameras now, for the notice.
+    readonly watching: (watchers: readonly Watcher[], log: Log) => void;
     readonly audit: (entry: { tool: string; ok: boolean; detail: string }) => Promise<void>;
     readonly configPath: string;
     readonly statusPath: string;
@@ -98,7 +106,7 @@ const hostOf = (sandboxUrl: string): string => URL.parse(sandboxUrl)?.host ?? sa
 
 const onOff = (on: boolean | undefined): string => (on === true ? "on" : "off");
 const allowWords = (allow: RemoteAllow): string =>
-    `view ${onOff(allow.view)}, control ${onOff(allow.control)}, terminals ${onOff(allow.terminal)}, hearing output ${onOff(allow.hearOutput)}, hearing the microphone ${onOff(allow.hearMic)}`;
+    `view ${onOff(allow.view)}, control ${onOff(allow.control)}, terminals ${onOff(allow.terminal)}, hearing output ${onOff(allow.hearOutput)}, hearing the microphone ${onOff(allow.hearMic)}, seeing through its cameras ${onOff(allow.seeCamera)}`;
 
 const KINDS: ReadonlySet<string> = new Set<PersonKind>(["view", "control", "terminal"]);
 
@@ -164,16 +172,6 @@ export const hearingMoved = (before: readonly Heard[], after: readonly Heard[]):
         started: after.filter((one) => !had.has(hearingKey(one.sandboxUrl, one.source))),
         stopped: before.filter((one) => !has.has(hearingKey(one.sandboxUrl, one.source))),
     };
-};
-
-// A span as the audit says it: whole seconds, minutes past one, hours past one. Pure.
-export const durationWords = (ms: number): string => {
-    const seconds = Math.max(0, Math.round(ms / 1_000));
-    if (seconds < 60) {
-        return `${seconds}s`;
-    }
-    const minutes = Math.floor(seconds / 60);
-    return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 };
 
 // The monitors as the contract has them, whole pixels, whatever else a newer remoted says of them. Pure.
@@ -261,8 +259,10 @@ const watchHearing = (seams: RemoteSeams, log: Log) => {
 const watchPeople = (seams: RemoteSeams, log: Log) => {
     let people: readonly RemotedPerson[] = [];
     const hearing = watchHearing(seams, log);
+    const seeing = watchSeeing(seams, log);
     return (status: RemotedStatus | undefined): void => {
         hearing(status);
+        seeing(status);
         if (status === undefined) {
             // allow(silent-catch): a status file left behind names a pid that is gone, which `remote status` reads as not running
             void rm(seams.statusPath, { force: true }).catch(() => undefined);
@@ -545,6 +545,11 @@ const realSeams = (): RemoteSeams => ({
     listening: (listeners, log) => {
         if (!runningBeforeSignIn()) {
             void machineIndicator().listening(listeners, log);
+        }
+    },
+    watching: (watchers, log) => {
+        if (!runningBeforeSignIn()) {
+            void machineIndicator().watching(watchers, log);
         }
     },
     audit,

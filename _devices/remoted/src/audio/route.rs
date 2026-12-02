@@ -76,8 +76,9 @@ fn refused(refused: Refused) -> Answer {
     }
 }
 
-/// `GET /audio/sources`: the output, the microphone and (with `hearOutput` on) the programs playing sound, each with
-/// whether it can be opened, whether this uplink may hear it, and how many streams of it are read now.
+/// `GET /audio/sources`: the default output and microphone, each output and microphone connected (the default among
+/// them said), and (with `hearOutput` on) the programs playing sound, each with whether it can be opened, whether this
+/// uplink may hear it, and how many streams of it are read now.
 pub async fn sources(daemon: &Arc<Daemon>, uplink: &str) -> Json {
     let allow = daemon
         .uplink(uplink)
@@ -106,6 +107,10 @@ pub async fn sources(daemon: &Arc<Daemon>, uplink: &str) -> Json {
                 "granted": source.id.kind().switch().on(&allow),
                 "listeners": listeners.get(&source.id).copied().unwrap_or(0),
             });
+            if let Some(endpoint) = source.id.endpoint() {
+                entry["endpoint"] = json!(endpoint.as_str());
+                entry["isDefault"] = json!(source.is_default);
+            }
             if let SourceId::App(pid) = source.id {
                 entry["pid"] = json!(pid);
             }
@@ -145,7 +150,8 @@ pub fn asked(query: &str) -> Result<Asked, (StatusCode, String)> {
     let Some(source) = source.as_deref().and_then(SourceId::parse) else {
         return Err((
             StatusCode::NOT_FOUND,
-            "no such source: `output`, `mic` or `app:<pid>`".into(),
+            "no such source: `output`, `mic`, `output:<endpoint>`, `mic:<endpoint>` or `app:<pid>`"
+                .into(),
         ));
     };
     let channels = match param(query, "channels") {
@@ -408,7 +414,20 @@ mod tests {
             status("source=output&exclude=1%2C2"),
             Some(StatusCode::NOT_IMPLEMENTED)
         );
+        assert_eq!(
+            asked("source=mic%3Ausb-microphone-3f2a1c").map(|asked| asked.key.source.to_string()),
+            Ok("mic:usb-microphone-3f2a1c".to_owned())
+        );
         assert_eq!(status("source=speakers"), Some(StatusCode::NOT_FOUND));
+        assert_eq!(
+            status("source=mic:Usb-Mic-3f2a1c"),
+            Some(StatusCode::NOT_FOUND)
+        );
+        assert_eq!(
+            status("source=output:speakers-3f2a1c&exclude=4"),
+            Some(StatusCode::BAD_REQUEST),
+            "only the default output leaves a program out"
+        );
         assert_eq!(status("channels=2"), Some(StatusCode::NOT_FOUND));
         assert_eq!(
             status("source=output&channels=6"),

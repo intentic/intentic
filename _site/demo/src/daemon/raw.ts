@@ -15,6 +15,7 @@ import { networkBackend } from "./extensions/network.backend";
 import { productHealthBackend } from "./extensions/product-health.backend";
 import { visitorChatBackend } from "./extensions/visitor-chat.backend";
 import { linksRoutes } from "./machine/links.routes";
+import { cameraRoutes } from "./camera/camera.routes";
 import { s2sRoutes } from "./s2s/s2s.routes";
 import { machineRoutes } from "./machine/machine.routes";
 import { signInRoutes } from "./account/signIn.routes";
@@ -250,4 +251,5 @@ export const raw = {
     ...s2sRoutes,
     ...machineRoutes,
     ...signInRoutes,
+    ...cameraRoutes,
 } satisfies RawRoutes;

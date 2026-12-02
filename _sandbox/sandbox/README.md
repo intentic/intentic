@@ -351,9 +351,17 @@ flowchart LR
   on an agent advertising `remote-service`; the call waits on the UAC prompt the person at the computer answers, and
   each change is audited (`device.remote.service.*`) however it ended.
   `remote-terminal-netd.integration.test.ts` runs a terminal end to end on the real netd and remoted.
+- (2026-12-02) What the owner's computers lend this sandbox natively (`hosts/lent/`, contract
+  `schemas/host-capabilities.ts`, the rules in [topology](../../docs/architecture/topology.md#trust-model)): the GPU of
+  the computer it runs on (`container`, through `gpu-run`), and each computer's screen, sound, microphone and cameras
+  (`device-link`, through remoted). `bin/host-capabilities [--all] [--json]` (`GET /host-capabilities`,
+  `lent.routes.ts`) lists them per computer from facts already held (hub connections and features, card switches,
+  `gpuHere`), each not lent with why and its `capabilities request` command; the devices guidance names it.
+  `hosts/audio/audio-netd.integration.test.ts` runs a computer's sound end to end on the real netd and remoted.
 - (2026-12-01) The sandbox hears the owner's computers (`hosts/audio/`, contract `schemas/audio.ts` and
   `schemas/device-audio.ts`). The computer's `intentic-remoted` captures what it plays, its microphone or one program's
-  sound, and serves it as `GET /audio/stream` on the uplink it already holds, held to the card's "Hear what this computer
+  sound (`rog:output`, `rog:mic`, `rog:app:4120`), or one output or microphone by name whatever the default
+  (`rog:output:<endpoint>`, `rog:mic:<endpoint>`, 2026-12-02, listed with the default marked), and serves it as `GET /audio/stream` on the uplink it already holds, held to the card's "Hear what this computer
   plays" and "Hear its microphone" switches, which remoted enforces. netd splices the daemon's device socket byte for
   byte with no deadline, so a stream lasts as long as both ends keep it. The daemon's half:
   `remoted-audio.ts` reads the listing and the frames (`device-audio-frames.ts`; a body cut without an `end`, or quiet
@@ -369,7 +377,7 @@ flowchart LR
   `bin/host-audio` (`sources`, `record`, `status`; routes in `audio.routes.ts`) records WAV, raw PCM or Ogg Opus that
   re-muxes the computer's own packets (`audio-formats.ts`). While a source is granted, `audio-pulse.ts` runs a PulseAudio
   server of its own on `/run/intentic/audio/pulse.sock`, offering each source as a pipe source (`rog.output`,
-  `rog.app-4120`). Agent commands get `PULSE_SERVER` only while that server runs (`agent-terminals.ts`). A pipe source
+  `rog.mic.<endpoint>`, `rog.app-4120`). Agent commands get `PULSE_SERVER` only while that server runs (`agent-terminals.ts`). A pipe source
   nobody writes gives a recorder nothing, so a broker reader is taken only while `pactl list short source-outputs`
   shows a recorder, and let go about a second after the last one leaves. The default source is a null source, so a
   program that records "the microphone" never reaches a computer. A whole-workspace jail does not see the audio
@@ -395,6 +403,23 @@ flowchart LR
   (`agent/prompt/guidance/host-audio.ts`) rides the same turns. The editor's procedures are `audio.sources`,
   `audio.sessions`, `audio.start` (a person at maintainer or above), `audio.stop` (any viewer) and the `audio.watch`
   stream (`audio-sessions.routes.ts`).
+- (2026-12-02) The sandbox sees through the owner's computers' cameras and drives their controls (`hosts/camera/`,
+  contract `schemas/camera.ts`, `schemas/device-camera.ts`, `schemas/camera-sessions.ts`). remoted opens a camera on the
+  computer only while something here reads it and serves `/camera/list|stream|snapshot|controls` on its uplink, held to
+  the card's "See through its cameras" (`seeCamera`). The daemon's half, built as audio's is: `remoted-camera.ts` on
+  netd's device socket (`device-camera-frames.ts`, held to the contract's test vector); the broker (`camera-broker.ts`,
+  `camera-stream.ts`) sharing one device stream per camera and size among every reader, each reader handed the newest
+  frame, a snapshot taken from a running stream when there is one, held up through `remote-access.ts` `holdCamera`;
+  `bin/host-camera` (`list`, `snap`, `stream` as raw MJPEG, `record` through ffmpeg, `serve` as a local MJPEG server
+  OpenCV reads, `controls`, `status`; `camera.routes.ts`, frames and control changes floored at the maintainer); the
+  `camera` MCP server (`camera-tools.ts`: `cameras`, `snapshot` returning the frame to the model as an image, `controls`,
+  `watch`, `events`, `stop`, `sessions`), reserved as outside content and mounted only where a reachable computer
+  advertises `camera`, with its guidance (`guidance/host-camera.ts`); and watching sessions (`watching.ts`, files in
+  `watching-store.ts`): a frame kept every `everySeconds` and on a change past `onChange` (downscaled greyscale compared
+  by `sharp`, `watching-change.ts`), an events file, a wake of the starting conversation at most once a minute
+  (`watching-wake.ts`), `camera.maxWatchMinutes` and `camera.keepFramesDays` from the settings, frames swept by the
+  retention sweep. Measured end to end on rog over the real netd and uplink (topology, "Native capabilities a computer
+  lends a sandbox").
 - A device or desktop sync joins with a command that carries a short code, never a token
   (`peers/redeem-codes.ts`). The code is 8 characters, single-use and expires in 10 minutes. The device's script spends
   it at the public `POST /system/redeem/<code>`, which is rate-limited, and gets back what the command used to carry. Codes live

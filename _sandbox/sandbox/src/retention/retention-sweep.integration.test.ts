@@ -36,6 +36,8 @@ const depsWith = (retention: Partial<RetentionSettings>, provided: Partial<Reten
     rawOutputDirs: unstubbed<{ dirs: RetentionDeps["rawOutputDirs"] }>("rawOutputDirs", {}).dirs,
     listening: unstubbed<{ run: RetentionDeps["listening"] }>("listening", {}).run,
     recordingDays: async () => 0,
+    cameraFrames: unstubbed<{ run: RetentionDeps["cameraFrames"] }>("cameraFrames", {}).run,
+    cameraFrameDays: async () => 0,
     ...provided,
 });
 
@@ -149,6 +151,18 @@ test("a listening session's recording goes by the audio setting's days, not a re
     );
     expect(asked).toEqual([["recordings", 7]]);
     expect(passes).toEqual([{ kind: "recordings", days: 7, before: NOW - 7 * DAY, deleted: 2, ids: ["listen-a", "listen-b"] }]);
+});
+
+test("camera frames go by the camera setting's days, and not at all at zero", async () => {
+    const asked: number[] = [];
+    const cameraFrames = async (before: number): Promise<string[]> => {
+        asked.push((NOW - before) / DAY);
+        return ["watch-a", "rog-default-2026-12-01T12-00-00.000Z.jpg"];
+    };
+    expect(await runRetentionSweep(depsWith({}, { cameraFrames }), ["cameraFrames"])).toEqual([]);
+    const passes = await runRetentionSweep(depsWith({}, { cameraFrameDays: async () => 7, cameraFrames }), ["cameraFrames"]);
+    expect(asked).toEqual([7]);
+    expect(passes).toEqual([{ kind: "cameraFrames", days: 7, before: NOW - 7 * DAY, deleted: 2, ids: ["watch-a", "rog-default-2026-12-01T12-00-00.000Z.jpg"] }]);
 });
 
 test("removeAgedFiles on a folder that does not exist removes nothing", async () => {

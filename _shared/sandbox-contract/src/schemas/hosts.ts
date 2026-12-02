@@ -294,6 +294,10 @@ export const DeviceFeatureSchema = z.enum([
     // /audio/stream` on the uplink, held to the card's "Hear what this computer plays" and "Hear its microphone" switches
     // (schemas/device-audio.ts). Advertised by an agent whose remoted has a capture backend on this platform.
     "audio",
+    // (2026-12-02) The computer's cameras, seen and driven by this sandbox: intentic-remoted serves `/camera/list`,
+    // `/camera/stream`, `/camera/snapshot` and `/camera/controls` on the uplink, held to the card's "See through its
+    // cameras" switch (schemas/device-camera.ts). Advertised by an agent whose remoted has a camera backend here.
+    "camera",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -323,6 +327,7 @@ export const DEVICE_FEATURE_HOST_STATS: DeviceFeature = "host-stats";
 export const DEVICE_FEATURE_WSL_MEMORY: DeviceFeature = "wsl-memory";
 export const DEVICE_FEATURE_POWER_RESTART: DeviceFeature = "power-restart";
 export const DEVICE_FEATURE_AUDIO: DeviceFeature = "audio";
+export const DEVICE_FEATURE_CAMERA: DeviceFeature = "camera";
 // What `ic features --json` answers (_hosts/ic/src/features.rs, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });

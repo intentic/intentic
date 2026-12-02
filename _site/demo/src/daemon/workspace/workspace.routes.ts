@@ -4,6 +4,7 @@ import { workspaceRaw, workspaceThumb } from "./rawFile";
 import { landArchive, landUpload } from "./uploads";
 import { previewAnswer } from "./previewPage";
 import { workspaceDownload, workspaceMedia } from "./served";
+import { keptFramePicture } from "../camera/camera.routes";
 
 // The workspace's byte routes beside its procedures: a file's bytes and tile, a file's upload, a dropped tree's archive,
 // and the three an element loads by its ticket (a player's ranges, a selection's ZIP, a served page and its files),
@@ -14,9 +15,10 @@ const bodyOf = async (request: Request): Promise<Uint8Array<ArrayBuffer>> => new
 
 export const workspaceRoutes = {
     // A file's bytes for an <img>, a document viewer or a one-file download.
-    "GET /workspace/raw": ({ url }) => workspaceRaw(url.searchParams.get(`path`) ?? ``),
+    // A watching session's kept frame is drawn as it was seen (camera/camera.routes.ts); every other file is the fixture's.
+    "GET /workspace/raw": ({ url }) => keptFramePicture(url.searchParams.get(`path`) ?? ``) ?? workspaceRaw(url.searchParams.get(`path`) ?? ``),
     // A picture at tile size, answered as the daemon answers it: SVG is refused (415) for the client to draw the file.
-    "GET /workspace/thumb": ({ url }) => workspaceThumb(url.searchParams.get(`path`) ?? ``),
+    "GET /workspace/thumb": ({ url }) => keptFramePicture(url.searchParams.get(`path`) ?? ``) ?? workspaceThumb(url.searchParams.get(`path`) ?? ``),
     // A media file's bytes in ranges for a <video> or <audio>, or as an attachment for a one-file download.
     "GET /workspace/media": ({ request, url }) => workspaceMedia(request, url),
     // A selection as one ZIP, its name and contents fixed by the ticket.

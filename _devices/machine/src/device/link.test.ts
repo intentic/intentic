@@ -174,17 +174,17 @@ test("a notification round-trips as an empty answer rather than an error", async
     expect(await client.mcp({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeUndefined();
 });
 
-// People's remote access, behind the link's own three switches (remote/remote.ts), and the sandbox's hearing behind its
-// two: with all five off the call is refused over the wire as FORBIDDEN, the code the sandbox reads as switches, naming
-// each, before remoted is looked for.
-test("remoteStart with every people and hearing switch off is refused as FORBIDDEN, naming the five switches", async () => {
+// People's remote access, behind the link's own three switches (remote/remote.ts), the sandbox's hearing behind its two
+// and its cameras behind one: with all six off the call is refused over the wire as FORBIDDEN, the code the sandbox
+// reads as switches, naming each, before remoted is looked for.
+test("remoteStart with every people, hearing and camera switch off is refused as FORBIDDEN, naming the six switches", async () => {
     const { client } = connectedPair(grantWith("agent", { screen: "on", control: "on", shell: "on" }));
     const started = client.remoteStart({ device: "rog", uplinkToken: "secret-token", mediaKey: "k".repeat(43) });
     await expect(started).rejects.toBeInstanceOf(ORPCError);
     await expect(started).rejects.toMatchObject({
         code: "FORBIDDEN",
         message:
-            'Refused: "Let people see the screen", "Let people use the mouse and keyboard", "Let people open terminals", "Hear what this computer plays" and "Hear its microphone" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it.',
+            'Refused: "Let people see the screen", "Let people use the mouse and keyboard", "Let people open terminals", "Hear what this computer plays", "Hear its microphone" and "See through its cameras" are all switched off for this device. Turn one on in its capability card to let people reach it or the sandbox hear it or see through its cameras.',
     });
 });
 

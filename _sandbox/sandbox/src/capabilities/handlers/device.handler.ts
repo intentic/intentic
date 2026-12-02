@@ -50,6 +50,7 @@ const DEVICE: PeerHandlerSpec<DeviceConfig> = {
         programs: host.programs,
         hearOutput: host.hearOutput,
         hearMic: host.hearMic,
+        seeCamera: host.seeCamera,
         remoteView: host.remoteView,
         remoteControl: host.remoteControl,
         remoteTerminal: host.remoteTerminal,

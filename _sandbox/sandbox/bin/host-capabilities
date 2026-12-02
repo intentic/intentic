@@ -1,0 +1,93 @@
+#!/usr/bin/env node
+// The in-sandbox host-capabilities command: what the owner's computers lend this sandbox now (schemas/host-capabilities.ts).
+//
+// A sandbox is isolated from the computers around it; where one has something native the work is better for (the GPU
+// of the computer it runs on, a computer's screen, the sound it plays and hears, its cameras) the owner may lend it.
+// This lists every such capability per computer: lent and how to use it, or not, and the command that asks the owner
+// for it on a card. It owns no logic: one call to the daemon's GET /host-capabilities (src/hosts/lent/lent.routes.ts),
+// which reads only what the daemon already knows and wakes no computer.
+
+import { readFileSync } from "node:fs";
+import { request } from "node:http";
+
+const COMMAND = "host-capabilities";
+const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
+const PORT = process.env.SANDBOX_PORT ?? "8787";
+const CONVERSATION = process.env.INTENTIC_TURN_OWNER ?? "";
+const PROOF = process.env.INTENTIC_TURN_PROOF ?? "";
+
+const USAGE = `host-capabilities — what the owner's computers lend this sandbox
+
+  host-capabilities [--all] [--json]
+      Each native capability a computer lends this sandbox now (the GPU, a screen, what it plays, its microphone, its
+      cameras) with how to use it. --all also lists what is not lent, each with why: a switch off on that computer's
+      card (and the \`capabilities request\` command that asks the owner for it), an agent too old to lend it, or the
+      computer offline. --json prints the daemon's answer.
+
+Every capability is lent by the owner, enforced on the computer that has it, shown there while it is used and audited:
+a switch that is off is the owner's decision. Ask for it; never route around it.
+
+Exit 0: listed. Exit 2: misuse, or the daemon did not answer.`;
+
+const die = (message, code = 2) => {
+    process.stderr.write(`${COMMAND}: ${message}\n`);
+    process.exit(code);
+};
+
+const args = process.argv.slice(2);
+if (args.includes("-h") || args.includes("--help") || args.includes("help")) {
+    process.stdout.write(`${USAGE}\n`);
+    process.exit(0);
+}
+const unknown = args.filter((arg) => arg !== "--all" && arg !== "--json");
+if (unknown.length > 0) {
+    die(`unknown argument ${unknown[0]}\n\n${USAGE}`);
+}
+
+let token;
+try {
+    token = readFileSync(TOKEN_PATH, "utf8").trim();
+} catch {
+    die(`no daemon token at ${TOKEN_PATH}: is the intentic daemon running in this container?`);
+}
+
+const answer = await new Promise((done, fail) => {
+    const req = request({ host: "127.0.0.1", port: PORT, path: "/host-capabilities", method: "GET" }, (response) => {
+        let raw = "";
+        response.on("data", (chunk) => {
+            raw += chunk.toString();
+        });
+        response.on("end", () => done({ status: response.statusCode ?? 502, text: raw }));
+    });
+    req.on("error", fail);
+    req.setHeader("x-intentic-agent", token);
+    if (CONVERSATION !== "") {
+        req.setHeader("x-intentic-conversation", CONVERSATION);
+        if (PROOF !== "") {
+            req.setHeader("x-intentic-turn-proof", PROOF);
+        }
+    }
+    req.end();
+}).catch((error) => die(`the daemon did not answer: ${error.message}`));
+
+if (answer.status !== 200) {
+    die(`the daemon refused (${answer.status}): ${answer.text.trim()}`);
+}
+const listed = JSON.parse(answer.text);
+if (args.includes("--json")) {
+    process.stdout.write(`${JSON.stringify(listed, null, 2)}\n`);
+    process.exit(0);
+}
+
+const rows = args.includes("--all") ? listed.capabilities : listed.capabilities.filter((row) => row.state === "lent");
+if (rows.length === 0) {
+    process.stdout.write("Nothing is lent to this sandbox now. `host-capabilities --all` says what could be, and how to ask.\n");
+    process.exit(0);
+}
+for (const row of rows) {
+    const where = row.device === undefined ? "this sandbox" : row.device;
+    process.stdout.write(`${`${where}: ${row.label}`.padEnd(34)} ${row.state.padEnd(12)} ${row.state === "lent" ? row.use : (row.reason ?? "")}\n`);
+    if (row.ask !== undefined) {
+        process.stdout.write(`${"".padEnd(34)} ${"".padEnd(12)} ask: ${row.ask}\n`);
+    }
+}

@@ -7,7 +7,7 @@ What follows is the change each runtime still has to make.
 | Piece | Module | What it does |
 | --- | --- | --- |
 | Adapter | `sdk-door.ts` | Serves an SDK in-process server (`createSdkMcpServer`) as the door's `InProcessServer`, mount kind `daemon`. |
-| Builder | `daemon-servers.ts` `daemonServersFor` | Builds `ui`, `accounts`, `secrets`, `subagents`, `watch`, `deps`, `diagnostics`, `audio`, `code` and optionally `gate` with the same role decisions `harnessServers` makes. Mounts them on the lease, sealed by `sealedDoor` and holding the watchdog while a call runs. |
+| Builder | `daemon-servers.ts` `daemonServersFor` | Builds `ui`, `accounts`, `secrets`, `subagents`, `watch`, `deps`, `diagnostics`, `audio`, `camera`, `code` and optionally `gate` with the same role decisions `harnessServers` makes. Mounts them on the lease, sealed by `sealedDoor` and holding the watchdog while a call runs. |
 | Planner helper | `door-tools.ts` `doorToolsOf` | Step 1 below in one call: `turnToolsOf`, then `daemonServersFor` on the same lease, the turn's secret seam set on the request. Used by the OpenCode planners. |
 | Relay | `turn-relay.ts` | The late half. The loop attaches its event push, watchdog hold and gate. Anything a tool did before that waits in the relay. |
 | Policy | `runtimes/daemon-tools/policy-gate.ts` | `consultPolicy(turn, {tool, input})` and `createPolicyGate()` (key → turn). Fails closed. |

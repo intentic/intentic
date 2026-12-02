@@ -1,4 +1,5 @@
 import { brokerHarness, helloOf, packetAt } from "./audio-broker.testing.js";
+import { pulseSourceName } from "./audio-listing.js";
 import { type AudioPulse, audioShellPrefix, createAudioPulse, LINGER_MS, type PulseSeams, RECORDERS_PASS_MS, REOPEN_AFTER_MS } from "./audio-pulse.js";
 
 // The Pulse sources' lifetime over a fake pactl and the real broker: the server only while a source is granted, a
@@ -138,6 +139,27 @@ test("a granted source is offered as a pipe source named for it, with a silent d
     await audio.recordersPass();
     expect(harness.remoted.opened).toEqual([]);
     expect(audio.status()).toEqual({ running: true, server: `unix:${DIR}/pulse.sock`, sources: [{ ref: "rog:output", name: "rog.output", recording: false }] });
+});
+
+test("each source's Pulse name is the ref's device and source, one endpoint after a dot and a program after a dash", () => {
+    expect(pulseSourceName("rog:output")).toBe("rog.output");
+    expect(pulseSourceName("rog:mic")).toBe("rog.mic");
+    expect(pulseSourceName("rog:mic:microphone-array-realtek-r-audio-3f2a1c")).toBe("rog.mic.microphone-array-realtek-r-audio-3f2a1c");
+    expect(pulseSourceName("my-pc:output:headphones-6ec75a")).toBe("my-pc.output.headphones-6ec75a");
+    expect(pulseSourceName("rog:app:4120")).toBe("rog.app-4120");
+});
+
+test("an endpoint remoted lists is offered as a Pulse source of its own, and recording it hears that endpoint alone", async () => {
+    const { harness, pulse, audio } = setup({ hearOutput: false, hearMic: true });
+    harness.remoted.list([
+        { id: "mic", kind: "mic", label: "Microphone", available: true, granted: true, listeners: 0 },
+        { id: "mic:microphone-array-3f2a1c", kind: "mic", label: "Microphone Array", endpoint: "microphone-array-3f2a1c", isDefault: false, available: true, granted: true, listeners: 0 },
+    ]);
+    await audio.sourcesPass();
+    expect(pulse.sourceNames()).toEqual(["intentic_silence", "rog.mic", "rog.mic.microphone-array-3f2a1c"]);
+    pulse.recording.add("rog.mic.microphone-array-3f2a1c");
+    await audio.recordersPass();
+    expect((await harness.remoted.openedCount(1)).ask).toMatchObject({ source: "mic:microphone-array-3f2a1c", channels: 2 });
 });
 
 test("a recorder takes a broker reader that writes the sound in, and the last recorder leaving lets it go within two passes", async () => {

@@ -8,6 +8,7 @@ import { agentsSamples } from "./agents.samples.ts";
 import { approvalsSamples } from "./approvals.samples.ts";
 import { areasSamples } from "./areas.samples.ts";
 import { audioSamples } from "./audio.samples.ts";
+import { cameraSamples } from "./camera.samples.ts";
 import { auditSamples } from "./audit.samples.ts";
 import { browserSamples } from "./browser.samples.ts";
 import { automationsSamples } from "./automations.samples.ts";
@@ -76,6 +77,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         vpn: vpnSamples(context),
         remote: remoteSamples(context),
         audio: audioSamples(context),
+        camera: cameraSamples(context),
         offload: offloadSamples(context),
         runs: runsSamples(context),
         ci: ciSamples(context),

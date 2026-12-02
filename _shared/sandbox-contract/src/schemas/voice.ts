@@ -72,6 +72,12 @@ export const VoiceSettingsSchema = z.object({
             "Talking to the agent from across the room: say this word and what you want, on a device where listening for it is switched on. Each device is switched on by its own reader, since it is that device's microphone.",
         ),
 });
+
+// The settings' `voice` field, described here so settings.ts holds one line for it, as it does `audio` and `camera`.
+// Read by the daemon's voice engine on every utterance, so a change is heard on the next one.
+export const voiceSetting = VoiceSettingsSchema.prefault({}).describe(
+    "How the agent's replies are spoken aloud: whether a hands-free conversation is answered out loud, which voice speaks each language, and a speech provider of your own if you connected one.",
+);
 export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>;
 
 // One voice the sandbox can speak with, as the settings page lists it.

@@ -31,6 +31,13 @@ pub trait AudioSource: Send + 'static {
     fn read(&mut self, pcm: &mut [i16]) -> Result<(), String>;
     /// Stops capturing.
     fn close(&mut self);
+    /// How much sound the system holds for this source while nobody reads it, in nanoseconds: a reader that stalls for
+    /// less loses nothing and reads the held sound in a burst after, one that stalls for longer loses the oldest. A
+    /// timeline built from arrival times (remoted's `Stamper`) needs it to tell the two apart. The default is a
+    /// cautious 60 ms, for a source that does not say.
+    fn backlog_ns(&self) -> u64 {
+        60_000_000
+    }
 }
 
 /// A platform's source picked at run time (a daemon's `Box<dyn AudioSource>`) is a source too.
@@ -43,6 +50,9 @@ impl AudioSource for Box<dyn AudioSource> {
     }
     fn close(&mut self) {
         (**self).close()
+    }
+    fn backlog_ns(&self) -> u64 {
+        (**self).backlog_ns()
     }
 }
 

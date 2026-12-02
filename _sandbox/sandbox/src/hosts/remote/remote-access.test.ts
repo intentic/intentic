@@ -330,3 +330,21 @@ describe("the sandbox's own hearing holds remoted up", () => {
         expect((await refusal(remote.holdAudio("rog").up())).message).toBe(`"rog" did not start its remote access: every switch is off`);
     });
 });
+
+describe("the sandbox's own sight of the cameras holds remoted up the same way", () => {
+    test("camera holds are counted apart from audio's, and an agent without the camera feature is refused", async () => {
+        const { remote, link } = remoteHarness();
+        const sound = remote.holdAudio("rog");
+        const sight = remote.holdCamera("rog");
+        expect(await sight.up()).toBe("rog");
+        expect([[...remote.audioHolds()], [...remote.cameraHolds()]]).toEqual([[["rog", 1]], [["rog", 1]]]);
+        sight.release();
+        expect([...remote.cameraHolds()]).toEqual([]);
+        expect((await refusal(sight.up())).message).toBe(`the hold on "rog"'s cameras was already released`);
+        sound.release();
+        expect(link.starts).toHaveLength(1);
+        const old = remoteHarness({ noCamera: true });
+        expect((await refusal(old.remote.holdCamera("rog").up())).message).toBe(`The agent on "rog" is too old to let this sandbox see through its cameras.`);
+        expect(old.link.starts).toEqual([]);
+    });
+});

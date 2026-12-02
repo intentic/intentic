@@ -125,7 +125,7 @@ fn run(hearing: &Arc<Hearing>, capture: &Arc<Capture>, opened: Opened) {
     log::info!("hearing {name}: capturing {:?}", capture.label());
     let mut read = vec![0_i16; FRAME * CHANNELS as usize];
     let mut framer = Framer::new();
-    let mut stamper = Stamper::default();
+    let mut stamper = Stamper::new(source.backlog_ns());
     let mut encoders = Encoders::default();
     let mut mono = vec![0_i16; PACKET];
     let mut out = vec![0_u8; 4000];
@@ -170,9 +170,26 @@ fn run(hearing: &Arc<Hearing>, capture: &Arc<Capture>, opened: Opened) {
         let Some(frame) = framer.push(&read) else {
             continue;
         };
-        let at = stamper.stamp(mono_ns(), PACKET_NS);
+        let stamp = stamper.stamp(mono_ns(), PACKET_NS);
+        let at = stamp.at;
+        let silent = frame.iter().all(|&s| s == 0);
+        // Sound lost is told only where sound came back: a timeline behind the clock across silence is a source
+        // handing out its quiet slower than real time (Windows' loopback makes up silence while nothing plays, at its
+        // timer's 15.6 ms grain), not sound anyone missed. The end-to-end run on rog showed 24 such "gaps" before the
+        // first word.
+        if stamp.lost_ns > 0 && !silent {
+            // The source dropped sound while this thread was not scheduled: every reader is told how much, so the
+            // sandbox marks it a gap rather than joining the two sides of it.
+            let dropped_ms = stamp.lost_ns / 1_000_000;
+            log::warn!(
+                "hearing {name}: {dropped_ms} ms of sound dropped by the source while capture was not reading"
+            );
+            for reader in capture.readers() {
+                reader.tell(Event::Overrun { dropped_ms });
+            }
+        }
         // Silence is not sent: a jump in monoNs is time with nothing to hear, and ticks say the stream lives.
-        if frame.iter().all(|&s| s == 0) {
+        if silent {
             continue;
         }
         let readers = capture.readers();

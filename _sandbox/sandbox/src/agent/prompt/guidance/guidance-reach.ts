@@ -110,6 +110,7 @@ export const devicesFull = (facts: Facts, { ids, self, slug, machines, onDemand 
         `in a mirror it keeps in step (changed files only, results back with --fetch; \`gpu-run --on <device>\` for its GPU), and \`list_sandboxes\`, ` +
         `\`manage_sandbox\`, \`swap_sandbox\` and \`sandbox_logs\` act on this sandbox's own container; ` +
         `\`inspect_sandbox\` reads another sandbox's conversations and logs there, never \`docker exec\`. ` +
+        `What they lend this sandbox natively (a GPU, a screen, their sound, their cameras) and the switch each one needs is what \`host-capabilities --all\` lists. ` +
         `Two limits ride with it: anything that restarts, updates, rebuilds or removes THIS sandbox ends your ` +
         `own turn mid-sentence, so say so and get a yes first; and a call refused for a switch that is off is the owner's ` +
         `decision, never routed around: ask for it on a card with \`capabilities request <device> --set <switch>=on --why "…"\`.${machinesFull(machines ?? [])}`

@@ -217,6 +217,15 @@ const HOST_SCOPE_FIELDS: readonly CapabilityField[] = [
         boolean: true,
         hint: "This sandbox hears this computer's microphone, the room it is in. Captured only while an agent listens; the computer shows it is listening, and each session is in the audit log.",
     },
+    // (2026-12-02) Agents seeing through the computer's cameras and changing their controls (zoom, focus, exposure), opened
+    // there by intentic-remoted only while the sandbox reads a stream or a snapshot.
+    {
+        key: "seeCamera",
+        label: "See through its cameras",
+        default: "off",
+        boolean: true,
+        hint: "This sandbox sees through this computer's cameras (a snapshot, a live stream) and may change their zoom, focus and exposure. A camera is on only while an agent reads it; the computer shows it is watching, its light is on, and each session is in the audit log.",
+    },
     // (2026-11-20) People's remote access, served by intentic-remoted on the computer: switches of their own, apart from
     // the agents' above, since what an agent may do and what a person at another screen may do are different grants.
     {

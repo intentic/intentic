@@ -1,0 +1,545 @@
+#!/usr/bin/env node
+// The in-sandbox host-camera command: see through the cameras of the owner's connected computers.
+//
+//   list      every computer's cameras, granted or not
+//   snap      one settled frame as a JPEG
+//   stream    a live MJPEG stream on stdout, for `| ffmpeg -f mjpeg -i -`
+//   record    N seconds into a video file, the camera's JPEG frames muxed by ffmpeg without re-encoding
+//   serve     a local MJPEG server any program reads (OpenCV, ffmpeg, a browser)
+//   controls  a camera's zoom, focus, exposure, pan, tilt…, read or set
+//   status    which cameras this sandbox has open now, and the watching sessions running
+//
+// The camera is opened ON the computer by its intentic-remoted, only while something here reads it, and only where its
+// card allows: "See through its cameras". The computer shows it is watching, and the camera's light is on, for exactly
+// as long, and each stream, snapshot and change of a control is in the audit log. This command owns no camera logic:
+// each subcommand is one call to the daemon's /camera routes (src/hosts/camera/camera.routes.ts), save `serve`, which
+// shares one such call among the programs that read it.
+
+import { spawn } from "node:child_process";
+import { createWriteStream, readFileSync, writeFileSync } from "node:fs";
+import { createServer, request } from "node:http";
+import { extname } from "node:path";
+
+const COMMAND = "host-camera";
+const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
+const PORT = process.env.SANDBOX_PORT ?? "8787";
+const CONVERSATION = process.env.INTENTIC_TURN_OWNER ?? "";
+// The proof that goes with that name, which this daemon run alone can make: a name sent without it is refused.
+const PROOF = process.env.INTENTIC_TURN_PROOF ?? "";
+const FFMPEG = process.env.HOST_CAMERA_FFMPEG ?? "ffmpeg";
+// Containers ffmpeg carries the camera's own JPEG frames in as they are; anything else is encoded.
+const COPY_CONTAINERS = new Set([".mp4", ".mov", ".mkv", ".avi"]);
+
+const USAGE = `host-camera — see through the cameras of the owner's connected computers
+
+  host-camera list [--json]
+      Every camera of each connected computer whose agent can lend them, as <device>:<camera>: <device>:default is that
+      computer's first colour camera. A camera that cannot be opened says why: the card switch to turn on, by its label,
+      or the computer offline. --json prints the listing as the daemon answers it (formats and controls included).
+
+  host-camera snap <device>:<camera> [-o FILE|-] [--width W] [--height H] [--quality Q]
+      One settled frame as a JPEG, into FILE (default <device>-<camera>-<time>.jpg here; - for stdout). The camera's
+      nearest native size at or above --width/--height is used; a stream already open here gives its newest frame.
+
+  host-camera stream <device>:<camera> [--width W] [--height H] [--fps N]
+      A live MJPEG stream on stdout: one whole JPEG after another, for \`host-camera stream rog:default | ffmpeg -f mjpeg
+      -i - …\`. Runs until stdout closes or Ctrl+C.
+
+  host-camera record <device>:<camera> --seconds N -o FILE [--width W] [--height H] [--fps N] [--h264]
+      N seconds into FILE by ffmpeg. .mp4, .mov, .mkv and .avi carry the camera's own JPEG frames without re-encoding;
+      --h264 (or any other extension) encodes them instead, for players that cannot play Motion JPEG.
+
+  host-camera serve <device>:<camera> [--port P] [--host H] [--width W] [--height H] [--fps N]
+      A local MJPEG server (default 127.0.0.1:8090) every program here reads: \`cv2.VideoCapture("http://127.0.0.1:8090/")\`,
+      \`ffmpeg -i http://127.0.0.1:8090/ …\`, a browser. /snapshot.jpg answers one frame. The camera is opened while
+      some program reads and closed when the last one stops. This is your own server: it is not shared outside the
+      sandbox. Runs until Ctrl+C.
+
+  host-camera controls <device>:<camera> [--set ID=VALUE|auto ...] [--json]
+      The camera's controls (zoom, focus, exposure, pan, tilt, brightness…) with their ranges and values; --set changes
+      some first, all or none: a value within range, or auto to hand it back to the camera.
+
+  host-camera status
+      Which cameras this sandbox has open now (readers, since when, for which conversations) and the watching sessions
+      running.
+
+Exit 0: done. Exit 1: refused (the switch is off, the computer is offline or its agent too old, no such camera) or the
+stream ended by itself (the switch was turned off, the camera went away): the line says which. Exit 2: misuse or a
+transport failure.`;
+
+// Messages go where the caller reads them: stdout, unless the pictures themselves are going there.
+let picturesOnStdout = false;
+const say = (line) => (picturesOnStdout ? process.stderr : process.stdout).write(`${line}\n`);
+const die = (message, code = 2) => {
+    say(`${COMMAND}: ${message}`);
+    process.exit(code);
+};
+
+let tokenCache;
+const token = () => {
+    if (tokenCache === undefined) {
+        try {
+            tokenCache = readFileSync(TOKEN_PATH, "utf8").trim();
+        } catch {
+            return die(`no daemon token at ${TOKEN_PATH}: is the intentic daemon running in this container?`);
+        }
+    }
+    return tokenCache;
+};
+
+const refusalOf = (text) => {
+    try {
+        const parsed = JSON.parse(text);
+        if (typeof parsed?.error === "string") {
+            return parsed.error;
+        }
+    } catch {
+        // allow(silent-catch): not JSON, the raw text is all there is.
+    }
+    return text.trim() || "the daemon did not say why";
+};
+
+// One call to the daemon. `held`: a 200 answers the response itself (a stream); anything else its whole body.
+const call = (method, path, { body, held } = {}) =>
+    new Promise((done, fail) => {
+        const req = request({ host: "127.0.0.1", port: PORT, path, method }, (response) => {
+            if (held === true && response.statusCode === 200) {
+                done({ status: 200, response, req });
+                return;
+            }
+            const chunks = [];
+            response.on("data", (chunk) => chunks.push(chunk));
+            response.on("end", () => done({ status: response.statusCode ?? 502, bytes: Buffer.concat(chunks), headers: response.headers }));
+        });
+        req.on("error", fail);
+        req.setHeader("x-intentic-agent", token());
+        if (CONVERSATION !== "") {
+            req.setHeader("x-intentic-conversation", CONVERSATION);
+            if (PROOF !== "") {
+                req.setHeader("x-intentic-turn-proof", PROOF);
+            }
+        }
+        if (body !== undefined) {
+            req.setHeader("content-type", "application/json");
+        }
+        req.end(body);
+    });
+
+// A call whose refusal ends this command: exit 1 for the daemon's refusal, 2 for its failure or no answer.
+const answered = async (method, path, options) => {
+    let answer;
+    try {
+        answer = await call(method, path, options);
+    } catch (error) {
+        return die(`the daemon did not answer: ${error.message}`);
+    }
+    if (answer.status !== 200) {
+        return die(refusalOf(answer.bytes.toString("utf8")), answer.status >= 500 ? 2 : 1);
+    }
+    return answer;
+};
+
+const json = async (method, path, body) => JSON.parse((await answered(method, path, { body })).bytes.toString("utf8"));
+
+// The flags a subcommand takes: `values` with a value each, `switches` without; one positional, the camera.
+const parseArgs = (args, { values = [], switches = [], repeated = [] } = {}) => {
+    const options = { ref: undefined };
+    for (const name of repeated) {
+        options[name] = [];
+    }
+    for (let index = 0; index < args.length; index += 1) {
+        const arg = args[index];
+        const name = arg === "-o" ? "output" : arg.replace(/^--/u, "");
+        if (arg.startsWith("-") && arg !== "-") {
+            if (switches.includes(name)) {
+                options[name] = true;
+                continue;
+            }
+            if (!values.includes(name) && !repeated.includes(name)) {
+                die(`unknown option ${arg}\n\n${USAGE}`);
+            }
+            index += 1;
+            const value = args[index];
+            if (value === undefined) {
+                die(`${arg} needs a value`);
+            }
+            if (repeated.includes(name)) {
+                options[name].push(value);
+            } else {
+                options[name] = value;
+            }
+        } else if (options.ref === undefined) {
+            options.ref = arg;
+        } else {
+            die(`one camera at a time: "${options.ref}" and "${arg}"`);
+        }
+    }
+    return options;
+};
+
+const needRef = (options, verb) => {
+    if (options.ref === undefined) {
+        die(`name a camera: host-camera ${verb} <device>:<camera> (host-camera list lists them)`);
+    }
+    return options.ref;
+};
+
+const positive = (value, flag) => {
+    if (value === undefined) {
+        return undefined;
+    }
+    const number = Number(value);
+    if (!(number > 0)) {
+        die(`${flag} takes a number above zero`);
+    }
+    return number;
+};
+
+// The query a stream or a snapshot is asked with.
+const queryOf = (ref, options, keys) => {
+    const query = new URLSearchParams({ camera: ref });
+    for (const key of keys) {
+        const value = positive(options[key], `--${key}`);
+        if (value !== undefined) {
+            query.set(key, String(key === "fps" ? value : Math.round(value)));
+        }
+    }
+    return query.toString();
+};
+
+/* The daemon's MJPEG body (camera.routes.ts): parts of `--intentic-frame`, headers with a Content-Length, the JPEG and a
+   CRLF. A parser fed chunks as they come, calling `onFrame(jpeg)` with each whole picture. */
+const mjpegParser = (onFrame) => {
+    let pending = Buffer.alloc(0);
+    return (chunk) => {
+        pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
+        for (;;) {
+            const headEnd = pending.indexOf("\r\n\r\n");
+            if (headEnd === -1) {
+                return;
+            }
+            const head = pending.subarray(0, headEnd).toString("latin1");
+            const length = Number(/content-length:\s*(\d+)/iu.exec(head)?.[1] ?? Number.NaN);
+            if (!Number.isFinite(length)) {
+                die("the daemon's stream is not one this command reads");
+            }
+            const start = headEnd + 4;
+            if (pending.length < start + length + 2) {
+                return;
+            }
+            onFrame(Buffer.from(pending.subarray(start, start + length)));
+            pending = pending.subarray(start + length + 2);
+        }
+    };
+};
+
+// Why a stream ended, as the listing says now: the camera's switch turned off on its card, the computer gone. The body
+// of a stream already answered cannot carry it, so the listing is asked once it ends.
+const whyEnded = async (ref) => {
+    try {
+        const answer = await call("GET", "/camera/list");
+        const listed = JSON.parse(answer.bytes.toString("utf8"));
+        const device = ref.split(":")[0];
+        const camera = listed.cameras.find((one) => one.ref === ref) ?? listed.cameras.find((one) => one.device === device);
+        if (camera?.reason !== undefined && (camera.granted === false || camera.available === false)) {
+            return `the stream ended: ${camera.reason}`;
+        }
+    } catch {
+        // allow(silent-catch): the listing not answering leaves the words below.
+    }
+    return "the stream ended: the camera went away or its computer stopped it (host-camera list says why)";
+};
+
+// The daemon's stream of a camera, each frame handed to `onFrame`; answers a stop, and calls `onEnd(why)` once it ends.
+const openStream = async (ref, options, onFrame, onEnd) => {
+    const answer = await answered("GET", `/camera/stream?${queryOf(ref, options, ["width", "height", "fps"])}`, { held: true });
+    const { response, req } = answer;
+    const parse = mjpegParser(onFrame);
+    let stopped = false;
+    response.on("data", (chunk) => {
+        if (!stopped) {
+            parse(chunk);
+        }
+    });
+    response.on("end", () => {
+        if (!stopped) {
+            void whyEnded(ref).then(onEnd);
+        }
+    });
+    response.on("error", () => {
+        if (!stopped) {
+            onEnd("the stream from the daemon broke");
+        }
+    });
+    return () => {
+        stopped = true;
+        req.destroy();
+    };
+};
+
+const list = async (args) => {
+    const listed = await json("GET", "/camera/list");
+    if (args.includes("--json")) {
+        say(JSON.stringify(listed, null, 2));
+        return;
+    }
+    if (listed.cameras.length === 0) {
+        say("No connected computer can lend its cameras to this sandbox.");
+        return;
+    }
+    for (const camera of listed.cameras) {
+        const state = camera.granted ? (camera.live ? `open, ${camera.readers} reading` : camera.available ? "can be seen" : "unavailable") : "off";
+        say(`${camera.ref.padEnd(36)} ${state.padEnd(16)} ${camera.label} (${camera.kind}, ${camera.facing})`);
+        if (camera.reason !== undefined) {
+            say(`${"".padEnd(36)} ${camera.reason}`);
+        }
+        const sizes = [...new Set((camera.formats ?? []).map((format) => `${format.width}x${format.height}`))];
+        if (sizes.length > 0) {
+            say(`${"".padEnd(36)} sizes: ${sizes.join(", ")}`);
+        }
+    }
+};
+
+const snap = async (args) => {
+    const options = parseArgs(args, { values: ["output", "width", "height", "quality"] });
+    const ref = needRef(options, "snap");
+    picturesOnStdout = options.output === "-";
+    const answer = await answered("GET", `/camera/snapshot?${queryOf(ref, options, ["width", "height", "quality"])}`);
+    if (options.output === "-") {
+        process.stdout.write(answer.bytes);
+        return;
+    }
+    const captured = Number(answer.headers["x-intentic-captured"] ?? Date.now());
+    const file = options.output ?? `${ref.replace(":", "-")}-${new Date(captured).toISOString().replaceAll(":", "-")}.jpg`;
+    writeFileSync(file, answer.bytes);
+    say(`${file}: ${answer.bytes.length} bytes, captured ${new Date(captured).toISOString()}`);
+};
+
+const stream = async (args) => {
+    const options = parseArgs(args, { values: ["width", "height", "fps"] });
+    const ref = needRef(options, "stream");
+    picturesOnStdout = true;
+    let stop;
+    const finish = (why, code) => {
+        stop?.();
+        if (why !== undefined) {
+            say(`${COMMAND}: ${why}`);
+        }
+        process.exit(code);
+    };
+    process.stdout.on("error", (error) => finish(error.code === "EPIPE" ? undefined : `could not write: ${error.message}`, error.code === "EPIPE" ? 0 : 2));
+    process.on("SIGINT", () => finish(undefined, 0));
+    process.on("SIGTERM", () => finish(undefined, 0));
+    // A frame is skipped while stdout is still taking the last one: the reader gets the newest, never a backlog.
+    let draining = false;
+    stop = await openStream(
+        ref,
+        options,
+        (jpeg) => {
+            if (draining) {
+                return;
+            }
+            if (!process.stdout.write(jpeg)) {
+                draining = true;
+                process.stdout.once("drain", () => {
+                    draining = false;
+                });
+            }
+        },
+        (why) => finish(why, 1),
+    );
+};
+
+const record = async (args) => {
+    const options = parseArgs(args, { values: ["output", "seconds", "width", "height", "fps"], switches: ["h264"] });
+    const ref = needRef(options, "record");
+    const seconds = positive(options.seconds, "--seconds");
+    if (seconds === undefined || options.output === undefined || options.output === "-") {
+        die("record takes --seconds N and -o FILE (host-camera stream writes to stdout)");
+    }
+    const copy = options.h264 !== true && COPY_CONTAINERS.has(extname(options.output).toLowerCase());
+    const codec = copy ? ["-c:v", "copy"] : ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-fps_mode", "vfr"];
+    // Each frame stamped as it arrives, so the file plays at the pace the camera captured.
+    const ffmpeg = spawn(FFMPEG, ["-hide_banner", "-loglevel", "error", "-y", "-f", "mjpeg", "-use_wallclock_as_timestamps", "1", "-i", "-", ...codec, options.output], {
+        stdio: ["pipe", "inherit", "inherit"],
+    });
+    let frames = 0;
+    let stop;
+    let ending;
+    const finish = (why, code) => {
+        if (ending !== undefined) {
+            return;
+        }
+        ending = { why, code };
+        stop?.();
+        ffmpeg.stdin.end();
+    };
+    ffmpeg.on("error", (error) => die(`could not run ffmpeg: ${error.message}`));
+    ffmpeg.on("exit", (status) => {
+        if (status !== 0) {
+            die(`ffmpeg failed (exit ${status}) writing ${options.output}`);
+        }
+        if (ending?.why !== undefined) {
+            say(`${COMMAND}: ${ending.why}`);
+        }
+        say(`${options.output}: ${frames} frames${copy ? ", the camera's JPEG frames as they came" : ", encoded as H.264"}`);
+        process.exit(ending?.code ?? 0);
+    });
+    ffmpeg.stdin.on("error", () => undefined);
+    process.on("SIGINT", () => finish(undefined, 0));
+    process.on("SIGTERM", () => finish(undefined, 0));
+    stop = await openStream(
+        ref,
+        options,
+        (jpeg) => {
+            if (ending === undefined) {
+                frames += 1;
+                ffmpeg.stdin.write(jpeg);
+            }
+        },
+        (why) => finish(why, 1),
+    );
+    setTimeout(() => finish(undefined, 0), seconds * 1000).unref();
+};
+
+// The local server: one daemon stream shared by every program that reads, opened on the first and closed after the last.
+const serve = async (args) => {
+    const options = parseArgs(args, { values: ["port", "host", "width", "height", "fps"] });
+    const ref = needRef(options, "serve");
+    const port = positive(options.port ?? "8090", "--port");
+    const host = options.host ?? "127.0.0.1";
+    const boundary = "host-camera-frame";
+    const clients = new Set();
+    let upstream;
+    let opening;
+    let newest;
+    const send = (jpeg) => {
+        newest = jpeg;
+        const part = Buffer.concat([Buffer.from(`--${boundary}\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpeg.length}\r\n\r\n`), jpeg, Buffer.from("\r\n")]);
+        for (const client of clients) {
+            // A client still taking the last frame skips this one: it gets the newest, never a backlog.
+            if (!client.writableNeedDrain) {
+                client.write(part);
+            }
+        }
+    };
+    const close = () => {
+        upstream?.();
+        upstream = undefined;
+        opening = undefined;
+        newest = undefined;
+    };
+    const ended = (why) => {
+        say(`${COMMAND}: ${why}`);
+        for (const client of clients) {
+            client.end();
+        }
+        clients.clear();
+        close();
+    };
+    const ensure = () => {
+        opening ??= openStream(ref, options, send, ended).then((stop) => {
+            upstream = stop;
+            if (clients.size === 0) {
+                close();
+            }
+        });
+        return opening;
+    };
+    const server = createServer(async (req, res) => {
+        const path = new URL(req.url ?? "/", "http://x").pathname;
+        if (path === "/snapshot.jpg") {
+            const answer = newest === undefined ? await call("GET", `/camera/snapshot?${queryOf(ref, options, ["width", "height"])}`) : { status: 200, bytes: newest };
+            res.writeHead(answer.status === 200 ? 200 : 502, { "content-type": answer.status === 200 ? "image/jpeg" : "text/plain", "cache-control": "no-store" });
+            res.end(answer.status === 200 ? answer.bytes : refusalOf(answer.bytes.toString("utf8")));
+            return;
+        }
+        res.writeHead(200, { "content-type": `multipart/x-mixed-replace; boundary=${boundary}`, "cache-control": "no-store", connection: "close" });
+        clients.add(res);
+        req.on("close", () => {
+            clients.delete(res);
+            if (clients.size === 0) {
+                close();
+            }
+        });
+        await ensure();
+    });
+    server.on("error", (error) => die(`could not serve on ${host}:${port}: ${error.message}`));
+    server.listen(port, host, () => say(`Serving ${ref} as MJPEG at http://${host}:${port}/ (one frame: /snapshot.jpg). The camera opens while something reads it. Ctrl+C stops.`));
+    const stopAll = () => {
+        close();
+        server.close();
+        process.exit(0);
+    };
+    process.on("SIGINT", stopAll);
+    process.on("SIGTERM", stopAll);
+};
+
+const controlLine = (control) => {
+    const range = control.type === "boolean" ? "0|1" : control.type === "menu" ? (control.options ?? []).map((option) => `${option.value}=${option.label}`).join(", ") : `${control.min}..${control.max} step ${control.step}`;
+    const auto = control.autoCapable ? (control.auto ? " auto" : " manual") : "";
+    return `${control.id.padEnd(24)} ${String(control.value).padStart(6)}${control.unit === undefined ? "" : ` ${control.unit}`}  [${range}; default ${control.default}]${auto}  ${control.label}`;
+};
+
+const controls = async (args) => {
+    const options = parseArgs(args, { repeated: ["set"], switches: ["json"] });
+    const ref = needRef(options, "controls");
+    const set = {};
+    for (const pair of options.set) {
+        const match = /^([a-z][a-z0-9-]*)=(auto|-?\d+)$/u.exec(pair);
+        if (match === null) {
+            die(`--set takes ID=VALUE or ID=auto, as zoom=200 or focus=auto: "${pair}"`);
+        }
+        set[match[1]] = match[2] === "auto" ? "auto" : Number(match[2]);
+    }
+    const path = `/camera/controls?${new URLSearchParams({ camera: ref }).toString()}`;
+    const answer = Object.keys(set).length === 0 ? await json("GET", path) : await json("POST", path, JSON.stringify({ set }));
+    if (options.json === true) {
+        say(JSON.stringify(answer, null, 2));
+        return;
+    }
+    if (answer.controls.length === 0) {
+        say(`${ref} lists no controls.`);
+    }
+    for (const control of answer.controls) {
+        say(controlLine(control));
+    }
+};
+
+const status = async () => {
+    const { streams, sessions } = await json("GET", "/camera/status");
+    if (streams.length === 0) {
+        say("No camera is open now.");
+    }
+    for (const open of streams) {
+        const since = open.since === undefined ? "opening" : `since ${new Date(open.since).toISOString()}`;
+        const size = open.width === undefined ? "" : ` at ${open.width}x${open.height}`;
+        const who = open.conversations.length === 0 ? "" : ` for ${open.conversations.join(", ")}`;
+        say(`${open.ref}${size}: ${open.live ? "open" : "reconnecting"}, ${open.readers} reading, ${since}${who}`);
+    }
+    for (const session of sessions) {
+        say(`watching session ${session.id} on ${session.camera}: ${session.state}, ${session.frames} frames kept, ends by ${session.endsAt}`);
+    }
+};
+
+const [verb, ...rest] = process.argv.slice(2);
+if (verb === "list") {
+    await list(rest);
+} else if (verb === "snap") {
+    await snap(rest);
+} else if (verb === "stream") {
+    await stream(rest);
+} else if (verb === "record") {
+    await record(rest);
+} else if (verb === "serve") {
+    await serve(rest);
+} else if (verb === "controls") {
+    await controls(rest);
+} else if (verb === "status") {
+    await status();
+} else if (verb === undefined || verb === "--help" || verb === "-h" || verb === "help") {
+    say(USAGE);
+    process.exit(verb === undefined ? 2 : 0);
+} else {
+    die(`unknown command "${verb}"\n\n${USAGE}`);
+}

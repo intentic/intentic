@@ -51,6 +51,8 @@ export const RemoteAllowSchema = z
         terminal: z.boolean(),
         hearOutput: z.boolean().optional(),
         hearMic: z.boolean().optional(),
+        // (2026-12-02) The card's "See through its cameras" (schemas/device-camera.ts).
+        seeCamera: z.boolean().optional(),
     })
     .strict();
 export type RemoteAllow = z.infer<typeof RemoteAllowSchema>;

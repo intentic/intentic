@@ -2,6 +2,7 @@ import type { Capability, DeviceConfig } from "@intentic/sandbox-contract/schema
 import type { RemoteAllow, RemoteServiceAction, RemoteServiceResult, RemoteStartInput, RemoteStartResult } from "@intentic/sandbox-contract/schemas/device-remote";
 import {
     DEVICE_FEATURE_AUDIO,
+    DEVICE_FEATURE_CAMERA,
     DEVICE_FEATURE_REMOTE,
     DEVICE_FEATURE_REMOTE_ICE,
     DEVICE_FEATURE_REMOTE_SERVICE,
@@ -29,7 +30,8 @@ import { type ConnectionEnvironments, isDistro } from "./remote-environments.js"
    the person at the computer answers, up to ten minutes, inside the hub's own ceiling on a device call.
 
    (2026-12-01) The sandbox's hearing (hosts/audio/) asks the same remoted, on an agent advertising `audio`
-   (DEVICE_FEATURE_AUDIO), held to the card's `hearOutput` and `hearMic`. */
+   (DEVICE_FEATURE_AUDIO), held to the card's `hearOutput` and `hearMic`; and its sight of the cameras (hosts/camera/) on
+   one advertising `camera` (DEVICE_FEATURE_CAMERA), held to the card's `seeCamera`. */
 
 // What remoteStart answers, and what remoted's own `GET /info` is read as (remoted-control.ts).
 // What remoteStart answers, plus what only remoted's own `/info` says: why there is no screen to show (remoted-control.ts).
@@ -91,6 +93,12 @@ const cardConfigOf = async (cards: () => Promise<readonly Capability[]>, device:
     return found?.kind === "device" ? found.config : undefined;
 };
 
+/** The card's `seeCamera`, read as cardHears reads its two: a card from before it sees nothing. */
+export const cardSeesOf =
+    (cards: () => Promise<readonly Capability[]>) =>
+    async (device: string): Promise<boolean> =>
+        (await cardConfigOf(cards, device))?.seeCamera === "on";
+
 // A connection's own environment: what its agent said at connect, else what its key says.
 const environmentOf = (hub: HostHub, key: string): string => {
     const facts = hub.state(key).facts;
@@ -136,4 +144,12 @@ export const hubRemoteLink = (hub: () => HostHub, cards: () => Promise<readonly 
             : `The agent on "${device}" is too old to let this sandbox hear its sound. Update that device's agent, then try again.`;
     },
     cardHears: async (device) => cardHears(await cardConfigOf(cards, device)),
+    cameraRefusal: (device) => {
+        if (hub().client(device) === undefined) {
+            return hub().offline(device);
+        }
+        return deviceSupports(hub().state(device).facts, DEVICE_FEATURE_CAMERA)
+            ? undefined
+            : `The agent on "${device}" is too old to let this sandbox see through its cameras. Update that device's agent, then try again.`;
+    },
 });

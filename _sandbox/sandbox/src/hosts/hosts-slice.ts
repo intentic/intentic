@@ -26,9 +26,11 @@ import { AUDIO_DIR, type AudioPulse, createAudioPulse, pulseSeams } from "./audi
 import { createListeningSessions, type ListeningSessions } from "./audio/listening.js";
 import { listeningFiles } from "./audio/listening-store.js";
 import { createListener } from "@intentic/speech/listen";
+import { type CameraParts, cameraParts } from "./camera/camera-parts.js";
 
-// The owner's computers: the device door, its hub and reach, and desktop sync's pairings and fleet.
-export interface HostsSlice {
+// The owner's computers: the device door, its hub and reach, and desktop sync's pairings and fleet; their sound and,
+// through CameraParts (`camera`, `watching`, `cameraSnapshots`), their cameras.
+export interface HostsSlice extends CameraParts {
     // The user's own computers as a peer door: durable enrollment plus who is holding a socket right now.
     readonly hosts: HostStore;
     readonly hostHub: HostHub;
@@ -132,6 +134,18 @@ export const hostsSlice = defineSlice<HostsSlice>({
                 listener: (options) => createListener(whole().speech, options),
                 settings: async () => (await whole().sandboxSettings.get()).audio,
                 files: listeningFiles(workspaceRoot),
+                audit: (event) => whole().audit.record(event),
+                logger,
+            }),
+            ...cameraParts({
+                workspaceRoot,
+                known: () => whole().hostHub.known(),
+                factsOf: (device) => whole().hostHub.state(device).facts,
+                cards,
+                refusal: (device) => link.cameraRefusal?.(device),
+                hold: (device) => whole().remoteAccess.holdCamera(device),
+                broker: () => whole().camera,
+                settings: async () => (await whole().sandboxSettings.get()).camera,
                 audit: (event) => whole().audit.record(event),
                 logger,
             }),
