@@ -104,6 +104,8 @@ export const hostCallGate =
             kind: program.kind,
             conversationId: call.conversationId,
             ...opt("admin", admin),
+            ...opt("cwd", program.cwd),
+            ...opt("in", program.in),
             // As sent, not as read above: a field the reading drops still changes what the device runs.
             exact: exactCall(toolCall.params.name, RawArgumentsSchema.safeParse(payload).data?.params.arguments),
         });

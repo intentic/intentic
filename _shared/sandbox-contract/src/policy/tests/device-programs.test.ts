@@ -25,6 +25,23 @@ describe("the shell tools", () => {
     });
 });
 
+describe("where a program runs", () => {
+    test("is read as the call named it: the folder, and on run_command the environment, for the owner's card", () => {
+        expect(read("run_command", { command: "rm -rf build", cwd: "/home/me/project", in: "wsl:archlinux" })).toEqual({
+            tool: "run_command",
+            kind: "command",
+            commandLine: "rm -rf build",
+            cwd: "/home/me/project",
+            in: "wsl:archlinux",
+        });
+        expect(read("app_start", { program: "notepad", cwd: "C:\\work", in: "wsl" })).toEqual({ tool: "app_start", kind: "app-launch", commandLine: "notepad", cwd: "C:\\work" });
+    });
+
+    test("a blank one, or one of the wrong type, reads as none named", () => {
+        expect(read("run_command", { command: "ls", cwd: " ", in: 3 })).toEqual({ tool: "run_command", kind: "command", commandLine: "ls" });
+    });
+});
+
 describe("app_start", () => {
     test("a program given arguments is a command by another door, whatever the program is", () => {
         expect(read("app_start", { program: "powershell", args: ["-NoProfile", "-c", "Remove-Item -Recurse C:\\Users\\me"] })).toEqual({

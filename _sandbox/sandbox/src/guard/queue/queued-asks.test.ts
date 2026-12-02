@@ -1,5 +1,5 @@
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
-import { QUEUED_TEXT_MAX } from "@intentic/sandbox-contract/schemas/queued-need";
+import { QUEUED_TEXT_MAX, QUEUED_WHERE_MAX } from "@intentic/sandbox-contract/schemas/queued-need";
 import { waitFor } from "@intentic/testing/bun";
 import { createQueuedAsks, type QueuedCall, type QueuedRaise } from "./queued-asks.js";
 import { queuedNeedsHarness } from "./queued-needs.testing.js";
@@ -123,6 +123,22 @@ test("a call longer than a need holds is clipped for the card, and still found a
     expect(need?.subject.kind === "queued" && need.subject.call.gate === "device-command" ? need.subject.call.program.length : 0).toBe(QUEUED_TEXT_MAX);
     expect(await asks.queue(callOf(long), () => raise(long))).toMatch(/^queued: /);
     expect(await h.all()).toHaveLength(1);
+});
+
+test("a folder longer than a need holds is clipped for the card, which says so", async () => {
+    const asks = createQueuedAsks(h.queue);
+    const deep = `/${"d".repeat(QUEUED_WHERE_MAX)}`;
+    await asks.queue(callOf(), () => ({ ...raise(), subject: { ...raise().subject, call: { gate: "device-command", device: "rog", program: COMMAND, how: "command", cwd: deep } } }));
+    const [need] = await h.all();
+    expect(need?.subject).toMatchObject({ kind: "queued", clipped: true });
+    expect(need?.subject.kind === "queued" && need.subject.call.gate === "device-command" ? need.subject.call.cwd?.length : 0).toBe(QUEUED_WHERE_MAX);
+});
+
+test("the yes's wake names the folder and environment beside the command, so the same call can be made again", () => {
+    const words = callWords({ gate: "device-command", device: "rog", program: COMMAND, how: "command", admin: true, cwd: "C:\\Users\\me", in: "windows" });
+    expect(words.again).toBe(
+        'Run it now with exactly the same call: the same tool, the same command and the same arguments, admin: true, cwd: "C:\\Users\\me" and in: "windows" included.',
+    );
 });
 
 test("words the agent reads: queued as a need, nothing ran, not to retry or go around it, and that the turn may end", () => {

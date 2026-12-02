@@ -23,6 +23,10 @@ export interface ProgramReading {
     readonly kind: ProgramKind;
     /** The command line as a shell would read it. */
     readonly commandLine: string;
+    /** The folder it runs in, where the call names one: `cwd` on run_command and app_start. */
+    readonly cwd?: string;
+    /** The environment on that computer it runs in, where the call names one: run_command's `in` (`wsl:<distro>`, or `windows` from inside a distro). */
+    readonly in?: string;
 }
 
 // The fields of every tool in the table below. One that is the wrong type reads as absent rather than failing the
@@ -36,6 +40,8 @@ export const ProgramArgumentsSchema = z.looseObject({
     action: z.string().optional().catch(undefined),
     text: z.string().optional().catch(undefined),
     value: z.string().optional().catch(undefined),
+    cwd: z.string().optional().catch(undefined),
+    in: z.string().optional().catch(undefined),
 });
 export type ProgramArguments = z.infer<typeof ProgramArgumentsSchema>;
 
@@ -50,6 +56,25 @@ interface ProgramCarrier extends CarrierReading {
 }
 
 const present = (value: string | undefined): string | undefined => (value === undefined || value.trim() === "" ? undefined : value);
+
+// Where a program runs, as its call names it: the folder, and on run_command the environment. Read for the owner's card
+// (a queued device call shows both, since its yes is kept for the call with exactly these), never for the classifier.
+interface ProgramPlace {
+    cwd?: string;
+    in?: string;
+}
+const placeOf = (args: ProgramArguments, environments: boolean): ProgramPlace => {
+    const place: ProgramPlace = {};
+    const cwd = present(args.cwd);
+    if (cwd !== undefined) {
+        place.cwd = cwd;
+    }
+    const environment = environments ? present(args.in) : undefined;
+    if (environment !== undefined) {
+        place.in = environment;
+    }
+    return place;
+};
 
 // A program by the name it is known by (`rm`, `powershell`), not the path or the `.exe` it was started through.
 const programName = (program: string): string => (program.split(/[/\\]/).at(-1) ?? program).replace(/\.exe$/i, "");
@@ -84,9 +109,9 @@ const typedBy = (action: string, field: "text" | "value"): CarrierReading => ({
 const CARRIERS = {
     run_command: {
         carries: "command",
-        read: ({ command }) => {
-            const line = present(command);
-            return line === undefined ? undefined : { kind: "command", commandLine: line };
+        read: (args) => {
+            const line = present(args.command);
+            return line === undefined ? undefined : { kind: "command", commandLine: line, ...placeOf(args, true) };
         },
     },
     android_shell: {
@@ -101,14 +126,15 @@ const CARRIERS = {
     },
     app_start: {
         carries: "program and args",
-        read: ({ program, args }) => {
-            const started = present(program);
+        read: (call) => {
+            const started = present(call.program);
             if (started === undefined) {
                 return undefined;
             }
+            const args = call.args ?? [];
             // With nothing to interpret it is a launch; with arguments it is a command by another door, whatever the
             // program is: `rm -rf ~`, `curl … | sh` and `powershell -c …` read the same here as in run_command.
-            return { kind: args === undefined || args.length === 0 ? "app-launch" : "command", commandLine: commandLineOf(started, args ?? []) };
+            return { kind: args.length === 0 ? "app-launch" : "command", commandLine: commandLineOf(started, args), ...placeOf(call, false) };
         },
     },
     open: {

@@ -14,16 +14,25 @@ export interface CallWords extends WakeWords {
     readonly another: string;
 }
 
+// The arguments beside the command that the yes is also kept for, spelled as the call gave them, so a conversation woken
+// after its context was compacted can still make exactly the same call.
+const deviceArguments = (call: Extract<QueuedCall, { gate: "device-command" }>): readonly string[] => [
+    ...(call.admin === true ? ["admin: true"] : []),
+    ...(call.cwd === undefined ? [] : [`cwd: "${call.cwd}"`]),
+    ...(call.in === undefined ? [] : [`in: "${call.in}"`]),
+];
+
 const deviceWords = (call: Extract<QueuedCall, { gate: "device-command" }>): CallWords => {
     const typed = call.how === "typed";
     const admin = call.admin === true;
+    const named = deviceArguments(call);
     return {
         doing: `${typed ? "typing this" : admin ? "running this as administrator" : "running this"} on "${call.device}"`,
         call: call.program,
         notYet: `It has not ${typed ? "been typed" : "run"} yet`,
         again: typed
             ? "Type it now with exactly the same call: the same tool and exactly the same text."
-            : `Run it now with exactly the same call: the same tool, the same command and the same arguments${admin ? ", admin: true included" : ""}.`,
+            : `Run it now with exactly the same call: the same tool, the same command and the same arguments${named.length === 0 ? "" : `, ${both(named)} included`}.`,
         declinedSo: `it did not ${typed ? "get typed" : "run"}`,
         refrain: "Do not run it or anything that does the same thing.",
         another: `${typed ? "type" : "run"} a different command to do the same thing`,

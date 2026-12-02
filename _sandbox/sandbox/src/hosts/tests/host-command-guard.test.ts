@@ -666,6 +666,17 @@ describe("the owner's guardrails", () => {
         expect(await queued.all()).toHaveLength(3);
     });
 
+    it("a queued delete's need shows the folder and environment it would run in, and its yes wakes the agent with both", async () => {
+        await setGuardrails(COMFORT);
+        taint("a fetched web page");
+        const sent = { command: ASKED.command, cwd: "/home/me/project", in: "wsl:archlinux" };
+        await judgeHostCommand(services, guards, { ...ASKED, cwd: sent.cwd, in: sent.in, exact: exactCall("run_command", sent) });
+        const [need] = await queued.all();
+        expect(need?.subject).toMatchObject({ kind: "queued", call: { gate: "device-command", program: ASKED.command, cwd: "/home/me/project", in: "wsl:archlinux" } });
+        await queued.approve(need?.id ?? "");
+        expect(queued.woken[0]?.prompt).toContain('the same command and the same arguments, cwd: "/home/me/project" and in: "wsl:archlinux" included.');
+    });
+
     it("a tainted turn's commands that delete nothing go ahead in Comfort", async () => {
         await setGuardrails(COMFORT);
         taint("a fetched web page");

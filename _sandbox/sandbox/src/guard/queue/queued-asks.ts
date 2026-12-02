@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Need, QueuedCall as ShownCall, QueuedGate, QueuedNeed } from "@intentic/sandbox-contract/schemas/needs";
-import { QUEUED_TEXT_MAX, QueuedNeedSchema } from "@intentic/sandbox-contract/schemas/queued-need";
+import { QUEUED_TEXT_MAX, QUEUED_WHERE_MAX, QueuedNeedSchema } from "@intentic/sandbox-contract/schemas/queued-need";
 import { opt } from "../../opt.js";
 import { callWords, declinedWords, queuedWords } from "./queued-words.js";
 
@@ -124,7 +124,13 @@ const shownOf = (call: ShownCall): ShownCall => {
     const text = (value: string): string => clip(value, QUEUED_TEXT_MAX);
     switch (call.gate) {
         case "device-command":
-            return { ...call, device: clip(call.device, 200), program: text(call.program) };
+            return {
+                ...call,
+                device: clip(call.device, 200),
+                program: text(call.program),
+                ...opt("cwd", call.cwd === undefined ? undefined : clip(call.cwd, QUEUED_WHERE_MAX)),
+                ...opt("in", call.in === undefined ? undefined : clip(call.in, 200)),
+            };
         case "secret-send":
             return {
                 ...call,
@@ -153,7 +159,12 @@ const shownOf = (call: ShownCall): ShownCall => {
 const carried = (drafted: QueuedRaise["subject"], key: string): QueuedNeed => {
     const call = drafted.call;
     const long = (text: string | undefined): boolean => text !== undefined && text.length > QUEUED_TEXT_MAX;
-    const clipped = call.gate === "device-command" ? long(call.program) : call.gate === "payment" ? false : long(call.text);
+    const clipped =
+        call.gate === "device-command"
+            ? long(call.program) || (call.cwd !== undefined && call.cwd.length > QUEUED_WHERE_MAX)
+            : call.gate === "payment"
+              ? false
+              : long(call.text);
     return QueuedNeedSchema.parse({
         ...drafted,
         kind: "queued",

@@ -19,7 +19,7 @@ export const queuedDelete = (now: number): Need => ({
     conversationId: AWAITING_AGENT_ID,
     subject: {
         kind: `queued`,
-        call: { gate: `device-command`, device: `ada-air`, program: `rm -rf ~/Library/Caches/ms-playwright`, how: `command` },
+        call: { gate: `device-command`, device: `ada-air`, program: `rm -rf ms-playwright`, how: `command`, cwd: `/Users/ada/Library/Caches` },
         useCase: `devices.commands`,
         item: `ada-air`,
         source: `outside`,

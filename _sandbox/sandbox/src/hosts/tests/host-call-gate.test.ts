@@ -181,6 +181,29 @@ describe("a program started by another door than run_command", () => {
     });
 });
 
+describe("where a program runs", () => {
+    it("is put to the command judge as the call named it: the folder, and on run_command the environment", async () => {
+        const places: [string | undefined, string | undefined][] = [];
+        const placing = hostCallGate(services, guards, {
+            ...judges,
+            command: async (_services, _guards, input) => {
+                places.push([input.cwd, input.in]);
+                return undefined;
+            },
+        });
+        const run = (name: string, args: Record<string, unknown>) => placing(toolCall(name, args), { id: MACHINE, conversationId: CONVERSATION });
+        await run("run_command", { command: "rm -rf build", cwd: "/home/me/project", in: "wsl:archlinux" });
+        // app_start takes no environment, so one beside it changes nothing the device runs and is not shown.
+        await run("app_start", { program: "powershell", args: ["-c", "Remove-Item build"], cwd: "C:\\work", in: "wsl:archlinux" });
+        await run("run_command", { command: "rm -rf build", cwd: " " });
+        expect(places).toEqual([
+            ["/home/me/project", "wsl:archlinux"],
+            ["C:\\work", undefined],
+            [undefined, undefined],
+        ]);
+    });
+});
+
 describe("the exact call a yes is kept for", () => {
     it("is the tool and every argument as sent but the agent's case and the sandbox's grant, in one spelling", async () => {
         const exacts: (string | undefined)[] = [];

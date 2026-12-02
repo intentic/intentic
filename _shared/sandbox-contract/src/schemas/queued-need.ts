@@ -11,6 +11,9 @@ import { GuardrailSourceSchema, GuardrailUseCaseSchema } from "./guardrails.js";
 // whole call, so only the exact call collects the yes.
 export const QUEUED_TEXT_MAX = 20_000;
 
+// The longest folder a device call's need carries. A longer one is clipped for the card, which then says so (`clipped`).
+export const QUEUED_WHERE_MAX = 1_000;
+
 export const QUEUED_GATES = ["device-command", "secret-send", "outward", "payment"] as const;
 export const QueuedGateSchema = z
     .enum(QUEUED_GATES)
@@ -31,6 +34,16 @@ const DeviceCallSchema = z.object({
             "How the call carries it: a command for the computer's shell, one for the shell of the phone attached to it, an application, URL or document started, or text typed where a terminal could run it.",
         ),
     admin: z.boolean().optional().describe("It would run as administrator."),
+    cwd: z
+        .string()
+        .max(QUEUED_WHERE_MAX)
+        .optional()
+        .describe("The folder it would run in, as the call named it. Absent where the call named none, so it runs in the tool's default folder."),
+    in: z
+        .string()
+        .max(200)
+        .optional()
+        .describe('The environment on that computer it would run in, as the call named it: `wsl` or `wsl:<distro>` on a Windows PC, `windows` from inside a WSL distro. Absent for the computer itself.'),
 });
 
 const SecretSendCallSchema = z.object({
@@ -69,7 +82,7 @@ export type QueuedCall = z.infer<typeof QueuedCallSchema>;
 export const QueuedNeedSchema = z.object({
     kind: z.literal("queued"),
     call: QueuedCallSchema,
-    clipped: z.boolean().optional().describe("The call's text was longer than a need carries, so the card shows its head."),
+    clipped: z.boolean().optional().describe("The call's text, or a device call's folder, was longer than a need carries, so the card shows its head."),
     useCase: GuardrailUseCaseSchema.describe("The guardrail use case whose answer queued it."),
     item: z
         .string()

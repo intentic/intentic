@@ -337,6 +337,10 @@ interface HostCommandInput {
     readonly kind: ProgramKind;
     // Present on run_command's `admin: true`: asked every time, whatever the judge makes of the command.
     readonly admin?: AdminAsk;
+    // Where it runs, as the call named it (policy/device-programs.ts): the folder, and the environment on that computer
+    // (a WSL distro, or Windows from inside one). A queued need shows both, since its yes is kept for exactly these.
+    readonly cwd?: string;
+    readonly in?: string;
     // The call as the device would run it (host-call-gate.ts `exactCall`): its tool and every argument but the agent's
     // case and the sandbox's grant. Part of the key a card's or a queued need's yes is kept under, so the same command
     // with another working directory, environment, phone or window is decided afresh, never run on that yes.
@@ -350,6 +354,8 @@ const deviceCall = (input: HostCommandInput): ShownCall => ({
     program: input.command,
     how: input.kind,
     ...opt("admin", input.admin === undefined ? undefined : true),
+    ...opt("cwd", input.cwd),
+    ...opt("in", input.in),
 });
 
 // The exact call within its conversation, as the asked registry and the queued needs each hold it. A standing yes
