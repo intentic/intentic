@@ -141,8 +141,10 @@ test("a conversation that began while the folder's repo was unborn takes it in o
     const workspace = workspacePaths(work);
     const folder = join(work, PROJECT);
     await ensureRootRepo(workspace, historyRoot);
-    // An older sandbox's boot: the folder made a repo and never committed.
+    // An older sandbox's boot: the folder made a repo and never committed what file sync had delivered. (An empty
+    // folder would be given a first commit by the composition itself, first-commit.ts.)
     await gitInit(folder, repoGitDir(historyRoot, PROJECT));
+    await writeFile(join(folder, "README.md"), "# urzednik\n");
     await syncRootExcludes(historyRoot, [PROJECT]);
     await commitRootBaseline(workspace);
     const worktrees = createAgentWorktrees({
@@ -158,7 +160,6 @@ test("a conversation that began while the folder's repo was unborn takes it in o
     // What its agent wrote where the folder should have been: in no checkout, so on no branch.
     await mkdir(join(worktrees.worktreeDir("c1", "root"), PROJECT, "material"), { recursive: true });
     await writeFile(join(worktrees.worktreeDir("c1", "root"), PROJECT, "material", "lesson-01.md"), "# Lesson 1\n");
-    await writeFile(join(folder, "README.md"), "# urzednik\n");
 
     // This sandbox's boot gives the repo its HEAD, and the conversation's next turn composes it.
     expect(await ensureProjectRepo(workspace, historyRoot, PROJECT)).toBe("first commit taken");
@@ -201,6 +202,8 @@ test("the turn is told up front which folders no checkout can carry, and why", a
     const historyRoot = join(base, "history");
     await ensureRootRepo(workspacePaths(work), historyRoot);
     await gitInit(join(work, PROJECT), repoGitDir(historyRoot, PROJECT));
+    // A file of the owner's in it: an empty folder would be given its first commit when the checkout is composed.
+    await writeFile(join(work, PROJECT, "README.md"), "# urzednik\n");
     const services = unstubbed<Services>("services", {
         agents: unstubbed<Services["agents"]>("agents", { entry: () => undefined }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root: work }),

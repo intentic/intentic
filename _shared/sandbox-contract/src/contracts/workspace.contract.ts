@@ -326,7 +326,8 @@ export const workspaceContract = {
             method: "POST",
             path: "/workspace/repos",
             summary: "Clone a repo in",
-            description: "Clones a repository into the workspace beside the others, using whatever forge credentials the sandbox already holds.",
+            description:
+                "Clones a repository into the workspace beside the others, using whatever forge credentials the sandbox already holds. A clone of an empty repository gets one empty commit, so agents have something to branch from.",
         })
         .input(CloneRepoSchema)
         .output(CloneResultSchema),

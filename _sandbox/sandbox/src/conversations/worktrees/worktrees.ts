@@ -8,6 +8,7 @@ import type { Logger } from "pino";
 import { checkedOutBranch, commonDirOf, gitDirOf, headBranchIn } from "../../store/git/git-dir.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { convergeJoinedRepo } from "../../git/remote/repo-git-dirs.js";
+import { bornIfEmpty } from "../../git/remote/first-commit.js";
 import { mainLineRev } from "../../git/main-line-tip.js";
 import { reserveCompositionSpace, selectedComposition } from "./composition-space.js";
 import type { HistorySpace } from "../../system/resources/storage/checkout-space.js";
@@ -242,9 +243,12 @@ export const createAgentWorktrees = (
 
     // Main's line for a new composition (main-line-tip.ts), undefined to leave the repo out: an unborn HEAD has nothing
     // to branch from, and a repo git cannot read (a `.git` pointer to nothing) must not stop the rest of the workspace's.
+    // An unborn repo with nothing in its folder (a clone of an empty remote) is first given an empty commit to branch
+    // from (first-commit.ts), so it joins rather than waiting on the owner to commit by hand.
     const composableHead = async (repo: string): Promise<string | undefined> => {
         try {
-            const head = await verifiedSha(mainDir(repo), await mainLineRev(mainDir(repo), git));
+            const read = async (): Promise<string | undefined> => verifiedSha(mainDir(repo), await mainLineRev(mainDir(repo), git));
+            const head = (await read()) ?? (repo !== "root" && (await bornIfEmpty(mainDir(repo), repo, git)) ? await read() : undefined);
             if (head === undefined) {
                 logger.warn({ repo }, "agents: unborn HEAD, repo excluded from worktree composition");
             }

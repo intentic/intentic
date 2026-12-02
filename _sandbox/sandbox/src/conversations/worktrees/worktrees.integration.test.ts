@@ -745,14 +745,31 @@ test("remove drops a parked agent's commits, not just its branch", async () => {
     expect(await sh(join(work, "intent"), "for-each-ref", "--format=%(refname)", "refs/agent/")).toBe("");
 });
 
-test("an unborn-HEAD repo is excluded from the composition", async () => {
+test("an unborn-HEAD repo with files of its own is excluded from the composition", async () => {
+    const { work, historyRoot, worktrees } = await setup();
+    const unborn = join(work, "unborn-repo");
+    await gitInit(unborn, repoGitDir(historyRoot, "unborn-repo"));
+    await writeFile(join(unborn, "draft.txt"), "the owner's to commit\n");
+
+    const conversation = await worktrees.ensure("c1", []);
+    expect(conversation.repos.map((repo) => repo.repo)).not.toContain("unborn-repo");
+    expect(existsSync(join(conversation.cwd, "unborn-repo"))).toBe(false);
+    // Nothing was committed for the owner.
+    await expect(sh(unborn, "rev-parse", "-q", "--verify", "HEAD")).rejects.toThrow();
+});
+
+// A clone of an empty remote: nothing in the folder but `.git`, so it is given an empty first commit to branch from
+// (first-commit.ts) and joins at once, rather than waiting on the owner to commit by hand.
+test("an empty unborn repo is given a first commit and joins the composition", async () => {
     const { work, historyRoot, worktrees } = await setup();
     const empty = join(work, "empty-repo");
     await gitInit(empty, repoGitDir(historyRoot, "empty-repo"));
 
     const conversation = await worktrees.ensure("c1", []);
-    expect(conversation.repos.map((repo) => repo.repo)).not.toContain("empty-repo");
-    expect(existsSync(join(conversation.cwd, "empty-repo"))).toBe(false);
+    expect(conversation.repos.map((repo) => repo.repo)).toContain("empty-repo");
+    expect(await sh(empty, "log", "--format=%s", "HEAD")).toBe("Start empty-repo");
+    expect(await sh(empty, "ls-tree", "HEAD")).toBe("");
+    expect(existsSync(join(conversation.cwd, "empty-repo"))).toBe(true);
 });
 
 // `.intentic/config` is tracked by the root repo and checked out here like any file. The untracked state-dir groups
@@ -890,10 +907,10 @@ test("a repo still unborn stays out, and joins on the turn after its first commi
     const created = await worktrees.ensure("c1", []);
     const later = join(work, "later");
     await gitInit(later, repoGitDir(join(work, "..", "history"), "later"));
+    await writeFile(join(later, "a.txt"), "a\n");
 
     expect((await worktrees.ensure("c1", created.repos)).repos).toEqual(created.repos);
 
-    await writeFile(join(later, "a.txt"), "a\n");
     await sh(later, "add", "-A");
     await sh(later, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "first");
     expect((await worktrees.ensure("c1", created.repos)).repos.map(({ repo }) => repo)).toContain("later");

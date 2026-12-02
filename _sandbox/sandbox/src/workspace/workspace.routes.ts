@@ -12,6 +12,7 @@ import type { OrpcContext } from "../app-env.js";
 import { AGENT_GIT_AUTHOR } from "../git-identity.js";
 import { freeGitDirFor } from "./layout/git-dir-owners.js";
 import { repoGitDir, syncRootExcludes } from "./layout/git-layout.js";
+import { bornIfEmpty } from "../git/remote/first-commit.js";
 import { cachedScheme } from "../ports/port-probe.js";
 import { shellQuote } from "@intentic/sandbox-run/quote";
 import { appPanelKey, buildAppSpec, repoApps } from "./layout/app-previews.js";
@@ -337,6 +338,9 @@ export const createWorkspaceRoutes = (services: Services) => {
                 ...(input.branch !== undefined ? { branch: input.branch } : {}),
                 separateGitDir: repoGitDir(services.config.historyRoot, input.name),
             });
+            // A clone of an empty remote has no commit for a conversation to branch from: it gets an empty one, as a
+            // new repo gets its README commit below, so agents can work in it from the next turn.
+            await bornIfEmpty(join(services.workspace.root, input.name), input.name);
             services.history.notifyUserWrite();
             return { name: input.name, path: input.name };
         }),

@@ -9,6 +9,7 @@ import type { Services } from "../../composition.js";
 import { discoverRepos } from "../../workspace/layout/repo-discovery.js";
 import { fencedComposition } from "../../conversations/worktrees/worktree-cone.js";
 import { headSha } from "../../git/changes/changes.js";
+import { isEmptyUnborn } from "../../git/remote/first-commit.js";
 import { conversationFence } from "../../areas/area-scope.js";
 import { checkpointWorktree } from "../checkpoints/checkpoint-worktree.js";
 import { contextNote, outsideCheckoutNote, withBranchNote } from "./context-note.js";
@@ -178,14 +179,15 @@ export const contextNoteIfDue = (
 };
 
 // Live repos no checkout can carry, by why (context-note.ts outsideCheckoutNote). A repo git cannot read is said as
-// such rather than failing the note.
+// such rather than failing the note. An unborn repo with an empty folder is not among them: composing the checkout gives
+// it a first commit (first-commit.ts), and this note is read before that runs.
 const uncomposable = async (root: string, live: readonly string[]): Promise<{ unborn: string[]; unreadable: string[] }> => {
     const unborn: string[] = [];
     const unreadable: string[] = [];
     for (const repo of live) {
         try {
             // one short read per nested repo, a handful at most
-            if ((await headSha(join(root, repo))) === undefined) {
+            if ((await headSha(join(root, repo))) === undefined && !(await isEmptyUnborn(join(root, repo)))) {
                 unborn.push(repo);
             }
         } catch {
