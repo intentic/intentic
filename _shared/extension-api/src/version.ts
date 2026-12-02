@@ -200,4 +200,7 @@
 // `version` (a 503, retried, where `malformed` dropped it at once), and the queued `S2sMessageSendOutcomeSchema` an
 // optional `first`, what an agent's send came to on its first attempt. Additive for a reader: a new enum member and an
 // optional field. The recorded surface's s2s schemas digest moves.
+// 2.61.0 also words the agent settings' `proceedWithoutAsking` override after the guardrails (docs/architecture/guardrails.md),
+// which now decide it sandbox-wide: `.../schemas/agent` changes a field's description and nothing else. No name, field
+// or type moves. The recorded surface's agent schemas digest moves.
 export const extensionApiVersion = "2.61.0";
