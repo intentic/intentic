@@ -7214,6 +7214,7 @@
             "suggestedNote": "Folgt Ihren Konten, bis es bearbeitet wird",
             "nothingToSuggest": "Verbinden Sie ein Konto, dann füllt sich das von selbst.",
             "addModelsThenJobs": "Fügen Sie Modelle hinzu und ziehen Sie dann Aufgaben hierher.",
+            "addModel": "Modell hinzufügen",
             "addModelTo": "Modell zu {name} hinzufügen",
             "rename": "Umbenennen",
             "useSuggested": "Vorgeschlagene Modelle verwenden",

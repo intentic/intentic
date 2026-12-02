@@ -2,8 +2,8 @@
 import { ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 
-// Shared trigger for the three pinned-model lists in Sandbox > Agent > Models, styled via the ui.inputSm recipe so all
-// three stay identical. Emits its own element rather than a ref, since the page-owned picker overlay anchors to it; the
+// The add trigger of a role's pinned-model list (RoleForm), styled via the ui.inputSm recipe so it sits among the form's
+// other fields. A setup's card adds with a plain button instead, since a field there read as a form to fill. Emits its own element rather than a ref, since the page-owned picker overlay anchors to it; the
 // trigger narrows on a phone so the row's own text yields space instead of squeezing the button unclickable.
 const t = useT();
 

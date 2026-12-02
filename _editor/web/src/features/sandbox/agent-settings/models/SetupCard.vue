@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { ModelRole } from "@intentic/sandbox-contract/models/model-roles";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
-import { type ActionItem, InlineRename, OverflowActions, StatusBadge } from "@intentic/ui";
+import { type ActionItem, Button, InlineRename, OverflowActions } from "@intentic/ui";
 import { computed, inject, onMounted, useTemplateRef, watch } from "vue";
-import AddModelButton from "./AddModelButton.vue";
 import JobChip from "./JobChip.vue";
 import { JOB_STATE } from "./jobState";
 import { type PinnedList, pinKnobSummary, pinnedList } from "./modelPinList";
@@ -124,8 +123,10 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
 </script>
 
 <template>
-    <section class="flex flex-col gap-3 rounded-xl bg-card p-3 shadow-sm" :aria-label="name">
-        <header class="flex min-h-7 items-center gap-2">
+    <!-- One surface per setup, and nothing boxed inside it: the models are plain rows, the jobs are chips straight on the
+         card. Text weight and spacing tell them apart, so the card reads as one thing rather than four nested ones. -->
+    <section class="flex flex-col gap-3 rounded-xl bg-card px-4 py-3 shadow-sm" :aria-label="name">
+        <header class="flex min-h-8 items-center gap-2">
             <h3 class="flex min-w-0 text-sm font-medium text-content">
                 <InlineRename
                     ref="nameField"
@@ -140,25 +141,34 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
             <span v-if="setup.preset !== undefined && setup.name !== undefined" class="truncate text-2xs text-subtle">{{
                 t(`sandbox.agentModels.presetWas`, { preset: setupName({ preset: setup.preset, name: undefined }) })
             }}</span>
-            <StatusBadge
+            <!-- A quiet word, not a tinted badge: on a fresh sandbox every preset is suggested, and three blue pills down the
+                 page said nothing a reader had to act on. -->
+            <span
                 v-if="setup.derived && setup.pins.length > 0"
-                size="xs"
-                variant="info"
-                :label="t(`sandbox.agentModels.suggested`)"
+                class="cursor-help truncate text-2xs text-subtle"
                 v-tooltip.top="{ title: t(`sandbox.agentModels.suggested`), note: t(`sandbox.agentModels.suggestedNote`) }"
-            />
+                >{{ t(`sandbox.agentModels.suggested`) }}</span
+            >
             <div class="ml-auto flex shrink-0 items-center gap-1">
-                <AddModelButton
-                    :label="t(`sandbox.agentModels.addModelTo`, { name })"
+                <!-- An action, drawn as one: a select-shaped field read as a form waiting to be filled on every card. -->
+                <Button
+                    size="small"
+                    tier="boring"
+                    :label="t(`sandbox.agentModels.addModel`)"
+                    :aria-label="t(`sandbox.agentModels.addModelTo`, { name })"
+                    aria-haspopup="listbox"
                     :disabled="disabled"
-                    @open="(anchor: HTMLElement) => emit(`open`, list, undefined, anchor)"
-                />
+                    @click="(event: MouseEvent) => emit(`open`, list, undefined, event.currentTarget as HTMLElement)"
+                >
+                    <template #icon><Icon name="plus" /></template>
+                </Button>
                 <OverflowActions :actions="actions" :header="name" />
             </div>
         </header>
 
         <ModelPinList
             v-if="setup.pins.length > 0"
+            bare
             :entries="list.entries.value"
             :note-thinking="list.helperJobs"
             @promote="list.promote"
@@ -167,12 +177,12 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
         />
         <p v-else-if="emptyNote !== undefined" class="text-2xs text-subtle">{{ emptyNote }}</p>
 
-        <!-- The drop zone: the jobs on this setup, and where a dragged one lands. Outlined only while a job is in flight,
-             so at rest it reads as the card's own content rather than a box waiting for something. -->
+        <!-- The drop zone: the jobs on this setup, and where a dragged one lands. Drawn only while a job is in flight; at
+             rest the chips sit on the card itself, pulled out by the zone's own padding so they line up with the rows. -->
         <div
             :data-setup-drop="setup.id"
-            class="flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-dashed p-2 transition-colors"
-            :class="over ? `border-link bg-link/10` : dropping ? `border-line` : `border-transparent bg-canvas/60`"
+            class="-mx-2 flex min-h-10 flex-wrap items-center gap-1.5 rounded-lg border border-dashed p-2 transition-colors"
+            :class="over ? `border-link bg-link/10` : dropping ? `border-line` : `border-transparent`"
         >
             <ul v-if="setup.roles.length > 0" class="contents" :aria-label="zoneLabel">
                 <li v-for="role in setup.roles" :id="`model-job-${role}`" :key="role">
@@ -185,7 +195,7 @@ const zoneLabel = computed(() => t(`sandbox.agentModels.jobsOn`, { name: name.va
                     />
                 </li>
             </ul>
-            <span v-else class="px-1 text-2xs text-subtle">{{ t(`sandbox.agentModels.dropJobsHere`) }}</span>
+            <span v-else class="text-2xs text-subtle">{{ t(`sandbox.agentModels.dropJobsHere`) }}</span>
         </div>
     </section>
 </template>

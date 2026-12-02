@@ -6525,6 +6525,7 @@
             "suggestedNote": "Śledzi konta, dopóki nie edytujesz",
             "nothingToSuggest": "Połącz konto, a ta lista uzupełni się sama.",
             "addModelsThenJobs": "Dodaj modele, potem przeciągnij tu zadania.",
+            "addModel": "Dodaj model",
             "addModelTo": "Dodaj model do: {name}",
             "rename": "Zmień nazwę",
             "useSuggested": "Użyj sugerowanych modeli",

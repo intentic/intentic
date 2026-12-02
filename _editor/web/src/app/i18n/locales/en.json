@@ -7214,6 +7214,7 @@
             "suggestedNote": "Follows your accounts until edited",
             "nothingToSuggest": "Connect an account and this fills itself in.",
             "addModelsThenJobs": "Add models, then drag jobs here.",
+            "addModel": "Add model",
             "addModelTo": "Add a model to {name}",
             "rename": "Rename",
             "useSuggested": "Use suggested models",

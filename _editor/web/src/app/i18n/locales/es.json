@@ -7214,6 +7214,7 @@
             "suggestedNote": "Sigue a tus cuentas hasta que la edites",
             "nothingToSuggest": "Conecta una cuenta y esto se rellena solo.",
             "addModelsThenJobs": "Añade modelos y luego arrastra tareas aquí.",
+            "addModel": "Añadir modelo",
             "addModelTo": "Añadir un modelo a {name}",
             "rename": "Cambiar nombre",
             "useSuggested": "Usar los modelos sugeridos",

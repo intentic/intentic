@@ -13,11 +13,14 @@ import { modelsPath } from "../../../../lib/routes/modelsPath";
 
 const t = useT();
 
-const { entries, noteThinking = false } = defineProps<{
+const { entries, noteThinking = false, bare = false } = defineProps<{
     // As written, not resolved: a disconnected pin still shows, greyed. `detail` names how it runs, if set.
     entries: readonly (DescribedPin & { readonly key: string; readonly index: number; readonly detail?: string | undefined })[];
     // Flags a reasoning pin, meaningful for one-shot jobs where the added latency matters; noise for a session.
     noteThinking?: boolean;
+    // Rows drawn straight on the surface they sit on (a setup's card), a wash only under the pointer. Off, each row is
+    // its own outlined field, as it reads among a form's other fields.
+    bare?: boolean;
 }>();
 const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, HTMLElement] }>();
 </script>
@@ -28,12 +31,12 @@ const emit = defineEmits<{ promote: [number]; remove: [number]; edit: [number, H
              its owner meant to replace. Said on hover over the rank numbers rather than as a caption, which repeated the same
              sentence over every list on the page; screen readers still get it once per list. -->
         <p v-if="entries.length > 1" class="sr-only">{{ t(`sandbox.modelPinList.triedInOrder`) }}</p>
-        <ol class="flex flex-col gap-1">
+        <ol class="flex flex-col" :class="bare ? `gap-0.5` : `gap-1`">
             <li
                 v-for="entry in entries"
                 :key="entry.key"
-                class="flex items-center gap-2 rounded-md border border-line bg-canvas px-2 py-1 text-xs"
-                :class="entry.ready ? `text-content` : `text-subtle`"
+                class="flex items-center gap-2 rounded-md px-2 py-1 text-xs"
+                :class="[entry.ready ? `text-content` : `text-subtle`, bare ? `-mx-2 transition-colors hover:bg-overlay` : `border border-line bg-canvas`]"
             >
                 <span
                     class="w-3 shrink-0 text-2xs tabular-nums text-subtle"
