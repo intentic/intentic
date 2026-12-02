@@ -26,7 +26,7 @@ const clientOver = (authDir: string) => {
     stubGlobal("fetch", jest.fn().mockRejectedValue(new Error("fetch failed")));
     return createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir,
         usageStore: memoryStore(),
@@ -109,7 +109,7 @@ test("judges the credential a sign-in just wrote, before the proxy's listing cat
     );
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir,
         usageStore: memoryStore(),

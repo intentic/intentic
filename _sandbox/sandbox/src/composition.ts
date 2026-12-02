@@ -18,7 +18,7 @@ import { piSpawner } from "./runtimes/pi/pi-rpc.js";
 import { probePiAgent } from "./runtimes/pi/pi-probe.js";
 import { activityLogDocument, type ActivityStore, fileActivityStore } from "./activity/activity-store.js";
 import { type AuditService, auditServiceOf } from "./audit/audit-service.js";
-import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach } from "./agent/providers/translator.js";
+import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementKey, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach } from "./agent/providers/translator.js";
 import { fileWorkflowRunsStore, fileWorkflowsStore, workflowRunsDocument, workflowsDocument } from "./workflows/workflows-store.js";
 import { createTrialService, type TrialService } from "./trial/trial.js";
 import { withTrialEndpoint } from "./trial/trial-endpoint.js";
@@ -268,7 +268,7 @@ const createProviderAreas = (config: Config, logger: Logger, authRoot: string, w
     const answers = fileAnswerWatch(join(config.historyRoot, providerAnswersDocument.path), logger);
     const cliProxy = createCliProxyClient({
         managementUrl: cliProxyManagementUrl(config),
-        token: config.translator.token,
+        managementKey: cliProxyManagementKey(),
         configPath: cliProxyConfigPath(config),
         // The credential store the proxy reads, so the connection list survives a proxy that isn't answering yet.
         authDir: cliProxyAuthDir(authRoot),

@@ -104,6 +104,6 @@ export const syncEndpointCompat = async (services: Services): Promise<void> => {
         return undefined;
     });
     if (response !== undefined && !response.ok) {
-        services.logger.warn({ status: response.status }, "translator: endpoint sync rejected");
+        services.logger.warn({ status: response.status, reason: response.reason }, "translator: endpoint sync rejected");
     }
 };

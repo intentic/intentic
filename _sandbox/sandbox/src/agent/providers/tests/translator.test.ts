@@ -9,7 +9,7 @@ import {
 } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import { type FleetCapacity, fleetCapacity } from "@intentic/sandbox-contract/models/plan-pools";
 import { stubGlobal, unstubAllGlobals } from "@intentic/testing/bun";
-import { type CliProxyClient, createCliProxyClient, renderConfig, TRANSLATOR_BINARY_MISSING } from "../translator.js";
+import { type CliProxyClient, cliProxyManagementKey, createCliProxyClient, renderConfig, TRANSLATOR_BINARY_MISSING } from "../translator.js";
 
 // In-memory account-usage store every client in this file shares; `accounts` reads it on every call.
 const memoryStore = () => {
@@ -31,7 +31,7 @@ const memoryStore = () => {
 // Asserted on the rendered config, since the retry walk runs inside a separate binary that reads it; a missing key
 // unmarshals to Go's zero, i.e. unbounded.
 test("bounds how many accounts one request may be retried on", () => {
-    const config = renderConfig({ port: 8789, authDir: "/agent-auth/cliproxy", token: "t", compat: "" });
+    const config = renderConfig({ port: 8789, authDir: "/agent-auth/cliproxy", apiKey: "api", managementKey: "management", compat: "" });
 
     expect(config).toContain("max-retry-credentials: 5");
 });
@@ -39,12 +39,24 @@ test("bounds how many accounts one request may be retried on", () => {
 // Filtered at the proxy's edge since the upstream paths don't all strip it themselves; asserted on the rendered config
 // for the same reason as above. `prompt_cache_key` must survive: filtering it would cost the session's warm cache.
 test("strips the cache-retention parameter nothing here sends, for every model the proxy serves", () => {
-    const config = renderConfig({ port: 8789, authDir: "/agent-auth/cliproxy", token: "t", compat: "" });
+    const config = renderConfig({ port: 8789, authDir: "/agent-auth/cliproxy", apiKey: "api", managementKey: "management", compat: "" });
 
     expect(config).toContain(`payload:`);
     expect(config).toContain(`        - "prompt_cache_retention"`);
     expect(config).toContain(`        - name: "*"`);
     expect(config).not.toContain(`- "prompt_cache_key"`);
+});
+
+// CLIProxyAPI 8.1+ hashes the management key on each config save and refuses a save that leaves its plaintext anywhere
+// else in the file, so a key shared with the request bearer fails every endpoint sync; it is also the key to every
+// credential the proxy holds, which a harness handed the bearer must not have.
+test("keeps the management key apart from the request bearer, and out of every other line", () => {
+    const config = renderConfig({ port: 8789, authDir: "/agent-auth/cliproxy", apiKey: "api", managementKey: "management-only", compat: "" });
+
+    expect(config).toContain(`api-keys:\n  - "api"`);
+    expect(config.split("\n").filter((line) => line.includes("management-only"))).toEqual([`  secret-key: "management-only"`]);
+    expect(cliProxyManagementKey()).toMatch(/^[\w-]{43}$/);
+    expect(cliProxyManagementKey()).toBe(cliProxyManagementKey());
 });
 
 afterEach(() => unstubAllGlobals());
@@ -56,7 +68,7 @@ test("starts Kimi Code's headless device login through CLIProxyAPI", async () =>
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -73,20 +85,22 @@ test("starts Kimi Code's headless device login through CLIProxyAPI", async () =>
     });
 });
 
-// The whole list goes each time, since the daemon owns every entry; a rejection is answered, not thrown.
+// The whole list goes each time, since the daemon owns every entry; a rejection is answered, not thrown, with the
+// proxy's own words, the only place its cause is named.
 test("replaces the running proxy's endpoint list with the entries it is handed", async () => {
-    const fetchMock = jest.fn(async () => new Response("", { status: 422 }));
+    const refusal = JSON.stringify({ error: "failed to save config: save would leave a plaintext remote management key" });
+    const fetchMock = jest.fn(async () => new Response(refusal, { status: 500 }));
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
     });
     const entries = [{ name: "ollama", prefix: "ollama", "base-url": "http://127.0.0.1:11434/v1", headers: {}, "api-key-entries": [], models: [] }];
 
-    await expect(client.putCompat(entries)).resolves.toEqual({ ok: false, status: 422 });
+    await expect(client.putCompat(entries)).resolves.toEqual({ ok: false, status: 500, reason: refusal });
     expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:8789/v0/management/openai-compatibility", {
         method: "PUT",
         headers: { authorization: "Bearer local", "content-type": "application/json" },
@@ -99,7 +113,7 @@ test("reads a managed device login's own status instead of inferring it from acc
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -120,7 +134,7 @@ test("marks the exact ChatGPT device login complete when its helper exits succes
     }) as unknown as ChildProcess;
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -144,7 +158,7 @@ test("starts Google's redirect login through CLIProxyAPI Antigravity auth URL", 
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -175,7 +189,7 @@ test("starts Codex's redirect login through the proxy when asked, and reads that
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -199,7 +213,7 @@ const unreachableClient = (binaryPresent: boolean) => {
     stubGlobal("fetch", jest.fn().mockRejectedValue(new Error("fetch failed")));
     return createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -226,7 +240,7 @@ test("completes Google's redirect login via oauth-callback", async () => {
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -262,7 +276,7 @@ test("refuses a Google sign-in whose credential landed with no Antigravity proje
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -303,7 +317,7 @@ test("names the account this sign-in wrote, not one benched for the same thing l
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -337,7 +351,7 @@ test("reads Kimi's provider-scoped model definitions without owned_by inference"
     );
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -355,7 +369,7 @@ test("projects CLIProxyAPI's Kimi auth files as connected subscription accounts"
     );
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -428,7 +442,7 @@ describe("translator subscription usage", () => {
         const { store, snapshots } = memoryStore();
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: store,
@@ -488,7 +502,7 @@ describe("translator subscription usage", () => {
         const { store } = memoryStore();
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: store,
@@ -549,7 +563,7 @@ describe("translator subscription usage", () => {
     const clientOver = (store: ReturnType<typeof memoryStore>["store"], provider: string, names: readonly string[]) =>
         createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: store,
@@ -665,7 +679,7 @@ describe("translator subscription usage", () => {
         const calls: { url: string; method?: string; body?: Record<string, unknown> }[] = [];
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: memoryStore().store,
@@ -698,7 +712,7 @@ describe("translator subscription usage", () => {
     test("reports a bench the proxy refused as a failure rather than as a credential taken out", async () => {
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: memoryStore().store,
@@ -720,7 +734,7 @@ describe("translator subscription usage", () => {
         });
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: store,
@@ -754,7 +768,7 @@ describe("translator subscription usage", () => {
         const { store } = memoryStore();
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: store,
@@ -808,7 +822,7 @@ describe("a bench the provider's later reading contradicts", () => {
         const calls: { url: string; body?: unknown }[] = [];
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: memoryStore().store,
@@ -901,7 +915,7 @@ describe("an account Google wants its owner to verify", () => {
         }) as typeof fetch;
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: memoryStore().store,
@@ -991,7 +1005,7 @@ describe("an account Google wants its owner to verify", () => {
         const files = [other, google.state.file];
         const client = createCliProxyClient({
             managementUrl: "http://cliproxy.test",
-            token: "management-secret",
+            managementKey: "management-secret",
             configPath: "/tmp/config",
             authDir: "/tmp/does-not-exist-authdir",
             usageStore: memoryStore().store,
@@ -1032,7 +1046,7 @@ test("answers what every enabled credential of a provider is registered for, ben
     stubGlobal("fetch", fetchMock);
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -1063,7 +1077,7 @@ test("a model the provider refused on a credential leaves its row and the plan, 
     );
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,
@@ -1089,7 +1103,7 @@ test("answers no plan models when the proxy cannot say, rather than throwing", a
     );
     const client = createCliProxyClient({
         managementUrl: "http://127.0.0.1:8789/v0/management",
-        token: "local",
+        managementKey: "local",
         configPath: "/tmp/config.yaml",
         authDir: "/tmp/does-not-exist-authdir",
         usageStore: memoryStore().store,

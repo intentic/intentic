@@ -1,7 +1,7 @@
 import { providerHas } from "@intentic/sandbox-contract/models/providers/provider-traits";
 import { type ChildProcess, spawn } from "node:child_process";
 import { spawnAs } from "../../workload/workload-class.js";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
@@ -65,18 +65,27 @@ const MAX_RETRY_CREDENTIALS = 5;
 // Stripped from every request at the proxy's edge; `prompt_cache_key` stays, keeping the session cache warm.
 const FILTERED_PARAMETERS = ["prompt_cache_retention", "prompt_cache_options"];
 
+// The Management API's key, never the request path's bearer. That bearer is an image constant every routed harness is
+// handed, while this key reaches every credential the proxy holds. It must also appear nowhere else in the config:
+// CLIProxyAPI 8.1+ hashes a plaintext `secret-key` to bcrypt on each config save and refuses any save that would leave
+// the same plaintext elsewhere in the file, so a key shared with `api-keys` fails every runtime write (an endpoint sync)
+// with a 500. Minted per daemon life and kept only here: the proxy is this process's own child, its config rendered
+// again at each spawn, and the copy on disk turns to a hash after the first save anyway.
+const MANAGEMENT_KEY = randomBytes(32).toString("base64url");
+export const cliProxyManagementKey = (): string => MANAGEMENT_KEY;
+
 // Exported for the test alone: the proxy is a separate binary reading this file, so the rendered output is the only
 // assertable surface.
-export const renderConfig = (opts: { port: number; authDir: string; token: string; compat: string }): string =>
+export const renderConfig = (opts: { port: number; authDir: string; apiKey: string; managementKey: string; compat: string }): string =>
     [
         `host: "127.0.0.1"`,
         `port: ${opts.port}`,
         `auth-dir: ${JSON.stringify(opts.authDir)}`,
         `api-keys:`,
-        `  - ${JSON.stringify(opts.token)}`,
+        `  - ${JSON.stringify(opts.apiKey)}`,
         `remote-management:`,
         `  allow-remote: false`,
-        `  secret-key: ${JSON.stringify(opts.token)}`,
+        `  secret-key: ${JSON.stringify(opts.managementKey)}`,
         `quota-exceeded:`,
         `  switch-project: true`,
         `  switch-preview-model: true`,
@@ -137,7 +146,8 @@ export const startTranslator = (services: Services): void => {
                     return [];
                 }),
             );
-            await writeFile(configPath, renderConfig({ port, authDir, token: config.translator.token, compat }), { mode: 0o600 });
+            const rendered = renderConfig({ port, authDir, apiKey: config.translator.token, managementKey: cliProxyManagementKey(), compat });
+            await writeFile(configPath, rendered, { mode: 0o600 });
             // Daemon-owned and stamped, so the in-life sweep never reads it as abandoned. A plain child in the daemon's
             // own process group, so a crashed daemon's copy is reclaimed with it by netd (supervise.rs).
             return spawnAs({ class: "service" }, binary, ["--config", configPath], {
@@ -222,8 +232,8 @@ export interface CliProxyClient {
     // then no such refusal.
     readonly verificationWanted: (name: string, refusal: string) => Promise<boolean>;
     // Replaces the running proxy's whole endpoint list, since the daemon owns every entry; rejects when the proxy can't
-    // be reached, and answers how it took the list otherwise.
-    readonly putCompat: (entries: readonly CompatEntry[]) => Promise<{ readonly ok: boolean; readonly status: number }>;
+    // be reached, and answers how it took the list otherwise, with the proxy's own words for a refusal.
+    readonly putCompat: (entries: readonly CompatEntry[]) => Promise<CompatAnswer>;
 }
 
 // Namespaced by provider since the store is shared with native accounts and a file name is unique only within one.
@@ -253,6 +263,33 @@ const credentialModels = async (fetchFn: typeof fetch, managementUrl: string, he
     const body = (await response.json().catch(() => ({}))) as { models?: { id?: unknown }[] };
     return (body.models ?? []).flatMap((model) => (typeof model.id === "string" && model.id !== "" ? [model.id] : []));
 };
+
+export interface CompatAnswer {
+    readonly ok: boolean;
+    readonly status: number;
+    // The body of a refusal (CLIProxyAPI's `{"error": …}`): it never carries a key, and it is the only place the cause
+    // is named.
+    readonly reason?: string;
+}
+
+// Enough for the proxy's one-line error; a stray HTML page is cut short of the log.
+const REASON_CHARS = 500;
+
+const compatPut =
+    (fetchFn: typeof fetch, managementUrl: string, auth: Record<string, string>) =>
+    async (entries: readonly CompatEntry[]): Promise<CompatAnswer> => {
+        const response = await fetchFn(`${managementUrl}/openai-compatibility`, {
+            method: "PUT",
+            headers: { ...auth, "content-type": "application/json" },
+            body: JSON.stringify(entries),
+        });
+        if (response.ok) {
+            return { ok: true, status: response.status };
+        }
+        // allow(silent-catch): a refusal whose body cannot be read is still answered, by its status alone.
+        const reason = (await response.text().catch(() => "")).trim().slice(0, REASON_CHARS);
+        return reason === "" ? { ok: false, status: response.status } : { ok: false, status: response.status, reason };
+    };
 
 // Clears the proxy's routing state for one credential (by its `auth_index`) and nothing upstream. Best effort: a lift
 // that fails leaves the bench standing, and the next reading tries again.
@@ -287,7 +324,8 @@ const staleBench = (file: TranslatorAuthFile, usage: AccountUsage): string | und
 
 export const createCliProxyClient = (params: {
     managementUrl: string;
-    token: string;
+    // The proxy's `secret-key` (cliProxyManagementKey), never the request path's bearer.
+    managementKey: string;
     configPath: string;
     authDir: string;
     // Read only: readings are written by the headroom service, which is the one place a failed read is marked.
@@ -301,12 +339,12 @@ export const createCliProxyClient = (params: {
     binaryPresent?: () => Promise<boolean>;
     spawnFn?: typeof spawn;
 }): CliProxyClient => {
-    const { managementUrl, token, configPath, authDir, usageStore } = params;
+    const { managementUrl, managementKey, configPath, authDir, usageStore } = params;
     const fetchFn = params.fetchFn ?? fetch;
     // Counts as present: a core image bakes none, and an installed binary may be invisible to PATH.
     const binaryPresent = params.binaryPresent ?? (() => engineReady("translator"));
     const spawnFn = params.spawnFn ?? spawn;
-    const auth = { authorization: `Bearer ${token}` };
+    const auth = { authorization: `Bearer ${managementKey}` };
     // Read off the files, since the listing does not say which carry their prefix.
     const pinning = createAccountPinning({ managementUrl, auth, files: () => authFilesOnDisk(authDir), fetchFn });
     // What each credential's plan includes, kept between reads of the rows (translator-models.ts).
@@ -558,7 +596,7 @@ export const createCliProxyClient = (params: {
     const verification = createAccountVerification({
         fetchFn,
         managementUrl,
-        managementToken: token,
+        managementToken: managementKey,
         resetQuota,
         file: params.verificationPath === undefined ? undefined : verificationLedgerFile(params.verificationPath),
     });
@@ -582,7 +620,7 @@ export const createCliProxyClient = (params: {
                         fetchTranslatorUsage({
                             fetchFn,
                             managementUrl,
-                            managementToken: token,
+                            managementToken: managementKey,
                             provider: entry.provider,
                             file: entry.file,
                             watch: params.answers,
@@ -692,13 +730,6 @@ export const createCliProxyClient = (params: {
         refuseModel: credentialLists.refused,
         refusedModels: async (provider) => credentialLists.withdrawn(enabledNames(await listFiles(), provider)),
         verificationWanted: verification.wanted,
-        putCompat: async (entries) => {
-            const response = await fetchFn(`${managementUrl}/openai-compatibility`, {
-                method: "PUT",
-                headers: { ...auth, "content-type": "application/json" },
-                body: JSON.stringify(entries),
-            });
-            return { ok: response.ok, status: response.status };
-        },
+        putCompat: compatPut(fetchFn, managementUrl, auth),
     };
 };
