@@ -2268,7 +2268,11 @@ fn update_leaves_checkout(mode: &Mode, runner: bool) -> bool {
 /// sandbox built from a checkout onto the published release (or updated a runner built from one). Without that, the overlay's `FROM intentic-sandbox:dev`
 /// was composed and built again, so `--force` either rebuilt on the dev image or, where that image was gone (a runner
 /// on another machine, 2026-12-02), failed pulling it from a registry that never had it.
-fn update_base(overlay_from: Option<String>, leaving_checkout: bool, registry_image: &str) -> String {
+fn update_base(
+    overlay_from: Option<String>,
+    leaving_checkout: bool,
+    registry_image: &str,
+) -> String {
     match overlay_from {
         Some(from) if !leaving_checkout => from,
         _ => registry_image.to_string(),
@@ -2702,10 +2706,17 @@ mod tests {
         let registry = "ghcr.io/intentic/sandbox:stable";
         // --force on a checkout build: the overlay's dev FROM is left behind, or the update rebuilds on (or tries to
         // pull) the very image it was asked to leave.
-        assert_eq!(update_base(Some(DEV_TAG.to_string()), true, registry), registry);
+        assert_eq!(
+            update_base(Some(DEV_TAG.to_string()), true, registry),
+            registry
+        );
         // An ordinary update moves along whatever base the overlay names.
         assert_eq!(
-            update_base(Some("ghcr.io/intentic/sandbox:beta".to_string()), false, registry),
+            update_base(
+                Some("ghcr.io/intentic/sandbox:beta".to_string()),
+                false,
+                registry
+            ),
             "ghcr.io/intentic/sandbox:beta"
         );
         // No overlay: the registry image either way.
@@ -2715,8 +2726,14 @@ mod tests {
 
     #[test]
     fn a_runner_built_from_a_checkout_updates_without_being_forced() {
-        let plain = Mode::Update { channel: None, force: false };
-        let forced = Mode::Update { channel: None, force: true };
+        let plain = Mode::Update {
+            channel: None,
+            force: false,
+        };
+        let forced = Mode::Update {
+            channel: None,
+            force: true,
+        };
         // A person's dogfood sandbox keeps its guard: only --force leaves the checkout build behind.
         assert!(!update_leaves_checkout(&plain, false));
         assert!(update_leaves_checkout(&forced, false));
