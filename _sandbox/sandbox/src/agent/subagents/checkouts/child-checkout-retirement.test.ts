@@ -52,7 +52,7 @@ const servicesFor = (ids: readonly string[], overrides: { readonly standing?: Re
         conversations: {
             holdings,
             running: (id: string) => overrides.running?.includes(id) ?? false,
-            withLandLease: async <T>(_id: string, task: () => Promise<T>) => task(),
+            withLandLock: async <T>(_id: string, task: () => Promise<T>) => task(),
         },
         agents: {
             list: () => ids.map((id) => ({ id, queue: { items: [] } })),

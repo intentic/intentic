@@ -83,6 +83,10 @@ export interface ConversationActors {
     // One land at a time per conversation, later ones queued in arrival order; claimed synchronously, released once the
     // last queued one settles, whether or not it threw.
     readonly withLandLease: <T>(conversationId: string, fn: () => Promise<T>) => Promise<T>;
+    // The same queue, without the card showing `landing`: for housekeeping that must not race a land but carries no
+    // work anywhere (retiring a settled child's checkout). Raised for it, the card says "Landing…" over nothing, and a
+    // child's lifts out of its parent's tray into Finished for the second it runs (board childFold.standsAlone).
+    readonly withLandLock: <T>(conversationId: string, fn: () => Promise<T>) => Promise<T>;
     // Holds the conversation against its own turns while a rewind restores files; refused (undefined) under a live turn
     // or another rewind.
     readonly withRewindLease: <T>(conversationId: string, fn: () => Promise<T>) => Promise<T | undefined>;
@@ -338,6 +342,7 @@ export const createConversationActors = (books: ConversationBooks): Conversation
                 send(id, { kind: "land-released" });
             }
         },
+        withLandLock: (id, fn) => landChain(id, fn),
         withRewindLease: async (id, fn) => {
             if (!send(id, { kind: "rewind-leased" }).reply) {
                 return undefined;

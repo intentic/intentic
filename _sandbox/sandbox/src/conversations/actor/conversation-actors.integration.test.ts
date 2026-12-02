@@ -1218,3 +1218,26 @@ describe("disposal", () => {
         expect(fleet.conversations.stranded().map((stranded) => stranded.conversationId)).toEqual(["c1", "c3"]);
     });
 });
+
+// Retiring a settled child's checkout queues behind any land but lands nothing: under the lease the card read `landing`
+// for the second it ran, and the board lifted the child out of its parent's tray into Finished as "Landing…".
+describe("the land lock", () => {
+    test("queues behind a land without showing the card landing", async () => {
+        const fleet = createFleet(memoryStore(), standingsOf(new Map()), PRESENCES);
+        const land = Promise.withResolvers<void>();
+        const order: string[] = [];
+        const leased = fleet.conversations.withLandLease("c1", async () => {
+            await land.promise;
+            order.push("land");
+        });
+        const locked = fleet.conversations.withLandLock("c1", async () => {
+            order.push("lock");
+            expect(fleet.conversations.landing("c1")).toBe(false);
+        });
+        expect(fleet.conversations.landing("c1")).toBe(true);
+        land.resolve();
+        await Promise.all([leased, locked]);
+        expect(order).toEqual(["land", "lock"]);
+        expect(fleet.conversations.landing("c1")).toBe(false);
+    });
+});

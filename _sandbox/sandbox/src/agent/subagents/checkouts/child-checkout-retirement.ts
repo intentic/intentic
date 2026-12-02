@@ -54,9 +54,10 @@ const candidates = (services: RetirementServices, now: number, graceMs: number):
         .toSorted((left, right) => left.endedAt - right.endedAt);
 
 const retireOne = async (services: RetirementServices, id: string): Promise<boolean> => {
-    // The land lease serializes this decision with a land already underway. Recheck inside it: a send, question, or
-    // land may have started while the candidate was waiting for its turn in the sweep.
-    return services.conversations.withLandLease(id, async () => {
+    // The land queue serializes this decision with a land already underway. Recheck inside it: a send, question, or
+    // land may have started while the candidate was waiting for its turn in the sweep. The quiet lock, not the lease:
+    // a retirement lands nothing, and under the lease each retired child flashed a "Landing…" card in Finished.
+    return services.conversations.withLandLock(id, async () => {
         if (!stillSafe(services, id)) {
             return false;
         }
