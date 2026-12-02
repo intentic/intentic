@@ -3,12 +3,11 @@ import { atomicToUsd, usdcNetworkOf, usdToAtomic } from "@intentic/sandbox-contr
 import { documentRule } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import type { Context } from "hono";
 import { cardDeps } from "../conversations/actor/card-deps.js";
-import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
-import { holdDepsOf } from "../guard/held-asks.js";
 import type { Services } from "../composition.js";
 import type { AppEnv } from "../app-env.js";
 import { answerResponse, cliBody } from "../http/cli-answer.js";
 import { conversationTainted } from "../guard/turn-taint.js";
+import { gateHoldOf } from "../needs/queued/queued-calls.js";
 import { gatedPaidFetch, type PaidFetchRequest } from "./payment-offer.js";
 import { relayWalletSign } from "./wallet-signer.js";
 import { spentTodayAtomic } from "./wallet-ledger.js";
@@ -101,7 +100,7 @@ const createWalletRoutes = (services: Services) => ({
                 ledger: services.walletLedger,
                 sign: (request) => relayWalletSign(services.config, request),
                 ...cardDeps(services),
-                hold: holdDepsOf(services.heldCards, (conversationId) => turnRunOf(services.conversations, conversationId)),
+                hold: gateHoldOf(() => services, services.heldCards, services.conversations),
                 tainted: conversationTainted,
                 guardrails: services.guardrails,
                 // Only where people sign in: a loopback daemon's replies carry nobody, and its one person answers.

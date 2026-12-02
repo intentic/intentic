@@ -32,11 +32,12 @@ call; use it whenever you have an expectation of what the price should be.
 `fetch` does not spend on your say-so. The daemon makes the request itself, parses the endpoint's own
 challenge, and checks the owner's policy: a hard per-payment ceiling, a daily cap, and host lists. Then
 their guardrail for payments decides: under Comfort a payment up to their payment cap goes through unasked;
-one above it, or to a host off the wallet's allow list, raises an **approval card in the owner's chat**
-(price, recipient and today's meter on it, none of it quotable by you) and only their click releases it.
-Under Secure every payment gets that card. Where the guardrail queues a payment, `fetch` answers at once
-that it is queued: nothing was paid, carry on with other work, and the owner's yes wakes this conversation
-to make the same request again. One click covers exactly one payment. Every payment is signed as a
+one above it, or to a host off the wallet's allow list, is queued for the owner: `fetch` answers at once
+that nothing was paid and the payment waits for them as a need (price, recipient and host on it, none of it
+quotable by you). Carry on with other work or end your turn; their yes wakes this conversation to make
+exactly the same request again, which pays once at the price they saw. Under Secure every payment raises
+an **approval card in the owner's chat**, which the call waits on, and only their click releases it.
+One click covers exactly one payment. Every payment is signed as a
 one-transfer authorization that expires within minutes: a failed or refused payment spends nothing.
 
 What that leaves you:

@@ -74,3 +74,17 @@ it(`writes nothing for a press on the posture already chosen, or from a reader w
     expect(guardrails.writes).toEqual([]);
     reader.done();
 });
+
+it(`says where a queued step waits while something queues, and not where nothing does`, () => {
+    const comfort = mount();
+    expect(comfort.el.querySelector(`[data-guardrails-queued]`)?.textContent?.trim()).toBe(
+        `A step set to Queue waits for your yes in the chat that queued it and on its agent's card on the board, for as long as it takes.`,
+    );
+    comfort.done();
+
+    // Secure queues only acting as you: set to Ask, nothing queues.
+    guardrails.document.value = { posture: `secure`, useCases: { "outward.actions": `ask` }, items: {}, paymentCapUsd: `10` };
+    const secure = mount();
+    expect(secure.el.querySelector(`[data-guardrails-queued]`)).toBeNull();
+    secure.done();
+});

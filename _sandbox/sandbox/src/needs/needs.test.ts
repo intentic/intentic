@@ -90,6 +90,7 @@ const harness = (): Harness => {
         redirect: { ...handler, wakesOn: "declined" },
         deploy: handler,
         contact: handler,
+        queued: handler,
     };
     let next = 0;
     const deps: NeedsDeps = {

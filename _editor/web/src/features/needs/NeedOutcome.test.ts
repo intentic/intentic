@@ -108,3 +108,36 @@ it(`says what a power card's yes changed, and never that an agent has yet to hea
     expect(element.querySelector(`[data-need-power]`)?.textContent).toBe(`rog now stays awake on mains power.`);
     expect(element.querySelector(`[data-need-unheard]`)).toBeNull();
 });
+
+// A queued call's yes is spent once, when the agent makes the same call: the line says when it went through, and what
+// was allowed (the exact call) folds behind the press, since the title alone does not quote it.
+it(`says when an allowed queued call went through, with the call one press away`, async () => {
+    const element = mount({
+        id: `need-q`,
+        conversationId: `c-1`,
+        subject: {
+            kind: `queued`,
+            call: { gate: `device-command`, device: `ada-air`, program: `rm -rf ~/Library/Caches/ms-playwright`, how: `command` },
+            useCase: `devices.commands`,
+            source: `outside`,
+            because: `this turn took in outside content (a fetched web page)`,
+            key: `q-1`,
+            usedAt: Date.now() - 5 * 60_000,
+        },
+        title: `Run this on ada-air?`,
+        status: `met`,
+        outcome: `Allowed: the agent is woken to make it again exactly as it was queued, and it runs once.`,
+        told: `turn`,
+        answeredBy: `me@acme.dev`,
+        createdAt: 1,
+        updatedAt: 2,
+    });
+    expect(element.querySelector(`[data-need-ran]`)?.textContent).toBe(`Went through 5m ago`);
+    expect(element.textContent).not.toContain(`Allowed: the agent is woken`);
+    expect(element.querySelector(`[data-queued-call]`)).toBeNull();
+    const toggle = element.querySelector<HTMLButtonElement>(`[data-card-outcome-toggle]`);
+    expect(toggle?.textContent?.trim()).toBe(`Details`);
+    toggle?.click();
+    await nextTick();
+    expect(element.querySelector(`[data-queued-call]`)?.textContent).toContain(`rm -rf ~/Library/Caches/ms-playwright`);
+});

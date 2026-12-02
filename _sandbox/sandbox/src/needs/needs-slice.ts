@@ -54,6 +54,9 @@ import { startGuard } from "../secrets/guards/host-guards.js";
 import { needChannelOf, needChannelText } from "./need-channel.js";
 import { strangersOf } from "../automations/fire/wake-source.js";
 import { createNeeds, type Needs, type NeedsDeps } from "./needs.js";
+import { queuedNeed, queuedNeedsOver } from "./queued/queued-need.js";
+import { queuedAnswered } from "./queued/queued-calls.js";
+import type { QueuedNeeds } from "../guard/queue/queued-asks.js";
 import { fileNeedsStore, needsDocument } from "./needs-store.js";
 import { guardrailsNeedSeams } from "./unasked.js";
 
@@ -69,6 +72,8 @@ const POWER_REFRESH_MS = 8_000;
 
 export interface NeedsSlice {
     readonly needs: Needs;
+    // The needs as the gates that queue read and write them (guard/queue/queued-asks.ts), over the same store.
+    readonly queuedNeeds: QueuedNeeds;
 }
 
 interface NeedsSliceDeps {
@@ -183,6 +188,15 @@ const wslMemoryNeedOf = (whole: NeedsSliceDeps["whole"]) =>
         refresh: (device) => whole().hostHub.refresh(device, POWER_REFRESH_MS),
     });
 
+// A queued call's need over the gates' own records, and the bound owner a payment waits on (only where people sign in:
+// a loopback daemon's one person answers).
+const queuedNeedOf = (whole: NeedsSliceDeps["whole"], logger: NeedsSliceDeps["logger"]) =>
+    queuedNeed({
+        answered: (subject, answer, why) => queuedAnswered(whole(), subject, answer, why),
+        ownerEmail: async () => (whole().auth === undefined ? undefined : await whole().ownerEmail()),
+        logger,
+    });
+
 // A raised need's push, to the people the conversation's asks wait on (push/push-audience.ts), and its words in the
 // channel the conversation came from, where its person may be the only place it reaches them.
 // (2026-11-22) A host-power card is about one of the owner's own computers, and only a maintainer may answer it
@@ -279,8 +293,9 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
     const capabilities = (): Promise<readonly Capability[]> => whole().capabilities.list();
     const secret = secretNeedOf(whole);
     const sites = passSiteChecks(whole);
+    const store = fileNeedsStore(join(workspaceRoot, needsDocument.path));
     const needs = createNeeds({
-        store: fileNeedsStore(join(workspaceRoot, needsDocument.path)),
+        store,
         kinds: {
             capability: metByContact(contactForOf(whole), capabilityNeed({
                 entries: () => connectableEntries(whole()),
@@ -342,6 +357,7 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
                 grantFor: (ref) => whole().stackGrants.forStack(ref),
                 grant: (ref, secrets, by) => whole().stackGrants.add(ref, secrets, by),
             }),
+            queued: queuedNeedOf(whole, logger),
         },
         logger,
         raisingConversation: (named) => liveRequestRun(whole().conversations)(named)?.conversationId,
@@ -380,7 +396,7 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
         beginCheckPass: sites.begin,
         subscribeWorldChanges: worldChangesOf(whole, logger),
     });
-    return { needs };
+    return { needs, queuedNeeds: queuedNeedsOver(store, needs) };
 };
 
 export const needsSlice = defineSlice<NeedsSlice>({

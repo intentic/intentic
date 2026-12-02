@@ -18,6 +18,7 @@ import NeedGrantBody from "./NeedGrantBody.vue";
 import NeedHostPowerBody from "./NeedHostPowerBody.vue";
 import NeedWslMemoryBody from "./NeedWslMemoryBody.vue";
 import NeedInstructionBody from "./NeedInstructionBody.vue";
+import NeedQueuedBody from "./queued/NeedQueuedBody.vue";
 import NeedReleaseBody from "./NeedReleaseBody.vue";
 import NeedSecretBody from "./NeedSecretBody.vue";
 import { useNeedAnswer } from "./needAnswer";
@@ -89,6 +90,18 @@ const decline = async (): Promise<void> => {
     <NeedDeployBody v-else-if="need.subject.kind === `deploy`" :need="need" :subject="need.subject">
         <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
     </NeedDeployBody>
+    <!-- A queued call's no refuses that call: "Not now" would read as later, so it says Decline, with a word back. -->
+    <NeedQueuedBody v-else-if="need.subject.kind === `queued`" :need="need" :subject="need.subject">
+        <template #decline
+            ><NeedDecline
+                :busy="busy"
+                :declining="declining"
+                :label="t(`needs.queued.decline`)"
+                @open="declining = true"
+                @send="decline"
+                @cancel="declining = false"
+        /></template>
+    </NeedQueuedBody>
     <NeedEnvironmentBody v-else :need="need" :subject="need.subject">
         <template #decline><NeedDecline :busy="busy" :declining="declining" @open="declining = true" @send="decline" @cancel="declining = false" /></template>
     </NeedEnvironmentBody>

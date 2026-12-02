@@ -3,6 +3,7 @@ import type { judgeCommand } from "../agent/tools/command-judge.js";
 import type { LiveRun } from "../conversations/actor/conversation-holdings.js";
 import type { CardDeps } from "../guard/card-offers.js";
 import type { HeldCards } from "../guard/held-cards.js";
+import type { QueueDeps } from "../guard/queue/queued-asks.js";
 
 // What the device gates (host-command-guard.ts, host-restart-guard.ts) take from above the host layer: the turn a call
 // came from, the cards they raise in it, the safety judge, and what is in flight in this sandbox. app.ts fills it where
@@ -14,6 +15,8 @@ export interface HostGuardDeps {
     readonly turnRun: (conversationId: string) => LiveRun | undefined;
     /** Where a card the agent stopped waiting on is held for the turn's close (guard/held-cards.ts). */
     readonly held: Pick<HeldCards, "add">;
+    /** Where a call the owner's guardrails queue waits for them: a need (guard/queue/queued-asks.ts). */
+    readonly queue: QueueDeps;
     /**
      * What a restart of this sandbox would cut now, by the name the board or the run shows it under, leaving out the
      * conversation named (the caller's own turn). The one answer to "is it busy?" (bootstrap/working-now.ts, "restart").

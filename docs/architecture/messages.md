@@ -280,8 +280,10 @@ queued rather than "queued" for a message the far side already refused. The outb
 this sandbox's current document and wake secret filled in, so a rotation on either side between attempts still
 delivers. An agent's send is an outward action: the outward gate decides it as it decides a channel message, under the
 owner's guardrail for `outward.actions` (`messages.message.send`, then `messages.*`; a settings.json `actionRules` key
-only tightening it), raising its card in the sending turn where it queues or asks, and leaves the same Activity row; a
-person's own send is not gated.
+only tightening it), raising a need for the owner where it queues and a card in the sending turn where it asks, and
+leaves the same Activity row. The yes on either is kept for the whole send, its words, subject, thread and each file by
+its name and a digest of its bytes, so it is never spent on the same words with a file added; a person's own send is
+not gated.
 
 **The `messages` command** (`_sandbox/sandbox/bin/messages`) is an agent's way in, with its turn proof: `messages`
 lists the threads it may read, `messages show <thread>` one whole, `messages send <contact> [files…] --text "…"` sends

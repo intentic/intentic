@@ -1,6 +1,7 @@
 import "@intentic/testing/dom";
 import { resetSandboxScope } from "@intentic/extension-api";
 import { IconStub } from "@intentic/ui/testing";
+import { NeedSchema } from "@intentic/sandbox-contract/schemas/needs";
 import { computed, createApp, defineComponent, h, inject, nextTick, ref } from "vue";
 import { CARD_HEADER_TAIL, CARD_TITLE_PRESS } from "../../../../../components/ChatCard.vue";
 import { NO_ATTENTION } from "../../../../../models/agent-status/agentStatus-lanes";
@@ -16,6 +17,8 @@ import * as sessionsOriginal from "../../../../../models/conversations/run/useCh
 const retryHydrate = jest.fn();
 jest.mock("../../../../../models/conversations/run/useChat-sessions", () => ({ ...sessionsOriginal, retryHydrate }));
 jest.mock("../../../../../models/needs/useNeeds", () => ({ useNeeds: () => ({ openFor: () => computed(() => []), byId: () => undefined }) }));
+// Who may answer a need is its own suite's: here nobody may, so a need's card draws its title and whom it waits on.
+jest.mock("../../../../needs/needReach", () => ({ useNeedReach: () => ({ mayAnswer: () => false, waiter: () => `maintainer` }) }));
 const fleet = ref<FleetAgent[]>([]);
 jest.mock("../../../../../models/fleet/useAgents", () => ({
     useAgents: () => ({ fleet, agentById: (id: string) => fleet.value.find((agent) => agent.id === id) }),
@@ -225,6 +228,33 @@ describe(`the asks a chat waits on`, () => {
         await nextTick();
 
         expect(dock.lines()).toEqual([`Answer r1`, `Permission Child k1 Open chat`]);
+    });
+});
+
+describe(`a need the chat raised`, () => {
+    // The store no longer holds it (pruned, or a transcript from another sandbox): the dock draws it as its row recorded it.
+    it(`is drawn from its row when the store has no live copy of it`, async () => {
+        const chat = new Conversation(`c1`);
+        const need = NeedSchema.parse({
+            id: `n1`,
+            conversationId: `c1`,
+            subject: { kind: `secret`, name: `NPM_TOKEN`, where: `the publish step` },
+            title: `Add NPM_TOKEN for the publish step?`,
+            status: `open`,
+            createdAt: 1,
+            updatedAt: 1,
+        });
+        chat.transcript.adopt([
+            { id: 1, role: `user`, text: `publish it` },
+            { id: 2, role: `notice`, text: ``, need },
+        ]);
+        const dock = mountDock(chat);
+        await nextTick();
+        // A need parks nothing, so its line is folded until the reader opens it.
+        dock.dock().pick(`need:n1`);
+        await nextTick();
+
+        expect(dock.body()).toContain(`Add NPM_TOKEN for the publish step?`);
     });
 });
 

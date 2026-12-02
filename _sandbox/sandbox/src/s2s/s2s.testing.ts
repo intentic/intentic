@@ -24,8 +24,8 @@ import type { S2sHeard } from "./heard.js";
 import { identityRoutesOf } from "./identity/identity.routes.js";
 import { createS2sIdentity, type S2sIdentity } from "./identity/s2s-identity.js";
 import { messagesRoutesOf } from "./messages/messages.routes.js";
+import { sendAsk } from "./messages/send-guard.js";
 import type { S2sFetch } from "./messages/outbox.js";
-import { S2S_SEND_ACTION } from "./messages/send-guard.js";
 import { createS2s, type S2s } from "./s2s-service.js";
 import { hostUrl, identityFetcher } from "./s2s-wiring.js";
 
@@ -204,8 +204,8 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
             askers,
             guard: {
                 // Comfort, with no card to raise: a rule that holds is the approvals queue, one that denies a refusal.
-                refusal: async (conversationId, contact, text) => {
-                    const answer = await outward.check({ ...S2S_SEND_ACTION, conversationId, call: `${contact}\u0000${text}` });
+                refusal: async (conversationId, contact, message) => {
+                    const answer = await outward.check(sendAsk(conversationId, contact, message));
                     return answer.allow ? undefined : answer.reason;
                 },
                 record: () => undefined,

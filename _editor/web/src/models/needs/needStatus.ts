@@ -30,15 +30,19 @@ export const NEED_ICONS: Readonly<Record<NeedKind, IconName>> = {
     deploy: `deployments`,
     // Another sandbox added or accepted as a contact (docs/architecture/messages.md).
     contact: `users`,
+    // A call the owner's guardrails queued for their yes: the glyph the Guardrails page gives its Queue answer.
+    queued: `clock`,
 };
 
 // The header chip of a need that is no longer waiting; undefined while it is, since the card's own buttons say that.
-// A redirect's yes and no are where the message went, not a thing done or turned down.
+// A redirect's yes and no are where the message went, not a thing done or turned down; a queued call's yes let it go
+// through, which "Done" would claim had already happened.
+const metWord = (kind: NeedKind): string => (kind === `redirect` ? t(`needs.status.sent`) : kind === `queued` ? t(`needs.status.allowed`) : t(`needs.status.met`));
 export const needStatus = (need: Pick<Need, "status" | "subject">): CardStatus | undefined => {
     const redirect = need.subject.kind === `redirect`;
     switch (need.status) {
         case `met`:
-            return { label: redirect ? t(`needs.status.sent`) : t(`needs.status.met`), tone: `done` };
+            return { label: metWord(need.subject.kind), tone: `done` };
         case `declined`:
             return { label: redirect ? t(`needs.status.keptHere`) : t(`needs.status.declined`), tone: `gone` };
         case `cancelled`:

@@ -5,10 +5,12 @@ import type { WalletConfig } from "@intentic/sandbox-contract/schemas/capabiliti
 import { atomicToUsd, usdcNetworkOf, usdToAtomic } from "@intentic/sandbox-contract/x402";
 import { stricter } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import type { GuardrailDecision } from "@intentic/sandbox-contract/schemas/guardrails";
+import type { QueuedNeed, QueuedCall as ShownCall } from "@intentic/sandbox-contract/schemas/needs";
 import { type CardDeps, cardRun, type LiveCard, raiseRequest, type SettledCard, whyOf } from "../guard/card-offers.js";
 import { type HeldAnswer, type HoldDeps, createHeldAsks } from "../guard/held-asks.js";
 import { wakeWords } from "../guard/held-cards.js";
-import { createQueuedAsks, queuedWords } from "../guard/queue/queued-asks.js";
+import { createQueuedAsks, type QueuedCall } from "../guard/queue/queued-asks.js";
+import { callWords } from "../guard/queue/queued-words.js";
 import type { GuardrailsService } from "../guardrails/guardrails-service.js";
 import { guardrailSourceWords } from "../guardrails/guardrail-gates.js";
 import { type CliAnswer, refusalAnswer } from "../http/cli-answer.js";
@@ -19,10 +21,10 @@ import { mintAuthorization, parseChallenge, parseSettlement, paymentHeader, type
 // Unpaid probe, parse the 402 challenge, check policy, raise an offer card whose numbers are the challenge's and the
 // ledger's, never the model's (except `why`); only a click or the owner's guardrail releases a signature.
 // The guardrail is `payments` (docs/architecture/guardrails.md): allow pays up to the owner's cap unasked and queues
-// one above it; queue queues every payment; ask raises the card and waits; never refuses. A queued payment raises the
-// same card but answers at once (guard/queue/queued-asks.ts): nothing is paid, and the owner's yes wakes the
-// conversation to make the same request again. (2026-12-02) The wallet card's `autoApproveUnderUsd` is no longer read:
-// the guardrails' cap replaced it.
+// one above it; queue queues every payment; ask raises the card and waits; never refuses. A queued payment answers at
+// once and waits for the owner as a need (guard/queue/queued-asks.ts): nothing is paid, and the owner's yes wakes the
+// conversation to make the same request again, which pays once at the price they saw. (2026-12-02) The wallet card's
+// `autoApproveUnderUsd` is no longer read: the guardrails' cap replaced it.
 // Raised outside the turn generator (the CLI call is HTTP while the turn sits in Bash): frames go to the live run's
 // log, and the card is never journalled. It waits for the owner however long that takes (guard/held-asks.ts): a CLI
 // whose connection goes leaves it up, held for the turn's close, and a yes given after that wakes the conversation to
@@ -89,9 +91,8 @@ const covers = (patterns: readonly string[], host: string | undefined): boolean 
     host !== undefined && patterns.some((entry) => hostCovers(entry, host));
 
 // The open payment cards, by the exact request at the exact price, so a yes given after the CLI stopped waiting pays
-// the same request once, and never one whose price moved since. Asked and queued cards each keep their own.
+// the same request once, and never one whose price moved since. A queued payment's need is keyed the same way.
 const offers = createHeldAsks<SettledCard<"payment_offer"> | "waiting">();
-const queuedOffers = createQueuedAsks<SettledCard<"payment_offer"> | "queued">();
 
 const USD_RE = /^\d+(\.\d{1,6})?$/;
 
@@ -102,7 +103,6 @@ const offerPayment = async (
     run: LiveCard,
     offer: PaymentOffer,
     opened: OpenedPayment,
-    queued: boolean,
     ended: AbortSignal,
 ): Promise<HeldAnswer<SettledCard<"payment_offer">>> => {
     const owner = await deps.ownerEmail?.();
@@ -117,7 +117,6 @@ const offerPayment = async (
                 ? undefined
                 : `Only the owner (${owner}) can approve a payment from this sandbox's wallet.`,
         approves: (reply) => reply.approve,
-        queued,
         signal: ended,
     });
     if (card.decision !== "approved") {
@@ -137,13 +136,52 @@ interface Priced {
     readonly decision: PaymentDecision;
 }
 
-// The owner's click on an offer card: the approved card, or what the call answers instead (still waiting, skipped, the
-// turn over, nowhere to ask).
-const ownersApproval = async (
-    deps: PaymentGateDeps,
-    request: PaidFetchRequest,
-    priced: Priced,
-): Promise<SettledCard<"payment_offer"> | PaidAnswer> => {
+// What lets a payment go on to be paid: the owner's click on its card, or their yes on its need (no card, so no receipt).
+type Approved = { readonly card: SettledCard<"payment_offer"> | undefined };
+
+// The request as a queued need shows it, and as its words are built (guard/queue/queued-words.ts).
+const paymentCall = (request: PaidFetchRequest, priced: Priced): ShownCall => ({
+    gate: "payment",
+    amountUsd: priced.opened.amountUsd,
+    payTo: priced.quote.payTo,
+    host: priced.host,
+    network: priced.config.network,
+    method: request.method,
+    url: request.url,
+});
+
+// What stands for the same request at the same price on the needs (its need waiting, its yes unspent, which pays it now,
+// or its decline), else, for a payment the guardrails queue, a new need: the call answers at once. Undefined where
+// nothing stands and the payment is asked. Only the owner answers one, so no standing yes reaches it, as none reached
+// its card.
+const queuedPayment = async (deps: PaymentGateDeps, conversationId: string, key: string, request: PaidFetchRequest, priced: Priced): Promise<Approved | PaidAnswer | undefined> => {
+    const queued = priced.decision.rule === "queue";
+    if (deps.hold.queue === undefined) {
+        return queued ? refusalAnswer(409, "no_queue", "This payment waits for the owner, and there is nowhere to queue it for them. Nothing was spent.") : undefined;
+    }
+    const queue = createQueuedAsks(deps.hold.queue);
+    const call: QueuedCall<Approved | PaidAnswer> = {
+        conversationId,
+        gate: "payment",
+        key,
+        standing: "none",
+        refuse: (text, why) => (why === "queued" ? refusalAnswer(409, "queued_for_owner", text) : refusalAnswer(403, "declined", text)),
+        go: () => ({ card: undefined }),
+    };
+    const stands = await queue.reattach(call);
+    if (stands !== undefined || !queued) {
+        return stands?.answer;
+    }
+    return queue.queue(call, () => ({
+        title: `Pay $${priced.opened.amountUsd} to ${priced.host}?`,
+        why: request.why,
+        subject: { call: paymentCall(request, priced), useCase: "payments", source: priced.decision.source, because: priced.decision.because },
+    }));
+};
+
+// The owner's click on an offer card, or their yes on a queued payment's need: what lets it be paid, or what the call
+// answers instead (queued, still waiting, skipped, the turn over, nowhere to ask).
+const ownersApproval = async (deps: PaymentGateDeps, request: PaidFetchRequest, priced: Priced): Promise<Approved | PaidAnswer> => {
     const { quote } = priced;
     const run = cardRun(deps, request.conversationId);
     if (run === undefined) {
@@ -165,39 +203,24 @@ const ownersApproval = async (
         dailyCapUsd: priced.config.dailyCapUsd,
         ...whyOf(request.why),
     };
-    const key = [request.method, request.url, request.body ?? "", quote.payTo, quote.network, quote.asset, quote.amountAtomic.toString()].join("\u0000");
+    // One spelling per request at its price, so no URL or body the agent writes can read as another's (a NUL in it as a
+    // separator).
+    const key = JSON.stringify([request.method, request.url, request.body ?? null, request.contentType ?? null, quote.payTo, quote.network, quote.asset, quote.amountAtomic.toString()]);
     const asked = { conversationId: run.conversationId, key, waiting: () => "waiting" as const, signal: request.signal };
-    const queuedCall = { conversationId: run.conversationId, key, queued: () => "queued" as const, signal: request.signal };
-    const queued = priced.decision.rule === "queue";
-    const toHold = {
-        raise: (ended: AbortSignal) => offerPayment(deps, run, offer, priced.opened, queued, ended),
-        told: wakeWords({
-            doing: `paying $${offer.amountUsd} to ${priced.host}`,
-            call: `wallet fetch ${request.method} ${request.url}`,
-            notYet: "Nothing has been paid yet",
-            again: "Make exactly the same request again now: the same method, URL and body. It pays once, at the price the owner saw.",
-            declinedSo: "nothing was spent",
-            refrain: "Continue without it.",
-        }),
-        held: deps.hold.held,
-        finished: deps.hold.finished(run.conversationId),
-    };
-    // The same request at the same price, while its card is up or its answer uncollected: no second card.
-    const answered = await (offers.reattach(asked) ??
-        queuedOffers.reattach(queuedCall) ??
-        (queued ? queuedOffers.queue(queuedCall, toHold) : offers.ask(asked, toHold)));
-    if (answered === "queued") {
-        return refusalAnswer(
-            409,
-            "queued_for_owner",
-            queuedWords({
-                because: priced.decision.because,
-                waiting: `paying $${offer.amountUsd} to ${priced.host}`,
-                notYet: "Nothing has been paid",
-                another: "pay for it another way",
-            }),
-        );
+    // The same request at the same price, while its card is up or its answer uncollected, or while its need stands: no
+    // second card, and no second need.
+    const carded = offers.reattach(asked);
+    const queued = carded === undefined ? await queuedPayment(deps, run.conversationId, key, request, priced) : undefined;
+    if (queued !== undefined) {
+        return queued;
     }
+    const answered = await (carded ??
+        offers.ask(asked, {
+            raise: (ended: AbortSignal) => offerPayment(deps, run, offer, priced.opened, ended),
+            told: wakeWords(callWords(paymentCall(request, priced))),
+            held: deps.hold.held,
+            finished: deps.hold.finished(run.conversationId),
+        }));
     if (answered === "waiting") {
         return refusalAnswer(
             409,
@@ -216,7 +239,7 @@ const ownersApproval = async (
     if (answered.decision === "declined") {
         return refusalAnswer(403, "declined", "The owner skipped this payment: nothing was spent. Continue without it.");
     }
-    return answered;
+    return { card: answered };
 };
 
 // Whether paying unasked is off for this payment: its turn is tainted, or no live turn vouches for it.
@@ -228,10 +251,12 @@ const unvouchedOrTainted = (deps: PaymentGateDeps, conversationId: string | unde
     return vouching === undefined || vouching.conversationId !== conversationId || deps.tainted(vouching.conversationId);
 };
 
-// The owner's guardrail on one payment, and why a person is asked when one is: the clause a queued answer reads.
+// The owner's guardrail on one payment, and why a person is asked when one is: the clause a queued answer reads, and
+// where the answer came from, as a queued payment's need says it.
 interface PaymentDecision {
     readonly rule: GuardrailDecision["rule"];
     readonly because: string;
+    readonly source: QueuedNeed["source"];
 }
 
 /**
@@ -242,17 +267,19 @@ interface PaymentDecision {
  */
 const paymentRule = (deps: PaymentGateDeps, request: PaidFetchRequest, amountUsd: string, onAllowList: boolean): PaymentDecision => {
     const decision = deps.guardrails.rule("payments", { amountUsd });
-    let rule = decision.rule;
-    let because =
-        decision.source === "cap"
-            ? `$${amountUsd} is above the owner's cap for payments made unasked`
-            : `the owner's guardrails hold payments for them ${guardrailSourceWords(decision)}`;
-    if (rule === "allow" && !onAllowList) {
-        rule = "queue";
-        because = "the host is not on the wallet's allow list";
-    }
-    const asked = unvouchedOrTainted(deps, request.conversationId) ? stricter(rule, "ask") : rule;
-    return asked === rule ? { rule, because } : { rule: asked, because: "this turn took in outside content, or no live turn vouches for it" };
+    const held: PaymentDecision =
+        decision.rule === "allow" && !onAllowList
+            ? { rule: "queue", because: "the host is not on the wallet's allow list", source: "allow-list" }
+            : {
+                  rule: decision.rule,
+                  because:
+                      decision.source === "cap"
+                          ? `$${amountUsd} is above the owner's cap for payments made unasked`
+                          : `the owner's guardrails hold payments for them ${guardrailSourceWords(decision)}`,
+                  source: decision.source,
+              };
+    const asked = unvouchedOrTainted(deps, request.conversationId) ? stricter(held.rule, "ask") : held.rule;
+    return asked === held.rule ? held : { rule: asked, because: "this turn took in outside content, or no live turn vouches for it", source: "outside" };
 };
 
 export const gatedPaidFetch = async (deps: PaymentGateDeps, request: PaidFetchRequest): Promise<PaidAnswer> => {
@@ -412,10 +439,10 @@ export const gatedPaidFetch = async (deps: PaymentGateDeps, request: PaidFetchRe
     let card: SettledCard<"payment_offer"> | undefined;
     if (!auto) {
         const approval = await ownersApproval(deps, request, { quote, config, opened, spentToday, host, decision });
-        if (!("requestId" in approval)) {
+        if (!("card" in approval)) {
             return approval;
         }
-        card = approval;
+        card = approval.card;
     }
 
     // Opens a pending row first (an unwritable ledger fails closed; the row holds the amount against the cap while in

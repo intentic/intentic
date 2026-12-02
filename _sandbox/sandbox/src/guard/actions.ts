@@ -104,9 +104,10 @@ export interface OutboundSendInput {
 
 // Consulted before a declared outward action runs: an extension's command in a turn, a request through the credential
 // gateway, an agent's message to a contact, or an action an extension's backend carries out with a card's credential
-// (the outward-action door). A hold is a queue or an ask: in a live turn the gate raises its card (queued, the call
-// answers at once; asked, it waits), and where no card can go up it becomes a refusal pointing at the approvals queue,
-// or, at the backend's door, an approvals-queue item the extension carries out once a person says yes.
+// (the outward-action door). A hold is a queue or an ask: in a live turn a queued call answers at once and waits for the
+// owner as a need (guard/queue/queued-asks.ts), and an asked one raises its card and waits; where neither can go up it
+// becomes a refusal pointing at the approvals queue, or, at the backend's door, an approvals-queue item the extension
+// carries out once a person says yes.
 export const outboundSend = defineGuardedAction<OutboundSendInput>({
     action: "outbound.send",
     decide: ({ provider, type, rule }) => {
@@ -184,8 +185,8 @@ export interface SecretSendInput {
     // every list, one is not, or the text cannot say.
     readonly destination: "inside" | "outside" | "unreadable";
     // The owner's guardrail for `secrets.newHost` over the secrets this use sends off their lists, the strictest of them
-    // (secrets/gates/host-guard-gate.ts): allow reads every guard as off, ask is the card, queue the card with the call
-    // answered at once, never a refusal. A keyring's own list asks whatever the guardrails say. Weighed only off the list.
+    // (secrets/gates/host-guard-gate.ts): allow reads every guard as off, ask is the card, queue a need for the owner with
+    // the call answered at once, never a refusal. A keyring's own list asks whatever the guardrails say. Weighed only off the list.
     readonly rule: GuardrailRule;
     // Whether a card can be raised at all: there is a live conversation to draw it in.
     readonly canPark: boolean;

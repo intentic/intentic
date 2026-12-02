@@ -11184,6 +11184,7 @@
                 },
                 "allFollow": "Wszystkie odpowiedzi poniżej zgadzają się z trybem {posture}.",
                 "differ": "{count} z {total} odpowiedzi poniżej różni się od trybu {posture}.",
+                "queued": "Krok ustawiony na Odłóż czeka na twoją zgodę w czacie, który go odłożył, i na karcie jego agenta na tablicy, tak długo, jak trzeba.",
                 "unreadable": "Nie udało się odczytać bezpieczników, więc wszystko działa jak w trybie Bezpieczny, dopóki nie zapiszesz tu zmiany.",
                 "older": "Ten sandbox działa na wersji sprzed bezpieczników. Zaktualizuj go, by ustawić je tutaj."
             },
@@ -14985,7 +14986,8 @@
             "declined": "Odrzucone",
             "withdrawn": "Wycofane",
             "sent": "Przesłano dalej",
-            "keptHere": "Zostaje tutaj"
+            "keptHere": "Zostaje tutaj",
+            "allowed": "Dozwolone"
         },
         "card": {
             "unattended": "Zapytał o to przebieg, którego nikt nie obserwował, więc poczekał na Ciebie.",
@@ -15232,6 +15234,19 @@
             "accept": "Przyjmij",
             "tooOld": "Ten sandbox działa na wersji sprzed kontaktów: najpierw go zaktualizuj.",
             "maintainerOnly": "Czeka na opiekuna: tylko opiekunowie dodają kontakty temu sandboxowi."
+        },
+        "queued": {
+            "approve": "Zezwól raz",
+            "approvePay": "Zapłać {amount} raz",
+            "decline": "Odmów",
+            "because": "Czekało, bo {because}.",
+            "guardrail": "Twój bezpiecznik dla tego:",
+            "once": "Zgoda budzi agenta, by wykonał dokładnie to wywołanie, i przechodzi ono raz. Wszystko inne, czego spróbuje, jest rozstrzygane od nowa.",
+            "onPhone": "Na telefonie podłączonym do {device}",
+            "pays": "{amount} dla {payTo}, w sieci {network}",
+            "clipped": "Z tak długiego wywołania widać tylko początek.",
+            "ran": "Wykonane {when}",
+            "woken": "Agent został obudzony, by to wykonać."
         }
     },
     "local": {

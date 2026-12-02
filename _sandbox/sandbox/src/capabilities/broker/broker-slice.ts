@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { BROKER_PORT } from "@intentic/constants";
 import { envSuffix } from "@intentic/sandbox-contract/policy/capability-env";
-import { contributionFor, contributionRegistry } from "../contributions.js";
+import { contributionFor, contributionRegistry, type ResolvedContribution } from "../contributions.js";
 import type { ExtensionHost } from "../extension-inventory/installed-extensions.js";
 import { outwardActionsOf, type OutwardActions } from "./outward-actions.js";
 import type { CardDeps } from "../../guard/card-offers.js";
@@ -106,6 +106,11 @@ const signRecorder = (secretUses: Pick<SecretUsesStore, "record">, warn: BrokerD
     };
 };
 
+// The service an outward action's provider id names, as its card's catalog does (`slack` is Slack): what a person is
+// asked about it reads that, never the id. The first card to declare the id, as for every other part of a card.
+const serviceNameIn = (registry: ReadonlyMap<string, ResolvedContribution>, provider: string): string | undefined =>
+    [...registry.values()].find(({ spec }) => spec.kind === "cli" && spec.id === provider)?.spec.catalog.name;
+
 export const createBrokerSlice = ({ authRoot, cards, hold, conversationGrants, host, credentialGate, secretUses, outward, warn, sshAgentDir }: BrokerDeps): BrokerSlice => {
     const credentialPolicy = fileCredentialPolicy(join(authRoot, credentialPolicyDocument.path));
     const sessions = brokerSessions(join(authRoot, BROKER_KEY_FILE));
@@ -152,7 +157,7 @@ export const createBrokerSlice = ({ authRoot, cards, hold, conversationGrants, h
         }),
         brokerSessions: sessions,
         outwardActions: () => outwardActionsOf(host),
-        outwardGate: createOutwardGate({ ...outward, cards, hold }),
+        outwardGate: createOutwardGate({ ...outward, cards, hold, serviceName: async (provider) => serviceNameIn(await contributionRegistry(host), provider) }),
         credentialPolicy,
         rulePrompts: createRulePrompts({ ...cards, grants: conversationGrants, hold, warn }),
         gatewayOrigin,

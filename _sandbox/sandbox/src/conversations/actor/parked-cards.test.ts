@@ -396,20 +396,6 @@ test("logs a card raised, answered with its verdict and by whom, and another can
     expect(lines[3]?.fields).toMatchObject({ requestId: question.id, reason: "its deadline passed unanswered" });
 });
 
-// A card the owner's guardrails queued (guard/queue/queued-asks.ts) reads apart from one a turn waited on, on every line.
-test("logs a queued card as queued for the owner, and says so on its answer too", async () => {
-    const lines: { fields: Record<string, unknown>; message: string }[] = [];
-    const logged = parkedCards(memoryFleet().conversations, undefined, undefined, (fields, message) => void lines.push({ fields, message }));
-    const queued = logged.create("permission", { kind: "permission", requestId: "", decision: "deny" }, "c-1", { queued: true });
-    const allowed = queued.wait(new AbortController().signal);
-    logged.resolve({ kind: "permission", requestId: queued.id, decision: "once" }, OWNER_CALLER);
-    await allowed;
-
-    expect(lines.map((line) => line.message)).toEqual(["card: permission queued for the owner", "card: permission answered"]);
-    expect(lines[0]?.fields).toEqual({ conversationId: "c-1", requestId: queued.id, kind: "permission", queued: true });
-    expect(lines[1]?.fields).toMatchObject({ queued: true, decision: "once" });
-});
-
 // Night hours (agent/night): the registry answers a card the turn marked as one they may answer, while they are in force.
 const nightOf = (asleep: { value: boolean }): NightAnswers => ({
     answer: (requestId, card) => {

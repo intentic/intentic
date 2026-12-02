@@ -15,5 +15,6 @@ const reply = (answer: CardAnswer): Promise<void> =>
 
 <template>
     <component :is="CARDS[ask.field]" v-if="ask.source === `card`" :message="ask.message" :settling="dock?.settling(ask.requestId) ?? false" :reply="reply" />
-    <NeedCard v-else-if="ask.source === `need`" :need-id="ask.need.id" />
+    <!-- The need as the dock found it: live where the store holds it, else as its row recorded it, which the card then draws. -->
+    <NeedCard v-else-if="ask.source === `need`" :need-id="ask.need.id" :snapshot="ask.need" />
 </template>

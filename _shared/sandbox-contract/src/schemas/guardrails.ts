@@ -12,7 +12,7 @@ export const GUARDRAIL_RULES = ["allow", "queue", "ask", "never"] as const;
 export const GuardrailRuleSchema = z
     .enum(GUARDRAIL_RULES)
     .describe(
-        "allow: it runs. queue: it does not run now and the turn carries on; the card stays up with no clock, and the owner's yes wakes the conversation to try again. ask: a card, and the turn waits for the answer. never: refused.",
+        "allow: it runs. queue: it does not run now and the turn carries on and may end; it waits for the owner as a need with no clock, and their yes wakes the conversation to make the same call again, which then runs once. ask: a card, and the turn waits for the answer. never: refused.",
     );
 export type GuardrailRule = z.infer<typeof GuardrailRuleSchema>;
 

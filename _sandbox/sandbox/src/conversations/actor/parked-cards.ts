@@ -44,9 +44,6 @@ export interface RequestOptions {
     // What night hours may answer this card with, where they may answer it at all (NightCard below): set only by an
     // agent's own clarifying question and a plan the agent chose to make.
     readonly night?: NightCard;
-    // The owner's guardrails queued the call this card asks about (guard/queue/queued-asks.ts): the call answered at once and
-    // the turn went on. Every line the card log writes about it says so, so a queued card reads apart from an asked one.
-    readonly queued?: boolean;
 }
 
 // What answers a permission card without a person, kept per conversation (roles/conversation-grants.ts): "Allow
@@ -95,7 +92,6 @@ interface CardAbout {
     readonly conversationId?: string;
     readonly requestId: string;
     readonly kind: AgentReply["kind"];
-    readonly queued?: true;
 }
 
 // How a card stopped waiting, for its line: the reply, whether it was the card's answer, and who gave it.
@@ -400,7 +396,7 @@ export const parkedCards = (
         options?: RequestOptions,
     ): ParkedCard<K> => {
         const owner = conversationId ?? options?.standingFor;
-        const about: CardAbout = { ...(owner === undefined ? {} : { conversationId: owner }), requestId: id, kind, ...(options?.queued === true ? { queued: true as const } : {}) };
+        const about: CardAbout = { ...(owner === undefined ? {} : { conversationId: owner }), requestId: id, kind };
         // Asked now rather than once the raiser waits on the card, so the push announcing it waits for their answers.
         const self = selfAnswers(nights, standing, answerable, { id, restored, night: options?.night, standing: standingAt(kind, conversationId, options) });
         fates.keep(id, self.fate);
@@ -444,7 +440,7 @@ export const parkedCards = (
                 parked.hold(conversationId, id, { settle, abort, mayAnswer: options?.mayAnswer });
                 log(
                     { ...about, ...(restored ? { restored: true } : {}), ...(options?.alwaysAsks === true ? { alwaysAsks: true } : {}) },
-                    about.queued === true ? `card: ${kind} queued for the owner` : `card: ${kind} raised`,
+                    `card: ${kind} raised`,
                 );
                 const onAbortSignal = (): void => abort(abortReason(signal));
                 if (signal.aborted) {

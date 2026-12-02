@@ -70,7 +70,7 @@ import { shortOfMemory } from "./runners/fleet-advice.js";
 import { composeSpokenReply } from "./agent/models/spoken-reply.js";
 import { createVoice, type Voice } from "@intentic/speech/voice/voice";
 import { createHeldCards, type HeldCards } from "./guard/held-cards.js";
-import { holdDepsOf } from "./guard/held-asks.js";
+import { gateHoldOf } from "./needs/queued/queued-calls.js";
 import { heldCardWake } from "./agent/run/turn/held-card-wake.js";
 import { type SafetyPolicyStore, fileSafetyPolicyStore } from "./safety/safety-policy-store.js";
 import { fileSandboxSettingsStore, type SandboxSettingsStore, settingsDocument } from "./settings/settings-store.js";
@@ -543,9 +543,6 @@ const voiceOf = (whole: () => Services, workspaceRoot: string, logger: Services[
 
 // Builds production services from config, one slice builder at a time in the order their dependencies ask for: each
 // takes what it reads as a typed argument, so a dependency missing here is a compile error, not a first-request crash.
-// Where a gate holds a card its caller stopped waiting on: the turn close's registry, and the conversation's own turn.
-const turnHold = (heldCards: HeldCards, conversations: Parameters<typeof turnRunOf>[0]) =>
-    holdDepsOf(heldCards, (conversationId) => turnRunOf(conversations, conversationId));
 
 // The turn engine's doors, bound to streamAgent here, the one module that may name the turn body, and the rest of what
 // the fleet asks of the engine. Every git a turn runs is filed as `<entry> › turn` (or a narrower turn part), the entry
@@ -645,7 +642,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
     // A settled card wakes its conversation through the turns composed in this same object, read through `whole`. Made
     // here, before the gates that hold their cards on it (guard/held-asks.ts).
     const heldCards = createHeldCards(heldCardWake(whole, logger));
-    const hold = turnHold(heldCards, conversations);
+    const hold = gateHoldOf(whole, heldCards, conversations);
     const roles = fileRolesStore(join(workspace.root, rolesDocument.path), (id, reason) =>
         logger.warn(`roles: skipping unreadable card "${id}" (${reason}), the rest are unaffected`),
     );

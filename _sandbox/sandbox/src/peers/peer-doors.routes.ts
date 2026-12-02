@@ -10,6 +10,7 @@ import { workingNames } from "../bootstrap/working-now.js";
 import type { Services } from "../composition.js";
 import { cardDeps } from "../conversations/actor/card-deps.js";
 import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
+import { queueDepsOf } from "../needs/queued/queued-calls.js";
 import { createExtensionMcpEndpoint, createExtensionToolsEndpoint } from "../extensions/backend/extension-mcp.js";
 import { turnTickets } from "../extensions/turn/tool-grants.js";
 import { createTurnDoors } from "../extensions/turn/tool-turn-doors.js";
@@ -38,6 +39,7 @@ const restartWorkOf = (services: Services) => (except: string | undefined) => wo
 export const hostGuardsOf = (services: Services): HostGuardDeps => ({
     cards: cardDeps(services),
     held: services.heldCards,
+    queue: queueDepsOf(() => services),
     turnRun: (conversationId) => turnRunOf(services.conversations, conversationId),
     working: restartWorkOf(services),
     judge: (input, signal) => judgeIndependentCommand(services, input, signal),

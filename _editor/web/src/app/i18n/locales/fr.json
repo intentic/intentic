@@ -6586,7 +6586,8 @@
             "declined": "Refusé",
             "withdrawn": "Retiré",
             "sent": "Transmis",
-            "keptHere": "Gardé ici"
+            "keptHere": "Gardé ici",
+            "allowed": "Autorisé"
         },
         "card": {
             "unattended": "Demandé par une exécution que personne ne surveillait : elle vous a donc attendu.",
@@ -6833,6 +6834,19 @@
             "accept": "Accepter",
             "tooOld": "Ce sandbox exécute une version antérieure aux contacts : mettez-le d'abord à jour.",
             "maintainerOnly": "En attente d'un mainteneur : seuls eux ajoutent des contacts à ce sandbox."
+        },
+        "queued": {
+            "approve": "Autoriser une fois",
+            "approvePay": "Payer {amount} une fois",
+            "decline": "Refuser",
+            "because": "Il a attendu parce que {because}.",
+            "guardrail": "Ton garde-fou pour ça :",
+            "once": "Si tu l'autorises, l'agent est réveillé pour faire exactement cet appel, qui passe une seule fois. Tout autre essai est décidé à nouveau.",
+            "onPhone": "Sur le téléphone branché à {device}",
+            "pays": "{amount} à {payTo}, sur {network}",
+            "clipped": "D'un appel aussi long, seul le début est affiché.",
+            "ran": "Passé {when}",
+            "woken": "L'agent a été réveillé pour le faire."
         }
     },
     "preview": {
@@ -11850,6 +11864,7 @@
                 },
                 "allFollow": "Toutes les réponses ci-dessous correspondent à {posture}.",
                 "differ": "{count} réponses sur {total} ci-dessous diffèrent de {posture}.",
+                "queued": "Une étape réglée sur Mettre en attente attend ton accord dans le chat qui l'a mise en attente et sur la carte de son agent dans le tableau, aussi longtemps qu'il faut.",
                 "unreadable": "Impossible de lire les garde-fous : tout répond en Sécurisé jusqu'à ce que tu enregistres un changement ici.",
                 "older": "Ce sandbox tourne sur une version antérieure aux garde-fous. Mets-le à jour pour les régler ici."
             },

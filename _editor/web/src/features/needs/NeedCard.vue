@@ -39,7 +39,7 @@ const lead = computed(() => Boolean(need.value?.why) || unattended.value || !ans
                 <ChatAgentCase v-if="need.why" :text="need.why" />
                 <span v-if="unattended" class="text-2xs text-subtle">{{ t(`needs.card.unattended`) }}</span>
                 <span v-if="!answerable" class="flex items-center gap-1.5 text-2xs text-muted">
-                    <Icon name="lock" aria-hidden="true" class="shrink-0" />{{ t(`needs.card.waitsOn.${waiter}`) }}
+                    <Icon name="lock" aria-hidden="true" class="shrink-0" />{{ t(`needs.card.waitsOn.${waiter(need)}`) }}
                 </span>
                 <span v-if="working" class="flex items-center gap-1.5 text-2xs text-muted">
                     <Icon name="spinner" spin class="text-link" />{{ working }}

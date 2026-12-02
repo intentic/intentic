@@ -6,6 +6,7 @@ import { consultWith, createCommandGuard, vendorSubject } from "../../guard/comm
 import { clearTurnTaint, createTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
 import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { createHeldCards } from "../../guard/held-cards.js";
+import { queuedGateCases, queuedNeedsHarness } from "../../guard/queue/queued-needs.testing.js";
 import { opt } from "../../opt.js";
 import { waitFor } from "@intentic/testing/bun";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
@@ -21,6 +22,9 @@ const cards = parkedCards(memoryFleet().conversations);
 
 const OWNER = { email: "owner@corp.com", tier: "owner" } as const;
 const EVE = { email: "eve@corp.com", tier: "maintainer" } as const;
+
+// Where a use the owner's guardrails queue waits for them: real needs.
+const queued = queuedNeedsHarness({ ownerEmail: "owner@corp.com" });
 
 const GITHUB: SecretHostGuard = { subject: "GITHUB_TOKEN", kind: "secret", guard: true, hosts: ["api.github.com", "github.com"], source: "owner" };
 
@@ -41,7 +45,7 @@ const fake = (guards: readonly SecretHostGuard[], over: Partial<HostGuardGateDep
     const held = createHeldCards(async (_conversationId, prompt) => void woken.push(prompt));
     const deps: HostGuardGateDeps = {
         cards,
-        hold: { held, finished: () => turn.promise },
+        hold: { held, finished: () => turn.promise, queue: queued.queue },
         guards: async () => guards,
         ownerEmail: async () => OWNER.email,
         liveRun: (conversationId) => ({ conversationId: conversationId ?? "sole-conv", push: (event) => frames.push(event) }),
@@ -588,19 +592,61 @@ describe("the owner's guardrail for a secret sent off its hosts", () => {
         expect(frames).toEqual([]);
     });
 
-    it("under Comfort a turn that took in outside content queues the use: the card goes up and the call answers at once", async () => {
-        const taint = createTurnTaint();
-        taint.mark("webchat");
-        publishTurnTaint("conv-1", taint);
-        const { deps, frames } = fake([GITHUB], { guardrails: guardrailsAt() });
-        const gate = createHostGuardGate(deps);
-        const queued = await gate.check(asked(command(OFF_LIST)));
-        expect(queued).toMatchObject({ allow: false, reason: expect.stringContaining("Queued for the owner: this turn took in outside content (webchat)") });
-        expect(frames.filter((frame) => frame.kind === "permission")).toHaveLength(1);
-        // On its list it still goes, outside content or not.
-        expect(await gate.check(asked(command(ON_LIST)))).toEqual({ allow: true });
-        // The owner's yes lets the same use go once.
-        await answer(frames, "once", OWNER);
-        expect(await gate.check(asked(command(OFF_LIST)))).toEqual({ allow: true, approvedBy: OWNER.email });
+    describe("under Comfort, in a turn that took in outside content", () => {
+        const outside = (): void => {
+            const taint = createTurnTaint();
+            taint.mark("webchat");
+            publishTurnTaint("conv-1", taint);
+        };
+        const queuing = fake([GITHUB], { guardrails: guardrailsAt() });
+        const gate = createHostGuardGate(queuing.deps);
+        beforeEach(() => {
+            queued.reset();
+            queuing.frames.length = 0;
+            outside();
+        });
+
+        it("a use off the list is queued: no card, a need for the owner, and the call answers at once", async () => {
+            const verdict = await gate.check(asked(command(OFF_LIST)));
+            expect(verdict).toMatchObject({ allow: false, reason: expect.stringContaining("Queued for the owner: this turn took in outside content (webchat)") });
+            expect(queuing.frames).toEqual([]);
+            expect(await queued.all()).toEqual([
+                expect.objectContaining({
+                    title: "Send GITHUB_TOKEN to evil.example?",
+                    subject: expect.objectContaining({
+                        call: { gate: "secret-send", secrets: ["GITHUB_TOKEN"], tool: "Bash", text: OFF_LIST, hosts: ["evil.example"], place: "evil.example" },
+                        useCase: "secrets.newHost",
+                        item: "GITHUB_TOKEN",
+                        source: "outside",
+                        explain: `${LISTS}, and this command would send it to evil.example.`,
+                    }),
+                }),
+            ]);
+            // On its list it still goes, outside content or not.
+            expect(await gate.check(asked(command(ON_LIST)))).toEqual({ allow: true });
+            // The owner's yes lets the same use go once, in their name.
+            const [need] = await queued.all();
+            await queued.approve(need?.id ?? "");
+            expect(await gate.check(asked(command(OFF_LIST)))).toEqual({ allow: true, approvedBy: OWNER.email });
+        });
+
+        it("a value typed into a window quotes no text, and says where it would land", async () => {
+            const target: SecretTarget = { kind: "window", machine: "rog", program: "notepad", tool: "type_text" };
+            expect(await gate.check(asked(target))).toMatchObject({ allow: false, reason: expect.stringContaining("Queued for the owner") });
+            const [need] = await queued.all();
+            expect(need?.subject).toMatchObject({ call: { gate: "secret-send", hosts: [], place: "notepad's window on rog" } });
+            expect(need?.subject.kind === "queued" && need.subject.call.gate === "secret-send" ? need.subject.call.text : "quoted").toBeUndefined();
+        });
+
+        queuedGateCases({
+            gate: "secret-send",
+            harness: queued,
+            conversationId: "conv-1",
+            heldCards: queuing.held,
+            call: () => gate.check(asked(command(OFF_LIST))),
+            ran: (verdict) => verdict.allow,
+            said: (verdict) => (verdict.allow ? "" : verdict.reason),
+            standingRuns: true,
+        });
     });
 });

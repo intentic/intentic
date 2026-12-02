@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BrokerAction } from "@intentic/extension-manifest";
 import { parseJsonOr } from "@intentic/base/json";
 import { z } from "zod";
@@ -185,10 +186,34 @@ const messageIn = (text: string): string | undefined => {
     return parsed.success ? (parsed.data.message ?? parsed.data.error ?? parsed.data.description) : undefined;
 };
 
+// A body a person can read as text: JSON, a form, plain text, XML. Anything else (an upload, a multipart form) is shown
+// by its size and type, though its digest is still what the yes is kept under.
+const TEXT_BODY = /json|^text\/|x-www-form-urlencoded|xml/iu;
+
+/**
+ * The whole request a held outward action would send, read from a copy of it (the forwarded body is left whole): the key
+ * the owner's yes is kept under, its line and query with a digest of every byte of its body, and what a queued need
+ * shows, its line, query and body. Read only once the guardrail holds the request, so an allowed one still streams; a
+ * yes for one message is never spent on another body sent to the same path.
+ */
+const wholeRequest = async (input: Pick<OutwardRequestInput, "request" | "method" | "path" | "query">): Promise<{ readonly key: string; readonly shown: string }> => {
+    const query = input.query.toString();
+    const line = `${input.method} ${input.path}${query === "" ? "" : `?${query}`}`;
+    const bytes = input.request.body === null ? new Uint8Array() : new Uint8Array(await input.request.clone().arrayBuffer());
+    const type = input.request.headers.get("content-type") ?? "";
+    const digest = createHash("sha256").update(type).update("\u0000").update(bytes).digest("hex");
+    if (bytes.length === 0) {
+        return { key: `${line}\u0000${digest}`, shown: line };
+    }
+    const body = type === "" || TEXT_BODY.test(type) ? new TextDecoder().decode(bytes) : `(${String(bytes.length)} bytes of ${type})`;
+    return { key: `${line}\u0000${digest}`, shown: `${line}\n\n${body}` };
+};
+
 /**
  * The outward action one request performs, with the owner's verdict on it and the recorder for its answer; undefined
  * when the card declares no actions. A rule that cannot be read refuses, as every other unreadable policy here does
- * (guard/outbound-guard.ts). A card the guardrail raises shows the method and path, never the query or the body.
+ * (guard/outbound-guard.ts). A card the guardrail raises shows the method and path; a need a queued one raises shows the
+ * whole request, and the yes on either is kept for that whole request (wholeRequest).
  */
 export const outwardRequest = async (deps: OutwardDeps, input: OutwardRequestInput): Promise<OutwardRequest | undefined> => {
     if (input.actions === undefined || input.actions.length === 0) {
@@ -208,6 +233,7 @@ export const outwardRequest = async (deps: OutwardDeps, input: OutwardRequestInp
         type: base.type,
         conversationId: input.conversationId,
         call: `${input.method} ${input.path}`,
+        whole: () => wholeRequest(input),
         reads: declared === undefined || declared.read === true,
         signal: input.request.signal,
     });

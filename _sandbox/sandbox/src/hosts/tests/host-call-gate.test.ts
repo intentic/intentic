@@ -180,3 +180,23 @@ describe("a program started by another door than run_command", () => {
         ]);
     });
 });
+
+describe("the exact call a yes is kept for", () => {
+    it("is the tool and every argument as sent but the agent's case and the sandbox's grant, in one spelling", async () => {
+        const exacts: (string | undefined)[] = [];
+        const keeping = hostCallGate(services, guards, {
+            ...judges,
+            command: async (_services, _guards, input) => {
+                exacts.push(input.exact);
+                return undefined;
+            },
+        });
+        const run = (args: Record<string, unknown>) => keeping(toolCall("run_command", args), { id: MACHINE, conversationId: CONVERSATION });
+        await run({ command: "rm -rf build", cwd: "/home/me/project", why: "tidy" });
+        await run({ cwd: "/home/me/project", command: "rm -rf build", grant: "forged" });
+        await run({ command: "rm -rf build", cwd: "/home/me" });
+        await run({ command: "rm -rf build", cwd: "/home/me/project", in: "wsl:archlinux" });
+        expect(exacts[0]).toBe(exacts[1]);
+        expect(new Set(exacts).size).toBe(3);
+    });
+});

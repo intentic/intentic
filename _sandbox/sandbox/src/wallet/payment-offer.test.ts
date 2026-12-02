@@ -5,10 +5,14 @@ import type { PaymentRow, WalletLedgerStore } from "./wallet-ledger.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { createHeldCards } from "../guard/held-cards.js";
+import { queuedGateCases, queuedNeedsHarness } from "../guard/queue/queued-needs.testing.js";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 
 // Where a turn here parks its cards: one fleet's actors.
 const cards = parkedCards(memoryFleet().conversations);
+// Where a payment the owner's guardrails queue waits for them: real needs, fresh for every test.
+const queued = queuedNeedsHarness({ ownerEmail: "owner@corp.com" });
+beforeEach(() => queued.reset());
 
 // Drives the payment gate end to end: a signature is requested only when policy allows it and, unless the owner's
 // guardrail lets it through unasked, a click approves it; every other path spends nothing.
@@ -104,7 +108,7 @@ const fake = (
     const held = createHeldCards(async (_conversationId, prompt) => void woken.push(prompt));
     const deps: PaymentGateDeps = {
         cards,
-        hold: { held, finished: () => turn.promise },
+        hold: { held, finished: () => turn.promise, queue: queued.queue },
         wallet: async () => wallet(),
         ledger,
         sign: async (request) => {
@@ -340,7 +344,7 @@ it("honours the agent's own --max as a narrowing bound", async () => {
 
 // The owner's guardrail for `payments` (docs/architecture/guardrails.md): Comfort's allow pays up to the owner's cap
 // unasked and queues a payment above it; queue queues every payment; never refuses; ask is the card every test above
-// waits on. A queued payment raises the same card and answers at once that nothing was paid.
+// waits on. A queued payment raises no card: it answers at once that nothing was paid, and waits for the owner as a need.
 describe("the owner's guardrail for payments", () => {
     it("under Comfort a payment up to the cap goes through unasked: one equal to the cap is paid", async () => {
         const { deps, frames, signed, ledger } = fake({ guardrails: allowUpTo("0.10") });
@@ -351,23 +355,50 @@ describe("the owner's guardrail for payments", () => {
         expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", auto: true });
     });
 
-    it("one a millionth of a dollar above the cap is queued: the card goes up, the call answers at once, and the owner's yes lets the same request pay once", async () => {
-        const { deps, frames, signed, held, woken, endTurn } = fake({ guardrails: allowUpTo("0.099999") });
-        const queued = await gatedPaidFetch(deps, asked());
-        expect(queued.status).toBe(409);
-        expect(JSON.parse(queued.body)).toMatchObject({ error: { type: "queued_for_owner" } });
-        expect(queued.body).toContain("Queued for the owner: $0.10 is above the owner's cap for payments made unasked");
+    it("one a millionth of a dollar above the cap is queued: no card, a need only the owner answers, and their yes lets the same request pay once", async () => {
+        const { deps, frames, signed, ledger } = fake({ guardrails: allowUpTo("0.099999") });
+        const answer = await gatedPaidFetch(deps, asked());
+        expect(answer.status).toBe(409);
+        expect(JSON.parse(answer.body)).toMatchObject({ error: { type: "queued_for_owner" } });
+        expect(answer.body).toContain("Queued for the owner: $0.10 is above the owner's cap for payments made unasked");
         expect(signed).toEqual([]);
-        expect(frames[0]).toMatchObject({ kind: "payment_offer", offer: { amountUsd: "0.10" } });
-
-        const closing = held.hold("conv-1", undefined);
-        await answerCard(frames, true);
-        await closing;
-        endTurn();
-        expect(woken[0]).toContain("The owner allowed paying $0.10 to api.example.com");
-        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
+        expect(frames).toEqual([]);
+        const [need] = await queued.all();
+        expect(need).toMatchObject({
+            conversationId: "conv-1",
+            title: "Pay $0.10 to api.example.com?",
+            why: "the free tier has no intraday data",
+            subject: {
+                kind: "queued",
+                call: { gate: "payment", amountUsd: "0.10", payTo: PAY_TO, host: "api.example.com", network: "eip155:8453", method: "GET", url: "https://api.example.com/premium" },
+                useCase: "payments",
+                source: "cap",
+                because: "$0.10 is above the owner's cap for payments made unasked",
+            },
+        });
+        // Another member with Full access cannot spend the owner's money; the owner can.
+        await expect(queued.approve(need?.id ?? "", { email: "eve@corp.com", maintainer: true })).rejects.toThrow("Only the owner (owner@corp.com)");
+        await queued.approve(need?.id ?? "");
+        expect(queued.woken[0]?.prompt).toContain("The owner allowed paying $0.10 to api.example.com");
+        const paid = await gatedPaidFetch(deps, asked());
+        expect(paid.status).toBe(200);
         expect(signed).toHaveLength(1);
-        expect(frames.filter((frame) => frame.kind === "payment_offer")).toHaveLength(1);
+        expect(frames).toEqual([]);
+        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", auto: false });
+    });
+
+    describe("a payment queued above the cap", () => {
+        const queuing = fake({ guardrails: allowUpTo("0.05") });
+        queuedGateCases({
+            gate: "payment",
+            harness: queued,
+            conversationId: "conv-1",
+            heldCards: queuing.held,
+            call: () => gatedPaidFetch(queuing.deps, asked()),
+            ran: (answer) => answer.status === 200,
+            said: (answer) => answer.body,
+            standingRuns: false,
+        });
     });
 
     it("under Secure a payment under the cap waits on the owner's card, and is paid only after the click", async () => {
@@ -381,12 +412,11 @@ describe("the owner's guardrail for payments", () => {
 
     it("queue queues every payment, even one under the cap; never refuses it and records the refusal", async () => {
         const queuing = fake({ guardrails: guardrailsAt({ useCases: { payments: "queue" } }) });
-        // Its own conversation: a declined card's answer is kept for the same request until it is asked again.
-        const queued = await gatedPaidFetch(queuing.deps, asked({ conversationId: "conv-queue" }));
-        expect(queued.status).toBe(409);
-        expect(queued.body).toContain("the owner's guardrails hold payments for them as set for the whole use case");
+        const answer = await gatedPaidFetch(queuing.deps, asked({ conversationId: "conv-queue" }));
+        expect(answer.status).toBe(409);
+        expect(answer.body).toContain("the owner's guardrails hold payments for them as set for the whole use case");
         expect(queuing.signed).toEqual([]);
-        await answerCard(queuing.frames, false);
+        expect(await queued.all()).toEqual([expect.objectContaining({ conversationId: "conv-queue", subject: expect.objectContaining({ source: "useCase" }) })]);
 
         const refusing = fake({ guardrails: guardrailsAt({ useCases: { payments: "never" } }) });
         const refused = await gatedPaidFetch(refusing.deps, asked());
@@ -440,7 +470,8 @@ describe("the owner's guardrail for payments", () => {
         expect(answer.status).toBe(409);
         expect(answer.body).toContain("the host is not on the wallet's allow list");
         expect(signed).toEqual([]);
-        await answerCard(frames, false);
+        expect(frames).toEqual([]);
+        expect(await queued.all()).toEqual([expect.objectContaining({ subject: expect.objectContaining({ source: "allow-list" }) })]);
     });
 });
 
@@ -487,12 +518,11 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
 
     it("a host no list can name is never paid unasked, and is refused while a deny list stands", async () => {
         const banded = fake({ guardrails: allowUpTo("1.00") });
-        const queued = await gatedPaidFetch(banded.deps, asked({ url: "https://[::1]/x", conversationId: "conv-ipv6" }));
-        expect(queued.status).toBe(409);
-        expect(queued.body).toContain("Queued for the owner");
-        expect(banded.frames[0]).toMatchObject({ kind: "payment_offer" });
+        const held = await gatedPaidFetch(banded.deps, asked({ url: "https://[::1]/x", conversationId: "conv-ipv6" }));
+        expect(held.status).toBe(409);
+        expect(held.body).toContain("Queued for the owner");
+        expect(await queued.all()).toHaveLength(1);
         expect(banded.signed).toEqual([]);
-        await answerCard(banded.frames, false);
 
         const { answer, signed } = await denied("other.example", "https://[::1]/x");
         expect(answer.status).toBe(403);
@@ -513,9 +543,9 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
         const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow: "not a host!" }) });
         const answer = await gatedPaidFetch(deps, asked({ conversationId: "conv-unreadable-list" }));
         expect(answer.status).toBe(409);
-        expect(frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(frames).toEqual([]);
+        expect(await queued.all()).toHaveLength(1);
         expect(signed).toEqual([]);
-        await answerCard(frames, false);
     });
 });
 

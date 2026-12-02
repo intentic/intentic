@@ -6586,7 +6586,8 @@
             "declined": "Abgelehnt",
             "withdrawn": "Zurückgezogen",
             "sent": "Weitergesendet",
-            "keptHere": "Hier behalten"
+            "keptHere": "Hier behalten",
+            "allowed": "Erlaubt"
         },
         "card": {
             "unattended": "Von einem unbeaufsichtigten Lauf angefragt, daher hat er auf Sie gewartet.",
@@ -6833,6 +6834,19 @@
             "accept": "Annehmen",
             "tooOld": "Diese Sandbox läuft mit einer Version von vor Kontakten: aktualisiere sie zuerst.",
             "maintainerOnly": "Wartet auf einen Maintainer: Nur Maintainer fügen dieser Sandbox Kontakte hinzu."
+        },
+        "queued": {
+            "approve": "Einmal erlauben",
+            "approvePay": "{amount} einmal zahlen",
+            "decline": "Ablehnen",
+            "because": "Es wartet, weil {because}.",
+            "guardrail": "Deine Leitplanke dafür:",
+            "once": "Erlaubst du es, wird der Agent geweckt, um genau diesen Aufruf zu machen, und er geht einmal durch. Alles andere, was er versucht, wird neu entschieden.",
+            "onPhone": "Auf dem Telefon an {device}",
+            "pays": "{amount} an {payTo}, über {network}",
+            "clipped": "Von einem so langen Aufruf wird nur der Anfang gezeigt.",
+            "ran": "Ausgeführt {when}",
+            "woken": "Der Agent wurde geweckt, um ihn auszuführen."
         }
     },
     "preview": {
@@ -11850,6 +11864,7 @@
                 },
                 "allFollow": "Alle Antworten unten entsprechen {posture}.",
                 "differ": "{count} von {total} Antworten unten weichen von {posture} ab.",
+                "queued": "Ein Schritt auf Zurückstellen wartet auf dein Ja im Chat, der ihn zurückgestellt hat, und auf der Karte seines Agenten im Board, so lange es dauert.",
                 "unreadable": "Die Leitplanken ließen sich nicht lesen, also gilt überall Sicher, bis du hier etwas änderst.",
                 "older": "Diese Sandbox läuft mit einer Version von vor den Leitplanken. Aktualisiere sie, um sie hier einzustellen."
             },

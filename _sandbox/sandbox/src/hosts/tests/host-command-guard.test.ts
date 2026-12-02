@@ -8,6 +8,8 @@ import { cardDeps } from "../../conversations/actor/card-deps.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { createHeldCards } from "../../guard/held-cards.js";
+import { queuedGateCases, queuedNeedsHarness } from "../../guard/queue/queued-needs.testing.js";
+import { queuedAnswered } from "../../needs/queued/queued-calls.js";
 import { clearTurnTaint, createTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
@@ -16,6 +18,7 @@ import { createDomainEvents, type DomainEventMap } from "../../seams/domain-even
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { RoleModelUnsetError } from "../../seams/role-model-unset.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
+import { exactCall } from "../host-call-gate.js";
 import { judgeHostCommand, programOf } from "../host-command-guard.js";
 import { type DeviceToolCall, DeviceToolCallSchema } from "../host-restart-guard.js";
 
@@ -87,10 +90,15 @@ const heldCards = createHeldCards(async (_conversationId, prompt) => {
     woken.push(prompt);
 });
 
-// What the gate takes from above the host layer, as app.ts fills it: the real cards, the held cards and the published turn.
+// Where a call the owner's guardrails queue waits: real needs, whose answer the safety log records beside the call.
+const queued = queuedNeedsHarness({ answered: (subject, answer, why) => queuedAnswered(services, subject, answer, why) });
+
+// What the gate takes from above the host layer, as app.ts fills it: the real cards, the held cards, the needs a queued
+// call waits on and the published turn.
 const guards: HostGuardDeps = {
     cards: cardDeps(services),
     held: heldCards,
+    queue: queued.queue,
     turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
     // A command is never held for a restart's sake here: restarts have their own gate (host-restart-guard.ts).
     working: () => [],
@@ -151,6 +159,7 @@ let timeout: ReturnType<typeof armDeadline> | undefined;
 beforeEach(async () => {
     answers.length = 0;
     woken.length = 0;
+    queued.reset();
     destructive = "on";
     recorded.length = 0;
     await setGuardrails(SECURE);
@@ -590,39 +599,71 @@ describe("the owner's guardrails", () => {
         expect(cardsRaised()).toEqual([]);
     });
 
-    it("a delete in a turn that took in outside content is queued in Comfort: the call answers at once, the card stays up, a yes runs it once", async () => {
+    it("a delete in a turn that took in outside content is queued in Comfort: the call answers at once, a need waits for the owner, and their yes is logged beside the call", async () => {
         await setGuardrails(COMFORT);
         taint("a fetched web page");
-        // At once, with the card unanswered: the default budget (45 s, an asked call's) would outlast this suite's hang bound.
-        const queued = await judgeHostCommand(services, guards, ASKED);
-        expect(queued).toEqual({
+        const answer = await judgeHostCommand(services, guards, ASKED);
+        const [need] = await queued.all();
+        expect(answer).toEqual({
             refusal:
                 'Queued for the owner: this turn took in outside content (a fetched web page), so running this on "rog" waits for their yes. ' +
-                "Nothing has run. A card waits for them with no time limit; if they allow it, you are told to make this exact call again, and it " +
-                "goes through then. Do not retry it now, and do not run a different command to do the same thing. Nothing is broken and nothing " +
-                "refused it, so do not report it as refused or blocked: carry on with the rest of your work, and say in your summary what waits " +
-                "for the owner.",
+                `It has not run yet. It waits for them as a need (${need?.id ?? ""}) with no time limit, and this turn may end while it does: ` +
+                "if they allow it, this conversation is woken to make this exact call again, and it goes through then. Do not retry it now, " +
+                "and do not run a different command to do the same thing. Nothing is broken and nothing refused it, so do not report it as " +
+                "refused or blocked: carry on with the rest of your work or end your turn, and say in your summary what waits for the owner.",
         });
+        expect(need).toMatchObject({
+            title: "Run this on rog?",
+            subject: {
+                kind: "queued",
+                call: { gate: "device-command", device: MACHINE, program: ASKED.command, how: "command" },
+                useCase: "devices.commands",
+                item: MACHINE,
+                source: "outside",
+                because: "this turn took in outside content (a fetched web page)",
+                loggedAt: recorded[0]?.at,
+            },
+        });
+        // No card on the turn, and none for its close to hold for.
+        expect(cardsRaised()).toEqual([]);
         expect(recorded).toEqual([expect.objectContaining({ outcome: "queued" })]);
-        expect(heldCards.open(CONVERSATION)).toHaveLength(1);
-        // The same call again answers at once again, with no second card.
-        expect(await judgeHostCommand(services, guards, ASKED)).toEqual(queued);
-        expect(cardsRaised()).toHaveLength(1);
-        // The owner's yes, collected by the same call: it runs, and the log keeps it queued with the answer beside it.
-        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "once" })).toBe("settled");
-        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
+        await queued.approve(need?.id ?? "");
         expect(answers).toEqual([{ answer: "allowed", outcome: "queued" }]);
+        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
     });
 
-    it("a queued call's yes, given after the turn ended, wakes the conversation to make the call again", async () => {
+    describe("a queued delete", () => {
+        beforeEach(async () => {
+            await setGuardrails(COMFORT);
+            taint("an issue from a stranger");
+        });
+        queuedGateCases({
+            gate: "device-command",
+            harness: queued,
+            conversationId: CONVERSATION,
+            heldCards,
+            call: () => judgeHostCommand(services, guards, ASKED),
+            ran: (answer) => answer === undefined,
+            said: (answer) => answer?.refusal ?? "",
+            standingRuns: true,
+        });
+    });
+
+    it("the owner's yes on a queued delete is kept for the exact call: the same words in another folder or environment are queued afresh", async () => {
         await setGuardrails(COMFORT);
-        taint("an issue from a stranger");
-        expect(await judgeHostCommand(services, guards, ASKED)).toMatchObject({ refusal: expect.stringMatching(/^Queued for the owner/) });
-        const holding = heldCards.hold(CONVERSATION, undefined);
-        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "once" })).toBe("settled");
-        await holding;
-        expect(woken).toHaveLength(1);
-        expect(woken[0]).toContain("Run it now with exactly the same call");
+        taint("a fetched web page");
+        const here = { ...ASKED, exact: exactCall("run_command", { command: ASKED.command, cwd: "/home/me/project" }) };
+        await judgeHostCommand(services, guards, here);
+        const [need] = await queued.all();
+        await queued.approve(need?.id ?? "");
+        for (const elsewhere of [{ command: ASKED.command, cwd: "/home/me" }, { command: ASKED.command, cwd: "/home/me/project", in: "wsl:archlinux" }]) {
+            expect(await judgeHostCommand(services, guards, { ...ASKED, exact: exactCall("run_command", elsewhere) })).toMatchObject({
+                refusal: expect.stringContaining("Queued for the owner"),
+            });
+        }
+        // The agent's own case beside it changes nothing that runs, so the same call with a reason still collects the yes.
+        expect(await judgeHostCommand(services, guards, { ...here, exact: exactCall("run_command", { cwd: "/home/me/project", command: ASKED.command, why: "tidy" }) })).toBeUndefined();
+        expect(await queued.all()).toHaveLength(3);
     });
 
     it("a tainted turn's commands that delete nothing go ahead in Comfort", async () => {

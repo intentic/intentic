@@ -14,6 +14,7 @@ import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-tai
 import { createDomainEvents } from "../../seams/domain-events.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { createHeldCards } from "../../guard/held-cards.js";
+import { unqueued } from "../../guard/queue/queued-needs.testing.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
 import { DeviceToolCallSchema, judgeHostRestart, restartInCall, restartInProgram } from "../host-restart-guard.js";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
@@ -93,6 +94,7 @@ const guards: HostGuardDeps = {
     cards: cardDeps(services),
     // A restart card is not held for the turn's close: nothing here registers one.
     held: createHeldCards(async () => {}),
+    queue: unqueued,
     turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
     // The daemon's one answer to what a restart would cut, as app.ts fills it.
     working: (except) => workingNames(services, "restart", except),

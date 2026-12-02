@@ -1,3 +1,4 @@
+import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
 import type { Need } from "@intentic/sandbox-contract/schemas/needs";
 import { computed, ref } from "vue";
 import type { AccessReason } from "../../client/sandbox/access/accessReason";
@@ -8,10 +9,11 @@ import type { AccessReason } from "../../client/sandbox/access/accessReason";
 const known = ref(true);
 const refused = ref<AccessReason | undefined>(undefined);
 const email = ref<string | undefined>(`viewer@acme.dev`);
+const tier = ref<MemberTier | undefined>(undefined);
 jest.mock("../../client/sandbox/access/useAccess", () => ({
     useAccess: () => ({
         known,
-        tier: computed(() => undefined),
+        tier: computed(() => tier.value),
         refusal: () => refused.value,
         can: () => known.value && refused.value === undefined,
     }),
@@ -31,11 +33,18 @@ const need = (subject: Need[`subject`]): Need => ({
 });
 const SECRET = need({ kind: `secret`, name: `STRIPE_SECRET_KEY` });
 const RELEASE = need({ kind: `release`, subject: `github`, approvers: [`Viewer@acme.dev`] });
+const QUEUED = { kind: `queued`, useCase: `payments`, source: `cap`, because: `above the owner's cap`, key: `q-pay` } as const;
+const PAYMENT = need({
+    ...QUEUED,
+    call: { gate: `payment`, amountUsd: `12.50`, payTo: `0x8f3cA2b19e`, host: `api.datafeed.dev`, network: `base`, method: `GET`, url: `https://api.datafeed.dev/v1/fx` },
+});
+const SEND = need({ ...QUEUED, useCase: `outward.actions`, call: { gate: `outward`, provider: `messages`, type: `message.send`, text: `To ops` } });
 
 afterEach(() => {
     known.value = true;
     refused.value = undefined;
     email.value = `viewer@acme.dev`;
+    tier.value = undefined;
 });
 
 describe(`useNeedReach`, () => {
@@ -45,7 +54,18 @@ describe(`useNeedReach`, () => {
 
         refused.value = { kind: `tier`, floor: `maintainer` };
         expect(reach.mayAnswer(SECRET)).toBe(false);
-        expect(reach.waiter.value).toBe(`maintainer`);
+        expect(reach.waiter(SECRET)).toBe(`maintainer`);
+    });
+
+    // The daemon refuses anyone else's answer; drawing them Allow would only end in that refusal.
+    it(`leaves a queued payment to the owner alone, and tells a maintainer it waits on the owner`, () => {
+        const reach = useNeedReach();
+        tier.value = `maintainer`;
+        expect([reach.mayAnswer(PAYMENT), reach.waiter(PAYMENT)]).toEqual([false, `owner`]);
+        expect([reach.mayAnswer(SEND), reach.waiter(SEND)]).toEqual([true, `maintainer`]);
+
+        tier.value = `owner`;
+        expect(reach.mayAnswer(PAYMENT)).toBe(true);
     });
 
     it(`refuses nothing while the reader's access is not known yet`, () => {

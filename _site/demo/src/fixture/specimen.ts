@@ -11,6 +11,7 @@ import { SEAT_OFF } from "../daemon/account/seatOff";
 import { seatsOff } from "../mode";
 import { SUPPORT_SWEEP_PATH } from "./browserShots";
 import { KEY_EXPIRE_PROGRAM, SOFT_DELETES_JOBS, SOFT_E2E_JOB, SOFT_TYPECHECK_JOB } from "./fleet";
+import { queuedDelete } from "./needs";
 import { PAYOUTS_PAGE } from "./pages";
 
 
@@ -642,6 +643,74 @@ const messages: TranscriptRow[] = [
             status: `met`,
             outcome: `SENTRY_AUTH_TOKEN is stored.`,
             answeredBy: `ada@acme.dev`,
+            createdAt: Date.now() - HOUR,
+            updatedAt: Date.now() - HOUR,
+        },
+    },
+    // Calls the owner's guardrails queued (docs/architecture/guardrails.md "How a gate queues"): the delete on ada-air the
+    // flaky-signup agent is waiting on, drawn live from the needs fixture so answering it here settles it in place, then
+    // a secret send allowed and spent, and a payment over the cap declined with a word back.
+    { role: `notice`, text: `Run this on ada-air?`, need: queuedDelete(Date.now()) },
+    {
+        role: `notice`,
+        text: `Send SENTRY_AUTH_TOKEN to sentry.acme.dev?`,
+        need: {
+            id: `need-spec-queued-send`,
+            conversationId: SPECIMEN_CHAT_ID,
+            subject: {
+                kind: `queued`,
+                call: {
+                    gate: `secret-send`,
+                    secrets: [`SENTRY_AUTH_TOKEN`],
+                    tool: `Bash`,
+                    text: `curl -sf -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" https://sentry.acme.dev/api/0/projects/acme/install/releases/`,
+                    hosts: [`sentry.acme.dev`],
+                    place: `sentry.acme.dev`,
+                },
+                useCase: `secrets.newHost`,
+                item: `SENTRY_AUTH_TOKEN`,
+                source: `outside`,
+                because: `this turn took in outside content (a fetched web page)`,
+                explain: `SENTRY_AUTH_TOKEN may go to sentry.io, and this command would send it to sentry.acme.dev.`,
+                key: `q-spec-send`,
+                usedAt: Date.now() - HOUR + 6 * 60_000,
+            },
+            title: `Send SENTRY_AUTH_TOKEN to sentry.acme.dev?`,
+            status: `met`,
+            outcome: `Allowed: the agent is woken to make it again exactly as it was queued (sending SENTRY_AUTH_TOKEN past its host guard), and it runs once.`,
+            told: `turn`,
+            answeredBy: `ada@acme.dev`,
+            createdAt: Date.now() - HOUR,
+            updatedAt: Date.now() - HOUR + 6 * 60_000,
+        },
+    },
+    {
+        role: `notice`,
+        text: `Pay $12.50 to api.datafeed.dev?`,
+        need: {
+            id: `need-spec-queued-pay`,
+            conversationId: SPECIMEN_CHAT_ID,
+            subject: {
+                kind: `queued`,
+                call: {
+                    gate: `payment`,
+                    amountUsd: `12.50`,
+                    payTo: `0x8f3cA2b19e7D4c5a6B0e1F2d3C4b5A6978e9d0c1`,
+                    host: `api.datafeed.dev`,
+                    network: `base`,
+                    method: `GET`,
+                    url: `https://api.datafeed.dev/v1/fx/history?pair=EURUSD&days=365`,
+                },
+                useCase: `payments`,
+                source: `cap`,
+                because: `$12.50 is above the owner's cap for payments made unasked`,
+                key: `q-spec-pay`,
+            },
+            title: `Pay $12.50 to api.datafeed.dev?`,
+            status: `declined`,
+            outcome: `They said: use the free ECB rates, a year of history is not worth paying for`,
+            told: `turn`,
+            answeredBy: `grace@acme.dev`,
             createdAt: Date.now() - HOUR,
             updatedAt: Date.now() - HOUR,
         },

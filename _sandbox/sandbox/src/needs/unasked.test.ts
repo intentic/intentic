@@ -99,6 +99,7 @@ const harness = async (guardrails: Partial<Guardrails>, tainted: boolean | "live
         redirect: unasked,
         deploy: unasked,
         contact: unasked,
+        queued: unasked,
     };
     let next = 0;
     const store = memoryNeedsStore();

@@ -83,7 +83,7 @@ export interface NeedKindHandler {
     readonly answer: (need: Need, answer: Exclude<NeedAnswer, { kind: "decline" }>, by: Answerer) => Promise<Answered>;
     // Who may answer at all, yes or no, when the kind names them (a release's approvers): the reason a click from
     // anybody else is refused, leaving the need waiting for somebody who can. Absent: anyone who reaches the route.
-    readonly mayAnswer?: (need: Need, by: Answerer) => string | undefined;
+    readonly mayAnswer?: (need: Need, by: Answerer) => string | undefined | Promise<string | undefined>;
     // Whether the agent's own word may close an open need as met (`needs done`): only where nothing `check` reads can
     // ever see it met, so a person's "it is fixed" said in the chat, and a retry that worked, are all there is. Absent:
     // never, since the daemon closes the need itself the moment it is met.
@@ -109,6 +109,11 @@ export interface NeedKindHandler {
     // spend an allowance to say so; kept here, the person is asking the agent to get on with it. Absent: a yes wakes it, a
     // no reaches only a live turn.
     readonly wakesOn?: "declined";
+    // (2026-12-02) What the conversation is told of the need's end, in the kind's own words, in place of the general
+    // wake (contract events/need-wake.ts); undefined for an end it tells nobody of. Told whatever `continueWhenNeedMet`
+    // says: a queued call's yes (queued/queued-need.ts) is the owner's word to make the call again, which a conversation
+    // left asleep would never hear, and a no with a note wakes it too. A bare no still reaches a live turn alone.
+    readonly wakeWith?: (need: Need) => string | undefined;
 }
 
 // Whether the conversation's agent hears of this need at all (`tellsAgent`). Pure.

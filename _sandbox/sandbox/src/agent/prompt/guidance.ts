@@ -176,9 +176,10 @@ const proceedText = (facts: GuidanceFacts): string => {
 // decides, every gate reads it itself, and the turn is told which is in force, what a queued call means, and that only
 // the owner changes it. Whether to stop for a go-ahead is the `proceed` entry's, which a conversation's own answer moves.
 const QUEUED =
-    "A call answered as queued for the owner did not run: carry on with other work and never route around it; the " +
-    "owner's yes wakes this conversation to make it again. Only the owner changes the guardrails, on Sandbox ▸ " +
-    "Guardrails; `guardrails` prints them.";
+    "A call answered as queued for the owner did not run: it waits for them as a need, so carry on with other work or " +
+    "end your turn, and never route around it. If they allow it, this conversation is woken to make exactly the same " +
+    "call again, which then runs once. Only the owner changes the guardrails, on Sandbox ▸ Guardrails; `guardrails` " +
+    "prints them.";
 const postureText = ({ posture }: GuidanceFacts): string =>
     posture === "secure"
         ? `This sandbox's guardrails are on Secure: what a gate would ask about waits for the owner on a card. ${QUEUED}`

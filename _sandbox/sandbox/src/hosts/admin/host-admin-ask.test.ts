@@ -14,6 +14,7 @@ import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { createHeldCards } from "../../guard/held-cards.js";
+import { unqueued } from "../../guard/queue/queued-needs.testing.js";
 import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
 import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { SafetyLogEntry } from "@intentic/sandbox-contract/policy/safety-policy";
@@ -91,6 +92,7 @@ const judged: string[] = [];
 const guards: HostGuardDeps = {
     cards: cardDeps(services),
     held: createHeldCards(async () => {}),
+    queue: unqueued,
     turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
     working: () => [],
     resumeAfterRestart: async () => {

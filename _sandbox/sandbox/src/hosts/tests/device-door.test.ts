@@ -10,6 +10,7 @@ import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { createHeldCards } from "../../guard/held-cards.js";
+import { unqueued } from "../../guard/queue/queued-needs.testing.js";
 import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
 import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
 import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
@@ -171,6 +172,7 @@ describe("a program the devices command starts", () => {
     const guards: HostGuardDeps = {
         cards: cardDeps(gated),
         held: createHeldCards(async () => {}),
+        queue: unqueued,
         turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
         working: () => [],
         resumeAfterRestart: async () => {

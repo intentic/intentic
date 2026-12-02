@@ -97,7 +97,8 @@ export class NeedRefusal extends Error {
 export interface Needs {
     readonly ask: (input: NeedAskInput) => Promise<NeedRaised>;
     readonly mine: (conversationId: string | undefined) => Promise<readonly Need[]>;
-    readonly withdraw: (id: string, conversationId: string | undefined) => Promise<Need>;
+    // `outcome` says why, where the daemon withdraws one itself (a queued call a standing yes ran): the agent's own reason otherwise.
+    readonly withdraw: (id: string, conversationId: string | undefined, outcome?: string) => Promise<Need>;
     // The agent closing its own need as met, with what showed it: refused for a need the daemon's checks can see met.
     readonly done: (id: string, conversationId: string | undefined, how: string) => Promise<Need>;
     readonly list: (query: { readonly conversationId?: string | undefined; readonly open?: boolean | undefined }) => Promise<readonly Need[]>;
@@ -169,6 +170,29 @@ const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string =>
               ]
             : []),
     ].join(" ");
+
+// How a person's note on a decline is kept in the need's outcome, and read back (queued/queued-need.ts).
+const DECLINE_NOTE = "They said: ";
+
+/** The person's note on a declined need, where they gave one. Pure. */
+export const declineNoteOf = (need: Pick<Need, "status" | "outcome">): string | undefined =>
+    need.status === "declined" && need.outcome?.startsWith(DECLINE_NOTE) === true ? need.outcome.slice(DECLINE_NOTE.length) : undefined;
+
+// What the kind's own words (`wakeWith`) do with the conversation: wake it where they say something; where they say
+// nothing of a no, a live turn alone hears the general one, as for any kind.
+const ownWake = async (deps: Pick<NeedsDeps, "wake" | "steer">, need: Need, words: string | undefined, general: () => string): Promise<NeedTold | undefined> => {
+    if (words !== undefined) {
+        return deps.wake(need.conversationId, words);
+    }
+    return need.status === "declined" && (await deps.steer(need.conversationId, general())) ? "turn" : undefined;
+};
+
+// What the boot pass still owes the conversation: a met need nobody told, and a no the kind's own words wake it for (a
+// queued call declined with a note) that a restart cut off before it was said. Pure.
+const untoldAtBoot = (kinds: NeedKinds, need: Need): boolean =>
+    need.told === undefined &&
+    agentHears(kinds, need) &&
+    (need.status === "met" || (need.status === "declined" && kinds[need.subject.kind].wakeWith?.(need) !== undefined));
 
 // One of the asking conversation's own needs, for the agent to withdraw or close: refused for anyone else's, and for one
 // the sandbox raised for a person about this conversation (`tellsAgent`), which the agent never asked and cannot take back.
@@ -244,6 +268,10 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
     const deliver = async (need: Need, met: Met | undefined): Promise<void> => {
         if (!agentHears(deps.kinds, need)) {
             return;
+        }
+        const wakeWith = deps.kinds[need.subject.kind].wakeWith;
+        if (wakeWith !== undefined) {
+            return told(need, await ownWake(deps, need, wakeWith(need), () => promptOf(need, "declined", undefined)));
         }
         if (need.status === "declined") {
             await told(need, await tellDecline(deps, need, promptOf(need, "declined", undefined)));
@@ -440,7 +468,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (!isOpenNeed(need)) {
             throw new NeedRefusal("closed", `That need is already ${need.status}: ${need.outcome ?? need.title}.`);
         }
-        const refusedBy = deps.kinds[need.subject.kind].mayAnswer?.(need, by);
+        const refusedBy = await deps.kinds[need.subject.kind].mayAnswer?.(need, by);
         if (refusedBy !== undefined) {
             throw new NeedRefusal("forbidden", refusedBy);
         }
@@ -448,7 +476,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             const handler = deps.kinds[need.subject.kind];
             await handler.declined?.(need);
             const note = reply.note?.trim();
-            return settle(id, "declined", note === undefined || note === "" ? "" : `They said: ${note}`, by);
+            return settle(id, "declined", note === undefined || note === "" ? "" : `${DECLINE_NOTE}${note}`, by);
         }
         // Kept out of check passes while the kind carries it out: a yes that changes the world (a computer's power settings)
         // announces it, and the pass that starts must not settle the need first and lose who answered, as with `provide`.
@@ -480,12 +508,12 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
             const asking = deps.raisingConversation(conversationId);
             return asking === undefined ? [] : (await deps.store.all()).filter((need) => need.conversationId === asking && agentHears(deps.kinds, need));
         },
-        withdraw: async (id, conversationId) => {
+        withdraw: async (id, conversationId, outcome) => {
             const need = await ownedBy(deps, id, conversationId);
             if (!isOpenNeed(need)) {
                 return need;
             }
-            return settle(id, "cancelled", "The agent withdrew it: the task no longer needs it.", undefined);
+            return settle(id, "cancelled", outcome ?? "The agent withdrew it: the task no longer needs it.", undefined);
         },
         done: async (id, conversationId, how) => {
             const need = await ownedBy(deps, id, conversationId);
@@ -550,8 +578,8 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
                     await publish(conversationId);
                 }
                 // Answered while the daemon was down, or met by the restart itself (a rebuild): said now, unless its agent never hears of it.
-                for (const need of needs.filter((entry) => entry.status === "met" && entry.told === undefined && agentHears(deps.kinds, entry))) {
-                    await deliver(need, await metOf(need));
+                for (const need of needs.filter((entry) => untoldAtBoot(deps.kinds, entry))) {
+                    await deliver(need, need.status === "met" ? await metOf(need) : undefined);
                 }
                 await checkOpen();
             })().catch((error: unknown) => deps.logger.error({ err: error }, "needs: the boot pass failed"));

@@ -1,6 +1,5 @@
 import { hostAllowed, type HostGuardSetting } from "@intentic/sandbox-contract/policy/secret-hosts";
 import { ruleRank } from "@intentic/sandbox-contract/policy/guardrails/resolve";
-import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
 import type { GuardrailDecision, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { SecretHostGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import { type CardDeps, cardRun, type LiveCard, raiseRequest } from "../../guard/card-offers.js";
@@ -8,21 +7,22 @@ import { secretSend } from "../../guard/actions.js";
 import { guard } from "../../guard/guard.js";
 import { type HeldAnswer, type HeldAsks, type HoldDeps, createHeldAsks } from "../../guard/held-asks.js";
 import { wakeWords } from "../../guard/held-cards.js";
-import { createQueuedAsks, queuedWords } from "../../guard/queue/queued-asks.js";
+import { createQueuedAsks, type QueuedCall, type QueuedRaise } from "../../guard/queue/queued-asks.js";
+import { callWords } from "../../guard/queue/queued-words.js";
 import { conversationTaintSource, taintWords } from "../../guard/turn-taint.js";
 import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
 import { guardrailSourceWords } from "../../guardrails/guardrail-gates.js";
 import { opt } from "../../opt.js";
 import { type HostReading, type GuardedName, guardForName, readHosts } from "../guards/host-guards.js";
 import type { SecretTarget } from "../secret-access.js";
-import { commandDestination, type Destination, pageDestination, SCRIPT_DESTINATION, serverDestination } from "../secret-destinations.js";
+import { type Asked, both, destinationOf, either, programAskOf, sendCall, sentenceOf, titleOf, whereOf } from "./send-words.js";
 
 // The check every exit makes before a secret's value leaves: where the reference becomes a value, after the command gate
 // has had its say and whatever it said. For a secret whose host guard is on, a use whose every named host is on the list
 // goes; one aimed off the list, or anywhere its text cannot show, is answered as the owner's guardrails say for that
 // secret (`secrets.newHost`, item its subject: docs/architecture/guardrails.md): allow lets it go as if the guard were off,
-// ask raises a card in the live conversation and waits for a person, queue raises the same card and answers at once
-// (guard/queue/queued-asks.ts), never refuses. In a turn that took in outside content it answers no looser than
+// ask raises a card in the live conversation and waits for a person, queue answers at once and waits for the owner as a
+// need (guard/queue/queued-asks.ts), never refuses. In a turn that took in outside content it answers no looser than
 // `outside.risky`, which Comfort queues. A keyring's own list (a secret kept on one of the owner's computers) is that
 // computer's, and asks whatever the guardrails say. With nobody to ask, a use that would ask or queue is refused. A
 // secret whose guard is off is never asked about here. No judge is consulted, so none can let a guarded use through, and
@@ -81,128 +81,6 @@ export interface HostGuardGate {
     readonly check: (input: HostGuardCheck) => Promise<HostGuardVerdict>;
     readonly widen: (input: WidenRequest) => Promise<WidenVerdict>;
 }
-
-// How much of the program the card shows, the command gate's own measure.
-const SHOWN = 400;
-
-// A window or a phone app on one of the owner's computers, or a window on the sandbox's own desktop (the typist files
-// that one under the machine "desktop"), in words: where a typed value lands.
-const placeOf = (target: Extract<SecretTarget, { readonly kind: "window" | "app" }>): string => {
-    if (target.kind === "app") {
-        return `an app on the phone attached to ${target.machine}`;
-    }
-    const where = target.machine === "desktop" ? "the sandbox's desktop" : target.machine;
-    return `${target.program === undefined ? "a window" : `${target.program}'s window`} on ${where}`;
-};
-
-// A window and an app name no site, so a value typed into one goes where no host guard can follow: it reads like a
-// script, whose destination cannot be read either, and a host-guarded secret asks.
-const destinationOf = (target: SecretTarget): Destination => {
-    switch (target.kind) {
-        case "page":
-            return pageDestination(target.url);
-        case "mcp":
-            return serverDestination(target.url);
-        case "program":
-            return target.language === "bash" ? commandDestination(target.text) : SCRIPT_DESTINATION;
-        case "window":
-        case "app":
-            return { certain: false, why: `it is typed into ${placeOf(target)}, which names no site its host guard could check` };
-    }
-};
-
-const nounOf = (target: SecretTarget): string => {
-    switch (target.kind) {
-        case "page":
-            return "page";
-        case "mcp":
-            return "call";
-        case "program":
-            return target.language === "bash" ? "command" : "script";
-        case "window":
-        case "app":
-            return "typing";
-    }
-};
-
-// What tells one use apart from another to the same names: the page, the program's text, or the window or app.
-const whereOf = (target: SecretTarget): string => {
-    switch (target.kind) {
-        case "page":
-            return target.url;
-        case "mcp":
-            return `${target.tool}\u0000${target.url}`;
-        case "program":
-            return target.text;
-        case "window":
-            return `${target.machine}\u0000${target.program ?? ""}`;
-        case "app":
-            return `${target.machine}\u0000${target.serial}`;
-    }
-};
-
-// "a", "a or b", "a, b or c": every host written out, since "one of 3 hosts" gives nobody anything to check.
-const either = (items: readonly string[]): string =>
-    items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items.at(-1) ?? ""}`;
-const both = (items: readonly string[]): string =>
-    items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
-
-// Each guarded secret's list, in one clause.
-const listOf = (entry: GuardedName): string =>
-    entry.hosts.length === 0
-        ? `${entry.name}'s host guard asks before every use`
-        : `${entry.name}'s host guard lets it go unasked only to ${either(entry.hosts)}`;
-const listsOf = (guarded: readonly GuardedName[]): string => guarded.map(listOf).join("; ");
-
-type Asked = Exclude<HostReading, { readonly destination: "none" | "inside" }>;
-
-// What the card and the refusal both say: the lists, then what this use does against them.
-const sentenceOf = (reading: Asked, target: SecretTarget): string => {
-    const noun = nounOf(target);
-    const them = reading.guarded.length === 1 ? "it" : "them";
-    if (target.kind === "window" || target.kind === "app") {
-        return `${listsOf(reading.guarded)}, and this would type ${them} into ${placeOf(target)}, which names no site to check.`;
-    }
-    if (reading.destination === "outside") {
-        if (target.kind === "page") {
-            return `${listsOf(reading.guarded)}, and this page is on ${both(reading.hosts)}.`;
-        }
-        // The server's tool named, since the card is the one place the person sees which call carries it.
-        const what = target.kind === "mcp" ? `call to ${target.tool}` : noun;
-        return `${listsOf(reading.guarded)}, and this ${what} would send ${them} to ${both(reading.hosts)}.`;
-    }
-    return `${listsOf(reading.guarded)}, and where this ${noun} sends ${them} cannot be read from it: ${reading.why}.`;
-};
-
-const titleOf = (reading: Asked, target: SecretTarget): string => {
-    const names = both(reading.guarded.map((entry) => entry.name));
-    if (target.kind === "window" || target.kind === "app") {
-        return `Type ${names} into ${placeOf(target)}?`;
-    }
-    if (reading.destination === "outside") {
-        return target.kind === "page" ? `Type ${names} into a page on ${both(reading.hosts)}?` : `Send ${names} to ${both(reading.hosts)}?`;
-    }
-    return `Send ${names} where its host guard can't check?`;
-};
-
-// Every place `token` sits in `text`, as spans; a reference token never overlaps itself.
-const occurrences = (text: string, token: string): { readonly start: number; readonly end: number }[] => {
-    const found: { readonly start: number; readonly end: number }[] = [];
-    for (let at = text.indexOf(token); at !== -1; at = text.indexOf(token, at + token.length)) {
-        found.push({ start: at, end: at + token.length });
-    }
-    return found;
-};
-
-// The program the card holds, with every guarded reference marked: the part the card is about.
-const programAskOf = (target: SecretTarget, guarded: readonly GuardedName[]): ProgramAsk | undefined => {
-    if (target.kind !== "program") {
-        return undefined;
-    }
-    const text = target.text.slice(0, SHOWN);
-    const spans = guarded.flatMap((entry) => occurrences(text, `{{secret:${entry.name}}}`)).toSorted((left, right) => left.start - right.start);
-    return { text, language: target.language, truncated: target.text.length > SHOWN, spans };
-};
 
 // What the agent reads for each way a card can end, and for having nobody to ask.
 const TO_SEND_FREELY =
@@ -339,7 +217,6 @@ const askToSend = async (
     input: HostGuardCheck,
     reading: Asked,
     ended: AbortSignal,
-    queued: boolean,
 ): Promise<HeldAnswer<HostGuardVerdict>> => {
     const sentence = sentenceOf(reading, input.target);
     const names = reading.guarded.map((entry) => entry.name);
@@ -362,7 +239,6 @@ const askToSend = async (
             ...opt("keepLabel", hosts === undefined ? undefined : `Always allow ${both(names)} to ${both(hosts)}`),
         }),
         approves: (reply) => reply.decision !== "deny",
-        queued,
         signal: ended,
     });
     if (raised.decision === "unanswered") {
@@ -401,7 +277,7 @@ const askToSend = async (
 const sendKey = (input: HostGuardCheck): string => [input.target.tool, ...input.names, whereOf(input.target)].join("\u0000");
 
 // What the owner's guardrails answer for one secret a use sends off its list. A keyring's own list asks whatever they say.
-type NewHost = { readonly rule: GuardrailRule; readonly decision?: GuardrailDecision };
+type NewHost = { readonly rule: GuardrailRule; readonly decision?: GuardrailDecision; readonly item?: string };
 const KEYRING_ASKS: NewHost = { rule: "ask" };
 
 // Whether this secret is one the use sends off its list: every one of them where the destination cannot be read, else one
@@ -416,7 +292,7 @@ const heldBy = (
     guards: readonly SecretHostGuard[],
     reading: Asked,
     tainted: boolean,
-): { readonly rule: GuardrailRule; readonly decision?: GuardrailDecision; readonly reading: Asked } | undefined => {
+): (NewHost & { readonly reading: Asked }) | undefined => {
     const answers = reading.guarded
         .filter((entry) => offList(reading, entry))
         .map((entry) => {
@@ -424,11 +300,9 @@ const heldBy = (
             if (guarded?.source === "keyring") {
                 return { entry, answer: KEYRING_ASKS };
             }
-            const decision = deps.guardrails?.rule("secrets.newHost", { item: guarded?.subject ?? entry.name, tainted, risky: true }) ?? {
-                rule: "ask",
-                source: "posture",
-            };
-            return { entry, answer: { rule: decision.rule, decision } satisfies NewHost };
+            const item = guarded?.subject ?? entry.name;
+            const decision = deps.guardrails?.rule("secrets.newHost", { item, tainted, risky: true }) ?? { rule: "ask", source: "posture" };
+            return { entry, answer: { rule: decision.rule, decision, item } satisfies NewHost };
         });
     const held = answers.filter(({ answer }) => answer.rule !== "allow");
     const strictest = held.reduce<NewHost | undefined>(
@@ -441,14 +315,14 @@ const heldBy = (
     // Only the secrets the guardrails let go drop out: one on its list stays named, as it always was.
     const allowed = new Set(answers.filter(({ answer }) => answer.rule === "allow").map(({ entry }) => entry));
     if (allowed.size === 0) {
-        return { rule: strictest.rule, ...opt("decision", strictest.decision), reading };
+        return { ...strictest, reading };
     }
     const guarded = reading.guarded.filter((entry) => !allowed.has(entry));
     const narrowed: Asked =
         reading.destination === "outside"
             ? { ...reading, guarded, hosts: reading.hosts.filter((host) => guarded.some((entry) => !hostAllowed(entry.hosts, host))) }
             : { ...reading, guarded };
-    return { rule: strictest.rule, ...opt("decision", strictest.decision), reading: narrowed };
+    return { ...strictest, reading: narrowed };
 };
 
 // Why a use is queued rather than asked about, as the agent reads it: outside content, or the owner's own answer.
@@ -477,19 +351,27 @@ const readUse = async (
     }
 };
 
-// A gate's two registries of send cards: asked (the call waits) and queued (it answers at once).
-interface SendCards {
-    readonly asked: HeldAsks<HostGuardVerdict>;
-    readonly queued: ReturnType<typeof createQueuedAsks<HostGuardVerdict>>;
-}
-
 type Held = NonNullable<ReturnType<typeof heldBy>>;
 
-// A use the guardrails ask or queue, in a live conversation: the same use's card again, else a new one, asked or queued.
-const holdUse = (deps: HostGuardGateDeps, cards: SendCards, input: HostGuardCheck, card: LiveCard, held: Held): Promise<HostGuardVerdict> => {
+// The need a queued use raises: the card's title, the use, why it was queued, and what its guards say of it.
+const sendNeed = (input: HostGuardCheck, held: Held, conversationId: string): QueuedRaise => ({
+    title: titleOf(held.reading, input.target),
+    subject: {
+        call: sendCall(input.target, held.reading),
+        useCase: "secrets.newHost",
+        ...opt("item", held.item),
+        source: held.decision?.source ?? "posture",
+        because: queuedBecause(conversationId, held.decision),
+        explain: sentenceOf(held.reading, input.target),
+    },
+});
+
+// A use the guardrails ask or queue, in a live conversation: what stands for the same use first (its card up or its
+// answer uncollected; its need waiting, its yes unspent or its decline), else a need the owner answers later (queue) or a
+// card the call waits on (ask).
+const holdUse = async (deps: HostGuardGateDeps, cards: HeldAsks<HostGuardVerdict>, input: HostGuardCheck, card: LiveCard, held: Held): Promise<HostGuardVerdict> => {
     const { reading } = held;
     const sentence = sentenceOf(reading, input.target);
-    const names = reading.guarded.map((entry) => entry.name);
     const key = sendKey(input);
     const asked = {
         conversationId: card.conversationId,
@@ -497,48 +379,38 @@ const holdUse = (deps: HostGuardGateDeps, cards: SendCards, input: HostGuardChec
         waiting: () => refusal(sentence, `Still waiting for a person to answer the card: it has not been used yet. ${STILL_WAITING}`),
         signal: input.signal,
     };
-    const queuedCall = {
+    const queuedCall: QueuedCall<HostGuardVerdict> = {
         conversationId: card.conversationId,
+        gate: "secret-send",
         key,
-        queued: (): HostGuardVerdict =>
-            refusal(
-                sentence,
-                queuedWords({
-                    because: queuedBecause(card.conversationId, held.decision),
-                    waiting: `sending ${both(names)} there`,
-                    notYet: "It has not been used yet",
-                    another: "send it another way or somewhere else",
-                }),
-            ),
-        signal: input.signal,
+        standing: "any",
+        refuse: (text) => refusal(sentence, text),
+        go: (yes) => (yes.by === "owner" && yes.answeredBy !== undefined ? { allow: true, approvedBy: yes.answeredBy } : { allow: true }),
     };
-    // The same use again, while its card is up or its answer uncollected: no second card, asked or queued.
-    const open = cards.asked.reattach(asked) ?? cards.queued.reattach(queuedCall);
+    const queue = deps.hold.queue === undefined ? undefined : createQueuedAsks(deps.hold.queue);
+    // The same use again: no second card, and no second need.
+    const open = cards.reattach(asked) ?? (await queue?.reattach(queuedCall))?.answer;
     if (open !== undefined) {
         return open;
     }
-    const toHold = (queued: boolean) => ({
-        raise: (ended: AbortSignal) => askToSend(deps, card, input, reading, ended, queued),
-        told: wakeWords({
-            who: "A person",
-            doing: `sending ${both(names)} past its host guard`,
-            ...opt("call", input.target.kind === "window" || input.target.kind === "app" ? undefined : whereOf(input.target)),
-            notYet: "It has not been used yet",
-            again: "Make it now with exactly the same call: the same tool and exactly the same text.",
-            declinedSo: "it was not used",
-            refrain: "Do not retry, and do not look for another way to send it there.",
-        }),
+    if (held.rule === "queue") {
+        return queue === undefined
+            ? refusal(sentence, "There is nowhere to queue it for the owner: it was not used. Do not retry: carry on without it, and say what you left undone.")
+            : queue.queue(queuedCall, () => sendNeed(input, held, card.conversationId));
+    }
+    return cards.ask(asked, {
+        raise: (ended: AbortSignal) => askToSend(deps, card, input, reading, ended),
+        told: wakeWords(callWords(sendCall(input.target, reading))),
         held: deps.hold.held,
         finished: deps.hold.finished(card.conversationId),
     });
-    return held.rule === "queue" ? cards.queued.queue(queuedCall, toHold(true)) : cards.asked.ask(asked, toHold(false));
 };
 
 // A use the guardrails do not allow: never refuses, a person's pass lets it go, nowhere to ask (no card) refuses, else
-// the card, asked or queued.
+// the card it waits on, or the need it is queued on.
 const answerHeld = async (
     deps: HostGuardGateDeps,
-    cards: SendCards,
+    cards: HeldAsks<HostGuardVerdict>,
     input: HostGuardCheck,
     held: Held,
     card: LiveCard | undefined,
@@ -565,9 +437,9 @@ const answerHeld = async (
 };
 
 export const createHostGuardGate = (deps: HostGuardGateDeps): HostGuardGate => {
-    // One registry per kind of card, so a widening never answers a send, and a queued send answers at once again.
+    // One registry per kind of card, so a widening never answers a send. A queued send's need is the needs' own.
     const widenings = createHeldAsks<WidenVerdict>();
-    const cards: SendCards = { asked: createHeldAsks<HostGuardVerdict>(), queued: createQueuedAsks<HostGuardVerdict>() };
+    const cards = createHeldAsks<HostGuardVerdict>();
     return {
         widen: (request) => widen(deps, widenings, request),
         check: async (input) => {

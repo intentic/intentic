@@ -1,4 +1,6 @@
 import { sandboxSlugOf } from "@intentic/sandbox-run";
+import { canonicalJson } from "@intentic/sandbox-contract/s2s";
+import { z } from "zod";
 import type { Services } from "../composition.js";
 import type { PeerCallGate } from "../peers/peer-routes.js";
 import { judgeHostCommand, programOf } from "./host-command-guard.js";
@@ -44,6 +46,27 @@ const granted = async (services: Services, call: RunCall | undefined, admin: Adm
 const runsOnDevice = (payload: unknown): boolean =>
     typeof payload === "object" && payload !== null && !Array.isArray(payload) && "id" in payload && payload.id !== undefined && "method" in payload && payload.method === "tools/call";
 
+// What the agent's case (`why`) and the sandbox's own signed yes (`grant`) add to a call: neither changes what it runs.
+const NOT_RUN = new Set(["why", "grant"]);
+const SentArgumentsSchema = z.record(z.string(), z.json());
+type SentArguments = z.infer<typeof SentArgumentsSchema>;
+const RawArgumentsSchema = z.looseObject({ params: z.looseObject({ arguments: SentArgumentsSchema.optional() }) });
+
+/**
+ * The call as the device would run it: its tool and every argument as the agent sent it, but `why` and `grant`, in one
+ * spelling (keys sorted). The owner's yes on a card or a queued need is kept under it, so `rm -rf build` approved in one
+ * working directory, WSL distro, phone or window is not spent on the same words aimed somewhere else. Pure.
+ */
+export const exactCall = (tool: string, sent: SentArguments | undefined): string => {
+    const args = Object.fromEntries(Object.entries(sent ?? {}).filter(([key]) => !NOT_RUN.has(key)));
+    try {
+        return canonicalJson([tool, args]);
+    } catch {
+        // A value JSON cannot carry exactly (none arrives over JSON-RPC): its plain spelling still names this call alone.
+        return JSON.stringify([tool, args]);
+    }
+};
+
 const UNREADABLE =
     "Refused: this call could not be read (a field is missing or of a type no device tool takes), so it was not judged and nothing ran. " +
     "Make it again with the arguments the tool's schema names, each of the type it gives.";
@@ -81,6 +104,8 @@ export const hostCallGate =
             kind: program.kind,
             conversationId: call.conversationId,
             ...opt("admin", admin),
+            // As sent, not as read above: a field the reading drops still changes what the device runs.
+            exact: exactCall(toolCall.params.name, RawArgumentsSchema.safeParse(payload).data?.params.arguments),
         });
         return judged ?? (await granted(services, RunCallSchema.safeParse(payload).data, admin));
     };

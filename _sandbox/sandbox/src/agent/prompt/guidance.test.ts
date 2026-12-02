@@ -284,7 +284,10 @@ test("the posture in force is named with what a queued call means and who change
         const comfort = guidanceBlock({ ...facts, posture: "comfort" });
         expect(comfort).toContain("This sandbox's guardrails are on Comfort: nothing here waits for a person");
         expect(comfort).toContain("propose only what you mean");
-        expect(comfort).toContain("A call answered as queued for the owner did not run: carry on with other work and never route around it");
+        expect(comfort).toContain(
+            "A call answered as queued for the owner did not run: it waits for them as a need, so carry on with other work or end your turn, and never route around it.",
+        );
+        expect(comfort).toContain("this conversation is woken to make exactly the same call again, which then runs once.");
         expect(comfort).toContain("Only the owner changes the guardrails, on Sandbox ▸ Guardrails; `guardrails` prints them.");
         const secure = guidanceBlock({ ...facts, posture: "secure" });
         expect(secure).toContain("This sandbox's guardrails are on Secure: what a gate would ask about waits for the owner on a card.");

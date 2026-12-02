@@ -74,8 +74,8 @@ A send card itself also offers "Always allow NAME to HOST", which adds the host 
 
 What a guard does when a use would ask is the owner's **guardrails** (`secrets.newHost`, Sandbox ▸ Guardrails, set
 per secret too): under Comfort no guard asks or refuses, while each secret's list is kept for Secure, where each asks as
-above; in a turn that took in outside content a use off the list is queued for the owner instead (carry on, never route
-around it). `guardrails` prints what it answers now. Only the owner sets it; no agent token reaches it, so never try. A
+above; in a turn that took in outside content a use off the list is queued for the owner instead, as a need (carry on or
+end the turn, never route around it, and when their yes wakes the conversation make exactly the same call again). `guardrails` prints what it answers now. Only the owner sets it; no agent token reaches it, so never try. A
 secret kept in a keyring on the owner's computers keeps its keyring's list either way.
 
 ## Secrets kept on the owner's computers

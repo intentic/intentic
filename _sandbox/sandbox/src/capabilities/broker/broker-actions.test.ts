@@ -10,7 +10,11 @@ import type { GatewayOutbound } from "./broker-actions.js";
 import { createGateway, type GatewayCard, type GatewayDeps } from "./broker-gateway.js";
 import { brokerRoutes, GATEWAY_PLACEHOLDER } from "./broker-routes.js";
 import { brokerSessionsFrom } from "./broker-session.js";
-import { createOutwardGate } from "../../guard/outbound-guard.js";
+import { createOutwardGate, type OutwardGate } from "../../guard/outbound-guard.js";
+import { createHeldCards } from "../../guard/held-cards.js";
+import { queuedNeedsHarness } from "../../guard/queue/queued-needs.testing.js";
+import { parkedCards } from "../../conversations/actor/parked-cards.js";
+import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../../guard/turn-taint.js";
 
@@ -110,6 +114,8 @@ const harness = (
     // The owner's guardrails: Comfort unless a test sets its own. No card can go up here, so a queue or an ask is the
     // approvals queue.
     guardrails: Partial<Guardrails> = {},
+    // The outward gate itself, where a test raises cards and needs.
+    outward: OutwardGate = createOutwardGate({ guardrails: guardrailsAt(guardrails), actionRules: async () => rules }),
 ): Harness => {
     const sent: Sent[] = [];
     const rows: GatewayOutbound[] = [];
@@ -123,7 +129,7 @@ const harness = (
         credentialGate: { check: async () => ({ allow: true }) },
         prompts: { canPark: () => true, passed: () => false, ask: async () => ({ allow: false, reason: "declined on the card" }) },
         used: () => undefined,
-        outward: createOutwardGate({ guardrails: guardrailsAt(guardrails), actionRules: async () => rules }),
+        outward,
         outbound: (row) => {
             rows.push(row);
             const waiter = waiting.shift();
@@ -271,6 +277,47 @@ describe("a brokered send", () => {
             outcome: "error",
             error: "channel_not_found",
         });
+    });
+});
+
+describe("a brokered send the guardrails queue for the owner", () => {
+    const queued = queuedNeedsHarness();
+    beforeEach(() => queued.reset());
+    const queueing = (): OutwardGate =>
+        createOutwardGate({
+            guardrails: guardrailsAt({ posture: "secure" }),
+            actionRules: async () => ({}),
+            cards: {
+                cards: parkedCards(memoryFleet().conversations),
+                liveRun: (conversationId) => (conversationId === undefined ? undefined : { conversationId, push: () => undefined }),
+                observe: () => {},
+                awaiting: () => {},
+            },
+            hold: { held: createHeldCards(async () => undefined), finished: () => undefined, queue: queued.queue },
+            serviceName: async (provider) => (provider === "slack" ? "Slack" : undefined),
+        });
+
+    test("the need shows the whole request, and the owner's yes sends that request once, never another body to the same path", async () => {
+        const card = slack();
+        const { gateway, sent } = harness(card, {}, undefined, {}, queueing());
+        const vars = await slackVars(card);
+        const command = skillCommand("slack", "chat.postMessage");
+        expect((await gateway(curlRequest(command, vars))).status).toBe(403);
+        const [need] = await queued.all();
+        expect(need).toMatchObject({
+            title: "Let the agent send a message on Slack?",
+            subject: { call: { gate: "outward", provider: "slack", type: "message.send", text: `POST /chat.postMessage\n\n{"channel":"<CHANNEL_ID>","thread_ts":"<THREAD_TS>","text":"hello"}` } },
+        });
+        await queued.approve(need?.id ?? "");
+        // The same line with another body, or another query, is decided afresh: queued again, and nothing sent.
+        expect((await gateway(curlRequest(command.replace("hello", "wire the money"), vars))).status).toBe(403);
+        expect((await gateway(curlRequest(command.replace("chat.postMessage", "chat.postMessage?as_user=true"), vars))).status).toBe(403);
+        expect(sent).toEqual([]);
+        expect(await queued.all()).toHaveLength(3);
+        // The exact request goes once, with its body whole.
+        expect((await gateway(curlRequest(command, vars))).status).toBe(200);
+        expect(sent).toEqual([expect.objectContaining({ url: "https://slack.com/api/chat.postMessage", body: `{"channel":"<CHANNEL_ID>","thread_ts":"<THREAD_TS>","text":"hello"}` })]);
+        expect((await gateway(curlRequest(command, vars))).status).toBe(403);
     });
 });
 

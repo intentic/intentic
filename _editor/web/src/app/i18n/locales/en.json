@@ -6586,7 +6586,8 @@
             "declined": "Declined",
             "withdrawn": "Withdrawn",
             "sent": "Sent on",
-            "keptHere": "Kept here"
+            "keptHere": "Kept here",
+            "allowed": "Allowed"
         },
         "card": {
             "unattended": "Asked by a run nobody was watching, so it waited for you.",
@@ -6833,6 +6834,19 @@
             "accept": "Accept",
             "tooOld": "This sandbox runs a build from before contacts: update it first.",
             "maintainerOnly": "Waiting for a maintainer: only they add contacts for this sandbox."
+        },
+        "queued": {
+            "approve": "Allow once",
+            "approvePay": "Pay {amount} once",
+            "decline": "Decline",
+            "because": "It waited because {because}.",
+            "guardrail": "Your guardrail for this:",
+            "once": "Allowing wakes the agent to make exactly this call, and it goes through once. Anything else it tries is decided afresh.",
+            "onPhone": "On the phone attached to {device}",
+            "pays": "{amount} to {payTo}, on {network}",
+            "clipped": "Only the start of a call this long is shown.",
+            "ran": "Went through {when}",
+            "woken": "The agent was woken to make it."
         }
     },
     "preview": {
@@ -11850,6 +11864,7 @@
                 },
                 "allFollow": "Every answer below matches {posture}.",
                 "differ": "{count} of {total} answers below differ from {posture}.",
+                "queued": "A step set to Queue waits for your yes in the chat that queued it and on its agent's card on the board, for as long as it takes.",
                 "unreadable": "The guardrails could not be read, so everything answers as Secure until you save a change here.",
                 "older": "This sandbox runs a version from before guardrails. Update it to set them here."
             },

@@ -149,8 +149,8 @@ at the editor in the middle of the night is asked as usual.
 sandbox does wherever it would stop for a person. One posture, **Comfort** (where every sandbox starts: nothing waits
 for a person) or **Secure** (each gate's card, as before), then the owner's answer per use case and per item (one
 secret, computer, connection, provider or outward action). Each use case answers `allow`, `queue` (not run now, the
-turn carries on, the card stays up and the owner's yes wakes the conversation to make the call again), `ask` (the card,
-and the call waits) or `never`. The hard rule, steps only a person can do, a credential gated to a named approver and
+turn carries on and may end, the call waits for the owner as a need, and their yes wakes the conversation to make
+exactly the same call again, which then runs once), `ask` (the card, and the call waits) or `never`. The hard rule, steps only a person can do, a credential gated to a named approver and
 organisation pins stay outside it. Every turn is told which posture is in force; `guardrails` prints every use case's
 answer and where it came from, and `guardrails --help` what each answer means. Only the owner or Full access changes it:
 no agent token reaches a write, and nothing an agent writes in the workspace loosens it. Under Comfort an agent's

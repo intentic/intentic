@@ -6586,7 +6586,8 @@
             "declined": "Rechazado",
             "withdrawn": "Retirado",
             "sent": "Reenviado",
-            "keptHere": "Se queda aquí"
+            "keptHere": "Se queda aquí",
+            "allowed": "Permitido"
         },
         "card": {
             "unattended": "Lo pidió una ejecución que nadie estaba vigilando, así que te esperó.",
@@ -6833,6 +6834,19 @@
             "accept": "Aceptar",
             "tooOld": "Este sandbox ejecuta una versión anterior a los contactos: actualízalo primero.",
             "maintainerOnly": "Esperando a un mantenedor: solo ellos añaden contactos a este sandbox."
+        },
+        "queued": {
+            "approve": "Permitir una vez",
+            "approvePay": "Pagar {amount} una vez",
+            "decline": "Rechazar",
+            "because": "Esperó porque {because}.",
+            "guardrail": "Tu salvaguarda para esto:",
+            "once": "Si lo permites, el agente se despierta para hacer exactamente esta llamada, y pasa una sola vez. Cualquier otra cosa que intente se decide de nuevo.",
+            "onPhone": "En el teléfono conectado a {device}",
+            "pays": "{amount} a {payTo}, en {network}",
+            "clipped": "De una llamada tan larga solo se muestra el principio.",
+            "ran": "Se hizo {when}",
+            "woken": "Se despertó al agente para que la haga."
         }
     },
     "preview": {
@@ -11850,6 +11864,7 @@
                 },
                 "allFollow": "Todas las respuestas de abajo coinciden con {posture}.",
                 "differ": "{count} de {total} respuestas de abajo difieren de {posture}.",
+                "queued": "Un paso en Dejar en cola espera tu sí en el chat que lo dejó en cola y en la tarjeta de su agente en el tablero, el tiempo que haga falta.",
                 "unreadable": "No se pudieron leer las salvaguardas, así que todo responde como Seguro hasta que guardes un cambio aquí.",
                 "older": "Este sandbox usa una versión anterior a las salvaguardas. Actualízalo para ajustarlas aquí."
             },

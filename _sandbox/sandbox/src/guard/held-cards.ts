@@ -39,7 +39,7 @@ export type HeldCardWake = (conversationId: string, prompt: string) => Promise<v
 const STOPPED = Symbol("stopped");
 
 // A fence longer than any run of backticks in the text, so a command quoting backticks cannot close it early.
-const fenced = (text: string): string => {
+export const fenced = (text: string): string => {
     const longest = Math.max(0, ...[...text.matchAll(/`+/g)].map((run) => run[0].length));
     const fence = "`".repeat(Math.max(3, longest + 1));
     return `${fence}\n${text}\n${fence}`;

@@ -1,7 +1,8 @@
 <!-- The one switch over every guardrail: Comfort, where nothing waits for a person, or Secure, where every use case below
      asks. Two rows, each with what it means in one sentence, the pick a tint and a filled circle as in the sandbox's mode
      choice (parts/sandbox/ModeChoice.vue). Under it, how many use cases answer otherwise than the posture, which is what
-     makes the switch a promise or not. Only the owner or Full access flips it; anybody else reads which it is. -->
+     makes the switch a promise or not, and, while any answer is Queue, where a queued step waits (a need, in its chat
+     and on its agent's card). Only the owner or Full access flips it; anybody else reads which it is. -->
 <script setup lang="ts">
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 import { Notice, RowGroup, RowNote } from "@intentic/ui";
@@ -47,6 +48,8 @@ const differingLine = computed(() => {
         ? t(`sandbox.guardrails.posture.allFollow`, { posture: name })
         : t(`sandbox.guardrails.posture.differ`, { count: differing.value, total: view.value?.effective.length ?? 0, posture: name });
 });
+// Said only while some answer is Queue: with none, the line would answer a question nobody has.
+const queues = computed(() => view.value?.effective.some((entry) => entry.rule === `queue`) === true);
 </script>
 
 <template>
@@ -92,6 +95,9 @@ const differingLine = computed(() => {
             </RowNote>
             <RowNote v-if="differingLine !== undefined" variant="block" data-guardrails-differ>
                 <span class="text-xs text-muted">{{ differingLine }}</span>
+            </RowNote>
+            <RowNote v-if="queues" variant="block" data-guardrails-queued>
+                <p class="text-xs leading-snug text-muted">{{ t(`sandbox.guardrails.posture.queued`) }}</p>
             </RowNote>
             <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
         </template>

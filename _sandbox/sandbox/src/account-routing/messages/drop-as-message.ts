@@ -72,7 +72,8 @@ export const dropAsMessage = async (deps: DropAsMessageDeps, asker: S2sAsker, pe
     }
     const text = ask.note ?? "";
     const { guard, s2s } = deps;
-    const held = await guard.refusal(asker.conversationId, row.address, text);
+    // The files too: a yes for the note alone is never spent on the note with files added (send-guard.ts).
+    const held = await guard.refusal(asker.conversationId, row.address, { text, files: ask.files });
     if (held !== undefined) {
         guard.record(asker, row, text, held);
         return { state: "refused", reason: held };

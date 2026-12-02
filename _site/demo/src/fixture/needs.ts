@@ -9,6 +9,31 @@ import { AWAITING_AGENT_ID, FEATURED_AGENT_ID } from "./fleet";
 
 const minutes = (count: number): number => count * 60_000;
 
+// A delete on the owner's Mac that their guardrails queued (docs/architecture/guardrails.md "How a gate queues"): the
+// flaky-signup agent read a Playwright issue that said to clear the downloaded browsers, and a delete on one of the
+// owner's computers in a turn that took in outside content waits for their yes while the agent carries on. The demo's
+// transcript specimen draws the same need live (specimen.ts), so its answer can be watched settling in place.
+const QUEUED_NEED_ID = `need-q4c8n`;
+export const queuedDelete = (now: number): Need => ({
+    id: QUEUED_NEED_ID,
+    conversationId: AWAITING_AGENT_ID,
+    subject: {
+        kind: `queued`,
+        call: { gate: `device-command`, device: `ada-air`, program: `rm -rf ~/Library/Caches/ms-playwright`, how: `command` },
+        useCase: `devices.commands`,
+        item: `ada-air`,
+        source: `outside`,
+        because: `this turn took in outside content (a fetched web page)`,
+        explain: `Deletes the browsers Playwright downloaded on ada-air. They come back on the next install, but anything else kept in that folder is gone for good.`,
+        key: `q-3f9a1c7e`,
+        loggedAt: now - minutes(4),
+    },
+    title: `Run this on ada-air?`,
+    status: `open`,
+    createdAt: now - minutes(4),
+    updatedAt: now - minutes(4),
+});
+
 const seed = (now: number): Need[] => [
     {
         id: `need-7k2qa`,
@@ -81,6 +106,7 @@ const seed = (now: number): Need[] => [
         createdAt: now - minutes(2),
         updatedAt: now - minutes(2),
     },
+    queuedDelete(now),
 ];
 
 let needs: Need[] | undefined;
@@ -102,7 +128,8 @@ const settle = (id: string, change: (need: Need) => Need): Need => {
 };
 
 // A person's answer, as the daemon would take it: a decline closes it, a yes that finishes something meets it, and an
-// environment approval waits for a rebuild the demo never runs.
+// environment approval waits for a rebuild the demo never runs. A queued call's yes meets it and wakes its agent to make
+// the call again (needs/queued/queued-need.ts), which the demo's agents never do, so its yes stays unspent.
 export const answerDemoNeed = (id: string, answer: NeedAnswer): Need =>
     settle(id, (need) => {
         switch (answer.kind) {
@@ -112,6 +139,15 @@ export const answerDemoNeed = (id: string, answer: NeedAnswer): Need =>
                 return { ...need, status: `working` };
             case `approve`:
                 // An automation is saved by the yes itself; an environment waits for its rebuild.
+                if (need.subject.kind === `queued`) {
+                    return {
+                        ...need,
+                        status: `met`,
+                        outcome: `Allowed: the agent is woken to make it again exactly as it was queued, and it runs once.`,
+                        told: `turn`,
+                        answeredBy: `demo@intentic.dev`,
+                    };
+                }
                 return need.subject.kind === `automation`
                     ? { ...need, status: `met`, outcome: `The automation ${need.subject.automation.id} is saved and switched on.`, told: `turn`, answeredBy: `demo@intentic.dev` }
                     : { ...need, status: `working`, answeredBy: `demo@intentic.dev` };

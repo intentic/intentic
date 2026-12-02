@@ -12,7 +12,10 @@ import { unjudgedVerdict } from "../guard/command-guard.js";
 import type { GuardrailDecision, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { type HeldAnswer, createHeldAsks } from "../guard/held-asks.js";
 import { wakeWords } from "../guard/held-cards.js";
-import { createQueuedAsks, queuedWords } from "../guard/queue/queued-asks.js";
+import { createQueuedAsks, type QueuedCall, type QueuedRaise, type QueuedStanding } from "../guard/queue/queued-asks.js";
+import { callWords } from "../guard/queue/queued-words.js";
+import type { QueuedCall as ShownCall } from "@intentic/sandbox-contract/schemas/needs";
+import { opt } from "../opt.js";
 import { guard } from "../guard/guard.js";
 import { excerptProgram } from "../safety/safety-log.js";
 import { conversationTaintSource, conversationUnattended, taintWords } from "../guard/turn-taint.js";
@@ -94,11 +97,13 @@ export const deviceScopesOf = async (services: Pick<Services, "capabilities" | "
 };
 
 // Cards still open (or answered and not yet collected) by the exact call that raised them, each held for its turn's
-// close until a call collects it (guard/held-asks.ts). A call the owner's guardrails queue keeps its card in a registry
-// of its own, so the same call again answers at once as the first did instead of waiting out an asked call's budget.
+// close until a call collects it (guard/held-asks.ts). A call the owner's guardrails queue raises no card: it waits on
+// a need (guard/queue/queued-asks.ts), so the same call again answers at once as the first did.
 const heldAsks = createHeldAsks<HostGateRefusal | undefined>();
-const queuedAsks = createQueuedAsks<HostGateRefusal | undefined>();
-const askKey = (machine: string, command: string, admin: boolean): string => `${machine}\u0000${admin ? "admin\u0000" : ""}${command}`;
+// One spelling per call, so no command text can read as another call's (a NUL in it as a separator): the computer, the
+// administrator switch, the command, and the call as the device runs it where the gate was handed it.
+const askKey = (input: Pick<HostCommandInput, "machine" | "command" | "admin" | "exact">): string =>
+    JSON.stringify([input.machine, input.admin !== undefined, input.command, input.exact ?? null]);
 
 /**
  * The program a device tool call carries, or undefined for a tool that carries none; a hostile or notification-shaped
@@ -183,9 +188,6 @@ interface DeviceAsk {
     readonly admin: AdminAsk | undefined;
     // Whether the judge had something to say about it (a class matched): its sentence then leads the card.
     readonly judged: boolean;
-    // The owner's guardrails queued it (guard/queue/queued-asks.ts): the call already answered, and the card log and the safety
-    // log say queued rather than asked.
-    readonly queued: boolean;
 }
 
 // How a card ended: `answer` is what the call answers (undefined forwards the command, a refusal is what the agent
@@ -198,8 +200,6 @@ type DeviceAnswer = HeldAnswer<HostGateRefusal | undefined>;
 const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun, ended: AbortSignal, ask: DeviceAsk): Promise<DeviceAnswer> => {
     const answerNotRecorded = (error: unknown): void =>
         services.logger.warn({ err: error, machine: ask.machine }, "safety log: the owner's answer on a device command was not recorded");
-    // A queued call's row stays queued with the owner's answer beside it, so the log tells it from one the turn waited on.
-    const settledAs = (outcome: "allowed" | "refused"): "allowed" | "refused" | "queued" => (ask.queued ? "queued" : outcome);
     const answered = await raiseRequest(
         guards.cards,
         { conversationId: ask.conversationId, push: (event) => run.push(event) },
@@ -225,16 +225,15 @@ const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun,
             alwaysAsks: ask.hard,
             // The owner's own hard rule on their own machine: their devices hear of it even while they work elsewhere.
             insist: ask.hard,
-            queued: ask.queued,
             signal: ended,
         },
     );
     if (answered.decision === "unanswered") {
-        void services.safetyLog.answered(ask.at, "unanswered", settledAs("refused")).catch(answerNotRecorded);
+        void services.safetyLog.answered(ask.at, "unanswered", "refused").catch(answerNotRecorded);
         return { answer: refusal(unanswered(ask.machine)), outcome: { decision: "unanswered" } };
     }
     if (answered.decision === "declined") {
-        void services.safetyLog.answered(ask.at, "declined", settledAs("refused")).catch(answerNotRecorded);
+        void services.safetyLog.answered(ask.at, "declined", "refused").catch(answerNotRecorded);
         const feedback = answered.reply.feedback?.trim();
         return {
             answer: refusal(
@@ -243,7 +242,7 @@ const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun,
             outcome: { decision: "declined", ...(feedback ? { feedback } : {}) },
         };
     }
-    void services.safetyLog.answered(ask.at, "allowed", settledAs("allowed")).catch(answerNotRecorded);
+    void services.safetyLog.answered(ask.at, "allowed", "allowed").catch(answerNotRecorded);
     return { answer: undefined, outcome: { decision: "approved" } };
 };
 
@@ -320,16 +319,6 @@ const queuedBecause = (conversationId: string, decision: GuardrailDecision | und
         : `this turn took in outside content${source === undefined ? "" : ` (${taintWords(source)})`}`;
 };
 
-// What a queued call answers, at once: nothing ran, the card waits, the yes wakes the conversation.
-const queuedRefusal = (machine: string, kind: ProgramKind, admin: boolean, because: string): HostGateRefusal =>
-    refusal(
-        queuedWords({
-            because,
-            waiting: `${kind === "typed" ? "typing this" : admin ? "running this as administrator" : "running this"} on "${machine}"`,
-            notYet: kind === "typed" ? "Nothing has been typed" : "Nothing has run",
-            another: `${kind === "typed" ? "type" : "run"} a different command to do the same thing`,
-        }),
-    );
 
 // Writes one judged device command to the safety log, with how it came out.
 const recorder =
@@ -348,11 +337,25 @@ interface HostCommandInput {
     readonly kind: ProgramKind;
     // Present on run_command's `admin: true`: asked every time, whatever the judge makes of the command.
     readonly admin?: AdminAsk;
+    // The call as the device would run it (host-call-gate.ts `exactCall`): its tool and every argument but the agent's
+    // case and the sandbox's grant. Part of the key a card's or a queued need's yes is kept under, so the same command
+    // with another working directory, environment, phone or window is decided afresh, never run on that yes.
+    readonly exact?: string;
 }
 
-// The exact call within its conversation, as the asked registry and the queued one each hold it.
+// The call as a queued need shows it, and as its words are built (guard/queue/queued-words.ts).
+const deviceCall = (input: HostCommandInput): ShownCall => ({
+    gate: "device-command",
+    device: input.machine,
+    program: input.command,
+    how: input.kind,
+    ...opt("admin", input.admin === undefined ? undefined : true),
+});
+
+// The exact call within its conversation, as the asked registry and the queued needs each hold it. A standing yes
+// reaches a queued call where it would reach the card: only the auto-approve mark for one that asks every time.
 const deviceCalls = (input: HostCommandInput, at: number, budgetMs: number) => {
-    const key = askKey(input.machine, input.command, input.admin !== undefined);
+    const key = askKey(input);
     return {
         asked: (id: string) => ({
             conversationId: id,
@@ -361,13 +364,48 @@ const deviceCalls = (input: HostCommandInput, at: number, budgetMs: number) => {
             budgetMs,
             arrivedAt: at,
         }),
-        queued: (id: string, decision: GuardrailDecision | undefined) => ({
+        queued: (id: string, standing: QueuedStanding, ranStanding?: () => void): QueuedCall<HostGateRefusal | undefined> => ({
             conversationId: id,
+            gate: "device-command",
             key,
-            queued: () => queuedRefusal(input.machine, input.kind, input.admin !== undefined, queuedBecause(id, decision)),
+            standing,
+            refuse: refusal,
+            go: (yes) => {
+                if (yes.by === "standing") {
+                    ranStanding?.();
+                }
+                return undefined;
+            },
         }),
     };
 };
+
+// The same call again, while its card is open or its answer uncollected, or while its need stands (waiting, its yes
+// unspent, or declined): no second judge, and no second card or need. Undefined where nothing stands for it.
+const reattached = async (
+    guards: HostGuardDeps,
+    calls: ReturnType<typeof deviceCalls>,
+    conversationId: string,
+    asksAlways: boolean,
+): Promise<{ readonly answer: HostGateRefusal | undefined } | undefined> => {
+    const card = heldAsks.reattach(calls.asked(conversationId));
+    return card === undefined ? createQueuedAsks(guards.queue).reattach(calls.queued(conversationId, asksAlways ? "mark" : "any")) : { answer: await card };
+};
+
+// The need a queued call raises: the card's title, the call, why it was queued, and the safety log's row it settles.
+const deviceNeed = (ask: WouldAsk, rule: Extract<DeviceRule, { floor: false }>, conversationId: string): QueuedRaise => ({
+    title: ask.input.admin === undefined ? cardTitle(ask.input.kind, ask.input.machine) : `Run this as administrator on ${ask.input.machine}?`,
+    ...opt("why", ask.input.admin?.why),
+    subject: {
+        call: deviceCall(ask.input),
+        useCase: rule.useCase,
+        item: rule.item,
+        source: rule.decision.source,
+        because: queuedBecause(conversationId, rule.decision),
+        explain: ask.verdict.sentence,
+        loggedAt: ask.at,
+    },
+});
 
 // A command the judge and the hard rule would ask about, with what the gate knows of it by then.
 interface WouldAsk {
@@ -406,7 +444,7 @@ const answerAsk = async (services: Services, guards: HostGuardDeps, ask: WouldAs
                 `Ask in chat before running it on "${machine}".`,
         );
     }
-    const asked: Omit<DeviceAsk, "queued"> = {
+    const asked: DeviceAsk = {
         conversationId,
         machine,
         command: input.command,
@@ -417,20 +455,21 @@ const answerAsk = async (services: Services, guards: HostGuardDeps, ask: WouldAs
         hard: ask.asksAlways,
         judged: ask.matches.length > 0,
     };
-    const card = (queued: boolean) => ({
-        raise: (ended: AbortSignal) => askOwner(services, guards, run, ended, { ...asked, queued }),
-        told: deviceWake(machine, input.command, kind === "typed", admin !== undefined),
-        held: guards.held,
-        finished: run.waitUntilFinished(),
-    });
-    // Queued: the card goes up as it would to ask, and the call answers at once so the turn carries on.
+    // Queued: no card; a need waits for the owner, and the call answers at once so the turn carries on and may end. A
+    // standing yes in the conversation runs it, as it would have answered the card.
     if (!rule.floor && answer === "queue") {
-        record("queued");
-        return queuedAsks.queue(ask.calls.queued(conversationId, rule.decision), card(true));
+        const ranStanding = () => recorder(services, ask.at, { ...ask.logged, sentence: `${verdict.sentence} Run without asking: a standing yes in this conversation allowed it.` })("allowed");
+        const call = ask.calls.queued(conversationId, ask.asksAlways ? "mark" : "any", ranStanding);
+        return createQueuedAsks(guards.queue).queue(call, () => deviceNeed(ask, rule, conversationId), () => record("queued"));
     }
     // Asked whoever started the turn: a card nobody has answered yet waits for the owner, it is not a refusal.
     record("asked");
-    return heldAsks.ask(ask.calls.asked(conversationId), card(false));
+    return heldAsks.ask(ask.calls.asked(conversationId), {
+        raise: (ended: AbortSignal) => askOwner(services, guards, run, ended, asked),
+        told: wakeWords(callWords(deviceCall(input))),
+        held: guards.held,
+        finished: run.waitUntilFinished(),
+    });
 };
 
 // Judges one command headed for `machine`; undefined forwards it, a refusal answers the agent and never touches the
@@ -457,11 +496,10 @@ export const judgeHostCommand = async (
         return undefined;
     }
     const calls = deviceCalls(input, at, budgetMs);
-    // The same call again, while its card is open or its answer uncollected: no second judge, no second card. A queued
-    // one answers at once again, or with the owner's yes once they gave it.
-    const open = conversationId === undefined ? undefined : (heldAsks.reattach(calls.asked(conversationId)) ?? queuedAsks.reattach(calls.queued(conversationId, undefined)));
+    const asksAlways = asksEveryTime(matches, admin);
+    const open = conversationId === undefined ? undefined : await reattached(guards, calls, conversationId, asksAlways);
     if (open !== undefined) {
-        return open;
+        return open.answer;
     }
     // What the device itself refuses without its destructive switch, the same live reading its own shell makes: asked
     // first, since a card here could only end in "Allow once" followed by the device refusing anyway.
@@ -472,7 +510,6 @@ export const judgeHostCommand = async (
     const { verdict, judging } = await commandVerdict(services, guards, input, classes);
     // Only "on" lets the verdict decide; "off"/"watch" just log it, and the hard rule can only tighten the result.
     const enforced = judging === "on" ? verdict.decision : "allow";
-    const asksAlways = asksEveryTime(matches, admin);
     const decision = asksAlways && enforced === "allow" ? "ask" : enforced;
     // Logs the judge's own decision, not the enforced one: an "ask" beside "allowed" means watch mode would refuse.
     const logged = { program: excerptProgram(input.command), classes, decision: verdict.decision, sentence: verdict.sentence, machine: input.machine };
@@ -490,16 +527,3 @@ export const judgeHostCommand = async (
     }
     return await answerAsk(services, guards, { input, at, matches, verdict, asksAlways, record, logged, calls });
 };
-
-// What a turn woken by the card's late answer reads: what to repeat, exactly, or the owner's note on a decline.
-const deviceWake = (machine: string, command: string, typed: boolean, admin: boolean) =>
-    wakeWords({
-        doing: `${typed ? "typing this" : admin ? "running this as administrator" : "running this"} on "${machine}"`,
-        call: command,
-        notYet: `It has not ${typed ? "been typed" : "run"} yet`,
-        again: typed
-            ? "Type it now with exactly the same call: the same tool and exactly the same text."
-            : `Run it now with exactly the same call: the same tool, the same command and the same arguments${admin ? ", admin: true included" : ""}.`,
-        declinedSo: `it did not ${typed ? "get typed" : "run"}`,
-        refrain: "Do not run it or anything that does the same thing.",
-    });

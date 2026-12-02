@@ -1,4 +1,6 @@
 import type { HeldCards, HeldOutcome } from "./held-cards.js";
+import type { QueueDeps } from "./queue/queued-asks.js";
+import { opt } from "../opt.js";
 
 // THE ONE LIFECYCLE OF A GATE'S CARD, for every gate that asks a person mid-call (a device command, a secret's host
 // guard, a credential's release, a payment, a new sandbox). A card waits for its answer (guard/card-offers.ts); the call
@@ -14,17 +16,21 @@ import type { HeldCards, HeldOutcome } from "./held-cards.js";
 // One registry per gate, each with its own keys, so two gates never share a card.
 
 // What a gate holds its cards with: the turn close's registry, and when a conversation's live turn is over (undefined
-// where none is live), as composition.ts wires them from the conversations.
+// where none is live), as composition.ts wires them from the conversations; and, for a gate the owner's guardrails may
+// answer `queue`, the needs a queued call waits on instead of a card (guard/queue/queued-asks.ts). Absent, such a gate
+// has nowhere to queue and refuses.
 export interface HoldDeps {
     readonly held: Pick<HeldCards, "add">;
     readonly finished: (conversationId: string) => Promise<void> | undefined;
+    readonly queue?: QueueDeps;
 }
 
-// HoldDeps from the turn close's registry and a way to find a conversation's turn: what a route or slice wires.
+// HoldDeps from the turn close's registry, a way to find a conversation's turn and the needs: what a route or slice wires.
 export const holdDepsOf = (
     held: Pick<HeldCards, "add">,
     turnRun: (conversationId: string) => { readonly waitUntilFinished: () => Promise<void> } | undefined,
-): HoldDeps => ({ held, finished: (conversationId) => turnRun(conversationId)?.waitUntilFinished() });
+    queue?: QueueDeps,
+): HoldDeps => ({ held, finished: (conversationId) => turnRun(conversationId)?.waitUntilFinished(), ...opt("queue", queue) });
 
 export interface HeldAnswer<Answer> {
     // What the call answers.
