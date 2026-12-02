@@ -3,6 +3,7 @@ import {
     type S2sContactScope,
     S2S_ENVELOPE_MAX_BYTES,
     S2sEnvelopeSchema,
+    type S2sMessageSendOutcome,
     S2sMessageSendSchema,
     type S2sOutboxEntry,
     S2sTakeSchema,
@@ -20,6 +21,7 @@ import { type AskerDeps, askerOf, mayRead, mayUse, type S2sAsker } from "../aske
 import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2s } from "../s2s-service.js";
 import { askerDepsOf } from "../s2s-wiring.js";
+import { firstSettle, watchSettles } from "./first-settle.js";
 import { type SendGuard, sendGuardOf } from "./send-guard.js";
 import { sendMessage } from "./send-message.js";
 import type { StoredMessage, ThreadRecord } from "./threads-store.js";
@@ -91,6 +93,8 @@ export interface MessagesRouteDeps {
 }
 
 export const messagesRoutesOf = (s2s: S2s, deps: MessagesRouteDeps) => {
+    // Remembers what the outbox's attempts come to from now on, so an agent's send finds its first one (withFirstTry).
+    watchSettles(s2s.outbox);
     const rowsById = async (): Promise<ReadonlyMap<string, ContactRow>> => new Map((await s2s.contacts.list()).map((row) => [row.id, row]));
 
     // The thread the path names (or the message's thread), when this asker reads it; the same 404 as for none at all.
@@ -184,6 +188,20 @@ const outboxEntryOf = async (s2s: S2s, entry: Awaited<ReturnType<S2s["outbox"]["
     };
 };
 
+// How long an agent's send waits for its message's first attempt, as long as a drop sent as a message waits.
+const FIRST_TRY_MS = 15_000;
+
+// An agent's queued send with what its first attempt came to, so the turn says delivered, refused or waiting, never
+// "queued" for a message the far side had already refused (2026-12-02). A person's own send answers at once instead:
+// its thread shows the delivery move.
+const withFirstTry = async (s2s: S2s, outcome: S2sMessageSendOutcome): Promise<S2sMessageSendOutcome> => {
+    if (outcome.state !== "queued") {
+        return outcome;
+    }
+    const settled = await firstSettle(s2s.outbox, outcome.id, FIRST_TRY_MS);
+    return settled === undefined ? outcome : { ...outcome, first: { state: settled.state, ...opt("reason", settled.state === "sent" ? undefined : settled.reason.slice(0, 500)) } };
+};
+
 const send = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>): Promise<Response> => {
     const asker = await askerOf(deps.askers, c);
     if (asker.kind === "nobody") {
@@ -210,10 +228,11 @@ const send = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>): Prom
     if ("error" in outcome) {
         return c.json({ error: outcome.error }, outcome.status);
     }
-    if (turn !== undefined) {
-        deps.guard.record(turn.asker, turn.row, input.data.text, outcome.state === "queued" ? undefined : outcome.reason);
+    if (turn === undefined) {
+        return c.json(outcome);
     }
-    return c.json(outcome);
+    deps.guard.record(turn.asker, turn.row, input.data.text, outcome.state === "queued" ? undefined : outcome.reason);
+    return c.json(await withFirstTry(s2s, outcome));
 };
 
 // A message to a sender from before contacts: it has no key to seal to, so the answer goes back the old way, as a drop.

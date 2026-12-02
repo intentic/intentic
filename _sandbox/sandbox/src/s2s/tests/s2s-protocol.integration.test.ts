@@ -5,6 +5,7 @@ import { S2sContactSchema, S2sPairingAnswerSchema, type S2sPayload } from "@inte
 import type { Caller } from "../../auth/auth.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 import { openIdentityKeys, storedOf } from "../identity/identity-keys.js";
+import { retryable } from "../messages/outbox-rules.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 
 // THE MOVE ONTO S2S/2 BETWEEN TWO SANDBOXES (messages.md, "Identity"; 2026-12-01), each its real identity, contacts,
@@ -49,7 +50,9 @@ const pinnedBefore = async (b: S2sDaemon, row: ContactRow, oldKeys: ReturnType<t
 
 const hello: S2sPayload = { kind: "message", text: "after the move", attachments: [] };
 
-test("an s2s/1 envelope is refused at the door, in words naming the update its sender needs", async () => {
+// Answered 503, which a sender on s2s/1 retries for its week (outbox-rules.ts `retryable`, unchanged since it shipped),
+// so its message waits for its update, after which it is sealed under s2s/2 and goes; a 400 had it let go at once.
+test("an s2s/1 envelope is refused at the door, in words naming the update its sender needs, as an answer it retries", async () => {
     const b = await daemon("b", OWNER_B);
     const { envelope } = sealEnvelopeV1({
         addressing: { id: uuidv7(Date.now(), seededRandom("id")), from: "old-a.example", to: b.host, kind: "message", hops: 0, sentAt: Date.now() },
@@ -58,10 +61,15 @@ test("an s2s/1 envelope is refused at the door, in words naming the update its s
         recipient: keySetV1For("old b").public,
         random: seededRandom("seal"),
     });
-    expect(await b.http(undefined, "POST", "/s2s/inbox", envelope)).toEqual({
-        status: 400,
-        body: { code: "malformed", error: "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes: the sending sandbox needs an update" },
+    const answer = await b.http(undefined, "POST", "/s2s/inbox", envelope);
+    expect(answer).toEqual({
+        status: 503,
+        body: {
+            code: "version",
+            error: "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes: the sending sandbox needs an update, after which it delivers this by itself",
+        },
     });
+    expect(retryable(answer.status)).toBe(true);
 });
 
 test("a contact pinned under the s2s/1 key a sandbox moved away from is followed onto its s2s/2 key, and the message goes", async () => {

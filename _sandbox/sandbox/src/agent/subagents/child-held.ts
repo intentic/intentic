@@ -13,8 +13,11 @@ import { ranInProcess } from "./subagents.js";
 // brings the work in with conflict markers to resolve, and `settle` says it already brought it in some other way.
 //
 // `settle` exists because a parent that brings held work in by hand (a patch applied with `git apply -3`, a fork porting
-// it onto files that moved) leaves nothing the sandbox can recognise by content once the work was adapted (land/standing.ts
-// absorbedIn), so the child kept calling the owner after the parent itself had landed. On 2026-10-20 an orchestrator
+// it onto files that moved) once left nothing the sandbox could recognise by content after the work was adapted
+// (land/standing.ts absorbedIn), so the child kept calling the owner after the parent itself had landed. Since
+// 2026-12-02 the standing probe also reads a held child against its parent's branch (agent-changes.ts portedInto), so a
+// port kept mostly as the child wrote it files as landed once the parent commits it, settle or not. `settle` still
+// answers at once, mid-turn, and for a port rewritten past that reading. On 2026-10-20 an orchestrator
 // hand-applied two held children, kept a third back on purpose, and landed: its card stood in Attention with "3 need you"
 // over work two thirds of which was already in main. The parent is the one that knows, so it says so, through the same
 // record the owner's "Already merged" press writes (land-by-hand.ts settleByHand): the child files as landed, nothing is

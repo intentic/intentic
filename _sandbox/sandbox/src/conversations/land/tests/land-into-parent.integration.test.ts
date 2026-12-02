@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { droppedRef } from "../../../git/agent-refs.js";
-import type { RepoRecord } from "../../registry/agents-store.js";
+import { childActor } from "../../../auth/principal.js";
+import type { IsolatedAgent, RepoRecord } from "../../registry/agents-store.js";
 import { isolatedAgent } from "../../registry/agents-store.testing.js";
 import { noIsolation } from "../../worktrees/isolation.testing.js";
 import { ensureRootRepo } from "../../../git/remote/root-repo.js";
@@ -14,6 +15,7 @@ import { createLogger } from "../../../logger.js";
 import { createPerfTracker } from "../../../system/resources/perf.js";
 import { workspacePaths } from "../../../workspace/workspace.js";
 import { landAgent } from "../land.js";
+import { createLandStandings } from "../standing.js";
 import { syncConversation } from "../sync.js";
 import { createAgentWorktrees, type AgentWorktrees } from "../../worktrees/worktrees.js";
 
@@ -40,7 +42,7 @@ afterEach(async () => {
 });
 
 // A workspace, a parent conversation that has committed work of its own, and a child cut from that commit.
-const family = async (): Promise<{ work: string; worktrees: AgentWorktrees; parent: string; child: string; cut: string }> => {
+const family = async (): Promise<{ work: string; worktrees: AgentWorktrees; parent: string; parentRepos: readonly RepoRecord[]; child: string; cut: string }> => {
     const base = await mkdtemp(join(tmpdir(), "intentic-land-parent-"));
     tempDirs.push(base);
     const work = join(base, "work");
@@ -58,11 +60,11 @@ const family = async (): Promise<{ work: string; worktrees: AgentWorktrees; pare
         logger,
         perf,
     });
-    const parent = (await worktrees.ensure("p1", [])).cwd;
+    const { cwd: parent, repos: parentRepos } = await worktrees.ensure("p1", []);
     await writeFile(join(parent, "app.ts"), "line one\nline two PARENT\nline three\n");
     const cut = await commit(parent, "Agent: before starting c1");
     const child = (await worktrees.ensure("c1", [], [{ repo: "root", base: cut }])).cwd;
-    return { work, worktrees, parent, child, cut };
+    return { work, worktrees, parent, parentRepos, child, cut };
 };
 
 // The child's registry entry as the daemon files it: cut from its parent (placement.parent), standing on the cut.
@@ -135,6 +137,52 @@ test("holds the whole land off the parent's checkout where it clashes with the p
     // All or nothing, as a land into the main tree is: not even the file that would have applied.
     expect(existsSync(join(parent, "checkout.ts"))).toBe(false);
     expect(await readFile(join(parent, "app.ts"), "utf8")).toBe("line one\nline two PARENT AGAIN\nline three\n");
+});
+
+// 2026-12-02: a child's land into its parent clashed and was held. The parent ported the work by hand (`git diff` into
+// `git apply --3way`), kept editing the same files, never called `settle`, and was landed. The child read `conflict` and
+// called the owner for good. Its standing now reads the parent's branch, so the parent's land clears it with no settle,
+// while work the parent kept back still calls.
+test("a held child its parent ported by hand and edited on top reads landed once the parent lands, with no settle", async () => {
+    const { work, worktrees, parent, parentRepos, child, cut } = await family();
+    // The parent's own line where the child adds one, committed as a sync commits it.
+    await writeFile(join(parent, "app.ts"), "line one\nline two PARENT\nparent's note\nline three\n");
+    await commit(parent, "Agent: the parent's remainder");
+    await writeFile(join(child, "app.ts"), "line one\nline two PARENT\nchild's note\nline three\n");
+    const checkout = ["export const checkout = true;", "export const total = 1;", "export const tax = 0;", "export const items = [];", "export const open = false;"];
+    await writeFile(join(child, "checkout.ts"), `${checkout.join("\n")}\n`);
+    await commit(child, "Agent: the child's turn");
+    const held = await landAgent(worktrees, childEntry([{ repo: "root", base: cut }]), "check", "outstanding", "p1");
+    expect(held.conflicts?.flatMap(({ paths }) => paths)).toEqual([{ path: "app.ts", reason: "diverged" }]);
+    const stranded = { ...childEntry(held.repos), identity: { startedBy: childActor("p1") }, landing: { conflicts: held.conflicts } };
+    const standings = createLandStandings(worktrees);
+    const childStanding = async (parentEntry: IsolatedAgent): Promise<{ standing: string; causes: readonly string[] }> => {
+        await standings.refresh([parentEntry, stranded]);
+        return { standing: standings.of("c1"), causes: standings.causesOf("c1") };
+    };
+    // Nothing ported yet: the parent's edit of its own reads nearer where the child started, so the clash stands.
+    expect(await childStanding(isolatedAgent(parentRepos, { id: "p1" }))).toEqual({ standing: "conflict", causes: ["diverged"] });
+
+    // The port, as the parent ran it: the child's file comes in, its line in app.ts meets the parent's own.
+    const patch = join(work, "..", "child.patch");
+    await writeFile(patch, `${await sh(parent, "diff", "--binary", cut, "agent/c1")}\n`);
+    await exec("git", ["-C", parent, "apply", "--3way", patch]).catch(() => undefined);
+    expect(await readFile(join(parent, "checkout.ts"), "utf8")).toBe(`${checkout.join("\n")}\n`);
+
+    // Half of it: the parent keeps its own app.ts. What the child changed there is still only on its branch.
+    await writeFile(join(parent, "app.ts"), "line one\nline two PARENT\nparent's note\nline three\n");
+    await commit(parent, "Agent: the parent takes checkout.ts");
+    expect((await childStanding(isolatedAgent(parentRepos, { id: "p1" }))).standing).toBe("conflict");
+
+    // The rest: both notes kept, and the child's file edited on top. Then the parent lands, and nobody says settle.
+    await writeFile(join(parent, "app.ts"), "line one\nline two PARENT\nparent's note\nchild's note\nline three\n");
+    await writeFile(join(parent, "checkout.ts"), `${checkout.with(2, "export const tax = 0.23;").join("\n")}\nexport const currency = "EUR";\n`);
+    const landed = await landAgent(worktrees, isolatedAgent(parentRepos, { id: "p1" }));
+    expect(landed.landed).toBe(true);
+    // Main's HEAD never held any of it: the landed work waits in the tree, uncommitted, for the owner.
+    expect(await sh(work, "status", "--porcelain")).toContain("checkout.ts");
+
+    expect(await childStanding(isolatedAgent(landed.repos, { id: "p1" }))).toEqual({ standing: "landed", causes: [] });
 });
 
 // The parent's `merge` door: once what the parent wrote is a commit (the sync onto it commits it first), the clash

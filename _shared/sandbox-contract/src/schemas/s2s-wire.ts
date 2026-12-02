@@ -303,6 +303,7 @@ export const S2S_REFUSAL_CODES = [
     "unknown_kind",
     "rate",
     "unready",
+    "version",
     "task",
     "session",
     "replay",
@@ -310,7 +311,7 @@ export const S2S_REFUSAL_CODES = [
 export const S2sRefusalCodeSchema = z
     .enum(S2S_REFUSAL_CODES)
     .describe(
-        "malformed: not an envelope, or one of s2s/1, which a sandbox on s2s/2 no longer takes (its sender needs an update). signature: it does not verify against the pinned key. not_contact: a stranger may only ask to be one. grant: the contact lacks the grant for this kind. floor: a person-scoped contact's person is not on the roster above the kind's floor. key_changed: held until a person trusts the new key. unconfirmed: a request's document is not what its address serves. recipient: not this sandbox's address or key. hops: crossed too many sandboxes. too_large: past the size cap. unknown_kind: a kind this build does not know. rate: past the per-contact minute limit (retried). unready: nothing here takes this kind yet (retried). task: the task cannot be taken or acted on as asked (no such task, one not allowed yet or declined, the task grant's hourly turns spent), in words, never retried. session: a call names no session this sandbox holds (it expired, this sandbox restarted, or a key changed since it opened): open a new one. replay: a call or session request outside the clock window, or one seen before; an envelope sealed more than a day before it arrived or more than five minutes ahead of the receiver's clock.",
+        "malformed: not an envelope, or a session request of s2s/1, which a sandbox on s2s/2 no longer opens (its caller needs an update). signature: it does not verify against the pinned key. not_contact: a stranger may only ask to be one. grant: the contact lacks the grant for this kind. floor: a person-scoped contact's person is not on the roster above the kind's floor. key_changed: held until a person trusts the new key. unconfirmed: a request's document is not what its address serves. recipient: not this sandbox's address or key. hops: crossed too many sandboxes. too_large: past the size cap. unknown_kind: a kind this build does not know. rate: past the per-contact minute limit (retried). unready: nothing here takes this kind yet (retried). version: an envelope of s2s/1, which a sandbox on s2s/2 no longer takes: its sender needs an update, and keeps the envelope until then (retried, so it goes once the sender seals it under s2s/2). task: the task cannot be taken or acted on as asked (no such task, one not allowed yet or declined, the task grant's hourly turns spent), in words, never retried. session: a call names no session this sandbox holds (it expired, this sandbox restarted, or a key changed since it opened): open a new one. replay: a call or session request outside the clock window, or one seen before; an envelope sealed more than a day before it arrived or more than five minutes ahead of the receiver's clock.",
     );
 export type S2sRefusalCode = z.infer<typeof S2sRefusalCodeSchema>;
 // 403, 409 and 422 end a send at once; 429 and 503 are tried again. Never 401, which a sender reads as a daemon too old
@@ -329,6 +330,7 @@ export const S2S_REFUSAL_STATUS = {
     unknown_kind: 422,
     rate: 429,
     unready: 503,
+    version: 503,
     task: 409,
     session: 409,
     replay: 409,

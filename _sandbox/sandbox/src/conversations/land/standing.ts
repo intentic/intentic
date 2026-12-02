@@ -1,9 +1,10 @@
 import type { LandConflictReason } from "@intentic/sandbox-contract/schemas/agents";
 import { mapPool } from "@intentic/base/async";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
+import { parentOfActor } from "../../auth/principal.js";
 import { feedHeadSha, statusPaths } from "../../git/changes/changes.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
-import { absorbedIn, anchorOf, carriesContent } from "./agent-changes.js";
+import { absorbedIn, anchorOf, carriesContent, portedInto } from "./agent-changes.js";
 import { agentBranchTips } from "../../git/agent-refs.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 
@@ -32,6 +33,9 @@ interface RepoShas {
     readonly composed: RepoRecord;
     readonly head: string | undefined;
     readonly tip: string | undefined;
+    // The tip of the parent's branch in this repo, for a child whose parent this pass probes too. Held work its parent
+    // brought in by hand may be there.
+    readonly parentTip?: string | undefined;
 }
 
 export interface LandStandings {
@@ -53,7 +57,9 @@ export interface LandStandings {
 const keyOf = (refusal: Refusal, away: boolean, repos: readonly RepoShas[]): string =>
     [
         refusal.stands ? `refused:${refusal.causes.join("+")}${away ? ":away" : ""}` : "-",
-        ...repos.map(({ composed, head, tip }) => `${composed.repo}@${head ?? "-"}:${tip ?? "-"}:${composed.landedTip ?? "-"}:${composed.base}`),
+        ...repos.map(
+            ({ composed, head, tip, parentTip }) => `${composed.repo}@${head ?? "-"}:${tip ?? "-"}:${composed.landedTip ?? "-"}:${composed.base}:${parentTip ?? "-"}`,
+        ),
     ].join("|");
 
 // Whether one path of the main checkout still holds uncommitted work; what a `workspace` blocker's premise amounts to.
@@ -129,16 +135,35 @@ const passReaders = (worktrees: AgentWorktrees, git: GitRunner) => {
     };
 };
 
+// One agent's repos as a pass reads them, ref reads in the main repo either way: the shared object store covers a
+// retired worktree too. `branches` holds each probed conversation's branch, so a child's parent among them is read as
+// well. The parent is whoever started the child, not the checkout it was cut from, since a child on a runner is cut
+// from the main line and still works for its parent.
+const shasOf = (readers: ReturnType<typeof passReaders>, entry: IsolatedAgent, branches: ReadonlyMap<string, string>): Promise<RepoShas[]> => {
+    const parent = parentOfActor(entry.identity.startedBy);
+    const parentBranch = parent === undefined ? undefined : branches.get(parent);
+    return Promise.all(
+        entry.placement.repos.map(async (composed) => ({
+            composed,
+            head: await readers.headOf(composed.repo),
+            tip: await readers.tipOf(composed.repo, entry.placement.branch),
+            parentTip: parentBranch === undefined ? undefined : await readers.tipOf(composed.repo, parentBranch),
+        })),
+    );
+};
+
 // Whether the branch still carries content the main line has not absorbed, and whether it ever carried any: the two
 // halves of "outstanding" that the stored refusal is only ever an explanation of. `refused`: a stored refusal stands,
 // so the work may have been brought in by hand onto a main line that moved on, which only a merge can tell (absorbedIn).
 // Asked of nothing else, since a refusal is the one verdict here nothing but a land re-judges: on 2026-10-20 a parent
 // applied a held child's diff with `git apply -3`, landed, and the child read `conflict` (its parent's card with it)
-// for good.
+// for good. A child's refused work is also read against its parent's branch, which is where a parent that brings it in
+// by hand puts it. That reading accepts work edited on the way in (portedInto), so a parent that forgot `settle` no
+// longer leaves the child calling the owner.
 const repoOutstanding = async (
     worktrees: AgentWorktrees,
     placement: { readonly parent?: string | undefined },
-    { composed, head }: RepoShas,
+    { composed, head, parentTip }: RepoShas,
     tip: string,
     git: GitRunner,
     refused: boolean,
@@ -155,7 +180,13 @@ const repoOutstanding = async (
     if (head !== undefined && !(await carriesContent(main, head, tip, git))) {
         return false;
     }
-    return !(refused && head !== undefined && (await absorbedIn(main, anchor, head, tip, git)));
+    if (!refused) {
+        return true;
+    }
+    if (head !== undefined && (await absorbedIn(main, anchor, head, tip, git))) {
+        return false;
+    }
+    return !(parentTip !== undefined && (await portedInto(main, anchor, parentTip, tip, git)));
 };
 
 // One repo's half of the verdict is a function of shas alone (the anchor, tree comparisons and the merge read immutable
@@ -169,8 +200,17 @@ type RepoOutstanding = (placement: { readonly parent?: string | undefined }, sha
 const keptRepoOutstanding = (worktrees: AgentWorktrees, git: GitRunner): RepoOutstanding => {
     const kept = new Map<string, Promise<boolean>>();
     return (placement, shas, tip, refused) => {
-        const { composed, head } = shas;
-        const key = [composed.repo, placement.parent === undefined ? "line" : "child", head ?? "-", tip, composed.landedTip ?? "-", composed.base, refused ? "refused" : "-"].join("\u0000");
+        const { composed, head, parentTip } = shas;
+        const key = [
+            composed.repo,
+            placement.parent === undefined ? "line" : "child",
+            head ?? "-",
+            tip,
+            composed.landedTip ?? "-",
+            composed.base,
+            refused ? "refused" : "-",
+            parentTip ?? "-",
+        ].join("\u0000");
         const held = kept.get(key);
         if (held !== undefined) {
             return held;
@@ -239,18 +279,12 @@ export const createLandStandings = (worktrees: AgentWorktrees, git: GitRunner = 
             }
         },
         refresh: async (entries, missing = () => false) => {
-            const { headOf, tipOf, dirtyAt } = passReaders(worktrees, git);
+            const readers = passReaders(worktrees, git);
+            const branches = new Map(entries.map((entry) => [entry.id, entry.placement.branch]));
             let moved = false;
             await mapPool(entries, PROBES, async (entry) => {
-                // Ref reads run in the main repo either way: the shared object store covers a retired worktree too.
-                const shas = await Promise.all(
-                    entry.placement.repos.map(async (composed) => ({
-                        composed,
-                        head: await headOf(composed.repo),
-                        tip: await tipOf(composed.repo, entry.placement.branch),
-                    })),
-                );
-                const refusal = await refusalOf(entry, dirtyAt);
+                const shas = await shasOf(readers, entry, branches);
+                const refusal = await refusalOf(entry, readers.dirtyAt);
                 const away = missing(entry.id);
                 const key = keyOf(refusal, away, shas);
                 const cached = cache.get(entry.id);

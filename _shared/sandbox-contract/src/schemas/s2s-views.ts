@@ -290,7 +290,15 @@ export const S2sMessageSendSchema = z.object({
 });
 export type S2sMessageSend = z.infer<typeof S2sMessageSendSchema>;
 export const S2sMessageSendOutcomeSchema = z.discriminatedUnion("state", [
-    z.object({ state: z.literal("queued"), id: S2sEnvelopeIdSchema, thread: S2sRefSchema }),
+    z.object({
+        state: z.literal("queued"),
+        id: S2sEnvelopeIdSchema,
+        thread: S2sRefSchema,
+        first: z
+            .object({ state: S2sDeliveryStateSchema, reason: z.string().max(500).optional().describe("Why it waits, or why it was not delivered.") })
+            .optional()
+            .describe("What its first attempt came to, for an agent's send, which waits up to 15 s for it; absent when none came by then, and for a person's."),
+    }),
     z.object({ state: z.literal("refused"), reason: z.string() }),
     z.object({ state: z.literal("asked"), reason: z.string(), needId: z.string().describe("The card a person answers before it goes.") }),
 ]);

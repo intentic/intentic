@@ -431,6 +431,29 @@ test("an agent's send is held to the owner's action rules, and a turn sees only 
     // A person's own send is theirs, whatever the rules say of an agent's.
     expect((await send(a, OWNER_A, { to: aToB, text: "From the owner." })).state).toBe("queued");
     a.rules = {};
-    expect((await a.http(undefined, "POST", "/s2s/messages", { to: aToB, text: "From the agent." }, turn)).body).toMatchObject({ state: "queued" });
+    expect((await a.http(undefined, "POST", "/s2s/messages", { to: aToB, text: "From the agent." }, turn)).body).toMatchObject({ state: "queued", first: { state: "sent" } });
     await until("both land", async () => (await b.s2s.threads.list()).length === 2);
+});
+
+// An agent's send waits for its first attempt, so its turn never tells its person "queued, retried for a week" about a
+// message the far side had already refused (2026-12-02: one refused for its sender's protocol, said as queued, was lost).
+test("an agent's send answers what its first attempt came to: refused for good, or kept with why", async () => {
+    const a = await daemon("a", OWNER_A);
+    const b = await daemon("b", OWNER_B);
+    const { aToB } = await handshake(a, b);
+    const turn = { "x-intentic-conversation": "conv-ops", "x-intentic-turn-proof": turnProof("conv-ops") };
+    const answering = (status: number, code: string, error: string) => (url: string) => (url.includes("/s2s/inbox") ? Response.json({ error, code }, { status }) : undefined);
+
+    a.intercept = answering(400, "malformed", "not taken");
+    expect((await a.http(undefined, "POST", "/s2s/messages", { to: aToB, text: "Refused." }, turn)).body).toMatchObject({
+        state: "queued",
+        first: { state: "undelivered", reason: "not taken (malformed)" },
+    });
+    a.intercept = answering(503, "version", "the sending sandbox needs an update");
+    expect((await a.http(undefined, "POST", "/s2s/messages", { to: aToB, text: "Kept." }, turn)).body).toMatchObject({
+        state: "queued",
+        first: { state: "queued", reason: "the sending sandbox needs an update (version)" },
+    });
+    // A person's own send answers at once: the thread shows how it goes.
+    expect(await send(a, OWNER_A, { to: aToB, text: "From the owner." })).not.toHaveProperty("first");
 });

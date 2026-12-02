@@ -69,9 +69,12 @@ and derives the rest through the suites.
   one moves onto `s2s/2` by itself on the first need after the update: it makes a fresh `s2s/2` set, the old set vouching
   for it as a rotation's `prev` (signed as `s2s/1` signed, the one thing still signed under it, so a contact that pinned
   the `isk1:` key follows), keeps the old set among its previous ones, and tells its contacts with `identity.rotated`. An
-  `s2s/1` envelope or session request arriving is refused (`malformed`, saying the sending sandbox needs an update); a
-  sandbox whose document lists only `s2s/1` resolves as `too_old`, in the same words; and the outbox holds what waits for
-  a contact still pinned under `s2s/1` until the document its address serves is an `s2s/2` one it can follow
+  `s2s/1` envelope arriving is refused as `version`, a 503, saying the sending sandbox needs an update: a sender on
+  `s2s/1` retries a 503 for its week, so what it sent before its update waits and goes, sealed under `s2s/2`, once it
+  has (as `malformed`, a 400, it was let go at once and lost). An `s2s/1` session request is refused as `malformed`,
+  in the same words, since a call is never kept; a sandbox whose document lists only `s2s/1` resolves as `too_old`, in
+  the same words; and the outbox holds what waits for a contact still pinned under `s2s/1` until the document its
+  address serves is an `s2s/2` one it can follow
   ([`contact-protocol.ts`](../../_sandbox/sandbox/src/s2s/contacts/contact-protocol.ts)).
 
 - The secret halves live in the auth root (`sandbox-identity.json`, mode 0600, classified in `AUTH_STATE_FILES`), out
@@ -270,7 +273,10 @@ and `replyTo`, optional `as` (the person of a person-scoped contact), `hops`, `s
 
 **Sending.** `POST /s2s/messages` (a person in the editor, or an agent through the `messages` command with its turn
 proof) files the message in its thread (`queued`) and the payload in the outbox (a row of `s2s.db`, what it carries
-and its attachments sealed beside it; see [Storage](#storage)) and answers at once. The outbox seals at each attempt, with
+and its attachments sealed beside it; see [Storage](#storage)) and answers at once, a person's send from the editor
+whose thread shows the delivery move. An agent's send waits up to 15 s for the first attempt and answers what it came
+to (`first`: sent, refused for good with why, or kept with why), so `messages send` says delivered, not delivered or
+queued rather than "queued" for a message the far side already refused. The outbox seals at each attempt, with
 this sandbox's current document and wake secret filled in, so a rotation on either side between attempts still
 delivers. An agent's send is an outward action: the guard decides it as it decides a channel message, under the
 owner's action rules (`messages.message.send`, `messages.*`), and leaves the same Activity row; a person's own send is

@@ -209,14 +209,18 @@ const rowFor = (rows: readonly ContactRow[], from: string, as: string | undefine
     return kind === "contact.request" || naming.length !== 1 || rows.some((row) => row.address === from) ? undefined : only;
 };
 
-// What an envelope of s2s/1, which no sandbox on s2s/2 opens afresh, is refused as: in words its sender's person acts on.
-const VERSION_REFUSAL = "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes: the sending sandbox needs an update";
+// What an envelope of s2s/1, which no sandbox on s2s/2 opens afresh, is refused as: in words its sender's person acts on,
+// under `version`, a 503, which a sender on s2s/1 retries for its week rather than letting go. Refused as `malformed`, it
+// was dropped at once, so a message sent before its sandbox updated was lost (2026-12-02); kept, it is sealed again under
+// s2s/2 by the sender's first attempt after its update, and goes.
+const VERSION_REFUSAL = "this sandbox speaks s2s/2 and no longer takes s2s/1 envelopes: the sending sandbox needs an update, after which it delivers this by itself";
+const versionRefusal = (): AdmitRefusal => refusal("version", VERSION_REFUSAL);
 
 // What a stranger's self-signed request that did not open is refused as.
 const strangerOpenRefusal = (reason: OpenRefusal): AdmitRefusal => {
     switch (reason) {
         case "version":
-            return refusal("malformed", VERSION_REFUSAL);
+            return versionRefusal();
         case "signature":
             return refusal("signature", "a contact request must be signed by the key its own document carries");
         case "recipient":
@@ -352,7 +356,7 @@ interface Steps {
 // refused first, before anything is read or fetched for it (2026-12-01).
 const addressed = async (deps: AdmissionDeps, envelope: S2sEnvelope): Promise<Step<S2sPayloadKind>> => {
     if (envelope.v !== 2) {
-        return refusal("malformed", VERSION_REFUSAL);
+        return versionRefusal();
     }
     const identity = deps.identity();
     const [addresses, keys] = await Promise.all([identity.addresses(), identity.openWith()]);
@@ -391,7 +395,7 @@ const opened = async (deps: AdmissionDeps, envelope: S2sEnvelope, sender: Sandbo
     const open = openEnvelope(envelope, { sender: sender.keys, keys: await deps.identity().openWith() });
     if (!open.ok) {
         if (open.reason === "version") {
-            return refusal("malformed", VERSION_REFUSAL);
+            return versionRefusal();
         }
         return open.reason === "recipient" ? refusal("recipient", "it is sealed to no key this sandbox holds") : refusal("malformed", `the body does not open (${open.reason})`);
     }

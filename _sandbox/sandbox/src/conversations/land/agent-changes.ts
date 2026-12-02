@@ -5,7 +5,7 @@ import type { AddedDependencies, GitChange, ScratchPath, WorkspaceModule } from 
 import type { AgentSpan } from "@intentic/sandbox-contract/schemas/agents";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { changesAgainstBase, changesBetweenRefs, feedHeadSha } from "../../git/changes/changes.js";
-import { materializedPaths } from "../../git/changes/changes-porcelain.js";
+import { materializedPaths, parseNumstatZ } from "../../git/changes/changes-porcelain.js";
 import { scratchOf, scratchScopeOf } from "../../git/changes/scratch.js";
 import { ignoredOutputsOf, ignoredSkipOf, NO_IGNORED_OUTPUTS, type IgnoredOutputs } from "../../git/changes/ignored-outputs.js";
 import { refAgainstRef, withCodeCounts, worktreeAgainstRef } from "../../git/changes/code-counts.js";
@@ -110,6 +110,34 @@ export const absorbedIn = async (dir: string, from: string, head: string, tip: s
         const headTree = (await git(dir, ["rev-parse", `${head}^{tree}`])).stdout.trim();
         return merged !== undefined && merged !== "" && merged === headTree;
         // allow(silent-catch): a merge that conflicts, or a revision git cannot read, is no proof the work is there.
+    } catch {
+        return false;
+    }
+};
+
+// How many lines differ between two revisions, per path. A binary path that differs cannot be measured, so it counts as
+// infinitely far.
+const differingLines = async (dir: string, from: string, to: string, git: GitRunner): Promise<ReadonlyMap<string, number>> => {
+    const stats = parseNumstatZ((await git(dir, ["diff", "--numstat", "-z", "--no-renames", from, to, ...UNDERIVED])).stdout);
+    return new Map(
+        [...stats].map(([path, { additions, deletions }]) => [path, additions === undefined || deletions === undefined ? Number.POSITIVE_INFINITY : additions + deletions]),
+    );
+};
+
+// Whether `line` holds what a branch changed since `from`, even where it was changed again on the way in. A path counts
+// when `line` holds the branch's version exactly, or reads nearer it than the version the branch started from: fewer of
+// its lines differ from the branch's than from the start. Every path the branch changed has to count. absorbedIn asks for
+// the change exactly; this one also accepts a port by hand that was edited on top. On 2026-12-02 a parent applied a held
+// child's diff with `git apply -3`, kept editing those files, and landed without `settle`, and the child read `conflict`
+// for good. Work the line never took still fails: a path the line left alone, or edited on its own, reads nearer the
+// start. A binary path counts only when the line holds the branch's version exactly. Only a refused land asks this, and
+// only of the parent line its work was headed for (standing.ts).
+export const portedInto = async (dir: string, from: string, line: string, tip: string, git: GitRunner = defaultGit): Promise<boolean> => {
+    try {
+        const paths = materializedPaths((await git(dir, ["diff", "--name-only", "--no-renames", "-z", from, tip, ...UNDERIVED])).stdout);
+        const [left, moved] = await Promise.all([differingLines(dir, tip, line, git), differingLines(dir, from, line, git)]);
+        return paths.length > 0 && paths.every((path) => !left.has(path) || (left.get(path) ?? 0) < (moved.get(path) ?? 0));
+        // allow(silent-catch): a revision git cannot read is no proof the work is there.
     } catch {
         return false;
     }

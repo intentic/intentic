@@ -199,11 +199,28 @@ const contactOf = async (target) => {
     return die(`no contact is "${target}". The contacts this turn may use:\n${contacts.map(choiceOf).join("\n")}`);
 };
 
+// A queued send by what its first attempt came to (`first`): taken, refused for good, or kept and retried. Without it,
+// the first attempt had not answered within the wait.
+const queued = (outcome) => {
+    const { first } = outcome;
+    if (first?.state === "sent") {
+        out(`Delivered as ${outcome.id} in thread ${outcome.thread}. \`messages show ${outcome.thread}\` shows any reply.`);
+        return;
+    }
+    if (first?.state === "undelivered") {
+        out(`Not delivered: ${first.reason ?? "the other sandbox refused it"}`);
+        out(`It stays in thread ${outcome.thread}, marked undelivered, and is not retried.`);
+        process.exit(1);
+    }
+    const why = first?.reason === undefined ? "its first attempt has not answered yet" : `its first attempt did not land: ${first.reason}`;
+    out(`Queued as ${outcome.id} in thread ${outcome.thread}, not delivered yet: ${why}.`);
+    out("It is retried for a week by itself: do not resend it.");
+    out(`\`messages show ${outcome.thread}\` shows how it went; \`messages outbox\` lists what still waits.`);
+};
+
 const sent = (outcome) => {
     if (outcome.state === "queued") {
-        out(`Queued as ${outcome.id} in thread ${outcome.thread}. It is delivered by itself and retried for a week: do not resend it.`);
-        out(`\`messages show ${outcome.thread}\` shows how it went; \`messages outbox\` lists what still waits.`);
-        return;
+        return queued(outcome);
     }
     if (outcome.state === "asked") {
         out(`Held for a person: ${outcome.reason} (card ${outcome.needId}).`);
