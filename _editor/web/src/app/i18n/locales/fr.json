@@ -2907,12 +2907,20 @@
                     "label": "Dossiers auxquels il peut toucher",
                     "placeholder": "Un dossier par ligne. Laissez vide pour votre dossier personnel."
                 },
+                "runUnasked": {
+                    "hint": "Une commande pour laquelle le juge de sécurité ou la règle de suppression s'arrêteraient pour te poser la question sur cet ordinateur s'exécute sans carte dans le chat : le travail laissé en cours pour la nuit continue. Une commande que le juge refuse reste refusée, et effacer un disque ou un dossier personnel ou exécuter en administrateur font toujours l'objet d'une demande.",
+                    "label": "Exécuter des commandes sans demander"
+                },
                 "sandboxes": {
                     "hint": "Démarrer, arrêter, mettre à jour et retirer les sandboxes Intentic de cette machine. En retirer un supprime ses fichiers et son historique : rien ne peut l'annuler.",
                     "label": "Gérer les sandboxes sur cet appareil"
                 },
                 "screen": {
                     "label": "Voir l'écran"
+                },
+                "seeCamera": {
+                    "hint": "Ce sandbox voit par les caméras de cet ordinateur (une capture, un flux en direct) et peut changer leur zoom, leur mise au point et leur exposition. Une caméra n'est allumée que pendant qu'un agent l'utilise ; l'ordinateur indique qu'il est observé, son voyant est allumé, et chaque session figure dans le journal d'audit.",
+                    "label": "Voir par ses caméras"
                 },
                 "shell": {
                     "label": "Exécuter des commandes"

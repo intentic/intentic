@@ -409,7 +409,9 @@ flowchart LR
   - The state backup leaves `records/artifacts/` behind, all but the attachments people uploaded (`backup: false` in
     `@intentic/sandbox-contract`'s state table). `BACKUP_IGNORES` ([`sync/ssh.ts`](src/sync/ssh.ts)) excludes such a
     folder child by child and takes the kept one back (`/records/artifacts/*`, `!/records/artifacts/attachments`), since
-    Mutagen never looks inside an ignored folder. Changing the list recreates every pairing's backup session once.
+    Mutagen never looks inside an ignored folder. (2026-12-02) `records/camera/`, what the sandbox saw through the
+    owner's cameras, stays behind whole (`/records/camera`): pictures of a room. Changing the list recreates every
+    pairing's backup session once.
   - Whatever a scan still has to read, the sandbox's netd runs Mutagen's agent in a `sync` cgroup of its own, capped at
     64 MiB/s of reads and writes on the volumes and half a core ([netd](../../_sandbox/netd)), so no tree, however
     large, can take the whole disk of the computer the sandbox runs on.

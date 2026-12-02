@@ -356,6 +356,7 @@ describe("mutagenCreateArgs: the state backup", () => {
             "/identity/control-tokens.json",
             "/local",
             "/records/artifacts/*",
+            "/records/camera",
             "/secrets",
         ]);
     });
@@ -369,10 +370,12 @@ describe("mutagenCreateArgs: the state backup", () => {
 
     it("copies down what the sandbox going away would otherwise take with it", () => {
         // Those two folders ARE the backup, so nothing in config may be excluded and nothing in records but the agents'
-        // artifacts (2026-11-15); a whole-folder `/records` or `/config` would empty the backup itself.
+        // artifacts (2026-11-15) and what the owner's cameras saw (2026-12-02); a whole-folder `/records` or `/config`
+        // would empty the backup itself.
+        const recordsLeftBehind = new Set(["/records/artifacts/*", "/records/camera"]);
         for (const pattern of BACKUP_IGNORES) {
             expect([pattern, pattern.startsWith("/config")]).toEqual([pattern, false]);
-            expect([pattern, pattern.startsWith("/records") && pattern !== "/records/artifacts/*"]).toEqual([pattern, false]);
+            expect([pattern, pattern.startsWith("/records") && !recordsLeftBehind.has(pattern)]).toEqual([pattern, false]);
         }
         // The artifacts go child by child, never as a folder, so the owner's own uploads inside them are taken back.
         expect(BACKUP_IGNORES).not.toContain("/records/artifacts");

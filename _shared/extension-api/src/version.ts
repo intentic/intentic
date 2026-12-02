@@ -196,4 +196,8 @@
 // `@intentic/sandbox-contract/s2s` grows `signDirectoryCard` and `verifyDirectoryCard`. It also lets a turn and an
 // automation fall back on a safety flag: `.../schemas/agent` and `.../schemas/automations` grow an optional
 // `safeguardFallback`. Additive: new names and optional fields only. The recorded surface grows those four subpaths.
+// 2.61.0 also keeps an s2s/1 envelope for its sender to send again (2026-12-02): `.../schemas/s2s` grows the refusal code
+// `version` (a 503, retried, where `malformed` dropped it at once), and the queued `S2sMessageSendOutcomeSchema` an
+// optional `first`, what an agent's send came to on its first attempt. Additive for a reader: a new enum member and an
+// optional field. The recorded surface's s2s schemas digest moves.
 export const extensionApiVersion = "2.61.0";

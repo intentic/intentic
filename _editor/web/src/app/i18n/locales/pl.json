@@ -2907,12 +2907,20 @@
                     "label": "Foldery, do których ma dostęp",
                     "placeholder": "Jeden folder w każdym wierszu. Zostaw puste, aby użyć folderu domowego."
                 },
+                "runUnasked": {
+                    "hint": "Polecenie, przy którym sędzia bezpieczeństwa lub reguła usuwania zatrzymałyby się, by zapytać cię o nie na tym komputerze, uruchamia się bez karty w czacie, więc praca zostawiona na noc nie staje. Polecenie odrzucone przez sędziego nadal jest odrzucane, a wymazanie dysku lub folderu domowego i uruchamianie jako administrator nadal pytają.",
+                    "label": "Uruchamianie poleceń bez pytania"
+                },
                 "sandboxes": {
                     "hint": "Uruchamianie, zatrzymywanie, aktualizowanie i usuwanie sandboxów Intentic na tej maszynie. Usunięcie sandboxa kasuje jego pliki i historię: nic tego nie cofnie.",
                     "label": "Zarządzanie sandboxami na tym urządzeniu"
                 },
                 "screen": {
                     "label": "Podgląd ekranu"
+                },
+                "seeCamera": {
+                    "hint": "Ten sandbox widzi przez kamery tego komputera (zdjęcie, obraz na żywo) i może zmieniać ich zoom, ostrość i ekspozycję. Kamera jest włączona tylko wtedy, gdy agent z niej korzysta; komputer pokazuje, że jest obserwowany, świeci się jej lampka, a każda sesja trafia do dziennika audytu.",
+                    "label": "Widzenie przez jego kamery"
                 },
                 "shell": {
                     "label": "Uruchamianie poleceń"

@@ -2907,12 +2907,20 @@
                     "label": "Ordner, auf die er zugreifen darf",
                     "placeholder": "Ein Ordner pro Zeile. Leer lassen für Ihren Home-Ordner."
                 },
+                "runUnasked": {
+                    "hint": "Ein Befehl, bei dem der Sicherheitsrichter oder die Löschregel auf diesem Computer anhalten würde, um dich zu fragen, läuft ohne Karte im Chat, sodass über Nacht laufende Arbeit weitergeht. Ein Befehl, den der Richter ablehnt, bleibt abgelehnt, und das Löschen eines Datenträgers oder Home-Ordners sowie das Ausführen als Administrator fragen weiterhin nach.",
+                    "label": "Befehle ohne Nachfrage ausführen"
+                },
                 "sandboxes": {
                     "hint": "Die Intentic-Sandboxes dieses Rechners starten, stoppen, aktualisieren und entfernen. Das Entfernen löscht ihre Dateien und ihren Verlauf: Nichts macht es rückgängig.",
                     "label": "Sandboxes auf diesem Gerät verwalten"
                 },
                 "screen": {
                     "label": "Den Bildschirm sehen"
+                },
+                "seeCamera": {
+                    "hint": "Diese Sandbox sieht durch die Kameras dieses Computers (ein Standbild, ein Livestream) und darf Zoom, Fokus und Belichtung ändern. Eine Kamera ist nur an, während ein Agent sie nutzt; der Computer zeigt an, dass zugesehen wird, ihr Licht leuchtet, und jede Sitzung steht im Prüfprotokoll.",
+                    "label": "Durch seine Kameras sehen"
                 },
                 "shell": {
                     "label": "Befehle ausführen"

@@ -93,11 +93,14 @@ describe("attestation payloads", () => {
 describe("refusals", () => {
     it("answer a status for every code and never 401, which a sender reads as a daemon too old for the door", () => {
         expect(Object.keys(S2S_REFUSAL_STATUS).toSorted()).toEqual([...S2S_REFUSAL_CODES].toSorted());
-        expect(Object.values(S2S_REFUSAL_STATUS).toSorted((a, b) => a - b)).toEqual([400, 403, 403, 403, 403, 403, 403, 409, 409, 409, 409, 409, 413, 422, 429, 503]);
+        expect(Object.values(S2S_REFUSAL_STATUS).toSorted((a, b) => a - b)).toEqual([400, 403, 403, 403, 403, 403, 403, 409, 409, 409, 409, 409, 413, 422, 429, 503, 503]);
+        expect(Object.values(S2S_REFUSAL_STATUS)).not.toContain(401);
         expect(S2S_REFUSAL_STATUS.rate).toBe(429);
         // A task refused in words (no such task, not allowed yet, the grant's hourly turns spent) is never retried.
         expect(S2S_REFUSAL_STATUS.task).toBe(409);
         expect(S2S_REFUSAL_STATUS.unready).toBe(503);
+        // An s2s/1 envelope is retried, not dropped: its sender seals it again under s2s/2 once it updates (2026-12-02).
+        expect(S2S_REFUSAL_STATUS.version).toBe(503);
         expect(S2S_REFUSAL_STATUS.unknown_kind).toBe(422);
         // A call's session gone, or a call replayed or held back: refused in words, never 401.
         expect(S2S_REFUSAL_STATUS.session).toBe(409);

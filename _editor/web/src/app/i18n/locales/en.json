@@ -2907,12 +2907,20 @@
                     "label": "Folders it may touch",
                     "placeholder": "One folder per line. Leave empty for your home folder."
                 },
+                "runUnasked": {
+                    "hint": "A command the safety judge or the delete rule would stop to ask you about on this computer runs with no card in chat, so work left running overnight keeps going. A command the judge refuses is still refused, and wiping a disk or a home folder and running as administrator still ask.",
+                    "label": "Run commands without asking"
+                },
                 "sandboxes": {
                     "hint": "Start, stop, update and remove this machine's Intentic sandboxes. Removing one deletes its files and its history: nothing undoes it.",
                     "label": "Manage sandboxes on this device"
                 },
                 "screen": {
                     "label": "See the screen"
+                },
+                "seeCamera": {
+                    "hint": "This sandbox sees through this computer's cameras (a snapshot, a live stream) and may change their zoom, focus and exposure. A camera is on only while an agent reads it; the computer shows it is watching, its light is on, and each session is in the audit log.",
+                    "label": "See through its cameras"
                 },
                 "shell": {
                     "label": "Run commands"

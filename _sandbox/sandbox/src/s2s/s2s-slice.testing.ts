@@ -10,7 +10,8 @@ import type { S2sSlice } from "./s2s-slice.js";
 // The sandbox-to-sandbox slice as route suites stand it up (harness/route-services.testing.ts): the message store and the
 // threads in it, real, on the suite's own history volume (where the account door files a drop and a bundle packs them),
 // and the contacts, real and empty, so a send goes the old way. What crosses to another sandbox (the outbox, admission,
-// the inbox door) is unstubbed: a suite about that stands two daemons up (s2s.testing.ts). Not part of the build.
+// the inbox door) is unstubbed: a suite about that stands two daemons up (s2s.testing.ts). Only the outbox's settle
+// listener is a no-op, since the messages routes register it as the app is built (first-settle.ts). Not part of the build.
 
 export const s2sSliceFake = (context: Pick<SliceFakeContext, "historyRoot">) => {
     const store = openS2sDb(context.historyRoot);
@@ -19,6 +20,7 @@ export const s2sSliceFake = (context: Pick<SliceFakeContext, "historyRoot">) => 
             store,
             contacts: fileContactsStore(join(context.historyRoot, s2sContactsDocument.path)),
             threads: sqliteThreadsStore(store),
+            outbox: unstubbed<S2s["outbox"]>("s2s.outbox", { onSettled: () => undefined }),
         }),
     } satisfies Partial<S2sSlice>;
 };

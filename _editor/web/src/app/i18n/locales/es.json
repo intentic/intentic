@@ -2907,12 +2907,20 @@
                     "label": "Carpetas que puede tocar",
                     "placeholder": "Una carpeta por línea. Déjalo vacío para tu carpeta personal."
                 },
+                "runUnasked": {
+                    "hint": "Un comando por el que el juez de seguridad o la regla de borrado se detendrían a preguntarte en este ordenador se ejecuta sin tarjeta en el chat, así que el trabajo que dejas en marcha durante la noche sigue adelante. Un comando que el juez rechaza sigue rechazado, y borrar un disco o una carpeta personal y ejecutar como administrador siguen preguntando.",
+                    "label": "Ejecutar comandos sin preguntar"
+                },
                 "sandboxes": {
                     "hint": "Iniciar, detener, actualizar y quitar los sandboxes de Intentic de esta máquina. Quitar uno elimina sus archivos y su historial: no se puede deshacer.",
                     "label": "Gestionar sandboxes en este dispositivo"
                 },
                 "screen": {
                     "label": "Ver la pantalla"
+                },
+                "seeCamera": {
+                    "hint": "Este sandbox ve por las cámaras de este ordenador (una instantánea, una emisión en directo) y puede cambiar su zoom, enfoque y exposición. Una cámara solo está encendida mientras un agente la usa; el ordenador muestra que está mirando, su luz está encendida, y cada sesión queda en el registro de auditoría.",
+                    "label": "Ver por sus cámaras"
                 },
                 "shell": {
                     "label": "Ejecutar comandos"

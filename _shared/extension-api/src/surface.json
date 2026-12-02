@@ -30953,7 +30953,7 @@
                     "attestationText",
                     "isS2sPayloadKind"
                 ],
-                "schemas": "fcd93f97d9f7be8ee055de9623c776906ec2f3926ae1594643858b4a2bb00cda"
+                "schemas": "55f4932ff6c050b1628cb47af22a07178b8bb27f7c92b5c52dfe93c52311172f"
             },
             "@intentic/sandbox-contract/schemas/services": {
                 "exports": [
