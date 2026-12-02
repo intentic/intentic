@@ -54,6 +54,8 @@ test("with nobody on the failure, the press opens attempt 1 with the opening pro
         title: ASK.title,
         isolated: true,
         job: "pipeline-fix",
+        // Named, so the chat draws it as the sandbox's brief rather than the owner's bubble.
+        errand: "ci-fix",
     });
 });
 
@@ -62,7 +64,7 @@ test("an attempt that ended is continued with the nudge, keeping its title", asy
     const { deps, started, calls } = fakes([agent(BASE, { status: "error", failure: "no capacity" })]);
     const outcome = await startFixAttempt(deps, ASK);
     expect(outcome).toEqual({ kind: "started", conversationId: BASE, attempt: 1, continued: true });
-    expect(started[0]).toMatchObject({ conversationId: BASE, prompt: ASK.nudge });
+    expect(started[0]).toMatchObject({ conversationId: BASE, prompt: ASK.nudge, errand: "ci-fix-nudge" });
     expect(started[0]).not.toHaveProperty("title");
     expect(calls).toEqual([`start ${BASE}`]);
 });

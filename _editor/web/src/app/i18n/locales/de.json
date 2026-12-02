@@ -4588,7 +4588,9 @@
             "fixingPushFindings": "Behebt, was die Push-Prüfungen gefunden haben",
             "sentBySandboxPush": "Von der Sandbox gesendet, aus den Funden der Push-Prüfungen",
             "fixingFailedCi": "Behebt einen fehlgeschlagenen CI-Lauf",
-            "sentBySandboxCi": "Von der Sandbox gesendet, aus einem fehlgeschlagenen CI-Lauf"
+            "sentBySandboxCi": "Von der Sandbox gesendet, aus einem fehlgeschlagenen CI-Lauf",
+            "ciFailedAgain": "Mains CI ist erneut fehlgeschlagen",
+            "jobsAndMore": "{jobs} und {count} weitere"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5534,6 +5536,8 @@
             "count": "{count} Subagent | {count} Subagents",
             "told": "Was der Agent erfahren hat",
             "openDevices": "Geräte öffnen",
+            "update": "{runner} aktualisieren",
+            "movedOutdated": "Hierher verlegt, weil {runner} ein Update braucht",
             "kind": {
                 "movedHere": "von {runner} hierher verlegt",
                 "stopped": "gestoppt, läuft nicht wieder",

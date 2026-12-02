@@ -2,7 +2,7 @@ import { LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakag
 import { RESUME_NOTES, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import { TurnErrandSchema } from "@intentic/sandbox-contract/schemas/speaker";
 import { VERIFY_NUDGE_OPENING, verifyNudgePrompt } from "@intentic/sandbox-contract/events/verify-nudge";
-import { type Errand, errands, errandOf, errandPrompt } from "./errands";
+import { type Errand, errandLine, errands, errandOf, errandPrompt } from "./errands";
 
 /* Errand classification keeps app-generated prose out of user turns. */
 
@@ -64,6 +64,23 @@ it(`reads the errand a row names before its text`, () => {
     expect(errandOf({ ...user(`Main failed on what you are working on.`), errand: `land-held` })?.label).toBe(errands().landHeld.label);
     expect(errandOf({ ...user(`${LAND_FIX_OPENING}\n\nmore`), errand: `land-fix-nudge` })?.label).toBe(errands().landFix.label);
     expect(errandOf(user(`Carry on from where you left off.`))).toBeUndefined();
+});
+
+// 2026-12-02: every later failure said to main's fix agent drew as the owner's own bubble, since the Pipelines extension
+// never named its errand. Such a row is read by its opening, and its line names the jobs rather than "Sent by the
+// sandbox" again on every row of a long fix.
+it(`reads a CI fix's words from before they were named, and says the jobs they name`, () => {
+    const followUp = user(
+        `More of main's CI failed: run 46758128754 failed 2 jobs: "verify-core / verify", "verify-platform / verify", on main of "intentic". It is a later run, at commit 176fb5c.`,
+    );
+    const found = errandOf(followUp);
+    expect(found?.label).toBe(errands().ciFix.label);
+    expect(errandLine(found!, followUp)).toEqual({ label: `Main's CI failed again`, detail: `verify-core / verify, verify-platform / verify` });
+    const many = user(`Main's CI is failing: run 41 failed 5 jobs: "a", "b", "c", "d", "e", on main of "web". The run has finished.`);
+    expect(errandLine(errandOf(many)!, many)).toEqual({ label: errands().ciFix.label, detail: `a, b, c and 2 more` });
+    // A row naming no jobs keeps the errand's own words.
+    const nudge = { ...user(`Carry on from where you left off.`), errand: `ci-fix-nudge` as const };
+    expect(errandLine(errandOf(nudge)!, nudge)).toEqual({ label: errands().ciFix.label, detail: errands().ciFix.detail });
 });
 
 // Every kind the sandbox can name has its entry, or a row naming it would read as the owner's words after all.

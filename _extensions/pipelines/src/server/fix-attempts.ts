@@ -47,15 +47,16 @@ type StartingPlan = Exclude<FixAttemptPlan, { readonly kind: "busy" }>;
 
 // What an attempt's turn says: a continued one the nudge under the title it has, one turned away the whole prompt under
 // the title it has, since it never saw a word of it; a fresh one the whole prompt under a title numbered past attempt 1.
-const openingOf = (plan: StartingPlan, ask: FixAttemptAsk): Pick<AgentRun, "prompt" | "title"> => {
+// Each names the errand it is, so the chat draws it as the sandbox's brief, never as words the owner typed.
+const openingOf = (plan: StartingPlan, ask: FixAttemptAsk): Pick<AgentRun, "prompt" | "title" | "errand"> => {
     if (plan.kind === "continue") {
-        return { prompt: ask.nudge };
+        return { prompt: ask.nudge, errand: "ci-fix-nudge" };
     }
     if (plan.kind === "resend") {
-        return { prompt: ask.prompt };
+        return { prompt: ask.prompt, errand: "ci-fix" };
     }
     const title = plan.attempt > 1 ? `${ask.title} (attempt ${plan.attempt})` : ask.title;
-    return { prompt: ask.prompt, title: title.slice(0, TITLE_MAX) };
+    return { prompt: ask.prompt, title: title.slice(0, TITLE_MAX), errand: "ci-fix" };
 };
 
 export const startFixAttempt = async (deps: FixAttemptDeps, ask: FixAttemptAsk): Promise<FixAttemptOutcome> => {

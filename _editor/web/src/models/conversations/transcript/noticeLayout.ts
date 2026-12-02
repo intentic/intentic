@@ -7,8 +7,9 @@ import type { ChatMessage, ChatTurn } from "./transcript";
    - What ARRIVED for the agent (another agent's report or message, a watch that fired) is a card signed by its sender,
      drawn where it arrived; reports that arrive back to back share one card.
    - What the sandbox told the agent about one of its subagents between start and report (it moved, stays stopped, a
-     message did not go) is a line on the owner's own edge, since it went to the agent the way a prompt does, but never
-     the owner's bubble (2026-11-26); news that arrives back to back is one block (NoticeNews.vue).
+     message did not go) is a framed event on the owner's own edge, since it went to the agent the way a prompt does,
+     but never the owner's bubble (2026-11-26, redrawn 2026-12-02); news that arrives back to back is one block
+     (NoticeNews.vue).
    - A failure the turn ended on, with nothing run after it, is a tinted strip with its fix.
    - A wait still running (a renewal, a route, an armed watch), and a row whose one press still matters in the latest
      turn, stays a line of its own.

@@ -7,7 +7,7 @@ import { REQUEST_FIELDS } from "@intentic/sandbox-contract/events/transcript";
 import { computed, defineAsyncComponent, nextTick, ref, useTemplateRef, watch } from "vue";
 import { loadChunk } from "@intentic/ui/chunk";
 import { attachmentPreview } from "../drafts/attachmentPreviews";
-import { errandOf } from "../../../models/conversations/run/errands";
+import { errandLine, errandOf } from "../../../models/conversations/run/errands";
 import { changedNothing, type ChatMessage, type ChecklistView, continuationKind, foldsIntoTurn } from "../../../models/conversations/transcript/transcript";
 import { pinPrompt } from "./promptPins";
 import { watchClamp } from "./clampWatch";
@@ -202,6 +202,7 @@ const defers = computed(() => foldsIntoTurn(props.message));
 // An errand is a prompt the app sent on the user's behalf (errands.ts): named in one quiet line, since a turn nobody
 // typed still has to appear as a turn, with the words it actually sent out on the mark beside it.
 const errand = computed(() => errandOf(props.message));
+const errandSays = computed(() => (errand.value === undefined ? undefined : errandLine(errand.value, props.message)));
 const errandMarks = computed(() =>
     errand.value === undefined
         ? []
@@ -383,7 +384,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         <!-- One line on the mark's own bar, worded as the trailer a FOLDED errand leaves on the prompt above it, so a
              turn nobody typed reads the same whichever way it landed. -->
         <ChatAsideLane v-if="errand" :marks="errandMarks">
-            <span class="min-w-0 truncate text-2xs text-subtle">↳ {{ errand.label }} · {{ errand.detail }}</span>
+            <span class="min-w-0 truncate text-2xs text-subtle">↳ {{ errandSays?.label }} · {{ errandSays?.detail }}</span>
             <button
                 v-if="errandSubject !== undefined"
                 type="button"
@@ -480,7 +481,7 @@ const sentExact = computed(() => (props.message.sentAt === undefined ? undefined
         <NeedCard v-else-if="message.role === 'notice' && message.need" :need-id="message.need.id" :snapshot="message.need" />
         <!-- Where a home's memory starts over: a divider across the column, not a line down its edge. -->
         <NoticeFreshStart v-else-if="isFreshStart(message)" :message="message" />
-        <!-- What the sandbox told the agent about its subagents: lines on the owner's edge, one block for news back to back. -->
+        <!-- What the sandbox told the agent about its subagents: a framed event on the owner's edge, one for news back to back. -->
         <NoticeNews v-else-if="noticeTier === 'news' || (noticeTier === undefined && isNews(message))" :rows="arrivals ?? [message]" />
         <!-- What arrived for the agent, signed by its sender: one card, or one for a fleet that reported back to back. -->
         <NoticeArrival v-else-if="noticeTier === 'arrival' || (noticeTier === undefined && isArrival(message))" :rows="arrivals ?? [message]" />

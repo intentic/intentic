@@ -1,7 +1,7 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { TranscriptRow, TranscriptTool } from "@intentic/sandbox-contract/events/transcript";
 import { childReportPrompt, peerMessagePrompt, unspokenPromptRow } from "@intentic/sandbox-contract/events/agent-words";
-import { movedHereWords, restartedWords } from "@intentic/sandbox-contract/events/child-news";
+import { landedWords, movedHereWords, restartedWords, stoppedWords } from "@intentic/sandbox-contract/events/child-news";
 import { watchWakePrompt, watchWakeRow } from "@intentic/sandbox-contract/events/watch-wake";
 import { RESUME_NOTES, resumeDisclosure, resumeNoticeRow } from "@intentic/sandbox-contract/events/resume";
 import { accountMovedRow, startingRow } from "@intentic/sandbox-contract/text/notice-rows";
@@ -705,7 +705,34 @@ const messages: TranscriptRow[] = [
         )!,
         openedAt: Date.now() - 48 * 60_000,
     },
+    // News that says different things, back to back: one block, each subagent with its own word and tone.
+    {
+        ...unspokenPromptRow(stoppedWords({ child: `sub-kite-2m9d`, title: `#5 Trim the WSL page cache on idle` }, `its allowance never reopened. Send it again to run it.`))!,
+        openedAt: Date.now() - 47 * 60_000,
+    },
+    { ...unspokenPromptRow(landedWords({ child: `sub-wren-7c1a`, title: `#7 Memory card copy` }, [`intentic`]))!, openedAt: Date.now() - 47 * 60_000 },
     { ...unspokenPromptRow(restartedWords({ child: `sub-fox-81aa`, title: `#3 Report stranded VM memory in the host reading` }))!, openedAt: Date.now() - 47 * 60_000 },
+    // A later failure on main told to its fix agent, as a record from before the Pipelines extension named the errand
+    // holds it: read by its opening as the sandbox's words, never a bubble of the owner's (ci-fix-prompts.ts).
+    {
+        role: `user`,
+        text: [
+            `More of main's CI failed: run 46758128754 failed 2 jobs: "verify-core / verify", "verify-platform / verify", on main of "intentic". It is a later run, at commit 176fb5c. The run is still going, so these are the jobs that have failed in it so far; any that fails later in it is sent to you as it fails, so start on these now. If what you already changed covers them (the run's commit predates your change), say so and change nothing; otherwise fix them too, every cause, then end your turn.`,
+            `--- what failed ---\n2 failed jobs:\n- [verify-core / verify] src/hosts/host-seed.ts(100,15): error TS2739`,
+        ].join(`\n\n`),
+        sentAt: Date.now() - 46 * 60_000,
+    },
+    { role: `assistant`, text: ``, tools: [grep] },
+    // Two subagents one runner turned away with the agent working between them (2026-12-01): a block each.
+    {
+        ...unspokenPromptRow(movedHereWords({ child: `sub-mirror-qgb8`, title: `Catch @intentic/sandbox up with audio listening commit` }, `omen`, OMEN_TOO_OLD))!,
+        openedAt: Date.now() - 46 * 60_000,
+    },
+    { role: `assistant`, text: ``, tools: [read] },
+    {
+        ...unspokenPromptRow(movedHereWords({ child: `sub-jar-rzxq`, title: `Catch web and demo up with audio listening commit` }, `omen`, OMEN_TOO_OLD))!,
+        openedAt: Date.now() - 46 * 60_000 + 8_000,
+    },
     {
         role: `assistant`,
         text: ANSWER_MARKDOWN,

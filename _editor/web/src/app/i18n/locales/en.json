@@ -4588,7 +4588,9 @@
             "fixingPushFindings": "Fixing what the push checks found",
             "sentBySandboxPush": "Sent by the sandbox, from what the push checks found",
             "fixingFailedCi": "Fixing a failed CI run",
-            "sentBySandboxCi": "Sent by the sandbox, from a failed CI run"
+            "sentBySandboxCi": "Sent by the sandbox, from a failed CI run",
+            "ciFailedAgain": "Main's CI failed again",
+            "jobsAndMore": "{jobs} and {count} more"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5534,6 +5536,8 @@
             "count": "{count} subagent | {count} subagents",
             "told": "What the agent was told",
             "openDevices": "Open Devices",
+            "update": "Update {runner}",
+            "movedOutdated": "Moved here from {runner}, which needs an update",
             "kind": {
                 "movedHere": "moved here from {runner}",
                 "stopped": "stopped, won't run again",

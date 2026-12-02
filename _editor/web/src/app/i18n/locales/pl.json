@@ -4588,7 +4588,9 @@
             "fixingPushFindings": "Naprawia to, co znalazły sprawdzenia pushu",
             "sentBySandboxPush": "Wysłane przez sandbox — z tego, co znalazły sprawdzenia pushu",
             "fixingFailedCi": "Naprawia nieudane uruchomienie CI",
-            "sentBySandboxCi": "Wysłane przez sandbox — z nieudanego uruchomienia CI"
+            "sentBySandboxCi": "Wysłane przez sandbox — z nieudanego uruchomienia CI",
+            "ciFailedAgain": "CI na main znów nie przeszło",
+            "jobsAndMore": "{jobs} i jeszcze {count}"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5534,6 +5536,8 @@
             "count": "{count} subagent | {count} subagenty | {count} subagentów",
             "told": "Co usłyszał agent",
             "openDevices": "Otwórz Urządzenia",
+            "update": "Zaktualizuj {runner}",
+            "movedOutdated": "Przeniesiony tutaj z {runner}, który wymaga aktualizacji",
             "kind": {
                 "movedHere": "przeniesiony tutaj z {runner}",
                 "stopped": "zatrzymany, nie wznowi pracy",

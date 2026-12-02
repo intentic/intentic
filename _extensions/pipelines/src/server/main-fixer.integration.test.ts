@@ -246,6 +246,10 @@ test("a run's failed jobs are parked while it goes on, and its finish starts one
     expect(readFileSync(kept, "utf8")).toBe("FAIL src/a.test.ts > adds");
     expect(started[0]!.prompt).toContain("$GITHUB_API_URL_<CONNECTION>");
     expect(started[0]!.job).toBe("pipeline-fix");
+    // The brief is the sandbox's, named so. A row from before the name is read by this opening (the contract's
+    // briefs/ci-fix-prompts.ts), so it stays as it is.
+    expect(started[0]!.errand).toBe("ci-fix");
+    expect(started[0]!.prompt.startsWith(`Main's CI is failing: run 41 failed 2 jobs: "verify-core", "lint", on main of "web".`)).toBe(true);
     expect(told).toEqual(["ci.repair_started"]);
     expect(await failure()).toMatchObject({ count: 1, turns: 1, heard: ["41/410", "41/411"] });
     expect(await mainFailures(repair)).toEqual([
@@ -296,6 +300,10 @@ test("each later run's failures go to the same agent as one message: into its li
     expect(said[0]!.turn.prompt).toContain(`run 42 failed 2 jobs: "verify-core", "lint"`);
     expect(said[0]!.turn.prompt).toContain("It is a later run, at commit sha42.");
     expect(said[0]!.turn.prompt).toContain("--- what failed ---\n2 failed jobs:");
+    // Said as the sandbox's, never the owner's: named so, and read by this opening on a row from before the name (the
+    // contract's briefs/ci-fix-prompts.ts).
+    expect(said[0]!.turn.errand).toBe("ci-fix-nudge");
+    expect(said[0]!.turn.prompt.startsWith(`More of main's CI failed: run 42 failed 2 jobs: "verify-core", "lint", on main of "web".`)).toBe(true);
     expect((await failure())?.turns).toBe(1);
 
     running.delete(FIXER);

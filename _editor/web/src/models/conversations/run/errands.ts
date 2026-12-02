@@ -1,4 +1,5 @@
 import type { IconName } from "@intentic/ui";
+import { ciFailureNamed, ciFixErrandOf } from "@intentic/sandbox-contract/briefs/ci-fix-prompts";
 import { isLandFix, LAND_BREAKAGE_OPENING, LAND_FIX_OPENING } from "@intentic/sandbox-contract/events/land-breakage";
 import { LAND_CONFLICT_OPENING } from "@intentic/sandbox-contract/events/land-conflict";
 import type { TurnErrand } from "@intentic/sandbox-contract/schemas/speaker";
@@ -27,7 +28,17 @@ export interface Errand {
     readonly opening?: string;
     // The contract's own recogniser, where it ships one, so this side and the daemon's cannot disagree about a prompt.
     readonly matches?: (prompt: string) => boolean;
+    // What this one prompt says, where it names more than the errand does (a CI failure's jobs): the row's line then
+    // reads it in place of `label · detail`, since every row of a long fix saying "Sent by the sandbox" tells nothing.
+    readonly lineOf?: (prompt: string) => { readonly label: string; readonly detail: string } | undefined;
 }
+
+// Names in a row's one line: the first few, the rest counted.
+const JOBS_NAMED = 3;
+const jobsLine = (jobs: readonly string[]): string =>
+    jobs.length <= JOBS_NAMED
+        ? jobs.join(`, `)
+        : t(`chat.errands.jobsAndMore`, { jobs: jobs.slice(0, JOBS_NAMED).join(`, `), count: jobs.length - JOBS_NAMED }, jobs.length - JOBS_NAMED);
 
 const errandTable = () =>
     ({
@@ -84,12 +95,22 @@ const errandTable = () =>
             detail: t(`chat.errands.sentBySandboxPush`),
             kinds: [`push-fix`, `push-fix-nudge`],
         },
-        // The attempt at a failed CI run (ci-fix.ts), and its nudge.
+        // The attempt at a failed CI run (the Pipelines extension's ci-fix.ts), its nudge, and each later failure on main
+        // said to main's one fix agent (main-fixer.ts). Rows from before the extension named the errand are read by the
+        // contract's recogniser; a row whose prompt names the failed jobs says them.
         ciFix: {
             icon: `wrench`,
             label: t(`chat.errands.fixingFailedCi`),
             detail: t(`chat.errands.sentBySandboxCi`),
             kinds: [`ci-fix`, `ci-fix-nudge`],
+            matches: (prompt) => ciFixErrandOf(prompt) !== undefined,
+            lineOf: (prompt) => {
+                const named = ciFailureNamed(prompt);
+                if (named === undefined || named.jobs.length === 0) {
+                    return undefined;
+                }
+                return { label: named.again ? t(`chat.errands.ciFailedAgain`) : t(`chat.errands.fixingFailedCi`), detail: jobsLine(named.jobs) };
+            },
         },
     }) as const satisfies Record<string, Errand>;
 
@@ -110,6 +131,10 @@ export const errands = (): ReturnType<typeof errandTable> => current().table;
 
 // The prompt an errand actually sends: its opening, then the parts describing this instance.
 export const errandPrompt = (errand: Errand & { readonly opening: string }, parts: readonly string[]): string => [errand.opening, ...parts].join(`\n\n`);
+
+/** The one line an errand's row says: what this prompt names where it names more, else the errand's own words. */
+export const errandLine = (errand: Errand, message: ChatMessage): { readonly label: string; readonly detail: string } =>
+    errand.lineOf?.(withoutResumeNote(message.text.trim())) ?? { label: errand.label, detail: errand.detail };
 
 // Which errand a message is, if any: the one its row names, else, for a row recorded before rows named it, the one its
 // prompt opens with. Reads through withoutResumeNote, since a daemon-restarted turn carries the same errand's prompt

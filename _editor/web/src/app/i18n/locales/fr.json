@@ -4588,7 +4588,9 @@
             "fixingPushFindings": "Répare ce que les vérifications du push ont trouvé",
             "sentBySandboxPush": "Envoyé par le sandbox, d'après ce que les vérifications du push ont trouvé",
             "fixingFailedCi": "Répare une exécution CI en échec",
-            "sentBySandboxCi": "Envoyé par le sandbox, d'après une exécution CI en échec"
+            "sentBySandboxCi": "Envoyé par le sandbox, d'après une exécution CI en échec",
+            "ciFailedAgain": "La CI de main a de nouveau échoué",
+            "jobsAndMore": "{jobs} et {count} autres"
         },
         "hostPickerBody": {
             "atTime": "{action} · {when}",
@@ -5534,6 +5536,8 @@
             "count": "{count} sous-agent | {count} sous-agents",
             "told": "Ce que l'agent a reçu",
             "openDevices": "Ouvrir Appareils",
+            "update": "Mettre à jour {runner}",
+            "movedOutdated": "Déplacé ici depuis {runner}, qui doit être mis à jour",
             "kind": {
                 "movedHere": "déplacé ici depuis {runner}",
                 "stopped": "arrêté, ne reprendra pas",
