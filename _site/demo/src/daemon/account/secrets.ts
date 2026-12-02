@@ -5,6 +5,7 @@ import type { CredentialGate,
     CredentialPolicy,
     CredentialPolicySet,
     SecretHostGuard,
+    SecretHostMode,
     SecretInventoryEntry,
     SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import { SECRET_MASK_MIN } from "@intentic/sandbox-contract/schemas/secrets";
@@ -42,6 +43,9 @@ const hosts = new Map<string, SecretHostGuard>([
     [`STRIPE_WEBHOOK_SECRET`, { subject: `STRIPE_WEBHOOK_SECRET`, kind: `secret`, guard: true, hosts: [`api.stripe.com`], source: `owner` }],
     [`github`, { subject: `github`, kind: `capability`, guard: true, hosts: [`api.github.com`, `*.githubusercontent.com`], source: `connector` }],
 ]);
+
+// Each guard deciding for itself, as a sandbox starts; the Secrets view's switch turns them all off.
+let hostMode: SecretHostMode = `each`;
 
 const programs = new Map<string, Omit<SecretProgramGuard, `subject`>>([
     [`VPN_PASSWORD`, { programs: [`FortiClient.exe`], packages: [`com.fortinet.forticlient`], anyField: false }],
@@ -281,7 +285,11 @@ export const secretDoors = {
         }
         return { ok: true as const };
     },
-    hosts: () => ({ guards: [...hosts.values()] }),
+    hosts: () => ({ guards: [...hosts.values()], mode: hostMode }),
+    setHostMode: ({ mode }: { readonly mode: SecretHostMode }) => {
+        hostMode = mode;
+        return { mode };
+    },
     setHosts: ({ subject, kind, guard, hosts: list }: { subject: string; kind?: CredentialGateKind | undefined; guard: boolean; hosts: string[] }) => {
         const before = hosts.get(subject);
         hosts.set(subject, { subject, kind: kind ?? before?.kind ?? `secret`, guard, hosts: list, source: `owner` });

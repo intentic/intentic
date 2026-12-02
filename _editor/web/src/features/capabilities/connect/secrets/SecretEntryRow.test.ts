@@ -27,6 +27,7 @@ jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
     reveal: jest.fn(),
     useSecrets: () => ({ remove: { mutateAsync: jest.fn() }, regenerate }),
     useSecretHosts: () => ({ setHosts: { mutateAsync: jest.fn() } }),
+    useSecretHostMode: () => ({ mode: ref(`each`) }),
     useSecretPrograms: () => ({ programsFor: () => undefined, setPrograms: { mutateAsync: jest.fn() } }),
     useCredentialPolicy: () => ({ setPolicy: { mutateAsync: jest.fn() } }),
     useCredentialGates: () => ({

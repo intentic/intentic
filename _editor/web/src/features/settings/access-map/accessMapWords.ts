@@ -79,6 +79,7 @@ const GRANT_WORDS = {
     remoteControl: () => t(`settings.accessMap.grant.remoteControl`),
     remoteTerminal: () => t(`settings.accessMap.grant.remoteTerminal`),
     admin: () => t(`settings.accessMap.grant.admin`),
+    runUnasked: () => t(`settings.accessMap.grant.runUnasked`),
 } as const;
 
 const isGrant = (grant: string): grant is keyof typeof GRANT_WORDS => Object.hasOwn(GRANT_WORDS, grant);
@@ -198,6 +199,7 @@ const SLOT_WORDS = {
     control: () => t(`settings.accessMap.glyph.control`),
     sandboxes: () => t(`settings.accessMap.glyph.sandboxes`),
     destructive: () => t(`settings.accessMap.glyph.destructive`),
+    runUnasked: () => t(`settings.accessMap.glyph.runUnasked`),
     programs: () => t(`settings.accessMap.glyph.programs`),
     hearOutput: () => t(`settings.accessMap.glyph.hearOutput`),
     hearMic: () => t(`settings.accessMap.glyph.hearMic`),

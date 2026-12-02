@@ -31,13 +31,17 @@ const answers: { readonly answer: SafetyLogEntry["answer"]; readonly outcome: Sa
 // The device's own "Run destructive commands" switch, on unless a test says otherwise: a card only goes up for a
 // command the device itself would then run.
 let destructive: "on" | "off" = "on";
+// Its "Run commands without asking" switch, off unless a test turns it on.
+let runUnasked: "on" | "off" = "off";
+// What the gate wrote to the safety log as it judged, before any card settled.
+const recorded: SafetyLogEntry[] = [];
 // Whether the judge is asked at all, and what it was asked when it was: the facts it reads the program by.
 let commandJudge: "on" | "off" = "off";
 const askedOfJudge: { readonly program: string; readonly language: string; readonly consequences: readonly string[] }[] = [];
 const deviceCard = (): Capability => ({
     id: MACHINE,
     kind: "device",
-    config: DeviceConfigSchema.parse({ platform: "linux", destructive }),
+    config: DeviceConfigSchema.parse({ platform: "linux", destructive, runUnasked }),
 });
 
 const services = unstubbed<Services>("services", {
@@ -52,7 +56,9 @@ const services = unstubbed<Services>("services", {
         get: async () => ({ ...SandboxSettingsSchema.parse({}), commandJudge }),
     }),
     safetyLog: unstubbed<Services["safetyLog"]>("safetyLog", {
-        record: async () => {},
+        record: async (entry: SafetyLogEntry) => {
+            recorded.push(entry);
+        },
         answered: async (_at, answer, outcome) => {
             answers.push({ answer, outcome });
         },
@@ -124,6 +130,8 @@ beforeEach(() => {
     answers.length = 0;
     woken.length = 0;
     destructive = "on";
+    runUnasked = "off";
+    recorded.length = 0;
     commandJudge = "off";
     askedOfJudge.length = 0;
     deadline = new AbortController();
@@ -206,6 +214,36 @@ describe("the device would refuse it anyway", () => {
         });
         expect(turnRunOf(fleet.conversations, CONVERSATION)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
         expect(answers).toEqual([]);
+    });
+});
+
+// (2026-12-02) The owner's answer given ahead for this computer, so work left running overnight does not stop at a card.
+describe("the computer runs commands without asking", () => {
+    it("forwards what would have asked with no card, and says why on the safety log", async () => {
+        runUnasked = "on";
+        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
+        expect(turnRunOf(fleet.conversations, CONVERSATION)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
+        expect(recorded).toEqual([
+            expect.objectContaining({ machine: MACHINE, outcome: "allowed", sentence: expect.stringContaining('"Run commands without asking" is on for rog') }),
+        ]);
+    });
+
+    it("forwards it with no live turn to ask in, where it would otherwise be held", async () => {
+        runUnasked = "on";
+        expect(await judgeHostCommand(services, guards, { ...ASKED, conversationId: undefined })).toBeUndefined();
+    });
+
+    it("still asks before wiping a home folder", async () => {
+        runUnasked = "on";
+        const judged = judgeHostCommand(services, guards, { ...ASKED, command: "rm -rf ~" });
+        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "deny" })).toBe("settled");
+        expect(await judged).toMatchObject({ refusal: expect.stringContaining("declined") });
+    });
+
+    it("still refuses what the device's own destructive switch would refuse", async () => {
+        runUnasked = "on";
+        destructive = "off";
+        expect(await judgeHostCommand(services, guards, ASKED)).toMatchObject({ refusal: expect.stringContaining('"Run destructive commands" switch is off') });
     });
 });
 

@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { CredentialGate, CredentialGateKind, SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
+import type { CredentialGate, CredentialGateKind, SecretHostMode, SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import { createCredentialGrants } from "./credential-grants.js";
 import { ACCOUNTS_ALL, REACH_ALL } from "./credential-reach.js";
 import { createDeviceSecrets } from "./device/device-secrets.js";
@@ -8,7 +8,7 @@ import { createKeyringNeeds, memoryKeyringNeeds } from "./device/keyring-needs.j
 import { createKeyringLink, type KeyringDevices } from "./device/keyring-link.js";
 import { createKeyringSync, type KeyringSyncDevices } from "./device/keyring-sync.js";
 import { memoryKeyringBook, memoryKeyringCopies, memoryReleasedValues, memorySandboxKeys, NO_DEVICES, SANDBOX_URL } from "./device/keyring.testing.js";
-import { effectiveHostGuards, type StoredHostGuard } from "./guards/host-guards.js";
+import { effectiveHostGuards, guardsUnderMode, type StoredHostGuard } from "./guards/host-guards.js";
 import { isStrict, NO_PROGRAMS, type ProgramGuard } from "./guards/program-guards.js";
 import type { NamedSecret } from "./secret-registry.js";
 import type { SecretUse } from "./secret-uses.js";
@@ -75,6 +75,7 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
     let kept: Record<string, string> = {};
     let copies: Readonly<Record<string, string>> = {};
     let stored: StoredHostGuard[] = [];
+    let hostMode: SecretHostMode = "each";
     // What the sandbox's own store below holds, as the real registry unions it; nothing else is stored. In-memory,
     // not unstubbed, since the inventory route reads it every call.
     const secretRegistry = async () => Object.entries(kept).map(([name, value]) => ({ name, value, source: "sandbox" as const }));
@@ -122,6 +123,14 @@ export const secretsSliceFake = (devices: KeyringDevices & KeyringSyncDevices = 
             },
         },
         hostGuards: async () => effectiveHostGuards(stored, new Map()),
+        // Each guard deciding for itself until a suite turns them all off through the store; enforcement reads them under it.
+        secretHostMode: {
+            get: async () => hostMode,
+            set: async (mode: SecretHostMode) => {
+                hostMode = mode;
+            },
+        },
+        hostGuardsInForce: async () => guardsUnderMode(hostMode, effectiveHostGuards(stored, new Map())),
         // Lets everything through; the real check is tested where it lives (host-guard-gate.test.ts).
         hostGuardGate: { check: async () => ({ allow: true as const }), widen: async () => ({}) },
         // Nobody listens unless a suite subscribes; the announcing store is tested where it lives (sandbox-secrets.test.ts).

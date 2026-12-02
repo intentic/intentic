@@ -14,6 +14,9 @@ import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 // Import chain touches window.matchMedia (@intentic/ui useDevice) and window.env (environment.ts) at import time.
 
 const inventory = ref<SecretInventoryEntry[]>([]);
+// The page's switch over every guard: each guard deciding, until a test turns them all off.
+const hostMode = ref<`each` | `off`>(`each`);
+const setMode = { mutateAsync: jest.fn(), isPending: ref(false) };
 jest.mock(`../../../models/capabilities/useSecrets`, () => ({
     useSecretInventory: () => ({
         inventory,
@@ -22,6 +25,7 @@ jest.mock(`../../../models/capabilities/useSecrets`, () => ({
     }),
     useSecrets: () => ({ set: { mutateAsync: jest.fn() }, remove: { mutateAsync: jest.fn() } }),
     useSecretHosts: () => ({ setHosts: { mutateAsync: jest.fn() } }),
+    useSecretHostMode: () => ({ mode: hostMode, setMode }),
     useSecretPrograms: () => ({ programsFor: () => undefined, setPrograms: { mutateAsync: jest.fn() } }),
     useCredentialPolicy: () => ({ setPolicy: { mutateAsync: jest.fn() } }),
     // Nothing gated, and a reader who does not run secrets: keeps these cases about which rows show and how they're

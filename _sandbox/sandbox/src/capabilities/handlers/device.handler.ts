@@ -55,6 +55,7 @@ const DEVICE: PeerHandlerSpec<DeviceConfig> = {
         remoteControl: host.remoteControl,
         remoteTerminal: host.remoteTerminal,
         admin: host.admin,
+        runUnasked: host.runUnasked,
         ...(host.roots !== undefined ? { roots: host.roots } : {}),
     }),
 };

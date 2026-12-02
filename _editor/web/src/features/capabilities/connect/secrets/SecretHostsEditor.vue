@@ -6,7 +6,7 @@ import { useT } from "@intentic/ui/i18n";
 import { normalizeHostPattern, SECRET_HOSTS_MAX } from "@intentic/sandbox-contract/policy/secret-hosts";
 import { computed, ref } from "vue";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
-import { useCredentialGates, useSecretHosts } from "../../../../models/capabilities/useSecrets";
+import { useCredentialGates, useSecretHostMode, useSecretHosts } from "../../../../models/capabilities/useSecrets";
 import SecretChoice from "./SecretChoice.vue";
 import SecretFact from "./SecretFact.vue";
 import SecretPopover from "./SecretPopover.vue";
@@ -14,7 +14,8 @@ import { EDITABLE_VALUE, FIXED_VALUE, VALUE_NOTE, VALUE_TEXT } from "./secretLoo
 
 // The host guard: on, a use goes unasked only to the hosts listed, and anything else, or anything whose destination a
 // command does not show, waits for a click in the chat; off, it never asks. Off for most secrets, on from the start for
-// a connector's credential with its service's own hosts. Turning it off keeps the list, for turning it back on.
+// a connector's credential with its service's own hosts. Turning it off keeps the list, for turning it back on. The
+// page's switch over every guard (SecretHostMode.vue) turns this one off too while it is off, which the note says.
 
 const t = useT();
 
@@ -23,6 +24,7 @@ const { row } = defineProps<{ row: SecretRow }>();
 // Whoever runs secrets turns a guard off or adds a host (the daemon's rule); everybody else reads it.
 const { runsSecrets } = useCredentialGates();
 const { setHosts } = useSecretHosts();
+const { mode } = useSecretHostMode();
 
 const stored = computed(() => row.entry.hosts);
 const storedOn = computed(() => stored.value?.guard === true);
@@ -37,6 +39,9 @@ const said = computed(() => {
 const note = computed<string | undefined>(() => {
     if (!storedOn.value) {
         return undefined;
+    }
+    if (mode.value === `off`) {
+        return t(`capabilities.secretHosts.allOff`);
     }
     const asks = storedList.value.length > 0 ? t(`capabilities.secretHosts.elsewhereAsks`) : t(`capabilities.secretHosts.everyUseAsks`);
     return stored.value?.source === `connector` ? `${asks} · ${t(`capabilities.secretHosts.byConnector`)}` : asks;

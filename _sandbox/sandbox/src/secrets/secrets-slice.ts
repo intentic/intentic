@@ -31,7 +31,17 @@ import {
 import { type CredentialGatesStore, fileCredentialGates } from "./credential-gates.js";
 import { type CredentialGrants, credentialReleasesDocument, fileCredentialGrants } from "./credential-grants.js";
 import { createHostGuardGate, type HostGuardGate } from "./gates/host-guard-gate.js";
-import { addGuardHosts, effectiveHostGuards, fileSecretHostGuards, type SecretHostGuardsStore, secretHostGuardsDocument } from "./guards/host-guards.js";
+import {
+    addGuardHosts,
+    effectiveHostGuards,
+    fileSecretHostGuards,
+    fileSecretHostMode,
+    guardsUnderMode,
+    type SecretHostGuardsStore,
+    type SecretHostModeStore,
+    secretHostGuardsDocument,
+    secretHostModeDocument,
+} from "./guards/host-guards.js";
 import { type SecretRegistry, secretRegistryOf } from "./secret-registry.js";
 import { fileSandboxSecrets, notifyingSandboxSecrets, type SandboxSecrets, sandboxSecretsDocument } from "./sandbox-secrets.js";
 import { fileSecretUses, secretUsesDocument, type SecretUsesStore } from "./secret-uses.js";
@@ -71,11 +81,12 @@ export interface SecretsSlice {
     // Each secret's host guard, the second half of its approval beside the named approvers: the owner's settings,
     // stored beside the gate policy, and the guards in force once a connector's own hosts are laid under them.
     readonly secretHostGuards: SecretHostGuardsStore;
-    readonly hostGuards: {
-        (): Promise<readonly SecretHostGuard[]>;
-        // Guard facts from the unhydrated capability manifest, never the credential vault.
-        readonly metadata?: () => Promise<readonly SecretHostGuard[]>;
-    };
+    readonly hostGuards: HostGuardReader;
+    // (2026-12-02) The owner's one setting over every guard (guards/host-guards.ts secretHostModeDocument), and the guards
+    // as every exit enforces them under it: what the gate, the credential gateway and the judge's facts read, while
+    // `hostGuards` stays each secret's own setting, which the Secrets view shows and every edit starts from.
+    readonly secretHostMode: SecretHostModeStore;
+    readonly hostGuardsInForce: HostGuardReader;
     // The check every exit makes before a host-guarded value leaves, sharing the gate's card seams.
     readonly hostGuardGate: HostGuardGate;
     // The keyrings on the owner's computers (device/): the link that reads the pointers each shares here and asks for a
@@ -146,6 +157,23 @@ export const principalsOfAuth = (
     principals: { services: auth.services, profiles: auth.accessProfiles, org, connectors: auth.accountConnectors, roles },
 });
 
+// Every guard, read fresh at each call.
+export interface HostGuardReader {
+    (): Promise<readonly SecretHostGuard[]>;
+    // Guard facts from the unhydrated capability manifest, never the credential vault.
+    readonly metadata?: () => Promise<readonly SecretHostGuard[]>;
+}
+
+// The same reads with the owner's mode laid over them.
+const underMode = (mode: SecretHostModeStore, guards: HostGuardReader): HostGuardReader => {
+    const read = async (from: () => Promise<readonly SecretHostGuard[]>): Promise<readonly SecretHostGuard[]> => {
+        const [current, all] = await Promise.all([mode.get(), from()]);
+        return guardsUnderMode(current, all);
+    };
+    const metadata = guards.metadata;
+    return Object.assign(async () => await read(guards), metadata === undefined ? {} : { metadata: async () => await read(metadata) });
+};
+
 // Read the owner settings afresh on both paths; only enforcement may hydrate connector credentials.
 const hostGuardReaders = (
     secretHostGuards: Pick<SecretHostGuardsStore, "list">,
@@ -160,6 +188,50 @@ const hostGuardReaders = (
             return effectiveHostGuards(stored, defaults);
         },
     });
+
+// Each secret's host guard, the owner's mode over all of them, and the gate every exit asks.
+const hostGuardParts = (
+    {
+        authRoot,
+        connectorHosts,
+        connectorHostMetadata,
+        conversationGrants,
+        ownerEmail,
+        cards,
+        hold,
+    }: Pick<SecretsDeps, "authRoot" | "connectorHosts" | "conversationGrants" | "ownerEmail" | "cards" | "hold"> &
+        Required<Pick<SecretsDeps, "connectorHostMetadata">>,
+    deviceSecrets: Pick<DeviceSecretsService, "guards">,
+): Pick<SecretsSlice, "secretHostGuards" | "hostGuards" | "secretHostMode" | "hostGuardsInForce" | "hostGuardGate"> => {
+    const secretHostGuards = fileSecretHostGuards(join(authRoot, secretHostGuardsDocument.path));
+    // Read fresh each call, like the registry: a guard the owner tightens mid-turn holds from the very next use.
+    const hostGuards = hostGuardReaders(secretHostGuards, connectorHosts, connectorHostMetadata);
+    const secretHostMode = fileSecretHostMode(join(authRoot, secretHostModeDocument.path));
+    const hostGuardsInForce = underMode(secretHostMode, hostGuards);
+    return {
+        secretHostGuards,
+        hostGuards,
+        secretHostMode,
+        hostGuardsInForce,
+        hostGuardGate: createHostGuardGate({
+            // A device-held name's keyring hosts first: the owner's own guards are for what the sandbox holds, and the
+            // owner's mode reaches only those, since a keyring's list is its computer's to change.
+            guards: async () => [...(await deviceSecrets.guards()), ...(await hostGuardsInForce())],
+            ownerEmail,
+            grants: {
+                of: async (conversationId) => (await conversationGrants.of(conversationId))?.secrets ?? [],
+                add: async (conversationId, names, by) => {
+                    for (const name of names) {
+                        await conversationGrants.add(conversationId, { subject: "secret", what: name }, by);
+                    }
+                },
+            },
+            widenHosts: (names, hosts) => addGuardHosts(secretHostGuards, hostGuards, names, hosts),
+            ...cards,
+            hold,
+        }),
+    };
+};
 
 // Builds the secrets slice.
 export const createSecretsSlice = ({
@@ -197,9 +269,6 @@ export const createSecretsSlice = ({
     const credentialReach = createConversationReach(chainDeps);
     const accountReach = createConversationAccountReach(chainDeps);
     const toolCeiling = createConversationCeiling(chainDeps);
-    const secretHostGuards = fileSecretHostGuards(join(authRoot, secretHostGuardsDocument.path));
-    // Read fresh each call, like the registry: a guard the owner tightens mid-turn holds from the very next use.
-    const hostGuards = hostGuardReaders(secretHostGuards, connectorHosts, connectorHostMetadata);
     const keyrings = createKeyringParts({ authRoot, hub: deviceHub, publicUrl, logger });
     const secretRegistry = secretRegistryOf(secretVault, sandboxSecrets, {
         // A connections hub entry is the hub's to read (hub/), never a value an agent spends by name.
@@ -216,8 +285,7 @@ export const createSecretsSlice = ({
     });
     const secretProgramGuards = fileSecretProgramGuards(join(authRoot, secretProgramGuardsDocument.path));
     return {
-        secretHostGuards,
-        hostGuards,
+        ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, conversationGrants, ownerEmail, cards, hold }, deviceSecrets),
         keyringLink: keyrings.keyringLink,
         keyringCopies: keyrings.keyringCopies,
         keyringSync: keyrings.keyringSync,
@@ -227,22 +295,6 @@ export const createSecretsSlice = ({
         secretProgramGuards,
         programGuardFor: (name) => secretProgramGuards.guardFor(name),
         programGuardGate: createProgramGuardGate({ ownerEmail, ...cards, hold }),
-        hostGuardGate: createHostGuardGate({
-            // A device-held name's keyring hosts first: the owner's own guards are for what the sandbox holds.
-            guards: async () => [...(await deviceSecrets.guards()), ...(await hostGuards())],
-            ownerEmail,
-            grants: {
-                of: async (conversationId) => (await conversationGrants.of(conversationId))?.secrets ?? [],
-                add: async (conversationId, names, by) => {
-                    for (const name of names) {
-                        await conversationGrants.add(conversationId, { subject: "secret", what: name }, by);
-                    }
-                },
-            },
-            widenHosts: (names, hosts) => addGuardHosts(secretHostGuards, hostGuards, names, hosts),
-            ...cards,
-            hold,
-        }),
         sandboxSecrets,
         stackGrants: fileStackGrants(join(authRoot, stackGrantsDocument.path)),
         secretMarks: fileSecretMarks(join(authRoot, secretMarksDocument.path)),

@@ -13,9 +13,10 @@ import { opt } from "../../opt.js";
 // what it does rather than on a role: anybody this route admits (a person who runs secrets, the agent's CLI) may turn a
 // guard on or take hosts off it, since that only asks more often; turning one off or adding a host is a person's who runs
 // secrets (the owner, Full access, or a member given Secrets), asked of the owner on a card when the agent's CLI wants
-// it and refused to everybody else.
+// it and refused to everybody else. The owner's mode over every guard at once is that loosening wholesale: its route
+// admits no agent token, so only a person who runs secrets sets it.
 
-export type SecretHostRoutesDeps = Pick<Services, "auth" | "capabilities" | "deviceSecrets" | "hostGuardGate" | "hostGuards" | "secretHostGuards" | "secretRegistry">;
+export type SecretHostRoutesDeps = Pick<Services, "auth" | "capabilities" | "deviceSecrets" | "hostGuardGate" | "hostGuards" | "secretHostGuards" | "secretHostMode" | "secretRegistry">;
 
 interface HostSubject {
     readonly subject: string;
@@ -96,7 +97,8 @@ export const createSecretHostRoutes = (services: SecretHostRoutesDeps) => {
         // Unreadable is an error here, not an empty list: empty would say every guard is off.
         hosts: i.hosts.handler(async () => {
             try {
-                return { guards: [...(await services.hostGuards())] };
+                const [guards, mode] = await Promise.all([services.hostGuards(), services.secretHostMode.get()]);
+                return { guards: [...guards], mode };
             } catch (error) {
                 throw new ORPCError("INTERNAL_SERVER_ERROR", { message: errorMessage(error), cause: error });
             }
@@ -112,6 +114,10 @@ export const createSecretHostRoutes = (services: SecretHostRoutesDeps) => {
                     : await approveLoosening(context, { target, from, to: next, conversationId: input.conversationId }, signal);
             await store(target, next);
             return { guard: next.guard, hosts: [...next.hosts], ...opt("approvedBy", approvedBy) };
+        }),
+        setHostMode: i.setHostMode.handler(async ({ input }) => {
+            await services.secretHostMode.set(input.mode);
+            return { mode: input.mode };
         }),
     };
 };

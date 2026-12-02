@@ -15,10 +15,13 @@ const setHosts = {
 };
 // Whether the reader runs secrets: the owner, Full access, or someone given Secrets.
 const runsSecrets = ref(true);
+// The Secrets view's switch over every guard.
+const hostMode = ref<`each` | `off`>(`each`);
 
 jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
     useCredentialGates: () => ({ runsSecrets }),
     useSecretHosts: () => ({ setHosts }),
+    useSecretHostMode: () => ({ mode: hostMode }),
 }));
 jest.mock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
 
@@ -95,6 +98,16 @@ const mount = (row: SecretRow) => {
 beforeEach(() => {
     setHosts.mutateAsync.mockClear();
     runsSecrets.value = true;
+    hostMode.value = `each`;
+});
+
+it("says a guarded secret is not asked about while every guard is off, and keeps its list", async () => {
+    hostMode.value = `off`;
+    const { el, done } = mount(rowWith({ hosts: { guard: true, list: [`api.github.com`], source: `owner` } }));
+    expect(el.textContent).toContain(`api.github.com`);
+    expect(el.textContent).toContain(`Not asked: every secret's host guard is off`);
+    expect(el.textContent).not.toContain(`Anywhere else asks first`);
+    done();
 });
 
 it("reads as any host, and limits it to the hosts typed or pasted only when someone who runs secrets presses Save", async () => {

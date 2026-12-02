@@ -1,4 +1,4 @@
-import type { CredentialGateKind, SecretHostGuard, SecretInventoryEntry } from "@intentic/sandbox-contract/schemas/secrets";
+import { type CredentialGateKind, type SecretHostGuard, type SecretHostMode, SecretHostModeSchema, type SecretInventoryEntry } from "@intentic/sandbox-contract/schemas/secrets";
 import { hostAllowed, normalizeHostPattern, SECRET_HOSTS_MAX } from "@intentic/sandbox-contract/policy/secret-hosts";
 import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
@@ -88,6 +88,43 @@ export const fileSecretHostGuards = (path: string): SecretHostGuardsStore => {
         },
     };
 };
+
+// (2026-12-02) The owner's one setting over every guard at once (schemas/secrets.ts SecretHostModeSchema): "off" and no
+// guard asks or refuses, for the secrets stored now and every one added later, while each one's own setting stays in
+// secret-hosts.json for switching back. Kept beside it, off the agent-editable config, for the same reason.
+export const secretHostModeDocument = defineDocument({
+    root: "auth",
+    path: "secret-host-mode.json",
+    schema: z.object({ mode: SecretHostModeSchema }),
+});
+
+export interface SecretHostModeStore {
+    // "each" when never written, and when the file cannot be read: the stricter reading, every guard deciding for itself.
+    readonly get: () => Promise<SecretHostMode>;
+    readonly set: (mode: SecretHostMode) => Promise<void>;
+}
+
+export const fileSecretHostMode = (path: string): SecretHostModeStore => {
+    const file = openDocument(secretHostModeDocument, path, {
+        fallback: () => ({ mode: "each" }) satisfies { mode: SecretHostMode },
+        mode: 0o600,
+        onUnreadable: "refuse",
+    });
+    return {
+        get: async () => {
+            const state = await file.state();
+            return state.unreadable ? "each" : state.value.mode;
+        },
+        set: async (mode) => {
+            await file.update(() => ({ mode }));
+        },
+    };
+};
+
+// The guards as enforcement reads them under the owner's mode: "off" reads every one as off, lists kept. A keyring's own
+// guards are not among these (device-secrets.ts): the computer that holds the secret keeps its list either way.
+export const guardsUnderMode = (mode: SecretHostMode, guards: readonly SecretHostGuard[]): readonly SecretHostGuard[] =>
+    mode === "off" ? guards.map((guard) => ({ ...guard, guard: false })) : guards;
 
 // The guards in force: the owner's setting, where written, else a connector's default for its capability, which is on.
 // What every check and every read answers from.

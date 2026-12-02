@@ -27,6 +27,7 @@ describe(`stripOf`, () => {
             `sandboxes`,
             `destructive`,
             `admin`,
+            `runUnasked`,
             `programs`,
             `hearOutput`,
             `hearMic`,

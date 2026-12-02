@@ -33,7 +33,7 @@ const metadataServices = (
     gates: readonly CredentialGate[] = [],
 ): Parameters<typeof secretJudgeFacts>[0] => ({
     secretRegistry: Object.assign(async () => { throw new Error("must not read values"); }, { names: () => known }),
-    hostGuards: Object.assign(async () => { throw new Error("must not hydrate capabilities"); }, { metadata: async () => guards }),
+    hostGuardsInForce: Object.assign(async () => { throw new Error("must not hydrate capabilities"); }, { metadata: async () => guards }),
     credentialGates: unstubbed<Services["credentialGates"]>("gates", { list: async () => gates }),
     keyringLink: unstubbed<Services["keyringLink"]>("keyring", { pointer: async () => undefined }),
 });
@@ -82,14 +82,14 @@ test("host facts bound text length even below the host-count limit", async () =>
 test.each(["missing", "failed", "aborted"])("%s metadata stops before asking the model", async (kind) => {
     const services = metadataServices();
     const controller = new AbortController();
-    const hostGuards = kind === "missing" ? async () => [] : Object.assign(async () => [], {
+    const hostGuardsInForce = kind === "missing" ? async () => [] : Object.assign(async () => [], {
         metadata: kind === "failed" ? async () => { throw new Error("metadata unavailable"); } : () => new Promise<readonly SecretHostGuard[]>(() => {}),
     });
     const execution = rootExecutionService();
     const admission = await execution.admit();
     const lease = execution.acquire(admission, { localCwd: WORKSPACE_ROOT });
     try {
-        const pending = judgeCommand(unstubbed<Services>("services", { ...services, hostGuards }), lease.context,
+        const pending = judgeCommand(unstubbed<Services>("services", { ...services, hostGuardsInForce }), lease.context,
             { ...JUDGE_INPUT, program: "echo {{secret:API_TOKEN}}" }, controller.signal);
         if (kind === "aborted") { controller.abort(); }
         // Abort/error must settle before the next task; this checks scheduling, not wall-clock latency.
@@ -109,7 +109,7 @@ test.each(["sandbox", "device"])("%s judge receives metadata without reading val
         agentExecution: service,
         workspace: unstubbed<Services["workspace"]>("workspace", { root: WORKSPACE_ROOT }),
         secretRegistry: Object.assign(() => { throw new Error("must not read values"); }, { names: () => ["API_TOKEN", "LOCAL_TOKEN", "service/token"] }),
-        hostGuards: Object.assign(() => { throw new Error("must not hydrate capabilities"); }, { metadata: async (): Promise<readonly SecretHostGuard[]> => [
+        hostGuardsInForce: Object.assign(() => { throw new Error("must not hydrate capabilities"); }, { metadata: async (): Promise<readonly SecretHostGuard[]> => [
             { kind: "secret", subject: "API_TOKEN", guard: true, hosts: ["api.example.com"], source: "owner" },
             { kind: "secret", subject: "LOCAL_TOKEN", guard: false, hosts: ["old.example.com"], source: "owner" },
             { kind: "capability", subject: "service", guard: true, hosts: ["service.example.com"], source: "connector" },
@@ -152,7 +152,7 @@ test("unknown existence is explicit and large reference metadata is capped", asy
     const services = unstubbed<Services>("services", {
         agentExecution: service,
         secretRegistry: Object.assign(() => { throw new Error("no values"); }, { names: () => undefined }),
-        hostGuards: Object.assign(() => { throw new Error("must not hydrate capabilities"); }, { metadata: async () => [] }),
+        hostGuardsInForce: Object.assign(() => { throw new Error("must not hydrate capabilities"); }, { metadata: async () => [] }),
         credentialGates: unstubbed<Services["credentialGates"]>("gates", { list: async () => [] }),
         keyringLink: unstubbed<Services["keyringLink"]>("keyring", { pointer: async () => undefined }),
     });

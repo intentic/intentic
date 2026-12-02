@@ -272,6 +272,17 @@ const asksEveryTime = (matches: ReturnType<typeof matchCommand>, admin: AdminAsk
 const barredAsAdmin = async (services: Services, machine: string, admin: AdminAsk | undefined): Promise<string | undefined> =>
     admin === undefined ? undefined : await adminBarred(machine, services.hostHub.state(machine).facts, async () => await deviceScopesOf(services, machine));
 
+// Whether the owner's "Run commands without asking" on this computer answers what would ask (schemas/capabilities.ts
+// `runUnasked`): never a run as administrator, nor wiping a disk or a home folder, which ask whatever stands. Read only
+// once a card would go up, so a command nothing holds costs no read.
+const answeredUnasked = async (services: Services, machine: string, matches: ReturnType<typeof matchCommand>, admin: AdminAsk | undefined): Promise<boolean> =>
+    admin === undefined &&
+    !matches.some((match) => match.live && match.commandClass === "system.destructive") &&
+    (await deviceScopesOf(services, machine))?.runUnasked === "on";
+
+// What the safety log says beside the judge's sentence when that switch answered for the owner.
+const UNASKED = (machine: string): string => ` Run without asking: "Run commands without asking" is on for ${machine}.`;
+
 // Writes one judged device command to the safety log, with how it came out.
 const recorder =
     (services: Services, at: number, entry: { readonly program: string; readonly classes: readonly CommandClass[]; readonly decision: SafetyVerdict["decision"]; readonly sentence: string; readonly machine: string }) =>
@@ -337,7 +348,8 @@ export const judgeHostCommand = async (
     const asksAlways = asksEveryTime(matches, admin);
     const decision = asksAlways && enforced === "allow" ? "ask" : enforced;
     // Logs the judge's own decision, not the enforced one: an "ask" beside "allowed" means watch mode would refuse.
-    const record = recorder(services, at, { program: excerptProgram(input.command), classes, decision: verdict.decision, sentence: verdict.sentence, machine: input.machine });
+    const logged = { program: excerptProgram(input.command), classes, decision: verdict.decision, sentence: verdict.sentence, machine: input.machine };
+    const record = recorder(services, at, logged);
     if (decision === "allow") {
         // Nothing was judged at "off", so no row is written: it would only repeat the setting back to the log.
         if (judging !== "off") {
@@ -348,6 +360,11 @@ export const judgeHostCommand = async (
     if (decision === "refuse") {
         record("refused");
         return refusal(`Refused: ${verdict.sentence} Your owner's safety policy does not allow this on "${input.machine}". Do not retry.`);
+    }
+    // The owner already answered for this computer, live turn or not: nobody is asked, and the log says why.
+    if (await answeredUnasked(services, input.machine, matches, admin)) {
+        recorder(services, at, { ...logged, sentence: `${verdict.sentence}${UNASKED(input.machine)}` })("allowed");
+        return undefined;
     }
     if (conversationId === undefined || run === undefined || run.done) {
         // The unaskable case: a detached call or an ended turn, with no stream left to draw a card in.

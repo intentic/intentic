@@ -212,6 +212,8 @@ export const DeviceScopesSchema = z.object({
     // command may do as the person and what it may do as the computer's administrator are different grants. Each run
     // still asks on a card in chat, which only a conversation's auto-approve mark answers by itself.
     admin: hostScope.default("off"),
+    // (2026-12-02) What would ask here runs with no card; the sandbox's alone to read (hosts/host-command-guard.ts says what still asks).
+    runUnasked: hostScope.default("off"),
     // One directory per line. Empty ⇒ the machine's home directory, which is what the agent reports at connect.
     roots: z.string().optional(),
 });

@@ -182,7 +182,7 @@ export type FactsServices = Pick<
     | "sandboxSettings"
     | "privacyShield"
     | "capabilities"
-    | "hostGuards"
+    | "hostGuardsInForce"
     | "credentialGates"
     | "automations"
     | "announcer"
@@ -203,7 +203,8 @@ export const gatherFacts = async (services: FactsServices): Promise<ComplianceFa
         services.sandboxSettings.get(),
         services.privacyShield.status(),
         services.capabilities.list(),
-        services.hostGuards(),
+        // As enforced: with the owner's mode off, no guard counts, whatever each one's own setting says.
+        services.hostGuardsInForce(),
         services.credentialGates.list(),
         services.automations.list(),
         services.push.list(),

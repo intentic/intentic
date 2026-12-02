@@ -189,6 +189,13 @@ const HOST_SCOPE_FIELDS: readonly CapabilityField[] = [
         hint: "Deleting folders recursively, formatting a disk, removing a Docker volume. Everything else it may run stays allowed.",
     },
     {
+        key: "runUnasked",
+        label: "Run commands without asking",
+        default: "off",
+        boolean: true,
+        hint: "A command the safety judge or the delete rule would stop to ask you about on this computer runs with no card in chat, so work left running overnight keeps going. A command the judge refuses is still refused, and wiping a disk or a home folder and running as administrator still ask.",
+    },
+    {
         key: "admin",
         label: "Run commands as administrator",
         default: "off",

@@ -2,6 +2,7 @@ import type {
     CredentialGate,
     CredentialGateKind,
     SecretInventoryEntry,
+    SecretHostMode,
     CredentialPolicySet,
     SecretProgramGuard,
     SecretPrograms,
@@ -16,6 +17,7 @@ import type { MembersRoster } from "@intentic/sandbox-contract/schemas/members";
 import { useAccess } from "../../client/sandbox/access/useAccess";
 import { useMembers } from "../../client/sandbox/useMembers";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
+import { useSandboxScope } from "../../client/sandbox/scope/useSandboxScope";
 import { useSandboxSession } from "../../client/session/sandboxSession";
 
 // User-supplied env-var secrets, written straight to the daemon's /secrets routes, split by consumer so each
@@ -111,6 +113,24 @@ export function useSecretHosts() {
         onSuccess: () => void queryClient.invalidateQueries({ queryKey: rpcKey(`secrets.inventory`) }),
     });
     return { setHosts };
+}
+
+// (2026-12-02) The owner's one setting over every host guard: off, no secret is held for where it goes, the ones stored
+// now and every one added later, while each one's own setting is kept for switching back. Read off the guards' own
+// route; whoever runs secrets sets it (the daemon refuses anybody else), and the inventory reads again, since its rows
+// say what the mode does to them.
+export function useSecretHostMode() {
+    const queryClient = useQueryClient();
+    const scope = useSandboxScope();
+    const { query } = useSandboxQuery(scope.query(`secrets.hosts`), scope.at);
+    const setMode = useMutation({
+        mutationFn: (mode: SecretHostMode) => scope.rpc.secrets.setHostMode({ mode }),
+        onSuccess: () => {
+            void queryClient.invalidateQueries({ queryKey: scope.key(`secrets.hosts`) });
+            void queryClient.invalidateQueries({ queryKey: scope.key(`secrets.inventory`) });
+        },
+    });
+    return { mode: computed<SecretHostMode | undefined>(() => query.data.value?.mode), setMode };
 }
 
 // Each sandbox-held secret's program guard: which windows on the owner's computers, and which phone apps, it is typed

@@ -18,6 +18,7 @@ import {
     SecretHostGuardSetResultSchema,
     SecretHostGuardSetSchema,
     SecretHostGuardsSchema,
+    SecretHostModeSetSchema,
     SecretKeysSchema,
     SecretProgramGuardSetResultSchema,
     SecretProgramGuardSetSchema,
@@ -202,6 +203,20 @@ export const secretsContract = {
         .meta({ agent: true })
         .input(SecretHostGuardSetSchema)
         .output(SecretHostGuardSetResultSchema),
+    // (2026-12-02) Every host guard at once: off, none asks, for the secrets stored now and every one stored or connected
+    // later; each secret's own setting is kept under it. Loosening every guard is the owner's decision, never the agent's.
+    setHostMode: secretRoute
+        .route({
+            method: "PUT",
+            path: "/secrets/hosts-mode",
+            summary: "Let every secret's own host guard decide, or turn all of them off",
+            description:
+                "Off: no secret's host guard asks or refuses, for the secrets stored now and every one added later, whatever each one's own setting says; each one's own setting is kept, and applies again when this is set back to each. A secret kept in a keyring on the owner's computers keeps its keyring's list either way. Never the agent's to change.",
+        })
+        // Loosens every guard in one write: never a panel process's, and no agent token reaches it.
+        .meta({ panel: false })
+        .input(SecretHostModeSetSchema)
+        .output(SecretHostModeSetSchema),
     // The program guard, the host guard's counterpart for typing into windows on the owner's computers (schemas/secrets.ts
     // SecretProgramsSchema): read by the agent so a use aims where it may go; narrowing is anybody's, widening the owner's.
     programs: secretRoute

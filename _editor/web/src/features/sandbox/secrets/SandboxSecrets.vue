@@ -12,6 +12,7 @@ import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSecretInventory } from "../../../models/capabilities/useSecrets";
 import { useKeyrings } from "../../capabilities/connect/secrets/useKeyrings";
 import OpenInPasswords from "./OpenInPasswords.vue";
+import SecretHostMode from "./SecretHostMode.vue";
 import SecretKeyrings from "./SecretKeyrings.vue";
 import SecretWantRow from "./SecretWantRow.vue";
 import { waitingWants } from "./secretWants";
@@ -216,6 +217,10 @@ const generateOne = async (): Promise<void> => {
                         @update:expanded="(open) => (opened = open ? row.entry.key : undefined)"
                     />
                 </RowGroup>
+
+                <!-- One switch over every row's "Goes to" below, so a sandbox that should never stop over a secret is not set
+                     up a row at a time; out of the way while a filter looks for one secret. -->
+                <SecretHostMode v-if="!filtering" />
 
                 <!-- The owner's own, then what their computers keep, then what connections hold. -->
                 <div class="flex flex-col gap-6">

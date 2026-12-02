@@ -12,7 +12,7 @@ const FACTS_CAP = 4_000;
 const HOSTS_CAP = 20;
 const HOST_TEXT_CAP = 800;
 const OMITTED = "- Additional secret-reference metadata omitted; treat all references as credentials.";
-type FactServices = Pick<Services, "secretRegistry" | "hostGuards" | "credentialGates" | "keyringLink">;
+type FactServices = Pick<Services, "secretRegistry" | "hostGuardsInForce" | "credentialGates" | "keyringLink">;
 
 const hostList = (hosts: readonly string[]) => {
     const kept: string[] = [];
@@ -27,11 +27,12 @@ const hostList = (hosts: readonly string[]) => {
 
 const metadata = async (services: FactServices, names: readonly string[]) => {
     const known = services.secretRegistry.names?.();
-    if (services.hostGuards.metadata === undefined) {
+    // As enforced, so the judge is told a guard is off when the owner's mode turned every guard off.
+    if (services.hostGuardsInForce.metadata === undefined) {
         throw new Error("Secret host-guard metadata is unavailable");
     }
     const [guards, gates, pointers] = await Promise.all([
-        services.hostGuards.metadata(),
+        services.hostGuardsInForce.metadata(),
         services.credentialGates.list(),
         Promise.all(names.map((name) => known?.includes(name) === true ? undefined : services.keyringLink.pointer(name))),
     ]);

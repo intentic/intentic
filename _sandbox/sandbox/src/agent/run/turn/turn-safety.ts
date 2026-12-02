@@ -18,7 +18,7 @@ import { installGrantsOf, installPlacementOf, PROJECT_INSTALL_RULE } from "../..
 
 export type TurnSafetyDeps = Pick<
     Services,
-    "secretRegistry" | "hostGuards" | "credentialGates" | "keyringLink" | "conversationGrants" | "heavyCommands" | "judgeCommand" | "logger" | "outwardActions" | "ownerGrants" | "runtimeInstalls" | "safetyLog" | "safetyPolicy" | "workspace" | "config"
+    "secretRegistry" | "hostGuardsInForce" | "credentialGates" | "keyringLink" | "conversationGrants" | "heavyCommands" | "judgeCommand" | "logger" | "outwardActions" | "ownerGrants" | "runtimeInstalls" | "safetyLog" | "safetyPolicy" | "workspace" | "config"
 >;
 
 // A closure over the judge, the policy text and the judge's setup rather than any of them directly, because the seam it
