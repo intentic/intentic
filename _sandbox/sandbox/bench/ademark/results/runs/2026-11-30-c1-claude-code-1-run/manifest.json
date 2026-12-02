@@ -1,0 +1,15 @@
+{
+  "ademark": "c0396602e753afb8f817f2bf91e3784c01c66854",
+  "image": "ghcr.io/intentic/sandbox:stable",
+  "versions": {
+    "bare-cli-2.1.332": "2.1.332 (Claude Code)"
+  },
+  "seed": "3afcc185b4b49c26a7df0f220a066699",
+  "codes": {
+    "W1": "ADM-W1-CW44UB",
+    "W2": "ADM-W2-O2ZIBS",
+    "W3": "ADM-W3-GBFIER",
+    "W4": "ADM-W4-CNTCAK"
+  },
+  "reps": 1
+}

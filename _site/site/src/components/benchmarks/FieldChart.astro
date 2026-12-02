@@ -1,0 +1,251 @@
+---
+/* ONE MEASURE ACROSS ADEMARK'S FIELD (DESIGN.md, "Colour": charts): a ranked bar per app, fewest first, every bar named
+   and valued so the chart is also its own table. intentic is the lit bar (ember), Claude Code alone the control (lapis,
+   and a lapis rule down the plot at its value, so every bar reads as more or less than it), the rest stone. Ember and
+   gold sit too close for a deuteranope to part (ΔE 5.3); ember and lapis part in both skins. intentic's
+   whisker is the range its conversion to ADEMark's scale spans; its Tip says how. Square ends: the site is carved. */
+import { dollars, type FieldStanding, fieldNames, tokensK } from "@intentic/site-content/benchmarks";
+import { held } from "../../lib/design/copy-budgets";
+import type { TipContent } from "../kit/kit";
+import Tip from "../kit/Tip.astro";
+
+interface Props {
+    standing: FieldStanding;
+    unit: "tokens" | "usd";
+    title: string;
+    note?: string;
+    /** What intentic's whisker means, behind an (i) on its row. */
+    oursTip?: TipContent;
+    caption?: string;
+    /** Where the field's figures come from, linked after the caption: CC BY asks for the link. */
+    source?: { label: string; href: string };
+    class?: string;
+}
+
+const { standing, unit, title, note, oursTip, caption, source, class: className } = Astro.props;
+held("caption", caption, `FieldChart "${title}"`);
+const format = unit === "tokens" ? tokensK : dollars;
+const max = Math.max(...standing.bars.map((bar) => bar.high ?? bar.value));
+const share = (value: number) => (value / max).toFixed(4);
+const names = { ours: fieldNames.ours, control: fieldNames.control } as const;
+const nameOf = (bar: FieldStanding["bars"][number]) => (bar.kind === "field" ? bar.name : names[bar.kind]);
+const spoken = (bar: FieldStanding["bars"][number]) =>
+    bar.low !== undefined && bar.high !== undefined && bar.high - bar.low > 0 ? `${format(bar.value)}, up to ${format(bar.high)}` : format(bar.value);
+---
+
+<figure class:list={["field-chart", className]} style={`--ref: ${share(standing.control.value)}`}>
+    <div class="field-head">
+        <p class="field-title">{title}</p>
+        {note && <p class="field-note">{note}</p>}
+    </div>
+    <ul class="field-legend" aria-hidden="true">
+        <li data-kind="ours">{fieldNames.ours}</li>
+        <li data-kind="control">{fieldNames.control}</li>
+        <li data-kind="field">{fieldNames.field}</li>
+    </ul>
+    <ol class="field-bars">
+        {
+            standing.bars.map((bar) => (
+                <li
+                    class="field-row"
+                    data-kind={bar.kind}
+                    style={`--v: ${share(bar.value)}; --lo: ${share(bar.low ?? bar.value)}; --hi: ${share(bar.high ?? bar.value)}`}
+                >
+                    <span class="field-name">
+                        {nameOf(bar)}
+                        {bar.kind === "ours" && oursTip && <Tip {...oursTip} where={`FieldChart "${title}"`} />}
+                    </span>
+                    <span class="field-track" aria-hidden="true">
+                        <span class="field-fill" />
+                        {bar.kind === "ours" && <span class="field-range" />}
+                    </span>
+                    <span class="field-value">
+                        <span aria-hidden="true">{format(bar.value)}</span>
+                        <span class="sr-only">{spoken(bar)}</span>
+                    </span>
+                </li>
+            ))
+        }
+    </ol>
+    {
+        caption && (
+            <figcaption class="field-caption">
+                {caption}
+                {source && (
+                    <>
+                        {" "}
+                        <a href={source.href} class="link" target="_blank" rel="noopener">
+                            {source.label}
+                        </a>
+                    </>
+                )}
+            </figcaption>
+        )
+    }
+</figure>
+
+<style>
+    .field-chart {
+        margin: 0;
+        --name-w: 8.75rem;
+        --value-w: 3.75rem;
+        --row-h: 1.625rem;
+        --bar-h: 0.625rem;
+    }
+    .field-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.25rem 0.75rem;
+    }
+    .field-title {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: 1.125rem;
+        color: var(--role-display-ink);
+    }
+    .field-note {
+        margin: 0;
+        font-size: var(--text-2xs);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--color-subtle);
+    }
+
+    .field-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1.25rem;
+        margin: 0.75rem 0 1rem;
+        padding: 0;
+        list-style: none;
+        font-size: var(--text-2xs);
+        color: var(--color-muted);
+    }
+    .field-legend li {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .field-legend li::before {
+        content: "";
+        width: 0.625rem;
+        height: 0.625rem;
+        background: var(--mark);
+    }
+
+    [data-kind="ours"] {
+        --mark: var(--series-2);
+    }
+    [data-kind="control"] {
+        --mark: var(--series-4);
+    }
+    [data-kind="field"] {
+        --mark: var(--series-5);
+    }
+
+    .field-bars {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .field-row {
+        display: grid;
+        grid-template-columns: var(--name-w) minmax(0, 1fr) var(--value-w);
+        align-items: center;
+        gap: 0 0.75rem;
+        min-height: var(--row-h);
+        font-size: 0.8125rem;
+        transition: background-color var(--motion-quick) var(--ease-smooth);
+    }
+    .field-row:hover {
+        background: color-mix(in oklab, var(--color-gold) 7%, transparent);
+    }
+    .field-name {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        min-width: 0;
+        padding-left: 0.375rem;
+        color: var(--color-muted);
+        white-space: nowrap;
+    }
+    .field-row[data-kind="ours"] .field-name,
+    .field-row[data-kind="control"] .field-name {
+        color: var(--color-content);
+        font-weight: var(--font-weight-medium);
+    }
+
+    /* The control's rule runs the plot's height: each row draws its own slice, and the rows touch. */
+    .field-track {
+        position: relative;
+        align-self: stretch;
+        background: linear-gradient(
+            90deg,
+            transparent calc(var(--ref) * 100% - 0.5px),
+            color-mix(in oklab, var(--series-4) 70%, transparent) calc(var(--ref) * 100% - 0.5px),
+            color-mix(in oklab, var(--series-4) 70%, transparent) calc(var(--ref) * 100% + 0.5px),
+            transparent calc(var(--ref) * 100% + 0.5px)
+        );
+    }
+    .field-fill {
+        position: absolute;
+        top: 50%;
+        left: 0;
+        width: calc(var(--v) * 100%);
+        height: var(--bar-h);
+        transform: translateY(-50%);
+        background: var(--mark);
+    }
+    .field-row[data-kind="field"] .field-fill {
+        opacity: 0.75;
+    }
+    .field-row[data-kind="ours"] .field-fill {
+        height: calc(var(--bar-h) + 4px);
+    }
+    .field-range {
+        position: absolute;
+        top: 50%;
+        left: calc(var(--lo) * 100%);
+        width: calc((var(--hi) - var(--lo)) * 100%);
+        height: 1px;
+        background: var(--series-2);
+    }
+    .field-range::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        top: -5px;
+        width: 1px;
+        height: 11px;
+        background: var(--series-2);
+    }
+    .field-value {
+        font-size: 0.75rem;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        padding-right: 0.375rem;
+        color: var(--color-muted);
+    }
+    .field-row[data-kind="ours"] .field-value,
+    .field-row[data-kind="control"] .field-value {
+        color: var(--color-content);
+    }
+    .field-caption {
+        margin: 1rem 0 0;
+        font-size: var(--text-2xs);
+        line-height: 1.5;
+        color: var(--color-subtle);
+    }
+
+    @media (max-width: 30rem) {
+        .field-chart {
+            --name-w: 7.25rem;
+            --value-w: 2.75rem;
+        }
+        .field-row {
+            gap: 0 0.5rem;
+            font-size: 0.75rem;
+        }
+    }
+</style>

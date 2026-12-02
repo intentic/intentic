@@ -1,0 +1,423 @@
+{
+    "source": {
+        "benchmark": "ADEMark v1",
+        "site": "https://ademark.dev",
+        "repo": "https://github.com/zqkra/ademark",
+        "commit": "c0396602e753afb8f817f2bf91e3784c01c66854",
+        "file": "site/src/data/results.json",
+        "run": "control-2026-11-10T08-31-19Z",
+        "published": "2026-11-12",
+        "machine": "Mac mini M4, 16 GB, macOS 27",
+        "model": "claude-opus-5-5, effort high",
+        "license": "CC BY 4.0 (LICENSE-DATA in the ADEMark repository)"
+    },
+    "note": "Copied unchanged from the file above: the Bare CLI (the control, Claude Code alone) and every ADE with a published Track B result. Conductor is left out, as on ademark.dev, because it left the field on 12 November 2026; Capy and Superset have no Track B result.",
+    "apps": [
+        {
+            "id": "bare-cli",
+            "name": "Bare CLI",
+            "version": "claude 2.1.303, codex 0.163.0, ghostty 1.4.0",
+            "b1Total": {
+                "median": 38226,
+                "low": 35985,
+                "high": 77089,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.09626119999999999,
+                "low": 0.0891524,
+                "high": 0.0986444,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 168339,
+                "low": 168339,
+                "high": 168339,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.2101188,
+                "low": 0.2101188,
+                "high": 0.2101188,
+                "runs": 1
+            }
+        },
+        {
+            "id": "bb",
+            "name": "bb",
+            "version": "0.49.0",
+            "b1Total": {
+                "median": 24545,
+                "low": 24544,
+                "high": 24545,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0063818,
+                "low": 0.0063618,
+                "high": 0.0746864,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 81790,
+                "low": 81790,
+                "high": 81790,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.1663226,
+                "low": 0.1663226,
+                "high": 0.1663226,
+                "runs": 1
+            }
+        },
+        {
+            "id": "claude-desktop",
+            "name": "Claude desktop",
+            "version": "4.23118.0",
+            "b1Total": {
+                "median": 75537,
+                "low": 75522,
+                "high": 75588,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.110077,
+                "low": 0.1098189,
+                "high": 0.1918657,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 294340,
+                "low": 294340,
+                "high": 294340,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.2559268,
+                "low": 0.2559268,
+                "high": 0.2559268,
+                "runs": 1
+            }
+        },
+        {
+            "id": "cloudroom",
+            "name": "Cloudroom",
+            "version": "129.0.0",
+            "b1Total": {
+                "median": 41550,
+                "low": 37064,
+                "high": 41573,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.00762707,
+                "low": 0.00746651,
+                "high": 0.12857651,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 107671,
+                "low": 107671,
+                "high": 107671,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.17771177,
+                "low": 0.17771177,
+                "high": 0.17771177,
+                "runs": 1
+            }
+        },
+        {
+            "id": "diri",
+            "name": "Diri",
+            "version": "0.11.2",
+            "b1Total": {
+                "median": 39466,
+                "low": 39312,
+                "high": 39540,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0916016,
+                "low": 0.0900736,
+                "high": 0.11188580000000001,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 175837,
+                "low": 175837,
+                "high": 175837,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.23739480000000002,
+                "low": 0.23739480000000002,
+                "high": 0.23739480000000002,
+                "runs": 1
+            }
+        },
+        {
+            "id": "emdash",
+            "name": "Emdash",
+            "version": "1.2.10",
+            "b1Total": {
+                "median": 76982,
+                "low": 38028,
+                "high": 122060,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0976604,
+                "low": 0.08796520000000001,
+                "high": 0.1274814,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 165271,
+                "low": 165271,
+                "high": 165271,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.1915214,
+                "low": 0.1915214,
+                "high": 0.1915214,
+                "runs": 1
+            }
+        },
+        {
+            "id": "monocode",
+            "name": "MonoCode",
+            "version": "0.16.0",
+            "b1Total": {
+                "median": 44621,
+                "low": 44108,
+                "high": 44666,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0067626200000000004,
+                "low": 0.0067071200000000004,
+                "high": 0.08544456,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 122413,
+                "low": 122413,
+                "high": 122413,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.16981905,
+                "low": 0.16981905,
+                "high": 0.16981905,
+                "runs": 1
+            }
+        },
+        {
+            "id": "orca",
+            "name": "Orca",
+            "version": "1.4.249",
+            "b1Total": {
+                "median": 37659,
+                "low": 35416,
+                "high": 37663,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0957586,
+                "low": 0.07618960000000001,
+                "high": 0.0982298,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 208203,
+                "low": 208203,
+                "high": 208203,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.2323654,
+                "low": 0.2323654,
+                "high": 0.2323654,
+                "runs": 1
+            }
+        },
+        {
+            "id": "paseo",
+            "name": "Paseo",
+            "version": "0.15.0",
+            "b1Total": {
+                "median": 22206,
+                "low": 22203,
+                "high": 45744,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.005815,
+                "low": 0.005755,
+                "high": 0.0858518,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 73206,
+                "low": 73206,
+                "high": 73206,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.1502868,
+                "low": 0.1502868,
+                "high": 0.1502868,
+                "runs": 1
+            }
+        },
+        {
+            "id": "super-engineering",
+            "name": "super.engineering",
+            "version": "15aae8f8",
+            "b1Total": {
+                "median": 29558,
+                "low": 29557,
+                "high": 29564,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0195462,
+                "low": 0.019530199999999998,
+                "high": 0.196364,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 82308,
+                "low": 82308,
+                "high": 82308,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.16940880000000003,
+                "low": 0.16940880000000003,
+                "high": 0.16940880000000003,
+                "runs": 1
+            }
+        },
+        {
+            "id": "synara",
+            "name": "Synara",
+            "version": "1.1.0",
+            "b1Total": {
+                "median": 30551,
+                "low": 30513,
+                "high": 30620,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0123992,
+                "low": 0.0117602,
+                "high": 0.1305118,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 122244,
+                "low": 122244,
+                "high": 122244,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.2114355,
+                "low": 0.2114355,
+                "high": 0.2114355,
+                "runs": 1
+            }
+        },
+        {
+            "id": "t3code",
+            "name": "T3 Code",
+            "version": "0.1.8",
+            "b1Total": {
+                "median": 52669,
+                "low": 48170,
+                "high": 52687,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.1410282,
+                "low": 0.12290200000000001,
+                "high": 0.1823121,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 136047,
+                "low": 136047,
+                "high": 136047,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.2124237,
+                "low": 0.2124237,
+                "high": 0.2124237,
+                "runs": 1
+            }
+        },
+        {
+            "id": "traycer",
+            "name": "Traycer",
+            "version": "1.5.3",
+            "b1Total": {
+                "median": 68421,
+                "low": 68388,
+                "high": 68580,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.1351012,
+                "low": 0.13450120000000002,
+                "high": 0.13589320000000002,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 357316,
+                "low": 357316,
+                "high": 357316,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.2872468,
+                "low": 0.2872468,
+                "high": 0.2872468,
+                "runs": 1
+            }
+        },
+        {
+            "id": "zeron",
+            "name": "Zeron",
+            "version": "0.2.136",
+            "b1Total": {
+                "median": 40487,
+                "low": 40479,
+                "high": 40518,
+                "runs": 3
+            },
+            "b1Usd": {
+                "median": 0.0903722,
+                "low": 0.0901217,
+                "high": 0.3061998,
+                "runs": 3
+            },
+            "b3Total": {
+                "median": 123902,
+                "low": 123902,
+                "high": 123902,
+                "runs": 1
+            },
+            "b3Usd": {
+                "median": 0.1862725,
+                "low": 0.1862725,
+                "high": 0.1862725,
+                "runs": 1
+            }
+        }
+    ]
+}

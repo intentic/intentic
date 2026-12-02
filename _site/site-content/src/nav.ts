@@ -1,3 +1,4 @@
+import { BENCHMARKS_PATH } from "./benchmarks";
 import { comparePages, compareHref } from "./compare";
 import { developersDestinations } from "./developers";
 import { docsDestinations, docsHref } from "./docs";
@@ -77,11 +78,11 @@ export const navEntries: NavEntry[] = [
         // Changelog is a Resources row now; a destination shouldn't sit in two neighbouring menus.
         action: { label: "Troubleshooting", href: docsHref("troubleshooting") },
     },
-    // Resources, ordered as read: guides, blog/compare, changelog, community. No `covers` on blog (markdown).
+    // Resources, ordered as read: guides, blog/compare/benchmarks, changelog, community. No `covers` on blog (markdown).
     {
         type: "menu",
         label: "Resources",
-        prefixes: ["/guides", "/blog", "/compare", "/changelog"],
+        prefixes: ["/guides", "/blog", "/compare", "/benchmarks", "/changelog"],
         sections: [
             {
                 items: [
@@ -104,6 +105,13 @@ export const navEntries: NavEntry[] = [
                         description: "Cursor, Claude Code, Conductor, cloud agents",
                         icon: "compare",
                         covers: [compareHref(""), ...comparePages.map((page) => compareHref(page.slug))],
+                    },
+                    // Beside the comparisons, which argue in words what this measures in tokens and dollars.
+                    {
+                        label: "Benchmarks",
+                        href: BENCHMARKS_PATH,
+                        description: "Measured against Claude Code and 13 ADEs",
+                        icon: "benchmarks",
                     },
                     {
                         label: "Changelog",

@@ -101,7 +101,7 @@ From back to front: ground, stone, frame, lacquer.
 - **Ember** (`--color-primary-*`) is light: the bronze of the primary button, the lamp, a lit node, a travelling pulse, the jewel in a glyph, the headline's full stop. A viewport holds one lit thing, and one moving figure. (The kit page breaks this on purpose: it is a specimen sheet.)
 - **Ink**: `content` for what is read, `muted` for ledes and notes, `subtle` for captions and annotations. Nothing goes below `subtle`.
 - **Status** green, amber and red appear only inside a figure of the product's state, such as a passed run or a failed check. They never decorate.
-- **Charts** use `--series-1` to `--series-5` in order, on `--role-track`. A meter is a 4px bar of `--series-1` with square ends, the app's usage meter at site scale. Gold and ember are the brand; verdigris and lapis are the app's Sanctum success and info hues; stone is "the rest".
+- **Charts** use `--series-1` to `--series-5` in order, on `--role-track`. A meter is a 4px bar of `--series-1` with square ends, the app's usage meter at site scale. Gold and ember are the brand; verdigris and lapis are the app's Sanctum success and info hues; stone is "the rest". A chart that sets intentic beside a control draws intentic in ember and the control in lapis, never gold: ember and gold sit too close for a deuteranope to part (ΔE 5.3 on the dark ground).
 - A literal colour in a component cannot follow the desk skin. Use a token. If the role you need is missing, add it to system.css and relight it in desk.css.
 
 ## Icons

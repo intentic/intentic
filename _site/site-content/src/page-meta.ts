@@ -1,4 +1,5 @@
 import { aboutMeta } from "./about";
+import { BENCHMARKS_PATH, benchmarksMeta } from "./benchmarks";
 import { developersHref, developersPages } from "./developers";
 import { compareHref, compareIndex, comparePages } from "./compare";
 import { docsHref, docsPages } from "./docs";
@@ -48,6 +49,8 @@ export const pageMeta: Record<string, PageMeta> = {
     "/about/": aboutMeta,
     // The dated fact sheet answer engines check with a `site:` search; its rows live in facts.ts.
     [FACTS_PATH]: factsMeta,
+    // Every figure on it is computed at build from the bench's receipts; its words live in benchmarks.ts.
+    [BENCHMARKS_PATH]: benchmarksMeta,
     // Only the blog index is here; a post's title/description live in its own frontmatter instead.
     "/blog/": {
         title: "The intentic blog",

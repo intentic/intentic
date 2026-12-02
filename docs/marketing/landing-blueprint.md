@@ -389,9 +389,9 @@ Rules that keep them honest:
   If an automations/roles screen becomes capturable, give it a real hero and demote the figure to a block.
 - **No invented numbers.** The facts strip under each hero carries only things that are true by
   construction (three lanes, one branch per agent, two fields stored by the platform, 25 catalog
-  entries). The repo has no benchmark worth quoting yet: the offline cleaner bench measures ~2% over a
-  real corpus, and the agent A/B bench costs real tokens to run. When one exists, it gets a page of its
-  own rather than a number in a hero.
+  entries). Measured numbers have a page of their own, never a number in a hero: `/benchmarks/` (ADEMark's
+  token tests beside Claude Code alone, every figure computed from the published receipts), which the home
+  page's `#measured` band summarises before "What it costs".
 - The demo fixture (`_site/demo/src/fixture/`) is the world every shot is taken in, so enriching it improves
   the public demo and the marketing shots in the same commit.
 

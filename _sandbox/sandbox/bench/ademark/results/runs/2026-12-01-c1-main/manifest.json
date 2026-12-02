@@ -1,0 +1,20 @@
+{
+  "ademark": "c0396602e753afb8f817f2bf91e3784c01c66854",
+  "image": "ghcr.io/intentic/sandbox:stable",
+  "dev": "/tmp/ademark-dists/after2",
+  "settings": {
+    "toolHotSetHoldout": 0,
+    "guidanceOnDemandHoldout": 0
+  },
+  "versions": {
+    "intentic": "ghcr.io/intentic/sandbox@sha256:5b6e45517f96e80f1f5ed154578b182df55ea76172911c1257606425f779ae7e + dev dists from /tmp/ademark-dists/after2"
+  },
+  "seed": "8433d766c43cc7b4433b4eb65276be0e",
+  "codes": {
+    "W1": "ADM-W1-YA7G3N",
+    "W2": "ADM-W2-5LF7XT",
+    "W3": "ADM-W3-FPT7BA",
+    "W4": "ADM-W4-6AYIRB"
+  },
+  "reps": 5
+}

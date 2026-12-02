@@ -1,0 +1,150 @@
+---
+/* EVERY RUN, NOT ONLY THE MEDIAN: one row per arm, a lozenge per run on a shared axis from zero, and the median as an
+   upright rule with its value at the row's end. C1 varies a lot from run to run, so a reader should see the spread the
+   two medians come from. The site's mark is the lozenge, not the dot (DESIGN.md, "Icons": no circles). */
+import { dollars, minutes } from "@intentic/site-content/benchmarks";
+import { median } from "../../lib/benchmarks/figures";
+
+interface Props {
+    title: string;
+    unit: "minutes" | "usd";
+    rows: { kind: "ours" | "control"; name: string; runs: number[] }[];
+    class?: string;
+}
+
+const { title, unit, rows, class: className } = Astro.props;
+const format = unit === "minutes" ? minutes : dollars;
+const top = Math.max(...rows.flatMap((row) => row.runs));
+// A round axis end and four or five ticks: steps of 1, 2 or 5 at the right power of ten.
+const rough = top / 4;
+const power = 10 ** Math.floor(Math.log10(rough));
+const step = ([1, 2, 5, 10].find((factor) => factor * power >= rough) ?? 10) * power;
+const end = Math.ceil(top / step) * step;
+const ticks = Array.from({ length: Math.round(end / step) + 1 }, (_, index) => index * step);
+const at = (value: number) => (value / end).toFixed(4);
+const tickLabel = (value: number) => (unit === "minutes" ? `${value}` : `$${value}`);
+---
+
+<figure class:list={["runs", className]}>
+    <p class="runs-title">{title}</p>
+    <div class="runs-plot">
+        {
+            rows.map((row) => {
+                const middle = median(row.runs);
+                return (
+                    <div class="runs-row" data-kind={row.kind}>
+                        <span class="runs-name">{row.name}</span>
+                        <span class="runs-track" role="img" aria-label={`${row.name}: ${row.runs.map(format).join(", ")}`}>
+                            {row.runs.map((run) => (
+                                <span class="runs-dot" style={`--at: ${at(run)}`} />
+                            ))}
+                            <span class="runs-median" style={`--at: ${at(middle)}`} />
+                        </span>
+                        <span class="runs-value">{format(middle)}</span>
+                    </div>
+                );
+            })
+        }
+        <div class="runs-axis" aria-hidden="true">
+            <span />
+            <span class="runs-ticks">
+                {ticks.map((tick) => (
+                    <span class="runs-tick" style={`--at: ${at(tick)}`}>
+                        {tickLabel(tick)}
+                    </span>
+                ))}
+            </span>
+            <span class="runs-axis-note">median</span>
+        </div>
+    </div>
+</figure>
+
+<style>
+    .runs {
+        margin: 0;
+    }
+    .runs-title {
+        margin: 0 0 1rem;
+        font-family: var(--font-display);
+        font-size: 1.125rem;
+        color: var(--role-display-ink);
+    }
+    .runs-row,
+    .runs-axis {
+        display: grid;
+        grid-template-columns: 8.75rem minmax(0, 1fr) 4.25rem;
+        gap: 0 0.75rem;
+        align-items: center;
+    }
+    .runs-row {
+        min-height: 2.5rem;
+        border-bottom: 1px solid var(--color-line);
+    }
+    [data-kind="ours"] {
+        --mark: var(--series-2);
+    }
+    [data-kind="control"] {
+        --mark: var(--series-4);
+    }
+    .runs-name {
+        font-size: 0.8125rem;
+        color: var(--color-content);
+    }
+    .runs-track {
+        position: relative;
+        align-self: stretch;
+    }
+    .runs-dot {
+        position: absolute;
+        top: 50%;
+        left: calc(var(--at) * 100%);
+        width: 0.625rem;
+        height: 0.625rem;
+        background: var(--mark);
+        box-shadow: 0 0 0 2px var(--color-card);
+        transform: translate(-50%, -50%) rotate(45deg);
+    }
+    .runs-median {
+        position: absolute;
+        top: 22%;
+        bottom: 22%;
+        left: calc(var(--at) * 100%);
+        width: 2px;
+        background: var(--color-content);
+        transform: translateX(-50%);
+    }
+    .runs-value {
+        font-size: 0.8125rem;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        color: var(--color-content);
+    }
+    .runs-ticks {
+        position: relative;
+        height: 1.75rem;
+    }
+    .runs-tick {
+        position: absolute;
+        top: 0.5rem;
+        left: calc(var(--at) * 100%);
+        transform: translateX(-50%);
+        font-size: var(--text-2xs);
+        font-variant-numeric: tabular-nums;
+        color: var(--color-subtle);
+    }
+    .runs-axis-note {
+        padding-top: 0.5rem;
+        align-self: start;
+        font-size: var(--text-2xs);
+        text-align: right;
+        color: var(--color-subtle);
+    }
+
+    @media (max-width: 30rem) {
+        .runs-row,
+        .runs-axis {
+            grid-template-columns: 5.5rem minmax(0, 1fr) 3.75rem;
+            gap: 0 0.5rem;
+        }
+    }
+</style>

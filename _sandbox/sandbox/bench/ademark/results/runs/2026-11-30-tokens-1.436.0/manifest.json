@@ -1,0 +1,17 @@
+{
+  "ademark": "c0396602e753afb8f817f2bf91e3784c01c66854",
+  "image": "ghcr.io/intentic/sandbox:stable",
+  "versions": {
+    "intentic": "ghcr.io/intentic/sandbox@sha256:5b6e45517f96e80f1f5ed154578b182df55ea76172911c1257606425f779ae7e",
+    "bare-cli-2.1.332": "2.1.332 (Claude Code)",
+    "bare-cli-2.1.303": "2.1.303 (Claude Code)"
+  },
+  "seed": "451a5a5cce254ccf03d601be87519c64",
+  "codes": {
+    "W1": "ADM-W1-OOUMTB",
+    "W2": "ADM-W2-NWDKXE",
+    "W3": "ADM-W3-RFLL5B",
+    "W4": "ADM-W4-IRW3HL"
+  },
+  "reps": 3
+}

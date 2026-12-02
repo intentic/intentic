@@ -57,6 +57,8 @@ CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms
 CLAUDE_CODE_OAUTH_TOKEN=… pnpm --filter @intentic/sandbox bench:ademark --arms intentic,bare-2.1.332 --tests C1,C1-solo --reps 1
 ```
 
+The runs intentic.dev/benchmarks quotes are published in `ademark/results/`, as the bench wrote them, with ADEMark's v1 figures they are placed among; its README says which run backs which figure.
+
 `--reps` repeats C1 as well as B1 and B3, each C1 run on a fresh container. C1 varies a lot from run to run (7 to 13 minutes for the same build), so compare medians of three, not single runs.
 
 To measure this checkout rather than the published image, run the Intentic arm on its own build, the way a dev sandbox does (`dev-overlay.ts`):

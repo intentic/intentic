@@ -1,0 +1,15 @@
+{
+  "ademark": "c0396602e753afb8f817f2bf91e3784c01c66854",
+  "image": "ghcr.io/intentic/sandbox:stable",
+  "versions": {
+    "intentic": "ghcr.io/intentic/sandbox@sha256:5b6e45517f96e80f1f5ed154578b182df55ea76172911c1257606425f779ae7e"
+  },
+  "seed": "159935615b5d9e1a30c70b898e274a1a",
+  "codes": {
+    "W1": "ADM-W1-2IM7MV",
+    "W2": "ADM-W2-QHD72Y",
+    "W3": "ADM-W3-TF52BC",
+    "W4": "ADM-W4-DD5QLT"
+  },
+  "reps": 3
+}

@@ -1,0 +1,132 @@
+---
+/* intentic beside Claude Code alone, measure by measure: a small multiple per group, two bars each, on one shared scale
+   so the groups compare too. The same marks as the field chart (ember for intentic, lapis for the control), so a reader
+   who learnt them there reads this without a legend; the legend is still here, and every bar is valued. */
+import { tokensK } from "@intentic/site-content/benchmarks";
+
+interface Props {
+    title: string;
+    names: { ours: string; claudeCode: string };
+    groups: { label: string; ours: number; claudeCode: number }[];
+    class?: string;
+}
+
+const { title, names, groups, class: className } = Astro.props;
+const max = Math.max(...groups.flatMap((group) => [group.ours, group.claudeCode]));
+const share = (value: number) => (value / max).toFixed(4);
+---
+
+<figure class:list={["paired", className]}>
+    <p class="paired-title">{title}</p>
+    <ul class="paired-legend" aria-hidden="true">
+        <li data-kind="ours">{names.ours}</li>
+        <li data-kind="control">{names.claudeCode}</li>
+    </ul>
+    <dl class="paired-groups">
+        {
+            groups.map((group) => (
+                <div class="paired-group">
+                    <dt class="paired-label">{group.label}</dt>
+                    {(["ours", "claudeCode"] as const).map((side) => (
+                        <dd class="paired-row" data-kind={side === "ours" ? "ours" : "control"} style={`--v: ${share(group[side])}`}>
+                            <span class="sr-only">{names[side]}: </span>
+                            <span class="paired-track" aria-hidden="true">
+                                <span class="paired-fill" />
+                            </span>
+                            <span class="paired-value">{tokensK(group[side])}</span>
+                        </dd>
+                    ))}
+                </div>
+            ))
+        }
+    </dl>
+</figure>
+
+<style>
+    .paired {
+        margin: 0;
+    }
+    .paired-title {
+        margin: 0;
+        font-family: var(--font-display);
+        font-size: 1.125rem;
+        color: var(--role-display-ink);
+    }
+    .paired-legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 1.25rem;
+        margin: 0.75rem 0 1.25rem;
+        padding: 0;
+        list-style: none;
+        font-size: var(--text-2xs);
+        color: var(--color-muted);
+    }
+    .paired-legend li {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .paired-legend li::before {
+        content: "";
+        width: 0.625rem;
+        height: 0.625rem;
+        background: var(--mark);
+    }
+    [data-kind="ours"] {
+        --mark: var(--series-2);
+    }
+    [data-kind="control"] {
+        --mark: var(--series-4);
+    }
+
+    .paired-groups {
+        display: grid;
+        gap: 1rem;
+        margin: 0;
+    }
+    .paired-group {
+        display: grid;
+        grid-template-columns: 8.75rem minmax(0, 1fr);
+        gap: 0.25rem 0.75rem;
+        align-items: center;
+    }
+    .paired-label {
+        grid-row: span 2;
+        font-size: 0.8125rem;
+        color: var(--color-content);
+    }
+    .paired-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 3.25rem;
+        gap: 0.75rem;
+        align-items: center;
+        margin: 0;
+    }
+    .paired-track {
+        position: relative;
+        height: 0.75rem;
+    }
+    .paired-fill {
+        position: absolute;
+        inset: 0 auto 0 0;
+        width: calc(var(--v) * 100%);
+        min-width: 1px;
+        background: var(--mark);
+    }
+    .paired-value {
+        font-size: 0.75rem;
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        color: var(--color-muted);
+    }
+
+    @media (max-width: 30rem) {
+        .paired-group {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .paired-label {
+            grid-row: auto;
+        }
+    }
+</style>

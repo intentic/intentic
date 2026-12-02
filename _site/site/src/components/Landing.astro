@@ -21,6 +21,7 @@ import Economics from "./landing/Economics.astro";
 import FaqList from "./landing/FaqList.astro";
 import Final from "./landing/Final.astro";
 import Headline from "./landing/Headline.astro";
+import MeasuredBand from "./landing/MeasuredBand.astro";
 import Station from "./landing/Station.astro";
 import Tour from "./landing/Tour.astro";
 import Trust from "./landing/Trust.astro";
@@ -244,6 +245,9 @@ const { steps: appSteps, alternatives } = content.connect;
 
             <!-- Show who reaches what: how a shared sandbox stays yours. -->
             <AccessBand />
+
+            <!-- Measure it: tokens and cost against Claude Code alone and ADEMark's field, from the bench's receipts. -->
+            <MeasuredBand />
 
             <!-- Explain the cost model. -->
             <Economics content={content.economics} accountsLabel="Your agent accounts" flatLabel="Flat, not metered" />

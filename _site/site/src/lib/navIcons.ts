@@ -91,6 +91,12 @@ const NAV_GLYPHS = {
         line: `M12 6v15 M8 21h8 M4.5 7h15 M4.5 7 2 13 M4.5 7 7 13 M19.5 7 17 13 M19.5 7 22 13 M1.5 13h6l-1.5 2.6H3Z M16.5 13h6l-1.5 2.6h-3Z`,
         jewel: `m12 1.6 2 2-2 2-2-2Z`,
     },
+    // Three pillars of a measure on one plinth, the shortest lit: in a token test, fewest is best.
+    benchmarks: {
+        plane: `M5 21v-8h3v8Z M10.5 21V9h3v12Z M16 21V5h3v16Z`,
+        line: `M2.5 21h19 M5 21v-8h3v8 M10.5 21V9h3v12 M16 21V5h3v16`,
+        jewel: `m6.5 8.4 1.6 1.6-1.6 1.6-1.6-1.6Z`,
+    },
     // An inscribed stele on its plinth: what shipped, cut where it stays.
     changelog: {
         plane: `M6 21V8.5l6-5.5 6 5.5V21Z`,

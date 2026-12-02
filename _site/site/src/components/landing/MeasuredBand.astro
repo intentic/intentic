@@ -1,0 +1,59 @@
+---
+/* MEASURED: does running agents through intentic cost more than Claude Code alone? A split band: the claim and the two
+   paired figures on one side, ADEMark's whole field for a "hi" on the other, intentic lit among it. Every figure comes
+   from the bench's receipts at build (lib/benchmarks/receipts.ts); /benchmarks/ holds the method and the receipts. */
+import { measuredBand } from "@intentic/site-content/benchmarks";
+import { benchmarkFigures } from "../../lib/benchmarks/receipts";
+import Corners from "../Corners.astro";
+import FieldChart from "../benchmarks/FieldChart.astro";
+import Band from "../kit/Band.astro";
+import SectionHead from "../kit/SectionHead.astro";
+import Stat from "../kit/Stat.astro";
+
+const copy = measuredBand(benchmarkFigures);
+---
+
+<Band ground="lamp" id="measured" labelledby="measured-heading" class="measured">
+    <div class="measured-split">
+        <div class="measured-copy">
+            <SectionHead id="measured-heading" eyebrow={copy.eyebrow} heading={copy.heading} lede={copy.lede} tip={copy.tip} />
+            <div class="measured-stats">
+                {copy.stats.map((stat) => <Stat value={stat.value} suffix={stat.suffix} label={stat.label} />)}
+            </div>
+            <p class="measured-action">
+                <a href={copy.action.href} class="link">{copy.action.label} →</a>
+            </p>
+        </div>
+        <div class="frame measured-exhibit">
+            <Corners />
+            <FieldChart standing={benchmarkFigures.hello.field} unit="tokens" title={copy.chartTitle} note={copy.chartNote} caption={copy.caption} source={copy.source} />
+        </div>
+    </div>
+</Band>
+
+<style>
+    .measured-split {
+        display: grid;
+        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+        gap: var(--band-gap) clamp(2rem, 5vw, 4.5rem);
+        align-items: center;
+    }
+    .measured-stats {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1.5rem clamp(1.5rem, 3vw, 2.5rem);
+        margin-top: 2.25rem;
+    }
+    .measured-action {
+        margin: 2rem 0 0;
+    }
+    .measured-exhibit {
+        padding: clamp(1.25rem, 3vw, 2rem);
+    }
+
+    @media (max-width: 64rem) {
+        .measured-split {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>

@@ -137,6 +137,7 @@ export default defineConfig({
                     p.startsWith("/features/") ||
                     p.startsWith("/guides/") ||
                     p === "/pricing/" ||
+                    p === "/benchmarks/" ||
                     p === "/docs/quickstart/"
                 ) {
                     item.priority = 0.8;
@@ -169,14 +170,14 @@ export default defineConfig({
                     "To start: install the desktop app (Windows, Linux) or sign in at https://app.intentic.dev, which hands out a one-line install command for Linux, macOS or Windows, or start a hosted sandbox in the browser. Every page below is also served as Markdown at the same URL with a .md suffix.",
                 ].join("\n\n"),
                 sections: [
-                    { label: "Overview", paths: ["/", "/facts/", "/about/", "/pricing/"] },
+                    { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/", "/pricing/"] },
                     { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },
                     { label: "Start and compare", paths: ["/docs/quickstart/", "/download/", compareHref(""), "/docs/"] },
                 ],
             },
             sections: [
                 // /about/ sits under Overview, not Optional: it answers "who's behind this" for a young domain.
-                { label: "Overview", paths: ["/", "/facts/", "/about/"] },
+                { label: "Overview", paths: ["/", "/facts/", "/benchmarks/", "/about/"] },
                 { label: "Product", paths: ["/product/", ...productPages.map((page) => productHref(page.slug))] },
                 // Guides sit above Compare: they answer what a reader asks before knowing this product exists.
                 { label: "Guides", paths: [guidesHref(""), ...guidePages.map((page) => guidesHref(page.slug))] },

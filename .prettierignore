@@ -32,6 +32,9 @@ docs/architecture/index.json
 # fresh generation, so a reformat here is a diff that check would then fail on.
 **/intentic-extension.schema.json
 
+# Benchmark receipts, byte for byte as the bench wrote them: intentic.dev/benchmarks links them as proof.
+_sandbox/sandbox/bench/ademark/results/runs
+
 # Local tooling config, not project source.
 .claude
 

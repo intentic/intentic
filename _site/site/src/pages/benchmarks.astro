@@ -1,0 +1,311 @@
+---
+/* /benchmarks: intentic measured with ADEMark's method beside Claude Code alone, placed among ADEMark's field, with the
+   method's differences and every receipt. Every figure is worked out at build from the bench's own files
+   (lib/benchmarks/receipts.ts), and every sentence that quotes one is phrased from it (site-content/benchmarks.ts). The
+   test intentic is behind on (C1) is here at full weight: a benchmark page that drops its losses proves nothing. */
+import { BENCHMARKS_PATH, benchmarksPage } from "@intentic/site-content/benchmarks";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import Corners from "../components/Corners.astro";
+import Footer from "../components/Footer.astro";
+import Nav from "../components/Nav.astro";
+import FieldChart from "../components/benchmarks/FieldChart.astro";
+import PairedBars from "../components/benchmarks/PairedBars.astro";
+import RunsPlot from "../components/benchmarks/RunsPlot.astro";
+import Band from "../components/kit/Band.astro";
+import SectionHead from "../components/kit/SectionHead.astro";
+import Stat from "../components/kit/Stat.astro";
+import TileGrid from "../components/kit/TileGrid.astro";
+import { benchmarkFigures as f } from "../lib/benchmarks/receipts";
+import { formatReleaseDate } from "../lib/release";
+
+const copy = benchmarksPage(f, {
+    measured: `${formatReleaseDate(f.build.measured.from)} to ${formatReleaseDate(f.build.measured.to)}`,
+    published: formatReleaseDate(f.field.published),
+});
+const anatomyGroups = Object.entries(copy.anatomy.segments).map(([key, label]) => ({
+    label,
+    ours: f.anatomy.ours[key] ?? 0,
+    claudeCode: f.anatomy.claudeCode[key] ?? 0,
+}));
+const buildRows = (pick: "minutes" | "usd") => [
+    { kind: "ours" as const, name: copy.build.rows.ours, runs: f.c1.ours.map((run) => run[pick]) },
+    { kind: "control" as const, name: copy.build.rows.claudeCode, runs: f.c1.claudeCode.map((run) => run[pick]) },
+];
+---
+
+<BaseLayout breadcrumbs={[{ name: "Benchmarks", path: BENCHMARKS_PATH }]}>
+    <Nav />
+    <main class="flex-1 benchmarks">
+        <section class="page-hero">
+            <div class="wall" aria-hidden="true"></div>
+            <div class="below-bar relative mx-auto max-w-(--shell-max) px-6 pb-12">
+                <SectionHead level={1} eyebrow={copy.hero.eyebrow} heading={copy.hero.heading} lede={copy.hero.lede} />
+                <dl class="bench-facts">
+                    {
+                        copy.hero.facts.map((fact) => (
+                            <div>
+                                <dt>{fact.label}</dt>
+                                <dd>{fact.href === undefined ? fact.value : <a href={fact.href} class="link">{fact.value}</a>}</dd>
+                            </div>
+                        ))
+                    }
+                </dl>
+            </div>
+        </section>
+
+        <Band ground="plinth" label={copy.stripLabel} reveal={false}>
+            <TileGrid cols={3} kind="stats">
+                {copy.stats.map((stat) => <Stat value={stat.value} suffix={stat.suffix} label={stat.label} tip={stat.tip} />)}
+            </TileGrid>
+        </Band>
+
+        <Band ground="lamp" id="hello" labelledby="hello-heading">
+            <SectionHead slot="head" id="hello-heading" eyebrow={copy.hello.eyebrow} heading={copy.hello.heading} lede={copy.hello.lede} tip={copy.hello.tip} />
+            <div class="frame bench-exhibit">
+                <Corners />
+                <FieldChart standing={f.hello.field} unit="tokens" title={copy.hello.chartTitle} note={copy.hello.chartNote} oursTip={copy.hello.oursTip} />
+            </div>
+        </Band>
+
+        <Band ground="wall" id="real" labelledby="real-heading">
+            <SectionHead slot="head" id="real-heading" eyebrow={copy.real.eyebrow} heading={copy.real.heading} lede={copy.real.lede} />
+            <div class="frame bench-exhibit bench-pair">
+                <Corners />
+                <FieldChart standing={f.real.field} unit="tokens" title={copy.real.tokensTitle} note={copy.real.tokensNote} />
+                <FieldChart standing={f.real.usdField} unit="usd" title={copy.real.usdTitle} note={copy.real.usdNote} />
+            </div>
+        </Band>
+
+        <Band ground="lamp" id="anatomy" labelledby="anatomy-heading">
+            <SectionHead slot="head" id="anatomy-heading" eyebrow={copy.anatomy.eyebrow} heading={copy.anatomy.heading} lede={copy.anatomy.lede} tip={copy.anatomy.tip} />
+            <div class="frame bench-exhibit bench-narrow">
+                <Corners />
+                <PairedBars title={copy.anatomy.chartTitle} names={copy.anatomy.rows} groups={anatomyGroups} />
+            </div>
+        </Band>
+
+        <Band ground="wall" id="build" labelledby="build-heading">
+            <SectionHead slot="head" id="build-heading" eyebrow={copy.build.eyebrow} heading={copy.build.heading} lede={copy.build.lede} tip={copy.build.tip} />
+            <div class="frame bench-exhibit bench-pair">
+                <Corners />
+                <RunsPlot title={copy.build.minutesTitle} unit="minutes" rows={buildRows("minutes")} />
+                <RunsPlot title={copy.build.usdTitle} unit="usd" rows={buildRows("usd")} />
+            </div>
+        </Band>
+
+        <Band ground="plain" id="method" labelledby="method-heading">
+            <SectionHead slot="head" id="method-heading" eyebrow={copy.method.eyebrow} heading={copy.method.heading} />
+            <div class="bench-ledger">
+                <dl class="bench-rows">
+                    {
+                        copy.method.rows.map((row) => (
+                            <div class="bench-row">
+                                <dt>{row.label}</dt>
+                                <dd>
+                                    {row.value}
+                                    {row.href !== undefined && (
+                                        <>
+                                            {" "}
+                                            <a href={row.href} class="link">
+                                                {copy.method.open} →
+                                            </a>
+                                        </>
+                                    )}
+                                </dd>
+                            </div>
+                        ))
+                    }
+                </dl>
+                <div class="bench-release">
+                    <h3>{copy.release.heading}</h3>
+                    <p>{copy.release.note}</p>
+                    <dl class="bench-rows">
+                        {
+                            copy.release.rows.map((row) => (
+                                <div class="bench-row">
+                                    <dt>{row.label}</dt>
+                                    <dd>{row.value}</dd>
+                                </div>
+                            ))
+                        }
+                    </dl>
+                    <p>
+                        <a href={copy.release.link.href} class="link">
+                            {copy.release.link.label} →
+                        </a>
+                    </p>
+                </div>
+            </div>
+        </Band>
+
+        <Band ground="plain" id="receipts" labelledby="receipts-heading">
+            <SectionHead slot="head" id="receipts-heading" eyebrow={copy.receipts.eyebrow} heading={copy.receipts.heading} lede={copy.receipts.lede} />
+            <ul class="bench-receipts">
+                {
+                    copy.receipts.links.map((link) => (
+                        <li>
+                            <a href={link.href} target="_blank" rel="noopener">
+                                <span class="bench-receipt-title">{link.title} →</span>
+                                <span class="bench-receipt-line">{link.line}</span>
+                            </a>
+                        </li>
+                    ))
+                }
+            </ul>
+            <div class="bench-command">
+                <p class="eyebrow">{copy.receipts.commandLabel}</p>
+                <pre><code>{copy.receipts.command}</code></pre>
+            </div>
+            <p class="bench-credit">
+                {copy.receipts.credit}{" "}
+                <a href={copy.receipts.creditLinks.site.href} class="link" target="_blank" rel="noopener">{copy.receipts.creditLinks.site.label}</a>
+                {" · "}
+                <a href={copy.receipts.creditLinks.license.href} class="link" target="_blank" rel="noopener">{copy.receipts.creditLinks.license.label}</a>
+            </p>
+        </Band>
+    </main>
+    <Footer />
+</BaseLayout>
+
+<style>
+    .bench-facts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 2.5rem;
+        margin: 2rem 0 0;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--color-line);
+    }
+    .bench-facts dt {
+        font-size: var(--text-2xs);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--color-subtle);
+    }
+    .bench-facts dd {
+        margin: 0.25rem 0 0;
+        font-size: 0.875rem;
+        color: var(--color-content);
+    }
+
+    .bench-exhibit {
+        padding: clamp(1.25rem, 3vw, 2.25rem);
+    }
+    .bench-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 2.5rem clamp(2rem, 4vw, 3.5rem);
+    }
+    .bench-narrow {
+        max-width: 48rem;
+    }
+
+    .bench-ledger {
+        display: grid;
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        gap: 2.5rem clamp(2rem, 5vw, 4.5rem);
+        align-items: start;
+    }
+    .bench-rows {
+        margin: 0;
+    }
+    .bench-row {
+        display: grid;
+        grid-template-columns: 8rem minmax(0, 1fr);
+        gap: 0.25rem 1.25rem;
+        padding: 0.875rem 0;
+        border-bottom: 1px solid var(--color-line);
+    }
+    .bench-row dt {
+        font-size: 0.875rem;
+        color: var(--color-subtle);
+    }
+    .bench-row dd {
+        margin: 0;
+        font-size: 0.875rem;
+        line-height: 1.55;
+        color: var(--color-content);
+    }
+    .bench-release h3 {
+        margin: 0;
+        font-size: var(--text-title);
+        color: var(--color-content);
+    }
+    .bench-release p {
+        margin: 0.5rem 0 0.75rem;
+        font-size: 0.875rem;
+        color: var(--color-muted);
+    }
+
+    .bench-receipts {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: var(--tile-gap);
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .bench-receipts a {
+        display: flex;
+        flex-direction: column;
+        gap: 0.375rem;
+        height: 100%;
+        padding: 1.125rem 1.25rem;
+        border: 1px solid var(--color-line);
+        background: var(--wash-panel);
+        text-decoration: none;
+        transition: border-color var(--motion-quick) var(--ease-smooth);
+    }
+    .bench-receipts a:hover,
+    .bench-receipts a:focus-visible {
+        border-color: var(--color-line-strong);
+    }
+    .bench-receipt-title {
+        font-size: 0.9375rem;
+        font-weight: var(--font-weight-medium);
+        color: var(--color-link);
+    }
+    .bench-receipt-line {
+        font-size: var(--text-note);
+        line-height: 1.5;
+        color: var(--color-muted);
+    }
+    .bench-command {
+        margin-top: 2.5rem;
+    }
+    .bench-command pre {
+        margin: 0.75rem 0 0;
+        padding: 1rem 1.25rem;
+        overflow-x: auto;
+        border: 1px solid var(--color-line);
+        background: var(--role-code-fill);
+        font-family: var(--font-mono);
+        font-size: 0.8125rem;
+        color: var(--color-content);
+    }
+    .bench-credit {
+        max-width: var(--container-copy);
+        margin: 2rem 0 0;
+        font-size: var(--text-note);
+        line-height: 1.6;
+        color: var(--color-subtle);
+    }
+
+    @media (max-width: 64rem) {
+        .bench-pair,
+        .bench-ledger {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .bench-receipts {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+    @media (max-width: 40rem) {
+        .bench-receipts {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .bench-row {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+</style>
