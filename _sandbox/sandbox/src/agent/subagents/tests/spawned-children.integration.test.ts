@@ -23,6 +23,9 @@ import { fleetStoreOver, memoryFleet } from "../../../conversations/registry/age
 import { conversationEntry } from "../../../conversations/registry/agents-store.testing.js";
 import type { Fleet } from "../../../conversations/registry/agents-registry.js";
 import { spawnServices } from "../../../harness/spawn-services.testing.js";
+import { guardrailsAt } from "../../../guardrails/guardrails.testing.js";
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
+import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../../../guard/turn-taint.js";
 import { drivenBy } from "../../../seams/turn-starter.testing.js";
 import type { TurnStarter } from "../../../seams/turn-starter.js";
 import { startTurnRun } from "../../run/turn/turn-runs.js";
@@ -153,12 +156,14 @@ describe("a spawn on file", () => {
 // Restart the actual fleet, not just the child index: none of the old holdings or card waiters can answer these tests.
 const parent = { conversationId: "conv-parent", cwd: WORKSPACE_ROOT };
 const spec = (prompt: string) => ({ prompt, provider: "claude", model: "claude-sonnet-4-6" });
-const heldFixture = async (settings: Partial<SandboxSettings> = {}) => {
+// The owner's guardrails the fixture's spawns read: Comfort unless a test passes its own.
+const heldFixture = async (settings: Partial<SandboxSettings> = {}, guardrails: Partial<Guardrails> = {}) => {
     const root = await mkdtemp(join(tmpdir(), "held-children-"));
     const store = fleetStoreOver(openConversationsDb(IN_MEMORY));
     store.agents.save([conversationEntry({ id: parent.conversationId })]);
     const servicesFor = (fleet: Fleet, body: TurnStarter["stream"]): Services => drivenBy({
         ...spawnServices(settings, [], fleet.conversations),
+        guardrails: guardrailsAt(guardrails),
         agents: fleet.agents,
         config: { ...spawnServices(settings).config, historyRoot: root },
     }, body);
@@ -190,6 +195,19 @@ const spawned = async (services: Services, prompt: string): Promise<string> => {
     }
     return result.id;
 };
+// A spawn the owner is asked about: the parent's turn took in a web chat, and the owner's guardrails ask after that.
+const ASKS_AFTER_OUTSIDE: Partial<Guardrails> = { useCases: { "agents.spawnAfterOutside": "ask" } };
+const spawnedAfterOutside = async (services: Services, prompt: string): Promise<string> => {
+    const taint = createTurnTaint();
+    taint.mark("webchat");
+    publishTurnTaint(parent.conversationId, taint);
+    try {
+        return await spawned(services, prompt);
+    } finally {
+        clearTurnTaint(parent.conversationId);
+    }
+};
+
 const recordTurns = (turns: string[]): TurnStarter["stream"] => async function* (turn) {
     turns.push(turn.prompt);
     yield { kind: "done" };
@@ -243,11 +261,11 @@ describe("starts held across a restart", () => {
     });
 
     it("re-raises the owner's approval card and runs only after it is allowed", async () => {
-        const kit = await heldFixture({ actionRules: { "agents.spawn": "hold" } });
+        const kit = await heldFixture({}, ASKS_AFTER_OUTSIDE);
         const turns: string[] = [];
         const services = kit.servicesFor(kit.before, recordTurns(turns));
         const oldRun = holdParent(kit.before);
-        const id = await spawned(services, "approved");
+        const id = await spawnedAfterOutside(services, "approved");
         const restored = await kit.reboot(recordTurns(turns));
         const live = holdParent(restored.fleet);
         try {
@@ -268,10 +286,10 @@ describe("starts held across a restart", () => {
     });
 
     it("fails an owner hold clearly when its parent has no resumed turn to raise a card on", async () => {
-        const kit = await heldFixture({ actionRules: { "agents.spawn": "hold" } });
+        const kit = await heldFixture({}, ASKS_AFTER_OUTSIDE);
         const turns: string[] = [];
         const live = holdParent(kit.before);
-        const id = await spawned(kit.servicesFor(kit.before, recordTurns(turns)), "needs owner");
+        const id = await spawnedAfterOutside(kit.servicesFor(kit.before, recordTurns(turns)), "needs owner");
         const restored = await kit.reboot(recordTurns(turns));
         await restored.cut.recover(RESUMES);
         expect(await endedIn(restored.fleet, id)).toMatchObject({ outcome: "finished", matched: { status: "failed", error: expect.stringContaining("there is no live turn on which to raise its approval card") } });

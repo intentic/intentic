@@ -5,6 +5,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../composition.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import type { ConversationActors } from "../conversations/actor/conversation-actors.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { createDomainEvents } from "../seams/domain-events.js";
@@ -65,6 +66,8 @@ export const spawnServices = (
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
             get: async () => ({ ...SandboxSettingsSchema.parse({}), ...over }),
         }),
+        // Comfort, as a fresh sandbox has it: a suite that holds a move after outside content sets its own (guardrailsAt).
+        guardrails: guardrailsAt(),
         transcripts: unstubbed<Services["transcripts"]>("transcripts", { append: async () => {} }),
         workspace: unstubbed<Services["workspace"]>("workspace", { root: WORKSPACE_ROOT }),
         logger: unstubbed<Services["logger"]>("logger", { info: () => {}, warn: () => {}, error: () => {} }),

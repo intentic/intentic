@@ -1,8 +1,8 @@
 import { commandJudgments } from "../safety/command-judge-cache.js";
 import type { HookCallbackMatcher, HookEvent } from "@anthropic-ai/claude-agent-sdk";
-import type { AdmissionRule,CommandClass,CommandLocus } from "@intentic/sandbox-contract/schemas/command-admission";
-import type { DeclaredCommand } from "../activity/outbound.js";
-import { outboundRefusal } from "./outbound-guard.js";
+import type { CommandClass,CommandLocus } from "@intentic/sandbox-contract/schemas/command-admission";
+import type { DeclaredCommand, OutboundCall } from "../activity/outbound.js";
+import { outboundCallOf } from "./outbound-guard.js";
 import { mainLineOutcome } from "../git/main-line-guard.js";
 import { errorMessage } from "@intentic/base/errors";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -36,7 +36,8 @@ import type { ProjectInstallGate } from "../agent/providers/project-installs.js"
 export interface CommandGuardOptions {
     // The owner's policy text, snapshotted once per turn; edits take effect on the next turn, not mid-turn.
     readonly policy: string;
-    // Mode (off/watch/on), snapshotted per turn like the policy; the hard rule applies at every setting.
+    // Mode (off/watch/on), snapshotted per turn like the policy from the owner's guardrail for `sandbox.commands`
+    // (agent/run/turn/turn-safety.ts: allow is off, ask is on); the hard rule applies at every setting.
     readonly judging: CommandJudgeMode;
     // Nobody at a composer when the turn started (automation, loop, chore). Told to the judge, which may weigh that an
     // ask waits for the owner; never a refusal.
@@ -46,11 +47,12 @@ export interface CommandGuardOptions {
     readonly steered?: (() => boolean) | undefined;
     // Whether this transport can pause for an answer; false if the runtime's own watchdog aborts a paused turn.
     readonly canPark?: boolean;
-    // The owner's action rules (SandboxSettings.actionRules), checked on every command before the safety tiers: a
-    // declared outward command they deny or hold is refused (outbound-guard.ts), on every runtime this guard serves.
-    readonly actionRules?: Readonly<Record<string, AdmissionRule>> | undefined;
-    // The outward commands the enabled extensions declare (capabilities/broker/outward-actions.ts), what the rules are read
-    // against; absent recognises none.
+    // The owner's guardrail on a declared outward command (guard/outbound-guard.ts OutwardGate), asked on every command
+    // before the safety tiers, on every runtime this guard serves: undefined lets it run, a string is the refusal (never,
+    // a queue answered at once, a declined card, the approvals queue where no card can go up). Absent asks nothing.
+    readonly outward?: OutwardCheck | undefined;
+    // The outward commands the enabled extensions declare (capabilities/broker/outward-actions.ts), what the guardrail is
+    // read against; absent recognises none.
     readonly outwardCommands?: readonly DeclaredCommand[] | undefined;
     // The turn's own signal, so a parked card settles when the turn is stopped instead of holding it open.
     readonly signal: AbortSignal;
@@ -87,6 +89,15 @@ export interface CommandGuardOptions {
     // is asked about; the drift sweep drafts the durable step from there.
     readonly onImageInstall?: ((installs: readonly ClassifiedInstall[], command: string) => void) | undefined;
 }
+
+// One declared outward command as the guardrail is asked about it: the action, the command's text, whether this runtime
+// can wait on a card, and the turn's signal.
+export type OutwardCheck = (ask: {
+    readonly call: OutboundCall;
+    readonly program: string;
+    readonly canWait: boolean;
+    readonly signal: AbortSignal;
+}) => Promise<string | undefined>;
 
 // How much of the command the card shows: long enough to identify a heredoc, short enough to stay a card.
 const SHOWN = 400;
@@ -228,8 +239,13 @@ const JUDGE_UNAVAILABLE = `The safety judge could not be reached, so this was de
 // Same posture as JUDGE_UNAVAILABLE, worded differently since `off` is a choice, not a fault.
 const JUDGE_OFF = `The safety judge is turned off, so this was decided by the standing rule alone.`;
 
-// Same posture again: judge is on but no model is set for it, a choice rather than a fault.
-const JUDGE_UNSET = `No model is set for the safety judge, so this was decided by the standing rule alone.`;
+// The judge is on but no model is set for it. (2026-12-02) Asked, not allowed: the judge's models are read from
+// settings.json, which an agent can write, so emptying them once turned the owner's `sandbox.commands: ask` into allow.
+const JUDGE_UNSET = `No model is set for the safety judge, so this is asked about rather than run unjudged.`;
+
+// The verdict that stands in for a judge that gave none, here and for a device command (hosts/host-command-guard.ts).
+export const unjudgedVerdict = (error: unknown): SafetyVerdict =>
+    error instanceof RoleModelUnsetError ? { decision: "ask", sentence: JUDGE_UNSET } : { decision: "allow", sentence: JUDGE_UNAVAILABLE };
 
 // Keeps the line an Always answer accepted, when the judge proposed one and this gate has somewhere to put it. The yes to
 // the command stands whether or not the line sticks, so a failure is reported to the one who wired the callback instead of
@@ -245,10 +261,14 @@ const keepLine = async (options: CommandGuardOptions, line: string | undefined, 
     }
 };
 
-// The owner's action rules on one command, asked first in every consult: a refusal for an outbound send they deny or
-// hold, else undefined.
-const outboundOutcome = (options: CommandGuardOptions, program: string): GuardOutcome | undefined => {
-    const reason = options.actionRules === undefined ? undefined : outboundRefusal(options.actionRules, program, options.outwardCommands ?? []);
+// The owner's guardrail on one command, asked first in every consult: a refusal for a declared outward send it does not
+// let run now, else undefined.
+const outboundOutcome = async (options: CommandGuardOptions, program: string): Promise<GuardOutcome | undefined> => {
+    const call = options.outward === undefined ? undefined : outboundCallOf(program, options.outwardCommands ?? []);
+    if (call === undefined || options.outward === undefined) {
+        return undefined;
+    }
+    const reason = await options.outward({ call, program, canWait: options.canPark !== false, signal: options.signal });
     return reason === undefined ? undefined : { allow: false, reason };
 };
 
@@ -319,14 +339,12 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             ...(outsideSource === undefined ? {} : { outsideSource }),
             ...(options.machine === undefined ? {} : { machine: options.machine }),
         };
-        // Tier 2: an unreachable judge leaves the hard rule standing and allows the rest; `off` never asks at all.
+        // Tier 2: an unreachable judge leaves the hard rule standing and allows the rest, one with no model asks, and
+        // `off` never asks at all.
         const verdict: SafetyVerdict =
             options.judging === "off"
                 ? { decision: "allow", sentence: JUDGE_OFF }
-                : await askJudge(program, facts).catch((error: unknown): SafetyVerdict => ({
-                      decision: "allow",
-                      sentence: error instanceof RoleModelUnsetError ? JUDGE_UNSET : JUDGE_UNAVAILABLE,
-                  }));
+                : await askJudge(program, facts).catch(unjudgedVerdict);
         // What's enforced, not what was said: only `on` obeys the verdict; `off` and `watch` never do.
         const enforced = options.judging === "on" ? verdict.decision : "allow";
         // The hard rule can only make a verdict stricter, never looser: allow becomes ask, refuse stays refuse.
@@ -406,7 +424,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
     return {
         enforcing: true,
         async *consult(program, subject, where) {
-            const installed = outboundOutcome(options, program) ?? mainLineOutcome(context, program) ?? (yield* installTier(program, subject, where));
+            const installed = (await outboundOutcome(options, program)) ?? mainLineOutcome(context, program) ?? (yield* installTier(program, subject, where));
             if (installed?.allow === false) {
                 return installed;
             }

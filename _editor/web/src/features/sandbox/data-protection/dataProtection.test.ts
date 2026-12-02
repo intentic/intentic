@@ -64,7 +64,7 @@ it(`files each recommendation under the protection it switches`, () => {
     expect(measureOfItem(item(`productAnalytics`, `analytics`))).toBe(`product-analytics`);
     expect(measureOfItem(item(`aiNotice.show`, `notice`))).toBe(`ai-notice`);
     expect(measureOfItem(item(`actionRules.slack.message.send`, `actions`))).toBe(`action-rules`);
-    expect(measureOfItem(item(`admission.webchat`, `admission`))).toBe(`admission`);
+    expect(measureOfItem(item(`admission.strangers`, `admission`))).toBe(`admission`);
     expect(measureOfItem(item(`commandJudge`, `judge`))).toBe(`command-judge`);
 });
 
@@ -159,7 +159,8 @@ it(`words a retention of zero as forever, a switch as on or off, and no rule as 
 
 it(`names an action rule by its action and service`, () => {
     expect(presetLabel(item(`actionRules.slack.message.send`, `actions`))).toBe(`Sending messages on Slack`);
-    expect(presetLabel(item(`actionRules.agents.spawn`, `actions`))).toBe(`Starting more agents`);
+    expect(presetLabel(item(`actionRules.agents.spawn`, `actions`))).toBe(`Starting more agents after outside content`);
+    expect(presetLabel(item(`admission.strangers`, `admission`))).toBe(`Work started by a stranger (a website visitor, a bug report, another sandbox's contact request)`);
     expect(presetLabel(item(`privacy.mode`, `privacy`))).toBe(`Privacy shield`);
 });
 

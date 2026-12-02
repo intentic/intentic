@@ -7,6 +7,7 @@ import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import type { PersistedAgent } from "../../conversations/registry/agents-store.js";
 import { automationConfig } from "../../harness/route-stores.testing.js";
 import { sqliteTurnJournal } from "../../store/journals/turn-journal.js";
@@ -48,6 +49,7 @@ const fakeServices = (root: string, registry: readonly PersistedAgent[] = [], pu
         events: createDomainEvents(() => {}),
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        guardrails: guardrailsAt(),
         heldWakes: fileHeldWakesStore(join(root, "history")),
         scheduleCoverage: fileScheduleCoverageStore(join(root, "automation-schedule.json")),
         turnJournal: sqliteTurnJournal(openConversationsDb(conversationsDbPath(root))),

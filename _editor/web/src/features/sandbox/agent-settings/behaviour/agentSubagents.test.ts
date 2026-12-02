@@ -1,5 +1,5 @@
 // The three subagent ceilings, each writing its own key, and the line that says where spawning itself is decided:
-// Guardrails, which also says here when it is refused, since that leaves the ceilings bounding only in-process subagents.
+// Guardrails, whose answer for a spawn after outside content is said here in the words its picker uses.
 import "@intentic/testing/dom";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import PrimeVue from "primevue/config";
@@ -13,6 +13,12 @@ const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
 const patch = jest.fn((fields: Partial<SandboxSettings>) => {
     settings.value = { ...settings.value, ...fields };
 });
+
+// What the guardrails answer for a spawn after outside content; undefined while their document is unread.
+const afterOutside = ref<`allow` | `ask` | `never` | undefined>(`allow`);
+jest.mock(`../../../../models/sandbox/guardrails/useGuardrails`, () => ({
+    useGuardrails: () => ({ decide: () => (afterOutside.value === undefined ? undefined : { rule: afterOutside.value, source: `posture` }) }),
+}));
 
 jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
     useSandboxSettings: () => ({ settings, patch, dropped: ref(undefined), error: ref(undefined), isLoading: ref(false), save: { mutate: patch } }),
@@ -51,6 +57,7 @@ afterEach(() => {
     app = undefined;
     document.body.innerHTML = ``;
     settings.value = SandboxSettingsSchema.parse({});
+    afterOutside.value = `allow`;
     patch.mockClear();
 });
 
@@ -99,21 +106,22 @@ test("a ceiling writes its own key and nothing else", async () => {
     expect(patch).toHaveBeenCalledWith({ subagentsAtOnce: 5 });
 });
 
-// Refusing the spawn door leaves the runtime's own Agent tool, which the same ceilings still bound.
-test("says the ceilings bound only in-process subagents while spawning is refused", async () => {
-    settings.value = { ...settings.value, actionRules: { "agents.spawn": `deny` } };
+// Read off the guardrails document, never settings.json's `actionRules`, which no longer decides it.
+test("says what a spawn after outside content answers, in Guardrails' own word for it", async () => {
+    afterOutside.value = `never`;
+    settings.value = { ...settings.value, actionRules: { "agents.spawn": `allow` } };
     const host = mount();
     await nextTick();
 
-    expect(host.textContent).toContain(`the limits below bound only the subagents a runtime starts in-process`);
+    expect(host.textContent).toContain(`After outside content: Never`);
 });
 
-test("says nothing of the kind while spawning runs", async () => {
+test("says nothing of it while the guardrails are unread", async () => {
+    afterOutside.value = undefined;
     const host = mount();
     await nextTick();
 
-    expect(settings.value.actionRules[`agents.spawn`]).toBeUndefined();
-    expect(host.textContent).not.toContain(`bound only`);
+    expect(host.textContent).not.toContain(`After outside content`);
 });
 
 // 2026-10-20: ten children went onto one account at once and stopped together. The plan is always on (its switch was

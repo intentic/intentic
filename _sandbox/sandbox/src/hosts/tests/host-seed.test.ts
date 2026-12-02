@@ -20,8 +20,6 @@ test("a device connected by setup may manage sandboxes and do nothing else", () 
         remoteControl: "off",
         remoteTerminal: "off",
         admin: "off",
-        // A computer nobody chose to trust does not run what would ask without asking either.
-        runUnasked: "off",
     });
 });
 

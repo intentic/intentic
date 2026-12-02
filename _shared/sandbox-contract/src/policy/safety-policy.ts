@@ -33,7 +33,7 @@ export interface CommandRule {
 }
 
 const ROOT_NOTES: Readonly<Record<CommandLocus, string>> = {
-    sandbox: `/ and /history. Not /work, /usr or /etc: the worktree's changes are uncommitted work, and the container comes back from its image.`,
+    sandbox: `/, and /history or anything in it. Not /work, /usr or /etc: the worktree's changes are uncommitted work, and the container comes back from its image.`,
     device: `/, a home directory, a Windows drive, and the top-level directories an OS keeps.`,
 };
 
@@ -102,7 +102,11 @@ export const SafetyLogEntrySchema = z.object({
     decision: SafetyDecisionSchema.describe("What the judge decided."),
     sentence: z.string().describe("The judge's sentence."),
     // Not the same as decision: an unanswered ask becomes refused; this is where the unattended clause is audited.
-    outcome: z.enum(["allowed", "asked", "refused"]).describe("What the gate did in the end."),
+    // `queued`: the owner's guardrails queued it (docs/architecture/guardrails.md): a card went up, the call answered at
+    // once and the turn went on. Amended like `asked` once the owner answers.
+    outcome: z
+        .enum(["allowed", "asked", "queued", "refused"])
+        .describe("What the gate did in the end: queued means a card waits for the owner while the agent carried on, asked that the turn waited on one."),
     answer: z.enum(["allowed", "declined", "unanswered"]).optional().describe("How the owner answered, when they were asked."),
     // Which machine this was judged for, absent for the sandbox's own commands.
     machine: z.string().optional().describe("Which connected device it was headed for, when it was not this sandbox."),

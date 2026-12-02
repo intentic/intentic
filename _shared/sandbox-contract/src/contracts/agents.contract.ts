@@ -217,9 +217,11 @@ export const agentsContract = {
             path: "/agents/{id}/proceed",
             summary: "Whether this conversation proceeds without asking for a go-ahead",
             description:
-                "Overrides the sandbox-wide `proceedWithoutAsking` for one conversation and the subagents it starts; clear it to follow the conversation that started it, or the sandbox, again. On, its turns are told to carry on with their own recommendation and to stop only before something destructive or outward-facing.",
+                "Overrides the guardrails' `agents.questions` (Comfort proceeds, Secure asks) for one conversation and the subagents it starts; clear it to follow the conversation that started it, or the guardrails, again. On, its turns are told to carry on with their own recommendation and to stop only before something destructive or outward-facing.",
         })
-        .meta({ floor: "collaborator" })
+        // A person's answer over the owner's guardrails, so never a panel process's or an extension's: code in a repository
+        // could otherwise turn Secure's questions off for the conversation working in it.
+        .meta({ floor: "collaborator", panel: false, extension: false })
         .input(AgentProceedSchema)
         .output(AgentSummarySchema),
     // Never a program's, a panel's or a remote control's: a mark an agent could put on its own conversation would let it
@@ -232,7 +234,7 @@ export const agentsContract = {
             description:
                 "Marks conversations, or takes their mark off, several at once. While a conversation is marked, every permission card raised in it or in a subagent it starts is approved the moment it is raised, cards already waiting included, the owner's hard rules on the sandbox and on their computers too. A card whose consequence reaches other conversations (restarting the sandbox) and one addressed to a named person still wait, and nothing the owner's policy refuses is allowed. Listed and taken back under Access ▸ Allowed too.",
         })
-        .meta({ floor: "maintainer", control: "never", panel: false })
+        .meta({ floor: "maintainer", control: "never", panel: false, extension: false })
         .input(AgentAutoApproveSchema)
         .output(z.object({ agents: z.array(AgentSummarySchema).describe("Each conversation named, as its card reads with the mark on or off.") })),
     // Legal for a workspace conversation too, and only between turns in effect: a turn starting ends the hold.

@@ -9,7 +9,8 @@ passes does anything happen: a new agent, an existing conversation continued, or
 role each wears is in `roles-and-models.md`; how their runs share one card on the board is in `agents-board.md`.
 
 Propose automations yourself with `automations propose`: a scheduled watch (below), or a listener that wakes when
-something arrives through a connection. The owner approves a proposal on a card. Never write `automations.json`
+something arrives through a connection. The owner approves a proposal on a card, or under their Comfort guardrails it
+is switched on at once without one, recorded as the guardrails' yes. Never write `automations.json`
 yourself, and never send the owner to the Automations view to build one you could have proposed.
 
 **Reacting to what arrives (mail, chat, CI).** When the task is "when an email / message / run comes in, do X", propose

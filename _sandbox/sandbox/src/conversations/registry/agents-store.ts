@@ -211,7 +211,7 @@ const PosturesSchema = z.object({
     memory: RoomPolicySchema.optional(),
     memoryKill: MemoryKillPolicySchema.optional(),
     // Added 2026-11-19, optional: whether its turns proceed without asking for a go-ahead (agent/run/decide/proceed.ts);
-    // absent follows the conversation that started it, else the sandbox's `proceedWithoutAsking`.
+    // absent follows the conversation that started it, else the guardrails' `agents.questions`.
     proceed: z.boolean().optional(),
 });
 export type Postures = z.infer<typeof PosturesSchema>;

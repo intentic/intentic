@@ -26,7 +26,8 @@ const USAGE = `environment — put a tool the task needs into the sandbox image
 
   environment propose <tool> [--file <path> | --file -] [--why "…"] [--wait <seconds>]
                           file the RUN/ENV steps for <tool> and ask the owner, on a card in this chat, to approve
-                          them. Reads ${DRAFTS}/<tool>.Dockerfile by default, another file with --file, or
+                          them (under the owner's Comfort guardrails, \`guardrails\`, approved at once, without a
+                          card, and rebuilt in once no agent is mid-turn where restarts are allowed too). Reads ${DRAFTS}/<tool>.Dockerfile by default, another file with --file, or
                           stdin with --file -. Only RUN and ENV lines; mount the build caches (the environment skill
                           has the shapes).
   environment propose <pack> --pack [--why "…"] [--wait <seconds>]

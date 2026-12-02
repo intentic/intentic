@@ -11,11 +11,12 @@ import { UTC } from "@intentic/sandbox-contract/time/zone";
 import { WORKSPACE_ROOT_EXCLUDE_ENV } from "@intentic/sandbox-contract/policy/shell/workspace-root-exclude";
 import { unstubbed } from "@intentic/testing";
 import { advanceTimersByTimeAsync, SETTLES, waitFor } from "@intentic/testing/bun";
-import type { z } from "zod";
 import { type JournalEntry, sqliteTurnJournal } from "../store/journals/turn-journal.js";
 import { conversationsDbPath, openConversationsDb } from "../store/conversations-db.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import type { Services } from "../composition.js";
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { automationConfig, automationRecord } from "../harness/route-stores.testing.js";
 import { fileHeldWakesStore } from "./held-wakes-store.js";
 import { interruptedFiresInFlight } from "./fire-resume.js";
@@ -41,11 +42,14 @@ import { opt } from "../opt.js";
 // entries (mutated in place); the journal is real, since its in-flight entry is asserted on.
 const fakeServices = (
     root: string,
-    settings: z.input<typeof SandboxSettingsSchema> = {},
+    // As settings.json holds it, parsed as the store parses it: a key from before a release is dropped there too.
+    settings: unknown = {},
     live: string[] = [],
     registry: readonly PersistedAgent[] = [],
     // Where the image's extensions are baked; none unless a test bakes one.
     extensionsDir = "",
+    // The owner's guardrails (a stranger's floor is `outside.strangers`): Comfort unless a test sets its own.
+    guardrails: Partial<Guardrails> = {},
 ): Services => {
     const services: Services = unstubbed<Services>("services", {
         agents: unstubbed<Services["agents"]>("agents", {
@@ -64,6 +68,7 @@ const fakeServices = (
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
             get: async () => SandboxSettingsSchema.parse(settings),
         }),
+        guardrails: guardrailsAt(guardrails),
         heldWakes: fileHeldWakesStore(join(root, "history")),
         // The automation inboxes (durable/inbox-store.ts) live beside the holds.
         // No extension installed unless a test bakes one: a listener wake's admission floor reads its declaration off the
@@ -1043,7 +1048,7 @@ test("the website visitor's floor keys off the Visitor chat's declared source: a
         /^wake:door\n\n--- Event payload ---\n<untrusted-content source="webchat" id="([0-9a-f]{16})">\nhi\n<\/untrusted-content id="\1">$/,
     );
 
-    const heldServices = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), { admission: { webchat: "hold" } }, [], [], baked);
+    const heldServices = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), {}, [], [], baked, { useCases: { "outside.strangers": "ask" } });
     await heldServices.automations.upsert(
         automationConfig("door", { trigger: { kind: "listener", provider: "webchat", allowedOrigins: ["https://a.example"] } }),
     );
@@ -1052,6 +1057,34 @@ test("the website visitor's floor keys off the Visitor chat's declared source: a
     await fireAutomation(drivenBy(heldServices, fakeWake(heldPrompts)), heldRecord, { payload: "hi" });
     expect(heldPrompts).toEqual([]);
     expect((await heldServices.heldWakes.list())[0]?.automationId).toBe("door");
+});
+
+// A stranger's floor is the owner's guardrail for `outside.strangers` (docs/architecture/guardrails.md): Comfort lets the
+// visitor in, Secure holds them for a person, never refuses them. settings.json's `admission.webchat`, which an agent can
+// write, is no longer read in either direction.
+test("a website visitor's wake follows the owner's guardrail, never settings.json's admission.webchat", async () => {
+    const baked = await bakedVisitorChat();
+    const door = automationConfig("door", { trigger: { kind: "listener", provider: "webchat", allowedOrigins: ["https://a.example"] } });
+    const fired = async (settings: unknown, guardrails: Partial<Guardrails>) => {
+        const services = fakeServices(mkdtempSync(join(tmpdir(), "sched-")), settings, [], [], baked, guardrails);
+        await services.automations.upsert(door);
+        const prompts: string[] = [];
+        const record = await services.automations.get("door");
+        if (record === undefined) {
+            throw new Error("the door automation was not saved");
+        }
+        await fireAutomation(drivenBy(services, fakeWake(prompts)), record, { payload: "hi" });
+        return { prompts, held: await services.heldWakes.list(), run: (await services.automations.get("door"))?.runs[0] };
+    };
+    const comfort = await fired({ admission: { webchat: "deny" } }, {});
+    expect(comfort.prompts).toHaveLength(1);
+    const secure = await fired({ admission: { webchat: "allow" } }, { posture: "secure" });
+    expect(secure.prompts).toEqual([]);
+    expect(secure.held[0]?.automationId).toBe("door");
+    const never = await fired({}, { useCases: { "outside.strangers": "never" } });
+    expect(never.prompts).toEqual([]);
+    expect(never.held).toEqual([]);
+    expect(never.run?.detail).toBe("webchat sessions are refused by the owner's guardrails");
 });
 
 // Wake that blocks until released, so a second fire can arrive mid-run; `started` resolves once the wake is actually

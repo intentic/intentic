@@ -218,13 +218,16 @@ flowchart LR
   own address (`HubTab.parts`, `workbench/hub/HubLayout.vue`); every one is still a palette destination by name. They
   hold what the whole box does with what passes through it, each a page that sets it: Data protection (below), Privacy
   shield (`features/sandbox/privacy-shield/`: the shield, its trusted providers, and Intentic's product analytics),
-  Guardrails (`features/sandbox/guardrails/`: the command judge, its policy, project installs, then per service whether
-  an outward action runs, asks first or is refused, `settings.actionRules`, over the actions the enabled extensions
-  declare as the daemon serves them, `settings.outwardActions`, or an older daemon's fixed list, and whether work
-  started from outside may run, `settings.admission`) and Retention (`features/sandbox/retention/`: every record's period, the audit trail's
+  Guardrails (`features/sandbox/guardrails/`: the guardrail posture, Comfort or Secure, and how many answers differ from
+  it, then every use case grouped by the question a reader brings, from in the sandbox to money, each following the
+  posture or set on its own, through the `guardrails.*` routes ([guardrails.md](../../docs/architecture/guardrails.md));
+  the policy the safety judge reads while commands ask; per service an answer for its outward actions, the item
+  `outward.actions:<service>.*`, over the actions the enabled extensions declare as the daemon serves them,
+  `settings.outwardActions`, or an older daemon's fixed list, with a stricter `settings.actionRules` key still said;
+  whether work the owner's own setup starts may run, `settings.admission`; and the payment cap) and Retention (`features/sandbox/retention/`: every record's period, the audit trail's
   included, then the rest of how the audit trail is kept, `settings.audit`: whether reads are recorded, a forward
   address and the stored secret sent with it). A setting about one thing stays with that thing (a gate on Secrets, a
-  tier on Access). An organisation's Agent lock holds the three that write settings (`organisations/useOrgPolicy.ts`),
+  tier on Access, a secret's or a computer's own guardrail answer on its row or card). An organisation's Agent lock holds the three that write settings (`organisations/useOrgPolicy.ts`),
   as the daemon files their routes under it. Activity is what happened (`features/sandbox/activity/`, `?section=`): the
   Activity extension's turns, drawn inside it as the one view `intentic.activity` may fill under that name, then every
   command the judge checked and every request the shield handled, which stay when the extension is switched off, then

@@ -142,17 +142,18 @@ on each spawn, and one that names neither runs on the parent's own; no setting p
 on model X", written into `AGENTS.md` or the role's `PROMPT.md`, is followed by the model, not enforced. What is
 enforced:
 
-- **Spawn subagents** on Sandbox ▸ Guardrails: **Default** (runs, asks after outside content), **Always
-  allow**, **Ask me**, **Never** (`actionRules["agents.spawn"]` in settings.json). The same group sets, per
-  connected service, whether sending a message or an office act runs, asks first or is refused (the other
-  `actionRules` keys), and the group below it whether work started from outside may run (`admission`). A per-provider key,
-  `actionRules["agents.spawn.<provider>"]` set to `deny` or `hold`, wins over the general one: that is how a
-  provider is refused for subagents.
-- With **Ask me**, every start raises a card, **Start a subagent on <provider>?**, naming what the child runs on;
-  the owner can re-point the start to another model before allowing it.
+- A start is only ever held once the parent's turn has taken in outside content (a web chat, a fetched page,
+  another conversation's message). Then the owner's guardrails decide, per provider (`agents.spawnAfterOutside` on
+  Sandbox ▸ Guardrails, the owner's alone): allow runs it, ask holds it, never refuses it; an answer set for one
+  provider wins over the use case's, which is how a provider is refused for subagents after outside content. Comfort
+  allows; Secure asks. The same page decides whether sending a message or an office act runs, is queued or is refused
+  (`outward.actions`, per `<provider>.<type>`), and whether a session a stranger starts may run (`outside.strangers`).
+  `guardrails` prints what each answers now. settings.json `actionRules["agents.spawn"]` is gone.
+- Where it asks, the start raises a card, **Start a subagent on <provider>?**, naming what the child runs on; the
+  owner can re-point the start to another model before allowing it.
 - **Subagents at once**, **Subagents per conversation** and **Nesting depth** cap how many; they also bound the
   subagents a runtime starts in-process (Claude Code's own Agent tool), which run inside the parent's turn and
-  which the spawn rule does not cover. A spawn past **Subagents at once** waits as pending and starts by itself when
+  which the spawn guardrail does not cover. A spawn past **Subagents at once** waits as pending and starts by itself when
   one of the parent's children ends; past **Subagents per conversation** it is refused, a count that survives a
   restart. All three sit under **Advanced**: free memory and the allowance plan already hold spawned subagents back,
   so the width binds mostly on pay-per-token accounts and the in-process ones.

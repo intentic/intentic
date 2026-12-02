@@ -28,6 +28,7 @@ import { createDomainEvents } from "../seams/domain-events.js";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { subscribeCiFeed } from "../seams/ci-feed-bus.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 
 // The push half, recorded rather than fed to a live /events feed: subscribing for real would start the runtime
 // sampler (tmux, procfs) for a fact these tests state in one line.
@@ -93,6 +94,8 @@ const harness = async (
         ciStore,
         // What a wake reads of the sandbox's settings: its defaults.
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        // The owner's guardrails as a fresh sandbox has them (Comfort): a CI wake's gate reads `outside.strangers`.
+        guardrails: guardrailsAt(),
         ciRuns: createRunsCache(60_000),
         threadSessions: fileThreadSessionsStore(join(root, `${STATE_DIR}`, "records", "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),
@@ -337,6 +340,8 @@ test("a gitlab delivery authenticates by token echo and normalizes the Pipeline 
         config: unstubbed<Services["config"]>("config", { historyRoot: join(root, "history") }),
         ciStore: fileCiStore(join(root, `${STATE_DIR}`, "secrets", "ci.json")),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        // The owner's guardrails as a fresh sandbox has them (Comfort): a CI wake's gate reads `outside.strangers`.
+        guardrails: guardrailsAt(),
         ciRuns: createRunsCache(60_000),
         threadSessions: fileThreadSessionsStore(join(root, `${STATE_DIR}`, "records", "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, `${STATE_DIR}`, "records", "senders.json")),

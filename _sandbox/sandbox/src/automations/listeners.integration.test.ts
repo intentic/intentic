@@ -11,6 +11,7 @@ import { fileCapabilitiesStore } from "../capabilities/capabilities-store.js";
 import { sqliteTurnJournal } from "../store/journals/turn-journal.js";
 import { conversationsDbPath, openConversationsDb } from "../store/conversations-db.js";
 import type { Services } from "../composition.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { CHANNEL_SESSION_TTL_MS, fileThreadSessionsStore, THREAD_SESSION_TTL_MS } from "../sessions/thread-sessions.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
 import { threadKey } from "../seams/thread-key.js";
@@ -39,6 +40,7 @@ const fakeServices = (root: string, settings: z.input<typeof SandboxSettingsSche
         events: createDomainEvents(() => {}),
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse(settings) }),
+        guardrails: guardrailsAt(),
         capabilities: fileCapabilitiesStore(join(root, "capabilities.json")),
         threadSessions: fileThreadSessionsStore(join(root, "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, "senders.json")),

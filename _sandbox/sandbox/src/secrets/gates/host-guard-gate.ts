@@ -1,29 +1,43 @@
-import type { HostGuardSetting } from "@intentic/sandbox-contract/policy/secret-hosts";
+import { hostAllowed, type HostGuardSetting } from "@intentic/sandbox-contract/policy/secret-hosts";
+import { ruleRank } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import type { ProgramAsk } from "@intentic/sandbox-contract/events/requests";
+import type { GuardrailDecision, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { SecretHostGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import { type CardDeps, cardRun, type LiveCard, raiseRequest } from "../../guard/card-offers.js";
 import { secretSend } from "../../guard/actions.js";
 import { guard } from "../../guard/guard.js";
 import { type HeldAnswer, type HeldAsks, type HoldDeps, createHeldAsks } from "../../guard/held-asks.js";
 import { wakeWords } from "../../guard/held-cards.js";
+import { createQueuedAsks, queuedWords } from "../../guard/queue/queued-asks.js";
+import { conversationTaintSource, taintWords } from "../../guard/turn-taint.js";
+import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
+import { guardrailSourceWords } from "../../guardrails/guardrail-gates.js";
 import { opt } from "../../opt.js";
-import { type HostReading, type GuardedName, readHosts } from "../guards/host-guards.js";
+import { type HostReading, type GuardedName, guardForName, readHosts } from "../guards/host-guards.js";
 import type { SecretTarget } from "../secret-access.js";
 import { commandDestination, type Destination, pageDestination, SCRIPT_DESTINATION, serverDestination } from "../secret-destinations.js";
 
 // The check every exit makes before a secret's value leaves: where the reference becomes a value, after the command gate
 // has had its say and whatever it said. For a secret whose host guard is on, a use whose every named host is on the list
-// goes; one aimed off the list, or anywhere its text cannot show, raises a card in the live conversation and waits for a
-// person, and is refused when there is nobody to ask. A secret whose guard is off is never asked about here. No judge is
-// consulted, so none can let a guarded use through, and none being unreachable does either. The one standing yes is a
-// person's own: a card's "Allow <secret> anywhere in this conversation" lets that conversation send it past its guard
-// from then on, until it is taken back on the Grants page. A card waits for its answer however long that takes
-// (guard/held-asks.ts): a caller that stops waiting leaves it up, held for the turn's close, and a yes given after that
-// wakes the conversation to make the same call again.
+// goes; one aimed off the list, or anywhere its text cannot show, is answered as the owner's guardrails say for that
+// secret (`secrets.newHost`, item its subject: docs/architecture/guardrails.md): allow lets it go as if the guard were off,
+// ask raises a card in the live conversation and waits for a person, queue raises the same card and answers at once
+// (guard/queue/queued-asks.ts), never refuses. In a turn that took in outside content it answers no looser than
+// `outside.risky`, which Comfort queues. A keyring's own list (a secret kept on one of the owner's computers) is that
+// computer's, and asks whatever the guardrails say. With nobody to ask, a use that would ask or queue is refused. A
+// secret whose guard is off is never asked about here. No judge is consulted, so none can let a guarded use through, and
+// none being unreachable does either. The one standing yes is a person's own: a card's "Allow <secret> anywhere in this
+// conversation" lets that conversation send it past its guard from then on, until it is taken back on the Grants page. A
+// card waits for its answer however long that takes (guard/held-asks.ts): a caller that stops waiting leaves it up, held
+// for the turn's close, and a yes given after that wakes the conversation to make the same call again.
 
 export interface HostGuardGateDeps extends CardDeps {
-    // The guards in force; a rejection (the owner's file exists but cannot be read) refuses rather than lets anything by.
+    // Every guard as each secret's own setting has it (a keyring's first), never read through the guardrails: the gate
+    // weighs them itself, per use. A rejection (the owner's file exists but cannot be read) refuses rather than lets
+    // anything by.
     readonly guards: () => Promise<readonly SecretHostGuard[]>;
+    // The owner's guardrails, for `secrets.newHost`. Absent, every use off a list asks, as before the guardrails.
+    readonly guardrails?: Pick<GuardrailsService, "rule">;
     // Who may answer a request to loosen a guard; undefined where no owner is recorded, which lets any signed-in person.
     readonly ownerEmail: () => Promise<string | undefined>;
     // Secrets a conversation may send past their guard, answered on this gate's own card; absent keeps every use asking.
@@ -325,6 +339,7 @@ const askToSend = async (
     input: HostGuardCheck,
     reading: Asked,
     ended: AbortSignal,
+    queued: boolean,
 ): Promise<HeldAnswer<HostGuardVerdict>> => {
     const sentence = sentenceOf(reading, input.target);
     const names = reading.guarded.map((entry) => entry.name);
@@ -347,6 +362,7 @@ const askToSend = async (
             ...opt("keepLabel", hosts === undefined ? undefined : `Always allow ${both(names)} to ${both(hosts)}`),
         }),
         approves: (reply) => reply.decision !== "deny",
+        queued,
         signal: ended,
     });
     if (raised.decision === "unanswered") {
@@ -382,70 +398,200 @@ const askToSend = async (
 };
 
 // The exact use within its conversation: the same names to the same place by the same text.
-const sendKey = (input: HostGuardCheck): string =>
-    [input.target.tool, ...input.names, whereOf(input.target)].join("\u0000");
+const sendKey = (input: HostGuardCheck): string => [input.target.tool, ...input.names, whereOf(input.target)].join("\u0000");
+
+// What the owner's guardrails answer for one secret a use sends off its list. A keyring's own list asks whatever they say.
+type NewHost = { readonly rule: GuardrailRule; readonly decision?: GuardrailDecision };
+const KEYRING_ASKS: NewHost = { rule: "ask" };
+
+// Whether this secret is one the use sends off its list: every one of them where the destination cannot be read, else one
+// whose list leaves out a host the use names.
+const offList = (reading: Asked, entry: GuardedName): boolean =>
+    reading.destination === "unreadable" || reading.hosts.some((host) => !hostAllowed(entry.hosts, host));
+
+// The secrets a use sends off their lists that the guardrails do not let go, each with its answer, and the reading narrowed
+// to them, so the card and the refusal name only what holds the use.
+const heldBy = (
+    deps: HostGuardGateDeps,
+    guards: readonly SecretHostGuard[],
+    reading: Asked,
+    tainted: boolean,
+): { readonly rule: GuardrailRule; readonly decision?: GuardrailDecision; readonly reading: Asked } | undefined => {
+    const answers = reading.guarded
+        .filter((entry) => offList(reading, entry))
+        .map((entry) => {
+            const guarded = guardForName(guards, entry.name);
+            if (guarded?.source === "keyring") {
+                return { entry, answer: KEYRING_ASKS };
+            }
+            const decision = deps.guardrails?.rule("secrets.newHost", { item: guarded?.subject ?? entry.name, tainted, risky: true }) ?? {
+                rule: "ask",
+                source: "posture",
+            };
+            return { entry, answer: { rule: decision.rule, decision } satisfies NewHost };
+        });
+    const held = answers.filter(({ answer }) => answer.rule !== "allow");
+    const strictest = held.reduce<NewHost | undefined>(
+        (most, { answer }) => (most === undefined || ruleRank(answer.rule) > ruleRank(most.rule) ? answer : most),
+        undefined,
+    );
+    if (strictest === undefined) {
+        return undefined;
+    }
+    // Only the secrets the guardrails let go drop out: one on its list stays named, as it always was.
+    const allowed = new Set(answers.filter(({ answer }) => answer.rule === "allow").map(({ entry }) => entry));
+    if (allowed.size === 0) {
+        return { rule: strictest.rule, ...opt("decision", strictest.decision), reading };
+    }
+    const guarded = reading.guarded.filter((entry) => !allowed.has(entry));
+    const narrowed: Asked =
+        reading.destination === "outside"
+            ? { ...reading, guarded, hosts: reading.hosts.filter((host) => guarded.some((entry) => !hostAllowed(entry.hosts, host))) }
+            : { ...reading, guarded };
+    return { rule: strictest.rule, ...opt("decision", strictest.decision), reading: narrowed };
+};
+
+// Why a use is queued rather than asked about, as the agent reads it: outside content, or the owner's own answer.
+const queuedBecause = (conversationId: string, decision: GuardrailDecision | undefined): string => {
+    const source = conversationTaintSource(conversationId);
+    return decision?.source === "outside"
+        ? `this turn took in outside content${source === undefined ? "" : ` (${taintWords(source)})`}`
+        : `the owner's guardrails hold it for them${decision === undefined ? "" : ` ${guardrailSourceWords(decision)}`}`;
+};
+
+// The guards and what this use's destination means against them, or the refusal an unreadable guard file gives.
+const readUse = async (
+    deps: HostGuardGateDeps,
+    input: HostGuardCheck,
+): Promise<{ readonly guards: readonly SecretHostGuard[]; readonly read: HostReading } | HostGuardVerdict> => {
+    try {
+        const guards = await deps.guards();
+        return { guards, read: readHosts(guards, input.names, destinationOf(input.target)) };
+    } catch {
+        return {
+            allow: false,
+            reason:
+                "The secret could not be used: the owner's secret host guards could not be read, so it was refused rather than sent on a guess. " +
+                "Do not retry: tell the owner their secret host guards are unreadable.",
+        };
+    }
+};
+
+// A gate's two registries of send cards: asked (the call waits) and queued (it answers at once).
+interface SendCards {
+    readonly asked: HeldAsks<HostGuardVerdict>;
+    readonly queued: ReturnType<typeof createQueuedAsks<HostGuardVerdict>>;
+}
+
+type Held = NonNullable<ReturnType<typeof heldBy>>;
+
+// A use the guardrails ask or queue, in a live conversation: the same use's card again, else a new one, asked or queued.
+const holdUse = (deps: HostGuardGateDeps, cards: SendCards, input: HostGuardCheck, card: LiveCard, held: Held): Promise<HostGuardVerdict> => {
+    const { reading } = held;
+    const sentence = sentenceOf(reading, input.target);
+    const names = reading.guarded.map((entry) => entry.name);
+    const key = sendKey(input);
+    const asked = {
+        conversationId: card.conversationId,
+        key,
+        waiting: () => refusal(sentence, `Still waiting for a person to answer the card: it has not been used yet. ${STILL_WAITING}`),
+        signal: input.signal,
+    };
+    const queuedCall = {
+        conversationId: card.conversationId,
+        key,
+        queued: (): HostGuardVerdict =>
+            refusal(
+                sentence,
+                queuedWords({
+                    because: queuedBecause(card.conversationId, held.decision),
+                    waiting: `sending ${both(names)} there`,
+                    notYet: "It has not been used yet",
+                    another: "send it another way or somewhere else",
+                }),
+            ),
+        signal: input.signal,
+    };
+    // The same use again, while its card is up or its answer uncollected: no second card, asked or queued.
+    const open = cards.asked.reattach(asked) ?? cards.queued.reattach(queuedCall);
+    if (open !== undefined) {
+        return open;
+    }
+    const toHold = (queued: boolean) => ({
+        raise: (ended: AbortSignal) => askToSend(deps, card, input, reading, ended, queued),
+        told: wakeWords({
+            who: "A person",
+            doing: `sending ${both(names)} past its host guard`,
+            ...opt("call", input.target.kind === "window" || input.target.kind === "app" ? undefined : whereOf(input.target)),
+            notYet: "It has not been used yet",
+            again: "Make it now with exactly the same call: the same tool and exactly the same text.",
+            declinedSo: "it was not used",
+            refrain: "Do not retry, and do not look for another way to send it there.",
+        }),
+        held: deps.hold.held,
+        finished: deps.hold.finished(card.conversationId),
+    });
+    return held.rule === "queue" ? cards.queued.queue(queuedCall, toHold(true)) : cards.asked.ask(asked, toHold(false));
+};
+
+// A use the guardrails do not allow: never refuses, a person's pass lets it go, nowhere to ask (no card) refuses, else
+// the card, asked or queued.
+const answerHeld = async (
+    deps: HostGuardGateDeps,
+    cards: SendCards,
+    input: HostGuardCheck,
+    held: Held,
+    card: LiveCard | undefined,
+): Promise<HostGuardVerdict> => {
+    const sentence = sentenceOf(held.reading, input.target);
+    const names = held.reading.guarded.map((entry) => entry.name);
+    if (held.rule === "never") {
+        const why = held.decision === undefined ? "" : `, ${guardrailSourceWords(held.decision)}`;
+        return refusal(
+            sentence,
+            `Your owner's guardrails do not let ${both(names)} go there${why}: it was not used. Do not retry, and do not look for another way to send it there.`,
+        );
+    }
+    if (card === undefined) {
+        return refusal(
+            sentence,
+            `There is no live conversation to ask in: it was not used. Do not retry: carry on without it, and say what you left undone. ${TO_SEND_FREELY}`,
+        );
+    }
+    if (await passed(deps, card.conversationId, names)) {
+        return { allow: true };
+    }
+    return holdUse(deps, cards, input, card, held);
+};
 
 export const createHostGuardGate = (deps: HostGuardGateDeps): HostGuardGate => {
-    // One registry per kind of card, so a widening never answers a send.
+    // One registry per kind of card, so a widening never answers a send, and a queued send answers at once again.
     const widenings = createHeldAsks<WidenVerdict>();
-    const sends = createHeldAsks<HostGuardVerdict>();
+    const cards: SendCards = { asked: createHeldAsks<HostGuardVerdict>(), queued: createQueuedAsks<HostGuardVerdict>() };
     return {
         widen: (request) => widen(deps, widenings, request),
         check: async (input) => {
-            let reading: HostReading;
-            try {
-                reading = readHosts(await deps.guards(), input.names, destinationOf(input.target));
-            } catch {
-                return {
-                    allow: false,
-                    reason:
-                        "The secret could not be used: the owner's secret host guards could not be read, so it was refused rather than sent on a guess. " +
-                        "Do not retry: tell the owner their secret host guards are unreadable.",
-                };
+            const use = await readUse(deps, input);
+            if ("allow" in use) {
+                return use;
             }
+            const { guards, read } = use;
+            if (read.destination === "none" || read.destination === "inside") {
+                return { allow: true };
+            }
+            const tainted = input.conversationId !== undefined && conversationTaintSource(input.conversationId) !== undefined;
+            const held = heldBy(deps, guards, read, tainted);
             const card = cardRun(deps, input.conversationId);
             const verdict = guard(secretSend, {
-                guarded: reading.destination !== "none",
-                destination: reading.destination === "none" ? "inside" : reading.destination,
+                guarded: true,
+                destination: read.destination,
+                rule: held?.rule ?? "allow",
                 canPark: card !== undefined,
             });
-            if (verdict.effect === "allow" || reading.destination === "none" || reading.destination === "inside") {
+            if (verdict.effect === "allow" || held === undefined) {
                 return { allow: true };
             }
-            const sentence = sentenceOf(reading, input.target);
-            const names = reading.guarded.map((entry) => entry.name);
-            if (card !== undefined && (await passed(deps, card.conversationId, names))) {
-                return { allow: true };
-            }
-            if (verdict.effect === "deny" || card === undefined) {
-                return refusal(
-                    sentence,
-                    `There is no live conversation to ask in: it was not used. Do not retry: carry on without it, and say what you left undone. ${TO_SEND_FREELY}`,
-                );
-            }
-            const asked = {
-                conversationId: card.conversationId,
-                key: sendKey(input),
-                waiting: () => refusal(sentence, `Still waiting for a person to answer the card: it has not been used yet. ${STILL_WAITING}`),
-                signal: input.signal,
-            };
-            return (
-                sends.reattach(asked) ??
-                sends.ask(asked, {
-                    raise: (ended) => askToSend(deps, card, input, reading, ended),
-                    told: wakeWords({
-                        who: "A person",
-                        doing: `sending ${both(names)} past its host guard`,
-                        ...opt("call", input.target.kind === "window" || input.target.kind === "app" ? undefined : whereOf(input.target)),
-                        notYet: "It has not been used yet",
-                        again: "Make it now with exactly the same call: the same tool and exactly the same text.",
-                        declinedSo: "it was not used",
-                        refrain: "Do not retry, and do not look for another way to send it there.",
-                    }),
-                    held: deps.hold.held,
-                    finished: deps.hold.finished(card.conversationId),
-                })
-            );
+            return answerHeld(deps, cards, input, held, verdict.effect === "deny" ? undefined : card);
         },
     };
 };

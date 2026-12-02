@@ -63,6 +63,8 @@ export interface Card<K extends AgentReply["kind"]> {
     readonly reachesOthers?: boolean;
     // Pushed to the owner's devices even while they are active in the editor, for a card they must not miss.
     readonly insist?: boolean;
+    // The owner's guardrails queued the call (guard/queue/queued-asks.ts): it answered at once, and the card log says queued.
+    readonly queued?: boolean;
     // What the card lives for; its abort settles the card unanswered instead of leaving it parked with nobody waiting.
     readonly signal?: AbortSignal;
     // A bound of the card's own, for a caller that truly cannot wait longer; none waits until it is answered or `signal`
@@ -98,6 +100,7 @@ export const raiseRequest = async <K extends AgentReply["kind"]>(
         ...opt("mayAnswer", card.mayAnswer),
         alwaysAsks,
         ...opt("reachesOthers", card.reachesOthers),
+        ...opt("queued", card.queued),
     });
     const raised = card.raised(id);
     // The card says so itself, so its Allow menu never offers a yes that would not answer it.

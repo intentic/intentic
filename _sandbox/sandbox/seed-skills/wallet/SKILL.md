@@ -1,6 +1,6 @@
 ---
 name: wallet
-description: Pay x402-payable endpoints in USDC from the sandbox wallet via the `wallet` CLI, under the owner's spending policy. Use when an API answers 402 Payment Required with an x402 challenge: check the price, then ask; the owner approves each payment outside their auto-approve band.
+description: Pay x402-payable endpoints in USDC from the sandbox wallet via the `wallet` CLI, under the owner's spending policy. Use when an API answers 402 Payment Required with an x402 challenge: check the price, then ask; the owner's guardrail for payments decides which go through unasked and which wait for their yes.
 ---
 
 # The sandbox wallet
@@ -30,11 +30,14 @@ call; use it whenever you have an expectation of what the price should be.
 ## How consent works: enforced, not promised
 
 `fetch` does not spend on your say-so. The daemon makes the request itself, parses the endpoint's own
-challenge, and checks the owner's policy: a hard per-payment ceiling, a daily cap, and host lists. Anything
-outside the owner's auto-approve band raises an **approval card in the owner's chat**: price, recipient,
-and today's meter on it, none of it quotable by you: and only their click releases the payment. One click
-covers exactly one payment. Every payment is signed as a one-transfer authorization that expires within
-minutes: a failed or refused payment spends nothing.
+challenge, and checks the owner's policy: a hard per-payment ceiling, a daily cap, and host lists. Then
+their guardrail for payments decides: under Comfort a payment up to their payment cap goes through unasked;
+one above it, or to a host off the wallet's allow list, raises an **approval card in the owner's chat**
+(price, recipient and today's meter on it, none of it quotable by you) and only their click releases it.
+Under Secure every payment gets that card. Where the guardrail queues a payment, `fetch` answers at once
+that it is queued: nothing was paid, carry on with other work, and the owner's yes wakes this conversation
+to make the same request again. One click covers exactly one payment. Every payment is signed as a
+one-transfer authorization that expires within minutes: a failed or refused payment spends nothing.
 
 What that leaves you:
 
@@ -48,11 +51,10 @@ What that leaves you:
    garbage keeps the money. Prefer endpoints the task named or well-known providers; say what you paid and
    what came back.
 
-Two things happen automatically and are worth knowing rather than working around. A turn that has read
-anything from outside (a fetched page, a stranger's message) loses the automatic-approval band for the
-rest of that turn, so every payment asks in chat however small: content you read must not be able to spend
-the owner's money quietly. And an unattended run (a schedule, a delegated turn) has nobody to answer a card,
-so it can only make payments inside that band; above it, the payment refuses and the owner reads why later.
+One thing happens automatically and is worth knowing rather than working around. A turn that has read
+anything from outside (a fetched page, a stranger's message) pays nothing unasked for the rest of that turn,
+so every payment asks in chat however small: content you read must not be able to spend the owner's money
+quietly.
 
 ## Refusals you will meet
 

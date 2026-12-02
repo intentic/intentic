@@ -282,7 +282,7 @@ const parseRm = (command: string): RmInvocation[] => {
 
 // A target that is a root vs inside one: a closed list per locus, since "root" differs per machine.
 
-// Two entries: the root itself, and /history, since no other conversation's data is recoverable here.
+// The root itself and /history, anything in which counts too (2026-12-02): no other conversation's data is recoverable here.
 const SANDBOX_ROOTS = new Set(["", HISTORY_ROOT]);
 
 // The full list: nothing on a real machine is rebuilt from an image, so every top-level OS directory counts.
@@ -328,7 +328,8 @@ const isRootTarget = (operand: string, locus: CommandLocus): boolean => {
         return locus === "device";
     }
     // Only an absolute path can be a root; a relative path is relative to a cwd this cannot know or guess.
-    return target === "" ? operand.startsWith("/") || operand.startsWith("\\") : rootsAt(locus).has(target);
+    const held = rootsAt(locus).has(target) || (locus === "sandbox" && target.startsWith(`${HISTORY_ROOT}/`));
+    return target === "" ? operand.startsWith("/") || operand.startsWith("\\") : held;
 };
 
 // Node spellings of the same deletes; recursive alone is enough, since a script has no prompt to interrupt it.

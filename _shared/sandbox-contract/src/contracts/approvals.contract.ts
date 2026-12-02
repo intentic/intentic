@@ -75,7 +75,7 @@ export const approvalsContract = {
             description:
                 "Approves exactly this set, commands and the bytes of the files they run, plugin modules included, from the next turn on. Any later change to either is a new set and asks again. Owner and maintainers only, and never through a token a program holds.",
         })
-        .meta({ panel: false, control: "never" })
+        .meta({ panel: false, control: "never", extension: false })
         .input(HookDigestParamSchema)
         .output(OkSchema),
     dismissHooks: procedure

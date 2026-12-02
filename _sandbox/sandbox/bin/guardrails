@@ -1,0 +1,120 @@
+#!/usr/bin/env node
+// The in-sandbox guardrails command: what this sandbox stops for, read-only (docs/architecture/guardrails.md). The owner
+// sets one posture, Comfort or Secure, an answer per use case and per item, and a payment cap, on Sandbox ▸ Guardrails;
+// every gate reads them itself. This prints the posture and what each use case answers now with where that answer came
+// from, so an agent can tell a queued call from a refusal and knows what will wait for a person.
+//
+// Read only, on purpose: the route's writes are the owner's or Full access's alone (guardrails.contract.ts), and the
+// agent token reaches only the read. There is no write subcommand to try, and none should be added: an agent that could
+// loosen what it stops for would make every guardrail its own.
+
+import { call, die, refusalOf } from "./needs-cli.mjs";
+
+const COMMAND = "guardrails";
+
+const USAGE = `guardrails — what this sandbox stops for, and why (read-only)
+
+  guardrails            the posture (Comfort or Secure), then every use case's answer now and where it came from
+                        (posture, the owner's answer for the use case, or for one item), then the owner's per-item answers
+  guardrails --json     the same as the daemon answers it
+
+Answers, loosest first. allow: it runs. queue: it does not run now and your turn does not wait; the call says it is
+queued for the owner, so carry on with other work and never route around it: their yes wakes this conversation to make
+the call again. ask: a card, and the call waits for the answer. never: refused.
+
+Outside all of it, always: the hard rule, steps only a person can do (pasting a value, a sign-in, a passkey), a
+credential gated to a named approver, organisation pins. In a turn that took in outside content, a secret sent off its
+host list, an outward action and a delete on an owner's computer answer no looser than outside.risky.
+
+Only the owner changes any of this, on Sandbox ▸ Guardrails. This command never writes, and no agent can.`;
+
+// What each use case governs, in the editor's order (schemas/guardrails.ts GUARDRAIL_USE_CASES); one the daemon names
+// that is not here prints by its id alone.
+const GOVERNS = {
+    "sandbox.commands": "the safety judge over flagged commands in this sandbox (allow: judge off)",
+    "sandbox.installs": "project package installs",
+    "devices.commands": "commands, app launches and typed text on the owner's computers",
+    "devices.admin": "running as administrator, where a computer's own admin switch is on",
+    "secrets.newHost": "a host-guarded secret going off its list, or where its destination cannot be read",
+    "connectors.requests": "credential-gateway rules that say ask",
+    "agents.spawnAfterOutside": "a subagent started, sent to or answered after outside content",
+    "outward.actions": "messages as the owner, posts, extension actions",
+    "outside.strangers": "sessions strangers start (web chat, issues, contact)",
+    "outside.risky": "the risky three, in a turn that took in outside content",
+    "agents.questions": "stopping to propose or to ask for a go-ahead (a conversation's own answer wins)",
+    "sandbox.restart": "restarting this sandbox, which stops other conversations' turns",
+    "capabilities.proposals": "environment, automation and AGENTS.md proposals (allow: applied without a card)",
+    "capabilities.extensions": "a workspace extension's declared powers, Claude Code hook sets",
+    "capabilities.deviceDefaults": "the switches pre-ticked when a new computer connects",
+    payments: "payments",
+};
+
+const SOURCES = {
+    item: "the owner's answer for this item",
+    useCase: "the owner's answer for this use case",
+    posture: "the posture",
+};
+
+const POSTURES = {
+    comfort: "Comfort: nothing waits for a person, except the few things only a person can do.",
+    secure: "Secure: what a gate would ask about waits for the owner on a card.",
+};
+
+const pad = (text, width) => (text.length >= width ? `${text} ` : text.padEnd(width));
+
+const main = async () => {
+    const args = process.argv.slice(2);
+    if (args.some((arg) => arg === "--help" || arg === "-h" || arg === "help")) {
+        process.stdout.write(`${USAGE}\n`);
+        process.exit(0);
+    }
+    const json = args.length === 1 && args[0] === "--json";
+    if (args.length > 0 && !json) {
+        process.stdout.write(`${COMMAND}: only the owner changes the guardrails, on Sandbox ▸ Guardrails; this command only reads them.\n\n${USAGE}\n`);
+        process.exit(2);
+    }
+    const { status, text } = await call(COMMAND, "GET", "/guardrails");
+    if (status !== 200) {
+        return die(COMMAND, refusalOf(text));
+    }
+    if (json) {
+        process.stdout.write(`${text}\n`);
+        return;
+    }
+    const view = JSON.parse(text);
+    const guardrails = view?.guardrails;
+    const effective = Array.isArray(view?.effective) ? view.effective : undefined;
+    if (guardrails === undefined || effective === undefined) {
+        return die(COMMAND, "unreadable answer from the daemon: expected the guardrails and what each use case answers");
+    }
+    const lines = [`Guardrails: ${POSTURES[guardrails.posture] ?? guardrails.posture}`];
+    if (view.unreadable === true) {
+        lines.push("The owner's guardrails could not be read, so every use case answers as Secure until the owner saves a change.");
+    }
+    lines.push("");
+    const width = Math.max(...effective.map((entry) => entry.useCase.length)) + 2;
+    for (const entry of effective) {
+        const governs = GOVERNS[entry.useCase] === undefined ? "" : ` — ${GOVERNS[entry.useCase]}`;
+        const cap = entry.useCase === "payments" && entry.rule === "allow" ? `, up to $${guardrails.paymentCapUsd} (above it, queued)` : "";
+        lines.push(`  ${pad(entry.useCase, width)}${pad(entry.rule, 7)}(${SOURCES[entry.source] ?? entry.source}${cap})${governs}`);
+    }
+    const items = Object.entries(guardrails.items ?? {});
+    lines.push("");
+    if (items.length === 0) {
+        lines.push("No answers for single items: each use case answers for all of its items.");
+    } else {
+        lines.push("The owner's answers for single items, which win over their use case:");
+        const itemWidth = Math.max(...items.map(([key]) => key.length)) + 2;
+        for (const [key, rule] of items.toSorted(([left], [right]) => left.localeCompare(right))) {
+            lines.push(`  ${pad(key, itemWidth)}${rule}`);
+        }
+    }
+    lines.push(
+        "",
+        "queue: not run now; carry on with other work and never route around it, the owner's yes wakes this conversation.",
+        "Only the owner changes these, on Sandbox ▸ Guardrails. `guardrails --help` says what each answer means.",
+    );
+    process.stdout.write(`${lines.join("\n")}\n`);
+};
+
+main().catch((error) => die(COMMAND, error?.message ?? String(error)));

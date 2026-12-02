@@ -207,7 +207,8 @@ export const listenerSegmentOf = (path: string): string | undefined => LISTENER_
 // listener names, matched as sent or as encoded and never decoded, since a provider comes from a manifest and may hold
 // anything a glob would widen on (another provider's /state hands back that provider's stored credentials); anything
 // else by `permissions.daemon`. The daemon's grant (auth/grants.ts) and the SDK's test fake both judge by this, so a
-// fake can't admit what the daemon refuses.
+// fake can't admit what the daemon refuses, save the routes the contract withholds from every extension token
+// (route-meta.ts `extension: false`), which the daemon refuses on top.
 export const extensionRouteReach = (reach: ExtensionReach, method: string, path: string): boolean => {
     if (sandboxRouteAllowed(EXTENSION_OWN_ROUTES, method, path)) {
         return true;

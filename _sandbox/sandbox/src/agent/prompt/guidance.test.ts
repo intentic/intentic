@@ -261,8 +261,8 @@ test("every runtime is told to keep a lasting rule through an approved proposal,
     }
 });
 
-// Off by default, and then every turn reads as it did before the setting; on, every runtime is told in the same words,
-// with the plan-mode sentence only where the loop has plan mode.
+// Off, every turn reads as it did before the go-ahead existed; on (Comfort's `agents.questions`, or a conversation's own
+// answer), every runtime is told in the same words, with the plan-mode sentence only where the loop has plan mode.
 test("only a turn planned with the owner's go-ahead is told to proceed without asking", () => {
     expect(guidanceBlock(NOTHING_MOUNTED)).not.toContain("proceed without asking");
     expect(guidanceBlock({ ...NOTHING_MOUNTED, proceed: false })).not.toContain("proceed without asking");
@@ -274,6 +274,25 @@ test("only a turn planned with the owner's go-ahead is told to proceed without a
     expect(other).toContain("End your final message with what you decided for them");
     expect(other).not.toContain("plan mode");
     expect(guidanceBlock({ ...OTHER_MOUNTED, proceed: true, subagents: false })).not.toContain("Subagents you spawn");
+});
+
+// The guardrail posture the turn was planned under, named in the same words on every runtime; a turn that read none
+// (a fixture, an unreadable document) is told nothing about it rather than a guess.
+test("the posture in force is named with what a queued call means and who changes it", () => {
+    expect(guidanceBlock(NOTHING_MOUNTED)).not.toContain("guardrails are on");
+    for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED]) {
+        const comfort = guidanceBlock({ ...facts, posture: "comfort" });
+        expect(comfort).toContain("This sandbox's guardrails are on Comfort: nothing here waits for a person");
+        expect(comfort).toContain("propose only what you mean");
+        expect(comfort).toContain("A call answered as queued for the owner did not run: carry on with other work and never route around it");
+        expect(comfort).toContain("Only the owner changes the guardrails, on Sandbox ▸ Guardrails; `guardrails` prints them.");
+        const secure = guidanceBlock({ ...facts, posture: "secure" });
+        expect(secure).toContain("This sandbox's guardrails are on Secure: what a gate would ask about waits for the owner on a card.");
+        expect(secure).not.toContain("propose only what you mean");
+        expect(secure).toContain("Only the owner changes the guardrails");
+    }
+    // Words about the posture, never about a narrow switch the owner no longer has.
+    expect(guidanceBlock({ ...EVERYTHING_MOUNTED, posture: "comfort" })).not.toMatch(/runUnasked|Run commands without asking|host mode/);
 });
 
 // A SPAWNED CHILD: its parent briefed the task and reads its report, and no person reads along.

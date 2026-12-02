@@ -15,13 +15,10 @@ const setHosts = {
 };
 // Whether the reader runs secrets: the owner, Full access, or someone given Secrets.
 const runsSecrets = ref(true);
-// The Secrets view's switch over every guard.
-const hostMode = ref<`each` | `off`>(`each`);
 
 jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
     useCredentialGates: () => ({ runsSecrets }),
     useSecretHosts: () => ({ setHosts }),
-    useSecretHostMode: () => ({ mode: hostMode }),
 }));
 jest.mock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
 
@@ -98,15 +95,15 @@ const mount = (row: SecretRow) => {
 beforeEach(() => {
     setHosts.mutateAsync.mockClear();
     runsSecrets.value = true;
-    hostMode.value = `each`;
 });
 
-it("says a guarded secret is not asked about while every guard is off, and keeps its list", async () => {
-    hostMode.value = `off`;
+// Whether a use off the list asks, queues, goes ahead or is refused is the guardrails' answer, the fact under this one
+// (SecretNewHostRule.vue): this one never claims it asks.
+it("says only where a guarded secret goes, never what happens anywhere else", async () => {
     const { el, done } = mount(rowWith({ hosts: { guard: true, list: [`api.github.com`], source: `owner` } }));
     expect(el.textContent).toContain(`api.github.com`);
-    expect(el.textContent).toContain(`Not asked: every secret's host guard is off`);
-    expect(el.textContent).not.toContain(`Anywhere else asks first`);
+    expect(el.textContent).not.toContain(`asks first`);
+    expect(el.textContent).not.toContain(`Not asked`);
     done();
 });
 
@@ -117,7 +114,7 @@ it("reads as any host, and limits it to the hosts typed or pasted only when some
     expect(el.querySelector(`[data-popover]`)).toBeNull();
     await open();
     await choose(`Only these hosts`);
-    expect(el.textContent).toContain(`No host listed yet, so every use will ask.`);
+    expect(el.textContent).toContain(`No host listed yet, so every use counts as somewhere new.`);
     await add(`https://API.github.com/user`);
     await add(`*.githubusercontent.com`);
     expect(chips()).toEqual([`api.github.com`, `*.githubusercontent.com`]);
@@ -164,7 +161,7 @@ it("reads a connector's own guard as its hosts, says whose they are, and lets th
         rowWith({ key: `github`, kind: `capability`, status: `connected`, hosts: { guard: true, list: [`api.github.com`, `github.com`], source: `connector` } }),
     );
     expect(el.textContent).toContain(`api.github.com, github.com`);
-    expect(el.textContent).toContain(`Anywhere else asks first · set by its connector`);
+    expect(el.textContent).toContain(`Set by its connector`);
     await open();
     expect(el.textContent).toContain(`Its connector's own hosts for its service.`);
     expect(chips()).toEqual([`api.github.com`, `github.com`]);
@@ -189,10 +186,9 @@ it("limits a guard that is off to the hosts it kept, when turned back on", async
     done();
 });
 
-it("reads a guard with no host as every use asking", () => {
+it("reads a guard with no host as no host unasked", () => {
     const { el, done } = mount(rowWith({ hosts: { guard: true, list: [], source: `owner` } }));
     expect(el.textContent).toContain(`No host unasked`);
-    expect(el.textContent).toContain(`Every use asks first`);
     done();
 });
 
@@ -215,7 +211,6 @@ it("shows anyone who does not run secrets the answer as it stands, with nothing 
     runsSecrets.value = false;
     const { el, answer, done } = mount(rowWith({ hosts: { guard: true, list: [`api.github.com`], source: `owner` } }));
     expect(el.textContent).toContain(`api.github.com`);
-    expect(el.textContent).toContain(`Anywhere else asks first`);
     expect(answer()).toBeNull();
     expect(el.querySelector(`input`)).toBeNull();
     done();

@@ -18,6 +18,7 @@ import { fileSendersStore } from "../../automations/senders-store.js";
 import { fileCapabilitiesStore } from "../../capabilities/capabilities-store.js";
 import { automationConfig } from "../../harness/route-stores.testing.js";
 import type { Services } from "../../composition.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { fileThreadSessionsStore } from "../../sessions/thread-sessions.js";
 import { unstubbed } from "@intentic/testing";
 import { HELD_NOTICE, PAYLOAD_MAX } from "../../automations/fire/run-fire.js";
@@ -59,6 +60,7 @@ const fakeServices = (root: string, appends: ActivityEvent[] = []): Services =>
         extensionBackend: unstubbed<Services["extensionBackend"]>("extensionBackend", { verifyExtensionToken: (presented) => GRANTS[presented] }),
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        guardrails: guardrailsAt(),
         heldWakes: fileHeldWakesStore(join(root, "history")),
         pushSender: unstubbed<Services["pushSender"]>("pushSender", { notifyIfAway: async () => ({ delivered: 0, failed: 0 }) }),
         capabilities: fileCapabilitiesStore(join(root, "capabilities.json")),

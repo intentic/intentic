@@ -1,5 +1,6 @@
 import type { WalletConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { atomicToUsd, usdcNetworkOf, usdToAtomic } from "@intentic/sandbox-contract/x402";
+import { documentRule } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import type { Context } from "hono";
 import { cardDeps } from "../conversations/actor/card-deps.js";
 import { turnRunOf } from "../conversations/actor/conversation-holdings.js";
@@ -60,6 +61,7 @@ const createWalletRoutes = (services: Services) => ({
             });
         }
         const network = usdcNetworkOf(config.network);
+        const { guardrails } = await services.guardrails.read();
         const rows = await services.walletLedger.all();
         const spent = spentTodayAtomic(rows, Date.now(), usdToAtomic);
         const cap = usdToAtomic(config.dailyCapUsd);
@@ -73,11 +75,13 @@ const createWalletRoutes = (services: Services) => ({
             ...(balance !== undefined ? { balanceUsd: atomicToUsd(balance) } : {}),
             policy: {
                 perPaymentMaxUsd: config.perPaymentMaxUsd,
-                autoApproveUnderUsd: config.autoApproveUnderUsd,
                 dailyCapUsd: config.dailyCapUsd,
                 ...(config.allow !== undefined ? { allow: config.allow } : {}),
                 ...(config.deny !== undefined ? { deny: config.deny } : {}),
             },
+            // What decides a payment within those ceilings: the owner's guardrail for `payments` as a whole, and the cap
+            // up to which an allowed payment goes through unasked (docs/architecture/guardrails.md).
+            guardrail: { rule: documentRule(guardrails, "payments").rule, paymentCapUsd: guardrails.paymentCapUsd },
             spentTodayUsd: atomicToUsd(spent),
             remainingTodayUsd: atomicToUsd(spent >= cap ? 0n : cap - spent),
         });
@@ -99,6 +103,7 @@ const createWalletRoutes = (services: Services) => ({
                 ...cardDeps(services),
                 hold: holdDepsOf(services.heldCards, (conversationId) => turnRunOf(services.conversations, conversationId)),
                 tainted: conversationTainted,
+                guardrails: services.guardrails,
                 // Only where people sign in: a loopback daemon's replies carry nobody, and its one person answers.
                 ...(services.auth !== undefined ? { ownerEmail: services.ownerEmail } : {}),
             },

@@ -8,6 +8,8 @@ import { computed, nextTick, provide, ref, shallowRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useTrimmedDraft } from "../../../../lib/useDraft";
 import { readConnectedCatalogs, roleSources } from "../../../../models/providers/roleModel";
+import { judgeOff } from "../../../../models/sandbox/guardrails/guardrailWords";
+import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import JobChip from "./JobChip.vue";
 import { JOB_STATE, type JobNote } from "./jobState";
@@ -76,8 +78,10 @@ const makeSetup = (): void => {
 
 /* WHAT A CHIP SAYS BESIDE ITS NAME, provided to every chip on the page. */
 
-// The judge is the one job switchable off elsewhere; while off its chip says so, and it stays movable.
-const judgeOff = computed(() => settings.value?.commandJudge === `off`);
+// The judge is the one job switchable off elsewhere (Guardrails: it runs only while sandbox commands ask); while off its
+// chip says so, and it stays movable.
+const guardrails = useGuardrails();
+const judgeIsOff = computed(() => judgeOff(guardrails.served.value, guardrails.decide(`sandbox.commands`)?.rule));
 
 // The one job on this page not answered by a model list alone: Auto also reads what it is told to weigh. Explicit save,
 // and the schema's own cap (AUTO_MODEL_GUIDANCE_MAX), the one the daemon refuses past. Saved trimmed, so measured
@@ -89,7 +93,7 @@ const guidanceOpen = ref(false);
 
 provide(JOB_STATE, {
     note: (role: ModelRole): JobNote | undefined => {
-        if (role === `safety-judge` && judgeOff.value) {
+        if (role === `safety-judge` && judgeIsOff.value) {
             return { text: t(`sandbox.agentModels.notInUse`), dim: true };
         }
         if (role === `model-router` && guidanceSet.value) {
@@ -313,7 +317,7 @@ const draggedName = computed(() => {
             v-if="jobOpen !== undefined"
             :role="jobOpen.role"
             :view="view"
-            :judge-off="judgeOff"
+            :judge-off="judgeIsOff"
             :guidance-set="guidanceSet"
             @move="moveOpenJob"
             @guidance="openGuidance"

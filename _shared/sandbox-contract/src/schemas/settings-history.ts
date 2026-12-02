@@ -104,6 +104,15 @@ const roleListsIntoSetups = transform("folds modelRoles and modelDefault into se
     return { ...rest, modelSetups, roleSetups };
 });
 
+// The rules on starting a subagent (`agents.spawn`, `agents.spawn.<provider>`), which lived in the action rules' book and
+// were read by no outward action's gate.
+const isSpawnRule = (key: string): boolean => key === "agents.spawn" || key.startsWith("agents.spawn.");
+const spawnRulesRetired = transform(
+    "drops the rules on starting a subagent, replaced by the guardrails' agents.spawnAfterOutside",
+    (rules): rules is JsonObject => Object.keys(rules).some(isSpawnRule),
+    (rules): JsonObject => Object.fromEntries(Object.entries(rules).filter(([key]) => !isSpawnRule(key))),
+);
+
 const restorePointsKept = fold("carries restorePointDays into restorePointKeepDays, a stored zero taking the 30-day default", {
     from: ["restorePointDays"],
     into: "restorePointKeepDays",
@@ -187,4 +196,14 @@ export const SETTINGS_HISTORY = [
     // Planning fan-outs by allowance became the only way (2026-11-25): off, a second child started on an account that could
     // not carry it, ran its allowance out and waited for the reset anyway. `subagentReservePercent` at 0 is the loosest plan.
     ...dropAll(["subagentBudget"]),
+    // The guardrails (2026-12-02, docs/architecture/guardrails.md): what the sandbox stops for is the owner's document under
+    // the auth root, never this agent-writable file, so the settings it replaced are retired rather than carried over: the
+    // safety judge's switch (`sandbox.commands`), the project-install rule (`sandbox.installs`), proceeding without asking
+    // (`agents.questions`), the floors for what strangers start (`outside.strangers`), and the rules on subagents
+    // (`agents.spawnAfterOutside`).
+    ...dropAll(["commandJudge", "projectInstalls", "proceedWithoutAsking"]),
+    at("admission", drop("webchat")),
+    at("admission", drop("issues")),
+    at("admission", drop("contact")),
+    at("actionRules", spawnRulesRetired),
 ] as const;

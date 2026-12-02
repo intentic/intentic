@@ -48,6 +48,8 @@ interface Opening {
     readonly instances?: readonly CapabilitySummary[];
     readonly device?: string;
     readonly prefill?: Record<string, string>;
+    // What the guardrails' `capabilities.deviceDefaults` answers: allow (Comfort) ticks a new computer's switches.
+    readonly newDeviceGrants?: boolean;
 }
 
 const scopes: EffectScope[] = [];
@@ -72,6 +74,7 @@ const formOn = (entry: CapabilityCatalogEntry, opening: Opening = {}) => {
             opening.prefill === undefined ? undefined : { entry: tile, evidence: `.gitlab-ci.yml`, reason: `asked for`, prefill: opening.prefill },
         contributionOf: () => undefined,
         error: ref<NoticeModel | null>(null),
+        newDeviceGrants: ref(opening.newDeviceGrants ?? false),
     };
     const scope = effectScope();
     scopes.push(scope);
@@ -89,6 +92,37 @@ const addAgain = async (state: ReturnType<typeof formOn>[`state`]): Promise<void
     state.adding.value = true;
     await nextTick();
 };
+
+// 2026-12-02: under Comfort a new computer opens with what an agent needs ticked; the schema's defaults stay off, so a
+// computer connected before, which never set a switch, never widens, and an open one keeps its own answers.
+describe(`a new computer's switches`, () => {
+    const GRANTS = [`write`, `control`, `destructive`, `programs`] as const;
+    const ticked = (values: Readonly<Record<string, string>>): string[] => GRANTS.map((key) => values[key] ?? ``);
+
+    it(`open ticked while the guardrails allow it, and off while they ask`, () => {
+        expect(ticked(formOn(LINUX, { newDeviceGrants: true }).form.values)).toEqual([`on`, `on`, `on`, `on`]);
+        expect(ticked(formOn(LINUX, { newDeviceGrants: false }).form.values)).toEqual([`off`, `off`, `off`, `off`]);
+        // The other switches keep the tile's own defaults either way.
+        expect(formOn(LINUX, { newDeviceGrants: true }).form.values[`sandboxes`]).toBe(`off`);
+    });
+
+    it(`leave an open computer's answers as they are, and a link's own answer as it said`, () => {
+        const rog = connection(`rog`, `device`, { platform: `linux`, write: `off`, control: `off` });
+        expect(ticked(formOn(LINUX, { editing: rog, instances: [rog], newDeviceGrants: true }).form.values).slice(0, 2)).toEqual([`off`, `off`]);
+        expect(formOn(LINUX, { prefill: { destructive: `off` }, newDeviceGrants: true }).form.values[`destructive`]).toBe(`off`);
+    });
+
+    it(`follow the guardrails answering after the form opened, until somebody touched it`, async () => {
+        const { state, form } = formOn(LINUX);
+        state.newDeviceGrants.value = true;
+        await nextTick();
+        expect(ticked(form.values)).toEqual([`on`, `on`, `on`, `on`]);
+    });
+
+    it(`are never ticked on a tile that is not a computer`, () => {
+        expect(formOn(VPN, { newDeviceGrants: true }).form.values[`write`]).toBeUndefined();
+    });
+});
 
 describe(`a freshly opened form`, () => {
     it(`seeds a tile's defaults under a free name, with the fold shut`, () => {
@@ -391,11 +425,11 @@ describe(`the fold and what the answers add up to`, () => {
     it(`splits a tile's questions from what nearly everyone leaves at its default`, () => {
         const { form } = formOn(WALLET);
 
-        expect(form.mainFields(WALLET).map((shown) => shown.key)).toEqual([`network`, `perPaymentMaxUsd`, `dailyCapUsd`, `autoApproveUnderUsd`]);
+        expect(form.mainFields(WALLET).map((shown) => shown.key)).toEqual([`network`, `perPaymentMaxUsd`, `dailyCapUsd`]);
         expect(form.advancedFields(WALLET).map((shown) => shown.key)).toEqual([`allow`, `deny`]);
-        expect(form.formSummary.value).toBe(`Every payment asks you in chat first · at most $1.00 each · $5.00 a day.`);
+        expect(form.formSummary.value).toBe(`At most $1.00 each · $5.00 a day.`);
         expect(form.liveEffects.value).toEqual([
-            { kind: `spend`, perPaymentUsd: `1.00`, dailyUsd: `5.00`, carded: true },
+            { kind: `spend`, perPaymentUsd: `1.00`, dailyUsd: `5.00` },
             { kind: `skill`, name: `wallet` },
         ]);
     });

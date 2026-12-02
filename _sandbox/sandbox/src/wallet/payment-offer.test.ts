@@ -1,16 +1,17 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import type { WalletConfig } from "@intentic/sandbox-contract/schemas/capabilities";
+import { type WalletConfig, WalletConfigSchema } from "@intentic/sandbox-contract/schemas/capabilities";
 import { gatedPaidFetch, type PaidFetchRequest, type PaymentGateDeps } from "./payment-offer.js";
 import type { PaymentRow, WalletLedgerStore } from "./wallet-ledger.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { createHeldCards } from "../guard/held-cards.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 
 // Where a turn here parks its cards: one fleet's actors.
 const cards = parkedCards(memoryFleet().conversations);
 
-// Drives the payment gate end to end: a signature is requested only when policy allows it and, outside the auto-approve
-// band, a click approves it; every other path spends nothing.
+// Drives the payment gate end to end: a signature is requested only when policy allows it and, unless the owner's
+// guardrail lets it through unasked, a click approves it; every other path spends nothing.
 // The fake endpoint runs the real x402 handshake: 402 with a challenge, then 200 to the retry carrying payment.
 
 const ADDRESS = "0x857b06519E91e3A54538791bDbb0E22373e36b66";
@@ -37,11 +38,15 @@ const challengeFor = (amountAtomic: string, over: Record<string, unknown> = {}):
         ],
     });
 
+// The owner's guardrail for payments: `ask` unless a test says otherwise, so every payment raises its card and waits;
+// `allowUpTo` is Comfort's allow with the owner's cap.
+const ASKS = guardrailsAt({ useCases: { payments: "ask" } });
+const allowUpTo = (paymentCapUsd: string) => guardrailsAt({ paymentCapUsd });
+
 const wallet = (over: Partial<WalletConfig> = {}): WalletConfig => ({
     network: "eip155:8453",
     address: ADDRESS,
     perPaymentMaxUsd: "1.00",
-    autoApproveUnderUsd: "0",
     dailyCapUsd: "5.00",
     ...over,
 });
@@ -124,6 +129,7 @@ const fake = (
         observe: () => {},
         awaiting: (conversationId, kind) => awaited.push({ conversationId, kind }),
         tainted: () => false,
+        guardrails: ASKS,
         ...over,
     };
     const endTurn = (): void => {
@@ -300,8 +306,8 @@ it("refuses when the day's cap is already committed, counting in-flight payments
     expect(signed).toEqual([]);
 });
 
-// An empty history would read as nothing spent today, reopening the whole cap inside the auto-approve band.
-it("refuses when the ledger cannot be read, even inside the auto-approve band: the cap cannot be checked", async () => {
+// An empty history would read as nothing spent today, reopening the whole cap to payments made unasked.
+it("refuses when the ledger cannot be read, even where the guardrail pays unasked: the cap cannot be checked", async () => {
     const ledger = memoryLedger();
     const unreadable: WalletLedgerStore = {
         ...ledger,
@@ -309,7 +315,7 @@ it("refuses when the ledger cannot be read, even inside the auto-approve band: t
             throw new Error("the wallet ledger could not be read (the file is not valid JSON), so today's spending is unknown");
         },
     };
-    const { deps, signed, frames } = fake({ ledger: unreadable, wallet: async () => wallet({ autoApproveUnderUsd: "0.25" }) });
+    const { deps, signed, frames } = fake({ ledger: unreadable, guardrails: allowUpTo("0.25") });
     const answer = await gatedPaidFetch(deps, asked());
     expect(answer.status).toBe(500);
     expect(JSON.parse(answer.body)).toEqual({
@@ -332,51 +338,114 @@ it("honours the agent's own --max as a narrowing bound", async () => {
     expect(signed).toEqual([]);
 });
 
-it("pays without a card inside the owner's auto-approve band", async () => {
-    const { deps, frames, signed } = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "0.25" }) });
-    const answer = await gatedPaidFetch(deps, asked());
-    expect(answer.status).toBe(200);
-    expect(signed).toHaveLength(1);
-    expect(frames).toEqual([]);
-});
+// The owner's guardrail for `payments` (docs/architecture/guardrails.md): Comfort's allow pays up to the owner's cap
+// unasked and queues a payment above it; queue queues every payment; never refuses; ask is the card every test above
+// waits on. A queued payment raises the same card and answers at once that nothing was paid.
+describe("the owner's guardrail for payments", () => {
+    it("under Comfort a payment up to the cap goes through unasked: one equal to the cap is paid", async () => {
+        const { deps, frames, signed, ledger } = fake({ guardrails: allowUpTo("0.10") });
+        const answer = await gatedPaidFetch(deps, asked());
+        expect(answer.status).toBe(200);
+        expect(signed).toHaveLength(1);
+        expect(frames).toEqual([]);
+        expect(ledger.rows.at(-1)).toMatchObject({ outcome: "paid", auto: true });
+    });
 
-it("suspends the auto-approve band on a turn that has read outside content", async () => {
-    // The delegation covers the agent's own judgment; content read from outside replaces that judgment.
-    const { deps, frames, signed } = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "0.25" }), tainted: () => true });
-    const pending = gatedPaidFetch(deps, asked());
-    await answerCard(frames, true);
-    expect((await pending).status).toBe(200);
-    expect(signed).toHaveLength(1);
-    expect(frames[0]).toMatchObject({ kind: "payment_offer" });
-});
+    it("one a millionth of a dollar above the cap is queued: the card goes up, the call answers at once, and the owner's yes lets the same request pay once", async () => {
+        const { deps, frames, signed, held, woken, endTurn } = fake({ guardrails: allowUpTo("0.099999") });
+        const queued = await gatedPaidFetch(deps, asked());
+        expect(queued.status).toBe(409);
+        expect(JSON.parse(queued.body)).toMatchObject({ error: { type: "queued_for_owner" } });
+        expect(queued.body).toContain("Queued for the owner: $0.10 is above the owner's cap for payments made unasked");
+        expect(signed).toEqual([]);
+        expect(frames[0]).toMatchObject({ kind: "payment_offer", offer: { amountUsd: "0.10" } });
 
-// Every turn presents the same agent token: one that dropped its stamp, or a process its finished turn left behind,
-// must not spend inside a band its turn's taint would have suspended.
-it("suspends the auto-approve band on a payment no live turn vouches for", async () => {
-    const band = async () => wallet({ autoApproveUnderUsd: "0.25" });
-    const unnamed = fake({ wallet: band });
-    const pending = gatedPaidFetch(unnamed.deps, asked({ conversationId: undefined }));
-    await answerCard(unnamed.frames, true);
-    expect((await pending).status).toBe(200);
-    expect(unnamed.frames[0]).toMatchObject({ kind: "payment_offer" });
-    expect(unnamed.signed).toHaveLength(1);
-    // A conversation with no live turn has nowhere to ask, so nothing is spent at all.
-    const ended = fake({ wallet: band, liveRun: () => undefined });
-    const answer = await gatedPaidFetch(ended.deps, asked({ conversationId: "conv-1" }));
-    expect(answer.status).toBe(409);
-    expect(answer.body).toContain("needs a live conversation");
-    expect(ended.signed).toEqual([]);
-});
+        const closing = held.hold("conv-1", undefined);
+        await answerCard(frames, true);
+        await closing;
+        endTurn();
+        expect(woken[0]).toContain("The owner allowed paying $0.10 to api.example.com");
+        expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
+        expect(signed).toHaveLength(1);
+        expect(frames.filter((frame) => frame.kind === "payment_offer")).toHaveLength(1);
+    });
 
-it("still cards a payment inside the band when the host is not on the allow list", async () => {
-    const { deps, frames } = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "0.25", allow: "trusted.example" }) });
-    const pending = gatedPaidFetch(deps, asked());
-    await answerCard(frames, true);
-    expect((await pending).status).toBe(200);
+    it("under Secure a payment under the cap waits on the owner's card, and is paid only after the click", async () => {
+        const { deps, frames, signed } = fake({ guardrails: guardrailsAt({ posture: "secure", paymentCapUsd: "10" }) });
+        const pending = gatedPaidFetch(deps, asked());
+        await answerCard(frames, true);
+        expect((await pending).status).toBe(200);
+        expect(frames[0]).toMatchObject({ kind: "payment_offer", offer: { amountUsd: "0.10" } });
+        expect(signed).toHaveLength(1);
+    });
+
+    it("queue queues every payment, even one under the cap; never refuses it and records the refusal", async () => {
+        const queuing = fake({ guardrails: guardrailsAt({ useCases: { payments: "queue" } }) });
+        // Its own conversation: a declined card's answer is kept for the same request until it is asked again.
+        const queued = await gatedPaidFetch(queuing.deps, asked({ conversationId: "conv-queue" }));
+        expect(queued.status).toBe(409);
+        expect(queued.body).toContain("the owner's guardrails hold payments for them as set for the whole use case");
+        expect(queuing.signed).toEqual([]);
+        await answerCard(queuing.frames, false);
+
+        const refusing = fake({ guardrails: guardrailsAt({ useCases: { payments: "never" } }) });
+        const refused = await gatedPaidFetch(refusing.deps, asked());
+        expect(refused.status).toBe(403);
+        expect(JSON.parse(refused.body)).toMatchObject({ error: { type: "refused_by_guardrails" } });
+        expect(refusing.frames).toEqual([]);
+        expect(refusing.signed).toEqual([]);
+        expect(refusing.ledger.rows.at(-1)).toMatchObject({ outcome: "refused" });
+    });
+
+    it("a wallet card stored with the auto-approve band it once had still parses, and under ask a payment inside it waits on the card", async () => {
+        const stored = WalletConfigSchema.parse({ ...wallet(), autoApproveUnderUsd: "1.00" });
+        const { deps, frames, signed } = fake({ wallet: async () => stored });
+        const pending = gatedPaidFetch(deps, asked());
+        await answerCard(frames, true);
+        expect((await pending).status).toBe(200);
+        expect(frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(signed).toHaveLength(1);
+    });
+
+    it("on a turn that has read outside content, Comfort asks first and waits, as the band it replaced did", async () => {
+        // The guardrail covers the agent's own judgment; content read from outside replaces that judgment.
+        const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), tainted: () => true });
+        const pending = gatedPaidFetch(deps, asked());
+        await answerCard(frames, true);
+        expect((await pending).status).toBe(200);
+        expect(signed).toHaveLength(1);
+        expect(frames[0]).toMatchObject({ kind: "payment_offer" });
+    });
+
+    // Every turn presents the same agent token: one that dropped its stamp, or a process its finished turn left behind,
+    // must not spend unasked where its turn's taint would have asked.
+    it("asks first on a payment no live turn vouches for", async () => {
+        const unnamed = fake({ guardrails: allowUpTo("0.25") });
+        const pending = gatedPaidFetch(unnamed.deps, asked({ conversationId: undefined }));
+        await answerCard(unnamed.frames, true);
+        expect((await pending).status).toBe(200);
+        expect(unnamed.frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(unnamed.signed).toHaveLength(1);
+        // A conversation with no live turn has nowhere to ask, so nothing is spent at all.
+        const ended = fake({ guardrails: allowUpTo("0.25"), liveRun: () => undefined });
+        const answer = await gatedPaidFetch(ended.deps, asked({ conversationId: "conv-1" }));
+        expect(answer.status).toBe(409);
+        expect(answer.body).toContain("needs a live conversation");
+        expect(ended.signed).toEqual([]);
+    });
+
+    it("queues a payment under the cap when the host is not on the allow list", async () => {
+        const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow: "trusted.example" }) });
+        const answer = await gatedPaidFetch(deps, asked({ conversationId: "conv-allow-list" }));
+        expect(answer.status).toBe(409);
+        expect(answer.body).toContain("the host is not on the wallet's allow list");
+        expect(signed).toEqual([]);
+        await answerCard(frames, false);
+    });
 });
 
 it("refuses a denied host outright, whatever the price", async () => {
-    const { deps, signed, frames } = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "1.00", deny: "example.com" }) });
+    const { deps, signed, frames } = fake({ guardrails: allowUpTo("1.00"), wallet: async () => wallet({ deny: "example.com" }) });
     const answer = await gatedPaidFetch(deps, asked());
     expect(answer.status).toBe(403);
     expect(answer.body).toContain("deny list");
@@ -385,10 +454,10 @@ it("refuses a denied host outright, whatever the price", async () => {
 });
 
 // A deny entry means its domain however the host is spelled and however the entry was pasted: before, a trailing dot on
-// the URL's host slipped the list and, under the band with no allow list, paid with no card at all.
+// the URL's host slipped the list and, where payments went through unasked with no allow list, paid with no card at all.
 describe("deny and allow lists read hosts the way secret host lists do", () => {
     const denied = async (deny: string, url: string) => {
-        const { deps, signed, frames } = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "1.00", deny }) });
+        const { deps, signed, frames } = fake({ guardrails: allowUpTo("1.00"), wallet: async () => wallet({ deny }) });
         const answer = await gatedPaidFetch(deps, asked({ url }));
         return { answer, signed, frames };
     };
@@ -417,11 +486,13 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
     });
 
     it("a host no list can name is never paid unasked, and is refused while a deny list stands", async () => {
-        const banded = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "1.00" }) });
-        const pending = gatedPaidFetch(banded.deps, asked({ url: "https://[::1]/x" }));
-        await answerCard(banded.frames, true);
-        expect((await pending).status).toBe(200);
+        const banded = fake({ guardrails: allowUpTo("1.00") });
+        const queued = await gatedPaidFetch(banded.deps, asked({ url: "https://[::1]/x", conversationId: "conv-ipv6" }));
+        expect(queued.status).toBe(409);
+        expect(queued.body).toContain("Queued for the owner");
         expect(banded.frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(banded.signed).toEqual([]);
+        await answerCard(banded.frames, false);
 
         const { answer, signed } = await denied("other.example", "https://[::1]/x");
         expect(answer.status).toBe(403);
@@ -429,21 +500,22 @@ describe("deny and allow lists read hosts the way secret host lists do", () => {
         expect(signed).toEqual([]);
     });
 
-    it("an allow entry pasted as a URL or with a trailing dot still lets the band pay unasked", async () => {
+    it("an allow entry pasted as a URL or with a trailing dot still lets the guardrail pay unasked", async () => {
         for (const allow of ["https://api.example.com/v1", "example.com.", "*.example.com"]) {
-            const { deps, frames, signed } = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "0.25", allow }) });
+            const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow }) });
             expect((await gatedPaidFetch(deps, asked())).status).toBe(200);
             expect(frames).toEqual([]);
             expect(signed).toHaveLength(1);
         }
     });
 
-    it("an allow list of nothing readable still cards every payment", async () => {
-        const { deps, frames } = fake({ wallet: async () => wallet({ autoApproveUnderUsd: "0.25", allow: "not a host!" }) });
-        const pending = gatedPaidFetch(deps, asked());
-        await answerCard(frames, true);
-        expect((await pending).status).toBe(200);
+    it("an allow list of nothing readable still queues every payment", async () => {
+        const { deps, frames, signed } = fake({ guardrails: allowUpTo("0.25"), wallet: async () => wallet({ allow: "not a host!" }) });
+        const answer = await gatedPaidFetch(deps, asked({ conversationId: "conv-unreadable-list" }));
+        expect(answer.status).toBe(409);
         expect(frames[0]).toMatchObject({ kind: "payment_offer" });
+        expect(signed).toEqual([]);
+        await answerCard(frames, false);
     });
 });
 

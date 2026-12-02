@@ -48,7 +48,7 @@ import { browserPasskeysDocument } from "../browser/tools/passkeys.js";
 import { credentialPolicyDocument } from "../capabilities/broker/broker-policy.js";
 import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
 import { capabilitySecretsDocument, extensionSecretsDocument } from "../capabilities/credentials/secret-vault.js";
-import { extensionApprovalsDocument } from "../capabilities/extension-inventory/extension-approvals.js";
+import { extensionApprovalsDocument, extensionHoldsDocument } from "../capabilities/extension-inventory/extension-approvals.js";
 import { extensionDevDocument } from "../capabilities/extension-inventory/extension-dev.js";
 import { extensionEnablementDocument } from "../capabilities/extension-inventory/extension-enablement.js";
 import { dismissalsDocument } from "../capabilities/offers/dismissals-store.js";
@@ -70,6 +70,7 @@ import { listenerOutboxDocument } from "../extensions/listener/listener-outbox.j
 import { extensionConversationsDocument } from "../extensions/runtime/extension-conversations.js";
 import { memberCommitIdentityDocument } from "../git/attribution/commit-attribution.js";
 import { hookApprovalsDocument, hookRequestsDocument } from "../guard/hook-approvals.js";
+import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import { listeningSessionDocument, transcriptDocument } from "../hosts/audio/listening-store.js";
 import { watchEventsDocument, watchingSessionDocument } from "../hosts/camera/watching-store.js";
 import { hostSetupSeededDocument } from "../hosts/host-seed.js";
@@ -119,7 +120,7 @@ import { sandboxKeyringKeysDocument } from "../secrets/device/keyring-keys.js";
 import { keyringNeedsDocument } from "../secrets/device/keyring-needs.js";
 import { keyringCopiesDocument, keyringDevicesDocument } from "../secrets/device/keyring-stores.js";
 import { keyringSyncMailboxDocument } from "../secrets/device/keyring-sync.js";
-import { secretHostGuardsDocument, secretHostModeDocument } from "../secrets/guards/host-guards.js";
+import { secretHostGuardsDocument } from "../secrets/guards/host-guards.js";
 import { secretProgramGuardsDocument } from "../secrets/guards/program-guards.js";
 import { secretMarksDocument } from "../secrets/marks/secret-marks.js";
 import { sandboxSecretsDocument } from "../secrets/sandbox-secrets.js";
@@ -218,6 +219,7 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     capabilitySecretsDocument,
     extensionSecretsDocument,
     extensionApprovalsDocument,
+    extensionHoldsDocument,
     extensionDevDocument,
     extensionEnablementDocument,
     dismissalsDocument,
@@ -227,10 +229,10 @@ const documentsPart1 = (): readonly DocumentSpec[] => [
     conversationRecordDocument,
     definitionDocument,
     enginePolicyDocument,
-    engineStateDocument,
 ];
 
 const documentsPart2 = (): readonly DocumentSpec[] => [
+    engineStateDocument,
     runtimeInstallsDocument,
     extensionFiresDocument,
     extensionSettingsDocument,
@@ -242,6 +244,7 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     memberCommitIdentityDocument,
     hookApprovalsDocument,
     hookRequestsDocument,
+    guardrailsDocument,
     listeningSessionDocument,
     transcriptDocument,
     watchEventsDocument,
@@ -286,11 +289,11 @@ const documentsPart2 = (): readonly DocumentSpec[] => [
     s2sListingDocument,
     identityAttestationsDocument,
     identityDomainsDocument,
-    sandboxIdentityDocument,
-    s2sOutboxDocument,
 ];
 
 const documentsPart3 = (): readonly DocumentSpec[] => [
+    sandboxIdentityDocument,
+    s2sOutboxDocument,
     s2sThreadsDocument,
     s2sSeenIdsDocument,
     s2sImportedDocument,
@@ -304,7 +307,6 @@ const documentsPart3 = (): readonly DocumentSpec[] => [
     keyringDevicesDocument,
     keyringSyncMailboxDocument,
     secretHostGuardsDocument,
-    secretHostModeDocument,
     secretProgramGuardsDocument,
     secretMarksDocument,
     sandboxSecretsDocument,

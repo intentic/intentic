@@ -14,7 +14,8 @@ import type { AppEnv } from "../app-env.js";
 import type { Caller } from "../auth/auth.js";
 import type { Services } from "../composition.js";
 import { serveRawRoutes } from "../http/raw-route-server.js";
-import { actionRefusal } from "../guard/outbound-guard.js";
+import { createOutwardGate } from "../guard/outbound-guard.js";
+import { guardrailsFake } from "../guardrails/guardrails.testing.js";
 import type { AskerDeps } from "./askers.js";
 import { attestationsRoutesOf } from "./attestations/attestations.routes.js";
 import { callsRoutesOf } from "./calls/calls.routes.js";
@@ -58,7 +59,7 @@ export interface S2sDaemon {
     readonly sent: string[];
     // Answers an outgoing request instead of the network when it returns a response.
     intercept: ((url: string) => Response | undefined) | undefined;
-    // The owner's action rules an agent's send is held to.
+    // The settings.json action rules an agent's send is held to, which may only tighten the guardrails' Comfort allow.
     rules: Record<string, AdmissionRule>;
     // A request to this daemon as the person named (or nobody), JSON both ways.
     readonly http: (as: string | undefined, method: string, path: string, body?: RequestBody, headers?: Record<string, string>) => Promise<{ status: number; body: unknown }>;
@@ -189,6 +190,7 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         await next();
     });
     const askers = askersFor(options);
+    const outward = createOutwardGate({ guardrails: await guardrailsFake(), actionRules: async () => hooks.rules });
     serveRawRoutes(app, {
         // The document of whichever identity is current, as a daemon serves its own, and the attestations it carries.
         "GET /s2s/identity": async (c) => c.json(await identity.document()),
@@ -200,7 +202,14 @@ export const s2sDaemon = async (name: string, options: S2sDaemonOptions): Promis
         ...callsRoutesOf(s2s.calls.door),
         ...messagesRoutesOf(s2s, {
             askers,
-            guard: { refusal: async () => actionRefusal(hooks.rules, S2S_SEND_ACTION), record: () => undefined },
+            guard: {
+                // Comfort, with no card to raise: a rule that holds is the approvals queue, one that denies a refusal.
+                refusal: async (conversationId, contact, text) => {
+                    const answer = await outward.check({ ...S2S_SEND_ACTION, conversationId, call: `${contact}\u0000${text}` });
+                    return answer.allow ? undefined : answer.reason;
+                },
+                record: () => undefined,
+            },
             take: takeInto(join(root, "workspace")),
         }),
         ...options.routes?.(s2s),

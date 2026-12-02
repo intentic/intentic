@@ -1694,8 +1694,7 @@
             "runsInApp": "Działa w aplikacji",
             "runsProcesses": "Uruchamia proces w tle: {names} | Uruchamia procesy w tle: {names} | Uruchamia procesy w tle: {names}",
             "runsSandboxContainerPrivileged": "Uruchamia kontener sandboxa w trybie uprzywilejowanym — tego potrzebuje jego własny odizolowany silnik Dockera",
-            "spendAsks": "Pozwala agentowi wydawać prawdziwe pieniądze: do ${perPayment} za płatność i ${daily} dziennie, i za każdym razem pyta Cię na czacie",
-            "spendAuto": "Pozwala agentowi wydawać prawdziwe pieniądze, do ${perPayment} za płatność i ${daily} dziennie, a drobne płatności przechodzą bez pytania",
+            "spend": "Pozwala agentowi wydawać prawdziwe pieniądze, do ${perPayment} za płatność i ${daily} dziennie; Twoje zasady płatności decydują, które przechodzą bez pytania",
             "storesSecretInSandbox": "Przechowuje sekret w Twoim sandboxie, nigdy niewidoczny w Plikach",
             "storesSecretInjectedInto": "Przechowuje sekret, wstrzykiwany do środowiska agenta w każdej turze, nigdy niezapisywany na dysk ani niepokazywany w Plikach",
             "trustedOnly": "Tylko zaufani wydawcy"
@@ -1949,13 +1948,11 @@
             "verified": "Zweryfikowane"
         },
         "previews": {
-            "everyPaymentAsks": "Każda płatność najpierw pyta Cię na czacie",
             "fullControl": "Pełna kontrola",
             "localModelMemory": "≈ {weights} GB wag + {window} GB okna: potrzeba {total} GB wolnej pamięci RAM.",
             "observe": "Obserwuj",
             "operate": "Obsługuj",
-            "paymentsUnder": "Płatności poniżej {amount} przechodzą same, pozostałe najpierw pytają Cię",
-            "walletSummary": "{asks} · najwyżej {perPayment} za każdą · {daily} dziennie."
+            "walletSummary": "Najwyżej {perPayment} za każdą · {daily} dziennie."
         },
         "refs": {
             "branchSummary": "{name} jest na commicie {sha}. Instalowany jest właśnie ten commit, więc gałąź nie przesunie się pod nim.",
@@ -2552,10 +2549,6 @@
                         "hint": "Gdy hosty są wpisane, automatyczne zatwierdzanie dotyczy tylko ich.",
                         "label": "Zatwierdzaj automatycznie tylko te hosty"
                     },
-                    "autoApproveUnderUsd": {
-                        "hint": "0 = każda płatność najpierw pyta Cię na czacie.",
-                        "label": "Zatwierdzaj automatycznie poniżej (USD)"
-                    },
                     "dailyCapUsd": {
                         "hint": "Zeruje się o północy UTC.",
                         "label": "Najwięcej dziennie (USD)"
@@ -2783,16 +2776,17 @@
             "anyHost": "Dowolnego hosta",
             "noHost": "Żadnego hosta bez pytania",
             "elsewhereAsks": "Gdzie indziej najpierw pyta",
-            "everyUseAsks": "Każde użycie najpierw pyta",
-            "byConnector": "ustawione przez jego konektor",
-            "allOff": "Bez pytania: ochrona hostów jest wyłączona dla każdego sekretu",
+            "byConnector": "Ustawione przez jego konektor",
             "change": "Zmień, dokąd może trafić (teraz: {now})",
             "anyHostChoice": "Nigdy nie wstrzymywany ze względu na cel: decyduje sam strażnik bezpieczeństwa.",
             "onlyThese": "Tylko te hosty",
-            "onlyTheseChoice": "Gdziekolwiek indziej, albo tam, gdzie polecenie nie pokazuje tego wprost, najpierw czeka na kliknięcie w czacie.",
+            "onlyTheseChoice": "Gdziekolwiek indziej, albo tam, gdzie polecenie nie pokazuje tego wprost, liczy się jako nowe miejsce, a decyduje „Gdzie indziej” poniżej.",
             "fromConnector": "Własne hosty jego konektora dla jego usługi.",
-            "emptyList": "Nie ma jeszcze żadnego hosta, więc każde użycie zapyta.",
-            "add": "Dodaj"
+            "emptyList": "Nie ma jeszcze żadnego hosta, więc każde użycie liczy się jako nowe miejsce.",
+            "add": "Dodaj",
+            "elsewhere": "Gdzie indziej",
+            "allSecrets": "wszystkie sekrety",
+            "elsewhereFor": "Gdzie indziej dla {name}"
         },
         "capabilityPairing": {
             "accessNotRemoved": "Nie udało się odebrać dostępu.",
@@ -2869,7 +2863,7 @@
             },
             "device": {
                 "admin": {
-                    "hint": "Windows: polecenie, które agent chce uruchomić jako administrator, uruchamia się na tym komputerze bez monitu UAC. Każde najpierw pyta cię na karcie w czacie, chyba że rozmowa jest oznaczona do automatycznego zatwierdzania. Wymaga tu usługi ekranu blokady i monitów administratora z Dostępu zdalnego.",
+                    "hint": "Windows: polecenie, które agent chce uruchomić jako administrator, uruchamia się na tym komputerze bez monitu UAC. Czy każde najpierw cię pyta, decydują bezpieczniki, ustawiane na tej karcie po połączeniu. Wymaga tu usługi ekranu blokady i monitów administratora z Dostępu zdalnego.",
                     "label": "Uruchamianie poleceń jako administrator"
                 },
                 "control": {
@@ -2906,10 +2900,6 @@
                 "roots": {
                     "label": "Foldery, do których ma dostęp",
                     "placeholder": "Jeden folder w każdym wierszu. Zostaw puste, aby użyć folderu domowego."
-                },
-                "runUnasked": {
-                    "hint": "Polecenie, przy którym sędzia bezpieczeństwa lub reguła usuwania zatrzymałyby się, by zapytać cię o nie na tym komputerze, uruchamia się bez karty w czacie, więc praca zostawiona na noc nie staje. Polecenie odrzucone przez sędziego nadal jest odrzucane, a wymazanie dysku lub folderu domowego i uruchamianie jako administrator nadal pytają.",
-                    "label": "Uruchamianie poleceń bez pytania"
                 },
                 "sandboxes": {
                     "hint": "Uruchamianie, zatrzymywanie, aktualizowanie i usuwanie sandboxów Intentic na tej maszynie. Usunięcie sandboxa kasuje jego pliki i historię: nic tego nie cofnie.",
@@ -3304,6 +3294,12 @@
             "replace": "Zastąp losową wartością",
             "confirm": "Zastąp teraz",
             "couldNotReplace": "Nie udało się zastąpić tej wartości."
+        },
+        "deviceGuardrails": {
+            "commands": "Polecenie tutaj",
+            "admin": "Jako administrator tutaj",
+            "allComputers": "wszystkie komputery",
+            "note": "Zapisuje się od razu po wyborze, bez Zapisz na karcie."
         }
     },
     "chat": {
@@ -6291,7 +6287,8 @@
         "agentProceed": {
             "group": "Działanie bez czekania",
             "title": "Działaj bez pytania",
-            "description": "Agenci idą za własną rekomendacją, zamiast czekać na twoją zgodę, i nadal zatrzymują się przed czymś niszczącym lub skierowanym na zewnątrz. W nocy decydują godziny nocne."
+            "goesAhead": "Włączone w Bezpiecznikach: agenci idą za własną rekomendacją, zamiast czekać na twoją zgodę. W nocy decydują godziny nocne.",
+            "stops": "Wyłączone w Bezpiecznikach: agenci czekają na twoją zgodę. W nocy decydują godziny nocne."
         },
         "agentNightHours": {
             "group": "Godziny nocne",
@@ -6598,18 +6595,10 @@
         },
         "agentSafetyJudge": {
             "changeInModels": "Zmień w Modelach",
-            "judgeModel": "Model sędziego",
             "judgedBy": "Oceniane przez",
-            "modelReadsPolicy": "Który model czyta politykę.",
             "noModelSetJudge": "Dla sędziego nie ustawiono modelu",
             "nothingReadsPolicyEvery": ", więc nic nie czyta Twojej polityki, a każde oznaczone polecenie opiera się wyłącznie na regule standardowej. Ustaw model w Modelach.",
-            "off": "Wyłączone",
-            "on": "Włączone",
-            "safetyJudge": "Sędzia bezpieczeństwa",
-            "then": ", a potem",
-            "toJudge": "Kiedy oceniać",
-            "watch": "Obserwuj",
-            "whetherVerdictStopCommand": "Czy werdykt może zatrzymać polecenie."
+            "then": ", a potem"
         },
         "agentPrivacyShield": {
             "activity": "Działanie osłony",
@@ -6974,16 +6963,6 @@
                 }
             }
         },
-        "agentProjectInstalls": {
-            "ask": "Najpierw pytaj",
-            "askNote": "Agenty pytają przed instalacją pakietów. Odpowiadasz na czacie, raz albo na całą rozmowę.",
-            "automatic": "Automatycznie",
-            "never": "Nigdy",
-            "neverNote": "Agenty nigdy same nie instalują pakietów. Zależność, którą dopiszą do manifestu, zostaje zainstalowana, gdy scalisz ich pracę.",
-            "title": "Instalacje w projekcie",
-            "whenInstalls": "Gdy agent instaluje pakiety",
-            "whetherAsked": "Czy pytać Cię, zanim uruchomi się pnpm add, npm install albo uv sync."
-        },
         "agentSafetyLog": {
             "all": "Wszystkie",
             "allowed": "Zezwoliłeś na to",
@@ -7047,14 +7026,13 @@
             "maximumDelegationDepth": "Maksymalna głębokość delegowania.",
             "nestingDepth": "Głębokość zagnieżdżenia",
             "spawnSubagents": "Uruchamiaj podagenty",
-            "spawnedSubagentSpends": "Uruchomiony podagent działa jako osobna rozmowa, na dowolnym podłączonym dostawcy, i wydaje te same podłączone konta co ten.",
-            "spawningRefusedOutright": "Uruchamianie jest odrzucane wprost, więc limity poniżej ograniczają tylko podagenty, które środowisko uruchomieniowe startuje w swoim procesie.",
             "changeInGuardrails": "Zmień w Bezpiecznikach",
             "subagentsAtOnce": "Podagentów naraz",
             "subagentsPerConversation": "Podagentów na rozmowę",
             "totalDelegatedAgentsAllowed": "Łączna liczba delegowanych agentów dozwolona na rozmowę.",
             "waitForReset": "Czekaj na odnowienie",
-            "waitForResetHours": "Ile godzin podagent odrzucony z powodu wyczerpanego limitu czeka na odnowienie, zanim się zatrzyma. Podagent z zapasowymi modelami przechodzi na nie po 90 minutach."
+            "waitForResetHours": "Ile godzin podagent odrzucony z powodu wyczerpanego limitu czeka na odnowienie, zanim się zatrzyma. Podagent z zapasowymi modelami przechodzi na nie po 90 minutach.",
+            "afterOutside": "Po treściach z zewnątrz: {rule}"
         },
         "aiAccountSection": {
             "account": "Konto {managedLabel}",
@@ -9104,15 +9082,6 @@
             "neverShown": "Nigdy niepokazywany",
             "readingSandboxsSecrets": "Odczytywanie sekretów Twojego sandboxa…",
             "secrets": "Twoje sekrety",
-            "hostMode": {
-                "group": "Pytanie o sekrety",
-                "title": "Pytaj, zanim sekret trafi w nowe miejsce",
-                "eachNote": "Decyduje ustawienie „Trafia do” każdego sekretu: użycie gdziekolwiek indziej czeka na kliknięcie w czacie.",
-                "offNote": "Żaden sekret nie czeka na kliknięcie z powodu tego, dokąd trafia: ani obecne, ani dodane później. Ustawienie „Trafia do” każdego sekretu zostaje zachowane na czas ponownego włączenia.",
-                "on": "Włączone",
-                "off": "Wyłączone",
-                "couldNotSave": "Nie udało się zmienić, czy sekrety pytają."
-            },
             "sessionOrSigningKeys": "Klucze sesji lub podpisu",
             "showMoreAccounts": "Pokaż więcej kont ({collapsedCredentialCount})",
             "noCredentialsYet": "Nic w tym sandboxie nie przechowuje jeszcze żadnych danych uwierzytelniających.",
@@ -9125,7 +9094,11 @@
             "wantAs": "{place} jako {username}",
             "wantWaiting": "Czeka na twoją odpowiedź w Hasłach na {machine} · {when}",
             "wantWaitingSomewhere": "Czeka na twoją odpowiedź w Hasłach · {when}",
-            "wantsBadge": "{count} prośba agenta o dane logowania czeka na ciebie | {count} prośby agentów o dane logowania czekają na ciebie | {count} próśb agentów o dane logowania czeka na ciebie"
+            "wantsBadge": "{count} prośba agenta o dane logowania czeka na ciebie | {count} prośby agentów o dane logowania czekają na ciebie | {count} próśb agentów o dane logowania czeka na ciebie",
+            "newHost": {
+                "note": "Lista hostów sekretu mówi, dokąd może trafiać swobodnie. Gdzie indziej obowiązuje to tutaj, chyba że sekret odpowiada po swojemu.",
+                "group": "Pytanie o sekrety"
+            }
         },
         "sandboxStorageCard": {
             "historyLow": "Na dysku historii pozostało {free} wolnego miejsca, poniżej progu {floor} wymaganego dla nowych rozmów. Zwolnij tutaj miejsce, a następnie wyślij ponownie.",
@@ -9478,12 +9451,6 @@
             "rawFile": "Surowy plik",
             "showAll": "Pokaż wszystko",
             "showLess": "Pokaż mniej"
-        },
-        "spawnPosture": {
-            "alwaysAllow": "Zawsze zezwalaj",
-            "askMe": "Pytaj mnie",
-            "default": "Domyślnie",
-            "runsAsksAfterOutside": "działa, pyta po treściach z zewnątrz"
         },
         "storageCategories": {
             "artifacts": {
@@ -10858,11 +10825,9 @@
                 "aiNoticeShow": "Informacja o AI dla pracowników",
                 "admissionEvent": "Praca uruchomiona webhookiem",
                 "admissionListener": "Praca uruchomiona wiadomością z komunikatora",
-                "admissionWebchat": "Praca uruchomiona przez interesanta na stronie",
-                "admissionIssues": "Praca uruchomiona zgłoszeniem błędu",
-                "admissionContact": "Praca uruchomiona prośbą o kontakt od innego sandboxa",
+                "admissionStrangers": "Praca uruchomiona przez kogoś z zewnątrz (interesanta na stronie, zgłoszenie błędu, prośbę o kontakt od innego sandboxa)",
                 "commandJudge": "Sprawdzanie poleceń przed wykonaniem",
-                "agentsSpawn": "Uruchamianie kolejnych agentów",
+                "agentsSpawn": "Uruchamianie kolejnych agentów po treści z zewnątrz",
                 "action": "{action}: {service}"
             },
             "action": {
@@ -11174,20 +11139,20 @@
             "rule": {
                 "allow": "Zezwalaj",
                 "hold": "Najpierw pytaj",
-                "deny": "Odmawiaj"
+                "deny": "Odmawiaj",
+                "queue": "Odłóż",
+                "ask": "Pytaj",
+                "never": "Nigdy"
             },
             "actions": {
-                "title": "Zanim agent zadziała na zewnątrz",
-                "intro": "Co agent może zrobić na zewnątrz, zanim ktoś się zgodzi. „Najpierw pytaj” czeka w Zatwierdzeniach, aż ktoś pozwoli.",
-                "mixed": "Różnie",
-                "noServices": "Włącz Discorda, Slacka, e-mail lub inną usługę, a tutaj ustawisz, co agent może przez nią wysyłać."
+                "everyAction": "Każda akcja",
+                "apart": "Ustawione osobno: {actions}",
+                "settingsHold": "Surowiej w ustawieniach przestrzeni roboczej, które nadal obowiązują: {actions}",
+                "allServices": "wszystkie usługi"
             },
             "admission": {
-                "title": "Praca uruchomiona z zewnątrz",
-                "intro": "Czy praca, którą uruchomił ktoś lub coś z zewnątrz, może ruszyć. Automatyzacja może sama prosić o więcej; wygrywa surowsze z dwóch.",
-                "webchat": "Interesant na stronie",
-                "issues": "Zgłoszenie błędu",
-                "contact": "Prośba o kontakt od innego sandboxa",
+                "title": "Praca uruchamiana przez twoją konfigurację",
+                "intro": "Czy może ruszyć praca, którą uruchamiają twoje harmonogramy, webhooki, czat zespołu, zdarzenia w przestrzeni roboczej i CI. Automatyzacja może sama prosić o więcej; wygrywa surowsze z dwóch.",
                 "listener": "Wiadomość na czacie zespołu",
                 "event": "Webhook",
                 "schedule": "Harmonogram",
@@ -11195,7 +11160,118 @@
                 "workflow": "Przepływ CI"
             },
             "record": "Każde polecenie sprawdzone przez sędziego i co postanowił:",
-            "recordLink": "Aktywność"
+            "recordLink": "Aktywność",
+            "couldNotSave": "Nie udało się zapisać bezpieczników.",
+            "follow": "{rule} · {from}",
+            "followPostureHint": "Idzie za trybem {posture} i zmienia się razem z nim.",
+            "followItemHint": "Tak jak dla: {from}, i zmienia się razem z tym.",
+            "setOwn": "Ustawione osobno. W trybie {posture} byłoby: {rule}.",
+            "ruleHint": {
+                "allow": "Działa bez pytania cię.",
+                "queue": "Czeka na twoją zgodę, a agent w tym czasie robi co innego.",
+                "ask": "Pyta cię na karcie, a agent czeka na odpowiedź.",
+                "never": "Odmowa."
+            },
+            "posture": {
+                "group": "Kiedy agenci czekają na ciebie",
+                "comfort": {
+                    "title": "Wygoda",
+                    "note": "Agenci nigdy na ciebie nie czekają. Po treściach z zewnątrz kilka ryzykownych kroków czeka na twoją zgodę, a praca idzie dalej."
+                },
+                "secure": {
+                    "title": "Bezpieczny",
+                    "note": "Agenci pytają cię przed każdym krokiem z listy poniżej."
+                },
+                "allFollow": "Wszystkie odpowiedzi poniżej zgadzają się z trybem {posture}.",
+                "differ": "{count} z {total} odpowiedzi poniżej różni się od trybu {posture}.",
+                "unreadable": "Nie udało się odczytać bezpieczników, więc wszystko działa jak w trybie Bezpieczny, dopóki nie zapiszesz tu zmiany.",
+                "older": "Ten sandbox działa na wersji sprzed bezpieczników. Zaktualizuj go, by ustawić je tutaj."
+            },
+            "group": {
+                "sandbox": "W sandboxie",
+                "computers": "Na twoich komputerach",
+                "secrets": "Sekrety i połączenia",
+                "agents": "Agenci",
+                "world": "Na zewnątrz",
+                "capabilities": "Nowe możliwości",
+                "money": "Pieniądze"
+            },
+            "useCase": {
+                "sandboxCommands": {
+                    "title": "Polecenie, które sędzia bezpieczeństwa by oznaczył",
+                    "note": "Dozwolone, działa bez sprawdzania. Pytaj włącza sędziego bezpieczeństwa: sprawdza każde według zasad poniżej i pyta cię, gdy ma wątpliwości."
+                },
+                "sandboxInstalls": {
+                    "title": "Instalacja pakietów",
+                    "note": "pnpm add, npm install, uv sync i podobne, uruchamiane przez agenta."
+                },
+                "sandboxRestart": {
+                    "title": "Restart sandboxa",
+                    "note": "Restart przerywa pracę każdej rozmowy. Dozwolony: praca rusza dalej, gdy sandbox wróci."
+                },
+                "devicesCommands": {
+                    "title": "Polecenie na jednym z twoich komputerów",
+                    "note": "Polecenie, uruchomienie aplikacji albo wpisany tekst, które agent tam wysyła. Każdy komputer może odpowiadać po swojemu na swojej karcie."
+                },
+                "devicesAdmin": {
+                    "title": "Uruchomienie jako administrator",
+                    "note": "Tylko na komputerze z włączonym przełącznikiem „Uruchamianie poleceń jako administrator”. Każdy komputer może odpowiadać po swojemu na swojej karcie."
+                },
+                "secretsNewHost": {
+                    "title": "Sekret trafia w nowe miejsce",
+                    "note": "Sekret z listą hostów, użyty poza nią albo tam, gdzie nie da się odczytać celu. Każdy sekret może odpowiadać po swojemu w Sekretach."
+                },
+                "connectorsRequests": {
+                    "title": "Wywołanie, o które pytają reguły połączenia",
+                    "note": "Metoda i ścieżka, które reguły połączenia ustawiają na pytanie, np. wysyłanie poczty."
+                },
+                "agentsQuestions": {
+                    "title": "Agent zatrzymuje się po twoją zgodę",
+                    "note": "Dozwolone: agenci idą za własną rekomendacją. Rozmowa może zdecydować inaczej w swoim menu, a w nocy decydują godziny nocne."
+                },
+                "agentsSpawnAfterOutside": {
+                    "title": "Inny agent po treściach z zewnątrz",
+                    "note": "Uruchomienie podagenta, pisanie do niego lub odpowiadanie mu po przeczytaniu strony, e-maila albo innych treści z zewnątrz."
+                },
+                "outwardActions": {
+                    "title": "Działanie w twoim imieniu",
+                    "note": "Wiadomość, post albo akcja deklarowana przez rozszerzenie, w twoim imieniu. Każda usługa poniżej może odpowiadać po swojemu."
+                },
+                "outsideStrangers": {
+                    "title": "Praca, którą zaczyna ktoś obcy",
+                    "note": "Czat odwiedzającego stronę, zgłoszenie błędu albo prośba o kontakt z innego sandboxa."
+                },
+                "outsideRisky": {
+                    "title": "Ryzykowne kroki po treściach z zewnątrz",
+                    "note": "Sekret poza listą hostów, działanie w twoim imieniu albo usuwanie na jednym z twoich komputerów, po przeczytaniu treści z zewnątrz. Wygrywa surowsze z tego i ich własnego wiersza."
+                },
+                "capabilitiesProposals": {
+                    "title": "Agent zmienia własną konfigurację",
+                    "note": "Narzędzie w środowisku, automatyzacja albo instrukcja w AGENTS.md. Dozwolone: zostaje zastosowane i zapisane w dzienniku, a ty możesz to cofnąć."
+                },
+                "capabilitiesExtensions": {
+                    "title": "Uprawnienia rozszerzenia",
+                    "note": "To, czego według deklaracji potrzebuje rozszerzenie z przestrzeni roboczej albo zestaw hooków Claude Code."
+                },
+                "capabilitiesDeviceDefaults": {
+                    "title": "Przełączniki nowego komputera",
+                    "note": "Dozwolone: podłączony komputer startuje z zaznaczonymi plikami, myszą i klawiaturą, poleceniami niszczącymi i programami. Pytaj zostawia je do zaznaczenia tobie."
+                },
+                "payments": {
+                    "title": "Płatność",
+                    "note": "Dozwolone: płatność do kwoty poniżej przechodzi, a większa czeka na twoją zgodę."
+                }
+            },
+            "cap": {
+                "title": "Płatne bez pytania do",
+                "note": "Płatność powyżej czeka na twoją zgodę.",
+                "notDeciding": "Obowiązuje, gdy płatności są dozwolone.",
+                "invalid": "Kwota w dolarach, np. 10 albo 2.50."
+            },
+            "installs": {
+                "askNote": "Agenty pytają przed instalacją pakietów. Odpowiadasz na czacie, raz albo na całą rozmowę.",
+                "neverNote": "Agenty nigdy same nie instalują pakietów. Zależność, którą dopiszą do manifestu, zostaje zainstalowana, gdy scalisz ich pracę."
+            }
         },
         "activityPage": {
             "parts": "Część zapisu aktywności",
@@ -11295,7 +11371,9 @@
             "retentionPeriods": "usuwanie starych czatów, historia, jak długo, przechowywanie, sprzątanie, miejsce na dysku, wygasanie, automatyczne usuwanie, rozmowy",
             "retentionAudit": "dziennik audytu, ślad audytowy, SIEM, przekazywanie logów, eksport logów, kto co otworzył, zgodność",
             "dataProtectionDocuments": "RODO, rejestr czynności przetwarzania, ocena skutków, środki techniczne, dokumentacja zgodności, artykuł 30",
-            "overviewMode": "automatycznie ręcznie hands-off hands-on kto zajmuje się kodem scalaj zapisuj wersje wysyłaj słownictwo"
+            "overviewMode": "automatycznie ręcznie hands-off hands-on kto zajmuje się kodem scalaj zapisuj wersje wysyłaj słownictwo",
+            "guardrailsPosture": "wygoda, bezpieczny, pytaj przed, nie pytaj, w nocy, sen, zatwierdzenia",
+            "guardrailsMoney": "płatności, wydatki, portfel, limit, kupno, obciążenie"
         },
         "agentTools": {
             "simple": "Prosty",
@@ -12765,7 +12843,6 @@
                 "sandboxes": "zarządzać jego sandboksami",
                 "destructive": "usuwać rzeczy",
                 "admin": "uruchamiać polecenia jako administrator",
-                "runUnasked": "uruchamiać polecenia bez pytania",
                 "programs": "uruchamiać przesłane programy",
                 "hearOutput": "słyszeć, co odtwarza",
                 "hearMic": "słyszeć jego mikrofon",
@@ -12802,7 +12879,6 @@
                 "control": "Mysz i klawiatura",
                 "sandboxes": "Zarządzać sandboksami",
                 "destructive": "Usuwać rzeczy",
-                "runUnasked": "Bez pytania",
                 "programs": "Uruchamiać programy",
                 "hearOutput": "Słyszeć dźwięk",
                 "hearMic": "Słyszeć mikrofon",

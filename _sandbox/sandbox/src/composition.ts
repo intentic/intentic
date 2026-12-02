@@ -95,7 +95,7 @@ import { type Announcer, createAnnouncer } from "./system/boot/announce.js";
 import { readPlatformRow, rememberPlatformRow } from "./store/platform-row.js";
 import { createOrgPolicyHolder, type OrgPolicyHolder } from "./org/org-policy.js";
 import { platformOrgPolicyFetch } from "./system/org-policy-fetch.js";
-import { createOrgPins } from "./compliance/org-pins.js";
+import { createOrgPins, type OrgPins } from "./compliance/org-pins.js";
 import { type ReachReporter, createReachReporter } from "./system/listeners/reach-report.js";
 import { type BootTracker, createBootTracker } from "./system/boot/boot.js";
 import { DAEMON_OWNER } from "./seams/workload-stamp.js";
@@ -125,7 +125,7 @@ import { type AgentToolsMember, createCapabilitiesSlice, type CapabilitiesSlice 
 import { secretHostSources } from "./capabilities/secret-host-sources.js";
 import { createSecretsSlice, principalsOfAuth, type SecretsSlice } from "./secrets/secrets-slice.js";
 import { accessRosterOf } from "./access/invariant.js";
-import { type BrokerSlice, createBrokerSlice } from "./capabilities/broker/broker-slice.js";
+import { type BrokerDeps, type BrokerSlice, createBrokerSlice } from "./capabilities/broker/broker-slice.js";
 import { createPrivacySlice, type PrivacySlice } from "./privacy/privacy-slice.js";
 import { grantsChanged } from "./needs/standing-grants.js";
 import { type ConversationGrants, conversationGrantsDocument, fileConversationGrants } from "./roles/conversation-grants.js";
@@ -429,6 +429,7 @@ export interface CompositionCore extends Pick<Services, CoreKeys> {
     readonly config: Config;
     readonly logger: Logger;
     readonly authRoot: string;
+    readonly guardrailsPins: OrgPins["guardrails"];
     readonly perf: PerfTracker;
     readonly peerTools: PeerToolMemory;
     // The finished services, read only when a member is called, never while a slice is being built.
@@ -558,19 +559,31 @@ const turnEngineOf = (whole: () => Services) => ({
     turnEngine: { askRoleModel, roleModelIsSet, familyOf, cancelFamily, cancelWatchersFor } satisfies TurnEngine,
 });
 
-// Hoisted: the HTTP locks, the roster and the pins (compliance/org-pins.ts) the settings and the privacy shield are read
-// through all read the one policy this sandbox holds.
+// Hoisted: the HTTP locks, the roster and the pins (compliance/org-pins.ts) the settings, the privacy shield and the
+// guardrails are read through all read the one policy this sandbox holds.
 const orgPolicyOf = (config: Config, authRoot: string, logger: Logger, whole: () => Services) => {
     const orgPolicy = createOrgPolicyHolder({ authRoot, logger, fetch: platformOrgPolicyFetch(config) });
     return { orgPolicy, orgPins: createOrgPins({ holder: orgPolicy, logger, whole }) };
 };
 
-// What the keyrings on the owner's computers are reached through: the device hub, composed after the secrets slice and so
-// read at each call, and the address the computers paired with, which every grant the sandbox signs names.
+// What a slice composed before the guardrails reads of them (a leaf slice), and of settings.json's action rules, which
+// may only tighten an outward action's: both at each call.
+const lateGuardrails = (whole: () => Services) => ({
+    guardrails: { rule: (...query) => whole().guardrails.rule(...query) } satisfies Pick<Services["guardrails"], "rule">,
+    actionRules: async () => (await whole().sandboxSettings.get()).actionRules,
+});
+
+// The secrets slice's late reads: the owner's computers (their keyrings), this sandbox's address, and the guardrails.
 const keyringReach = (whole: () => Services, config: Config) => ({
     deviceHub: () => whole().hostHub,
     publicUrl: () => config.sandbox.publicUrl,
+    guardrails: lateGuardrails(whole).guardrails,
 });
+
+// The credential gateway's signing key, the owner's per-card policy, the passes its `ask` rules leave, and the one gate
+// every outward action asks.
+const composeBroker = (whole: () => Services, logger: Logger, deps: Omit<BrokerDeps, "outward" | "warn">): BrokerSlice =>
+    createBrokerSlice({ ...deps, outward: lateGuardrails(whole), warn: (message, error) => logger.warn({ err: error }, message) });
 
 export const createServices = (config: Config, logger: Logger, logFiles = openLogFiles(config)): Services => {
     // These services read the completed graph per call; none runs before composition returns.
@@ -652,8 +665,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         ...keyringReach(whole, config),
         logger,
     });
-    // The credential gateway's signing key, the owner's per-card policy, and the passes its `ask` rules leave.
-    const brokerSlice = createBrokerSlice({
+    const brokerSlice = composeBroker(whole, logger, {
         authRoot,
         cards: cardDeps({ conversations, cards, events }),
         hold,
@@ -661,7 +673,6 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         host: { workspace, files: workspaceSlice.files, capabilities, config },
         credentialGate: secretsSlice.credentialGate,
         secretUses: secretsSlice.secretUses,
-        warn: (message, error) => logger.warn({ err: error }, message),
     });
     const extensionsSlice = createExtensionsSlice({
         config,
@@ -726,6 +737,7 @@ export const createServices = (config: Config, logger: Logger, logFiles = openLo
         config,
         logger,
         authRoot,
+        guardrailsPins: orgPins.guardrails,
         perf,
         // One tool table per connected peer, shared by every door: what a turn lists for a machine or a browser that is
         // asleep right now, and the reason a restart doesn't make one vanish from the next turn's tools.

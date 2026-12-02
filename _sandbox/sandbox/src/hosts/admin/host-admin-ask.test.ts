@@ -15,6 +15,10 @@ import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { createHeldCards } from "../../guard/held-cards.js";
 import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
+import type { SafetyLogEntry } from "@intentic/sandbox-contract/policy/safety-policy";
+import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
+import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
 import { grantsStanding } from "../../roles/standing-answer.js";
 import { createDomainEvents } from "../../seams/domain-events.js";
 import { type HostJudges, hostCallGate } from "../host-call-gate.js";
@@ -24,7 +28,8 @@ import type { HostGuardDeps } from "../host-guard-deps.js";
 // run_command's `admin` (2026-11-23): an administrator run on the owner's Windows PC, with no UAC prompt there, asks the
 // owner on a card in chat every time. The card is answered by a press in chat, or by nothing at all when the conversation
 // carries the auto-approve mark; "allow everything in this conversation" does not reach it. It is refused with no card
-// where no yes could make it run. The cards and the standing answers are the real registry's, as app.ts wires them.
+// where no yes could make it run. The cards and the standing answers are the real registry's, as app.ts wires them. The
+// owner's guardrails ask about admin runs (Secure) unless a test says otherwise.
 
 const MACHINE = "rog";
 const CONVERSATION = "conv-admin";
@@ -49,6 +54,14 @@ const cards = parkedCards(
     ),
 );
 
+// Secure, with the judge reading what a class matched.
+const SECURE: Partial<Guardrails> = { posture: "secure" };
+const guardrails = createGuardrailsService({ store: memoryGuardrails(SECURE) });
+const setGuardrails = async (document: Partial<Guardrails>): Promise<void> => {
+    await guardrails.update(() => GuardrailsSchema.parse(document));
+};
+const recorded: SafetyLogEntry[] = [];
+
 let adminSwitch: "on" | "off" = "on";
 let features: DeviceFeature[] = ["admin-run"];
 const services = unstubbed<Services>("services", {
@@ -62,9 +75,15 @@ const services = unstubbed<Services>("services", {
     }),
     cards,
     events: createDomainEvents(() => {}),
+    guardrails,
     safetyPolicy: unstubbed<Services["safetyPolicy"]>("safetyPolicy", { text: async () => DEFAULT_SAFETY_POLICY }),
-    sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => ({ ...SandboxSettingsSchema.parse({}), commandJudge: "on" }) }),
-    safetyLog: unstubbed<Services["safetyLog"]>("safetyLog", { record: async () => {}, answered: async () => {} }),
+    sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+    safetyLog: unstubbed<Services["safetyLog"]>("safetyLog", {
+        record: async (entry: SafetyLogEntry) => {
+            recorded.push(entry);
+        },
+        answered: async () => {},
+    }),
     logger: unstubbed<Services["logger"]>("logger", { warn: () => {} }),
 });
 
@@ -74,6 +93,9 @@ const guards: HostGuardDeps = {
     held: createHeldCards(async () => {}),
     turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
     working: () => [],
+    resumeAfterRestart: async () => {
+        throw new Error("an admin run is not a restart");
+    },
     // Asked only of a command a class matched; an ordinary admin run spends no model.
     judge: async (input) => {
         judged.push(input.program);
@@ -109,7 +131,9 @@ const cardUp = async () => {
     throw new Error("no card went up");
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+    await setGuardrails(SECURE);
+    recorded.length = 0;
     stands = "nothing";
     adminSwitch = "on";
     features = ["admin-run"];
@@ -178,6 +202,32 @@ describe("where no yes could make it run", () => {
     it("refuses with no card on an agent too old to know admin, which would run it unelevated", async () => {
         features = ["remote", "remote-service"];
         expect((await judgeHostCommand(services, guards, ADMIN))?.refusal).toContain("cannot run commands as administrator");
+        expect(permissions()).toEqual([]);
+    });
+});
+
+// (2026-12-02) The owner's guardrails for administrator runs, `devices.admin`: the device's own switch stays the consent
+// floor, and where it is on, Comfort runs an admin run with no card and the safety log says why.
+describe("the owner's guardrails", () => {
+    it("Comfort runs it as administrator with no card, and the safety log says which rule let it", async () => {
+        await setGuardrails({});
+        expect(await judgeHostCommand(services, guards, ADMIN)).toBeUndefined();
+        expect(permissions()).toEqual([]);
+        expect(recorded).toEqual([
+            expect.objectContaining({ outcome: "allowed", sentence: expect.stringContaining("Run without asking: devices.admin allows it on rog, by the sandbox's guardrail posture.") }),
+        ]);
+    });
+
+    it("the owner's answer for one computer beats Comfort: its admin runs are asked about", async () => {
+        await setGuardrails({ items: { "devices.admin:rog": "ask" } });
+        expect(await judgeHostCommand(services, guards, ADMIN, 20)).toMatchObject({ refusal: expect.stringMatching(/^Still waiting/) });
+        expect((await cardUp()).title).toBe("Run this as administrator on rog?");
+    });
+
+    it("Comfort still refuses with no card while the device's admin switch is off", async () => {
+        await setGuardrails({});
+        adminSwitch = "off";
+        expect((await judgeHostCommand(services, guards, ADMIN))?.refusal).toContain('"Run commands as administrator" is switched off for "rog"');
         expect(permissions()).toEqual([]);
     });
 });

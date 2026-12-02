@@ -10,6 +10,7 @@ import { opt } from "../opt.js";
 import { excerptProgram } from "../safety/safety-log.js";
 import { conversationUnattended } from "../guard/turn-taint.js";
 import { deviceScopesOf, type HostGateRefusal } from "./host-command-guard.js";
+import { guardrailSourceWords } from "../guardrails/guardrail-gates.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
 
 // AN AGENT RESTARTING THE SANDBOX EVERY OTHER AGENT RUNS IN. swap_sandbox, manage_sandbox and reshape_sandbox reach the
@@ -208,12 +209,29 @@ const askOwner = async (guards: HostGuardDeps, run: LiveRun, ended: AbortSignal,
     return { answer: undefined, outcome: { decision: "approved" } };
 };
 
+// A restart the guardrails let through: the next boot is asked to resume what it cuts, and the log says who it stops and
+// why nobody was asked. A resume ask that could not be written is said; the restart goes ahead either way.
+const resumeAfter = async (
+    services: Pick<Services, "logger">,
+    guards: Pick<HostGuardDeps, "resumeAfterRestart">,
+    restart: { readonly machine: string; readonly call: RestartCall; readonly stopping: readonly string[]; readonly source: string },
+): Promise<void> => {
+    const { machine, call, stopping, source } = restart;
+    await guards.resumeAfterRestart(Date.now()).catch((err: Error) =>
+        services.logger.warn({ err, machine }, "sandbox restart: the ask to resume the turns it cuts was not written, so they go by autoResumeOnRestart"),
+    );
+    services.logger.info(
+        { machine, tool: call.tool, op: call.op, stopping },
+        `sandbox restart: allowed without asking, ${source} (sandbox.restart); the turns it cuts resume after it`,
+    );
+};
+
 /**
- * Holds an agent's restart of this sandbox for the owner while anything else is in flight in it; undefined forwards the
- * call to the device, whose own switch still decides.
+ * Holds an agent's restart of this sandbox for the owner while anything else is in flight in it, as the owner's
+ * guardrails say; undefined forwards the call to the device, whose own switch still decides.
  */
 export const judgeHostRestart = async (
-    services: Pick<Services, "capabilities" | "hosts" | "sandboxSettings">,
+    services: Pick<Services, "capabilities" | "guardrails" | "hosts" | "logger" | "sandboxSettings">,
     guards: HostGuardDeps,
     input: { readonly machine: string; readonly call: RestartCall; readonly conversationId: string | undefined },
     budgetMs: number = CALL_BUDGET_MS,
@@ -239,6 +257,14 @@ export const judgeHostRestart = async (
     // its destructive one: a card here could only end in a yes followed by the device refusing anyway.
     if ((await deviceScopesOf(services, machine))?.sandboxes === "off") {
         return refusal(switchedOff(machine, call));
+    }
+    // The owner's guardrail for `sandbox.restart` (docs/architecture/guardrails.md): allowed, it goes ahead with no card,
+    // and the turns it cuts run again after it, whatever autoResumeOnRestart says. The device's own switch, above, is the
+    // floor no answer reaches.
+    const rule = services.guardrails.rule("sandbox.restart");
+    if (rule.rule === "allow") {
+        await resumeAfter(services, guards, { machine, call, stopping, source: guardrailSourceWords(rule) });
+        return undefined;
     }
     const run = conversationId === undefined ? undefined : guards.turnRun(conversationId);
     if (conversationId === undefined || run === undefined || run.done || conversationUnattended(conversationId)) {

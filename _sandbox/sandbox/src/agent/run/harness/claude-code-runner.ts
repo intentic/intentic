@@ -522,7 +522,7 @@ const baseOptions = (
 	rememberFailed: request.hooks.rememberSafetyFailed,
 	installs: request.hooks.projectInstalls,
 	onImageInstall: request.hooks.onImageInstall,
-	actionRules: request.policy.actionRules,
+	outward: request.hooks.outward,
 	outwardCommands: request.policy.outwardCommands
 }))),
                 // tmux wrapper carries the secret exit so the rewrites compose in order; without tmux the exit stands

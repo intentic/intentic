@@ -6,7 +6,7 @@ import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog"
 import { peerMessagePrompt } from "@intentic/sandbox-contract/events/agent-words";
 import { parentOfActor } from "../../auth/principal.js";
 import type { Services } from "../../composition.js";
-import { conversationTaintSource, PEER_SOURCE, taintWords } from "../../guard/turn-taint.js";
+import { conversationLiveTaint, type LiveTaint, peerTaintSource, relayedTaintSource } from "../../guard/turn-taint.js";
 import { opt } from "../../opt.js";
 import { conversationProfile, type PersistedAgent } from "../registry/agents-store.js";
 import { fileStartWindow, type StartWindow, turnStartsDocument } from "../../store/start-window.js";
@@ -23,7 +23,7 @@ import { followTurns, type MessageWaited, type WaitAsk } from "./fleet-message-w
 //
 // A message lands the three ways the daemon's own wakes do: steered into a live turn, opening one on the conversation's
 // own routing, or queued behind a turn that takes no words. Any way it is a peer's words, never the owner's: drawn as
-// the peer's. Whether it taints the turn it lands in depends on who the peer is (messageTaint).
+// the peer's. Whether it taints the turn it lands in depends on what the peer's own turn had taken in (messageTaint).
 
 // Ping-pong between two agents is the one way this door spends real money with nobody asking, so each sender gets an
 // hourly budget of turns it may START elsewhere. Steering a live turn costs nothing and is not counted. The budget is kept
@@ -55,8 +55,9 @@ const rootOf = (entry: (id: string) => PersistedAgent | undefined, id: string): 
 
 export interface MessageTaintDeps {
     readonly entry: (id: string) => PersistedAgent | undefined;
-    // What first brought outside content into a conversation's live turn, or undefined for a clean or idle one.
-    readonly taintOf: (id: string) => string | undefined;
+    // A conversation's live turn as read (what first brought outside content into it, `source` undefined for nothing),
+    // or undefined when there is no live turn to read.
+    readonly liveTaintOf: (id: string) => LiveTaint | undefined;
     // What a sender's runtime is held to: the catalog's answer, unless a test stands in a runtime no loop ships today.
     readonly capabilities?: (provider: AgentProvider, harness: AgentHarness) => Pick<AgentCapabilities, "rulebook">;
 }
@@ -64,28 +65,46 @@ export interface MessageTaintDeps {
 /**
  * What a message makes of the turn it lands in: the taint source that turn files, or undefined for none.
  *
- * A stranger's words taint it: a conversation outside the target's own family, or a shell with no conversation stamp.
- * Its own family's words (a subagent it started, the parent that started it, a sibling) are the owner's work relayed,
- * read as a child's report is, which taints nothing. Two exceptions carry taint across: a sender whose own live turn took
- * in outside content passes that on, and a sender on a runtime with no permission rules of its own is never clean.
- * Without this a subagent saying "done, here is the diff" to its parent made every later spawn and send in that turn ask
- * the owner, on a card blaming a runtime that had rules.
+ * Any conversation of this sandbox is the owner's own agent, so its words pass taint on and never create it: a sender
+ * whose live turn took in outside content passes that on, and a clean one taints nothing. Its own family (a subagent
+ * the target started, the parent that started it, a sibling) is the owner's work relayed, read as a child's report is.
+ * A conversation outside the family is read the same way once its live turn can be read, and is a stranger when it
+ * cannot (no turn of it running: a person at the CLI on its behalf, a turn that is over), as a shell with no
+ * conversation stamp and a sender the registry does not know always are. A sender on a runtime with no permission
+ * rules of its own is never clean. Without this a subagent saying "done, here is the diff" to its parent made every
+ * later spawn and send in that turn ask the owner; and on 2026-12-01 one note from this sandbox's own CI fixer held
+ * every subagent move of `frame-ztjt` on a card through the night.
  */
 export const messageTaint = (deps: MessageTaintDeps, from: string | undefined, target: string): string | undefined => {
     if (from === undefined) {
         return "a message from an agent shell outside any conversation";
     }
     const sender = deps.entry(from);
-    if (sender === undefined || rootOf(deps.entry, from) !== rootOf(deps.entry, target)) {
-        return `${PEER_SOURCE}${from}`;
+    if (sender === undefined) {
+        return peerTaintSource(from);
     }
     const { provider, harness } = sender.profile;
     if ((deps.capabilities ?? capabilitiesOf)(provider, harness).rulebook === "none") {
         return `a message from \`${from}\`, which runs on ${provider}, a runtime with no permission rules of its own`;
     }
-    const carried = deps.taintOf(from);
-    return carried === undefined ? undefined : `${taintWords(carried)}, relayed by \`${from}\``;
+    const live = deps.liveTaintOf(from);
+    if (rootOf(deps.entry, from) !== rootOf(deps.entry, target)) {
+        if (live === undefined) {
+            return peerTaintSource(from);
+        }
+        return live.source === undefined ? undefined : peerTaintSource(from, live.source);
+    }
+    return live?.source === undefined ? undefined : relayedTaintSource(live.source, from);
 };
+
+// The sender's live turn as messageTaint reads it. A clean bit with no run behind it belongs to a turn that ended
+// without dropping it: unreadable, not clean, so a stranger's message from there still taints (turn-taint.ts `live`).
+const senderTaintOf =
+    (services: Services) =>
+    (id: string): LiveTaint | undefined => {
+        const reading = conversationLiveTaint(id);
+        return reading === undefined || (reading.source === undefined && liveRunOf(services.conversations, id) === undefined) ? undefined : reading;
+    };
 
 // The four ways this is refused, as the status each answers with: unusable request, no such conversation, a handle or
 // a target that cannot be acted on right now, and a sender past its hourly ceiling.
@@ -203,7 +222,7 @@ const deliveredAs = (services: Services, to: string, from: string | undefined, s
 // that would not take words was a 409 to try again later until 2026-10-28, and nothing told the sender when later was.
 const deliver = async (services: Services, entry: PersistedAgent, from: string | undefined, message: string, starts: StartWindow, waiting: boolean): Promise<MessageOutcome> => {
     const sender = from ?? UNSTAMPED;
-    const outside = messageTaint({ entry: (id) => services.agents.entry(id), taintOf: conversationTaintSource }, from, entry.id);
+    const outside = messageTaint({ entry: (id) => services.agents.entry(id), liveTaintOf: senderTaintOf(services) }, from, entry.id);
     // The sender's own title, not the target's: `entry` is who it is said to, and its title read as the sender's until
     // 2026-12-01, so each side of an exchange saw the other's words under its own task.
     const title = from === undefined ? undefined : services.agents.entry(from)?.social.title?.text;
@@ -224,8 +243,9 @@ const deliver = async (services: Services, entry: PersistedAgent, from: string |
     const messageId = randomUUID();
     const receipt = await services.turns.say({
         voice: "agent",
-        // What makes the sandbox treat the turn as carrying somebody else's words rather than the owner's. Absent for its
-        // own family's clean words, so a parent its child woke may still spawn and steer children.
+        // What makes the sandbox treat the turn as carrying somebody else's words rather than the owner's. Absent for a
+        // clean sender's words, so a parent its child woke, or a conversation another one wrote to, may still spawn and
+        // steer children.
         ...opt("outside", outside),
         // On the conversation's own routing, the session it continues decided by the door (turn-admission.ts
         // onCurrentRouting). Who asked, in the same vocabulary the registry already uses for a spawned child's starter.

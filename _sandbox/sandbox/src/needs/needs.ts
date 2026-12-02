@@ -15,6 +15,9 @@ import type { Logger } from "pino";
 import type { TurnStanding } from "../conversations/actor/turn-standing.js";
 import { agentHears, type Answerer, isGone, type Met, type NeedKinds, type SecretGiven } from "./need-kinds.js";
 import type { NeedsStore } from "./needs-store.js";
+import { unaskedApprovals } from "./unasked.js";
+import { openNeedsPasses } from "./check-passes.js";
+import { opt } from "../opt.js";
 
 // One lifecycle for every need (docs/architecture/needs.md): raise it from an agent's ask, hold the asking call while
 // a person may answer, keep it when they do not, check it against the world while it waits, and tell the conversation
@@ -22,11 +25,10 @@ import type { NeedsStore } from "./needs-store.js";
 
 // Short, since the agent types it back into `needs cancel`; random, so a restart never reissues an id an old row names.
 const ID_SPAN = 36 ** 5;
-// Fallback only (2026-10-20): open needs are rechecked on capability, grant, browser and host changes; this interval
-// catches anything those events miss.
-const POLL_MS = 45_000;
 
 // Where a raising call's conversation lives and what a person's answer reaches, by the seams composition hands over.
+export { onePassAtATime } from "./check-passes.js";
+
 export interface NeedsDeps {
     readonly store: NeedsStore;
     readonly kinds: NeedKinds;
@@ -50,6 +52,14 @@ export interface NeedsDeps {
     readonly wake: (conversationId: string, prompt: string) => Promise<NeedTold | undefined>;
     // Whether a met need continues its conversation by itself (Sandbox ▸ Agent ▸ needs).
     readonly continueWhenMet: () => Promise<boolean>;
+    // (2026-12-02) Whether the owner's guardrails say yes to this need without a card (docs/architecture/guardrails.md,
+    // `capabilities.proposals`): it is raised and drawn as any need is, then carried out as a person's yes would be and
+    // recorded as the guardrails' (`approveUnasked`). Absent: never.
+    readonly approvesUnasked?: (need: Need) => boolean;
+    // (2026-12-02) What outside content the conversation's live turn has taken in (guard/turn-taint.ts): stamped on a need
+    // that turn raises or asks for again, so the guardrails never answer it without a card later, from a turn that took
+    // in nothing (unasked.ts). Absent: nothing is stamped.
+    readonly outsideOf?: (conversationId: string) => string | undefined;
     // Stores a secret need's value where its reference resolves (kinds/secret-need.ts `provide`), or with `keepOn` sends
     // it to the keyring on one of the owner's computers and stores nothing here.
     readonly provideSecret: (need: Need, value: string, given?: SecretGiven) => Promise<Met>;
@@ -106,6 +116,43 @@ export interface Needs {
     readonly start: () => () => void;
 }
 
+// The need this conversation raised before for the same subject, the newest one `which` takes: what an ask again finds.
+const raisedBefore = async (deps: Pick<NeedsDeps, "store" | "kinds">, conversationId: string, subject: NeedSubject, which: (need: Need) => boolean = () => true): Promise<Need | undefined> => {
+    const key = deps.kinds[subject.kind].key(subject);
+    const same = (need: Need): boolean => need.conversationId === conversationId && need.subject.kind === subject.kind && deps.kinds[need.subject.kind].key(need.subject) === key;
+    return (await deps.store.all()).find((need) => same(need) && which(need));
+};
+
+// An open need a turn that took in outside content asked for again, stamped with what it took in unless it already was:
+// the guardrails never answer a stamped need without a card (unasked.ts), so a later ask from a turn that took in nothing
+// does not have what a tainted one proposed approved for it.
+const stampOutside = async (store: NeedsStore, need: Need, outside: string | undefined): Promise<Need> =>
+    outside === undefined || need.outside !== undefined ? need : ((await store.update(need.id, (current) => ({ ...current, outside }))) ?? need);
+
+// A need as it is first stored: open, with the agent's case clipped, and marked when nobody watched the turn that raised it
+// and with what outside content that turn had taken in.
+const freshNeed = (fields: {
+    readonly id: string;
+    readonly at: number;
+    readonly conversationId: string;
+    readonly subject: NeedSubject;
+    readonly title: string;
+    readonly why: string | undefined;
+    readonly unattended: boolean;
+    readonly outside: string | undefined;
+}): Need => ({
+    id: fields.id,
+    conversationId: fields.conversationId,
+    subject: fields.subject,
+    title: fields.title,
+    ...opt("why", fields.why === undefined || fields.why === "" ? undefined : fields.why.slice(0, 280)),
+    status: "open",
+    createdAt: fields.at,
+    updatedAt: fields.at,
+    ...opt("unattended", fields.unattended ? true : undefined),
+    ...opt("outside", fields.outside),
+});
+
 const agentNeed = (need: Need): AgentNeed => ({ id: need.id, kind: need.subject.kind, title: need.title, status: need.status });
 
 const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string =>
@@ -122,76 +169,6 @@ const openAsk = (need: Need, unattended: boolean, kinds: NeedKinds): string =>
               ]
             : []),
     ].join(" ");
-
-// Runs `pass` one at a time. A call that arrives while a pass runs is not dropped: that pass may have listed the needs, or
-// read a need's world, before whatever prompted the call changed it (a card raised after its list, a draft rejected after
-// its read), and would leave that need open until the next tick. One more pass follows it instead, shared by every call
-// made meanwhile, and each call answers once a pass that began after it has finished. A pass that fails is reported to
-// the calls it answers; the one after it runs regardless.
-export const onePassAtATime = (pass: () => Promise<void>): (() => Promise<void>) => {
-    let running: Promise<void> | undefined;
-    let next: Promise<void> | undefined;
-    const settled = (): void => {
-        running = undefined;
-    };
-    const again = (): Promise<void> => {
-        next = undefined;
-        return run();
-    };
-    const run = (): Promise<void> => {
-        if (running === undefined) {
-            running = pass().finally(settled);
-            return running;
-        }
-        next ??= running.then(again, again);
-        return next;
-    };
-    return run;
-};
-
-// Open-needs passes, one at a time: the boot pass and the fallback timer's ask the world afresh; a pass a world change
-// started reads what that change brought (2026-10-20). `watch` starts both triggers and answers their stop, which also
-// runs `alsoStop`.
-const openNeedsPasses = (
-    deps: Pick<NeedsDeps, "subscribeWorldChanges" | "pollMs">,
-    pass: (fresh: boolean, heldOut: ReadonlySet<string>) => Promise<void>,
-) => {
-    let freshDue = true;
-    // Needs being answered right now: the store's own change event starts a pass, which must not settle one first and
-    // lose who answered it (2026-10-20).
-    const heldOut = new Set<string>();
-    const checkOpen = onePassAtATime(() => {
-        const fresh = freshDue;
-        freshDue = false;
-        return pass(fresh, heldOut);
-    });
-    return {
-        checkOpen,
-        // Runs `work` with need `id` kept out of every pass meanwhile.
-        holdOut: async <T>(id: string, work: () => Promise<T>): Promise<T> => {
-            heldOut.add(id);
-            try {
-                return await work();
-            } finally {
-                heldOut.delete(id);
-            }
-        },
-        watch: (alsoStop: () => void) => {
-            const unsubscribeWorld = deps.subscribeWorldChanges?.(() => void checkOpen()) ?? ((): void => undefined);
-            // Only the fallback now: events drive rechecks, and this catches whatever none of them announced.
-            const timer = setInterval(() => {
-                freshDue = true;
-                void checkOpen();
-            }, deps.pollMs ?? POLL_MS);
-            timer.unref();
-            return () => {
-                clearInterval(timer);
-                unsubscribeWorld();
-                alsoStop();
-            };
-        },
-    };
-};
 
 // One of the asking conversation's own needs, for the agent to withdraw or close: refused for anyone else's, and for one
 // the sandbox raised for a person about this conversation (`tellsAgent`), which the agent never asked and cannot take back.
@@ -302,6 +279,8 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
                 updatedAt: now(),
                 ...(by?.email === undefined ? {} : { answeredBy: by.email }),
                 ...(by?.agent === true ? { byAgent: true, told: "call" as const } : {}),
+                // The guardrails answer inside the raising call, which hears the outcome as its answer.
+                ...(by?.guardrails === true ? { byGuardrails: true, told: "call" as const } : {}),
             };
             return settled;
         });
@@ -322,7 +301,7 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
                 waiter(need, met);
             }
             await told(need, "call");
-        } else if (status !== "cancelled" && by?.agent !== true) {
+        } else if (status !== "cancelled" && by?.agent !== true && by?.guardrails !== true) {
             await deliver(need, met).catch((error: unknown) => deps.logger.warn({ err: error, need: id }, "needs: could not tell the conversation"));
         }
         return need;
@@ -392,6 +371,32 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         return { state: "open", need, message: openAsk(need, false, deps.kinds) };
     };
 
+    // The owner's guardrails answering yes in place of a person (unasked.ts), for a need still on its card.
+    const approveUnasked = unaskedApprovals({ ...deps, now, holdOut: passes.holdOut, publish, checkOpen, settle, answered });
+    const unaskedFor = async (need: Need): Promise<NeedRaised | undefined> =>
+        need.status === "open" && deps.approvesUnasked?.(need) === true ? approveUnasked(need) : undefined;
+
+    // A need nothing raised yet: stored, drawn, answered by the guardrails where they say yes, else put before its people
+    // and held up to `seconds` for their answer.
+    const raiseNew = async (need: Need, seconds: number, signal: AbortSignal): Promise<NeedRaised> => {
+        await deps.store.put(need);
+        deps.draw(need.conversationId, need);
+        await publish(need.conversationId);
+        // Nobody's devices are told of a need nobody has to answer.
+        const unasked = await unaskedFor(need);
+        if (unasked !== undefined) {
+            return unasked;
+        }
+        deps.notify(need);
+        // Something may already have met it between resolving and now (the person had the form open).
+        void checkOpen();
+        const held = await hold(need, seconds, signal);
+        if (!isOpenNeed(held.need)) {
+            return answered(held.need, held.met);
+        }
+        return { state: "open", need: held.need, message: openAsk(held.need, need.unattended === true, deps.kinds) };
+    };
+
     const ask = async ({ raise, conversationId: named, signal }: NeedAskInput): Promise<NeedRaised> => {
         const conversationId = deps.raisingConversation(named);
         if (conversationId === undefined) {
@@ -410,43 +415,21 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         if (resolved.kind === "refused") {
             return { state: "refused", code: resolved.code, message: resolved.message };
         }
-        const key = deps.kinds[resolved.subject.kind].key(resolved.subject);
-        const earlier = (await deps.store.all()).find(
-            (need) => need.conversationId === conversationId && need.subject.kind === resolved.subject.kind && deps.kinds[need.subject.kind].key(need.subject) === key,
-        );
+        const earlier = await raisedBefore(deps, conversationId, resolved.subject);
         if (earlier?.status === "declined") {
             return answered(earlier);
         }
         const unattended = standing?.unattended === true;
         const seconds = unattended ? 0 : (raise.wait ?? NEED_WAIT_DEFAULT_S);
+        const outside = deps.outsideOf?.(conversationId);
         if (earlier !== undefined && isOpenNeed(earlier)) {
-            // The same ask again: the first one is still up, so this call waits on it rather than raising a second.
-            const held = await hold(earlier, seconds, signal);
-            return answered(held.need, held.met);
+            // The same ask again: the first one is still up, so this call waits on it rather than raising a second, unless
+            // the guardrails now say yes to what it still waits for (never once a tainted turn asked: stampOutside).
+            const asked = await stampOutside(deps.store, earlier, outside);
+            const held = (await unaskedFor(asked)) ?? (await hold(asked, seconds, signal));
+            return "state" in held ? held : answered(held.need, held.met);
         }
-        const at = now();
-        const need: Need = {
-            id: newId(),
-            conversationId,
-            subject: resolved.subject,
-            title: resolved.title,
-            ...(raise.why === undefined || raise.why === "" ? {} : { why: raise.why.slice(0, 280) }),
-            status: "open",
-            createdAt: at,
-            updatedAt: at,
-            ...(unattended ? { unattended: true } : {}),
-        };
-        await deps.store.put(need);
-        deps.draw(conversationId, need);
-        await publish(conversationId);
-        deps.notify(need);
-        // Something may already have met it between resolving and now (the person had the form open).
-        void checkOpen();
-        const held = await hold(need, seconds, signal);
-        if (!isOpenNeed(held.need)) {
-            return answered(held.need, held.met);
-        }
-        return { state: "open", need: held.need, message: openAsk(held.need, unattended, deps.kinds) };
+        return raiseNew(freshNeed({ id: newId(), at: now(), conversationId, subject: resolved.subject, title: resolved.title, why: raise.why, unattended, outside }), seconds, signal);
     };
 
     const answer = async (id: string, reply: NeedAnswer, by: Answerer): Promise<Need> => {
@@ -532,25 +515,12 @@ export const createNeeds = (deps: NeedsDeps): Needs => {
         },
         recheck: checkOpen,
         observe: async (conversationId, subject, title, why) => {
-            const key = deps.kinds[subject.kind].key(subject);
-            const earlier = (await deps.store.all()).find(
-                (need) => need.conversationId === conversationId && need.subject.kind === subject.kind && isOpenNeed(need) && deps.kinds[need.subject.kind].key(need.subject) === key,
-            );
+            const earlier = await raisedBefore(deps, conversationId, subject, isOpenNeed);
             if (earlier !== undefined) {
                 return earlier;
             }
-            const at = now();
-            const need: Need = {
-                id: newId(),
-                conversationId,
-                subject,
-                title,
-                ...(why === undefined || why === "" ? {} : { why: why.slice(0, 280) }),
-                status: "open",
-                createdAt: at,
-                updatedAt: at,
-                ...(deps.standingOf(conversationId)?.unattended === true ? { unattended: true } : {}),
-            };
+            const unattended = deps.standingOf(conversationId)?.unattended === true;
+            const need = freshNeed({ id: newId(), at: now(), conversationId, subject, title, why, unattended, outside: deps.outsideOf?.(conversationId) });
             await deps.store.put(need);
             deps.draw(conversationId, need);
             await publish(conversationId);

@@ -300,7 +300,7 @@ describe(`default job setups`, () => {
         expect(SandboxSettingsSchema.parse({ roleSetups: {} }).roleSetups).toEqual({});
         expect(SandboxSettingsSchema.parse({ roleSetups: { "commit-message": `high` } }).roleSetups).toEqual({ "commit-message": `high` });
         const saved = SandboxSettingsSchema.parse({ roleSetups: {} });
-        expect(SandboxSettingsWriteSchema.parse({ ...saved, commandJudge: `watch` }).roleSetups).toEqual({});
+        expect(SandboxSettingsWriteSchema.parse({ ...saved, productAnalytics: false }).roleSetups).toEqual({});
         // A saved map leaves a job it does not name on none, whatever it is suggested.
         expect(rolePins(saved, `commit-message`, sources)).toEqual([]);
         expect(rolePins(saved, `pipeline-fix`, sources, `high`)).toEqual([]);
@@ -308,7 +308,7 @@ describe(`default job setups`, () => {
 
     test(`a choice for an extension's job is kept through a save, whether or not anything declares it now`, () => {
         const saved = SandboxSettingsSchema.parse({ roleSetups: { "commit-message": `low`, "deployment-fix": `medium`, "saldeo-reconcile": `high` } });
-        const written = SandboxSettingsWriteSchema.parse({ ...saved, commandJudge: `watch` });
+        const written = SandboxSettingsWriteSchema.parse({ ...saved, productAnalytics: false });
         expect(written.roleSetups).toEqual({ "commit-message": `low`, "deployment-fix": `medium`, "saldeo-reconcile": `high` });
         expect(rolePins(written, `deployment-fix`, sources)).toEqual([{ provider: `claude`, model: `claude-sonnet-5` }]);
     });

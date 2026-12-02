@@ -13,6 +13,7 @@ import { automationsSliceFake } from "../automations/automations-slice.testing.j
 import { brokerSliceFake } from "../capabilities/broker/broker-slice.testing.js";
 import { capabilitiesSliceFake } from "../capabilities/capabilities-slice.testing.js";
 import { type Services, wireReactions } from "../composition.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { environmentSourcesOf } from "../environment-composers.js";
 import { probeAcpAgent } from "../runtimes/acp/acp-probe.js";
 import { probePiAgent } from "../runtimes/pi/pi-probe.js";
@@ -228,6 +229,9 @@ export const services = (overrides: ServiceOverrides = {}): Services => {
             set: async () => {},
             ...sandboxSettings,
         }),
+        // The owner's guardrails as Secure with nothing set: what every gate asked, and every turn was told, before they
+        // existed, so a suite about something else runs as it always did. A suite about the posture passes its own.
+        guardrails: guardrailsAt({ posture: "secure" }),
         agentDomainPolicy: unstubbed("agentDomainPolicy", { get: async () => ({ agentDomain: "root" as const }) }),
         // Admit from this fixture's protected reader too, including a suite's policy override; never default a request.
         agentExecution: createAgentExecutionService(() => context.self().agentDomainPolicy.get()),

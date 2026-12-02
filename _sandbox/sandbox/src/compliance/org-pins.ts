@@ -1,9 +1,13 @@
+import { GUARDRAILS_DEFAULT } from "@intentic/sandbox-contract/policy/guardrails/resolve";
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { DEFAULT_PRIVACY_SHIELD, type PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
 import { type OrgPolicy, orgPinnedGroups } from "@intentic/sandbox-contract/schemas/organisation";
 import { orgPinRefusal, type OrgPinRefusal } from "@intentic/sandbox-contract/policy/org-locks";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import type { Logger } from "pino";
 import type { AuditService } from "../audit/audit-service.js";
+import type { GuardrailsPins } from "../guardrails/guardrails-service.js";
+import { guardrailsDocument } from "../guardrails/guardrails-store.js";
 import type { OrgPolicyHolder } from "../org/org-policy.js";
 import { privacyShieldDocument } from "../privacy/privacy-policy.js";
 import { settingsDocument } from "../settings/settings-store.js";
@@ -12,7 +16,8 @@ import { applyPreset, presetItemsOfGroups, publicOfficeActionKeys } from "./pres
 
 /* AN ORGANISATION'S PINNED SETTINGS (docs/architecture/organisations.md, "Pins"). A policy's `preset` names groups of
  * the public-office preset (compliance/preset.ts); every item in them is applied to what the daemon READS from
- * settings.json and the privacy shield's policy, whatever the files hold. So an agent or a person who edits the file
+ * settings.json, the privacy shield's policy and the owner's guardrails (2026-12-02: the safety judge, what strangers
+ * start and subagents after outside content are guardrails now), whatever the files hold. So an agent or a person who edits the file
  * directly (`.intentic/config/settings.json` is the workspace's, and the auth root is reachable to an agent running as
  * root) changes nothing the daemon acts on, and the next read finds the difference, records it and writes the pinned
  * value back (`reapply`), so a program that reads the file itself (an extension's CLI) sees it too once converged.
@@ -35,13 +40,13 @@ export interface PinOutcome<T> {
 // The read side a store is handed: it pins what it read, and says what it found loosened.
 export type Pin<T> = (stored: T) => Promise<PinOutcome<T>>;
 
-export type PinnedDocument = "settings" | "privacy";
+export type PinnedDocument = "settings" | "privacy" | "guardrails";
 
 // Pure: the settings with the policy's pinned preset items applied. `actionKeys` are the outward actions the action rules
 // can hold here (preset.ts publicOfficeActionKeys): a pinned `actions` group holds each of them.
 export const pinSettings = (settings: SandboxSettings, policy: OrgPolicy | undefined, actionKeys: readonly string[]): PinOutcome<SandboxSettings> => {
     const ids = presetItemsOfGroups(orgPinnedGroups(policy), actionKeys).settings;
-    const state = (current: SandboxSettings) => ({ settings: current, privacy: DEFAULT_PRIVACY_SHIELD, nameModel: false, actionKeys });
+    const state = (current: SandboxSettings) => ({ settings: current, privacy: DEFAULT_PRIVACY_SHIELD, guardrails: GUARDRAILS_DEFAULT, nameModel: false, actionKeys });
     const reapply = (current: SandboxSettings): SandboxSettings => (ids.length === 0 ? current : applyPreset(state(current), ids, true).settings);
     if (ids.length === 0) {
         return { value: settings, loosened: [], reapply };
@@ -55,7 +60,8 @@ export const pinSettings = (settings: SandboxSettings, policy: OrgPolicy | undef
 export const pinPrivacy = (privacy: PrivacyShieldPolicy, policy: OrgPolicy | undefined, nameModel: boolean): PinOutcome<PrivacyShieldPolicy> => {
     // The privacy items read no action rule, so they need no outward actions to be named.
     const ids = presetItemsOfGroups(orgPinnedGroups(policy), []).privacy;
-    const apply = (current: PrivacyShieldPolicy) => applyPreset({ settings: PLACEHOLDER_SETTINGS, privacy: current, nameModel, actionKeys: [] }, ids, true);
+    const apply = (current: PrivacyShieldPolicy) =>
+        applyPreset({ settings: PLACEHOLDER_SETTINGS, privacy: current, guardrails: GUARDRAILS_DEFAULT, nameModel, actionKeys: [] }, ids, true);
     const reapply = (current: PrivacyShieldPolicy): PrivacyShieldPolicy => (ids.length === 0 ? current : apply(current).privacy);
     if (ids.length === 0) {
         return { value: privacy, loosened: [], reapply };
@@ -64,8 +70,23 @@ export const pinPrivacy = (privacy: PrivacyShieldPolicy, policy: OrgPolicy | und
     return { value: outcome.privacy, loosened: outcome.applied, reapply };
 };
 
-// The privacy items read and write only the privacy half of the preset's state; the settings half is a default nobody
-// reads back.
+// Pure: the owner's guardrails with the policy's pinned guardrail items applied (the judge, strangers, subagents after
+// outside content): each use case and every item of it held at least as the preset holds it.
+export const pinGuardrails = (guardrails: Guardrails, policy: OrgPolicy | undefined): PinOutcome<Guardrails> => {
+    // The guardrail items read no action rule, so they need no outward actions to be named.
+    const ids = presetItemsOfGroups(orgPinnedGroups(policy), []).guardrails;
+    const apply = (current: Guardrails) =>
+        applyPreset({ settings: PLACEHOLDER_SETTINGS, privacy: DEFAULT_PRIVACY_SHIELD, guardrails: current, nameModel: false, actionKeys: [] }, ids, true);
+    const reapply = (current: Guardrails): Guardrails => (ids.length === 0 ? current : apply(current).guardrails);
+    if (ids.length === 0) {
+        return { value: guardrails, loosened: [], reapply };
+    }
+    const outcome = apply(guardrails);
+    return { value: outcome.guardrails, loosened: outcome.applied, reapply };
+};
+
+// The privacy and guardrail items read and write only their own half of the preset's state; the settings half is a
+// default nobody reads back.
 const PLACEHOLDER_SETTINGS: SandboxSettings = SandboxSettingsSchema.parse({});
 
 // Says once what a pinned read found, and again only when that changes: reads come every turn and every request, the
@@ -124,6 +145,29 @@ export const privacyPin =
         return pinned;
     };
 
+// The guardrails as the service reads them (guardrails/guardrails-service.ts GuardrailsPins): pinned on every read, with what
+// a pinned read found looser recorded once, and a person's write that would undo a pin refused with the items named.
+// Nothing is written back: the service reads through the pins every time, and no program reads the file itself.
+export const guardrailsPins = (
+    holder: Pick<OrgPolicyHolder, "current">,
+    drifted: (document: PinnedDocument, policy: OrgPolicy | undefined, loosened: readonly string[]) => void,
+): GuardrailsPins => ({
+    pin: async (stored) => {
+        const policy = await holder.current();
+        if (orgPinnedGroups(policy).length === 0) {
+            return stored;
+        }
+        const pinned = pinGuardrails(stored, policy);
+        drifted("guardrails", policy, pinned.loosened);
+        return pinned.value;
+    },
+    refusal: async (next) => {
+        const policy = await holder.current();
+        const loosened = pinGuardrails(next, policy).loosened;
+        return policy === undefined || loosened.length === 0 ? undefined : orgPinRefusal(policy, loosened).error;
+    },
+});
+
 // The refusal for a write that would undo a pin, or undefined to take it. Only the routes a person saves through ask:
 // they answer 403 with the items named, where a silent rewrite would leave the page showing a value that did not stick.
 export const settingsPinRefusal = async (
@@ -154,14 +198,21 @@ export const privacyPinRefusal = async (
 export interface OrgPins {
     readonly settingsPin: Pin<SandboxSettings>;
     readonly privacyPin: (nameModel: () => Promise<boolean>) => Pin<PrivacyShieldPolicy>;
+    readonly guardrails: GuardrailsPins;
     readonly warn: (message: string, error: Error) => void;
 }
 
-// The outward actions the enabled extensions declare, and the sandbox's own: what a pinned `actions` group holds.
+// The outward actions the enabled extensions declare: what a pinned `actions` group holds in settings.json.
 export const outwardActionKeys =
     (whole: () => Pick<Services, "outwardActions">): ActionKeys =>
     async () =>
         publicOfficeActionKeys((await whole().outwardActions()).offered);
+
+const DOCUMENT_PATHS = {
+    settings: settingsDocument.path,
+    privacy: privacyShieldDocument.path,
+    guardrails: guardrailsDocument.path,
+} as const satisfies Record<PinnedDocument, string>;
 
 export const createOrgPins = (deps: {
     readonly holder: Pick<OrgPolicyHolder, "current">;
@@ -174,13 +225,14 @@ export const createOrgPins = (deps: {
             deps.whole().audit.record({
                 actor: { kind: "system", reason: "organisation pins" },
                 action: "org.pins.held",
-                target: drift.document === "settings" ? settingsDocument.path : privacyShieldDocument.path,
+                target: DOCUMENT_PATHS[drift.document],
                 details: { items: [...drift.items], org: drift.org },
             }),
     });
     return {
         settingsPin: settingsPin(deps.holder, drifted, outwardActionKeys(deps.whole)),
         privacyPin: (nameModel) => privacyPin(deps.holder, nameModel, drifted),
+        guardrails: guardrailsPins(deps.holder, drifted),
         warn: (message, error) => deps.logger.warn({ err: error }, message),
     };
 };

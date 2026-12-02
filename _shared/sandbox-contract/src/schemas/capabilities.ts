@@ -212,8 +212,6 @@ export const DeviceScopesSchema = z.object({
     // command may do as the person and what it may do as the computer's administrator are different grants. Each run
     // still asks on a card in chat, which only a conversation's auto-approve mark answers by itself.
     admin: hostScope.default("off"),
-    // (2026-12-02) What would ask here runs with no card; the sandbox's alone to read (hosts/host-command-guard.ts says what still asks).
-    runUnasked: hostScope.default("off"),
     // One directory per line. Empty ⇒ the machine's home directory, which is what the agent reports at connect.
     roots: z.string().optional(),
 });
@@ -359,8 +357,8 @@ export const LocalModelConfigSchema = z.object({
 export type LocalModelConfig = z.infer<typeof LocalModelConfigSchema>;
 // The sandbox wallet: a USDC balance under owner policy, spent on x402-payable endpoints. The signing key lives with
 // the platform, never the container; `address` is the wallet's public address, written back by apply, never typed.
-// Policy defaults are conservative (every payment carded); amounts are decimal strings, never floats, since the daemon
-// does arithmetic in atomic units.
+// Which payments go through unasked is the owner's guardrail for payments and its cap (schemas/guardrails.ts), never this
+// agent-writable card; amounts are decimal strings, never floats, since the daemon does arithmetic in atomic units.
 const usdAmount = z.string().regex(/^\d+(\.\d{1,6})?$/, "a USD amount like 0.50 (up to six decimals: USDC's own precision)");
 export const WalletNetworkSchema = z.enum(["eip155:8453", "eip155:84532"]);
 export type WalletNetwork = z.infer<typeof WalletNetworkSchema>;
@@ -371,9 +369,7 @@ export const WalletConfigSchema = z.object({
     address: z.string().optional(),
     // Hard per-payment ceiling: over it the route refuses without raising a card.
     perPaymentMaxUsd: usdAmount.default("1.00"),
-    // Payments at or under this settle without a card, inside the daily cap. "0" = every payment is carded.
-    autoApproveUnderUsd: usdAmount.default("0"),
-    // The UTC-day ceiling across all payments, carded or not.
+    // The UTC-day ceiling across all payments, asked or not.
     dailyCapUsd: usdAmount.default("5.00"),
     allow: z.string().optional(),
     deny: z.string().optional(),

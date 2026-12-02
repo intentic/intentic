@@ -9,10 +9,14 @@ import type {
     ShieldCover,
 } from "@intentic/sandbox-contract/schemas/compliance";
 import { KEY_PROVIDERS } from "@intentic/sandbox-contract/models/key-providers";
+import { documentRule } from "@intentic/sandbox-contract/policy/guardrails/resolve";
+import type { CommandJudgeMode } from "@intentic/sandbox-contract/policy/safety-policy";
 import { effectiveActionRule } from "@intentic/sandbox-contract/schemas/data-protection";
 import type { ProcessorFlow } from "@intentic/extension-manifest";
 import { opt } from "../opt.js";
 import type { ComplianceFacts, ConnectorFact } from "./facts.js";
+import { judgeModeOf } from "../guardrails/guardrail-gates.js";
+import { loosestAnswer } from "./guardrail-items.js";
 import { PUBLIC_OFFICE_ADMISSION_KEYS } from "./preset.js";
 
 // Facts → the data-flow list and the measures checklist. Pure, so the page, the documents and the tests all read the
@@ -233,7 +237,7 @@ export const flowsOf = (facts: ComplianceFacts): DataFlow[] => {
             active: enabledChats.length > 0,
             personalData: "yes",
             shield: "none",
-            switch: "admission.webchat",
+            switch: "guardrails: outside.strangers",
         },
         ...(facts.speechCloud === undefined
             ? []
@@ -394,29 +398,39 @@ const accessMeasures = (facts: ComplianceFacts): Measure[] => [
     },
 ];
 
+/** Whether the safety judge reads a flagged command: on unless the guardrails' `sandbox.commands` allows one anywhere. */
+export const judgeModeIn = (facts: Pick<ComplianceFacts, "guardrails">): CommandJudgeMode => judgeModeOf(loosestAnswer(facts.guardrails, "sandbox.commands"));
+
+// What holds work back is the guardrails' answer and settings.json's legacy rules together (docs/architecture/
+// guardrails.md): an outward action held by either, a subagent after outside content and the work strangers start by the
+// guardrails, a webhook's or a chat message's work by its admission key.
 const controlMeasures = (facts: ComplianceFacts): Measure[] => {
-    const { settings, actionKeys } = facts;
-    const actionHeld = actionKeys.filter((key) => {
-        const rule = effectiveActionRule(settings.actionRules, key);
-        return rule === "hold" || rule === "deny";
-    }).length;
-    const admissionHeld = PUBLIC_OFFICE_ADMISSION_KEYS.filter((key) => settings.admission[key] !== "allow").length;
+    const { settings, actionKeys, guardrails } = facts;
+    const held = (holds: boolean): number => (holds ? 1 : 0);
+    const actionHeld =
+        actionKeys.filter((key) => {
+            const rule = effectiveActionRule(settings.actionRules, key);
+            return rule === "hold" || rule === "deny" || documentRule(guardrails, "outward.actions", key).rule !== "allow";
+        }).length + held(loosestAnswer(guardrails, "agents.spawnAfterOutside") !== "allow");
+    const admissionHeld =
+        PUBLIC_OFFICE_ADMISSION_KEYS.filter((key) => settings.admission[key] !== "allow").length + held(loosestAnswer(guardrails, "outside.strangers") !== "allow");
+    const judge = judgeModeIn(facts);
     return [
         {
             id: "action-rules",
             category: "integrity",
-            status: coverage(actionHeld, actionKeys.length),
-            facts: { held: actionHeld, of: actionKeys.length },
+            status: coverage(actionHeld, actionKeys.length + 1),
+            facts: { held: actionHeld, of: actionKeys.length + 1 },
             preset: true,
         },
         {
             id: "admission",
             category: "integrity",
-            status: coverage(admissionHeld, PUBLIC_OFFICE_ADMISSION_KEYS.length),
-            facts: { held: admissionHeld, of: PUBLIC_OFFICE_ADMISSION_KEYS.length },
+            status: coverage(admissionHeld, PUBLIC_OFFICE_ADMISSION_KEYS.length + 1),
+            facts: { held: admissionHeld, of: PUBLIC_OFFICE_ADMISSION_KEYS.length + 1 },
             preset: true,
         },
-        { id: "command-judge", category: "integrity", status: modeStatus(settings.commandJudge), facts: { mode: settings.commandJudge }, preset: true },
+        { id: "command-judge", category: "integrity", status: modeStatus(judge), facts: { mode: judge }, preset: true },
         { id: "agent-domain", category: "integrity", status: switched(facts.agentDomain === "unprivileged"), facts: { domain: facts.agentDomain }, preset: false },
     ];
 };

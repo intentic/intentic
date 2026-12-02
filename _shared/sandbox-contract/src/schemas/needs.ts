@@ -283,9 +283,16 @@ export const NeedSchema = z.object({
         .boolean()
         .optional()
         .describe("The agent closed it as met on its own word (`needs done`), after a person said in the chat it was fixed and a retry worked."),
+    byGuardrails: z
+        .boolean()
+        .optional()
+        .describe(
+            "The owner's guardrails approved it without a card (`capabilities.proposals` allowed): applied as a person's yes would have been, and undone the same way.",
+        ),
     outcome: z.string().optional().describe("How it ended, in the daemon's words, once it has."),
     told: NeedToldSchema.optional().describe("How the agent heard the outcome, once it has."),
     unattended: z.boolean().optional().describe("Raised by a turn nobody was watching, so the card waited for whoever came next."),
+    outside: z.string().optional().describe("Outside content a turn that asked for it had taken in: the guardrails never approve it without a card."),
 });
 export type Need = z.infer<typeof NeedSchema>;
 
@@ -499,6 +506,10 @@ export const ConversationGrantSchema = z.object({
 });
 export type ConversationGrant = z.infer<typeof ConversationGrantSchema>;
 
+// Who a yes the owner's guardrails gave without a card is recorded as (`capabilities.extensions` and
+// `capabilities.proposals` allowed; docs/architecture/guardrails.md), so the list where a yes is taken back says so.
+export const GUARDRAILS_APPROVER = "guardrails";
+
 // A yes that names no conversation: it applies to the whole sandbox, so it is listed beside the per-conversation ones and
 // taken back from the same place (docs/architecture/needs.md). Each is kept off the workspace, where no agent writes.
 export const OWNER_GRANT_KINDS = ["command-policy", "hook-set", "extension"] as const;
@@ -520,6 +531,7 @@ export const OwnerGrantSchema = z.discriminatedUnion("kind", [
         digest: z.string().describe("The set's fingerprint, what taking it back names."),
         hooks: z.array(z.string()).describe("Each hook in the set in the daemon's words: when it runs and what it runs."),
         at: z.number().describe("When it was approved, in milliseconds."),
+        by: z.string().optional().describe("Who approved it: `guardrails` when the owner's guardrails did, without a card; absent for the owner's own press."),
     }),
     // A workspace extension approved for the powers it declared then (capabilities/extension-inventory/extension-approvals.ts).
     z.object({
@@ -527,6 +539,7 @@ export const OwnerGrantSchema = z.discriminatedUnion("kind", [
         id: z.string().describe("The extension, by its publisher.name id."),
         powers: z.array(z.string()).describe("What it was approved to do, one power per entry."),
         at: z.number().describe("When it was approved, in milliseconds."),
+        by: z.string().optional().describe("Who approved it: `guardrails` when the owner's guardrails did, without a card; absent for the owner's own press or a land."),
     }),
 ]);
 export type OwnerGrant = z.infer<typeof OwnerGrantSchema>;

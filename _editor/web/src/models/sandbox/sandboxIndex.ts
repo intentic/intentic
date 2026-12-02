@@ -1,5 +1,6 @@
 import { t } from "@intentic/ui/i18n";
 import type { SettingEntry } from "../../workbench/hub/hubSearch";
+import { GUARDRAIL_GROUPS, groupTitle, useCaseTitle } from "./guardrails/guardrailWords";
 
 // The sandbox hub's cards, as the hub's search and the palette find them (workbench/hub/hubSearch.ts): beside
 // sandboxNav.ts, which names the pages, for the same reason that table exists. Each `id` is the `data-setting` mark on
@@ -508,24 +509,26 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [t(`sandbox.analytics.title`), t(`sandbox.search.privacyShieldAnalytics`)],
     },
 
-    // Privacy & safety ▸ Guardrails: whether a person is asked before a command runs (the judge, installs), what the
-    // judge reads, then what may reach outside and what may start work from outside.
+    // Privacy & safety ▸ Guardrails: the posture over everything, then each group of use cases in the page's order, with
+    // the policy the judge reads after the sandbox's own and the owner's own triggers after the world's.
     {
-        id: `guardrails-judge`,
+        id: `guardrails-posture`,
         slug: `guardrails`,
-        title: () => t(`sandbox.agentSafetyJudge.safetyJudge`),
-        terms: () => [
-            t(`sandbox.agentSafetyJudge.toJudge`),
-            t(`sandbox.agentSafetyJudge.judgeModel`),
-            t(`sandbox.agentSafetyRules.whatGetsStopped`),
-            t(`sandbox.search.guardrailsJudge`),
-        ],
+        title: () => t(`sandbox.guardrails.posture.group`),
+        terms: () => [t(`sandbox.guardrails.posture.comfort.title`), t(`sandbox.guardrails.posture.secure.title`), t(`sandbox.search.guardrailsPosture`)],
     },
     {
-        id: `guardrails-project-installs`,
+        id: `guardrails-sandbox`,
         slug: `guardrails`,
-        title: () => t(`sandbox.agentProjectInstalls.title`),
-        terms: () => [t(`sandbox.agentProjectInstalls.whenInstalls`), t(`sandbox.search.guardrailsProjectInstalls`)],
+        title: () => t(`sandbox.guardrails.group.sandbox`),
+        terms: () => [
+            useCaseTitle(`sandbox.commands`),
+            useCaseTitle(`sandbox.installs`),
+            useCaseTitle(`sandbox.restart`),
+            t(`sandbox.agentSafetyRules.whatGetsStopped`),
+            t(`sandbox.search.guardrailsJudge`),
+            t(`sandbox.search.guardrailsProjectInstalls`),
+        ],
     },
     {
         id: `guardrails-policy`,
@@ -533,20 +536,28 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         title: () => t(`sandbox.agentSafetyPolicy.safetyPolicy`),
         terms: () => [t(`sandbox.search.guardrailsPolicy`)],
     },
-    {
-        id: `guardrails-outside-actions`,
+    ...([`computers`, `secrets`, `agents`, `capabilities`] as const).map((group) => ({
+        id: `guardrails-${group}`,
         slug: `guardrails`,
-        title: () => t(`sandbox.guardrails.actions.title`),
-        terms: () => [t(`sandbox.agentSubagents.spawnSubagents`), t(`sandbox.search.guardrailsOutsideActions`)],
+        title: () => groupTitle(group),
+        terms: () => (GUARDRAIL_GROUPS.find((entry) => entry.key === group)?.useCases ?? []).map(useCaseTitle),
+    })),
+    {
+        id: `guardrails-world`,
+        slug: `guardrails`,
+        title: () => t(`sandbox.guardrails.group.world`),
+        terms: () => [
+            useCaseTitle(`outward.actions`),
+            useCaseTitle(`outside.strangers`),
+            useCaseTitle(`outside.risky`),
+            t(`sandbox.search.guardrailsOutsideActions`),
+        ],
     },
     {
         id: `guardrails-admission`,
         slug: `guardrails`,
         title: () => t(`sandbox.guardrails.admission.title`),
         terms: () => [
-            t(`sandbox.guardrails.admission.webchat`),
-            t(`sandbox.guardrails.admission.issues`),
-            t(`sandbox.guardrails.admission.contact`),
             t(`sandbox.guardrails.admission.listener`),
             t(`sandbox.guardrails.admission.event`),
             t(`sandbox.guardrails.admission.schedule`),
@@ -554,6 +565,12 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
             t(`sandbox.guardrails.admission.workflow`),
             t(`sandbox.search.guardrailsAdmission`),
         ],
+    },
+    {
+        id: `guardrails-money`,
+        slug: `guardrails`,
+        title: () => t(`sandbox.guardrails.group.money`),
+        terms: () => [useCaseTitle(`payments`), t(`sandbox.guardrails.cap.title`), t(`sandbox.search.guardrailsMoney`)],
     },
 
     // Privacy & safety ▸ Retention: how long each record is kept, then how the audit trail is kept (AuditKeeping.vue,

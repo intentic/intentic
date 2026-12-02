@@ -11,6 +11,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../../../composition.js";
 import { conversationAfter } from "../../../../conversations/registry/agents-store.testing.js";
 import { testConfig } from "../../../../env.config.testing.js";
+import { guardrailsAt } from "../../../../guardrails/guardrails.testing.js";
 import { memoryFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { brokerSliceFake } from "../../../../capabilities/broker/broker-slice.testing.js";
 import { testTurnMounts } from "../../../tools/turn-mounts.testing.js";
@@ -98,6 +99,8 @@ const servicesIn = (root: string, overrides: Partial<Services> = {}): Services =
         // No conversation-level grants: what a conversation nobody has widened reads.
         conversationGrants: unstubbed<Services["conversationGrants"]>("conversationGrants", { of: async () => undefined }),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        // The owner's guardrails as a fresh sandbox has them (Comfort), read on every turn for its posture and questions.
+        guardrails: guardrailsAt(),
         // Every turn resolves a role now; an empty list is the open, attended posture these tests assume.
         roles: unstubbed<Services["roles"]>("roles", { list: async () => [] }),
         // No areas: the unfenced workspace, which is what a turn an owner started carries.

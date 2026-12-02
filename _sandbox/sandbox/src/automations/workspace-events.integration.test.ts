@@ -16,13 +16,14 @@ import type { TurnStarter } from "../seams/turn-starter.js";
 import { drivenBy } from "../seams/turn-starter.testing.js";
 import { memoryFleet } from "../conversations/registry/agents-registry.testing.js";
 import { createDomainEvents } from "../seams/domain-events.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 
 // Chore queues and the turn chain are process-wide singletons; each test gets a fresh module so one test's unfinished
 // pump can't swallow the next test's event.
 const freshDispatch = (): Promise<typeof import("./workspace-events.js")> =>
     freshImport<typeof import("./workspace-events.js")>("./workspace-events.js", import.meta.url);
 
-// Same shape as scheduler.test's fake: reaches only automations/heldWakes/activity/workspace/logger.
+// Same shape as scheduler.test's fake: reaches only automations/heldWakes/activity/workspace/logger and the guardrails.
 const fakeServices = (root: string): Services =>
     unstubbed<Services>("services", {
         // Heard by nobody: what reacts to a wake's settled run is composition's to subscribe.
@@ -31,6 +32,8 @@ const fakeServices = (root: string): Services =>
         conversations: memoryFleet().conversations,
         automations: fileAutomationsStore(join(root, "automations.json"), join(root, "automation-runs.json")),
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        // The owner's guardrails as a fresh sandbox has them (Comfort): a wake's gate reads `outside.strangers`.
+        guardrails: guardrailsAt(),
         heldWakes: fileHeldWakesStore(join(root, "history")),
         // The automation inboxes (durable/inbox-store.ts) live beside the holds.
         config: unstubbed<Services["config"]>("config", { historyRoot: join(root, "history") }),

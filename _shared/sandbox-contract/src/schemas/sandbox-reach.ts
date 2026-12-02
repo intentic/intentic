@@ -32,7 +32,6 @@ export const REACH_DEVICE_GRANTS = [
     "sandboxes",
     "destructive",
     "admin",
-    "runUnasked",
     "programs",
     "hearOutput",
     "hearMic",

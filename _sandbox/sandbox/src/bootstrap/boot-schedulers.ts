@@ -66,6 +66,7 @@ import { projectDirOf } from "../system/project-dir.js";
 import { startMemoryKillFollower } from "../agent/tools/jobs/memory-kills.js";
 import { countLandsForRuns } from "../hosts/runs/run-builds.js";
 import { startLandedExtensions } from "../extensions/landed-extensions.js";
+import { startUnaskedExtensions } from "../extensions/unasked-extensions.js";
 import { continueAfterContextStops } from "../loops/context-continue.js";
 
 // What a child's report reads off the daemon: the doors a wake goes through, the child's and parent's entries, how a
@@ -380,6 +381,8 @@ export const startBootSchedulers = ({ role, services, logger, shutdown }: BootPh
     shutdown.push(countLandsForRuns(services));
     // A land is the owner's yes to the workspace extensions it carried (extensions/landed-extensions.ts).
     shutdown.push(startLandedExtensions(services));
+    // And under the owner's guardrails, their yes to every extension waiting for one (extensions/unasked-extensions.ts).
+    shutdown.push(startUnaskedExtensions(services, () => liveTurnConversations(services.conversations).map((run) => run.conversationId)));
     shutdown.push(services.events.subscribe("run.started", (started) => adoptChildTurn(services, started)));
     startContainerFeeds({ role, services, logger, shutdown });
     startLinks({ role, services, logger, shutdown });

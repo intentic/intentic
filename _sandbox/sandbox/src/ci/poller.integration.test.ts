@@ -24,6 +24,7 @@ import { memoryFleet } from "../conversations/registry/agents-registry.testing.j
 import { createDomainEvents } from "../seams/domain-events.js";
 import type { CiFeedEvent } from "@intentic/sandbox-contract/schemas/ci";
 import { subscribeCiFeed } from "../seams/ci-feed-bus.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 
 // What a program reading GET /ci/feed hears (ci-feed.ts), every frame since the suite began.
 const heardFeed: CiFeedEvent[] = [];
@@ -82,6 +83,8 @@ const harness = async (warned: boolean, narrow: { branch?: string } = {}) => {
         // What a wake reads of the sandbox's settings: its defaults. No extension claims main lines here, so main's
         // failures reach these automations (events.ts).
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        // The owner's guardrails as a fresh sandbox has them (Comfort): a CI wake's gate reads `outside.strangers`.
+        guardrails: guardrailsAt(),
         ciRuns: createRunsCache(60_000),
         ciHooks: unstubbed<Services["ciHooks"]>("ciHooks", {
             warnings: () => new Map(warned ? [["web", { reason: "Pipeline webhooks are off: this sandbox has no public URL." }]] : []),

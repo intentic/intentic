@@ -26,6 +26,7 @@ flowchart LR
 - [messages.md](docs/architecture/messages.md): each sandbox's own post-quantum identity, the other sandboxes it keeps as contacts and what each may do, the signed and encrypted messages and calls between them, and how links and route pairings became contacts.
 - [cryptography.md](docs/architecture/cryptography.md): the one suite of algorithms for each use, every public-key use hybrid post-quantum, and the rules every format follows to change them.
 - [needs.md](docs/architecture/needs.md): how an agent asks a person for a connection, a secret, access or a tool, and how the answer finds the conversation again.
+- [guardrails.md](docs/architecture/guardrails.md): what the sandbox does wherever it would stop for a person: the Comfort and Secure posture, an answer per use case and per item, and the order a gate resolves them in.
 - [convergence.md](docs/architecture/convergence.md): how containers, sync sessions, records, tunnels and hosted apps left behind return to the current shape by themselves, and the six rules every component follows for it.
 - [os.md](docs/architecture/os.md): Intentic OS, the bootc image a machine boots straight into, and who may update, reboot or roll it back.
 - [packages.md](docs/architecture/packages.md): the `_area/package` layout, package naming, the `@intentic/src` export condition, build and typecheck.

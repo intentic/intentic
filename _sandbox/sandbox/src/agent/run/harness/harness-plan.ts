@@ -45,7 +45,7 @@ export type HarnessPlanDeps = HarnessCredentialDeps &
     HarnessServersDeps &
     TurnToolsDeps &
     FleetReadDeps &
-    Pick<Services, "agent" | "capabilities" | "files" | "heavyCommands" | "hostReach" | "perf" | "phoneReach" | "sandboxSettings" | "webextReach">;
+    Pick<Services, "agent" | "capabilities" | "files" | "guardrails" | "heavyCommands" | "hostReach" | "perf" | "phoneReach" | "sandboxSettings" | "webextReach">;
 
 // The schema's own defaults, so an untouched setting can be told from one the owner set to the same value; not restated
 // here to avoid a second, driftable copy.
@@ -294,6 +294,7 @@ export const planHarnessTurn = async (
                 policy: harnessPolicy(context.base.policy, settings, context, skillReachOf(deps, granted, role, mounted.guests)),
             },
             gatedPlugins(mounts),
+            deps.guardrails.rule("capabilities.extensions").rule === "allow",
         ),
     );
     return armPlan(

@@ -32,7 +32,7 @@ export const PaymentRowSchema = z.object({
     // `refused`: policy or signer said no; nothing moved.
     outcome: z.enum(["pending", "paid", "failed", "declined", "unanswered", "refused"]),
     transaction: z.string().optional(),
-    // Whether the payment settled without a card (inside the owner's auto-approve band).
+    // Whether the payment settled without a card (the owner's guardrail let it through, within their cap).
     auto: z.boolean().optional(),
     why: z.string().optional(),
 });

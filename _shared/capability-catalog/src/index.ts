@@ -189,18 +189,11 @@ const HOST_SCOPE_FIELDS: readonly CapabilityField[] = [
         hint: "Deleting folders recursively, formatting a disk, removing a Docker volume. Everything else it may run stays allowed.",
     },
     {
-        key: "runUnasked",
-        label: "Run commands without asking",
-        default: "off",
-        boolean: true,
-        hint: "A command the safety judge or the delete rule would stop to ask you about on this computer runs with no card in chat, so work left running overnight keeps going. A command the judge refuses is still refused, and wiping a disk or a home folder and running as administrator still ask.",
-    },
-    {
         key: "admin",
         label: "Run commands as administrator",
         default: "off",
         boolean: true,
-        hint: "Windows: a command an agent asks to run as administrator runs with no UAC prompt on this computer. Each one asks you on a card in chat first, unless the conversation is marked auto-approve. Needs Remote access's lock screen and admin prompts service here.",
+        hint: "Windows: a command an agent asks to run as administrator runs with no UAC prompt on this computer. Whether each one asks you first is the guardrails' answer, set on this card once it is connected. Needs Remote access's lock screen and admin prompts service here.",
     },
     {
         key: "programs",
@@ -735,8 +728,8 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
     // provider in once, live; accounts opened through it share that browser. The open-accounts switch is the real
     // consent.
     // The wallet: what lets the agent spend money online. One per sandbox; every field is a limit, not a credential,
-    // since the signing key stays with the custody provider. Defaults are conservative: every payment carded, ceilings
-    // small.
+    // since the signing key stays with the custody provider. Ceilings start small; which payments go through unasked is
+    // the owner's guardrail for payments, not this card's.
     {
         id: "wallet",
         name: "Wallet",
@@ -767,12 +760,6 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 label: "Most per day (USD)",
                 default: "5.00",
                 hint: "Resets at midnight UTC.",
-            },
-            {
-                key: "autoApproveUnderUsd",
-                label: "Approve automatically under (USD)",
-                default: "0",
-                hint: "0 = every payment asks you in chat first.",
             },
             {
                 key: "allow",

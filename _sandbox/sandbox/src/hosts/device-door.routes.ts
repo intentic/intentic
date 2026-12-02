@@ -6,6 +6,9 @@ import { DialHostSchema } from "@intentic/sandbox-contract/schemas/device-artifa
 import type { AppEnv } from "../app-env.js";
 import type { Services } from "../composition.js";
 import { callTool } from "./device-reports.js";
+import { hostCallGate } from "./host-call-gate.js";
+import type { PeerCallGate } from "../peers/peer-routes.js";
+import { hostGuardsOf } from "../peers/peer-doors.routes.js";
 import { startedRun } from "./runs/device-runs.js";
 import { defineRawRoutes } from "../http/raw-route-server.js";
 import { opt } from "../opt.js";
@@ -107,7 +110,20 @@ export const bodyOf = async <T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promi
 
 export type DeviceDoorServices = DoorServices & Pick<Services, "deviceTunnels" | "deviceRuns">;
 
-const createDeviceDoorRoutes = (services: DeviceDoorServices) => ({
+// The conversation a caller refusalFor admitted acts for: the one its turn proves, or none for a run from the editor.
+const callingConversation = (c: Context<AppEnv>): string | undefined => {
+    const grant = c.req.header("x-intentic-run-grant");
+    if (grant !== undefined && grant !== "") {
+        return undefined;
+    }
+    const claim = turnClaimOf((name) => c.req.header(name));
+    return claim.kind === "proven" ? claim.conversationId : undefined;
+};
+
+// `gate` is the owner's policy on every call headed for their computer (host-call-gate.ts), the one an agent's own
+// app_start meets on the MCP door. (2026-12-02) This door once called the device's app_start with no gate at all, so
+// `devices run rog -- sh -c 'rm -rf ~'` skipped the judge, Secure, the tainted-turn queue and the home-folder floor.
+export const createDeviceDoorRoutes = (services: DeviceDoorServices, gate: PeerCallGate) => ({
     // POST /devices/{name}/apps: the device's own app_start, for a shell (`devices run`); it answers as the tool does.
     start: async (c: Context<AppEnv>): Promise<Response> => {
         const device = c.req.param("name") ?? "";
@@ -120,6 +136,15 @@ const createDeviceDoorRoutes = (services: DeviceDoorServices) => ({
             return c.json({ error: body.error }, 400);
         }
         const { repo, reach, builtFrom, ...start } = body.value;
+        // Judged as the same app_start sent over the MCP door would be: its answer (asked, queued, refused, the floor)
+        // is said as the device's own refusal is, and nothing reaches the machine before it lets the call go.
+        const held = await gate(
+            { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "app_start", arguments: start } },
+            { id: device, conversationId: callingConversation(c) },
+        );
+        if (held !== undefined && "refusal" in held) {
+            return c.json({ error: held.refusal }, 409);
+        }
         try {
             const { text, refused: toolRefused } = await callTool(services, device, "app_start", start, AbortSignal.timeout(60_000));
             if (toolRefused) {
@@ -192,8 +217,8 @@ const createDeviceDoorRoutes = (services: DeviceDoorServices) => ({
 });
 
 // The rest of the `devices` command, and a device's end of a `devices reach` tunnel, redeeming its one-time ticket.
-export const deviceDoorRawRoutes = defineRawRoutes((services: DeviceDoorServices) => {
-    const deviceDoor = createDeviceDoorRoutes(services);
+export const deviceDoorRawRoutes = defineRawRoutes((services: Services) => {
+    const deviceDoor = createDeviceDoorRoutes(services, hostCallGate(services, hostGuardsOf(services)));
     return {
         "POST /devices/{name}/apps": deviceDoor.start,
         "POST /devices/{name}/tunnels": deviceDoor.openTunnel,

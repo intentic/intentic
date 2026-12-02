@@ -123,7 +123,7 @@ test("a full sandbox is said with the machines that have room, and the spawn too
     expect(surroundingsNote(actors, "c2", RESUMED, QUIET)?.text).toContain("this sandbox is not full");
 });
 
-// The owner's standing go-ahead (settings `proceedWithoutAsking`): said once it is switched on, taken back in words once
+// The owner's standing go-ahead (the guardrails' `agents.questions`, or a conversation's own): said once it is switched on, taken back in words once
 // it is off, and left to night hours while they are in force, which say what a question gets instead.
 test("proceeding without asking is said when it is switched on, taken back when off, and yields to the night", () => {
     const actors = fleet();

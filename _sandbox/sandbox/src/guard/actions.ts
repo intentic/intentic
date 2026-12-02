@@ -1,8 +1,9 @@
-import type { AdmissionPolicy, AdmissionRule, CommandClass, CommandLocus, WakeSource } from "@intentic/sandbox-contract/schemas/command-admission";
+import { type AdmissionPolicy, type AdmissionRule, type CommandClass, type CommandLocus, isOwnWakeSource, type WakeSource } from "@intentic/sandbox-contract/schemas/command-admission";
 import { COMMAND_CLASS_LABELS } from "@intentic/sandbox-contract/policy/command-classes";
 import { hardRuleClasses } from "@intentic/sandbox-contract/policy/safety-policy";
 import type { Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import type { ListenerStrangers } from "@intentic/extension-manifest";
+import type { GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { ALLOW, DENY, defineGuardedAction, HOLD } from "./guard.js";
 import { taintWords } from "./turn-taint.js";
 
@@ -30,7 +31,7 @@ export const wakeSourceOf = (trigger: Trigger, strangers?: ListenerStrangers): W
     }
 };
 
-// The owner's floor for each kind of stranger a source declares, under the admission policy's stored keys.
+// The floor each kind of stranger a source declares answers to, by the wake source it is filed under.
 const STRANGER_FLOORS = { visitor: "webchat", report: "issues", contact: "contact" } as const satisfies Readonly<
     Record<ListenerStrangers, WakeSource>
 >;
@@ -42,9 +43,27 @@ const STRANGER_FLOORS = { visitor: "webchat", report: "issues", contact: "contac
 const hearsStrangers = (trigger: Extract<Trigger, { kind: "listener" }>, strangers: ListenerStrangers): boolean =>
     strangers !== "contact" || trigger.eventType === undefined || trigger.eventType === "contact.request";
 
+// The sources a stranger reaches: their floor is the owner's guardrail for `outside.strangers` (docs/architecture/
+// guardrails.md), never settings.json, which an agent can write. (2026-12-02) Their `admission` keys (`webchat`, `issues`,
+// `contact`) were retired with it.
+
+/**
+ * What one source's sessions come to before an automation's own hold: for a stranger's source, the owner's guardrail for
+ * `outside.strangers` (allow, ask is a hold, never is a refusal); for the owner's own sources (schedule, event, listener,
+ * workspace, workflow), settings.json's `admission` key, which only ever holds back more than the guardrails' allow. Pure.
+ */
+export const admissionFloorOf = (source: WakeSource, admission: AdmissionPolicy, strangers: GuardrailRule): AdmissionRule => {
+    if (isOwnWakeSource(source)) {
+        return admission[source];
+    }
+    return strangers === "allow" ? "allow" : strangers === "never" ? "deny" : "hold";
+};
+
 export interface SessionStartInput {
     readonly source: WakeSource;
-    readonly admission: AdmissionPolicy;
+    // What this source's sessions come to (admissionFloorOf): the owner's guardrail for a stranger's source, the
+    // admission key for one of the owner's own.
+    readonly floor: AdmissionRule;
     // Per-automation override; absent for doors with none (the workflow release gate).
     readonly requireApproval?: boolean;
     readonly holdForSeconds?: number;
@@ -54,21 +73,21 @@ export interface SessionStartInput {
 // hold carries an autoRun countdown; a floor or requireApproval hold is a plain ask.
 export const sessionStart = defineGuardedAction<SessionStartInput>({
     action: "session.start",
-    decide: ({ source, admission, requireApproval, holdForSeconds }) => {
-        const floor = admission[source];
+    decide: ({ source, floor, requireApproval, holdForSeconds }) => {
+        const by = isOwnWakeSource(source) ? "the admission policy" : "the owner's guardrails";
         if (floor === "deny") {
-            return DENY(`${source} sessions are refused by the admission policy`);
+            return DENY(`${source} sessions are refused by ${by}`);
         }
         if (requireApproval === true) {
             return HOLD("this automation asks for approval on every wake");
         }
         if (floor === "hold") {
-            return HOLD(`${source} sessions are held for approval by the admission policy`);
+            return HOLD(`${source} sessions are held for approval by ${by}`);
         }
         if (holdForSeconds !== undefined) {
             return HOLD(`held for ${holdForSeconds}s unless approved or rejected first`, holdForSeconds);
         }
-        return ALLOW(`admission policy allows ${source} sessions`);
+        return ALLOW(`${source} sessions are allowed by ${by}`);
     },
 });
 
@@ -77,28 +96,30 @@ export interface OutboundSendInput {
     // (`message.send`).
     readonly provider: string;
     readonly type: string;
-    // SandboxSettings.actionRules; an exact `<provider>.<type>` key wins over the `<provider>.*` wildcard.
-    readonly rules: Readonly<Record<string, AdmissionRule>>;
-    // What the action comes to while no rule names it: allow, unless its declaration says its tool holds it until the
-    // owner writes a rule (capabilities/broker/outward-door.ts).
-    readonly unruled?: AdmissionRule;
+    // The owner's guardrail for `outward.actions` on it, resolved by the caller (guard/outward-gate.ts outwardRule): the
+    // item `<provider>.<type>`, then `<provider>.*`, then the use case and the posture, a stricter settings.json
+    // `actionRules` key, and `outside.risky` in a turn that took in outside content.
+    readonly rule: GuardrailRule;
 }
 
 // Consulted before a declared outward action runs: an extension's command in a turn, a request through the credential
-// gateway, or an action an extension's backend carries out with a card's credential (the outward-action door). A hold
-// can't park an unattended automation turn, so it becomes a refusal pointing at the approvals queue instead, or, at the
-// backend's door, an approvals-queue item the extension carries out once a person says yes.
+// gateway, an agent's message to a contact, or an action an extension's backend carries out with a card's credential
+// (the outward-action door). A hold is a queue or an ask: in a live turn the gate raises its card (queued, the call
+// answers at once; asked, it waits), and where no card can go up it becomes a refusal pointing at the approvals queue,
+// or, at the backend's door, an approvals-queue item the extension carries out once a person says yes.
 export const outboundSend = defineGuardedAction<OutboundSendInput>({
     action: "outbound.send",
-    decide: ({ provider, type, rules, unruled }) => {
-        const rule = rules[`${provider}.${type}`] ?? rules[`${provider}.*`] ?? unruled ?? "allow";
-        if (rule === "deny") {
-            return DENY(`${provider} ${type} is refused by the action rules`);
+    decide: ({ provider, type, rule }) => {
+        if (rule === "never") {
+            return DENY(`${provider} ${type} is refused by the owner's guardrails`);
         }
-        if (rule === "hold") {
+        if (rule === "queue") {
+            return HOLD(`${provider} ${type} is queued for the owner's approval`);
+        }
+        if (rule === "ask") {
             return HOLD(`${provider} ${type} requires owner approval`);
         }
-        return ALLOW(`no action rule restricts ${provider} ${type}`);
+        return ALLOW(`the owner's guardrails allow ${provider} ${type}`);
     },
 });
 
@@ -162,6 +183,10 @@ export interface SecretSendInput {
     // What the use's own text says of where it goes, read by secrets/secret-destinations.ts: every host it names is on
     // every list, one is not, or the text cannot say.
     readonly destination: "inside" | "outside" | "unreadable";
+    // The owner's guardrail for `secrets.newHost` over the secrets this use sends off their lists, the strictest of them
+    // (secrets/gates/host-guard-gate.ts): allow reads every guard as off, ask is the card, queue the card with the call
+    // answered at once, never a refusal. A keyring's own list asks whatever the guardrails say. Weighed only off the list.
+    readonly rule: GuardrailRule;
     // Whether a card can be raised at all: there is a live conversation to draw it in.
     readonly canPark: boolean;
 }
@@ -169,10 +194,11 @@ export interface SecretSendInput {
 // Consulted where a secret's reference becomes its value. No judge in the input on purpose: the guard is the owner's
 // per-secret rule, not an opinion, so a judge that allowed the command, was switched off, or could not be reached changes
 // nothing here either way. On, nothing here allows because a judge was missing; off, nothing here asks because one was.
-// The only DENY is no conversation to ask in: an unattended turn's card waits for the owner like any other.
+// Past the list, the owner's guardrails decide; the only other DENY is no conversation to ask in: an unattended turn's
+// card waits for the owner like any other.
 export const secretSend = defineGuardedAction<SecretSendInput>({
     action: "secret.send",
-    decide: ({ guarded, destination, canPark }) => {
+    decide: ({ guarded, destination, rule, canPark }) => {
         if (!guarded) {
             return ALLOW("no secret this spends has its host guard on");
         }
@@ -183,10 +209,16 @@ export const secretSend = defineGuardedAction<SecretSendInput>({
             destination === "outside"
                 ? "this sends a host-guarded secret to a host off its list"
                 : "where this sends a host-guarded secret cannot be read from it";
+        if (rule === "allow") {
+            return ALLOW(`${why}, and the owner's guardrails let it go`);
+        }
+        if (rule === "never") {
+            return DENY(`${why}, and the owner's guardrails refuse that`);
+        }
         if (!canPark) {
             return DENY(`${why}, and there is no live conversation to ask in`);
         }
-        return HOLD(`${why}, so a person has to approve it`);
+        return HOLD(rule === "queue" ? `${why}, so it is queued for a person` : `${why}, so a person has to approve it`);
     },
 });
 
@@ -194,6 +226,9 @@ export interface CredentialRequestInput {
     // What the card's method and path rules say of one request the credential gateway would attach the credential to
     // (broker/broker-rules.ts): the first rule covering it, or allow when none does.
     readonly rule: "allow" | "ask" | "deny";
+    // The owner's guardrail for `connectors.requests` on this connection: what a rule that says ask comes to. allow lets
+    // it go; ask is the card. A rule that says allow or deny is not the guardrails' to move.
+    readonly guardrail: GuardrailRule;
     // Whether a person already allowed requests under that rule for the rest of this conversation.
     readonly passed: boolean;
     // Whether a card can be raised at all: there is a live conversation to draw it in.
@@ -205,12 +240,15 @@ export interface CredentialRequestInput {
 // make the same request with the credential any other way.
 export const credentialRequest = defineGuardedAction<CredentialRequestInput>({
     action: "credential.request",
-    decide: ({ rule, passed, canPark }) => {
+    decide: ({ rule, guardrail, passed, canPark }) => {
         if (rule === "allow") {
             return ALLOW("the card's rules allow this request");
         }
         if (rule === "deny") {
             return DENY("the card's rules refuse this request");
+        }
+        if (guardrail === "allow") {
+            return ALLOW("the card's rules ask a person first, and the owner's guardrails let such requests go");
         }
         if (passed) {
             return ALLOW("a person already allowed requests under this rule in this conversation");
@@ -223,35 +261,34 @@ export const credentialRequest = defineGuardedAction<CredentialRequestInput>({
 });
 
 export interface ChildSpawnInput {
-    // Provider the child would run on; a specific rule wins over the general `agents.spawn` one.
+    // Provider the child would run on: the item the owner's guardrail is set for.
     readonly provider: string;
-    // SandboxSettings.actionRules, the same open rulebook the outbound gate reads.
-    readonly rules: Readonly<Record<string, AdmissionRule>>;
+    // The owner's guardrail for `agents.spawnAfterOutside` on that provider (allow, ask or never), weighed only once the
+    // parent's turn has taken in outside content.
+    readonly rule: GuardrailRule;
     // What first brought outside content into the parent's turn (guard/turn-taint.ts), or undefined if none.
     readonly outsideSource?: string;
 }
 
-// The owner's own rule on starting subagents on a provider: the provider's own, else the general one, else none.
-export const spawnRuleOf = (provider: string, rules: Readonly<Record<string, AdmissionRule>>): AdmissionRule | undefined =>
-    rules[`agents.spawn.${provider}`] ?? rules["agents.spawn"];
-
-// Consulted on every supervisor mutation. A hold raises a card on the parent's turn since there's no held form of a
-// spawn; it refuses only when nobody can ask. The taint floor applies only when the owner set no explicit rule.
+// Consulted on every supervisor mutation (spawn, send, answer, fallback, rehome). Only outside content holds one: a hold
+// raises a card on the parent's turn since there's no held form of a spawn, and it refuses only when nobody can ask.
+// (2026-12-02) settings.json `actionRules["agents.spawn"]` and `agents.spawn.<provider>` are no longer read: the owner's
+// guardrails decide, per provider, where the workspace an agent writes cannot.
 export const childSpawn = defineGuardedAction<ChildSpawnInput>({
     action: "agents.spawn",
-    decide: ({ provider, rules, outsideSource }) => {
-        const rule = spawnRuleOf(provider, rules);
-        if (rule === "deny") {
-            return DENY(`spawning subagents on ${provider} is refused by the action rules`);
+    decide: ({ provider, rule, outsideSource }) => {
+        if (outsideSource === undefined) {
+            return ALLOW(`nothing from outside reached this turn, so nothing holds subagents on ${provider}`);
         }
-        if (rule === "hold") {
-            return HOLD(`spawning subagents on ${provider} requires owner approval`);
+        const outside = `this turn has taken in content from outside (${taintWords(outsideSource)})`;
+        if (rule === "never") {
+            return DENY(`${outside}, and the owner's guardrails refuse subagents on ${provider} after that`);
         }
-        if (rule === undefined && outsideSource !== undefined) {
-            return HOLD(
-                `this turn has taken in content from outside (${taintWords(outsideSource)}), and a subagent would spend the owner's accounts on its say-so (an \`agents.spawn\` action rule of the owner's decides this instead)`,
-            );
+        if (rule === "allow") {
+            return ALLOW(`${outside}, and the owner's guardrails allow subagents on ${provider} after that`);
         }
-        return ALLOW(`no action rule restricts spawning subagents on ${provider}`);
+        return HOLD(
+            `${outside}, and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: \`agents.spawnAfterOutside\`)`,
+        );
     },
 });

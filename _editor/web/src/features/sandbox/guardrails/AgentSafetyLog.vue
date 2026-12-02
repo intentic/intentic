@@ -20,7 +20,8 @@ import {
 } from "@intentic/ui";
 import { computed, ref } from "vue";
 import { useSafetyLog } from "../environment/useSafetyPolicy";
-import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
+import { judgeOff } from "../../../models/sandbox/guardrails/guardrailWords";
+import { useGuardrails } from "../../../models/sandbox/guardrails/useGuardrails";
 import { useT } from "@intentic/ui/i18n";
 
 // Every judged command, including allowed ones: what the policy actually did, not just what it says. Collapsed rows are
@@ -33,9 +34,9 @@ type OutcomeFilter = "all" | "ran" | "asked" | "refused";
 const { entries, loaded } = useSafetyLog();
 // A re-read that failed is said in place of the decisions, as a first read that failed is.
 const error = computed(() => (loaded.value.state === `ready` ? loaded.value.refreshError : undefined));
-const { settings } = useSandboxSettings();
 // Only used to pick the correct empty-state message: judge off differs from an empty judged history.
-const judgeOff = computed(() => settings.value?.commandJudge === `off`);
+const guardrails = useGuardrails();
+const judgeIsOff = computed(() => judgeOff(guardrails.served.value, guardrails.decide(`sandbox.commands`)?.rule));
 
 interface DecisionStatus {
     label: string;
@@ -195,7 +196,7 @@ const commandSummary = (program: string): string => {
 
                 <!-- Off and "nothing judged yet" are different empty states; the message must not blur them. -->
                 <RowNote v-else-if="entries.length === 0" variant="empty">
-                    <template v-if="judgeOff">{{ t(`sandbox.agentSafetyLog.safetyJudgeOffNothing`) }}</template>
+                    <template v-if="judgeIsOff">{{ t(`sandbox.agentSafetyLog.safetyJudgeOffNothing`) }}</template>
                     <template v-else>
                         {{ t(`sandbox.agentSafetyLog.nothingNeededJudgingYet`) }}
                     </template>

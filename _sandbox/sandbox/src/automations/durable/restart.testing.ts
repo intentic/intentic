@@ -11,6 +11,7 @@ import { unstubbed } from "@intentic/testing";
 import { type RestartResume, restartResume } from "../../agent/run/turn/recovery/restart-resume-policy.js";
 import { fileCapabilitiesStore } from "../../capabilities/capabilities-store.js";
 import type { Services } from "../../composition.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import type { TurnStarter } from "../../seams/turn-starter.js";
 import { drivenBy } from "../../seams/turn-starter.testing.js";
 import { fileThreadSessionsStore } from "../../sessions/thread-sessions.js";
@@ -123,6 +124,7 @@ export const daemonOn = (root: string, wake: TurnStarter["stream"], crashAt: Cra
         conversations: unstubbed<Services["conversations"]>("conversations", { ...memoryFleet().conversations, liveSessionIds: () => [], sessionIdOf: () => undefined }),
         automations,
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({ automationThreadsAtOnce: 4 }) }),
+        guardrails: guardrailsAt(),
         capabilities: fileCapabilitiesStore(join(root, "capabilities.json")),
         threadSessions: fileThreadSessionsStore(join(root, "thread-sessions.json"), () => false),
         senders: fileSendersStore(join(root, "senders.json")),

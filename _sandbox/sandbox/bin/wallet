@@ -2,10 +2,10 @@
 // The in-sandbox wallet command — how an agent pays x402-payable endpoints in USDC from the sandbox wallet.
 // The ASK is the whole of it: `fetch` parks on the daemon, which makes the request itself, parses the
 // endpoint's own 402 challenge, checks the owner's policy caps, raises an approval card in the owner's chat
-// for anything outside their standing auto-approve band (wallet/payment-offer.ts), has the PLATFORM sign the
+// for anything their guardrail for payments does not let through unasked (wallet/payment-offer.ts), has the PLATFORM sign the
 // one-transfer authorization — the key never enters this container — and retries with the payment attached.
 // The agent never quotes a price the card doesn't already show, and cannot spend without the click or the
-// owner's standing delegation — the consent step is plumbing, not etiquette.
+// owner's guardrail — the consent step is plumbing, not etiquette.
 //
 // It owns NO keys and NO economics: the daemon enforces policy at the route, and the platform signer
 // re-checks the same caps where the key lives, so this command is a terminal-shaped surface and nothing
@@ -45,11 +45,13 @@ const USAGE = `wallet — the sandbox's USDC balance, spendable on x402-payable 
   wallet history                             the payment ledger, newest first
 
 \`fetch\` never pays on its own authority. The daemon makes the request, and on a 402 it checks the price
-against the owner's caps (per payment, per day) and raises an approval card in their chat — price, recipient
-and today's meter on it, parsed from the endpoint's own challenge — unless the price sits inside the owner's
-standing auto-approve band. A skip or an expired offer spends nothing and answers with a sentence to act on.
-One click covers one payment; ask again to repeat. Hold the command open — an answered card, onchain
-settlement (~2s) and the endpoint's real work all happen inside it.
+against the owner's caps (per payment, per day) and their guardrail for payments: within the cap they set,
+it pays; otherwise an approval card goes up in their chat — price, recipient and today's meter on it, parsed
+from the endpoint's own challenge. Where the guardrail asks, the command waits for the click; where it
+queues, the command answers at once that nothing was paid, and you are told to run the same fetch again if
+they allow it. A skip spends nothing and answers with a sentence to act on. One click covers one payment;
+ask again to repeat. Hold the command open — an answered card, onchain settlement (~2s) and the endpoint's
+real work all happen inside it.
 
 A paid response prints on stdout; the receipt ("paid $0.10, tx 0x…") prints on stderr. A free endpoint
 passes through untouched — \`wallet fetch\` on a 200 is just a fetch.`;
@@ -115,6 +117,14 @@ const refusalOf = (text) => {
     return text || "the daemon did not say why";
 };
 
+// The owner's guardrail for payments in words: what happens to a payment within the wallet's ceilings.
+const GUARDRAIL_WORDS = {
+    allow: (cap) => `allow: up to $${cap} goes through unasked, above it waits for the owner's yes`,
+    queue: () => "queue: every payment waits for the owner's yes",
+    ask: () => "ask: every payment asks the owner first",
+    never: () => "never: no payment is made",
+};
+
 const status = async () => {
     const { status: code, text } = await call("GET", "/wallet/status");
     if (code !== 200) {
@@ -131,8 +141,12 @@ const status = async () => {
         process.stdout.write(`Balance: $${answer.balanceUsd}\n`);
     }
     const p = answer.policy;
-    process.stdout.write(`Policy: max $${p.perPaymentMaxUsd}/payment · auto-approve ≤ $${p.autoApproveUnderUsd} · cap $${p.dailyCapUsd}/day\n`);
-    if (p.allow) process.stdout.write(`Auto-approve hosts: ${p.allow}\n`);
+    process.stdout.write(`Policy: max $${p.perPaymentMaxUsd}/payment · cap $${p.dailyCapUsd}/day\n`);
+    const g = answer.guardrail;
+    if (g !== undefined) {
+        process.stdout.write(`Guardrail (payments): ${GUARDRAIL_WORDS[g.rule]?.(g.paymentCapUsd) ?? g.rule}\n`);
+    }
+    if (p.allow) process.stdout.write(`Hosts paid unasked: ${p.allow}\n`);
     if (p.deny) process.stdout.write(`Denied hosts: ${p.deny}\n`);
     process.stdout.write(`Today: $${answer.spentTodayUsd} spent or in flight, $${answer.remainingTodayUsd} left (resets midnight UTC)\n`);
 };

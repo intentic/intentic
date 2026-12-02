@@ -20,6 +20,7 @@ import { startOperation } from "../../../../workbench/operations/operations";
 import { canScheduleFresh, canStartFresh, draftFreshSession, freshKindLabel, freshKindsOf } from "../../../../models/fleet/freshSession";
 import { mayAssign, ownedBy } from "../../../../models/agent-status/ownership";
 import { landsByDefault } from "../../../../models/sandbox/environment/rules";
+import { useGuardrails } from "../../../../models/sandbox/guardrails/useGuardrails";
 import { useSandboxSettings } from "../../../../models/sandbox/useSandboxSettings";
 import { useT } from "@intentic/ui/i18n";
 import { formatClock } from "@intentic/ui/format";
@@ -116,9 +117,11 @@ const toggleAutoLand = async (): Promise<void> => {
 };
 
 // Whether its turns carry on with their own recommendation instead of stopping for a go-ahead (`proceedWithoutAsking`):
-// its own answer, else the sandbox's. Same grammar as the land toggle: choosing the sandbox's value clears its own, so it
-// follows the conversation that started it, or the sandbox, again. Read as each turn is planned, so legal mid-turn.
-const sandboxProceeds = computed(() => sandboxSettings.value?.proceedWithoutAsking ?? false);
+// its own answer, else the sandbox's, which is the guardrails' `agents.questions` (allow goes ahead). Same grammar as the
+// land toggle: choosing the sandbox's value clears its own, so it follows the conversation that started it, or the
+// sandbox, again. Read as each turn is planned, so legal mid-turn.
+const guardrails = useGuardrails();
+const sandboxProceeds = computed(() => guardrails.decide(`agents.questions`)?.rule === `allow`);
 const proceedOn = computed(() => agentById(agentId)?.proceedWithoutAsking ?? sandboxProceeds.value);
 const toggleProceed = (): void => {
     const next = !proceedOn.value;

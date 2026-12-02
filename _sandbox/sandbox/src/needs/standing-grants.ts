@@ -28,7 +28,8 @@ import { publishRuntimeChange } from "../seams/runtime-feed.js";
 // digest (guard/hook-approvals.ts) and a workspace extension they approved for the powers it declared
 // (capabilities/extension-inventory/extension-approvals.ts). One list reads all three and one door takes any of them back. A policy line goes
 // from the next turn's judge; a hook set is unapproved from the next turn, which asks again; an extension goes back to
-// waiting for a yes, with its processes stopped, its files and settings left where they are.
+// waiting for a yes, with its processes stopped, its files and settings left where they are. A hook set or an extension
+// the owner's guardrails approved (`capabilities.extensions` allowed) is listed the same way, marked `by: "guardrails"`.
 
 // The owner's yes to hook sets and workspace extensions, pinned by digest under the history volume where no workspace
 // write reaches, and how each is taken back. A seam of its own so a suite stands the list up without a volume.
@@ -71,8 +72,10 @@ const ownerWideOf = async ({ ownerGrants, approvals }: StandingGrantsDeps): Prom
     const [policy, hookSets, extensions] = await Promise.all([ownerGrants.read(), approvals.hookSets(), approvals.extensions()]);
     const grants: OwnerGrant[] = [
         ...policy.commandPolicy.map((grant): OwnerGrant => ({ kind: `command-policy`, line: grant.line, at: grant.at, ...opt("by", grant.by) })),
-        ...hookSets.sets.map((set): OwnerGrant => ({ kind: `hook-set`, digest: set.digest, hooks: set.hooks.map(hookSaid), at: set.approvedAt })),
-        ...extensions.extensions.map((extension): OwnerGrant => ({ kind: `extension`, id: extension.id, powers: [...extension.powers], at: extension.approvedAt })),
+        ...hookSets.sets.map((set): OwnerGrant => ({ kind: `hook-set`, digest: set.digest, hooks: set.hooks.map(hookSaid), at: set.approvedAt, ...opt("by", set.by) })),
+        ...extensions.extensions.map(
+            (extension): OwnerGrant => ({ kind: `extension`, id: extension.id, powers: [...extension.powers], at: extension.approvedAt, ...opt("by", extension.by) }),
+        ),
     ];
     const unreadable: OwnerGrantKind[] = [
         ...(policy.unreadable ? [`command-policy` as const] : []),

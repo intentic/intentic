@@ -19,6 +19,7 @@ import { diffDoors } from "./git/diff.handler";
 import { endpointsDoors } from "./account/endpoints.handler";
 import { extensionsDoors } from "./extensions/extensions.handler";
 import { gitDoors } from "./git/git.handler";
+import { guardrailsDoors } from "./account/guardrails.handler";
 import { historyDoors } from "./git/history.handler";
 import { hubDoors } from "./account/hub.handler";
 import { logsDoors } from "./machine/logs.handler";
@@ -68,6 +69,8 @@ export const procedures = {
     endpoints: endpointsDoors,
     settings: settingsDoors,
     safety: safetyDoors,
+    // What the sandbox stops for: the posture, the answers set apart from it, and the payment cap (guardrails.handler.ts).
+    guardrails: guardrailsDoors,
     privacy: privacyDoors,
     compliance: complianceDoors,
     vpn: vpnDoors,

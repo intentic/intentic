@@ -1,5 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { type TurnSpeaker, TurnSpeakerSchema } from "@intentic/sandbox-contract/schemas/speaker";
+import { taintWords } from "../../guard/turn-taint.js";
 import type { ConversationState } from "../actor/conversation-state.js";
 
 // Where a conversation stands RIGHT NOW, for `agents show`: the turn in flight (since when, who started it, when it last
@@ -86,7 +87,7 @@ const startedBy = (state: ConversationState | undefined): string | undefined => 
     const words = [
         turn.resume === undefined ? who : `re-run (${turn.resume})${who === undefined ? "" : ` of ${who}`}`,
         turn.errand === undefined ? undefined : `for ${turn.errand}`,
-        turn.outsideWake === undefined ? undefined : `woken by ${turn.outsideWake}`,
+        turn.outsideWake === undefined ? undefined : `woken by ${taintWords(turn.outsideWake)}`,
     ].filter((word): word is string => word !== undefined);
     return words.length === 0 ? undefined : words.join(" ");
 };

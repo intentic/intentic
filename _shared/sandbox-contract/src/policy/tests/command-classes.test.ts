@@ -204,6 +204,14 @@ describe("system.destructive by locus", () => {
         }
     });
 
+    // Every conversation's checkout, transcript and record is somewhere in /history, so a delete anywhere in it is held.
+    test("the sandbox holds anything under /history, and nothing that only starts with its name", () => {
+        for (const command of ["rm -rf /history/worktrees", "rm -rf /history/conversations/conv-a/", "find /history/gits -delete"]) {
+            expect(classify(command, { locus: "sandbox" }), command).toContain("system.destructive");
+        }
+        expect(classify("rm -rf /history-backup", { locus: "sandbox" })).not.toContain("system.destructive");
+    });
+
     test("the sandbox does not hold what its own image or worktree restores", () => {
         for (const command of ["rm -rf /usr", "rm -rf /etc", "rm -rf /var", "rm -rf /work", "rm -rf ~", 'rm -rf "$HOME"', "rm -rf C:\\"]) {
             expect(classify(command, { locus: "sandbox" }), command).not.toContain("system.destructive");

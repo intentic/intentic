@@ -58,7 +58,7 @@ value import closing a cycle between two of them fails too (standing ones: `_too
 | Layer | Holds | Directories |
 | --- | --- | --- |
 | foundation | storage, ports and primitives every other layer stands on; they know no subsystem | `store/` `seams/` `http/` `offload/` `netd/` `fences/` `speech/` `areas/` `workload/` `safety/` `tunnel/` `image/` `retry/` |
-| host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `git/` `workspace/` `derived/` `hashline/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` |
+| host | what the box itself offers: identity, secrets, files, git, processes, engines, the OS and its network | `auth/` `access/` `roles/` `secrets/` `guard/` `guardrails/` `git/` `workspace/` `derived/` `hashline/` `engines/` `terminal/` `processes/` `privacy/` `environment/` `peers/` `push/` `ports/` `exit/` `vpn/` `netdisk/` `usage/` `logs/` `rules/` `endpoints/` `trial/` `system/` `activity/` `audit/` `org/` |
 | connections | what the owner connected: capabilities, browsers, devices, extensions, channels and published files | `capabilities/` `forge/` `browser/` `desktop/` `webext/` `phones/` `hosts/` `wallet/` `sandboxes/` `runners/` `scaffold/` `extensions/` `panels/` `public/` `share/` `account-routing/` `s2s/` `definition/` |
 | agent | the turn engine, its runtimes, conversations, transcripts and the code a turn runs | `agent/` `runtimes/` `conversations/` `sessions/` `execution/` |
 | orchestration | what starts and steers turns on its own: automations, loops, workflows, CI ingestion, needs, settings, and what reconciles the connections hub | `automations/` `compliance/` `loops/` `workflows/` `ci/` `links/` `needs/` `approvals/` `settings/` `portability/` `migrations/` `history/` `retention/` `hub/` |
@@ -88,7 +88,7 @@ shells, nested shell calls, and the interactive terminal's configuration before 
 
 A slice's test fake sits beside its slice as `<slice>.testing.ts` (for example `auth/auth-slice.testing.ts`), along with the in-memory stores it holds. `harness/route-services.testing.ts` spreads those fakes into one `Services`, so a new service gets its fake in the slice it joins.
 
-The asking CLIs (`capabilities`, `secrets`, `environment`, `grants`, `needs`) write errors to stdout.
+The asking CLIs (`capabilities`, `secrets`, `environment`, `grants`, `needs`, and the read-only `guardrails`) write errors to stdout.
 A need verdict exits 0 when met, 1 when refused, or 3 while open; misuse, HTTP/transport failures,
 unreadable answers and crashes exit 2 because no verdict was reached.
 
@@ -800,7 +800,9 @@ flowchart LR
   A shell a person opens from the editor starts in a sandbox of its own then (`terminal/shell-jail.ts`). Otherwise
   nothing about a turn or a shell changes.
 - Extension code never runs in the daemon process; it runs in a supervised backend host and in declared processes.
-  Both reach the daemon on one token per extension, held to its manifest's `permissions.daemon` (`auth/grants.ts`).
+  Both reach the daemon on one token per extension, held to its manifest's `permissions.daemon` (`auth/grants.ts`),
+  and never to a route that decides what stops for a person (`extension: false`: the guardrails' writes, the safety
+  policy, the settings, a credential's gate and policy, a card's answer, and every approval), whatever it declares.
   The panel token that repo operator panels hold reaches no route that returns a stored secret, a code, a session or a
   sign-in, or administers the sandbox for its owner (`panel: false`: the people on it, connections, tokens, links and
   pairings, passkeys, secrets, the settings and safety policy that hold the agent back). A listener provider
@@ -1242,7 +1244,9 @@ flowchart LR
   latest landed work. Explicit file selections and existing unrelated staging keep their normal Git behavior.
   `--checks` (this package's `pretypecheck`) derives the uncommitted `state-shapes.ts` from it: every released shape
   must still fit today's schema after its conversions and lose no key without a `drop` or `rename`
-  (`store/evolution/conversion-types.ts`).
+  (`store/evolution/conversion-types.ts`). The replay takes a run of drops at one place as one step: a carried
+  history (a bundle's definition's settings table) is replayed at depth, and one step per retired key had put a
+  bundle's shapes at the edge of the compiler's instantiation depth (2026-12-02).
 - A rollback is decided by release: `.intentic/local/newest-run.json` names the newest version that booted all the way
   here (a build stamps it when it commits, never before), and a build older than it reports a downgrade and keeps its
   hands off what it cannot read. A build whose boot failed leaves no stamp, so the version a host puts back is no

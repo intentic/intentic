@@ -21,6 +21,7 @@ import type { CapabilityForm } from "../capabilityForm";
 import BrowseExtensionsLink from "../connect/BrowseExtensionsLink.vue";
 import FleetAllow from "../connect/FleetAllow.vue";
 import ForticlientImport from "../connect/ForticlientImport.vue";
+import DeviceGuardrails from "../connect/hosts/DeviceGuardrails.vue";
 import HostAccessPreset from "../connect/hosts/HostAccessPreset.vue";
 import HostConnectDialog from "../connect/hosts/HostConnectDialog.vue";
 import PhoneConnectDialog from "../connect/PhoneConnectDialog.vue";
@@ -101,6 +102,8 @@ export interface KindSlots {
     readonly addLead?: FormPart;
     /** After the name, before the fields. */
     readonly formExtra?: FormPart;
+    /** After the main fields: what is set for the connection apart from its own answers, saved on its own. */
+    readonly formTail?: FormPart;
     /** Added by its own press (a pairing, an Allow): the form's by-hand Add waits until that way is taken. */
     readonly addsByItself?: true;
     /** The part a need's card adds it with, in one press, instead of the form. */
@@ -204,6 +207,10 @@ export const KIND_SLOTS = {
             is: HostAccessPreset,
             props: { preset: matchHostPreset(form.values) ?? ``, options: form.hostPresetOptions, onApply: form.applyHostPreset },
         }),
+        // What a command, or a run as administrator, answers on this computer (the guardrails' items for it), once it is
+        // connected and has the id they are kept under.
+        formTail: ({ editing, form }) =>
+            editing === undefined ? undefined : { is: DeviceGuardrails, props: { device: editing.id, admin: form.values[`admin`] === `on` } },
     },
     webext: {
         // A browser of the user's own may be another browser at the far end, so it pairs by a pasted code, not a command.

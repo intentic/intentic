@@ -89,8 +89,35 @@ export type ApplyAt<S, Path extends string, C> = S extends unknown
           : Field<S, Path, ApplyConversion<S[Path & keyof S], C>>
     : never;
 
-// A whole history, left to right.
-export type ApplyChain<S, History> = History extends readonly [infer Head, ...infer Rest] ? ApplyChain<ApplyConversion<S, Head>, Rest> : S;
+// Two conversions in a row that drop keys at the same place, as one conversion dropping them all: `Omit` of the keys
+// together is `Omit` of each in turn. The replay's cost grows with how many steps it nests, and a carried history is
+// replayed at depth (a bundle's definition's settings table, through every step of settings.json's), so a run of retired
+// keys is one step there, not one per key: without it, the next key settings.json retired would put a bundle's shapes
+// past the compiler's instantiation depth. `never` for any other pair.
+type SamePath<A extends string, B extends string> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type MergedDrops<A, B> =
+    A extends DropConversion<infer First>
+        ? B extends DropConversion<infer Second>
+            ? DropConversion<First | Second>
+            : never
+        : A extends AtConversion<infer Path, infer InnerA>
+          ? B extends AtConversion<infer Other, infer InnerB>
+              ? SamePath<Path, Other> extends true
+                  ? [MergedDrops<InnerA, InnerB>] extends [never]
+                      ? never
+                      : AtConversion<Path, MergedDrops<InnerA, InnerB>>
+                  : never
+              : never
+          : never;
+
+// A whole history, left to right, each run of drops at one place taken as one step (MergedDrops).
+export type ApplyChain<S, History> = History extends readonly [infer Head, infer Next, ...infer Rest]
+    ? [MergedDrops<Head, Next>] extends [never]
+        ? ApplyChain<ApplyConversion<S, Head>, [Next, ...Rest]>
+        : ApplyChain<S, [MergedDrops<Head, Next>, ...Rest]>
+    : History extends readonly [infer Head]
+      ? ApplyConversion<S, Head>
+      : S;
 
 // What a frozen shape becomes under a document's history.
 export type Converted<S, D extends DocumentSpec> = ApplyChain<S, D["history"]>;

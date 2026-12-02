@@ -1,6 +1,5 @@
 import "@intentic/testing/dom";
 import type { SafetyLogEntry } from "@intentic/sandbox-contract/policy/safety-policy";
-import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import PrimeVue from "primevue/config";
 import { type App, computed, createApp, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
@@ -19,9 +18,10 @@ jest.mock(`../environment/useSafetyPolicy`, () => ({
     }),
 }));
 
-const settings = ref<SandboxSettings>(SandboxSettingsSchema.parse({}));
-jest.mock(`../../../models/sandbox/useSandboxSettings`, () => ({
-    useSandboxSettings: () => ({ settings, patch: jest.fn(), dropped: ref(undefined), error: ref(undefined), isLoading: ref(false) }),
+// What the guardrails answer for a flagged sandbox command: allow is the judge off, ask is the judge reading each one.
+const commands = ref<`allow` | `ask`>(`allow`);
+jest.mock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({
+    useGuardrails: () => ({ served: computed(() => true), decide: () => ({ rule: commands.value, source: `posture` }) }),
 }));
 
 const { default: AgentSafetyLog } = await import("./AgentSafetyLog.vue");
@@ -45,19 +45,18 @@ afterEach(() => {
     document.body.innerHTML = ``;
     entries.value = [];
     error.value = undefined;
-    settings.value = SandboxSettingsSchema.parse({});
+    commands.value = `allow`;
 });
 
 describe(`AgentSafetyLog`, () => {
     it(`shows the empty state when nothing has needed judging`, () => {
-        // A judge that runs and has judged nothing; the default, off, says so instead.
-        settings.value = SandboxSettingsSchema.parse({ commandJudge: `on` });
+        // A judge that runs and has judged nothing; Comfort's default, off, says so instead.
+        commands.value = `ask`;
         const host = mount();
         expect(host.textContent).toContain(`Nothing has needed judging yet`);
     });
 
-    it(`shows judge-off message when command judge is turned off and log is empty`, () => {
-        settings.value = SandboxSettingsSchema.parse({ commandJudge: `off` });
+    it(`shows judge-off message while sandbox commands run unasked and the log is empty`, () => {
         const host = mount();
         expect(host.textContent).toContain(`The safety judge is off`);
     });

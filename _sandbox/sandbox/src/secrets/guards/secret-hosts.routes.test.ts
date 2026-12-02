@@ -10,6 +10,8 @@ import { effectiveHostGuards } from "./host-guards.js";
 import { createSecretHostRoutes, type SecretHostRoutesDeps } from "./secret-hosts.routes.js";
 import { fakeDevices, fakeKeyring, type FakeKeyring, pointerOf } from "../device/keyring.testing.js";
 import { secretsSliceFake } from "../secrets-slice.testing.js";
+import { guardsUnderGuardrails } from "../secrets-slice.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { provenTurnHeaders } from "../../seams/workload-stamp.testing.js";
 
 // Who may change a secret's host guard turns on the change, not a role: turning it on or taking hosts off it is open to
@@ -40,7 +42,6 @@ const setup = (options: {
         capabilities: memoryCapabilitiesStore([github]),
         secretRegistry: async () => [{ name: "GITHUB_TOKEN", value: "ghp_value", source: "sandbox" }],
         secretHostGuards: slice.secretHostGuards,
-        secretHostMode: slice.secretHostMode,
         deviceSecrets: slice.deviceSecrets,
         hostGuards: async () => effectiveHostGuards(await slice.secretHostGuards.list(), options.defaults ?? new Map()),
         hostGuardGate: unstubbed<SecretHostRoutesDeps["hostGuardGate"]>("hostGuardGate", {
@@ -149,17 +150,14 @@ test("the owner turns a connector's default guard off and back on, and a vault n
     const { routes } = setup({ owner: true, defaults: new Map([["github", ["api.github.com", "github.com"]]]) });
     expect(await call(routes.hosts, undefined, { context: signedIn })).toEqual({
         guards: [{ subject: "github", kind: "capability", guard: true, hosts: ["api.github.com", "github.com"], source: "connector" }],
-        mode: "each",
     });
     await call(routes.setHosts, { subject: "github/token", guard: false, hosts: [] }, { context: signedIn });
     expect(await call(routes.hosts, undefined, { context: signedIn })).toEqual({
         guards: [{ subject: "github", kind: "capability", guard: false, hosts: [], source: "owner" }],
-        mode: "each",
     });
     await call(routes.setHosts, { subject: "github", guard: true, hosts: ["api.github.com", "github.com"] }, { context: signedIn });
     expect(await call(routes.hosts, undefined, { context: signedIn })).toEqual({
         guards: [{ subject: "github", kind: "capability", guard: true, hosts: ["api.github.com", "github.com"], source: "owner" }],
-        mode: "each",
     });
 });
 
@@ -168,20 +166,16 @@ test("taking a host off a connector's default is a tightening anybody may make, 
     await call(routes.setHosts, { subject: "github", guard: true, hosts: ["api.github.com"] }, { context: signedIn });
     expect(await call(routes.hosts, undefined, { context: signedIn })).toEqual({
         guards: [{ subject: "github", kind: "capability", guard: true, hosts: ["api.github.com"], source: "owner" }],
-        mode: "each",
     });
 });
 
-// (2026-12-02) The owner's mode over every guard: read beside them, and written whole. Each secret's own setting stays as
-// it was under it, so turning the guards back on restores every list.
-test("turning every guard off is read beside the guards, and leaves each one's own setting as it was", async () => {
-    const { routes, slice } = setup({ owner: true });
-    await slice.secretHostGuards.set(GITHUB_ON);
-    expect(await call(routes.setHostMode, { mode: "off" }, { context: signedIn })).toEqual({ mode: "off" });
-    expect(await call(routes.hosts, undefined, { context: signedIn })).toEqual({ guards: [{ ...GITHUB_ON, source: "owner" }], mode: "off" });
-    expect(await slice.hostGuardsInForce()).toEqual([{ ...GITHUB_ON, guard: false, source: "owner" }]);
-    expect(await call(routes.setHostMode, { mode: "each" }, { context: signedIn })).toEqual({ mode: "each" });
-    expect(await slice.hostGuardsInForce()).toEqual([{ ...GITHUB_ON, source: "owner" }]);
+// What a turn that took in nothing from outside meets: under Comfort a guard reads as off, its list kept for Secure and for
+// a turn that took in outside content; an item for the one secret beats the posture.
+test("the guards in force are the stored ones with the owner's guardrails laid over them", () => {
+    const stored = [{ ...GITHUB_ON, source: "owner" as const }];
+    expect(guardsUnderGuardrails(guardrailsAt(), stored)).toEqual([{ ...GITHUB_ON, guard: false, source: "owner" }]);
+    expect(guardsUnderGuardrails(guardrailsAt({ posture: "secure" }), stored)).toEqual(stored);
+    expect(guardsUnderGuardrails(guardrailsAt({ items: { "secrets.newHost:GITHUB_TOKEN": "ask" } }), stored)).toEqual(stored);
 });
 
 test("a name that is neither a stored secret nor a connected account is not found", async () => {

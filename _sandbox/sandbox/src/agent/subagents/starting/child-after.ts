@@ -147,8 +147,9 @@ export interface AfterWaiter {
     readonly childId: string;
     readonly parent: string;
     readonly after: readonly string[];
-    // Starts it now, with the parent's words after its task where a message started it; why not, where it did not.
-    readonly start: (message?: string) => Promise<{ readonly ok: boolean; readonly message?: string }>;
+    // Starts it now, with the parent's words after its task where a message started it, and what the parent's turn had
+    // taken in as it sent them (child-gates.ts parentTaint); why not, where it did not.
+    readonly start: (message?: string, outside?: string) => Promise<{ readonly ok: boolean; readonly message?: string }>;
 }
 
 type AfterServices = Pick<Services, "conversations" | "agents" | "turns" | "logger">;
@@ -259,13 +260,13 @@ export const afterMoved =
 export const withdrawAfter = (childId: string): boolean => WAITING.delete(childId);
 
 /** Starts a waiting child now, its parent's words after its task; undefined when it was not waiting. */
-export const startAfterNow = (childId: string, message: string): ReturnType<AfterWaiter["start"]> | undefined => {
+export const startAfterNow = (childId: string, message: string, outside?: string): ReturnType<AfterWaiter["start"]> | undefined => {
     const waiting = WAITING.get(childId);
     if (waiting === undefined) {
         return undefined;
     }
     WAITING.delete(childId);
-    return waiting.start(message);
+    return waiting.start(message, outside);
 };
 
 /** For a suite: nothing waits. */

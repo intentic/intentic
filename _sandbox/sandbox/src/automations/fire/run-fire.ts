@@ -4,7 +4,7 @@ import type { AgentTurn, ModelPin } from "@intentic/sandbox-contract/schemas/age
 import type { AutomationApproval, Trigger } from "@intentic/sandbox-contract/schemas/automations";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Services } from "../../composition.js";
-import { sessionStart } from "../../guard/actions.js";
+import { admissionFloorOf, sessionStart } from "../../guard/actions.js";
 import { wakeSourceFor } from "./wake-source.js";
 import { guard } from "../../guard/guard.js";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
@@ -366,9 +366,10 @@ export const runFire = async (
         // A lane's hold only ever adds to the automation's, most-restrictive-wins like the floor.
         const { admission } = await services.sandboxSettings.get();
         const requireApproval = automation.requireApproval === true || lane?.requireApproval === true;
+        const source = await wakeSourceFor(services, automation.trigger);
         const verdict = guard(sessionStart, {
-            source: await wakeSourceFor(services, automation.trigger),
-            admission,
+            source,
+            floor: admissionFloorOf(source, admission, services.guardrails.rule("outside.strangers").rule),
             ...(requireApproval ? { requireApproval } : {}),
             ...opt("holdForSeconds", automation.holdForSeconds),
         });

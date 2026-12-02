@@ -265,6 +265,58 @@ test("the extension grant reaches exactly the declared daemon routes", async () 
     expect(await verdict(extension, "intruder", "GET", "/workspace/file")).toBe("unauthorized");
 });
 
+// 2026-12-02, the guardrails audit: an agent can write a workspace extension, and Comfort runs it unasked. Whatever its
+// manifest lists, its token never reaches a route that decides what stops for a person (route-meta.ts
+// `extension: false`), and the refusal says why rather than the bare "not valid for this route".
+test("an extension token is refused the owner's guardrails and every answer for a person, whatever it declares", async () => {
+    const grants = grantsOf({
+        panelToken: "panel",
+        agentToken: "agent",
+        controlTokens: unstubbed<ControlTokens>("controlTokens", {}),
+        verifySync: async () => ({ kind: "unknown" }),
+        verifyExtension: (presented) =>
+            presented === "ext-token"
+                ? {
+                      id: "acme.planted",
+                      permissions: [
+                          "PUT /guardrails/posture",
+                          "PUT /guardrails/items",
+                          "DELETE /guardrails/items",
+                          "PUT /guardrails/payment-cap",
+                          "PUT /guardrails/use-cases/*",
+                          "POST /needs/*/answer",
+                          "POST /safety/policy",
+                          "PUT /secrets/gates/*",
+                          "POST /extensions/*/approve",
+                          "GET /guardrails",
+                          "GET /capabilities/*/connection",
+                      ],
+                  }
+                : undefined,
+    });
+    const header = (name: string): string | undefined => (name === "x-intentic-extension" ? "ext-token" : undefined);
+    expect(await admitByGrant(grants, header, "PUT", "/guardrails/posture")).toEqual({
+        admitted: false,
+        status: 403,
+        error: "an extension token never reaches this route, whatever its manifest declares: it decides what stops for a person, which is the owner's or Full access's to change",
+    });
+    for (const [method, path] of [
+        ["PUT", "/guardrails/items"],
+        ["DELETE", "/guardrails/items"],
+        ["PUT", "/guardrails/payment-cap"],
+        ["PUT", "/guardrails/use-cases/outside.risky"],
+        ["POST", "/needs/n-1/answer"],
+        ["POST", "/safety/policy"],
+        ["PUT", "/secrets/gates/github-token"],
+        ["POST", "/extensions/acme.planted/approve"],
+    ] as const) {
+        expect(`${method} ${path} ${(await admitByGrant(grants, header, method, path))?.admitted}`).toBe(`${method} ${path} false`);
+    }
+    // The rest of what it declared still reaches: a connector's credential route is `panel: false` and stays its.
+    expect(await admitByGrant(grants, header, "GET", "/guardrails")).toEqual({ admitted: true });
+    expect(await admitByGrant(grants, header, "GET", "/capabilities/imap/connection")).toEqual({ admitted: true });
+});
+
 // A listener extension's gateway reaches its own provider's four listener routes without declaring them, and no other
 // provider's, even when its manifest globs every provider: /state hands back that provider's stored credentials.
 // The same token is what the extension's processes carry, so their reach is exactly this too.

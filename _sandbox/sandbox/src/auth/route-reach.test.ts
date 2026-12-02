@@ -1,5 +1,6 @@
 import { ATTACHMENTS_DIR } from "@intentic/sandbox-contract/state/workspace-state";
 import { CONTROL_SCOPES, type ControlScope } from "@intentic/sandbox-contract/policy/control-scopes";
+import { EXTENSION_TOKEN_HEADER } from "@intentic/sandbox-contract/protocol/headers";
 import type { ContractRoute } from "@intentic/sandbox-contract/protocol/routes";
 import { RAW_ROUTE_LIST } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
 import { type RouteMeta, routeAccess } from "@intentic/sandbox-contract/protocol/route-meta";
@@ -20,8 +21,9 @@ import { MANAGE_RIGHTS } from "@intentic/sandbox-contract/schemas/members";
 // One row per route, keyed `METHOD /template`: door|bearer (does the session middleware let it through untouched),
 // early|waits (does it answer before boot), stream|timed, its member floor, the right that also clears that floor
 // (right:<part>), then guest, embedded, enrolment and every
-// machine credential that reaches it: panel, agent, sync (sync-pipe: no heartbeat), and the control rungs editor, read,
-// drive, land. An extension token reaches what its manifest declares, never what a route does, so it has no column.
+// machine credential that reaches it: panel, agent, sync (sync-pipe: no heartbeat), extension (a token whose manifest
+// declares exactly this request, and whose listener is the provider it names), and the control rungs editor, read,
+// drive, land.
 
 const ROUTES: readonly ContractRoute[] = [...RAW_ROUTE_LIST, ...SANDBOX_ROUTES];
 
@@ -42,6 +44,7 @@ const FIELDS = {
     agent: "reach",
     sync: "reach",
     panel: "reach",
+    extension: "reach",
     control: "reach",
     lane: "transport",
     netd: "transport",
@@ -51,29 +54,31 @@ const FIELDS = {
 // route-meta.ts `routeAccess`), so lowering any route's floor or granting it a credential fails that lock check and
 // needs a declared break; this file proves the gates honour what is declared. The reading itself is pinned here on one
 // route per rule it applies: a default floor for a read and for a write, a declared floor on a read, each credential
-// column, each control reach, a stream, a door, the upload's attachment row, and `ALL` read as a write. A row here
-// changes only when that route's declaration does.
+// column and the routes withheld from extension tokens, each control reach, a stream, a door, the upload's attachment
+// row, and `ALL` read as a write. A row here changes only when that route's declaration does.
 const PINNED = {
-    "GET /health": "door early timed viewer panel read drive land",
-    "POST /agent": "bearer waits timed collaborator guest panel editor drive land",
-    "POST /agent/attach": "bearer waits stream viewer guest panel editor read drive land",
-    "POST /agents/{id}/land": "bearer waits timed maintainer home-land panel land",
-    "POST /agents/{id}/place": "bearer waits timed maintainer panel",
-    "GET /capabilities/{id}/otp": "bearer waits timed maintainer agent",
-    "GET /listeners/{provider}/state": "bearer waits timed maintainer",
-    "GET /members": "bearer waits timed maintainer right:people",
-    "POST /privacy/shield": "bearer waits timed maintainer right:privacy",
-    "POST /accounts/{provider}/login/start": "bearer waits timed maintainer right:ownAccounts",
-    "POST /platform/relink": "bearer waits timed owner",
-    "GET /sessions": "bearer waits timed viewer panel editor read drive land",
-    "POST /system/passkeys/register": "bearer waits timed viewer guest enrolment",
-    "POST /system/sync/report": "bearer waits timed maintainer panel sync",
-    "GET /system/sync/ssh": "bearer waits timed viewer panel sync-pipe",
-    "POST /webchat/{id}/message": "door waits timed maintainer embedded panel",
-    "GET /workspace/media": "door waits timed viewer guest panel read drive land",
-    "POST /workspace/upload": "bearer waits timed writer panel",
-    "POST /workspace/upload ?path=<attachment>": "bearer waits timed collaborator guest panel",
-    "ALL /x/*": "bearer waits timed maintainer panel",
+    "GET /health": "door early timed viewer panel extension read drive land",
+    "POST /agent": "bearer waits timed collaborator guest panel extension editor drive land",
+    "POST /agent/attach": "bearer waits stream viewer guest panel extension editor read drive land",
+    "POST /agents/{id}/land": "bearer waits timed maintainer home-land panel extension land",
+    "POST /agents/{id}/place": "bearer waits timed maintainer panel extension",
+    "GET /capabilities/{id}/otp": "bearer waits timed maintainer agent extension",
+    "GET /listeners/{provider}/state": "bearer waits timed maintainer extension",
+    "GET /members": "bearer waits timed maintainer right:people extension",
+    "PUT /guardrails/posture": "bearer waits timed maintainer",
+    "POST /needs/{id}/answer": "bearer waits timed maintainer panel",
+    "POST /privacy/shield": "bearer waits timed maintainer right:privacy extension",
+    "POST /accounts/{provider}/login/start": "bearer waits timed maintainer right:ownAccounts extension",
+    "POST /platform/relink": "bearer waits timed owner extension",
+    "GET /sessions": "bearer waits timed viewer panel extension editor read drive land",
+    "POST /system/passkeys/register": "bearer waits timed viewer guest enrolment extension",
+    "POST /system/sync/report": "bearer waits timed maintainer panel sync extension",
+    "GET /system/sync/ssh": "bearer waits timed viewer panel sync-pipe extension",
+    "POST /webchat/{id}/message": "door waits timed maintainer embedded panel extension",
+    "GET /workspace/media": "door waits timed viewer guest panel extension read drive land",
+    "POST /workspace/upload": "bearer waits timed writer panel extension",
+    "POST /workspace/upload ?path=<attachment>": "bearer waits timed collaborator guest panel extension",
+    "ALL /x/*": "bearer waits timed maintainer panel extension",
 } as const satisfies Record<string, string>;
 
 // A route's concrete request: each `{param}` a sample segment, a raw route's `/*` two more, `ALL` read as a POST.
@@ -123,6 +128,7 @@ const declaredRowOf = (route: ContractRoute, intoAttachments: boolean): string =
         ...(meta.panel === false ? [] : ["panel"]),
         ...(meta.agent === true ? ["agent"] : []),
         ...(meta.sync === undefined ? [] : [meta.sync === "poll" ? "sync" : "sync-pipe"]),
+        ...(meta.extension === false ? [] : ["extension"]),
         ...CONTROL_SCOPES.filter((scope) => rungs[scope]),
     ].join(" ");
 };
@@ -163,17 +169,20 @@ const machineGatesOf = async (method: string, path: string): Promise<string[]> =
             checkedIn = poll;
             return { kind: "enrolled", id: "laptop", card: "laptop" };
         },
-        verifyExtension: () => undefined,
+        // Declaring this very request, and the provider a listener route names as its own listener's.
+        verifyExtension: () => ({ id: "acme.probe", permissions: [`${method} ${path}`], listener: "p1" }),
     });
     const reaches = async (header: string, secret: string): Promise<boolean> =>
         (await grants.find((grant) => grant.header === header)?.authorize(secret, method, path))?.verdict === "ok";
     const panel = await reaches("x-intentic-panel", "panel");
     const agent = await reaches("x-intentic-agent", "agent");
     const sync = await reaches("x-intentic-sync", "sync");
+    const extension = await reaches(EXTENSION_TOKEN_HEADER, "extension");
     return [
         ...(panel ? ["panel"] : []),
         ...(agent ? ["agent"] : []),
         ...(sync ? [checkedIn === true ? "sync" : "sync-pipe"] : []),
+        ...(extension ? ["extension"] : []),
         ...CONTROL_SCOPES.filter((scope) => controlScoped(scope, method, path)),
     ];
 };

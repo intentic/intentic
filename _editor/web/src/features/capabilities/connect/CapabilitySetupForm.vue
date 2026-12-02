@@ -79,7 +79,7 @@ const { submit, submitting, meter: submitMeter } = saving;
 const parts = computed(() => {
     const slots = slotsOf(entry.kind);
     const context: FormSlotContext = { entry, editing, sole, form, save, submit, hosted, notice: (notice) => emit(`notice`, notice) };
-    return { lead: slots.formLead?.(context), addLead: slots.addLead?.(context), extra: slots.formExtra?.(context) };
+    return { lead: slots.formLead?.(context), addLead: slots.addLead?.(context), extra: slots.formExtra?.(context), tail: slots.formTail?.(context) };
 });
 
 // Has an agent read the pinned code, or what an update changes, before the install is approved.
@@ -173,6 +173,8 @@ const offersCancel = computed(() => cancellable && (editing === undefined || cha
                 @fix="applyUrlFix(field)"
             />
         </template>
+        <!-- What the tile's kind adds after them, saved on its own: a connected computer's guardrails. -->
+        <component v-if="parts.tail" :is="parts.tail.is" v-bind="parts.tail.props" />
         <template v-if="advancedFields(entry).length > 0">
             <button type="button" :class="ui.textButton({ tone: `quiet` })" @click="advancedOpen = !advancedOpen">
                 <Icon :name="advancedOpen ? 'chevron-down' : 'chevron-right'" class="text-2xs" />

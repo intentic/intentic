@@ -1,8 +1,8 @@
 import type { FleetPressure } from "@intentic/sandbox-contract/schemas/offload";
+import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { HookTimer } from "../run/hook-timing.js";
 import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import type { DeclaredCommand } from "../../activity/outbound.js";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -118,9 +118,8 @@ export interface TurnPolicy {
     readonly disallowedTools?: readonly string[];
     // Where this role's file tools may point, when its card limits them; absent wires no hook.
     readonly roleScope?: RoleScope;
-    // The owner's action rules on outward actions, enforced by every runtime's command gate; empty wires no gate.
-    readonly actionRules?: Readonly<Record<string, AdmissionRule>>;
-    // The outward commands the enabled extensions declare, which those rules are read against (outbound-guard.ts).
+    // The outward commands the enabled extensions declare, which the owner's guardrail on outward actions is asked about
+    // on every runtime's command gate (hooks.outward, guard/outbound-guard.ts); absent recognises none.
     readonly outwardCommands?: readonly DeclaredCommand[];
     // Owner's safety policy the judge applies to a flagged command; absent uses the shipped default, always wired.
     readonly safetyPolicy?: string;
@@ -143,6 +142,9 @@ export interface TurnPolicy {
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): the prompt tells the turn to carry on with
     // its own recommendation rather than stop to ask. Words only; every card still waits as it would.
     readonly proceed?: boolean;
+    // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md): the prompt says which is in
+    // force and what a queued call means. Words only; every gate reads the guardrails itself.
+    readonly posture?: GuardrailPosture;
     // Whether the role may install a missing dependency itself, read by the install-steering and deps hooks.
     readonly dependencyInstallAllowed?: boolean;
     // What the settings-hook gate found (guard/hook-approvals.ts): `held` runs the turn with every hook off; otherwise
@@ -344,6 +346,9 @@ export interface TurnHooks {
     readonly safetyAnswered?: CommandGuardOptions["answered"];
     readonly rememberSafety?: CommandGuardOptions["remember"];
     readonly rememberSafetyFailed?: CommandGuardOptions["rememberFailed"];
+    // The owner's guardrail on a declared outward command (guard/outbound-guard.ts), built above the provider split
+    // (run/turn/turn-safety.ts) so every runtime's command gate asks the same gate; absent asks nothing.
+    readonly outward?: CommandGuardOptions["outward"];
     // Rebases onto main when the turn parks for a person. Absent off-harness or main-tree.
     readonly resync?: () => Promise<AgentEvent | undefined>;
     // Keeps the turn on a main line that moves under it: after a tool call where that is clear, and once at its Stop

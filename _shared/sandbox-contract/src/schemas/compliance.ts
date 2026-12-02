@@ -155,7 +155,7 @@ export const ComplianceDocumentSchema = z.object({
 export type ComplianceDocument = z.infer<typeof ComplianceDocumentSchema>;
 
 // The preset. Each item is one setting, keyed by where it lives: `privacy.mode`, `retention.transcriptDays`,
-// `actionRules.discord.message.send`, `admission.webchat`. A value absent today (an action rule nobody wrote) is null.
+// `actionRules.discord.message.send`, `admission.event`. A value absent today (an action rule nobody wrote) is null.
 export const PresetValueSchema = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 export type PresetValue = z.infer<typeof PresetValueSchema>;
 

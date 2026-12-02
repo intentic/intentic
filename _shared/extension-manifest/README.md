@@ -44,7 +44,9 @@ flowchart LR
   ticket, and since 2026-11-28 the sandbox's identity document and the door that signs as it, which only a manifest
   declaring `permissions.identity: ["sign"]` passes), its own listener provider's routes, and whatever
   `permissions.daemon` declares. The daemon's grant and the SDK's test fake both judge by it, and `./permissions` exports
-  the rule alone, for a process that should not load the manifest schema.
+  the rule alone, for a process that should not load the manifest schema. The daemon also refuses, whatever is declared,
+  the routes its contract withholds from every extension token (`extension: false`, since 2026-12-02), which the fake
+  does not know of.
 - What a field MEANS to the host is declared on the field, with `.meta({ power, effect, mintsServer })`
   (`meaning.ts`), and read from there: the powers `diffPowers` folds a manifest into (so an update re-asks only
   when it adds one), the effects a card discloses in the capability catalog, and the capability kinds whose ids

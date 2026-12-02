@@ -30,8 +30,8 @@ export interface SafetyLog {
     readonly recent: () => Promise<SafetyLogEntry[]>;
     readonly record: (entry: SafetyLogEntry) => Promise<void>;
     // Amends the entry a card left behind once answered. The verdict is logged when reached, not when the card settles,
-    // since a stopped turn would otherwise leave no record; `ask` lands immediately as `outcome: "asked"`, this fills
-    // in the rest.
+    // since a stopped turn would otherwise leave no record; `ask` lands immediately as `outcome: "asked"` (a queued call
+    // as `queued`), this fills in the rest.
     readonly answered: (at: number, answer: SafetyLogEntry["answer"], outcome: SafetyLogEntry["outcome"]) => Promise<void>;
 }
 
@@ -45,10 +45,10 @@ export const fileSafetyLog = (path: string): SafetyLog => {
         record: (entry) => log.append(entry),
         // Matched on timestamp AND still-unanswered, not timestamp alone: `Date.now()` repeats within a turn, and
         // matching by timestamp alone would rewrite a neighbour's verdict. `outcome: "asked"` makes the match unique,
-        // since a card parks the turn.
+        // since a card parks the turn; so does `queued`, one card per call the guardrails queued.
         answered: (at, answer, outcome) =>
             log.amend(
-                (entry) => entry.at === at && entry.outcome === "asked",
+                (entry) => entry.at === at && (entry.outcome === "asked" || entry.outcome === "queued"),
                 (entry) => ({ ...entry, answer, outcome }),
             ),
     };

@@ -1,4 +1,5 @@
 import { join, relative } from "node:path";
+import { liveTurnConversations } from "../conversations/actor/conversation-holdings.js";
 import { startVanishedRepoSweep } from "../conversations/registry/vanished/vanished-repos.js";
 import { capabilitiesDocument } from "../capabilities/capabilities-store.js";
 import { invalidateContributions } from "../capabilities/contributions.js";
@@ -6,7 +7,8 @@ import { extensionsRoot, workspaceExtensionsRoot } from "../capabilities/extensi
 import { extensionDevDocument } from "../capabilities/extension-inventory/extension-dev.js";
 import { createShadowKeeper } from "../derived/shadow-keeper.js";
 import { extensionEnablementDocument } from "../capabilities/extension-inventory/extension-enablement.js";
-import { followExtensionDirs, stopPendingExtensionProcesses } from "../extensions/extension-processes.js";
+import { followExtensionDirs } from "../extensions/extension-processes.js";
+import { settlePendingExtensions } from "../extensions/unasked-extensions.js";
 import { onListenerStatusMoved } from "../capabilities/status/listener-status.js";
 import { settingsDocument } from "../settings/settings-store.js";
 import { startRefWatch, subscribeRefChanges } from "../git/remote/ref-watch.js";
@@ -79,7 +81,8 @@ export const startChangeReactions = ({ logger, role, services, shutdown, traits 
             }
             if (paths.some(extensionSource)) {
                 services.extensionBackend.restart();
-                void stopPendingExtensionProcesses(services);
+                // Approved where the owner's guardrails allow it, else what pending ones run is stopped (unasked-extensions.ts).
+                void settlePendingExtensions(services, () => liveTurnConversations(services.conversations).map((run) => run.conversationId));
             }
             // Idempotent, so the dev routes' own write passing through here moves nothing twice.
             if (paths.includes(extensionDevDocument.path)) {

@@ -60,6 +60,7 @@ import { deviceConnections } from "./model/deviceConnections";
 import { catalogEntries, entryIcon } from "../../models/capabilities/tiles";
 import { useSetupWalk } from "./setupWalk";
 import { useTileHub, useTilePane } from "./tilePane";
+import { useGuardrails } from "../../models/sandbox/guardrails/useGuardrails";
 
 // Capabilities give the agent tools (GitHub, MCP servers, SSH hosts, Stripe) and scaffold managed repos. Core tiles are
 // static catalog data; cli tiles derive from enabled extensions' contributes.capabilities. What the page decides lives
@@ -138,6 +139,9 @@ const { selectedDevices, cardProcesses, rowState, cardRowFacts, soleRebuildStep,
 const { want: hubWant, rowOf: hubRow, save: saveToHub, failure: hubFailure } = useTileHub({ selected, instances: selectedInstances, contributionOf });
 
 const hosted = computed(() => useSandbox().active.value?.hosted != null);
+// A new computer's form opens with Comfort's switches ticked while the guardrails' `capabilities.deviceDefaults` allows it.
+const guardrails = useGuardrails();
+const newDeviceGrants = computed(() => guardrails.decide(`capabilities.deviceDefaults`)?.rule === `allow`);
 const form = useCapabilityForm({
     hosted,
     selected,
@@ -150,6 +154,7 @@ const form = useCapabilityForm({
     contributionOf,
     manifestOf,
     error,
+    newDeviceGrants,
 });
 const { savedName, values, liveEffects } = form;
 const probe = useCapabilityProbe({ selected, form });

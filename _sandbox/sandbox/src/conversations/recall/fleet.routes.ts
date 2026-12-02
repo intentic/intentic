@@ -62,7 +62,8 @@ const bodyOf = async <T>(c: Context<AppEnv>, schema: z.ZodType<T>): Promise<T | 
 
 // Who is writing: the turn's own stamp, believed only with its proof (seams/workload-stamp.ts), else nobody. (2026-11-24)
 // A bare name, or the one turn in flight read for a shell naming none, once let a sender pass as the target's own parent
-// or sibling, whose words taint nothing (fleet-message.ts messageTaint). A name without its proof is refused.
+// or sibling, whose words taint nothing; since 2026-12-02 so are any conversation's whose live turn is clean
+// (fleet-message.ts messageTaint). A name without its proof is refused.
 const callerOf = (c: Context<AppEnv>): { readonly from: string | undefined } | { readonly refused: Response } => {
     const claim = turnClaimOf((name) => c.req.header(name));
     if (claim.kind === "unproven") {

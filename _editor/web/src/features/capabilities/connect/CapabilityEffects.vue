@@ -135,12 +135,10 @@ const DESCRIBE: Describers = {
                 : t(`capabilities.capabilityEffects.endpointUrl`, { url: effect.url }),
     }),
     // Warned like `machine`: the spend leaves the sandbox and can't be undone by removing the tile; the row leads with
-    // the ceiling and whether it asks each time.
+    // the ceiling, and says which payments ask is the owner's guardrails'.
     spend: (effect) => ({
         icon: `credit-card`,
-        label: effect.carded
-            ? t(`capabilities.capabilityEffects.spendAsks`, { perPayment: effect.perPaymentUsd, daily: effect.dailyUsd })
-            : t(`capabilities.capabilityEffects.spendAuto`, { perPayment: effect.perPaymentUsd, daily: effect.dailyUsd }),
+        label: t(`capabilities.capabilityEffects.spend`, { perPayment: effect.perPaymentUsd, daily: effect.dailyUsd }),
         warn: true,
     }),
     // Warned, and worded for what survives removing the tile: sandboxes the agent made stay made, on the account

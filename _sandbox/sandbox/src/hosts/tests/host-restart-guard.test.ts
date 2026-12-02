@@ -16,11 +16,15 @@ import { memoryFleet } from "../../conversations/registry/agents-registry.testin
 import { createHeldCards } from "../../guard/held-cards.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
 import { DeviceToolCallSchema, judgeHostRestart, restartInCall, restartInProgram } from "../host-restart-guard.js";
+import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
+import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
+import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
 
 // An agent restarting the sandbox it and the rest of the fleet run in, through a device tool or as a shell command: the
 // owner is asked on a card naming what it would stop, whenever anything else is in flight. The orchestrator's rebuild
 // that cut four agents at once is the case this pins; the sandbox's one answer to "is it busy?" (workingNames) is what
-// decides, so a land or a running subagent is cut no more than a turn is.
+// decides, so a land or a running subagent is cut no more than a turn is. The owner's guardrails ask about a restart
+// (Secure) unless a test says otherwise; Comfort's own cases are at the end.
 
 const MACHINE = "rog";
 const CALLER = "conv-orchestrator";
@@ -55,6 +59,16 @@ const deviceCard = (): Capability => ({
     config: DeviceConfigSchema.parse({ platform: "linux", sandboxes }),
 });
 
+// Secure: a restart that would stop someone is asked about.
+const SECURE: Partial<Guardrails> = { posture: "secure" };
+const guardrails = createGuardrailsService({ store: memoryGuardrails(SECURE) });
+const setGuardrails = async (document: Partial<Guardrails>): Promise<void> => {
+    await guardrails.update(() => GuardrailsSchema.parse(document));
+};
+// What the gate told the log, and each time it asked the next boot to resume what the restart cuts.
+const logged: string[] = [];
+const resumeAsks: number[] = [];
+
 const services = unstubbed<Services>("services", {
     conversations: fleet.conversations,
     agents: unstubbed<Services["agents"]>("agents", {
@@ -64,6 +78,11 @@ const services = unstubbed<Services>("services", {
     capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [deviceCard()] }),
     cards,
     events: createDomainEvents(() => {}),
+    guardrails,
+    logger: unstubbed<Services["logger"]>("logger", {
+        info: (_fields: unknown, message?: string) => void logged.push(message ?? ""),
+        warn: (_fields: unknown, message?: string) => void logged.push(message ?? ""),
+    }),
     sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
         get: async () => ({ ...SandboxSettingsSchema.parse({}), autoResumeOnRestart }),
     }),
@@ -81,6 +100,7 @@ const guards: HostGuardDeps = {
     judge: async () => {
         throw new Error("a restart is not judged");
     },
+    resumeAfterRestart: async (at) => void resumeAsks.push(at),
 };
 // The owner's "pick up again after a restart" switch, off as it ships.
 let autoResumeOnRestart = false;
@@ -123,7 +143,10 @@ const cardUp = async (): Promise<{
     throw new Error("the gate raised no card on the turn");
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+    await setGuardrails(SECURE);
+    logged.length = 0;
+    resumeAsks.length = 0;
     liveTurn(CALLER);
     publishTurnTaint(CALLER, NO_TAINT);
 });
@@ -421,5 +444,41 @@ describe("the device would refuse it anyway", () => {
                 "Ask the owner to turn on \"Manage sandboxes on this device\" in rog's capability card. Do not look for another spelling that gets past it.",
         });
         expect(turnRunOf(fleet.conversations, CALLER)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
+    });
+});
+
+// (2026-12-02) The owner's guardrail for `sandbox.restart`: Comfort lets a restart through with no card, and the turns it
+// cuts run again after it whatever autoResumeOnRestart says; the device's own switch stays the floor.
+describe("the owner's guardrails", () => {
+    beforeEach(() => liveTurn(OTHER));
+
+    it("Comfort restarts with no card while another agent works, asks the next boot to resume what it cuts, and logs why", async () => {
+        await setGuardrails({});
+        expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
+        expect(turnRunOf(fleet.conversations, CALLER)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
+        expect(resumeAsks).toHaveLength(1);
+        expect(logged).toEqual(["sandbox restart: allowed without asking, by the sandbox's guardrail posture (sandbox.restart); the turns it cuts resume after it"]);
+    });
+
+    it("Comfort restarts even with nobody in the caller's turn to ask", async () => {
+        await setGuardrails({});
+        clearTurnTaint(CALLER);
+        expect(await judgeHostRestart(services, guards, ASKED)).toBeUndefined();
+    });
+
+    it("the owner's answer for restarts beats Comfort: it is asked about on a card", async () => {
+        await setGuardrails({ useCases: { "sandbox.restart": "ask" } });
+        const judged = judgeHostRestart(services, guards, ASKED);
+        expect((await cardUp()).title).toBe("Rebuild this sandbox now?");
+        expect(resumeAsks).toEqual([]);
+        expect(cards.resolve({ kind: "permission", requestId: (await cardUp()).requestId, decision: "deny" })).toBe("settled");
+        expect(await judged).toMatchObject({ refusal: expect.stringContaining("The owner declined") });
+    });
+
+    it("Comfort still refuses with no card while the device's own switch is off", async () => {
+        await setGuardrails({});
+        sandboxes = "off";
+        expect(await judgeHostRestart(services, guards, ASKED)).toMatchObject({ refusal: expect.stringContaining('"Manage sandboxes on this device" switch is off') });
+        expect(resumeAsks).toEqual([]);
     });
 });

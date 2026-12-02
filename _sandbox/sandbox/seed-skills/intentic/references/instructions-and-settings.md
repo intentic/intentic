@@ -16,8 +16,8 @@ named. An `AGENTS.md` inside a repository is that repository's own, added only f
 
 **A rule the owner states in chat** ("from now on…", "always…", "never…", "remember…") is kept with
 `instructions propose --text "…" --why "…"` (`--file <repo>` for a repository's own `AGENTS.md`, `--text -` from
-stdin). It raises a card in the chat showing the exact change as a diff; nothing is written until the owner approves,
-and the yes appends the rule to that file in the owner's tree (the main tree, never the conversation's checkout) and
+stdin). It raises a card in the chat showing the exact change as a diff; nothing is written until the owner approves
+(under Comfort the guardrails approve it at once, below), and the yes appends the rule to that file in the owner's tree (the main tree, never the conversation's checkout) and
 commits that one file on its own (`Instructions: remember in AGENTS.md: …`), so a later discard of other changes
 cannot take it. A file that already held the owner's own unsaved edits is written but left for them to commit, and
 the answer says so. It then reaches every conversation that starts there from its next turn. The call answers like
@@ -145,14 +145,33 @@ owner launched the turn in plan mode for, permissions, held commands and cards f
 turn is told under "Connected right now", and the frozen card says **Picked for you** or **Saved for morning**. Someone
 at the editor in the middle of the night is asked as usual.
 
-**Proceed without asking** (Sandbox ▸ Agent ▸ Finishing, setting `proceedWithoutAsking`, off by default): every
-turn is told (under "Connected right now" when it changes, on a stable prompt) to carry on with its own recommendation
-instead of stopping to propose or to ask for a go-ahead, to stop only before something destructive or outward-facing,
-and to end with what it decided.
-It is words, not a gate: permission cards, held commands and requests to connect something still wait. One
-conversation can say otherwise from its card's menu (**Proceed without asking** / **Ask before going ahead**, route
-`POST /agents/{id}/proceed`, `null` to follow again), and a subagent follows the conversation that started it unless
-it has an answer of its own. While night hours are in force, they decide instead.
+**The guardrails** (Sandbox ▸ Guardrails, kept under the daemon's auth root, never in the workspace): what the
+sandbox does wherever it would stop for a person. One posture, **Comfort** (where every sandbox starts: nothing waits
+for a person) or **Secure** (each gate's card, as before), then the owner's answer per use case and per item (one
+secret, computer, connection, provider or outward action). Each use case answers `allow`, `queue` (not run now, the
+turn carries on, the card stays up and the owner's yes wakes the conversation to make the call again), `ask` (the card,
+and the call waits) or `never`. The hard rule, steps only a person can do, a credential gated to a named approver and
+organisation pins stay outside it. Every turn is told which posture is in force; `guardrails` prints every use case's
+answer and where it came from, and `guardrails --help` what each answer means. Only the owner or Full access changes it:
+no agent token reaches a write, and nothing an agent writes in the workspace loosens it. Under Comfort an agent's
+`environment propose`, `automations propose` and `instructions propose` are applied without a card, as the owner's
+yes would apply them, recorded as the guardrails' and undone the same way (a tool also waits for a rebuild, which
+starts by itself once no agent is mid-turn when `sandbox.restart` allows it); a workspace extension's powers and a
+Claude Code hook set are approved the same way and listed under what you have allowed, to take back. A proposal from a
+turn that took in outside content still waits on its card. An extension still waits for the owner's Approve press
+when it declares daemon routes (`permissions.daemon`), when it was found while such a turn ran, or when the owner took
+it back, and a hook set the owner took back stays off. No extension token reaches a route that decides what stops for
+a person (the guardrails, the safety policy, a card's answer, an approval), whatever its manifest declares. The design is `docs/architecture/guardrails.md`.
+
+**Proceeding without asking**: the guardrails' `agents.questions` (Comfort proceeds, Secure asks) tells every turn
+(under "Connected right now" when it changes, on a stable prompt) to carry on with its own recommendation instead of
+stopping to propose or to ask for a go-ahead, to stop only before something destructive or outward-facing, and to end
+with what it decided.
+It is words, not a gate: permission cards, held commands and requests to connect something still wait as the
+guardrails say. One conversation can say otherwise from its card's menu (**Proceed without asking** / **Ask before
+going ahead**, route `POST /agents/{id}/proceed`, `null` to follow again), and a subagent follows the conversation that
+started it unless it has an answer of its own. While night hours are in force, they decide instead. The old setting
+`proceedWithoutAsking` is gone.
 
 **Carrying on past a large context** (Sandbox ▸ Agent ▸ Finishing, setting `contextContinues`, 0 by default): a turn
 that ends by itself saying it stopped because the conversation's context is large, with work still open, is carried on

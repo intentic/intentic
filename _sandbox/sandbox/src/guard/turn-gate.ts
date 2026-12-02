@@ -1,7 +1,7 @@
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { type CommandJudgeMode, DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-policy";
 import { type CommandGuard, type CommandGuardOptions, createCommandGuard } from "./command-guard.js";
-import { clearTurnTaint, createTurnTaint, publishTurnTaint, type TurnTaint } from "./turn-taint.js";
+import { createTurnTaint, publishTurnTaint, settleTurnTaint, type TurnTaint } from "./turn-taint.js";
 
 // One place every vendor runtime mints a gate and publishes a taint bit, instead of copying it into Codex, OpenCode,
 // ACP and Pi. The gate itself is the one Claude Code's hook builds too, install rule included (command-guard.ts). Claude Code builds its own, since only its PostToolUse hook can mark taint mid-turn. Publishing matters
@@ -32,8 +32,9 @@ export interface TurnGateInput {
     readonly conversationId?: string;
     // This runtime's rulebook capability; the gate's shape derives from it, absent defaulting to "hooks".
     readonly rulebook?: AgentCapabilities["rulebook"];
-    // The owner's action rules, checked on every command (command-guard.ts), against the declared outward commands.
-    readonly actionRules?: CommandGuardOptions["actionRules"];
+    // The owner's guardrail on outward actions, asked on every command (command-guard.ts) the declared outward commands
+    // recognise.
+    readonly outward?: CommandGuardOptions["outward"];
     readonly outwardCommands?: CommandGuardOptions["outwardCommands"];
     // Where this turn's commands run, so the gate can check a credential-shaped path against the real file.
     readonly cwd?: string;
@@ -48,7 +49,8 @@ export interface TurnGateInput {
 export interface TurnGate {
     readonly gate: CommandGuard;
     readonly taint: TurnTaint;
-    // Drop the conversation's published bit; every caller owes this once its turn settles, in a finally.
+    // Drop the conversation's published bit, keeping what it had taken in for the next turn (turn-taint.ts settleTurnTaint);
+    // every caller owes this once its turn settles, in a finally.
     readonly release: () => void;
 }
 
@@ -77,7 +79,7 @@ export const createTurnGate = (turn: TurnGateInput): TurnGate => {
             unattended: turn.unattended === true,
             steered: turn.steered,
             ...(canParkFor(turn.rulebook) ? {} : { canPark: false }),
-            actionRules: turn.actionRules,
+            outward: turn.outward,
             outwardCommands: turn.outwardCommands,
             ...(turn.cwd === undefined ? {} : { cwd: turn.cwd }),
             ...(turn.ownCheckout === true ? { ownCheckout: true } : {}),
@@ -94,7 +96,7 @@ export const createTurnGate = (turn: TurnGateInput): TurnGate => {
         }),
         release: () => {
             if (turn.conversationId !== undefined) {
-                clearTurnTaint(turn.conversationId);
+                settleTurnTaint(turn.conversationId);
             }
         },
     };

@@ -72,11 +72,11 @@ aim one plain `curl`/`wget`/`git` command straight at those hosts. To let it go 
 `secrets hosts NAME add HOST` asks the owner on a card, as does `secrets hosts NAME off`; `on` and `remove` need nobody.
 A send card itself also offers "Always allow NAME to HOST", which adds the host for good when the owner picks it.
 
-The owner can also turn **every host guard off at once** (Sandbox ▸ Secrets, "Ask before a secret goes somewhere new"):
-then no secret's guard asks or refuses, for the secrets stored now and every one added later, while each one's own
-setting is kept for turning it back on. `secrets gates` and `secrets hosts` say so on their first line. Only a person who
-runs secrets sets it; no agent token reaches it, so never try. A secret kept in a keyring on the owner's computers keeps
-its keyring's list either way.
+What a guard does when a use would ask is the owner's **guardrails** (`secrets.newHost`, Sandbox ▸ Guardrails, set
+per secret too): under Comfort no guard asks or refuses, while each secret's list is kept for Secure, where each asks as
+above; in a turn that took in outside content a use off the list is queued for the owner instead (carry on, never route
+around it). `guardrails` prints what it answers now. Only the owner sets it; no agent token reaches it, so never try. A
+secret kept in a keyring on the owner's computers keeps its keyring's list either way.
 
 ## Secrets kept on the owner's computers
 

@@ -150,11 +150,11 @@ flowchart LR
   pasted or set into a field that the command classifier reads as destructive needs "Run destructive commands",
   as running it would. The sandbox also judges that text with the owner's safety policy before it crosses
   (`hosts/host-command-guard.ts`, `typedInCall`).
-- (2026-12-02) "Run commands without asking" (`runUnasked`, default off) is the sandbox's switch alone: it rides in the
-  grant like the rest, and nothing here reads it. On, the sandbox forwards a command, launch or typed text its judge or
-  the delete rule would have carded, so an unattended night's work does not stop; it still refuses what the judge
-  refuses, and still asks before wiping a disk or a home folder and before a run as administrator. Every switch above
-  still holds the call here.
+- (2026-12-02) Whether a command, launch or typed text the sandbox's judge or delete rule would card runs unasked is the
+  owner's guardrail for `devices.commands` on that computer (the sandbox's `docs/architecture/guardrails.md`), which
+  still asks before wiping a disk or a home folder. The "Run commands without asking" switch (`runUnasked`) that stood
+  for it on 2026-12-02 is gone; a grant from an older sandbox that still names it parses, and the key is ignored. Every
+  switch above still holds the call here.
 - (2026-11-23) **Run as administrator, with no UAC prompt** ([`tools/admin/admin-run.ts`](src/device/tools/admin/admin-run.ts)).
   `run_command` with `admin: true` on Windows runs the same PowerShell invocation through
   `intentic-remoted service admin-run`: the SYSTEM helper of remoted's Windows service (below, "The lock screen and

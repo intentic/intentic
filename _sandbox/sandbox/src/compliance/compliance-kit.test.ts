@@ -3,6 +3,8 @@ import { DEFAULT_PRIVACY_SHIELD, type PrivacyShieldPolicy } from "@intentic/sand
 import type { Measure } from "@intentic/sandbox-contract/schemas/compliance";
 import type { CliConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { type SandboxSettings, SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
+import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
+import { GUARDRAILS_DEFAULT } from "@intentic/sandbox-contract/policy/guardrails/resolve";
 import { documentFilename, renderDocument } from "./drafts.js";
 import { markdownToDocx } from "./docx.js";
 import { readFileSync } from "node:fs";
@@ -27,8 +29,8 @@ const connectorOf = (extension: string, id: string, config: CliConfig, hosts: re
     return { id, provider: config.provider, hosts, guarded: false, paths: declaredPaths(card?.processors, config, hosts) };
 };
 
-// What the daemon serves a sandbox with its Discord and IMAP extensions on (capabilities/broker/outward-actions.ts), and the
-// sandbox's own subagent key after them: the preset holds one item per key.
+// What the daemon serves a sandbox with its Discord and IMAP extensions on (capabilities/broker/outward-actions.ts): the
+// preset holds one item per key, and the guardrails' subagent item after them.
 const ACTION_KEYS = publicOfficeActionKeys(
     ["discord.message.send", "discord.reaction.add", "imap.message.send"].map((key) => ({ key, extension: `intentic.${key.split(".")[0] ?? ""}` })),
 );
@@ -36,8 +38,9 @@ const PRESET_ITEM_IDS = presetItemIds(ACTION_KEYS);
 
 // A representative self-hosted sandbox: Claude connected, a local model, a Discord bot an automation listens on, an
 // IMAP mailbox, a GitHub connector, one web chat, reached through Intentic's tunnel.
-const factsWith = (settings: SandboxSettings, privacy: PrivacyShieldPolicy = DEFAULT_PRIVACY_SHIELD): ComplianceFacts => ({
+const factsWith = (settings: SandboxSettings, privacy: PrivacyShieldPolicy = DEFAULT_PRIVACY_SHIELD, guardrails: Guardrails = GUARDRAILS_DEFAULT): ComplianceFacts => ({
     settings,
+    guardrails,
     actionKeys: ACTION_KEYS,
     privacy,
     readers: { ocr: true, model: false },
@@ -68,9 +71,15 @@ const factsWith = (settings: SandboxSettings, privacy: PrivacyShieldPolicy = DEF
     version: "1.2.3",
 });
 
-const state = (settings: SandboxSettings = defaults(), privacy: PrivacyShieldPolicy = DEFAULT_PRIVACY_SHIELD, nameModel = false): PresetState => ({
+const state = (
+    settings: SandboxSettings = defaults(),
+    privacy: PrivacyShieldPolicy = DEFAULT_PRIVACY_SHIELD,
+    nameModel = false,
+    guardrails: Guardrails = GUARDRAILS_DEFAULT,
+): PresetState => ({
     settings,
     privacy,
+    guardrails,
     nameModel,
     actionKeys: ACTION_KEYS,
 });
@@ -85,8 +94,8 @@ describe("defaults", () => {
         expect(settings.productAnalytics).toBe(true);
         expect(settings.aiNotice.show).toBe(false);
         expect(settings.actionRules).toEqual({});
-        expect(settings.admission.webchat).toBe("allow");
-        expect(settings.commandJudge).toBe("off");
+        // Comfort: the judge reads nothing and a stranger's work starts unheld.
+        expect(GUARDRAILS_DEFAULT).toMatchObject({ posture: "comfort", useCases: {}, items: {} });
         expect(DEFAULT_PRIVACY_SHIELD.mode).toBe("off");
     });
 
@@ -182,7 +191,7 @@ describe("measures", () => {
 
     it("reads the preset-applied sandbox as in place", () => {
         const applied = applyPreset(state(), PRESET_ITEM_IDS, true);
-        const facts = factsWith(applied.settings, applied.privacy);
+        const facts = factsWith(applied.settings, applied.privacy, applied.guardrails);
         const measures = measuresOf(facts);
         for (const id of ["privacy-shield", "privacy-images", "retention", "audit-reads", "product-analytics", "ai-notice", "action-rules", "admission", "command-judge"] as const) {
             expect([id, statusOf(measures, id)]).toEqual([id, "on"]);
@@ -206,15 +215,11 @@ describe("preset", () => {
         expect(items.find((item) => item.id === "audit.retentionDays")).toMatchObject({ current: 365, proposed: 730 });
         expect(items.find((item) => item.id === "productAnalytics")).toMatchObject({ current: true, proposed: false });
         expect(items.find((item) => item.id === "actionRules.discord.message.send")).toMatchObject({ current: null, proposed: "hold" });
-        expect(items.find((item) => item.id === "admission.webchat")).toMatchObject({ current: "allow", proposed: "hold" });
-        // Already hold by default.
-        expect(items.find((item) => item.id === "admission.issues")).toMatchObject({ changes: false });
+        expect(items.find((item) => item.id === "commandJudge")).toMatchObject({ current: "off", proposed: "on" });
         expect(items.filter((item) => item.id.startsWith("admission.")).map((item) => [item.id, item.current, item.proposed])).toEqual([
             ["admission.event", "allow", "hold"],
             ["admission.listener", "allow", "hold"],
-            ["admission.webchat", "allow", "hold"],
-            ["admission.issues", "hold", "hold"],
-            ["admission.contact", "hold", "hold"],
+            ["admission.strangers", "allow", "hold"],
         ]);
         expect(items.filter((item) => item.id.startsWith("actionRules.")).map((item) => item.id)).toEqual([
             "actionRules.discord.message.send",
@@ -229,14 +234,13 @@ describe("preset", () => {
         const before = state();
         const outcome = applyPreset(before, ["retention.transcriptDays", "actionRules.agents.spawn"], true);
         expect(outcome.applied).toEqual(["retention.transcriptDays", "actionRules.agents.spawn"]);
-        expect(outcome.settings).toEqual({
-            ...before.settings,
-            retention: { ...before.settings.retention, transcriptDays: 90 },
-            actionRules: { "agents.spawn": "hold" },
-        });
+        expect(outcome.settings).toEqual({ ...before.settings, retention: { ...before.settings.retention, transcriptDays: 90 } });
+        // Starting a subagent after outside content is the guardrails' now, held as a card.
+        expect(outcome.guardrails).toEqual({ ...before.guardrails, useCases: { "agents.spawnAfterOutside": "ask" } });
         expect(outcome.privacy).toBe(before.privacy);
         expect(outcome.privacyChanged).toBe(false);
         expect(outcome.settingsChanged).toBe(true);
+        expect(outcome.guardrailsChanged).toBe(true);
     });
 
     it("skips what it cannot or need not apply, and says why", () => {
@@ -257,22 +261,42 @@ describe("preset", () => {
         const strict = SandboxSettingsSchema.parse({
             retention: { transcriptDays: 7 },
             audit: { retentionDays: 1000 },
-            actionRules: { "discord.*": "deny", "agents.spawn": "deny" },
-            admission: { webchat: "deny" },
+            actionRules: { "discord.*": "deny" },
         });
-        const items = presetPreview(state(strict));
+        const guardrails = GuardrailsSchema.parse({ useCases: { "agents.spawnAfterOutside": "never", "outside.strangers": "never", "sandbox.commands": "ask" } });
+        const items = presetPreview(state(strict, undefined, false, guardrails));
         expect(items.find((item) => item.id === "retention.transcriptDays")).toMatchObject({ current: 7, proposed: 7, changes: false });
         expect(items.find((item) => item.id === "audit.retentionDays")).toMatchObject({ proposed: 1000, changes: false });
         expect(items.find((item) => item.id === "actionRules.discord.message.send")).toMatchObject({ current: "deny", proposed: "deny", changes: false });
         expect(items.find((item) => item.id === "actionRules.agents.spawn")).toMatchObject({ changes: false });
-        expect(items.find((item) => item.id === "admission.webchat")).toMatchObject({ proposed: "deny", changes: false });
+        expect(items.find((item) => item.id === "admission.strangers")).toMatchObject({ proposed: "deny", changes: false });
+        expect(items.find((item) => item.id === "commandJudge")).toMatchObject({ current: "on", changes: false });
+        // Secure asks everywhere, so nothing the guardrails hold has anything to raise.
+        const secure = presetPreview(state(undefined, undefined, false, GuardrailsSchema.parse({ posture: "secure" })));
+        expect(secure.filter((item) => item.changes && ["actionRules.agents.spawn", "admission.strangers", "commandJudge"].includes(item.id))).toEqual([]);
+    });
+
+    // An item override is the owner's answer for one provider: a use case held as a whole holds that provider too.
+    it("reads a guardrail item at its loosest and raises every looser item override with it", () => {
+        const guardrails = GuardrailsSchema.parse({
+            useCases: { "agents.spawnAfterOutside": "ask" },
+            items: { "agents.spawnAfterOutside:codex": "allow", "agents.spawnAfterOutside:claude": "never", "secrets.newHost:TOKEN": "allow" },
+        });
+        expect(presetPreview(state(undefined, undefined, false, guardrails)).find((item) => item.id === "actionRules.agents.spawn")).toMatchObject({
+            current: "allow",
+            proposed: "hold",
+            changes: true,
+        });
+        const outcome = applyPreset(state(undefined, undefined, false, guardrails), ["actionRules.agents.spawn"], false);
+        expect(outcome.guardrails.useCases).toEqual({ "agents.spawnAfterOutside": "ask" });
+        expect(outcome.guardrails.items).toEqual({ "agents.spawnAfterOutside:codex": "ask", "agents.spawnAfterOutside:claude": "never", "secrets.newHost:TOKEN": "allow" });
     });
 
     it("leaves nothing to change once every item is applied", () => {
         const first = applyPreset(state(undefined, undefined, true), PRESET_ITEM_IDS, true);
-        const again = presetPreview(state(first.settings, first.privacy, true));
+        const again = presetPreview(state(first.settings, first.privacy, true, first.guardrails));
         expect(again.filter((item) => item.changes)).toEqual([]);
-        expect(applyPreset(state(first.settings, first.privacy, true), PRESET_ITEM_IDS, true).applied).toEqual([]);
+        expect(applyPreset(state(first.settings, first.privacy, true, first.guardrails), PRESET_ITEM_IDS, true).applied).toEqual([]);
     });
 });
 
@@ -346,7 +370,7 @@ describe("a mailbox that can also send", () => {
 
     it("holds one item per outward action it is handed, whichever extension declared it", () => {
         const keys = publicOfficeActionKeys([{ key: "ticketing.ticket.close", extension: "someone.ticketing" }]);
-        expect(keys).toEqual(["ticketing.ticket.close", "agents.spawn"]);
+        expect(keys).toEqual(["ticketing.ticket.close"]);
         const items = presetPreview({ ...state(), actionKeys: keys }).filter((item) => item.group === "actions");
         expect(items.map((item) => [item.id, item.proposed])).toEqual([
             ["actionRules.ticketing.ticket.close", "hold"],

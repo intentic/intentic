@@ -8,6 +8,7 @@ import { brokerRoutes, GATEWAY_PLACEHOLDER, secretBearingEnv } from "./broker-ro
 import { evaluateRules, pathMatches } from "./broker-rules.js";
 import { brokerSessionsFrom } from "./broker-session.js";
 import { createOpenCalls, type OpenCalls } from "../credentials/open-calls.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 
 const sessions = brokerSessionsFrom(async () => Buffer.alloc(32, 7));
 
@@ -430,6 +431,39 @@ describe("the credential gateway", () => {
         const refusal = await createGateway(gated.deps)(new Request(`${base}/x`));
         expect(refusal.status).toBe(403);
         expect(((await refusal.json()) as { message: string }).message).toBe("only ⟦EMAIL_157⟧ can release it");
+    });
+
+    // The owner's guardrails reach the host guard (`secrets.newHost`, item the card) and a rule that asks
+    // (`connectors.requests`), never a named approver: that is a person's own step, Comfort or not.
+    test("under Comfort a host off the guard and an ask rule go unasked, while a named approver still decides", async () => {
+        const upstream = await upstreamServer();
+        try {
+            const card: GatewayCard = {
+                name: "Service",
+                provider: "service",
+                config: { token: "t", url: upstream.origin },
+                broker: { routes: [{ upstream: "${url}" }], rules: [{ methods: ["DELETE"], action: "ask", why: "deletes things" }] },
+            };
+            const base = await addressFor(0, `${upstream.origin}/`);
+            const offGuard = async (): Promise<readonly SecretHostGuard[]> => [{ subject: "service", kind: "capability", guard: true, hosts: ["other.example.com"], source: "owner" }];
+            const comfort = harness(card, { hostGuards: offGuard, guardrails: guardrailsAt() });
+            const gateway = createGateway(comfort.deps);
+            expect((await gateway(new Request(`${base}/x`))).status).toBe(200);
+            expect((await gateway(new Request(`${base}/x`, { method: "DELETE" }))).status).toBe(200);
+            expect(comfort.asked).toEqual([]);
+            // Secure keeps both: the host off the guard is refused, and the ask rule raises its card.
+            const secure = harness(card, { hostGuards: offGuard, guardrails: guardrailsAt({ posture: "secure" }) });
+            expect((await createGateway(secure.deps)(new Request(`${base}/x`))).status).toBe(403);
+            const asking = harness(card, { guardrails: guardrailsAt({ posture: "secure" }) });
+            expect((await createGateway(asking.deps)(new Request(`${base}/x`, { method: "DELETE" }))).status).toBe(403);
+            expect(asking.asked.map((ask) => ask.why)).toEqual(["deletes things"]);
+            const named = harness(card, { guardrails: guardrailsAt(), credentialGate: { check: async () => ({ allow: false, reason: "only bob@corp.com can release it" }) } });
+            const refusal = await createGateway(named.deps)(new Request(`${base}/x`));
+            expect(refusal.status).toBe(403);
+            expect(await refusal.json()).toMatchObject({ message: "only bob@corp.com can release it" });
+        } finally {
+            await upstream.close();
+        }
     });
 
     test("points a redirect back onto the service at the gateway, and leaves one elsewhere alone", async () => {

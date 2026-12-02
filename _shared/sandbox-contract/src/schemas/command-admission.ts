@@ -40,21 +40,20 @@ export const CommandClassSchema = z.enum([
     "network.outbound",
 ]);
 export type CommandClass = z.infer<typeof CommandClassSchema>;
-// Workspace-wide admission floor per wake source, consulted on every outside-driven wake; composes with per-automation
-// overrides most-restrictive-wins. `workflow` is allow|deny only, since a hold there is indistinguishable from a CI
-// runner's timeout.
+// Workspace-wide admission floor per wake source the owner's own setup starts, consulted on every such wake; composes
+// with per-automation overrides most-restrictive-wins. `workflow` is allow|deny only, since a hold there is
+// indistinguishable from a CI runner's timeout. (2026-12-02) What a stranger starts (`webchat`, `issues`, `contact`) is
+// the owner's guardrail for `outside.strangers` (schemas/guardrails.ts) instead, kept off the agent-writable settings.
 export const AdmissionPolicySchema = z.object({
     schedule: AdmissionRuleSchema.default("allow"),
     event: AdmissionRuleSchema.default("allow"),
     listener: AdmissionRuleSchema.default("allow"),
-    webchat: AdmissionRuleSchema.default("allow"),
-    // Defaults to hold, unlike the others: a bug-report wake has full repo powers and a stranger's stack trace as its
-    // brief.
-    issues: AdmissionRuleSchema.default("hold"),
-    // (2026-11-27) Held by default too, like `issues`: a contact request comes from a sandbox nobody here accepted yet,
-    // and the brief of the work it starts is that stranger's request and note.
-    contact: AdmissionRuleSchema.default("hold"),
     workspace: AdmissionRuleSchema.default("allow"),
     workflow: z.enum(["allow", "deny"]).default("allow"),
 });
 export type AdmissionPolicy = z.infer<typeof AdmissionPolicySchema>;
+/** A wake source the admission policy keys: one the owner's own setup starts. */
+export type OwnWakeSource = keyof AdmissionPolicy;
+const OWN_WAKE_SOURCES: ReadonlySet<string> = new Set(AdmissionPolicySchema.keyof().options);
+/** Whether a wake source is the owner's own (its floor an `admission` key) rather than a stranger's. Pure. */
+export const isOwnWakeSource = (source: WakeSource): source is OwnWakeSource => OWN_WAKE_SOURCES.has(source);

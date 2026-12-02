@@ -50,8 +50,8 @@ export type CapabilityEffect =
     // Where a conversation's turns go, nothing else changes; `url` is named to catch a typo'd host before the add.
     | { readonly kind: "endpoint"; readonly url: string }
     // Lets the agent spend real money; the only effect measured in dollars. The two ceilings are per-payment/per-day;
-    // `carded` says whether every payment stops for a click or a delegated band settles automatically.
-    | { readonly kind: "spend"; readonly perPaymentUsd: string; readonly dailyUsd: string; readonly carded: boolean }
+    // Which payments stop for a click is the owner's guardrail for payments (the sandbox's guardrails), not the card's.
+    | { readonly kind: "spend"; readonly perPaymentUsd: string; readonly dailyUsd: string }
     // Mounts somebody's file server into the sandbox; `writable` is the whole decision, so it is its own row rather
     // than a config detail. `target` is //server/share, empty while the form is still blank.
     | { readonly kind: "mount"; readonly target: string; readonly writable: boolean }
@@ -302,8 +302,6 @@ const KIND_EFFECTS: Record<CapabilityKind, (input: CapabilityEffectInput) => rea
             kind: "spend",
             perPaymentUsd: filled(input.config["perPaymentMaxUsd"]) ? String(input.config["perPaymentMaxUsd"]) : "1.00",
             dailyUsd: filled(input.config["dailyCapUsd"]) ? String(input.config["dailyCapUsd"]) : "5.00",
-            // Every payment stops for a click unless the owner opened an auto-approve band above zero.
-            carded: !filled(input.config["autoApproveUnderUsd"]) || Number(input.config["autoApproveUnderUsd"]) === 0,
         },
         { kind: "skill", name: "wallet" },
     ],

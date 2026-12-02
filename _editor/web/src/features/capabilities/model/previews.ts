@@ -3,7 +3,8 @@ import { t } from "@intentic/ui/i18n";
 import { formatMoney } from "@intentic/ui/format";
 
 // Computes a live summary sentence for form values whose consequences aren't obvious: wallet numbers
-// into a spending policy, local model choices into a RAM bill; and a computer's switches as presets.
+// into its ceilings (which payments ask is the owner's guardrails', not the card's), local model choices into a RAM
+// bill; and a computer's switches as presets.
 // Pure functions over the form's values.
 
 const usd = (value: string | undefined): number | undefined => {
@@ -11,17 +12,14 @@ const usd = (value: string | undefined): number | undefined => {
     return Number.isFinite(amount) && amount >= 0 ? amount : undefined;
 };
 
-/** The wallet's spending policy as one sentence, undefined while a number is unparseable. */
+/** The wallet's ceilings as one sentence, undefined while a number is unparseable. */
 export const walletPolicySummary = (values: Readonly<Record<string, string>>): string | undefined => {
     const perPayment = usd(values[`perPaymentMaxUsd`]);
     const daily = usd(values[`dailyCapUsd`]);
-    const auto = usd(values[`autoApproveUnderUsd`]);
-    if (perPayment === undefined || daily === undefined || auto === undefined) {
+    if (perPayment === undefined || daily === undefined) {
         return undefined;
     }
-    const asks =
-        auto <= 0 ? t(`capabilities.previews.everyPaymentAsks`) : t(`capabilities.previews.paymentsUnder`, { amount: formatMoney(auto) });
-    return t(`capabilities.previews.walletSummary`, { asks, perPayment: formatMoney(perPayment), daily: formatMoney(daily) });
+    return t(`capabilities.previews.walletSummary`, { perPayment: formatMoney(perPayment), daily: formatMoney(daily) });
 };
 
 // A connected computer's grant: presets over the switches. No sentence restates them: the switches sit right below.
@@ -55,6 +53,17 @@ export const hostPresets = (): readonly HostPreset[] => [
         grants: { shell: `on`, write: `on`, screen: `on`, control: `on`, sandboxes: `on`, destructive: `off`, programs: `off` },
     },
 ];
+
+// (2026-12-02) The switches a NEW computer's form opens ticked while the guardrails' `capabilities.deviceDefaults` allows
+// it (Comfort): what a person would otherwise tick by hand before an agent can do the work. Only the form's opening
+// answers: the card's schema keeps its defaults off, so a computer connected before, which never set one, does not widen.
+const NEW_DEVICE_GRANTS = [`write`, `control`, `destructive`, `programs`] as const satisfies readonly HostSwitch[];
+
+/** A new computer's opening answers with the switches Comfort ticks, leaving any a link named (`kept`) as it said. */
+export const withNewDeviceGrants = (values: Readonly<Record<string, string>>, kept: Readonly<Record<string, string>>) => ({
+    ...values,
+    ...Object.fromEntries(NEW_DEVICE_GRANTS.filter((key) => !Object.hasOwn(kept, key)).map((key) => [key, `on`])),
+});
 
 /** The preset the switches currently spell, or undefined when they are a hand-tuned mix. */
 export const matchHostPreset = (values: Readonly<Record<string, string>>): string | undefined =>

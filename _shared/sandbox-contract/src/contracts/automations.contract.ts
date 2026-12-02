@@ -128,6 +128,8 @@ export const automationsContract = {
             summary: "Let a held automation run",
             description: "Releases one waiting automation and runs the wake it was holding. Answers straight away and runs detached.",
         })
+        // A person's yes to what waited for them: never an extension's to give.
+        .meta({ extension: false })
         .input(AutomationApprovalIdParamSchema)
         .output(OkSchema),
     reject: procedure

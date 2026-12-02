@@ -22,6 +22,8 @@ import {
 } from "@intentic/sandbox-contract/schemas/secrets";
 import { StackGrantRequestSchema } from "@intentic/sandbox-contract/schemas/stack-grants";
 import { sandboxRequestFor } from "@intentic/sandbox-contract";
+import { effectiveGuardrails } from "@intentic/sandbox-contract/policy/guardrails/resolve";
+import { type Guardrails, GuardrailsSchema, GuardrailsViewSchema } from "@intentic/sandbox-contract/schemas/guardrails";
 
 // The asking commands against the contract itself: each request a CLI sends must be the route the contract declares
 // (method, path) with a body its input schema takes, and each answer shaped by the output schema must print and exit as
@@ -60,7 +62,12 @@ const daemon = async (): Promise<Daemon> => {
                 response.end();
                 return;
             }
-            const entry: Seen = { method: request.method ?? "", path: request.url ?? "", headers: request.headers, body: raw === "" ? undefined : JSON.parse(raw) };
+            const entry: Seen = {
+                method: request.method ?? "",
+                path: request.url ?? "",
+                headers: request.headers,
+                body: raw === "" ? undefined : JSON.parse(raw),
+            };
             seen.push(entry);
             const { status, body } = state.answer(entry);
             response.writeHead(status, { "content-type": "application/json" });
@@ -87,7 +94,12 @@ const TOKEN = join(TOKEN_DIR, "agent.token");
 writeFileSync(TOKEN, "agent-token-for-the-suite\n");
 
 // `stdin`, when given, is piped into the command and closed: what `… | secrets import NAME --stdin` reads.
-const run = (port: number, command: string, args: readonly string[], stdin?: string): Promise<{ code: number | null; stdout: string; stderr: string }> =>
+const run = (
+    port: number,
+    command: string,
+    args: readonly string[],
+    stdin?: string,
+): Promise<{ code: number | null; stdout: string; stderr: string }> =>
     new Promise((resolve) => {
         const child = spawn(process.execPath.endsWith("bun") ? "node" : process.execPath, [join(BIN, command), ...args], {
             env: { ...process.env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_PATH: TOKEN, INTENTIC_TURN_OWNER: "conv-cli" },
@@ -123,7 +135,9 @@ const declared = (procedure: readonly [string, string], input: unknown): string 
 };
 
 const raised = (answer: NeedRaised) => (seen: Seen) =>
-    `${seen.method} ${seen.path}` === declared(["needs", "ask"], seen.body) ? { status: 200, body: answer } : { status: 404, body: { message: `nothing at ${seen.path}` } };
+    `${seen.method} ${seen.path}` === declared(["needs", "ask"], seen.body)
+        ? { status: 200, body: answer }
+        : { status: 404, body: { message: `nothing at ${seen.path}` } };
 
 describe("the asking commands speak the needs contract", () => {
     let server: Daemon;
@@ -338,7 +352,13 @@ describe("the asking commands speak the needs contract", () => {
             const asked = await run(server.port, "instructions", ["propose", "--text", "  - Don't overdo tests.  ", "--why", "you said it twice"]);
             expect(asked.code).toBe(3);
             await run(server.port, "instructions", ["propose", "--file", join(WORKSPACE_ROOT, "game"), "--text", "Beat Bevy on every case."]);
-            await run(server.port, "instructions", ["propose", "--file", join(HISTORY_ROOT, "worktrees", "conv-cli", "game", "AGENTS.md"), "--text", "Port its algorithm if needed."]);
+            await run(server.port, "instructions", [
+                "propose",
+                "--file",
+                join(HISTORY_ROOT, "worktrees", "conv-cli", "game", "AGENTS.md"),
+                "--text",
+                "Port its algorithm if needed.",
+            ]);
             expect(server.seen.map((seen) => NeedRaiseSchema.parse(seen.body))).toEqual([
                 { ask: { kind: "instruction", file: "AGENTS.md", text: "- Don't overdo tests." }, why: "you said it twice" },
                 { ask: { kind: "instruction", file: "game", text: "Beat Bevy on every case." } },
@@ -351,7 +371,10 @@ describe("the asking commands speak the needs contract", () => {
             expect(empty).toEqual({ code: 2, stdout: 'instructions: propose needs the rule: --text "…"\n', stderr: "" });
             expect(server.seen).toEqual([]);
         } finally {
-            for (const [name, value] of [["WORKSPACE_ROOT", before.workspace], ["INTENTIC_WORKTREES_ROOT", before.worktrees]] as const) {
+            for (const [name, value] of [
+                ["WORKSPACE_ROOT", before.workspace],
+                ["INTENTIC_WORKTREES_ROOT", before.worktrees],
+            ] as const) {
                 if (value === undefined) {
                     delete process.env[name];
                 } else {
@@ -385,9 +408,16 @@ describe("the asking commands speak the needs contract", () => {
     });
 
     it("secrets generate hands back the daemon's sentence for a name something already holds, and exits 2", async () => {
-        server.answer = () => ({ status: 409, body: { message: '"SESSION_SECRET" is already stored: use it as it is, or pick a name nothing here holds.' } });
+        server.answer = () => ({
+            status: 409,
+            body: { message: '"SESSION_SECRET" is already stored: use it as it is, or pick a name nothing here holds.' },
+        });
         const taken = await run(server.port, "secrets", ["generate", "SESSION_SECRET"]);
-        expect(taken).toMatchObject({ code: 2, stderr: "", stdout: 'secrets: "SESSION_SECRET" is already stored: use it as it is, or pick a name nothing here holds.\n' });
+        expect(taken).toMatchObject({
+            code: 2,
+            stderr: "",
+            stdout: 'secrets: "SESSION_SECRET" is already stored: use it as it is, or pick a name nothing here holds.\n',
+        });
         expect(server.seen.map((seen) => `${seen.method} ${seen.path}`)).toEqual([declared(["secrets", "generate"], { key: "SESSION_SECRET" })]);
     });
 
@@ -412,9 +442,16 @@ describe("the asking commands speak the needs contract", () => {
     });
 
     it("secrets import refuses a name already held with exit 1, and asks nothing without --stdin or a value", async () => {
-        server.answer = () => ({ status: 409, body: { message: '"KOMODO_DB_PASSWORD" is already stored: use it as it is, or pick a name nothing here holds.' } });
+        server.answer = () => ({
+            status: 409,
+            body: { message: '"KOMODO_DB_PASSWORD" is already stored: use it as it is, or pick a name nothing here holds.' },
+        });
         const held = await run(server.port, "secrets", ["import", "KOMODO_DB_PASSWORD", "--stdin"], MOVED);
-        expect(held).toEqual({ code: 1, stderr: "", stdout: 'secrets: "KOMODO_DB_PASSWORD" is already stored: use it as it is, or pick a name nothing here holds.\n' });
+        expect(held).toEqual({
+            code: 1,
+            stderr: "",
+            stdout: 'secrets: "KOMODO_DB_PASSWORD" is already stored: use it as it is, or pick a name nothing here holds.\n',
+        });
         expect(server.seen).toHaveLength(1);
         const unflagged = await run(server.port, "secrets", ["import", "KOMODO_DB_PASSWORD"], MOVED);
         expect(unflagged).toEqual({
@@ -423,7 +460,11 @@ describe("the asking commands speak the needs contract", () => {
             stdout: "secrets: secrets import takes a NAME and --stdin, with the value piped in: … | secrets import NAME --stdin\n",
         });
         const empty = await run(server.port, "secrets", ["import", "KOMODO_DB_PASSWORD", "--stdin"], "\n");
-        expect(empty).toEqual({ code: 2, stderr: "", stdout: "secrets: nothing arrived on stdin: pipe the value in, … | secrets import NAME --stdin\n" });
+        expect(empty).toEqual({
+            code: 2,
+            stderr: "",
+            stdout: "secrets: nothing arrived on stdin: pipe the value in, … | secrets import NAME --stdin\n",
+        });
         expect(server.seen).toHaveLength(1);
         expect(JSON.stringify([held, unflagged, empty])).not.toContain(MOVED);
     });
@@ -434,7 +475,16 @@ describe("the asking commands speak the needs contract", () => {
             `${seen.method} ${seen.path}` === declared(["stackGrants", "request"], seen.body)
                 ? { status: 200, body: answer }
                 : { status: 404, body: { message: `nothing at ${seen.method} ${seen.path}` } };
-        const result = await run(server.port, "secrets", ["grant-stack", "shop", "web", "rog", "DB_URL", "API_TOKEN", "--why", "the new release reads DB_URL"]);
+        const result = await run(server.port, "secrets", [
+            "grant-stack",
+            "shop",
+            "web",
+            "rog",
+            "DB_URL",
+            "API_TOKEN",
+            "--why",
+            "the new release reads DB_URL",
+        ]);
         expect(result).toEqual({ code: 3, stderr: "", stdout: "Asked the owner to let web on rog receive the secret DB_URL.\n" });
         expect(StackGrantRequestSchema.parse(server.seen[0]?.body)).toEqual({
             repo: "shop",
@@ -447,9 +497,20 @@ describe("the asking commands speak the needs contract", () => {
 
     it("secrets grant-stack exits 0 when the grant already covers them, 1 when refused, and 2 without a name to grant", async () => {
         server.answer = () => ({ status: 200, body: { state: "met", message: `"web" on "rog" may receive DB_URL.` } satisfies NeedRaised });
-        expect(await run(server.port, "secrets", ["grant-stack", "shop", "web", "rog", "DB_URL"])).toEqual({ code: 0, stderr: "", stdout: `"web" on "rog" may receive DB_URL.\n` });
-        server.answer = () => ({ status: 200, body: { state: "refused", message: "Nothing was asked: omen is not paired.", code: "invalid_device" } satisfies NeedRaised });
-        expect(await run(server.port, "secrets", ["grant-stack", "shop", "web", "omen", "DB_URL"])).toEqual({ code: 1, stderr: "", stdout: "Nothing was asked: omen is not paired.\n" });
+        expect(await run(server.port, "secrets", ["grant-stack", "shop", "web", "rog", "DB_URL"])).toEqual({
+            code: 0,
+            stderr: "",
+            stdout: `"web" on "rog" may receive DB_URL.\n`,
+        });
+        server.answer = () => ({
+            status: 200,
+            body: { state: "refused", message: "Nothing was asked: omen is not paired.", code: "invalid_device" } satisfies NeedRaised,
+        });
+        expect(await run(server.port, "secrets", ["grant-stack", "shop", "web", "omen", "DB_URL"])).toEqual({
+            code: 1,
+            stderr: "",
+            stdout: "Nothing was asked: omen is not paired.\n",
+        });
         const seen = server.seen.length;
         expect(await run(server.port, "secrets", ["grant-stack", "shop", "web", "rog"])).toEqual({
             code: 2,
@@ -459,13 +520,30 @@ describe("the asking commands speak the needs contract", () => {
         expect(server.seen).toHaveLength(seen);
     });
 
-    // A daemon holding these guards and approver gates: the reads answer them, a PUT answers the setting it was sent, with
-    // `approvedBy` when given.
+    // The owner's guardrails these suites read unless one sets its own: `secrets.newHost` asks, so a use off a guard's list
+    // asks a person, as every guard did before the guardrails.
+    const ASKS: Partial<Guardrails> = { useCases: { "secrets.newHost": "ask" } };
+    const ASK_LINE =
+        "The owner's guardrails answer ask for a secret sent off its hosts (secrets.newHost): a use off a guarded secret's list asks a person.\n";
+    // A daemon holding these guards, approver gates and guardrails: the reads answer them, a PUT answers the setting it was
+    // sent, with `approvedBy` when given.
     const hostsDaemon =
-        (guards: readonly SecretHostGuard[], approvedBy?: string, gates: readonly CredentialGate[] = []): Daemon["answer"] =>
+        (
+            guards: readonly SecretHostGuard[],
+            approvedBy?: string,
+            gates: readonly CredentialGate[] = [],
+            guardrails: Partial<Guardrails> = ASKS,
+        ): Daemon["answer"] =>
         (seen) => {
             if (`${seen.method} ${seen.path}` === declared(["secrets", "hosts"], undefined)) {
                 return { status: 200, body: SecretHostGuardsSchema.parse({ guards }) };
+            }
+            if (`${seen.method} ${seen.path}` === declared(["guardrails", "get"], undefined)) {
+                const document = GuardrailsSchema.parse(guardrails);
+                return {
+                    status: 200,
+                    body: GuardrailsViewSchema.parse({ guardrails: document, unreadable: false, effective: effectiveGuardrails(document) }),
+                };
             }
             if (`${seen.method} ${seen.path}` === declared(["secrets", "gates"], undefined)) {
                 return { status: 200, body: CredentialGatesSchema.parse({ gates }) };
@@ -478,7 +556,13 @@ describe("the asking commands speak the needs contract", () => {
             return { status: 404, body: { message: `nothing at ${seen.method} ${seen.path}` } };
         };
     const GITHUB: SecretHostGuard = { subject: "GITHUB_TOKEN", kind: "secret", guard: true, hosts: ["api.github.com"], source: "owner" };
-    const CONNECTOR: SecretHostGuard = { subject: "github", kind: "capability", guard: true, hosts: ["api.github.com", "github.com"], source: "connector" };
+    const CONNECTOR: SecretHostGuard = {
+        subject: "github",
+        kind: "capability",
+        guard: true,
+        hosts: ["api.github.com", "github.com"],
+        source: "connector",
+    };
     const STRIPE_OFF: SecretHostGuard = { subject: "STRIPE_KEY", kind: "secret", guard: false, hosts: ["api.stripe.com"], source: "owner" };
     const DATABASE: CredentialGate = { subject: "DATABASE_URL", kind: "secret", approvers: ["bob@corp.com"], scope: "use" };
 
@@ -488,10 +572,10 @@ describe("the asking commands speak the needs contract", () => {
         expect(result).toMatchObject({
             code: 0,
             stdout:
-                "DATABASE_URL (secret) — bob@corp.com must release it, again on every use; host guard off: never asks where it goes\n" +
-                "GITHUB_TOKEN (secret) — no named approver; host guard on: goes unasked only to api.github.com, anywhere else asks a person\n" +
-                "github (connected account) — no named approver; host guard on, its connector's hosts: goes unasked only to api.github.com, github.com, anywhere else asks a person\n" +
-                "STRIPE_KEY (secret) — no named approver; host guard off: never asks where it goes (keeps api.stripe.com for when it is turned back on)\n",
+                `${ASK_LINE}DATABASE_URL (secret) — bob@corp.com must release it, again on every use; host guard off: never asks where it goes\n` +
+                `GITHUB_TOKEN (secret) — no named approver; host guard on: goes unasked only to api.github.com, anywhere else asks a person\n` +
+                `github (connected account) — no named approver; host guard on, its connector's hosts: goes unasked only to api.github.com, github.com, anywhere else asks a person\n` +
+                `STRIPE_KEY (secret) — no named approver; host guard off: never asks where it goes (keeps api.stripe.com for when it is turned back on)\n`,
         });
     });
 
@@ -507,8 +591,8 @@ describe("the asking commands speak the needs contract", () => {
         expect(all).toMatchObject({
             code: 0,
             stdout:
-                "GITHUB_TOKEN (secret) — host guard on: goes unasked only to api.github.com, anywhere else asks a person\n" +
-                "github (connected account) — host guard on, its connector's hosts: goes unasked only to api.github.com, github.com, anywhere else asks a person\n",
+                `${ASK_LINE}GITHUB_TOKEN (secret) — host guard on: goes unasked only to api.github.com, anywhere else asks a person\n` +
+                `github (connected account) — host guard on, its connector's hosts: goes unasked only to api.github.com, github.com, anywhere else asks a person\n`,
         });
         const vaulted = await run(server.port, "secrets", ["hosts", "github/token"]);
         expect(vaulted.stdout).toBe(
@@ -525,11 +609,14 @@ describe("the asking commands speak the needs contract", () => {
             code: 0,
             stdout: "STRIPE_KEY — host guard on: goes unasked only to api.stripe.com, files.stripe.com, anywhere else asks a person.\n",
         });
-        expect(server.seen.map((seen) => `${seen.method} ${seen.path}`)).toEqual([
-            declared(["secrets", "hosts"], undefined),
-            declared(["secrets", "setHosts"], { subject: "STRIPE_KEY", guard: true, hosts: [] }),
-        ]);
-        expect(SecretHostGuardSetSchema.parse(server.seen[1]?.body)).toEqual({
+        expect(server.seen.map((seen) => `${seen.method} ${seen.path}`).toSorted()).toEqual(
+            [
+                declared(["secrets", "hosts"], undefined),
+                declared(["guardrails", "get"], undefined),
+                declared(["secrets", "setHosts"], { subject: "STRIPE_KEY", guard: true, hosts: [] }),
+            ].toSorted(),
+        );
+        expect(SecretHostGuardSetSchema.parse(server.seen.at(-1)?.body)).toEqual({
             subject: "STRIPE_KEY",
             guard: true,
             hosts: ["api.stripe.com", "files.stripe.com"],
@@ -543,7 +630,7 @@ describe("the asking commands speak the needs contract", () => {
         expect(result.stdout).toBe(
             "GITHUB_TOKEN — host guard on: goes unasked only to api.github.com, uploads.github.com, anywhere else asks a person (approved by owner@corp.com).\n",
         );
-        expect(SecretHostGuardSetSchema.parse(server.seen[1]?.body).hosts).toEqual(["api.github.com", "uploads.github.com"]);
+        expect(SecretHostGuardSetSchema.parse(server.seen.at(-1)?.body).hosts).toEqual(["api.github.com", "uploads.github.com"]);
     });
 
     it("secrets hosts off and on turn a connector's guard off and back on with its hosts, through a vault name", async () => {
@@ -552,8 +639,8 @@ describe("the asking commands speak the needs contract", () => {
         expect(off.stdout).toBe(
             "github/token — host guard off: never asks where it goes (keeps api.github.com, github.com for when it is turned back on) (approved by owner@corp.com).\n",
         );
-        expect(server.seen[1]?.path).toBe("/secrets/hosts/github");
-        expect(SecretHostGuardSetSchema.parse(server.seen[1]?.body)).toEqual({
+        expect(server.seen.at(-1)?.path).toBe("/secrets/hosts/github");
+        expect(SecretHostGuardSetSchema.parse(server.seen.at(-1)?.body)).toEqual({
             subject: "github",
             kind: "capability",
             guard: false,
@@ -569,14 +656,14 @@ describe("the asking commands speak the needs contract", () => {
         server.answer = hostsDaemon([GITHUB]);
         const result = await run(server.port, "secrets", ["hosts", "GITHUB_TOKEN", "remove", "api.github.com"]);
         expect(result.stdout).toBe("GITHUB_TOKEN — host guard on: every use asks a person.\n");
-        expect(SecretHostGuardSetSchema.parse(server.seen[1]?.body)).toMatchObject({ guard: true, hosts: [] });
+        expect(SecretHostGuardSetSchema.parse(server.seen.at(-1)?.body)).toMatchObject({ guard: true, hosts: [] });
     });
 
     it("secrets hosts remove refuses a host the guard does not hold, without asking the daemon to change anything", async () => {
         server.answer = hostsDaemon([GITHUB]);
         const result = await run(server.port, "secrets", ["hosts", "GITHUB_TOKEN", "remove", "evil.example"]);
         expect(result).toMatchObject({ code: 2, stderr: "", stdout: "secrets: evil.example is not on GITHUB_TOKEN's guard (api.github.com)\n" });
-        expect(server.seen.map((seen) => seen.method)).toEqual(["GET"]);
+        expect(server.seen.map((seen) => seen.method)).toEqual(["GET", "GET"]);
     });
 
     it("secrets hosts hands back the daemon's refusal of a loosening, and exits 2", async () => {
@@ -586,6 +673,34 @@ describe("the asking commands speak the needs contract", () => {
                 : { status: 403, body: { message: "The owner kept GITHUB_TOKEN's host guard on: nothing changed." } };
         const result = await run(server.port, "secrets", ["hosts", "GITHUB_TOKEN", "off"]);
         expect(result).toMatchObject({ code: 2, stderr: "", stdout: "secrets: The owner kept GITHUB_TOKEN's host guard on: nothing changed.\n" });
+    });
+
+    // Under Comfort the owner's guardrails let a guarded secret go anywhere unasked: the guard stays on, kept for a turn
+    // that takes in outside content, and loosening it would change nothing the agent can use, so no card goes up for it.
+    it("under Comfort a guarded secret reads as going anywhere unasked, and turning its guard off asks nobody", async () => {
+        server.answer = hostsDaemon([GITHUB], undefined, [], {});
+        const gates = await run(server.port, "secrets", ["gates"]);
+        expect(gates.stdout.split("\n").slice(0, 2)).toEqual([
+            "The owner's guardrails answer allow for a secret sent off its hosts (secrets.newHost): a guarded secret goes anywhere unasked, except in a turn that took in outside content, where a use off its list waits for the owner.",
+            "Nothing here needs a person's approval.",
+        ]);
+        const listed = await run(server.port, "secrets", ["hosts", "GITHUB_TOKEN"]);
+        expect(listed.stdout).toBe(
+            "GITHUB_TOKEN (secret) — host guard on (api.github.com), but the owner's guardrails let it go anywhere unasked, except in a turn that took in outside content, where a use off its list waits for the owner\n",
+        );
+        const before = server.seen.length;
+        const off = await run(server.port, "secrets", ["hosts", "GITHUB_TOKEN", "off"]);
+        expect(off).toMatchObject({
+            code: 0,
+            stdout: expect.stringContaining("GITHUB_TOKEN already goes anywhere unasked: the owner's guardrails allow it"),
+        });
+        expect(server.seen.slice(before).map((seen) => seen.method)).toEqual(["GET", "GET"]);
+        // An item for the one secret beats the use case: queued for GITHUB_TOKEN alone.
+        server.answer = hostsDaemon([GITHUB], undefined, [], { items: { "secrets.newHost:GITHUB_TOKEN": "queue" } });
+        const queued = await run(server.port, "secrets", ["hosts", "GITHUB_TOKEN"]);
+        expect(queued.stdout).toBe(
+            "GITHUB_TOKEN (secret) — host guard on: goes unasked only to api.github.com, anywhere else is queued for the owner (the command answers at once and nothing is sent)\n",
+        );
     });
 
     it("needs lists this conversation's needs and cancel withdraws one, at the routes the contract declares", async () => {
@@ -644,14 +759,18 @@ describe("the asking commands speak the needs contract", () => {
     it("an HTTP failure exits 2 with the daemon's message on stdout", async () => {
         server.answer = () => ({ status: 503, body: { message: "daemon restarting" } });
         expect(await run(server.port, "capabilities", ["request", "github"])).toEqual({
-            code: 2, stdout: "capabilities: daemon restarting\n", stderr: "",
+            code: 2,
+            stdout: "capabilities: daemon restarting\n",
+            stderr: "",
         });
     });
 
     it("an unreadable verdict exits 2 rather than claiming a refusal", async () => {
         server.answer = () => ({ status: 200, body: { state: "unknown", message: "bad verdict" } });
         expect(await run(server.port, "capabilities", ["request", "github"])).toEqual({
-            code: 2, stdout: "capabilities: unreadable answer from the daemon: expected a need verdict and message\n", stderr: "",
+            code: 2,
+            stdout: "capabilities: unreadable answer from the daemon: expected a need verdict and message\n",
+            stderr: "",
         });
     });
 });
@@ -679,7 +798,9 @@ describe("the automations command speaks the automations and needs contracts", (
     });
 
     it("propose sends one automation ask: the source, a schedule off the hour, this conversation as its target", async () => {
-        server.answer = withKinds(raised({ state: "open", message: "Asked a person: Run an automation unattended: Bun 1.4.3 is published.", need: OPEN_NEED }));
+        server.answer = withKinds(
+            raised({ state: "open", message: "Asked a person: Run an automation unattended: Bun 1.4.3 is published.", need: OPEN_NEED }),
+        );
         const result = await run(server.port, "automations", [
             "propose",
             "bun-1-4-3",
@@ -766,7 +887,18 @@ describe("the automations command speaks the automations and needs contracts", (
             { provider: "claude", model: "claude-sonnet-4-6", effort: "low" },
         ]);
 
-        const modelless = await run(server.port, "automations", ["propose", "x", "--watch", "github-release", "--with", "repo=a/b", "--target", "new", "--prompt", "p"]);
+        const modelless = await run(server.port, "automations", [
+            "propose",
+            "x",
+            "--watch",
+            "github-release",
+            "--with",
+            "repo=a/b",
+            "--target",
+            "new",
+            "--prompt",
+            "p",
+        ]);
         expect(modelless.code).toBe(2);
         expect(modelless.stdout).toContain("needs at least one --model");
     });
@@ -777,7 +909,9 @@ describe("the automations command speaks the automations and needs contracts", (
         expect((await propose("--watch", "github-release", "--with", "repo=bun")).stdout).toContain("Repository must look like owner/name");
         expect((await propose("--watch", "npm", "--with", "version=1")).stdout).toContain("a npm watch has no version: it takes package, range, tag");
         expect((await propose("--watch", "npm")).stdout).toContain("a npm watch needs --with package=<package>");
-        expect((await propose("--watch", "pypi", "--with", "package=x")).stdout).toContain("no extension here checks pypi watches: the kinds here are npm, github-release");
+        expect((await propose("--watch", "pypi", "--with", "package=x")).stdout).toContain(
+            "no extension here checks pypi watches: the kinds here are npm, github-release",
+        );
         expect((await propose("--npm", "bun@>=1.4.3")).stdout).toContain("--npm is now --watch npm --with package=<name>");
         expect((await propose("--github", "oven-sh/bun")).stdout).toContain("--github is now --watch github-release --with repo=<owner/name>");
         expect(asked()).toEqual([]);
@@ -836,12 +970,45 @@ describe("the automations command speaks the automations and needs contracts", (
         const modelless = await run(server.port, "automations", ["propose", "x", "--on", "google", "--prompt", "p"]);
         expect(modelless).toMatchObject({ code: 2 });
         expect(modelless.stdout).toContain("needs at least one --model");
-        const scheduled = await run(server.port, "automations", ["propose", "x", "--on", "google", "--every", "1h", "--model", "a/b", "--prompt", "p"]);
+        const scheduled = await run(server.port, "automations", [
+            "propose",
+            "x",
+            "--on",
+            "google",
+            "--every",
+            "1h",
+            "--model",
+            "a/b",
+            "--prompt",
+            "p",
+        ]);
         expect(scheduled.stdout).toContain("takes no --watch, --url, --every or --cron");
-        const continuing = await run(server.port, "automations", ["propose", "x", "--on", "google", "--target", "here", "--model", "a/b", "--prompt", "p"]);
+        const continuing = await run(server.port, "automations", [
+            "propose",
+            "x",
+            "--on",
+            "google",
+            "--target",
+            "here",
+            "--model",
+            "a/b",
+            "--prompt",
+            "p",
+        ]);
         expect(continuing.stdout).toContain("can only start a new agent");
         server.answer = withKinds(() => ({ status: 404, body: {} }));
-        const stray = await run(server.port, "automations", ["propose", "x", "--watch", "npm", "--with", "package=bun", "--from", "a@b.c", "--prompt", "p"]);
+        const stray = await run(server.port, "automations", [
+            "propose",
+            "x",
+            "--watch",
+            "npm",
+            "--with",
+            "package=bun",
+            "--from",
+            "a@b.c",
+            "--prompt",
+            "p",
+        ]);
         expect(stray.stdout).toContain("--from narrows a listener");
         expect(asked()).toEqual([]);
     });
@@ -880,7 +1047,8 @@ describe("the automations command speaks the automations and needs contracts", (
         server.answer = withKinds((seen) =>
             `${seen.method} ${seen.path}` === declared(["automations", "check"], seen.body)
                 ? { status: 200, body: { pass: false, saw: "no published version of bun satisfies >=1.4.3 yet (latest is 1.4.2)" } }
-                : { status: 404, body: { message: `nothing at ${seen.path}` } });
+                : { status: 404, body: { message: `nothing at ${seen.path}` } },
+        );
         const result = await run(server.port, "automations", ["check", "--watch", "npm", "--with", "package=bun", "--with", "range=>=1.4.3"]);
         expect(result).toMatchObject({ code: 1, stdout: "does not pass: no published version of bun satisfies >=1.4.3 yet (latest is 1.4.2)\n" });
         expect(asked()[0]?.body).toEqual({ source: { kind: "npm", package: "bun", range: ">=1.4.3" } });
@@ -908,7 +1076,8 @@ describe("the automations command speaks the automations and needs contracts", (
                           ],
                       },
                   }
-                : { status: 404, body: {} });
+                : { status: 404, body: {} },
+        );
         const result = await run(server.port, "automations", []);
         expect(result.code).toBe(0);
         expect(result.stdout).toContain("bun-1-4-3 [on] cron 17 */6 * * *");

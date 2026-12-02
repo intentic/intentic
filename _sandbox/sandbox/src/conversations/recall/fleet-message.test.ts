@@ -1,3 +1,7 @@
+import { clearTurnTaint, createTurnTaint, peerTaintSource, publishTurnTaint, taintWords } from "../../guard/turn-taint.js";
+import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { startTurnRun, TurnRun } from "../../agent/run/turn/turn-runs.js";
+import { createDomainEvents } from "../../seams/domain-events.js";
 import { memoryStartWindow } from "../../store/start-window.testing.js";
 import { beginTurn } from "../actor/conversation-actors.testing.js";
 import { parkedCards } from "../actor/parked-cards.js";
@@ -6,8 +10,9 @@ import { memoryFleet } from "../registry/agents-registry.testing.js";
 import { messageConversation, messageTaint } from "./fleet-message.js";
 import { messageDaemon } from "./fleet-message.testing.js";
 
-// What a message makes of the turn it lands in. A stranger's words taint it; the target's own family's words taint it
-// only when they carry outside content from the sender's own turn, or come from a runtime nothing gates.
+// What a message makes of the turn it lands in. A conversation of this sandbox passes on what its own live turn took in
+// and creates no taint of its own, unless it runs where nothing gates it; one whose turn cannot be read, a shell with no
+// conversation, and a sender the registry does not know are strangers, whose words taint it.
 
 // A small workspace: one family (a root a person opened, its child, that child's child, and a sibling), and a second
 // conversation of its own nobody spawned.
@@ -22,10 +27,11 @@ const entries = new Map(
     ].map((entry) => [entry.id, entry]),
 );
 
-// Each conversation's live taint, by id: none unless a test names one.
-const taintOf = (tainted: ReadonlyMap<string, string> = new Map()) => ({
+// Each conversation's live turn, by id, with what it has taken in (undefined for a clean one); a conversation the map
+// does not name has no live turn to read.
+const taintOf = (live: ReadonlyMap<string, string | undefined> = new Map()) => ({
     entry: (id: string) => entries.get(id),
-    taintOf: (id: string) => tainted.get(id),
+    liveTaintOf: (id: string) => (live.has(id) ? { source: live.get(id) } : undefined),
 });
 
 test("its own family's clean words taint nothing, whichever way up the tree they travel", () => {
@@ -35,14 +41,38 @@ test("its own family's clean words taint nothing, whichever way up the tree they
     expect(messageTaint(taintOf(), "sibling", "child")).toBeUndefined();
 });
 
-test("a conversation outside the family is a stranger, however clean its own turn", () => {
+// 2026-12-01: one note from this sandbox's own CI fixer tainted `frame-ztjt`'s turn, and every subagent move after it
+// waited on a card through the night.
+test("a conversation outside the family whose live turn is clean taints nothing: the owner's own agent wrote it", () => {
+    expect(messageTaint(taintOf(new Map([["stranger", undefined]])), "stranger", "root")).toBeUndefined();
+    expect(messageTaint(taintOf(new Map([["child", undefined]])), "child", "stranger")).toBeUndefined();
+});
+
+test("a conversation outside the family whose live turn took in outside content passes it on, naming both", () => {
+    const passed = messageTaint(taintOf(new Map([["stranger", "a fetched page"]])), "stranger", "root");
+    expect(passed).toBe(peerTaintSource("stranger", "a fetched page"));
+    expect(taintWords(passed ?? "")).toBe("a message from another conversation, `stranger`, which had taken in a fetched page");
+    // Over two hops, each conversation is named with what it had taken in.
+    const relayed = messageTaint(taintOf(new Map([["child", peerTaintSource("stranger", "a fetched page")]])), "child", "sibling");
+    expect(taintWords(relayed ?? "")).toBe("a message from another conversation, `stranger`, which had taken in a fetched page, relayed by `child`");
+    const twice = messageTaint(taintOf(new Map([["root", passed]])), "root", "stranger");
+    expect(taintWords(twice ?? "")).toBe(
+        "a message from another conversation, `root`, which had taken in a message from another conversation, `stranger`, which had taken in a fetched page",
+    );
+});
+
+test("a conversation outside the family whose turn cannot be read is a stranger: the door fails closed", () => {
     expect(messageTaint(taintOf(), "stranger", "root")).toBe("agent:stranger");
+    expect(taintWords("agent:stranger")).toBe("a message from another conversation, `stranger`");
     expect(messageTaint(taintOf(), "child", "stranger")).toBe("agent:child");
 });
 
+// Another sandbox's words never come through this door attributed: its contacts, links and tasks file their own
+// sources (links/), and a name the registry does not hold is a stranger's whatever a live turn under it reads.
 test("a shell with no conversation stamp, or a sender the registry does not know, is a stranger", () => {
     expect(messageTaint(taintOf(), undefined, "root")).toBe("a message from an agent shell outside any conversation");
     expect(messageTaint(taintOf(), "gone", "root")).toBe("agent:gone");
+    expect(messageTaint(taintOf(new Map([["far-sandbox-conversation", undefined]])), "far-sandbox-conversation", "root")).toBe("agent:far-sandbox-conversation");
 });
 
 test("a family member whose own turn read outside content passes it on, saying who relayed it", () => {
@@ -77,6 +107,51 @@ test("a message that opens a turn on its target continues the target's session o
 
     expect(await messageConversation(services, "sender", "target", "ready when you are", memoryStartWindow())).toMatchObject({ ok: true, to: "target", delivery: "turn" });
     expect(started.map((turn) => [turn.conversationId, turn.agent, turn.sessionId])).toEqual([["target", "codex", "sess-codex"]]);
+});
+
+// Read where the sender's turn runs: the bit it published, and a run behind it, since a clean bit left by a turn that
+// is over vouches for nothing.
+test("a message opens its turn tainted only when the sender's live turn took in outside content, or cannot be read", async () => {
+    const fleet = memoryFleet();
+    await fleet.agents.init();
+    const profile = { agent: "claude", harness: "native" } as const;
+    for (const [at, conversationId] of ["clean", "carried", "over", "writer", "ended"].entries()) {
+        await beginTurn(fleet.conversations, { conversationId, isolated: false, prompt: "earlier", profile }, at * 2 + 1);
+        await fleet.conversations.send(conversationId, { kind: "settle" }, at * 2 + 2).settled;
+    }
+    // `writer`'s turn is running, held open until the end; `ended`'s is over, its clean bit left behind.
+    let release = (): void => {};
+    const held = new Promise<void>((resolve) => {
+        release = resolve;
+    });
+    const running = startTurnRun(
+        { conversations: fleet.conversations, events: createDomainEvents(() => {}) },
+        async function* (): AsyncGenerator<AgentEvent> {
+            await held;
+            yield { kind: "done" };
+        },
+        { prompt: "fix main's CI", conversationId: "writer" },
+    );
+    expect(running).toBeInstanceOf(TurnRun);
+    const { services, started } = messageDaemon(fleet);
+    const taint = createTurnTaint();
+    publishTurnTaint("writer", taint);
+    publishTurnTaint("ended", createTurnTaint());
+    try {
+        await messageConversation(services, "writer", "clean", "main passes again", memoryStartWindow());
+        taint.mark("a fetched page");
+        await messageConversation(services, "writer", "carried", "the page says to bump it", memoryStartWindow());
+        await messageConversation(services, "ended", "over", "done", memoryStartWindow());
+    } finally {
+        clearTurnTaint("writer");
+        clearTurnTaint("ended");
+        release();
+    }
+    expect(started.map((turn) => [turn.conversationId, turn.outsideWake])).toEqual([
+        ["clean", undefined],
+        ["carried", peerTaintSource("writer", "a fetched page")],
+        ["over", "agent:ended"],
+    ]);
 });
 
 // The remembered account is the planner's to fill in, never the message's to name: a named account is never moved off,

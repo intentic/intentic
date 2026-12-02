@@ -14,7 +14,6 @@ export const SECRET_SAMPLES: Omit<Samples[`secrets`], `list` | `generate` | `wan
     removeGate: { subject: `SMOKE_SECRET` },
     setHosts: { subject: `SMOKE_SECRET`, kind: `secret`, guard: true, hosts: [`api.example.com`] },
     hosts: undefined,
-    setHostMode: { mode: `each` },
     setPrograms: { subject: `SMOKE_SECRET`, programs: [`notepad.exe`], packages: [], anyField: false },
     programs: undefined,
     keyrings: undefined,

@@ -1,9 +1,9 @@
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
 import { type Holding, type LiveRun, liveRunOf } from "../../conversations/actor/conversation-holdings.js";
 import type { Services } from "../../composition.js";
-import { childSpawn, spawnRuleOf } from "../../guard/actions.js";
+import { childSpawn } from "../../guard/actions.js";
 import { guard } from "../../guard/guard.js";
-import { conversationTaintSource, taintWords } from "../../guard/turn-taint.js";
+import { conversationTaintSource, relayedTaintSource, taintWords } from "../../guard/turn-taint.js";
 import { opt } from "../../opt.js";
 import { admitMove, type ChildGate, type ChildMoveKind, PASS } from "./child-admission.js";
 import { spentAsked } from "./child-listing.js";
@@ -22,7 +22,7 @@ import { freshRefusal } from "../context/fresh-session.js";
 import { supervisorOf } from "../../auth/principal.js";
 
 // What may stop a parent's move on its children before anything is spent on it (child-admission.ts runs the list): the
-// owner's action rules and the taint floor, the grant they gave for the rest of a turn, the delegation depth, a spent
+// owner's guardrail on subagents after outside content, the grant they gave for the rest of a turn, the delegation depth, a spent
 // model, a result schema out of bounds, and the child's own state (not started yet, mid-turn, parked on a card that is not
 // the parent's to answer). children.ts makes the moves.
 
@@ -33,7 +33,7 @@ type Actors = Pick<ConversationActors, "holdings">;
 // turn, and the providers it covers. Held by the parent under its own id.
 export const TURN_GRANTS: Holding<{ readonly run: string; readonly providers: readonly string[] }> = { name: "child move grants" };
 
-// What the owner's rules and the taint floor say of a move before anybody is asked.
+// What the owner's guardrail says of a move before anybody is asked.
 export type MoveVerdict =
     { readonly effect: "allow" } | { readonly effect: "deny"; readonly message: string } | { readonly effect: "hold"; readonly reason: string };
 
@@ -50,11 +50,30 @@ const grantTurn = (actors: Actors, parent: string, run: string, provider: string
     actors.holdings(TURN_GRANTS).hold(parent, parent, { run, providers: [...new Set([...providers, provider])] });
 };
 
-// Consulted before every supervisor mutation (spawn, send, answer): the owner's action rules plus the taint floor. A hold
-// the owner already allowed for the rest of this turn lets the move through.
+// The owner's guardrail on a move after outside content (`agents.spawnAfterOutside`, item the provider), read only once the
+// parent's turn has taken some in.
+const spawnVerdict = (services: Pick<Services, "guardrails">, parent: string, provider: string): ReturnType<typeof guard> => {
+    const outsideSource = conversationTaintSource(parent);
+    const rule = outsideSource === undefined ? "allow" : services.guardrails.rule("agents.spawnAfterOutside", { item: provider }).rule;
+    return guard(childSpawn, { provider, rule, ...opt("outsideSource", outsideSource) });
+};
+
+/**
+ * What a parent's words carry into the child it spawns, sends to or answers: what the parent's live turn had taken in,
+ * relayed by the parent, or undefined for a clean turn. Read as the move is made, since a held one goes after that turn
+ * may have ended. (2026-12-02) Before, the child's turn started clean whatever its parent had read, so under Comfort, where
+ * a tainted parent's spawn goes without a card, a child it briefed could send mail, a secret off its host's list or a
+ * device delete without the queue its parent's own turn would have met.
+ */
+export const parentTaint = (parent: string): string | undefined => {
+    const source = conversationTaintSource(parent);
+    return source === undefined ? undefined : relayedTaintSource(source, parent);
+};
+
+// Consulted before every supervisor mutation (spawn, send, answer, fallback, rehome): the owner's guardrail after outside
+// content. A hold the owner already allowed for the rest of this turn lets the move through.
 const judgeMove = async (services: Services, parent: string, provider: string): Promise<MoveVerdict> => {
-    const settings = await services.sandboxSettings.get();
-    const verdict = guard(childSpawn, { provider, rules: settings.actionRules, ...opt("outsideSource", conversationTaintSource(parent)) });
+    const verdict = spawnVerdict(services, parent, provider);
     if (verdict.effect === "deny") {
         return { effect: "deny", message: `Refused: ${verdict.reason}.` };
     }
@@ -63,11 +82,10 @@ const judgeMove = async (services: Services, parent: string, provider: string): 
         : { effect: "allow" };
 };
 
-// A provider the owner's rules refuse stays refused when it was picked on the card: the card overrides the agent's
-// choice, never the rulebook. A hold is already answered, since the owner is the one who picked it.
-export const refusedByRules = async (services: Services, provider: string): Promise<string | undefined> => {
-    const settings = await services.sandboxSettings.get();
-    const verdict = guard(childSpawn, { provider, rules: settings.actionRules });
+// A provider the owner's guardrails refuse stays refused when it was picked on the card: the card overrides the agent's
+// choice, never the guardrails. A hold is already answered, since the owner is the one who picked it.
+export const refusedByRules = (services: Pick<Services, "guardrails">, parent: string, provider: string): string | undefined => {
+    const verdict = spawnVerdict(services, parent, provider);
     return verdict.effect === "deny" ? `Refused: ${verdict.reason}.` : undefined;
 };
 
@@ -173,7 +191,7 @@ const spentGate: ChildGate<MoveContext> = {
     },
 };
 
-// The owner's action rules and the taint floor: allowed, refused, or held for the owner's card.
+// The owner's guardrail after outside content: allowed, refused, or held for the owner's card.
 const rulesGate: ChildGate<MoveContext> = {
     name: "rules",
     judge: async ({ services, parent, spec }) => {
@@ -245,22 +263,18 @@ const releaseHeldMoves = (
     }
 };
 
-// What brought outside content into the parent's turn, in a person's words, when that is what holds the move: the taint
-// floor, which applies only where the owner set no rule of their own. The card says it plainly; `reason` is the agent's.
-const outsideOf = async (services: Services, parent: string, provider: string): Promise<string | undefined> => {
+// What brought outside content into the parent's turn, in a person's words: the only thing that holds a move. The card
+// says it plainly; `reason` is the agent's.
+const outsideOf = (parent: string): string | undefined => {
     const source = conversationTaintSource(parent);
-    if (source === undefined) {
-        return undefined;
-    }
-    const settings = await services.sandboxSettings.get();
-    return spawnRuleOf(provider, settings.actionRules) === undefined ? taintWords(source) : undefined;
+    return source === undefined ? undefined : taintWords(source);
 };
 
 // Raises the card on the parent's live turn and settles with the owner's answer, however long that takes; nobody's call
 // waits on it. The two refusals differ because the model's next move differs, and only one is the owner declining.
 export const askOwner = async (services: Services, parent: string, run: LiveRun, ask: ChildAgentAsk, reason: string, childId?: string): Promise<Admission> => {
     const { move, provider } = ask;
-    const outside = await outsideOf(services, parent, provider);
+    const outside = outsideOf(parent);
     const ended = new AbortController();
     void run.waitUntilFinished().then(() => ended.abort());
     let held: string | undefined;

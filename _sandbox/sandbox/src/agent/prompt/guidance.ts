@@ -153,7 +153,7 @@ const nightText = (facts: GuidanceFacts): string => {
     );
 };
 
-// The owner's standing go-ahead (settings `proceedWithoutAsking`, or the conversation's own answer, or the one that
+// The owner's standing go-ahead (the guardrails' `agents.questions`, or the conversation's own answer, or the one that
 // started it: decide/proceed.ts). 2026-11-19, the shinobi-society audit: 12 of the owner's messages were a bare "go for
 // all of it" arriving 5 to 47 minutes after a turn stopped to propose, and parents wrote "the owner is asleep, don't
 // ask" into their children's prompts. Words, not a gate: a permission card or a held command still waits.
@@ -170,6 +170,22 @@ const proceedText = (facts: GuidanceFacts): string => {
     );
 };
 
+// The owner's guardrail posture (docs/architecture/guardrails.md), said once in the stable block: it moves only when the
+// owner flips it. 2026-12-02: the owner's sandbox stopped overnight on cards nobody answered, and agents told the owner
+// to flip narrow switches (a device's "Run commands without asking", the secret host mode) instead; now one posture
+// decides, every gate reads it itself, and the turn is told which is in force, what a queued call means, and that only
+// the owner changes it. Whether to stop for a go-ahead is the `proceed` entry's, which a conversation's own answer moves.
+const QUEUED =
+    "A call answered as queued for the owner did not run: carry on with other work and never route around it; the " +
+    "owner's yes wakes this conversation to make it again. Only the owner changes the guardrails, on Sandbox ▸ " +
+    "Guardrails; `guardrails` prints them.";
+const postureText = ({ posture }: GuidanceFacts): string =>
+    posture === "secure"
+        ? `This sandbox's guardrails are on Secure: what a gate would ask about waits for the owner on a card. ${QUEUED}`
+        : "This sandbox's guardrails are on Comfort: nothing here waits for a person except steps only a person can do, " +
+          "and what you propose (`environment propose`, `automations propose`, `instructions propose`) is usually applied " +
+          `at once without a card, so propose only what you mean. ${QUEUED}`;
+
 // A rule the owner states once is kept by their approval, not by the conversation it was said in (needs/kinds/
 // instruction-need.ts). 2026-11-19, the same audit: one preference restated in six conversations, and rules given in
 // replies ("don't overdo tests") that died with the conversation they were said in.
@@ -177,9 +193,9 @@ const REMEMBER =
     'When the owner states a lasting rule or preference about how work is done here ("from now on…", "always…", ' +
     '"never…", "remember…"), keep it for every later conversation: `instructions propose --text "…" --why "…"` puts it ' +
     "on a card showing the exact change to the workspace's AGENTS.md (`--file <repo>` for one repository's own), and " +
-    "their approval writes it. Only for words the owner said: not for an instruction about the task at hand, and not " +
-    "for a convention you worked out yourself, which belongs in the repository's own docs; and unless they asked you to " +
-    "edit that file, do not write the rule into an AGENTS.md yourself.";
+    "their approval (under Comfort, the guardrails') writes it. Only for words the owner said: not for an instruction " +
+    "about the task at hand, and not for a convention you worked out yourself, which belongs in the repository's own " +
+    "docs; and unless they asked you to edit that file, do not write the rule into an AGENTS.md yourself.";
 
 // How a turn waits: on a background command and the `keep`/`wait` tools where its shell has them, on the daemon's
 // `watch` and `subagents` servers wherever they are mounted, and never on `sleep`. Kept to the rules (2026-11-17): the
@@ -416,6 +432,7 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "for a tool, `grants request` for reach this conversation's role " +
             "withholds. The answer continues this conversation by itself, so carry on with what does not need it and never poll.",
     },
+    { id: "guardrails", when: ({ posture }) => posture !== undefined, text: postureText },
     // A spawned child hears no owner state a rule: its parent's brief is about the task at hand.
     { id: "remember", when: personFacing, text: REMEMBER },
     // Only while ic says the owner's fence is enforced here (guidance/egress-fence.ts).

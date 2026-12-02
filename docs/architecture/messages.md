@@ -278,9 +278,10 @@ whose thread shows the delivery move. An agent's send waits up to 15 s for the f
 to (`first`: sent, refused for good with why, or kept with why), so `messages send` says delivered, not delivered or
 queued rather than "queued" for a message the far side already refused. The outbox seals at each attempt, with
 this sandbox's current document and wake secret filled in, so a rotation on either side between attempts still
-delivers. An agent's send is an outward action: the guard decides it as it decides a channel message, under the
-owner's action rules (`messages.message.send`, `messages.*`), and leaves the same Activity row; a person's own send is
-not gated.
+delivers. An agent's send is an outward action: the outward gate decides it as it decides a channel message, under the
+owner's guardrail for `outward.actions` (`messages.message.send`, then `messages.*`; a settings.json `actionRules` key
+only tightening it), raising its card in the sending turn where it queues or asks, and leaves the same Activity row; a
+person's own send is not gated.
 
 **The `messages` command** (`_sandbox/sandbox/bin/messages`) is an agent's way in, with its turn proof: `messages`
 lists the threads it may read, `messages show <thread>` one whole, `messages send <contact> [files…] --text "…"` sends

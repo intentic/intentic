@@ -58,6 +58,12 @@ jest.mock(`../../../../models/sandbox/useSandboxSettings`, () => ({
     }),
 }));
 
+// What the guardrails answer for a flagged sandbox command: allow is the judge off (Comfort's default), ask is it on.
+const commands = ref<`allow` | `ask`>(`allow`);
+jest.mock(`../../../../models/sandbox/guardrails/useGuardrails`, () => ({
+    useGuardrails: () => ({ served: { value: true }, decide: () => ({ rule: commands.value, source: `posture` }) }),
+}));
+
 // Two connected accounts, one not, since which one a click spends is exactly what these rows test.
 const CATALOGS: Record<string, readonly { value: string; label: string }[]> = {
     codex: [{ value: `gpt-5.6`, label: `GPT 5.6 Luna` }],
@@ -181,6 +187,7 @@ afterEach(() => {
     app = undefined;
     document.body.innerHTML = ``;
     settings.value = SandboxSettingsSchema.parse({ roleSetups: {} });
+    commands.value = `allow`;
     served.value = MODEL_ROLES;
     connected.value = [`codex`, `claude`];
     providerModels.value = {};
@@ -569,7 +576,7 @@ test("not assigned is said in the words the job's kind needs", async () => {
 /* WHAT ONE JOB CARRIES BESIDE ITS SETUP */
 
 test("with the judge off its chip says it is not in use, and its panel says where the switch is", async () => {
-    settings.value = { ...settings.value, commandJudge: `off` };
+    commands.value = `allow`;
     const host = await mountPage();
 
     expect(chip(host, labelOf(JUDGE)).textContent).toContain(`not in use`);
@@ -578,8 +585,9 @@ test("with the judge off its chip says it is not in use, and its panel says wher
     expect(link?.getAttribute(`href`)).toBe(insidePath(BOX, page.sandboxSettings(`guardrails`)));
 });
 
-test("with the judge merely watching its chip is like any other", async () => {
-    settings.value = { ...settings.value, commandJudge: `watch` };
+// The guardrails decide it: settings.json has no switch for it any more.
+test("with the judge asking its chip is like any other", async () => {
+    commands.value = `ask`;
     const host = await mountPage();
 
     expect(chip(host, labelOf(JUDGE)).textContent).not.toContain(`not in use`);

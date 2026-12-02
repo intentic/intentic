@@ -155,7 +155,6 @@ test("secrets.setHosts takes the body the secrets CLI sends, and hosts answers t
     expect(await response.json()).toEqual({ guard: true, hosts: ["api.github.com"] });
     expect(await clientFor(app).secrets.hosts()).toEqual({
         guards: [{ subject: "GITHUB_TOKEN", kind: "secret", guard: true, hosts: ["api.github.com"], source: "owner" }],
-        mode: "each",
     });
 });
 

@@ -232,6 +232,7 @@ const outwardDoorOf = (services: Services): OutwardDoorDeps => ({
         }
         return { id: capability.id, spec: resolved.spec, extension: resolved.extension.id, performer: extensionIdOf(resolved.extension.manifest) };
     },
+    guardrails: services.guardrails,
     actionRules: async () => (await services.sandboxSettings.get()).actionRules,
     propose: (item) => services.approvals.upsert(item),
     record: (row) => services.activity.append(row),

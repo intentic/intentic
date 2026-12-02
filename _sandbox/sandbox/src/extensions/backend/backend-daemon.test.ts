@@ -11,7 +11,8 @@ import { admitByGrant, type GrantSources, grantsOf } from "../../auth/grants.js"
 
 // Conformance: under every in-repo backend's `permissions.daemon`, each procedure the contract declares is let through
 // `api.daemon.rpc` or refused exactly as the same method and path through `api.daemon.request` are, which the daemon's
-// own grant judges; a typed call it would refuse is refused before anything is sent.
+// own grant judges; a typed call it would refuse is refused before anything is sent, save on a route the contract
+// withholds from every extension token, which the daemon refuses on top of the manifest (auth/grants.ts).
 
 afterEach(() => unstubAllGlobals());
 
@@ -103,10 +104,15 @@ describe.each([
             const byPath = await outcomeOf(seen, () => daemon.request(requestPathFor(route, input), { method: route.method }));
             outcomes.push({ route: route.name, typed, byPath });
         }
-        // The manifest's decision on the route's own method and path, taken by whichever side is that door's gate.
+        // The manifest's decision on the route's own method and path, taken by whichever side is that door's gate. A
+        // route the contract withholds from every extension token (`extension: false`) the manifest's grant lets the
+        // typed door send, and the daemon refuses whatever it declared.
         const granted = (route: ContractRoute, refused: string): string => {
             const path = requestPathFor(route, inputOf(route));
-            return sandboxRouteAllowed(permissions, route.method, path) ? `${route.method} ${path}` : refused;
+            if (!sandboxRouteAllowed(permissions, route.method, path)) {
+                return refused;
+            }
+            return route.meta.extension === false ? REFUSED_THERE : `${route.method} ${path}`;
         };
         expect(outcomes).toEqual(
             SANDBOX_ROUTES.map((route) => ({ route: route.name, typed: granted(route, REFUSED_HERE), byPath: granted(route, REFUSED_THERE) })),

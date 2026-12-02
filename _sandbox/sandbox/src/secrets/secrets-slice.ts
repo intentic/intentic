@@ -16,6 +16,7 @@ import { createKeyringNeeds, fileKeyringNeeds, type KeyringNeeds, keyringNeedsDo
 import { createKeyringParts } from "./device/keyring-parts.js";
 import type { KeyringSync } from "./device/keyring-sync.js";
 import type { AuthSlice } from "../auth/auth-slice.js";
+import type { GuardrailsService } from "../guardrails/guardrails-service.js";
 import { createProgramGuardGate, type ProgramGuardGate } from "./gates/program-guard-gate.js";
 import { fileSecretProgramGuards, type ProgramGuard, type SecretProgramGuardsStore, secretProgramGuardsDocument } from "./guards/program-guards.js";
 import { createCredentialGate, type CredentialGate } from "./gates/credential-gate.js";
@@ -35,12 +36,8 @@ import {
     addGuardHosts,
     effectiveHostGuards,
     fileSecretHostGuards,
-    fileSecretHostMode,
-    guardsUnderMode,
     type SecretHostGuardsStore,
-    type SecretHostModeStore,
     secretHostGuardsDocument,
-    secretHostModeDocument,
 } from "./guards/host-guards.js";
 import { type SecretRegistry, secretRegistryOf } from "./secret-registry.js";
 import { fileSandboxSecrets, notifyingSandboxSecrets, type SandboxSecrets, sandboxSecretsDocument } from "./sandbox-secrets.js";
@@ -82,10 +79,10 @@ export interface SecretsSlice {
     // stored beside the gate policy, and the guards in force once a connector's own hosts are laid under them.
     readonly secretHostGuards: SecretHostGuardsStore;
     readonly hostGuards: HostGuardReader;
-    // (2026-12-02) The owner's one setting over every guard (guards/host-guards.ts secretHostModeDocument), and the guards
-    // as every exit enforces them under it: what the gate, the credential gateway and the judge's facts read, while
-    // `hostGuards` stays each secret's own setting, which the Secrets view shows and every edit starts from.
-    readonly secretHostMode: SecretHostModeStore;
+    // (2026-12-02) The guards as a turn that took in nothing from outside meets them, each read as off where the
+    // guardrails' `secrets.newHost` allows its secret anywhere: what the judge's facts and the compliance report read. The
+    // gate and the credential gateway weigh `hostGuards` against the guardrails themselves, per use, outside content
+    // included.
     readonly hostGuardsInForce: HostGuardReader;
     // The check every exit makes before a host-guarded value leaves, sharing the gate's card seams.
     readonly hostGuardGate: HostGuardGate;
@@ -127,6 +124,9 @@ export interface SecretsDeps {
     readonly connectorHostMetadata?: () => Promise<ReadonlyMap<string, readonly string[]>>;
     // Who may loosen a guard on a card the agent raised, and the one person no reach ever limits.
     readonly ownerEmail: () => Promise<string | undefined>;
+    // The owner's guardrails, for `secrets.newHost`: what a guarded secret going off its list comes to. Composed after this
+    // slice, so read at each call.
+    readonly guardrails: Pick<GuardrailsService, "rule">;
     // The roster each member's reach is written on, and the conversation records that name who a conversation works for.
     readonly members: CredentialReachDeps["members"];
     readonly conversationEntry: CredentialReachDeps["entry"];
@@ -164,12 +164,14 @@ export interface HostGuardReader {
     readonly metadata?: () => Promise<readonly SecretHostGuard[]>;
 }
 
-// The same reads with the owner's mode laid over them.
-const underMode = (mode: SecretHostModeStore, guards: HostGuardReader): HostGuardReader => {
-    const read = async (from: () => Promise<readonly SecretHostGuard[]>): Promise<readonly SecretHostGuard[]> => {
-        const [current, all] = await Promise.all([mode.get(), from()]);
-        return guardsUnderMode(current, all);
-    };
+/** The guards with the owner's guardrails laid over them: one whose secret `secrets.newHost` allows anywhere reads as off, its list kept. */
+export const guardsUnderGuardrails = (guardrails: Pick<GuardrailsService, "rule">, guards: readonly SecretHostGuard[]): readonly SecretHostGuard[] =>
+    guards.map((guard) => (guard.guard && guardrails.rule("secrets.newHost", { item: guard.subject }).rule === "allow" ? { ...guard, guard: false } : guard));
+
+// The same reads with the owner's guardrails laid over them.
+const underGuardrails = (guardrails: Pick<GuardrailsService, "rule">, guards: HostGuardReader): HostGuardReader => {
+    const read = async (from: () => Promise<readonly SecretHostGuard[]>): Promise<readonly SecretHostGuard[]> =>
+        guardsUnderGuardrails(guardrails, await from());
     const metadata = guards.metadata;
     return Object.assign(async () => await read(guards), metadata === undefined ? {} : { metadata: async () => await read(metadata) });
 };
@@ -189,7 +191,7 @@ const hostGuardReaders = (
         },
     });
 
-// Each secret's host guard, the owner's mode over all of them, and the gate every exit asks.
+// Each secret's host guard, the guardrails over all of them, and the gate every exit asks.
 const hostGuardParts = (
     {
         authRoot,
@@ -197,26 +199,27 @@ const hostGuardParts = (
         connectorHostMetadata,
         conversationGrants,
         ownerEmail,
+        guardrails,
         cards,
         hold,
-    }: Pick<SecretsDeps, "authRoot" | "connectorHosts" | "conversationGrants" | "ownerEmail" | "cards" | "hold"> &
+    }: Pick<SecretsDeps, "authRoot" | "connectorHosts" | "conversationGrants" | "ownerEmail" | "guardrails" | "cards" | "hold"> &
         Required<Pick<SecretsDeps, "connectorHostMetadata">>,
     deviceSecrets: Pick<DeviceSecretsService, "guards">,
-): Pick<SecretsSlice, "secretHostGuards" | "hostGuards" | "secretHostMode" | "hostGuardsInForce" | "hostGuardGate"> => {
+): Pick<SecretsSlice, "secretHostGuards" | "hostGuards" | "hostGuardsInForce" | "hostGuardGate"> => {
     const secretHostGuards = fileSecretHostGuards(join(authRoot, secretHostGuardsDocument.path));
     // Read fresh each call, like the registry: a guard the owner tightens mid-turn holds from the very next use.
     const hostGuards = hostGuardReaders(secretHostGuards, connectorHosts, connectorHostMetadata);
-    const secretHostMode = fileSecretHostMode(join(authRoot, secretHostModeDocument.path));
-    const hostGuardsInForce = underMode(secretHostMode, hostGuards);
+    const hostGuardsInForce = underGuardrails(guardrails, hostGuards);
     return {
         secretHostGuards,
         hostGuards,
-        secretHostMode,
         hostGuardsInForce,
         hostGuardGate: createHostGuardGate({
             // A device-held name's keyring hosts first: the owner's own guards are for what the sandbox holds, and the
-            // owner's mode reaches only those, since a keyring's list is its computer's to change.
-            guards: async () => [...(await deviceSecrets.guards()), ...(await hostGuardsInForce())],
+            // guardrails reach only those, since a keyring's list is its computer's to change. As stored: the gate weighs
+            // each against the guardrails per use, outside content included.
+            guards: async () => [...(await deviceSecrets.guards()), ...(await hostGuards())],
+            guardrails,
             ownerEmail,
             grants: {
                 of: async (conversationId) => (await conversationGrants.of(conversationId))?.secrets ?? [],
@@ -245,6 +248,7 @@ export const createSecretsSlice = ({
     connectorHosts,
     connectorHostMetadata = async () => new Map(),
     ownerEmail,
+    guardrails,
     members,
     conversationEntry,
     principals = {},
@@ -285,7 +289,7 @@ export const createSecretsSlice = ({
     });
     const secretProgramGuards = fileSecretProgramGuards(join(authRoot, secretProgramGuardsDocument.path));
     return {
-        ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, conversationGrants, ownerEmail, cards, hold }, deviceSecrets),
+        ...hostGuardParts({ authRoot, connectorHosts, connectorHostMetadata, conversationGrants, ownerEmail, guardrails, cards, hold }, deviceSecrets),
         keyringLink: keyrings.keyringLink,
         keyringCopies: keyrings.keyringCopies,
         keyringSync: keyrings.keyringSync,

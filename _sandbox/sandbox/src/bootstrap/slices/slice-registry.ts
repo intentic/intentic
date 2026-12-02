@@ -6,6 +6,7 @@ import { distinctMembers, type SliceStopped, stopsOf } from "../../seams/slice.j
 import { translatorGatewaySlice, type TranslatorGatewaySlice } from "../../agent/providers/translator-gateway.js";
 import { approvalsSlice, type ApprovalsSlice } from "../../approvals/approvals-slice.js";
 import { gitSlice, type GitSlice } from "../../git/git-slice.js";
+import { guardrailsSlice, type GuardrailsSlice } from "../../guardrails/guardrails-slice.js";
 import { historySlice, type HistorySlice } from "../../history/history-slice.js";
 import { hostsSlice, type HostsSlice } from "../../hosts/hosts-slice.js";
 import { hubSlice, type HubSlice } from "../../hub/hub-slice.js";
@@ -26,6 +27,7 @@ import { webextSlice, type WebextSlice } from "../../webext/webext-slice.js";
 export type LeafMembers = TranslatorGatewaySlice &
     ApprovalsSlice &
     GitSlice &
+    GuardrailsSlice &
     HistorySlice &
     HostsSlice &
     HubSlice &
@@ -49,6 +51,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         translatorGatewaySlice: translatorGatewaySlice.build(core),
         approvalsSlice: approvalsSlice.build(core),
         gitSlice: gitSlice.build(core),
+        guardrailsSlice: guardrailsSlice.build(core),
         historySlice: historySlice.build(core),
         hostsSlice: hostsSlice.build(core),
         hubSlice: hubSlice.build(core),
@@ -74,6 +77,7 @@ export const buildLeafSlices = (core: CompositionCore): LeafMembers => {
         ...built.translatorGatewaySlice,
         ...built.approvalsSlice,
         ...built.gitSlice,
+        ...built.guardrailsSlice,
         ...built.historySlice,
         ...built.hostsSlice,
         ...built.hubSlice,
@@ -98,6 +102,7 @@ export const leafTeardown = (services: Services): readonly (() => SliceStopped)[
     ...stopsOf(translatorGatewaySlice, services),
     ...stopsOf(approvalsSlice, services),
     ...stopsOf(gitSlice, services),
+    ...stopsOf(guardrailsSlice, services),
     ...stopsOf(historySlice, services),
     ...stopsOf(hostsSlice, services),
     ...stopsOf(hubSlice, services),

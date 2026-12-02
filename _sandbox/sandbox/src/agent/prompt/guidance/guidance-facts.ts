@@ -3,6 +3,7 @@ import type { HostDeviceReach } from "../../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../../phones/phone-peer.js";
 import type { NightNow } from "../../night/night-hours.js";
+import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 
 /* WHAT A TURN'S GUIDANCE IS COMPOSED FROM, WHICHEVER RUNTIME SERVES IT.
 
@@ -87,6 +88,8 @@ export interface GuidanceFacts {
     // The owner's standing go-ahead, as the turn was planned (decide/proceed.ts): carry on rather than stop to ask.
     // Absent reads as off, which every turn was before it.
     readonly proceed?: boolean;
+    // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md). Absent says none.
+    readonly posture?: GuardrailPosture | undefined;
     // Set beside a mounted browser server (`web`, `browser`): where its screenshots land.
     readonly browserOutputDir: string | undefined;
     // Whether the credential-free `web` browser is among them; absent reads as mounted, as it was before this fact.

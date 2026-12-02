@@ -23,7 +23,7 @@ const FIRST_TRY_MS = 15_000;
 
 export interface DropAsMessageDeps {
     readonly s2s: Pick<S2s, "contacts" | "threads" | "outbox" | "core">;
-    // The owner's rules on an agent's send (s2s/messages/send-guard.ts).
+    // The owner's guardrail on an agent's send (s2s/messages/send-guard.ts).
     readonly guard: SendGuard;
     // The platform's word on which sandbox a person means by a name, when it answers.
     readonly locate: (person: string, sandbox: string) => Promise<RouteTarget | undefined>;
@@ -72,7 +72,7 @@ export const dropAsMessage = async (deps: DropAsMessageDeps, asker: S2sAsker, pe
     }
     const text = ask.note ?? "";
     const { guard, s2s } = deps;
-    const held = await guard.refusal();
+    const held = await guard.refusal(asker.conversationId, row.address, text);
     if (held !== undefined) {
         guard.record(asker, row, text, held);
         return { state: "refused", reason: held };

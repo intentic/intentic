@@ -82,6 +82,8 @@ export const needsContract = {
             description:
                 "Declines it, or says yes the way its card offered: accept a connection being set up, apply a change, grant for this conversation or the role, release a gated credential, approve an environment proposal. A release is refused from anyone the gate does not name.",
         })
+        // A card's answer is a person's: never an extension's, whatever its manifest declares.
+        .meta({ extension: false })
         .input(NeedAnswerInputSchema)
         .output(NeedSchema),
     release: releaseRoute
@@ -92,6 +94,7 @@ export const needsContract = {
             description:
                 "A release need's answer, from one of the approvers its gate names, whatever their tier: release the credential to the conversation that asked, or decline. Any other need is answered through /needs/{id}/answer.",
         })
+        .meta({ extension: false })
         .input(NeedReleaseInputSchema)
         .output(NeedSchema),
     provideSecret: answerRoute
@@ -102,8 +105,8 @@ export const needsContract = {
             description:
                 "Stores the value under the name the need asked for and meets it. The value goes to the sandbox's secret store and nowhere else: not the answer, not the transcript, not a log.",
         })
-        // Puts a credential in motion: withheld from the panel token.
-        .meta({ panel: false })
+        // Puts a credential in motion: withheld from the panel token, and from an extension's as every answer is.
+        .meta({ panel: false, extension: false })
         .input(NeedSecretInputSchema)
         .output(NeedSchema),
     grants: answerRoute

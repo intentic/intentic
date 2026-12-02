@@ -10,6 +10,8 @@ import { computed, createApp, h, nextTick, ref } from "vue";
 import type { CredentialGate, SandboxKeyring } from "@intentic/sandbox-contract/schemas/secrets";
 import type { SecretRow } from "../../../sandbox/secrets/secretRows";
 import { IconStub } from "@intentic/ui/testing";
+import { GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
+import { guardrailsFake } from "../../../../testing/guardrailsFake";
 import { SecretPopoverStub } from "./SecretPopover.testing";
 
 const setGate = { mutateAsync: jest.fn(async () => undefined) };
@@ -27,7 +29,6 @@ jest.mock(`../../../../models/capabilities/useSecrets`, () => ({
     reveal: jest.fn(),
     useSecrets: () => ({ remove: { mutateAsync: jest.fn() }, regenerate }),
     useSecretHosts: () => ({ setHosts: { mutateAsync: jest.fn() } }),
-    useSecretHostMode: () => ({ mode: ref(`each`) }),
     useSecretPrograms: () => ({ programsFor: () => undefined, setPrograms: { mutateAsync: jest.fn() } }),
     useCredentialPolicy: () => ({ setPolicy: { mutateAsync: jest.fn() } }),
     useCredentialGates: () => ({
@@ -49,6 +50,10 @@ jest.mock(`./useKeyrings`, () => ({
 }));
 
 jest.mock(`./SecretPopover.vue`, () => ({ default: SecretPopoverStub }));
+
+// The guardrails, in Comfort unless a case sets one secret apart: what a guarded secret answers anywhere off its list.
+const guardrails = guardrailsFake();
+jest.mock(`../../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
 
 const { default: SecretEntryRow } = await import("./SecretEntryRow.vue");
 
@@ -317,6 +322,29 @@ const DEVICE_ROW: SecretRow = {
 };
 
 const ROG: SandboxKeyring = { machine: `rog`, online: true, locked: false, shared: 1 };
+
+// 2026-12-02: the page-wide "Ask before a secret goes somewhere new" switch became the guardrails' `secrets.newHost`,
+// which one secret can answer for itself; the row says which, in the closed picker's own words.
+it("says what a guarded secret answers anywhere off its list, as every secret does or for itself", async () => {
+    const guarded: SecretRow = { ...ROW, entry: { ...ROW.entry, hosts: { guard: true, list: [`db.internal`], source: `owner` } } };
+    const first = mount(guarded);
+    expect(first.el.textContent).toContain(`Anywhere else`);
+    expect(first.el.textContent).toContain(`Allow · all secrets`);
+    first.done();
+
+    guardrails.document.value = GuardrailsSchema.parse({ items: { "secrets.newHost:DATABASE_URL": `never` } });
+    const second = mount(guarded);
+    expect(second.el.textContent).toContain(`Never`);
+    expect(second.el.textContent).not.toContain(`Allow · all secrets`);
+    second.done();
+    guardrails.document.value = GuardrailsSchema.parse({});
+});
+
+it("leaves the question out for a secret with no list: nothing off it is weighed", () => {
+    const { el, done } = mount(ROW);
+    expect(el.textContent).not.toContain(`Anywhere else`);
+    done();
+});
 
 it("offers nothing that reads, copies or sets a value kept on one of the owner's computers", () => {
     const { el, done } = mount(DEVICE_ROW);

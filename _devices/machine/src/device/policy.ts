@@ -150,8 +150,6 @@ export const SWITCH_LABELS = {
     destructive: "Run destructive commands",
     programs: "Run programs this sandbox sends",
     admin: "Run commands as administrator",
-    // (2026-12-02) The sandbox's alone to read (hosts/host-command-guard.ts): no tool here asks for it.
-    runUnasked: "Run commands without asking",
     // The sandbox's hearing (schemas/device-audio.ts): remoted enforces them, read from the grant like the remote three.
     hearOutput: "Hear what this computer plays",
     hearMic: "Hear its microphone",

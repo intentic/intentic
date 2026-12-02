@@ -1694,8 +1694,7 @@
             "runsInApp": "Runs in app",
             "runsProcesses": "Runs background process: {names} | Runs background processes: {names}",
             "runsSandboxContainerPrivileged": "Runs the sandbox container privileged, what its own isolated Docker Engine needs",
-            "spendAsks": "Lets the agent spend real money: up to ${perPayment} per payment and ${daily} a day, and it asks you in chat every time",
-            "spendAuto": "Lets the agent spend real money, up to ${perPayment} per payment and ${daily} a day, and small payments go through without asking",
+            "spend": "Lets the agent spend real money, up to ${perPayment} per payment and ${daily} a day; your guardrails decide which payments go through without asking",
             "storesSecretInSandbox": "Stores a secret in your sandbox, never shown in Files",
             "storesSecretInjectedInto": "Stores a secret, injected into the agent's env each turn, never written to disk or shown in Files",
             "trustedOnly": "Trusted publishers only"
@@ -1953,13 +1952,11 @@
             "verified": "Verified"
         },
         "previews": {
-            "everyPaymentAsks": "Every payment asks you in chat first",
             "fullControl": "Full control",
             "localModelMemory": "≈ {weights} GB weights + {window} GB window: needs {total} GB of free RAM.",
             "observe": "Observe",
             "operate": "Operate",
-            "paymentsUnder": "Payments under {amount} go through on their own, the rest ask you first",
-            "walletSummary": "{asks} · at most {perPayment} each · {daily} a day."
+            "walletSummary": "At most {perPayment} each · {daily} a day."
         },
         "refs": {
             "branchSummary": "{name} is at commit {sha}. That commit is what gets installed, so the branch can't move under it.",
@@ -2047,16 +2044,17 @@
             "anyHost": "Any host",
             "noHost": "No host unasked",
             "elsewhereAsks": "Anywhere else asks first",
-            "everyUseAsks": "Every use asks first",
-            "byConnector": "set by its connector",
-            "allOff": "Not asked: every secret's host guard is off",
+            "byConnector": "Set by its connector",
             "change": "Change where it may go (now: {now})",
             "anyHostChoice": "Never held for where it goes: the safety judge alone decides.",
             "onlyThese": "Only these hosts",
-            "onlyTheseChoice": "Anywhere else, or anywhere a command does not show plainly, waits for a click in the chat first.",
+            "onlyTheseChoice": "Anywhere else, or anywhere a command does not show plainly, counts as somewhere new, and Anywhere else below decides.",
             "fromConnector": "Its connector's own hosts for its service.",
-            "emptyList": "No host listed yet, so every use will ask.",
-            "add": "Add"
+            "emptyList": "No host listed yet, so every use counts as somewhere new.",
+            "add": "Add",
+            "elsewhere": "Anywhere else",
+            "allSecrets": "all secrets",
+            "elsewhereFor": "Anywhere else for {name}"
         },
         "mcpSignInField": {
             "accessGranted": "Access granted: {scopes}",
@@ -2604,10 +2602,6 @@
                         "hint": "With hosts listed, auto-approval applies only to them.",
                         "label": "Auto-approve only these hosts"
                     },
-                    "autoApproveUnderUsd": {
-                        "hint": "0 = every payment asks you in chat first.",
-                        "label": "Approve automatically under (USD)"
-                    },
                     "dailyCapUsd": {
                         "hint": "Resets at midnight UTC.",
                         "label": "Most per day (USD)"
@@ -2869,7 +2863,7 @@
             },
             "device": {
                 "admin": {
-                    "hint": "Windows: a command an agent asks to run as administrator runs with no UAC prompt on this computer. Each one asks you on a card in chat first, unless the conversation is marked auto-approve. Needs Remote access's lock screen and admin prompts service here.",
+                    "hint": "Windows: a command an agent asks to run as administrator runs with no UAC prompt on this computer. Whether each one asks you first is the guardrails' answer, set on this card once it is connected. Needs Remote access's lock screen and admin prompts service here.",
                     "label": "Run commands as administrator"
                 },
                 "control": {
@@ -2906,10 +2900,6 @@
                 "roots": {
                     "label": "Folders it may touch",
                     "placeholder": "One folder per line. Leave empty for your home folder."
-                },
-                "runUnasked": {
-                    "hint": "A command the safety judge or the delete rule would stop to ask you about on this computer runs with no card in chat, so work left running overnight keeps going. A command the judge refuses is still refused, and wiping a disk or a home folder and running as administrator still ask.",
-                    "label": "Run commands without asking"
                 },
                 "sandboxes": {
                     "hint": "Start, stop, update and remove this machine's Intentic sandboxes. Removing one deletes its files and its history: nothing undoes it.",
@@ -3304,6 +3294,12 @@
             "replace": "Replace with a random value",
             "confirm": "Replace it now",
             "couldNotReplace": "Couldn't replace this value."
+        },
+        "deviceGuardrails": {
+            "commands": "A command here",
+            "admin": "A run as administrator here",
+            "allComputers": "all computers",
+            "note": "Saved as soon as you pick, without the card's Save."
         }
     },
     "chat": {
@@ -6980,7 +6976,8 @@
         "agentProceed": {
             "group": "Going ahead",
             "title": "Proceed without asking",
-            "description": "Agents carry on with their own recommendation instead of stopping for your go-ahead, and still stop before anything destructive or outward-facing. Night hours decide at night."
+            "goesAhead": "On, from Guardrails: agents carry on with their own recommendation instead of stopping for your go-ahead. Night hours decide at night.",
+            "stops": "Off, from Guardrails: agents stop for your go-ahead. Night hours decide at night."
         },
         "agentNightHours": {
             "group": "Night hours",
@@ -7287,18 +7284,10 @@
         },
         "agentSafetyJudge": {
             "changeInModels": "Change in Models",
-            "judgeModel": "Judge model",
             "judgedBy": "Judged by",
-            "modelReadsPolicy": "Which model reads the policy.",
             "noModelSetJudge": "No model is set for the judge",
             "nothingReadsPolicyEvery": ", so nothing reads your policy and every flagged command falls back to the standing rule alone. Set one in Models.",
-            "off": "Off",
-            "on": "On",
-            "safetyJudge": "Safety judge",
-            "then": ", then ",
-            "toJudge": "When to judge",
-            "watch": "Watch",
-            "whetherVerdictStopCommand": "Whether a verdict can stop a command."
+            "then": ", then "
         },
         "agentPrivacyShield": {
             "activity": "Shield activity",
@@ -7663,16 +7652,6 @@
                 }
             }
         },
-        "agentProjectInstalls": {
-            "ask": "Ask first",
-            "askNote": "Agents ask before installing packages. You answer in the chat, once or for the whole conversation.",
-            "automatic": "Automatic",
-            "never": "Never",
-            "neverNote": "Agents never install packages themselves. A dependency they add to a manifest is installed when you land their work.",
-            "title": "Project installs",
-            "whenInstalls": "When an agent installs packages",
-            "whetherAsked": "Whether you are asked before pnpm add, npm install or uv sync runs."
-        },
         "agentSafetyLog": {
             "all": "All",
             "allowed": "You allowed it",
@@ -7736,14 +7715,13 @@
             "maximumDelegationDepth": "Maximum delegation depth.",
             "nestingDepth": "Nesting depth",
             "spawnSubagents": "Spawn subagents",
-            "spawnedSubagentSpends": "A spawned subagent runs as a conversation of its own, on any connected provider, and spends the same connected accounts this one does.",
-            "spawningRefusedOutright": "Spawning is refused outright, so the limits below bound only the subagents a runtime starts in-process.",
             "changeInGuardrails": "Change in Guardrails",
             "subagentsAtOnce": "Subagents at once",
             "subagentsPerConversation": "Subagents per conversation",
             "totalDelegatedAgentsAllowed": "Total delegated agents allowed per conversation.",
             "waitForReset": "Wait for a reset",
-            "waitForResetHours": "Hours a subagent refused for a spent allowance waits for the reset before it stops. One with fallbacks moves to them after 90 minutes."
+            "waitForResetHours": "Hours a subagent refused for a spent allowance waits for the reset before it stops. One with fallbacks moves to them after 90 minutes.",
+            "afterOutside": "After outside content: {rule}"
         },
         "aiAccountSection": {
             "account": "{managedLabel} account",
@@ -9700,15 +9678,6 @@
             "neverShown": "Never shown",
             "readingSandboxsSecrets": "Reading your sandbox's secrets…",
             "secrets": "Your secrets",
-            "hostMode": {
-                "group": "Asking about secrets",
-                "title": "Ask before a secret goes somewhere new",
-                "eachNote": "Each secret's own Goes to decides: a use anywhere else waits for a click in the chat.",
-                "offNote": "No secret waits for a click over where it goes: not the ones here now, and not any added later. Each secret's own Goes to is kept for when this is on again.",
-                "on": "On",
-                "off": "Off",
-                "couldNotSave": "Could not change whether secrets ask."
-            },
             "sessionOrSigningKeys": "Session or signing keys",
             "showMoreAccounts": "Show {collapsedCredentialCount} more accounts",
             "noCredentialsYet": "Nothing in this sandbox holds a credential yet.",
@@ -9721,7 +9690,11 @@
             "wantAs": "{place} as {username}",
             "wantWaiting": "Waiting for your answer in Passwords on {machine} · {when}",
             "wantWaitingSomewhere": "Waiting for your answer in Passwords · {when}",
-            "wantsBadge": "{count} credential an agent asked for waits on you | {count} credentials agents asked for wait on you"
+            "wantsBadge": "{count} credential an agent asked for waits on you | {count} credentials agents asked for wait on you",
+            "newHost": {
+                "note": "A secret's Goes to lists where it may go freely. Anywhere else follows this, unless the secret answers for itself.",
+                "group": "Asking about secrets"
+            }
         },
         "sandboxSwitcher": {
             "couldntDeleteThere": "Couldn't delete it from {machine}.",
@@ -10048,12 +10021,6 @@
             "rawFile": "Raw file",
             "showAll": "Show all",
             "showLess": "Show less"
-        },
-        "spawnPosture": {
-            "alwaysAllow": "Always allow",
-            "askMe": "Ask me",
-            "default": "Default",
-            "runsAsksAfterOutside": "runs, asks after outside content"
         },
         "usageChart": {
             "n7Days": "7 days"
@@ -11547,11 +11514,9 @@
                 "aiNoticeShow": "AI notice for staff",
                 "admissionEvent": "Work started by a webhook",
                 "admissionListener": "Work started by a chat message",
-                "admissionWebchat": "Work started by a website visitor",
-                "admissionIssues": "Work started by a bug report",
-                "admissionContact": "Work started by another sandbox's contact request",
+                "admissionStrangers": "Work started by a stranger (a website visitor, a bug report, another sandbox's contact request)",
                 "commandJudge": "Commands checked before they run",
-                "agentsSpawn": "Starting more agents",
+                "agentsSpawn": "Starting more agents after outside content",
                 "action": "{action} on {service}"
             },
             "action": {
@@ -11840,20 +11805,20 @@
             "rule": {
                 "allow": "Allow",
                 "hold": "Ask first",
-                "deny": "Refuse"
+                "deny": "Refuse",
+                "queue": "Queue",
+                "ask": "Ask",
+                "never": "Never"
             },
             "actions": {
-                "title": "Before the agent acts outside",
-                "intro": "What the agent may do out in the world without a person saying yes. Ask first waits in Approvals until someone allows it.",
-                "mixed": "Mixed",
-                "noServices": "Switch on Discord, Slack, e-mail or another service, and what the agent may send through it is set here."
+                "everyAction": "Every action",
+                "apart": "Set apart: {actions}",
+                "settingsHold": "Stricter in the workspace's settings, which still hold: {actions}",
+                "allServices": "all services"
             },
             "admission": {
-                "title": "Work started from outside",
-                "intro": "Whether work started by someone or something outside may run. An automation can ask for more on its own; the stricter of the two wins.",
-                "webchat": "A website visitor",
-                "issues": "A bug report",
-                "contact": "A contact request from another sandbox",
+                "title": "Work your own setup starts",
+                "intro": "Whether work your schedules, webhooks, team chat, workspace events and CI start may run. An automation can ask for more on its own; the stricter of the two wins.",
                 "listener": "A team chat message",
                 "event": "A webhook",
                 "schedule": "A schedule",
@@ -11861,7 +11826,118 @@
                 "workflow": "A CI workflow"
             },
             "record": "Every command the judge checked, and what it decided:",
-            "recordLink": "Activity"
+            "recordLink": "Activity",
+            "couldNotSave": "Could not save the guardrails.",
+            "follow": "{rule} · {from}",
+            "followPostureHint": "Follows {posture}, and changes with it.",
+            "followItemHint": "Same as for {from}, and changes with it.",
+            "setOwn": "Set on its own. Under {posture} it would be {rule}.",
+            "ruleHint": {
+                "allow": "Goes ahead without asking you.",
+                "queue": "Waits for your yes while the agent carries on with other work.",
+                "ask": "Asks you on a card, and the agent waits for the answer.",
+                "never": "Refused."
+            },
+            "posture": {
+                "group": "When agents stop for you",
+                "comfort": {
+                    "title": "Comfort",
+                    "note": "Agents never wait for you. After reading outside content, the few risky steps wait for your yes while work goes on."
+                },
+                "secure": {
+                    "title": "Secure",
+                    "note": "Agents ask you before each step listed below."
+                },
+                "allFollow": "Every answer below matches {posture}.",
+                "differ": "{count} of {total} answers below differ from {posture}.",
+                "unreadable": "The guardrails could not be read, so everything answers as Secure until you save a change here.",
+                "older": "This sandbox runs a version from before guardrails. Update it to set them here."
+            },
+            "group": {
+                "sandbox": "In the sandbox",
+                "computers": "On your computers",
+                "secrets": "Secrets and connections",
+                "agents": "Agents",
+                "world": "Out in the world",
+                "capabilities": "New capabilities",
+                "money": "Money"
+            },
+            "useCase": {
+                "sandboxCommands": {
+                    "title": "A command the safety judge would flag",
+                    "note": "Allowed, it runs unread. Ask turns the safety judge on: it reads each one against the policy below and asks you about any it doubts."
+                },
+                "sandboxInstalls": {
+                    "title": "A package install",
+                    "note": "pnpm add, npm install, uv sync and the like, run by an agent."
+                },
+                "sandboxRestart": {
+                    "title": "Restarting the sandbox",
+                    "note": "A restart interrupts every conversation's work. Allowed, it picks up again once the sandbox is back."
+                },
+                "devicesCommands": {
+                    "title": "A command on one of your computers",
+                    "note": "A command, an app launch or typed text an agent sends there. Each computer can answer for itself on its card."
+                },
+                "devicesAdmin": {
+                    "title": "A run as administrator",
+                    "note": "Only on a computer whose Run commands as administrator switch is on. Each computer can answer for itself on its card."
+                },
+                "secretsNewHost": {
+                    "title": "A secret going somewhere new",
+                    "note": "A secret with a host list, used off that list or where its destination cannot be read. Each secret can answer for itself on Secrets."
+                },
+                "connectorsRequests": {
+                    "title": "A call a connection's rules ask about",
+                    "note": "A method and path a connection's own rules set to ask, such as sending mail."
+                },
+                "agentsQuestions": {
+                    "title": "An agent stopping for your go-ahead",
+                    "note": "Allowed, agents carry on with their own recommendation. One conversation can say otherwise from its menu, and night hours decide at night."
+                },
+                "agentsSpawnAfterOutside": {
+                    "title": "Another agent, after outside content",
+                    "note": "Starting, messaging or answering a subagent in a turn that read a web page, an e-mail or other outside content."
+                },
+                "outwardActions": {
+                    "title": "Acting as you",
+                    "note": "A message, a post, or an act an extension declares, done as you. Each service below can answer for itself."
+                },
+                "outsideStrangers": {
+                    "title": "Work a stranger starts",
+                    "note": "A website visitor's chat, a bug report, or a contact request from another sandbox."
+                },
+                "outsideRisky": {
+                    "title": "Risky steps after outside content",
+                    "note": "A secret off its host list, an act as you, or a delete on one of your computers, in a turn that read outside content. The stricter of this and their own row wins."
+                },
+                "capabilitiesProposals": {
+                    "title": "An agent changing its own setup",
+                    "note": "A tool for the environment, an automation, or an instruction in AGENTS.md. Allowed, it is applied and logged, and you can undo it."
+                },
+                "capabilitiesExtensions": {
+                    "title": "An extension's powers",
+                    "note": "What a workspace extension or a set of Claude Code hooks says it needs."
+                },
+                "capabilitiesDeviceDefaults": {
+                    "title": "A new computer's switches",
+                    "note": "Allowed, a computer you connect starts with files, mouse and keyboard, destructive commands and programs ticked. Ask leaves them for you to tick."
+                },
+                "payments": {
+                    "title": "A payment",
+                    "note": "Allowed, one up to the amount below goes through, and a larger one waits for your yes."
+                }
+            },
+            "cap": {
+                "title": "Paid without asking up to",
+                "note": "A payment above it waits for your yes.",
+                "notDeciding": "Used while payments are allowed.",
+                "invalid": "An amount in dollars, like 10 or 2.50."
+            },
+            "installs": {
+                "askNote": "Agents ask before installing packages. You answer in the chat, once or for the whole conversation.",
+                "neverNote": "Agents never install packages themselves. A dependency they add to a manifest is installed when you land their work."
+            }
         },
         "retention": {
             "caches": "Converted documents",
@@ -11984,7 +12060,9 @@
             "retentionPeriods": "delete old chats, history, how long, keep, cleanup, storage, disk space, expire, auto delete, conversations",
             "retentionAudit": "audit trail, audit log, siem, forward logs, export logs, who opened what, compliance",
             "dataProtectionDocuments": "gdpr, records of processing, impact assessment, technical measures, compliance paperwork, article 30",
-            "overviewMode": "hands-off hands-on who handles the code automatic manual land save versions back up words"
+            "overviewMode": "hands-off hands-on who handles the code automatic manual land save versions back up words",
+            "guardrailsPosture": "comfort, secure, posture, ask before, never ask, overnight, sleeping, approvals",
+            "guardrailsMoney": "payments, spending, wallet, cap, limit, buy, charge"
         },
         "agentTools": {
             "simple": "Simple",
@@ -13454,7 +13532,6 @@
                 "sandboxes": "manage its sandboxes",
                 "destructive": "delete things",
                 "admin": "run commands as administrator",
-                "runUnasked": "run commands without asking",
                 "programs": "run programs it is sent",
                 "hearOutput": "hear what it plays",
                 "hearMic": "hear its microphone",
@@ -13491,7 +13568,6 @@
                 "control": "Mouse and keyboard",
                 "sandboxes": "Manage sandboxes",
                 "destructive": "Delete things",
-                "runUnasked": "Runs without asking",
                 "programs": "Run programs",
                 "hearOutput": "Hear its sound",
                 "hearMic": "Hear the microphone",

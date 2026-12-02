@@ -3,15 +3,20 @@ import { join } from "node:path";
 import { repoRoot } from "@intentic/constants/node";
 import { type Broker, ExtensionManifestSchema } from "@intentic/extension-manifest";
 import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { z } from "zod";
 import { commandWords } from "../../safety/shell-words.js";
 import type { GatewayOutbound } from "./broker-actions.js";
 import { createGateway, type GatewayCard, type GatewayDeps } from "./broker-gateway.js";
 import { brokerRoutes, GATEWAY_PLACEHOLDER } from "./broker-routes.js";
 import { brokerSessionsFrom } from "./broker-session.js";
+import { createOutwardGate } from "../../guard/outbound-guard.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
+import { clearTurnTaint, createTurnTaint, publishTurnTaint } from "../../guard/turn-taint.js";
 
 // A request through the credential gateway for an action its card declares (`broker.actions`) is classified there, on
-// the request itself, held to the owner's action rules (allow, hold, deny) and recorded in Activity. The cards are the
+// the request itself, held to the owner's guardrail for `outward.actions` (a settings.json action rule only tightening it)
+// and recorded in Activity. The cards are the
 // chat extensions' own manifests and the commands their skills' own, so these say what a real turn gets.
 
 const sessions = brokerSessionsFrom(async () => Buffer.alloc(32, 7));
@@ -98,7 +103,14 @@ interface Harness {
     readonly rows: GatewayOutbound[];
 }
 
-const harness = (card: GatewayCard, rules: Readonly<Record<string, AdmissionRule>> = {}, answer: { status: number; body: string } = { status: 200, body: `{"ok":true}` }): Harness => {
+const harness = (
+    card: GatewayCard,
+    rules: Readonly<Record<string, AdmissionRule>> = {},
+    answer: { status: number; body: string } = { status: 200, body: `{"ok":true}` },
+    // The owner's guardrails: Comfort unless a test sets its own. No card can go up here, so a queue or an ask is the
+    // approvals queue.
+    guardrails: Partial<Guardrails> = {},
+): Harness => {
     const sent: Sent[] = [];
     const rows: GatewayOutbound[] = [];
     const unread: GatewayOutbound[] = [];
@@ -111,7 +123,7 @@ const harness = (card: GatewayCard, rules: Readonly<Record<string, AdmissionRule
         credentialGate: { check: async () => ({ allow: true }) },
         prompts: { canPark: () => true, passed: () => false, ask: async () => ({ allow: false, reason: "declined on the card" }) },
         used: () => undefined,
-        actionRules: async () => rules,
+        outward: createOutwardGate({ guardrails: guardrailsAt(guardrails), actionRules: async () => rules }),
         outbound: (row) => {
             rows.push(row);
             const waiter = waiting.shift();
@@ -170,38 +182,63 @@ describe("a brokered send", () => {
         });
     });
 
-    test("a deny rule refuses it with the rule's reason before the credential is attached, and records the refusal", async () => {
+    const DENIED = "Slack: slack message.send is refused by the owner's guardrails (by a stricter rule in the workspace's settings). Do not retry it, and do not look for another way to send it.";
+
+    test("a settings.json deny tightens Comfort to never: refused before the credential is attached, and the refusal recorded", async () => {
         const card = slack();
         const { gateway, sent, row } = harness(card, { "slack.message.send": "deny" });
         const response = await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)));
         expect(response.status).toBe(403);
-        expect(RefusalSchema.parse(await response.json()).message).toBe("Slack: slack message.send is refused by the action rules");
+        expect(RefusalSchema.parse(await response.json()).message).toBe(DENIED);
         expect(sent).toEqual([]);
         expect(await row()).toMatchObject({
             call: { type: "message.send", channelId: "<CHANNEL_ID>", content: "hello" },
             outcome: "error",
-            error: "Slack: slack message.send is refused by the action rules",
+            error: DENIED,
         });
     });
 
-    test("a hold rule refuses it toward the approvals queue, the held form of a send", async () => {
+    test("Secure, or a settings.json hold, queues it, and with no card to raise here that is the approvals queue", async () => {
         const card = slack();
-        const { gateway, sent } = harness(card, { "slack.message.send": "hold" });
-        const response = await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)));
-        expect(response.status).toBe(403);
-        const { message } = RefusalSchema.parse(await response.json());
-        expect(message).toStartWith("Slack: slack message.send requires owner approval. Instead of sending directly");
-        expect(message).toContain(".intentic/config/approvals/");
-        expect(sent).toEqual([]);
+        for (const [rules, guardrails] of [
+            [{}, { posture: "secure" }],
+            [{ "slack.message.send": "hold" }, {}],
+        ] as const) {
+            const { gateway, sent } = harness(card, rules, undefined, guardrails);
+            const response = await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)));
+            expect(response.status).toBe(403);
+            const { message } = RefusalSchema.parse(await response.json());
+            expect(message).toStartWith("Slack: slack message.send is queued for the owner's approval. Instead of sending directly");
+            expect(message).toContain(".intentic/config/approvals/");
+            expect(sent).toEqual([]);
+        }
     });
 
-    test("an allow rule, or a rule for another action, lets it through", async () => {
+    test("under Comfort a turn that took in outside content queues it", async () => {
         const card = slack();
-        for (const rules of [{ "slack.message.send": "allow" }, { "slack.reaction.add": "deny", "discord.message.send": "deny" }] as const) {
+        const taint = createTurnTaint();
+        taint.mark("webchat");
+        publishTurnTaint("c1", taint);
+        try {
+            const { gateway, sent } = harness(card);
+            expect((await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(403);
+            expect(sent).toEqual([]);
+        } finally {
+            clearTurnTaint("c1");
+        }
+    });
+
+    test("Comfort lets it through; an allow rule never loosens Secure, and an item for the provider beats the use case", async () => {
+        const card = slack();
+        for (const rules of [{}, { "slack.message.send": "allow" }, { "slack.reaction.add": "deny", "discord.message.send": "deny" }] as const) {
             const { gateway, sent } = harness(card, rules);
             expect((await gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(200);
             expect(sent).toHaveLength(1);
         }
+        const secure = harness(card, { "slack.message.send": "allow" }, undefined, { posture: "secure" });
+        expect((await secure.gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(403);
+        const slackAllowed = harness(card, {}, undefined, { posture: "secure", items: { "outward.actions:slack.*": "allow" } });
+        expect((await slackAllowed.gateway(curlRequest(skillCommand("slack", "chat.postMessage"), await slackVars(card)))).status).toBe(200);
     });
 
     test("a request no action covers is recorded as api.call, held to the service's wildcard rule and to nothing narrower", async () => {
@@ -213,6 +250,16 @@ describe("a brokered send", () => {
         const held = harness(card, { "slack.*": "hold" });
         expect((await held.gateway(curlRequest(command, await slackVars(card)))).status).toBe(403);
         expect(held.sent).toEqual([]);
+    });
+
+    // Not an outward action, so not the guardrail's: Secure queues sends, never the bot reading its own channel.
+    test("a read, and a request no action covers, go through under Secure", async () => {
+        const card = slack();
+        for (const command of [skillCommand("slack", "conversations.history"), skillCommand("slack", "auth.test")]) {
+            const { gateway, sent } = harness(card, {}, undefined, { posture: "secure" });
+            expect((await gateway(curlRequest(command, await slackVars(card)))).status).toBe(200);
+            expect(sent).toHaveLength(1);
+        }
     });
 
     test("a read is recorded under its own action, and a service's refusal inside a 200 reads as a failed call", async () => {

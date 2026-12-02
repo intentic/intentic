@@ -5,6 +5,7 @@ import { DEFAULT_SAFETY_POLICY, type SafetyLogEntry, type SafetyVerdict } from "
 import { WORKSPACE_ROOT } from "@intentic/sandbox-contract";
 import type { JudgeFacts } from "../agent/tools/command-judge.js";
 import { JS_TOOL_NAME } from "../seams/js-tool-names.js";
+import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import { commandGateHooks, type CommandGuardOptions } from "./command-guard.js";
 import { MAIN_LINE_REFUSAL } from "../git/main-line-guard.js";
 import { createTurnTaint, NO_TAINT } from "./turn-taint.js";
@@ -481,9 +482,22 @@ describe("command gate: the hard rule", () => {
     });
 });
 
-// When the judge cannot run at all: fall back to the hard rule, and allow everything else.
+// When the judge cannot run at all: fall back to the hard rule, and allow everything else. One with no model set asks.
 describe("command gate: no judge", () => {
     const BROKEN: CommandGuardOptions["judge"] = () => Promise.reject(new Error("No AI account is connected to this sandbox"));
+
+    // (2026-12-02) The judge's models are read from settings.json, which an agent can write: emptying them once turned
+    // the owner's `sandbox.commands: ask` into allow.
+    test("a judge with no model set asks about a triage hit rather than letting it run", async () => {
+        const gate = harness({ judge: () => Promise.reject(new RoleModelUnsetError("safety-judge")) });
+        const pending = gate.run(FORCE_PUSH);
+        await settled();
+        const card = cardOf(gate.events);
+        expect(card.title).toBe(`No model is set for the safety judge, so this is asked about rather than run unjudged.`);
+        cards.resolve({ kind: "permission", requestId: card.requestId, decision: "deny" });
+        expect((await pending).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+        expect(gate.logged.map((row) => row.decision)).toEqual(["ask"]);
+    });
 
     test("a triage hit is allowed when nothing is hard-ruled", async () => {
         for (const judge of [BROKEN, undefined]) {
@@ -529,8 +543,8 @@ describe("command gate: no judge", () => {
     });
 });
 
-// `settings.commandJudge`: watch the judge before trusting it, or turn it off outright. The hard rule
-// survives either setting.
+// The judge's mode as the turn carries it (`judging`, the owner's guardrails' `sandbox.commands`): watch the judge before
+// trusting it, or turn it off outright. The hard rule survives either.
 describe("command gate: the owner's switch", () => {
     describe("off", () => {
         test("nothing is judged, nothing is asked, and no model is spent", async () => {
@@ -547,6 +561,20 @@ describe("command gate: the owner's switch", () => {
             const gate = harness({ judging: "off", judge: always("refuse") });
             await gate.run(FORCE_PUSH);
             expect(gate.logged).toEqual([]);
+        });
+
+        // Comfort's default, `sandbox.commands: allow`, turns the judge off; the floor holds under it all the same.
+        test("deleting anything under /history still asks, every time, with nothing judged", async () => {
+            for (const command of ["rm -rf /history/worktrees", "rm -rf /history/conversations/conv-other", "find /history/gits -delete"]) {
+                const gate = harness({ judging: "off", judge: always("allow") });
+                const pending = gate.run(command);
+                await settled();
+                const card = cardOf(gate.events);
+                expect(card.alwaysAsks, command).toBe(true);
+                cards.resolve({ kind: "permission", requestId: card.requestId, decision: "deny" });
+                expect((await pending).hookSpecificOutput, command).toMatchObject({ permissionDecision: "deny" });
+                expect(gate.seen, command).toEqual([]);
+            }
         });
 
         // The floor under the switch: wiping a disk still asks even with judging off, and says the judge didn't
@@ -955,15 +983,21 @@ describe("the gate over installs", () => {
 });
 
 // 2026-10-25: the owner's action rules ran only in the Claude Code loop's own Bash hook; they live in the guard every
-// runtime's gate is built from now, read against the commands the enabled extensions declare (2026-11-25).
-test("the owner's action rules refuse a held outbound send before any other tier is asked", async () => {
+// runtime's gate is built from now, read against the commands the enabled extensions declare (2026-11-25). (2026-12-02)
+// What decides is the owner's guardrail for `outward.actions`, asked through the one outward gate (guard/outbound-guard.ts).
+test("the outward gate's refusal of a declared send stops it before any other tier is asked, and an undeclared command never reaches it", async () => {
     const send = `whatsapp send 4915112345678 hi`;
+    const asked: { provider: string; type: string; program: string }[] = [];
     const h = harness({
-        actionRules: { "whatsapp.*": "hold" },
+        outward: async ({ call, program }) => {
+            asked.push({ provider: call.provider, type: call.type, program });
+            return "Queued for the owner: the owner's guardrails hold outward actions like it for them.";
+        },
         outwardCommands: [{ provider: "whatsapp", action: "message.send", command: ["whatsapp", "send"] }],
     });
-    expect(reasonOf(await h.run(send))).toContain(".intentic/config/approvals/");
+    expect(reasonOf(await h.run(send))).toContain("Queued for the owner");
     expect(await h.run("ls -la")).toEqual({});
+    expect(asked).toEqual([{ provider: "whatsapp", type: "message.send", program: send }]);
     expect(h.events).toEqual([]);
 });
 

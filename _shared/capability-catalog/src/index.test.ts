@@ -89,7 +89,6 @@ describe("contributionEntry", () => {
             "control",
             "sandboxes",
             "destructive",
-            "runUnasked",
             "admin",
             "programs",
             "hearOutput",

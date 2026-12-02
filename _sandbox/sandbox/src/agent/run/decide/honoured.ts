@@ -294,6 +294,8 @@ export const honoured = (
             ...opt("night", nightNow(settings, peopleAtEditor(), Date.now())),
             // Whether the owner has said to carry on without stopping for a go-ahead (decide/proceed.ts).
             ...opt("proceed", facts.proceed === true ? true : undefined),
+            // The owner's guardrail posture, which its guidance names (docs/architecture/guardrails.md).
+            ...opt("posture", facts.posture),
             // Anchored at the workspace root, not the start folder: a role may start in one repo and read a sibling.
             ...opt("roleScope", roleScopeOf(role, context.effectiveCwd)),
             ...(access.denied.length > 0 ? { disallowedTools: access.denied } : {}),

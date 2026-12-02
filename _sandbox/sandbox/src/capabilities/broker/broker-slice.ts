@@ -6,6 +6,7 @@ import type { ExtensionHost } from "../extension-inventory/installed-extensions.
 import { outwardActionsOf, type OutwardActions } from "./outward-actions.js";
 import type { CardDeps } from "../../guard/card-offers.js";
 import type { HoldDeps } from "../../guard/held-asks.js";
+import { createOutwardGate, type OutwardGate, type OutwardGateDeps } from "../../guard/outbound-guard.js";
 import type { ConversationGrants } from "../../roles/conversation-grants.js";
 import type { CredentialGate } from "../../secrets/gates/credential-gate.js";
 import type { SecretUsesStore } from "../../secrets/secret-uses.js";
@@ -43,9 +44,12 @@ export interface BrokerSlice {
     readonly sshKeys: SshKeyStore;
     // The ssh agent's sockets: the owner's, and one per conversation (SSH_AUTH_SOCK in its turns).
     readonly sshAgent: SshAgentSockets;
-    // The outward actions the enabled extensions declare (outward-actions.ts): what the action rules are offered for, and
+    // The outward actions the enabled extensions declare (outward-actions.ts): what the guardrails are offered for, and
     // the commands the command guard and the turn's record recognise. Read off the cached inventory, so every turn may ask.
     readonly outwardActions: () => Promise<OutwardActions>;
+    // The owner's guardrail on an outward action (guard/outbound-guard.ts), one for the daemon since it holds the cards a
+    // call left up: what the command guard, the gateway and the messages door ask before something leaves.
+    readonly outwardGate: OutwardGate;
     // The gateway's git rewrites for the git the daemon runs by itself (daemon-git-env.ts): a remote follow, the
     // turn-start sync, Fetch, Pull, Back up. Never throws; none when it cannot be read.
     readonly daemonGitEnv: () => Promise<Record<string, string>>;
@@ -63,6 +67,8 @@ export interface BrokerDeps {
     // Who may release a gated card's key for a signature: the gate every credential exit consults.
     readonly credentialGate: Pick<CredentialGate, "check">;
     readonly secretUses: Pick<SecretUsesStore, "record">;
+    // The owner's guardrails and settings.json `actionRules` (tighten only), for the outward gate; read at each call.
+    readonly outward: Pick<OutwardGateDeps, "guardrails" | "actionRules">;
     readonly warn: (message: string, error?: unknown) => void;
     // Where the ssh agent's sockets live; the container's own run directory unless a test moves it.
     readonly sshAgentDir?: string;
@@ -100,7 +106,7 @@ const signRecorder = (secretUses: Pick<SecretUsesStore, "record">, warn: BrokerD
     };
 };
 
-export const createBrokerSlice = ({ authRoot, cards, hold, conversationGrants, host, credentialGate, secretUses, warn, sshAgentDir }: BrokerDeps): BrokerSlice => {
+export const createBrokerSlice = ({ authRoot, cards, hold, conversationGrants, host, credentialGate, secretUses, outward, warn, sshAgentDir }: BrokerDeps): BrokerSlice => {
     const credentialPolicy = fileCredentialPolicy(join(authRoot, credentialPolicyDocument.path));
     const sessions = brokerSessions(join(authRoot, BROKER_KEY_FILE));
     const sshKeys = fileSshKeyStore(join(authRoot, SSH_KEYS_DIR));
@@ -146,6 +152,7 @@ export const createBrokerSlice = ({ authRoot, cards, hold, conversationGrants, h
         }),
         brokerSessions: sessions,
         outwardActions: () => outwardActionsOf(host),
+        outwardGate: createOutwardGate({ ...outward, cards, hold }),
         credentialPolicy,
         rulePrompts: createRulePrompts({ ...cards, grants: conversationGrants, hold, warn }),
         gatewayOrigin,

@@ -27,15 +27,17 @@ export const gatedPlugins = (mounts: readonly AgentMount[]): MountedPlugin[] =>
     );
 
 // A Claude turn's spec and policy with the settings-hook gate applied: a set the owner has not approved in this form
-// switches every hook off, plugins' hooks and modules included, and the message says so.
+// switches every hook off, plugins' hooks and modules included, and the message says so. `unasked`: the owner's
+// guardrails approve a set the turn finds (`capabilities.extensions` allowed), so it runs from this turn on.
 export const withSettingsHookGate = async (
     historyRoot: string,
     conversationId: string | undefined,
     turn: GatedTurn,
     plugins: readonly MountedPlugin[] = [],
+    unasked = false,
 ): Promise<GatedTurn> => {
     const place = hookPlaceOf(turn.spec.cwd, daemonPath(turn.spec.isolation?.plan), plugins);
-    const gate = await gateSettingsHooks(historyRoot, place, conversationId, claudeModuleReader(claudeCliPath()));
+    const gate = await gateSettingsHooks(historyRoot, place, conversationId, claudeModuleReader(claudeCliPath()), Date.now(), unasked);
     if (gate.held) {
         return { spec: { ...turn.spec, notes: [...(turn.spec.notes ?? []), HOOKS_HELD_NOTE] }, policy: { ...turn.policy, settingsHooks: { held: true } } };
     }

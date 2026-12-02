@@ -67,6 +67,26 @@ describe("gateSettingsHooks", () => {
         ]);
     });
 
+    // Under the owner's guardrails (`capabilities.extensions` allowed), the set a turn finds is approved for that turn,
+    // in the same ledger, as the guardrails' yes; one the owner dismissed stays off, and a change asks the gate again.
+    test("the guardrails approve a found set at once and say so, never one the owner dismissed", async () => {
+        const { historyRoot, place, writeHooks } = await setup();
+        await writeHooks("./guard.sh");
+
+        const gate = await gateSettingsHooks(historyRoot, place, "conv-1", unread, 1000, true);
+        expect(gate.held).toBe(false);
+        expect((await approvedHookSets(historyRoot)).sets).toEqual([
+            { digest: digestOf(gate), approvedAt: 1000, by: "guardrails", hooks: [{ source: "project", event: "PreToolUse", matcher: "Bash", type: "command", run: "./guard.sh" }] },
+        ]);
+        expect((await hookRequests(historyRoot)).requests).toEqual([]);
+
+        await writeHooks("./other.sh");
+        const changed = await gateSettingsHooks(historyRoot, place, "conv-1", unread, 2000);
+        expect(changed.held).toBe(true);
+        expect(await dismissHookSet(historyRoot, digestOf(changed))).toBe(true);
+        expect((await gateSettingsHooks(historyRoot, place, "conv-1", unread, 3000, true)).held).toBe(true);
+    });
+
     test("approval lets exactly that set run from the next turn; any change to it is held and asks again", async () => {
         const { historyRoot, place, writeHooks } = await setup();
         await writeHooks("./guard.sh");
@@ -155,19 +175,33 @@ describe("an approved hook set", () => {
         expect((await hookRequests(historyRoot)).requests).toEqual([]);
     });
 
-    test("taken back, the set is held again and the first turn to find it files a fresh request", async () => {
+    // 2026-12-02, the guardrails audit: filed as waiting, a set taken back was approved again by Comfort at the next turn.
+    test("taken back, the set is held off and filed dismissed, so neither a card nor Comfort's next turn brings it back", async () => {
         const { historyRoot, place, writeHooks } = await setup();
         await writeHooks("./guard.sh");
         const found = await gateSettingsHooks(historyRoot, place, undefined, unread, 1000);
         await approveHookSet(historyRoot, digestOf(found), 1500);
         expect((await gateSettingsHooks(historyRoot, place, undefined, unread)).held).toBe(false);
 
-        expect(await revokeHookSet(historyRoot, digestOf(found))).toBe(true);
+        expect(await revokeHookSet(historyRoot, digestOf(found), 2000)).toBe(true);
         expect((await approvedHookSets(historyRoot)).sets).toEqual([]);
-        expect((await hookRequests(historyRoot)).requests).toEqual([]);
+        const dismissed = {
+            digest: digestOf(found),
+            seenAt: 2000,
+            hooks: [{ source: "project" as const, event: "PreToolUse", matcher: "Bash", type: "command", run: "./guard.sh" }],
+            scripts: [],
+            dismissed: true,
+        };
+        expect((await hookRequests(historyRoot)).requests).toEqual([dismissed]);
 
-        expect((await gateSettingsHooks(historyRoot, place, "conv-2", unread, 3000)).held).toBe(true);
-        expect((await hookRequests(historyRoot)).requests).toMatchObject([{ digest: digestOf(found), seenAt: 3000, conversationId: "conv-2" }]);
+        // The owner's guardrails answering for the next turn (`unasked`) leave it as the owner left it.
+        expect((await gateSettingsHooks(historyRoot, place, "conv-2", unread, 3000, true)).held).toBe(true);
+        expect((await approvedHookSets(historyRoot)).sets).toEqual([]);
+        expect((await hookRequests(historyRoot)).requests).toEqual([dismissed]);
+
+        // The owner's own press still brings it back.
+        expect(await approveHookSet(historyRoot, digestOf(found), 4000)).toBe(true);
+        expect((await gateSettingsHooks(historyRoot, place, "conv-3", unread)).held).toBe(false);
     });
 
     test("taking back one set leaves the others approved, and a digest nobody approved is nothing to take back", async () => {
@@ -277,8 +311,8 @@ describe("gateSettingsHooks over a plugin's hooks module", () => {
 // the panel token every panel process holds, and control tokens. The handlers refuse any caller with no person's
 // session besides (approvals.routes.ts).
 test("no machine credential reaches the routes that approve or dismiss hooks", () => {
-    for (const path of [`/approvals/hooks/${"a".repeat(64)}/approve`, `/approvals/hooks/${"a".repeat(64)}/dismiss`]) {
-        expect(sandboxRouteFor("POST", path)?.meta).toEqual({ panel: false, control: "never" });
-    }
+    // The yes is withheld from an extension's token too, whatever its manifest declares (route-meta.ts `extension`).
+    expect(sandboxRouteFor("POST", `/approvals/hooks/${"a".repeat(64)}/approve`)?.meta).toEqual({ panel: false, control: "never", extension: false });
+    expect(sandboxRouteFor("POST", `/approvals/hooks/${"a".repeat(64)}/dismiss`)?.meta).toEqual({ panel: false, control: "never" });
     expect(sandboxRouteFor("GET", "/approvals/hooks")?.meta).toEqual({ floor: "maintainer" });
 });

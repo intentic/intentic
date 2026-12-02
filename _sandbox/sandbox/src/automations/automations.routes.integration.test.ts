@@ -10,6 +10,7 @@ import { call } from "@orpc/server";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
 import { fileDoorTokens } from "../auth/tokens/door-tokens.js";
 import type { Services } from "../composition.js";
+import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import type { OrpcContext } from "../app-env.js";
 import { testConfig } from "../env.config.testing.js";
 import { readWorkspaceFile } from "../workspace/files/workspace-files.js";
@@ -66,6 +67,7 @@ const catalogServices = (root: string, overrides: Partial<Services> = {}): Servi
         // Read by the cron half of upsert: "has a next run" is only answerable against a clock, so the route resolves
         // the zone the schedule would fire in before judging it.
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", { get: async () => SandboxSettingsSchema.parse({}) }),
+        guardrails: guardrailsAt(),
         config: { ...testConfig, extensionsDir: join(root, "extensions") },
         // Reached only once a write gets PAST the refusals: a stored automation has its door reconciled, and the
         // listener reconcile that follows it logs rather than throws.
@@ -82,6 +84,7 @@ const deniedServices = (root: string): Services =>
         sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
             get: async () => SandboxSettingsSchema.parse({ admission: { schedule: "deny" } }),
         }),
+        guardrails: guardrailsAt(),
         turnJournal: unstubbed<Services["turnJournal"]>("turnJournal", { recordFire: async () => {}, clearFire: async () => {} }),
     });
 

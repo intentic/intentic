@@ -31,6 +31,8 @@ jest.mock(`../agent-settings/behaviour/AgentDocumentSearch.vue`, () => stub(`Doc
 jest.mock(`../agent-settings/behaviour/AgentToolLoading.vue`, () => stub(`Tool loading`));
 jest.mock(`../agent-settings/behaviour/AgentClock.vue`, () => stub(`Clock`));
 jest.mock(`../agent-settings/behaviour/AgentNightHours.vue`, () => stub(`Night hours`));
+// It reads the guardrails' own route, which this suite does not serve, and is no category's group.
+jest.mock(`../agent-settings/behaviour/AgentProceed.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.mock(`../agent-settings/behaviour/AgentCodeSearch.vue`, () => stub(`Code search`));
 jest.mock(`../agent-settings/behaviour/AgentRepoChecks.vue`, () => stub(`Checks after edits`));
 jest.mock(`../agent-settings/behaviour/AgentCommandOutput.vue`, () => stub(`Command output`));

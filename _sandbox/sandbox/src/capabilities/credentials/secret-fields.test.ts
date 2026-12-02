@@ -182,7 +182,6 @@ const SAMPLES: Record<CapabilityKind, readonly Capability[]> = {
                 network: "eip155:8453",
                 address: "0x857b06519E91e3A54538791bDbb0E22373e36b66",
                 perPaymentMaxUsd: "1.00",
-                autoApproveUnderUsd: "0.25",
                 dailyCapUsd: "5.00",
                 allow: "api.example.com",
                 deny: "sketchy.example",

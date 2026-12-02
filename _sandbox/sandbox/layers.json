@@ -18,6 +18,7 @@
                 "roles",
                 "secrets",
                 "guard",
+                "guardrails",
                 "git",
                 "workspace",
                 "derived",

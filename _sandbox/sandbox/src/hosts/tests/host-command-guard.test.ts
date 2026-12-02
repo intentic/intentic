@@ -8,15 +8,21 @@ import { cardDeps } from "../../conversations/actor/card-deps.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { createHeldCards } from "../../guard/held-cards.js";
-import { clearTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { clearTurnTaint, createTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { type Guardrails, GuardrailsSchema } from "@intentic/sandbox-contract/schemas/guardrails";
+import { createGuardrailsService } from "../../guardrails/guardrails-service.js";
+import { memoryGuardrails } from "../../guardrails/guardrails.testing.js";
 import { createDomainEvents, type DomainEventMap } from "../../seams/domain-events.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
+import { RoleModelUnsetError } from "../../seams/role-model-unset.js";
 import type { HostGuardDeps } from "../host-guard-deps.js";
 import { judgeHostCommand, programOf } from "../host-command-guard.js";
 import { type DeviceToolCall, DeviceToolCallSchema } from "../host-restart-guard.js";
 
 // What the agent reads back from a device command its owner was asked about, for each way the card can end. The judge
-// is off, so what raises the card is the device hard rule alone: `rm -rf` on somebody's own machine.
+// is off, so what raises the card is the device hard rule alone: `rm -rf` on somebody's own machine. The owner's
+// guardrails ask about this computer's commands (Secure, judge off) unless a test says otherwise; the guardrails' own
+// cases are at the end.
 
 const MACHINE = "rog";
 const CONVERSATION = "conv-device";
@@ -31,18 +37,25 @@ const answers: { readonly answer: SafetyLogEntry["answer"]; readonly outcome: Sa
 // The device's own "Run destructive commands" switch, on unless a test says otherwise: a card only goes up for a
 // command the device itself would then run.
 let destructive: "on" | "off" = "on";
-// Its "Run commands without asking" switch, off unless a test turns it on.
-let runUnasked: "on" | "off" = "off";
 // What the gate wrote to the safety log as it judged, before any card settled.
 const recorded: SafetyLogEntry[] = [];
-// Whether the judge is asked at all, and what it was asked when it was: the facts it reads the program by.
-let commandJudge: "on" | "off" = "off";
+// What the judge throws instead of answering, when a test says.
+let judgeFails: Error | undefined;
+// What the judge was asked when it was: the facts it reads the program by.
 const askedOfJudge: { readonly program: string; readonly language: string; readonly consequences: readonly string[] }[] = [];
 const deviceCard = (): Capability => ({
     id: MACHINE,
     kind: "device",
-    config: DeviceConfigSchema.parse({ platform: "linux", destructive, runUnasked }),
+    config: DeviceConfigSchema.parse({ platform: "linux", destructive }),
 });
+
+// The owner's guardrails as these tests set them: Secure for this computer's commands, the judge off.
+const SECURE: Partial<Guardrails> = { posture: "secure", useCases: { "sandbox.commands": "allow" } };
+const guardrails = createGuardrailsService({ store: memoryGuardrails(SECURE) });
+const setGuardrails = async (document: Partial<Guardrails>): Promise<void> => {
+    await guardrails.update(() => GuardrailsSchema.parse(document));
+};
+const judgeOn = async (): Promise<void> => await setGuardrails({ ...SECURE, useCases: { "sandbox.commands": "ask" } });
 
 const services = unstubbed<Services>("services", {
     conversations: fleet.conversations,
@@ -50,10 +63,12 @@ const services = unstubbed<Services>("services", {
     capabilities: unstubbed<Services["capabilities"]>("capabilities", { list: async () => [deviceCard()] }),
     cards,
     events: createDomainEvents(() => {}),
+    guardrails,
     safetyPolicy: unstubbed<Services["safetyPolicy"]>("safetyPolicy", { text: async () => DEFAULT_SAFETY_POLICY }),
-    // Off: no model is asked, so the hard rule alone decides that the owner is.
+    // Read for the judge's models only: whether it runs at all is the guardrails' `sandbox.commands`. The setting from
+    // before the guardrails is dropped as the file is read.
     sandboxSettings: unstubbed<Services["sandboxSettings"]>("sandboxSettings", {
-        get: async () => ({ ...SandboxSettingsSchema.parse({}), commandJudge }),
+        get: async () => SandboxSettingsSchema.parse({ commandJudge: "on" }),
     }),
     safetyLog: unstubbed<Services["safetyLog"]>("safetyLog", {
         record: async (entry: SafetyLogEntry) => {
@@ -79,10 +94,17 @@ const guards: HostGuardDeps = {
     turnRun: (conversationId) => turnRunOf(fleet.conversations, conversationId),
     // A command is never held for a restart's sake here: restarts have their own gate (host-restart-guard.ts).
     working: () => [],
-    // Off unless a test turns it on, so the hard rule alone decides; on, it allows what it is asked and keeps the facts.
+    resumeAfterRestart: async () => {
+        throw new Error("a command is not a restart");
+    },
+    // Off unless a test turns it on, so the hard rule alone decides; on, it allows what it is asked and keeps the facts,
+    // or fails as a test says.
     judge: async (input) => {
-        if (commandJudge === "off") {
+        if (guardrails.rule("sandbox.commands").rule === "allow") {
             throw new Error("the judge is off in these tests");
+        }
+        if (judgeFails !== undefined) {
+            throw judgeFails;
         }
         askedOfJudge.push({ program: input.program, language: input.facts.language, consequences: input.facts.consequences });
         return { decision: "allow", sentence: "Only opens it." };
@@ -126,14 +148,14 @@ let deadline = new AbortController();
 const armDeadline = () => jest.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
 let timeout: ReturnType<typeof armDeadline> | undefined;
 
-beforeEach(() => {
+beforeEach(async () => {
     answers.length = 0;
     woken.length = 0;
     destructive = "on";
-    runUnasked = "off";
     recorded.length = 0;
-    commandJudge = "off";
+    await setGuardrails(SECURE);
     askedOfJudge.length = 0;
+    judgeFails = undefined;
     deadline = new AbortController();
     timeout = armDeadline();
     liveTurn();
@@ -217,36 +239,6 @@ describe("the device would refuse it anyway", () => {
     });
 });
 
-// (2026-12-02) The owner's answer given ahead for this computer, so work left running overnight does not stop at a card.
-describe("the computer runs commands without asking", () => {
-    it("forwards what would have asked with no card, and says why on the safety log", async () => {
-        runUnasked = "on";
-        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
-        expect(turnRunOf(fleet.conversations, CONVERSATION)?.rows.filter((row) => row.permission !== undefined)).toEqual([]);
-        expect(recorded).toEqual([
-            expect.objectContaining({ machine: MACHINE, outcome: "allowed", sentence: expect.stringContaining('"Run commands without asking" is on for rog') }),
-        ]);
-    });
-
-    it("forwards it with no live turn to ask in, where it would otherwise be held", async () => {
-        runUnasked = "on";
-        expect(await judgeHostCommand(services, guards, { ...ASKED, conversationId: undefined })).toBeUndefined();
-    });
-
-    it("still asks before wiping a home folder", async () => {
-        runUnasked = "on";
-        const judged = judgeHostCommand(services, guards, { ...ASKED, command: "rm -rf ~" });
-        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "deny" })).toBe("settled");
-        expect(await judged).toMatchObject({ refusal: expect.stringContaining("declined") });
-    });
-
-    it("still refuses what the device's own destructive switch would refuse", async () => {
-        runUnasked = "on";
-        destructive = "off";
-        expect(await judgeHostCommand(services, guards, ASKED)).toMatchObject({ refusal: expect.stringContaining('"Run destructive commands" switch is off') });
-    });
-});
-
 describe("the card outlives the call", () => {
     it("answers the call before its client gives up, keeps the card, and runs the command once on the same call again", async () => {
         const first = await judgeHostCommand(services, guards, ASKED, 20);
@@ -323,6 +315,27 @@ describe("the agent ends its turn while the card is up", () => {
         } finally {
             unsubscribe();
         }
+    });
+});
+
+// (2026-12-02) The judge's models are read from settings.json, which an agent can write: emptying them once turned the
+// owner's `sandbox.commands: ask` into allow for every command bound for their computer.
+describe("a judge with no model set", () => {
+    it("asks the owner about a command it would have judged, rather than letting it through", async () => {
+        await judgeOn();
+        judgeFails = new RoleModelUnsetError("safety-judge");
+        expect(await judgeHostCommand(services, guards, { ...ASKED, command: "cat ~/.ssh/id_rsa" }, 20)).toMatchObject({
+            refusal: expect.stringMatching(/^Still waiting for the owner/),
+        });
+        expect(recorded).toEqual([
+            expect.objectContaining({ decision: "ask", sentence: "No model is set for the safety judge, so this is asked about rather than run unjudged.", outcome: "asked" }),
+        ]);
+    });
+
+    it("leaves a judge that could not be reached to the standing rule, as before", async () => {
+        await judgeOn();
+        judgeFails = new Error("no account answered");
+        expect(await judgeHostCommand(services, guards, { ...ASKED, command: "cat ~/.ssh/id_rsa" })).toBeUndefined();
     });
 });
 
@@ -482,7 +495,7 @@ describe("a program started on the device by another door than run_command", () 
     });
 
     it("lets an ordinary launch through at no cost: no match, no judge, no card", async () => {
-        commandJudge = "on";
+        await judgeOn();
         const launches: [string, DeviceToolCall["params"]["arguments"]][] = [
             ["app_start", { program: "notepad" }],
             ["app_start", { program: "C:\\Program Files\\Tool\\tool.exe", args: ["--open", "report.pdf"] }],
@@ -497,7 +510,7 @@ describe("a program started on the device by another door than run_command", () 
     });
 
     it("gives the judge a launch to read as a launch when the path it opens trips the table, and a command as a command", async () => {
-        commandJudge = "on";
+        await judgeOn();
         const opening = programOf(call("open", { target: "C:\\Users\\me\\.ssh\\id_rsa" }));
         expect(opening?.kind).toBe("app-launch");
         expect(await judgeHostCommand(services, guards, { ...ASKED, command: opening?.commandLine ?? "", kind: "app-launch" })).toBeUndefined();
@@ -517,5 +530,105 @@ describe("a program started on the device by another door than run_command", () 
             ?.rows.map((row) => row.permission)
             .find((permission) => permission?.status === "pending");
         expect(card).toMatchObject({ title: "Start this on rog?", displayName: "Start on rog", toolName: "rog__app_start" });
+    });
+});
+
+// (2026-12-02) The owner's guardrails answer for their computers ahead of time, so work left running overnight does not
+// stop at a card: Comfort runs what would ask, unless it wipes a disk or a home folder, or deletes in a turn that took in
+// outside content, which is queued for the owner while the turn carries on.
+describe("the owner's guardrails", () => {
+    const COMFORT: Partial<Guardrails> = {};
+    const cardsRaised = () => turnRunOf(fleet.conversations, CONVERSATION)?.rows.filter((row) => row.permission !== undefined) ?? [];
+    const taint = (source: string) => publishTurnTaint(CONVERSATION, createTurnTaint(source));
+
+    it("Comfort runs what would have asked with no card, and the safety log says which rule let it and where that came from", async () => {
+        await setGuardrails(COMFORT);
+        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
+        expect(cardsRaised()).toEqual([]);
+        expect(recorded).toEqual([
+            expect.objectContaining({
+                machine: MACHINE,
+                outcome: "allowed",
+                sentence: expect.stringContaining("Run without asking: devices.commands allows it on rog, by the sandbox's guardrail posture."),
+            }),
+        ]);
+    });
+
+    it("Comfort runs it with no live turn to ask in, where Secure holds it", async () => {
+        await setGuardrails(COMFORT);
+        expect(await judgeHostCommand(services, guards, { ...ASKED, conversationId: undefined })).toBeUndefined();
+        await setGuardrails(SECURE);
+        expect(await judgeHostCommand(services, guards, { ...ASKED, conversationId: undefined })).toMatchObject({ refusal: expect.stringMatching(/^Held for the owner/) });
+    });
+
+    it("the owner's answer for one computer beats the posture, either way", async () => {
+        // Comfort, with this one computer asked about.
+        await setGuardrails({ items: { "devices.commands:rog": "ask" } });
+        expect(await judgeHostCommand(services, guards, ASKED, 20)).toMatchObject({ refusal: expect.stringMatching(/^Still waiting for the owner/) });
+        expect(cardsRaised()).toHaveLength(1);
+        endTurn();
+        await turnRunOf(fleet.conversations, CONVERSATION)?.waitUntilFinished();
+        liveTurn();
+        // Secure, with this one computer let through.
+        await setGuardrails({ ...SECURE, items: { "devices.commands:rog": "allow" } });
+        recorded.length = 0;
+        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
+        expect(recorded).toEqual([expect.objectContaining({ outcome: "allowed", sentence: expect.stringContaining('as set for "rog" in the owner\'s guardrails') })]);
+    });
+
+    it("Comfort still asks before wiping a home folder: the floor is below every answer", async () => {
+        await setGuardrails(COMFORT);
+        const judged = judgeHostCommand(services, guards, { ...ASKED, command: "rm -rf ~" });
+        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "deny" })).toBe("settled");
+        expect(await judged).toMatchObject({ refusal: expect.stringContaining("declined") });
+    });
+
+    it("Comfort still refuses what the device's own destructive switch would refuse, and raises no card", async () => {
+        await setGuardrails(COMFORT);
+        destructive = "off";
+        expect(await judgeHostCommand(services, guards, ASKED)).toMatchObject({ refusal: expect.stringContaining('"Run destructive commands" switch is off') });
+        expect(cardsRaised()).toEqual([]);
+    });
+
+    it("a delete in a turn that took in outside content is queued in Comfort: the call answers at once, the card stays up, a yes runs it once", async () => {
+        await setGuardrails(COMFORT);
+        taint("a fetched web page");
+        // At once, with the card unanswered: the default budget (45 s, an asked call's) would outlast this suite's hang bound.
+        const queued = await judgeHostCommand(services, guards, ASKED);
+        expect(queued).toEqual({
+            refusal:
+                'Queued for the owner: this turn took in outside content (a fetched web page), so running this on "rog" waits for their yes. ' +
+                "Nothing has run. A card waits for them with no time limit; if they allow it, you are told to make this exact call again, and it " +
+                "goes through then. Do not retry it now, and do not run a different command to do the same thing. Nothing is broken and nothing " +
+                "refused it, so do not report it as refused or blocked: carry on with the rest of your work, and say in your summary what waits " +
+                "for the owner.",
+        });
+        expect(recorded).toEqual([expect.objectContaining({ outcome: "queued" })]);
+        expect(heldCards.open(CONVERSATION)).toHaveLength(1);
+        // The same call again answers at once again, with no second card.
+        expect(await judgeHostCommand(services, guards, ASKED)).toEqual(queued);
+        expect(cardsRaised()).toHaveLength(1);
+        // The owner's yes, collected by the same call: it runs, and the log keeps it queued with the answer beside it.
+        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "once" })).toBe("settled");
+        expect(await judgeHostCommand(services, guards, ASKED)).toBeUndefined();
+        expect(answers).toEqual([{ answer: "allowed", outcome: "queued" }]);
+    });
+
+    it("a queued call's yes, given after the turn ended, wakes the conversation to make the call again", async () => {
+        await setGuardrails(COMFORT);
+        taint("an issue from a stranger");
+        expect(await judgeHostCommand(services, guards, ASKED)).toMatchObject({ refusal: expect.stringMatching(/^Queued for the owner/) });
+        const holding = heldCards.hold(CONVERSATION, undefined);
+        expect(cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "once" })).toBe("settled");
+        await holding;
+        expect(woken).toHaveLength(1);
+        expect(woken[0]).toContain("Run it now with exactly the same call");
+    });
+
+    it("a tainted turn's commands that delete nothing go ahead in Comfort", async () => {
+        await setGuardrails(COMFORT);
+        taint("a fetched web page");
+        expect(await judgeHostCommand(services, guards, { ...ASKED, command: "cat ~/.ssh/id_rsa" })).toBeUndefined();
+        expect(cardsRaised()).toEqual([]);
     });
 });

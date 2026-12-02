@@ -41,6 +41,8 @@ import { type ConversationEntry, notesDue, type TurnPremise, type TurnRuntime, p
 import { skillsUnseen, type TurnSkillCatalog, turnSkillCatalog } from "./turn-skills.js";
 import { runtimeRoute } from "../../../privacy/privacy-trust.js";
 import { proceedsWithoutAsking } from "./proceed.js";
+import { resolveGuardrail } from "@intentic/sandbox-contract/policy/guardrails/resolve";
+import type { GuardrailPosture, GuardrailRule } from "@intentic/sandbox-contract/schemas/guardrails";
 import { childNoteFor } from "../../subagents/starting/child-preamble.js";
 
 // Every read a turn is planned on, each timed under the `turn.plan.*` span diagnostics read and run beside the others
@@ -117,8 +119,10 @@ export interface AdmittedTurnFacts {
     // What checks the work (nothing here, CI after a push); present only on a turn that owes it.
     readonly landingChecksNote: TurnNote | undefined;
     readonly sessionStore: string;
-    // Whether its turns proceed without asking (decide/proceed.ts): its own answer, an ancestor's, or the sandbox's.
+    // Whether its turns proceed without asking (decide/proceed.ts): its own answer, an ancestor's, or the guardrails'.
     readonly proceed?: boolean;
+    // The owner's guardrail posture as the turn was planned (docs/architecture/guardrails.md), which its guidance says.
+    readonly posture?: GuardrailPosture;
     // Where a turn goes when the account its conversation remembers is blocked, or when the people it works for may not
     // run it where it was routed (account-reach.ts); absent is `keep`.
     readonly accountRoute?: ReachedRoute;
@@ -352,6 +356,7 @@ export type TurnFactsDeps = ServiceabilityDeps &
     | "privacyShield"
     | "sandboxSettings"
     | "workspace"
+    | "guardrails"
 > &
     Partial<Pick<Services, "inFlight">>;
 
@@ -377,6 +382,17 @@ const privacyRefusalOf = (services: Pick<Services, "privacyShield" | "perf">, ru
         services.privacyShield.refusal({ provider: runtime.provider, conversationId, route: runtimeRoute(runtime.provider, runtime.harness) }),
     );
 
+// The owner's guardrails as a turn reads them (docs/architecture/guardrails.md): the posture its guidance names, and what
+// `agents.questions` answers, from one read of the document. A read that fails leaves the posture unsaid and answers
+// from the service's snapshot, which until it has read anything is the stricter reading.
+const guardrailsOf = async (services: Pick<TurnFactsDeps, "guardrails">): Promise<{ readonly posture?: GuardrailPosture; readonly questions: GuardrailRule }> => {
+    // allow(silent-catch): the snapshot below answers, and the guidance names no posture it could not read.
+    const state = await services.guardrails.read().catch(() => undefined);
+    return state === undefined
+        ? { questions: services.guardrails.rule("agents.questions").rule }
+        : { posture: state.guardrails.posture, questions: resolveGuardrail(state.guardrails, "agents.questions").rule };
+};
+
 export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn, context: TurnContext): Promise<TurnFacts> => {
     // First, so a held turn costs no settings read, capability list, dependency probe or role load.
     // Work nobody is waiting on is held here until there is room; a child the budget already admitted is not judged again.
@@ -394,10 +410,11 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
     const runtime = turnRuntime(input, entry);
     // One read of the served model answers what the turn may compose, whether what it composed fits, and whether the
     // model may run a turn at all.
-    const [settings, served, privacyRefusal] = await Promise.all([
+    const [settings, served, privacyRefusal, guardrails] = await Promise.all([
         context.settings ?? services.perf.track("turn.plan.settings", {}, () => services.sandboxSettings.get()),
         services.perf.track("turn.plan.window", { provider: runtime.provider }, () => servedEndpointModel(services, runtime.provider, input.model)),
         privacyRefusalOf(services, runtime, input.conversationId),
+        services.perf.track("turn.plan.guardrails", {}, () => guardrailsOf(services)),
     ]);
     const declared = windowOf(served);
     const helperOnly = served?.row.helperOnly;
@@ -464,7 +481,8 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         landingChecksNote,
         ...treeReads(context, premise),
         sessionStore: services.agentWorktrees.sessionStore(entry),
-        proceed: proceedsWithoutAsking(settings, entry, (id) => services.agents.entry(id)),
+        proceed: proceedsWithoutAsking(guardrails.questions, entry, (id) => services.agents.entry(id)),
+        ...opt("posture", guardrails.posture),
         ...opt("accountRoute", accountRoute.kind === "keep" ? undefined : accountRoute),
     };
 };

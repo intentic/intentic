@@ -22,7 +22,8 @@ const USAGE = `instructions — keep a rule the owner stated, in an AGENTS.md ev
                           AGENTS.md: the workspace root's by default, a repository's with --file <repo>. --text - reads
                           the rule from stdin. Nothing is written until they approve; their yes appends it in their
                           own tree and commits that file on its own, and every conversation that starts there is
-                          told it from its next turn.
+                          told it from its next turn. Under the owner's Comfort guardrails (\`guardrails\`) their
+                          yes is given at once, without a card, so propose only what they meant.
 
 Use it when the owner states a lasting rule or preference about how work is done here ("from now on…", "always…",
 "never…", "remember…"), with --why quoting what they said. Never for an instruction about the task at hand, and never

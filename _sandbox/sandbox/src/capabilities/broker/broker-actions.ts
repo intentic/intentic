@@ -1,14 +1,14 @@
 import type { BrokerAction } from "@intentic/extension-manifest";
 import { parseJsonOr } from "@intentic/base/json";
 import { z } from "zod";
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
 import { ERROR_TAIL, type CallOutcome, type OutboundCall, refusalIn } from "../../activity/outbound.js";
-import { actionRefusal } from "../../guard/outbound-guard.js";
+import type { OutwardGate } from "../../guard/outbound-guard.js";
 import { opt } from "../../opt.js";
 import { pathMatches } from "./broker-rules.js";
 
 // The outward action one request through the credential gateway performs, read off the card's own declaration
-// (`broker.actions`): the gateway holds it to the owner's action rules before the credential is attached, and records
+// (`broker.actions`): the gateway asks the owner's guardrail on it (`outward.actions`, guard/outbound-guard.ts) before the
+// credential is attached, and records
 // it in Activity once it is answered, in the row shape the command sniffer writes (activity/outbound.ts). The gateway
 // sees the real method, path and body, whatever variable or quoting the command that sent it used, so this is where a
 // brokered send is recognised. A card that declares no actions is neither recorded nor held here.
@@ -28,8 +28,8 @@ export interface GatewayOutbound extends Partial<CallOutcome> {
 }
 
 export interface OutwardDeps {
-    // The owner's action rules (SandboxSettings.actionRules), read per request so a rule changed mid-turn binds at once.
-    readonly actionRules?: () => Promise<Readonly<Record<string, AdmissionRule>>>;
+    // The owner's guardrail on an outward action, asked per request so a change mid-turn binds at once; absent asks nothing.
+    readonly outward?: Pick<OutwardGate, "check">;
     readonly outbound?: (record: GatewayOutbound) => void;
     // Where a row that could not be put together is said, since the request it describes went on without it.
     readonly warn?: (message: string, error: Error) => void;
@@ -50,7 +50,8 @@ export interface OutwardRequestInput {
 }
 
 export interface OutwardRequest {
-    // The owner's rules' refusal (a deny's reason, a hold's redirect to the approvals queue), else undefined.
+    // The guardrail's refusal (never, a queued action, a declined card, the approvals queue where no card can go up), else
+    // undefined.
     readonly refusal: string | undefined;
     // The body to forward: the request's own, or one branch of it while the other is read for the row.
     readonly body: ReadableStream<Uint8Array> | null;
@@ -186,7 +187,8 @@ const messageIn = (text: string): string | undefined => {
 
 /**
  * The outward action one request performs, with the owner's verdict on it and the recorder for its answer; undefined
- * when the card declares no actions. A rule that cannot be read refuses, as every other unreadable policy here does.
+ * when the card declares no actions. A rule that cannot be read refuses, as every other unreadable policy here does
+ * (guard/outbound-guard.ts). A card the guardrail raises shows the method and path, never the query or the body.
  */
 export const outwardRequest = async (deps: OutwardDeps, input: OutwardRequestInput): Promise<OutwardRequest | undefined> => {
     if (input.actions === undefined || input.actions.length === 0) {
@@ -201,12 +203,15 @@ export const outwardRequest = async (deps: OutwardDeps, input: OutwardRequestInp
         endpoint: input.path,
         ...opt("channelId", after),
     };
-    let refusal: string | undefined;
-    try {
-        refusal = actionRefusal((await deps.actionRules?.()) ?? {}, base);
-    } catch {
-        refusal = "The owner's action rules could not be read, so this request was not sent. Do not retry: tell the owner.";
-    }
+    const verdict = await deps.outward?.check({
+        provider: base.provider,
+        type: base.type,
+        conversationId: input.conversationId,
+        call: `${input.method} ${input.path}`,
+        reads: declared === undefined || declared.read === true,
+        signal: input.request.signal,
+    });
+    const refusal = verdict?.allow === false ? verdict.reason : undefined;
     const type = input.request.headers.get("content-type") ?? "";
     const wantsBody = declared !== undefined && (declared.content !== undefined || (declared.channel !== undefined && "field" in declared.channel));
     let body = input.request.body;

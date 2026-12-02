@@ -9,14 +9,12 @@ import { type App, computed, createApp, defineComponent, h, nextTick, ref } from
 import { IconStub } from "@intentic/ui/testing";
 import * as vueRouterOriginal from "vue-router";
 import { RouterLinkStub } from "../../../testing/routerLinkStub";
+import { guardrailsFake } from "../../../testing/guardrailsFake";
 import { fakeSandboxRpc } from "../../../testing/sandboxRpcFake";
 
 // Import chain touches window.matchMedia (@intentic/ui useDevice) and window.env (environment.ts) at import time.
 
 const inventory = ref<SecretInventoryEntry[]>([]);
-// The page's switch over every guard: each guard deciding, until a test turns them all off.
-const hostMode = ref<`each` | `off`>(`each`);
-const setMode = { mutateAsync: jest.fn(), isPending: ref(false) };
 jest.mock(`../../../models/capabilities/useSecrets`, () => ({
     useSecretInventory: () => ({
         inventory,
@@ -25,7 +23,6 @@ jest.mock(`../../../models/capabilities/useSecrets`, () => ({
     }),
     useSecrets: () => ({ set: { mutateAsync: jest.fn() }, remove: { mutateAsync: jest.fn() } }),
     useSecretHosts: () => ({ setHosts: { mutateAsync: jest.fn() } }),
-    useSecretHostMode: () => ({ mode: hostMode, setMode }),
     useSecretPrograms: () => ({ programsFor: () => undefined, setPrograms: { mutateAsync: jest.fn() } }),
     useCredentialPolicy: () => ({ setPolicy: { mutateAsync: jest.fn() } }),
     // Nothing gated, and a reader who does not run secrets: keeps these cases about which rows show and how they're
@@ -41,6 +38,12 @@ jest.mock(`../../../models/capabilities/useSecrets`, () => ({
     }),
     reveal: jest.fn(),
 }));
+
+// The guardrails in Comfort with nothing set apart, read by a person who may not change them: the page's row over every
+// secret, and each open row's own, read as their answers.
+const guardrails = guardrailsFake();
+guardrails.canSet.value = false;
+jest.mock(`../../../models/sandbox/guardrails/useGuardrails`, () => ({ useGuardrails: () => guardrails.model() }));
 
 // No keyring anywhere unless a case gives the sandbox some: the view most sandboxes have.
 const keyrings = ref<SandboxKeyring[]>([]);

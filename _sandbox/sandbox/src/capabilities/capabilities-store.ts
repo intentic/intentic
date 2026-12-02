@@ -1,4 +1,4 @@
-import { type Capability, CapabilitySchema, type LinkConfig, type LocalModelConfig } from "@intentic/sandbox-contract/schemas/capabilities";
+import { type Capability, CapabilitySchema, type LinkConfig, type LocalModelConfig, type WalletConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { VAULTED } from "@intentic/sandbox-contract/policy/capability-secrets";
 import { isJsonObject, mapValue, retireEntries, transform } from "../store/evolution/conversions.js";
 import { defineDocument } from "../store/evolution/documents.js";
@@ -27,6 +27,12 @@ type LinkWithPurpose = {
     id: string;
     kind: "link";
     config: LinkConfig & { purpose: unknown };
+};
+
+type WalletWithBand = {
+    id: string;
+    kind: "wallet";
+    config: WalletConfig & { autoApproveUnderUsd: unknown };
 };
 
 export const capabilitiesDocument = defineDocument({
@@ -82,6 +88,17 @@ export const capabilitiesDocument = defineDocument({
         retireEntries(
             "retires a DevOps card, withdrawn with self-hosting",
             (entry): entry is { kind: "devops" } => isJsonObject(entry) && entry["kind"] === "devops",
+        ),
+        // 2026-12-02: a wallet's auto-approve band went with the guardrails (docs/architecture/guardrails.md): which
+        // payments go through unasked is the owner's guardrail for payments and its cap, kept off this agent-writable file.
+        transform(
+            "drops a wallet's auto-approve band, replaced by the payment cap in the owner's guardrails",
+            (entry): entry is WalletWithBand =>
+                entry["kind"] === "wallet" && isJsonObject(entry["config"]) && Object.hasOwn(entry["config"], "autoApproveUnderUsd"),
+            (entry) => {
+                const { autoApproveUnderUsd: _retired, ...config } = entry.config;
+                return { ...entry, config };
+            },
         ),
     ],
 });

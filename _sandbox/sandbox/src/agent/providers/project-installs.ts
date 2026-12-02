@@ -20,8 +20,9 @@ import { agentCommand, classifyImageInstalls, type ProjectInstall, projectInstal
 // writes the tree every conversation reads, and that one takes the heavy table's install lane, the lane the daemon's
 // own installs take (heavy-rules.cjs `dependency-install`), so two never run at once. What lasts is settled at the
 // land: the manifest and lockfile travel with the work, the review lists what it adds, and the reconciler installs it
-// in the main tree. The owner's `projectInstalls` setting only says whether a person is asked, and a person's "allow
-// for this conversation" is kept (roles/conversation-grants.ts), never held in memory only.
+// in the main tree. The owner's guardrail for `sandbox.installs` (turn-safety.ts, guardrails/guardrail-gates.ts) only
+// says whether a person is asked, and a person's "allow for this conversation" is kept (roles/conversation-grants.ts),
+// never held in memory only.
 
 const execFileAsync = promisify(execFile);
 
@@ -61,7 +62,7 @@ export interface ProjectInstallGate {
     readonly placement: InstallPlacement;
     // The workspace root as the agent names it, which the note's project names are relative to.
     readonly root: string;
-    // Absent reads as automatic, the shipped default.
+    // From the owner's guardrail for `sandbox.installs` (allow: automatic, ask, never). Absent reads as automatic.
     readonly mode: ProjectInstallMode | undefined;
     // The role's own authority (files write and a shell); without it nothing is asked, only refused.
     readonly canInstall: boolean;

@@ -9,6 +9,7 @@ import type {
 import type { RetentionSettings } from "@intentic/sandbox-contract/schemas/data-protection";
 import { type Words, wordsFor } from "./compliance-text.js";
 import type { ComplianceFacts } from "./facts.js";
+import { judgeModeIn } from "./report.js";
 
 // The three documents a data protection officer files before the sandbox handles anyone's data, as Markdown: the
 // record of processing activities entry (GDPR Art. 30), the data protection impact assessment draft (Art. 35) and the
@@ -123,7 +124,7 @@ const DETAILS_PL = new Map<Measure["id"], Detail>([
     ["member-roles", (_measure, { facts }) => `osób z dostępem: ${facts.members.total}, w tym gości: ${facts.members.guests}`],
     ["action-rules", heldDetail(true)],
     ["admission", heldDetail(true)],
-    ["command-judge", (_measure, { facts }) => `tryb: ${JUDGE_MODE_PL[facts.settings.commandJudge]}`],
+    ["command-judge", (_measure, { facts }) => `tryb: ${JUDGE_MODE_PL[judgeModeIn(facts)]}`],
     ["audit", auditDetail],
     ["retention", retentionDetail],
     ["agent-domain", (_measure, { facts }) => (facts.agentDomain === "unprivileged" ? "konto bez uprawnień" : "konto administratora (root)")],
@@ -135,7 +136,7 @@ const DETAILS_EN = new Map<Measure["id"], Detail>([
     ["member-roles", (_measure, { facts }) => `members: ${facts.members.total}, guests: ${facts.members.guests}`],
     ["action-rules", heldDetail(false)],
     ["admission", heldDetail(false)],
-    ["command-judge", (_measure, { facts }) => `mode: ${facts.settings.commandJudge}`],
+    ["command-judge", (_measure, { facts }) => `mode: ${judgeModeIn(facts)}`],
     ["audit", auditDetail],
     ["retention", retentionDetail],
     ["agent-domain", (_measure, { facts }) => (facts.agentDomain === "unprivileged" ? "unprivileged account" : "root")],

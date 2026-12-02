@@ -37,6 +37,14 @@ test("amends the card entry with how it was answered", async () => {
     expect(await safety.recent()).toMatchObject([{ at: 5, outcome: "refused", answer: "declined" }]);
 });
 
+// A call the owner's guardrails queued keeps reading as queued once answered, so the log tells it from one a turn waited on.
+test("amends a queued entry with the owner's answer, and it stays queued", async () => {
+    const { log: safety } = await log();
+    await safety.record(entry({ at: 6, decision: "ask", outcome: "queued" }));
+    await safety.answered(6, "allowed", "queued");
+    expect(await safety.recent()).toMatchObject([{ at: 6, outcome: "queued", answer: "allowed" }]);
+});
+
 // `Date.now()` repeats routinely within one turn; amending by timestamp alone would rewrite a neighbour as though the
 // owner had declined a command that actually ran.
 test("an answer amends only the card, never a neighbour judged in the same millisecond", async () => {

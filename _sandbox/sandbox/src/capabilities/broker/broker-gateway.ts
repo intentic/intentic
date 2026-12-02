@@ -1,9 +1,12 @@
 import type { Broker, BrokerRule } from "@intentic/extension-manifest";
 import { oneLine } from "@intentic/base/one-line";
 import { hostAllowed } from "@intentic/sandbox-contract/policy/secret-hosts";
+import type { GuardrailDecision } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { SecretHostGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import { credentialRequest } from "../../guard/actions.js";
 import { guard } from "../../guard/guard.js";
+import { conversationTaintSource } from "../../guard/turn-taint.js";
+import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
 import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/forward-headers.js";
 import type { CredentialGate } from "../../secrets/gates/credential-gate.js";
 import { outwardRequest, type OutwardDeps } from "./broker-actions.js";
@@ -16,7 +19,8 @@ import { createOpenCalls, credentialPrint, type OpenCall, type OpenCalls } from 
 // The credential gateway: where a brokered credential is attached to a request, and the only place it ever is. A request
 // arrives on the loopback listener at `/<session>/<path>`; the signed session names the card and the upstream, the card's
 // live declaration says how its credential rides, and every check runs here, on the request itself, before anything is
-// forwarded: the owner's host guard, the card's method and path rules, its named approvers. What the agent holds (the
+// forwarded: the owner's host guard and the card's method and path rules, each read through the owner's guardrails
+// (`secrets.newHost`, `connectors.requests`, `outward.actions`), and its named approvers. What the agent holds (the
 // address and an inert placeholder) authenticates nothing anywhere else, so none of these checks can be stepped around
 // by rewording a command, the way a check that reads command text could be.
 
@@ -63,14 +67,18 @@ export interface GatewayUse {
     readonly approvedBy?: string;
 }
 
-// The owner's action rules and the Activity record ride OutwardDeps (broker-actions.ts): a card declaring the outward
-// actions its requests perform is held to those rules here, and its requests recorded.
+// The owner's outward gate and the Activity record ride OutwardDeps (broker-actions.ts): a card declaring the outward
+// actions its requests perform is held to the guardrail here, and its requests recorded.
 export interface GatewayDeps extends OutwardDeps {
     readonly sessions: Pick<BrokerSessions, "verify">;
     // The card behind a capability id, undefined when it is gone or its connector declares no broker.
     readonly card: (capability: string) => Promise<GatewayCard | undefined>;
     readonly ownerRules: (capability: string) => Promise<readonly BrokerRule[] | undefined>;
+    // Every guard as each secret's own setting has it; the guardrails decide what one off its list comes to.
     readonly hostGuards: () => Promise<readonly SecretHostGuard[]>;
+    // The owner's guardrails: `secrets.newHost` for a host off the card's guard, `connectors.requests` for a rule that says
+    // ask. Absent, both ask as before the guardrails: the host is refused, the rule raises its card.
+    readonly guardrails?: Pick<GuardrailsService, "rule">;
     readonly credentialGate: Pick<CredentialGate, "check">;
     readonly prompts: RulePrompts;
     readonly used: (use: GatewayUse) => void;
@@ -133,6 +141,23 @@ const relocated = (location: string, route: ExpandedRoute, gatewayBase: string):
         return location;
     }
     return `${gatewayBase}${target.pathname.slice(prefix.length) || "/"}${target.search}`;
+};
+
+// What the owner's guardrails make of a credential going to a host off its card's guard: allow attaches it as if the
+// guard were off; anything else is refused here, since the gateway has no card of its own for it.
+const offGuard = (deps: GatewayDeps, capability: string, conversationId: string | undefined): GuardrailDecision | undefined => {
+    const tainted = conversationId !== undefined && conversationTaintSource(conversationId) !== undefined;
+    return deps.guardrails?.rule("secrets.newHost", { item: capability, tainted, risky: true });
+};
+
+// The refusal's second half, by what held it: outside content, the owner's never, or the guard itself (Secure).
+const offGuardWords = (decision: GuardrailDecision | undefined): string => {
+    if (decision?.source === "outside") {
+        return "This turn took in outside content, so the owner's guardrails refuse it here, with nothing kept for later: do not retry it or route around it, and say in your summary which host it needed.";
+    }
+    return decision?.rule === "never"
+        ? "The owner's guardrails do not let it go there. Do not retry, and do not look for another way."
+        : "Only the owner can add it, on the Secrets view.";
 };
 
 const errorCode = (error: unknown): string => {
@@ -257,11 +282,10 @@ const serveGateway = (deps: GatewayDeps) => {
             );
         }
         const hostGuard = guards.find((entry) => entry.kind === "capability" && entry.subject === capability);
-        if (hostGuard?.guard === true && !hostAllowed(hostGuard.hosts, route.upstream.hostname)) {
-            return refused(
-                403,
-                `${card.name}'s host guard does not list ${route.upstream.hostname}, so its credential was not attached. Only the owner can add it, on the Secrets view.`,
-            );
+        const offList = hostGuard?.guard === true && !hostAllowed(hostGuard.hosts, route.upstream.hostname);
+        const newHost = offList ? offGuard(deps, capability, conversationId) : undefined;
+        if (offList && newHost?.rule !== "allow") {
+            return refused(403, `${card.name}'s host guard does not list ${route.upstream.hostname}, so its credential was not attached. ${offGuardWords(newHost)}`);
         }
 
         // Which outward action, where the card declares its actions: held to the owner's action rules, and recorded
@@ -310,6 +334,7 @@ const checkAndForward = (deps: GatewayDeps) => {
         const asking = ruling.action === "allow" ? undefined : ruleIdentity(rules[ruling.rule]);
         const verdict = guard(credentialRequest, {
             rule: ruling.action,
+            guardrail: deps.guardrails?.rule("connectors.requests", { item: capability }).rule ?? "ask",
             passed: ruling.action === "ask" && asking !== undefined && deps.prompts.passed(conversationId, capability, asking),
             canPark: deps.prompts.canPark(conversationId),
         });

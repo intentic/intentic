@@ -5,15 +5,18 @@ import { DeviceScopesSchema } from "@intentic/sandbox-contract/schemas/capabilit
 import { type ProgramKind, type ProgramReading, programInCall } from "@intentic/sandbox-contract/policy/device-programs";
 import { roleLadder } from "@intentic/sandbox-contract/models/model-setups";
 import { raiseRequest } from "../guard/card-offers.js";
-import { RoleModelUnsetError } from "../seams/role-model-unset.js";
 import type { LiveRun } from "../conversations/actor/conversation-holdings.js";
 import type { Services } from "../composition.js";
 import { commandRun } from "../guard/actions.js";
+import { unjudgedVerdict } from "../guard/command-guard.js";
+import type { GuardrailDecision, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { type HeldAnswer, createHeldAsks } from "../guard/held-asks.js";
 import { wakeWords } from "../guard/held-cards.js";
+import { createQueuedAsks, queuedWords } from "../guard/queue/queued-asks.js";
 import { guard } from "../guard/guard.js";
 import { excerptProgram } from "../safety/safety-log.js";
-import { conversationTaintSource, conversationUnattended } from "../guard/turn-taint.js";
+import { conversationTaintSource, conversationUnattended, taintWords } from "../guard/turn-taint.js";
+import { guardrailSourceWords, judgeModeOf } from "../guardrails/guardrail-gates.js";
 import type { HostGuardDeps } from "./host-guard-deps.js";
 import type { DeviceToolCall } from "./host-restart-guard.js";
 import { ADMIN_SENTENCE, type AdminAsk, adminBarred, adminDescription, adminStillWaiting } from "./admin/host-admin-ask.js";
@@ -91,8 +94,10 @@ export const deviceScopesOf = async (services: Pick<Services, "capabilities" | "
 };
 
 // Cards still open (or answered and not yet collected) by the exact call that raised them, each held for its turn's
-// close until a call collects it (guard/held-asks.ts).
+// close until a call collects it (guard/held-asks.ts). A call the owner's guardrails queue keeps its card in a registry
+// of its own, so the same call again answers at once as the first did instead of waiting out an asked call's budget.
 const heldAsks = createHeldAsks<HostGateRefusal | undefined>();
+const queuedAsks = createQueuedAsks<HostGateRefusal | undefined>();
 const askKey = (machine: string, command: string, admin: boolean): string => `${machine}\u0000${admin ? "admin\u0000" : ""}${command}`;
 
 /**
@@ -104,8 +109,9 @@ const askKey = (machine: string, command: string, admin: boolean): string => `${
  */
 export const programOf = (call: DeviceToolCall): ProgramReading | undefined => programInCall(call.params.name, call.params.arguments ?? {});
 
-// The judge's verdict and setting used, read live (no turn here to snapshot). Reads the same commandJudge switch as the
-// sandbox gate; off means only that the daemon has no objection, the machine's scopes still decide.
+// The judge's verdict and setting used, read live (no turn here to snapshot). The judge runs as the owner's guardrail for
+// `sandbox.commands` says, the same answer the sandbox gate snapshots per turn (guardrails/guardrail-gates.ts); off means
+// only that the daemon has no objection, the machine's scopes and the guardrail for this computer still decide.
 const hostVerdict = async (
     services: Services,
     guards: HostGuardDeps,
@@ -119,8 +125,8 @@ const hostVerdict = async (
         readonly language: "bash" | "app launch";
     },
 ): Promise<{ readonly verdict: SafetyVerdict; readonly judging: CommandJudgeMode }> => {
-    const [policy, settings] = await Promise.all([services.safetyPolicy.text(), services.sandboxSettings.get()]);
-    const judging = settings.commandJudge;
+    const [policy, settings, judgeRule] = await Promise.all([services.safetyPolicy.text(), services.sandboxSettings.get(), services.guardrails.resolve("sandbox.commands")]);
+    const judging = judgeModeOf(judgeRule.rule);
     if (judging === "off") {
         return {
             judging,
@@ -142,14 +148,10 @@ const hostVerdict = async (
         },
         AbortSignal.timeout(JUDGE_DEADLINE_MS),
     ).catch(
-        // A judge that cannot run leaves the hard rule standing; the rest passes through to the machine's own scopes.
-        (error: unknown): SafetyVerdict => ({
-            decision: "allow",
-            sentence:
-                error instanceof RoleModelUnsetError
-                    ? `No model is set for the safety judge, so this was decided by the standing rule alone.`
-                    : `The safety judge could not be reached, so this was decided by the standing rule alone.`,
-        }),
+        // A judge that cannot be reached leaves the hard rule standing and the rest to the machine's own scopes. One with
+        // no model asks, as the sandbox's own gate does (guard/command-guard.ts): its models are in settings.json, which
+        // an agent can write, and emptying them once made the owner's ask into allow here too.
+        unjudgedVerdict,
     );
     return { verdict, judging };
 };
@@ -181,6 +183,9 @@ interface DeviceAsk {
     readonly admin: AdminAsk | undefined;
     // Whether the judge had something to say about it (a class matched): its sentence then leads the card.
     readonly judged: boolean;
+    // The owner's guardrails queued it (guard/queue/queued-asks.ts): the call already answered, and the card log and the safety
+    // log say queued rather than asked.
+    readonly queued: boolean;
 }
 
 // How a card ended: `answer` is what the call answers (undefined forwards the command, a refusal is what the agent
@@ -193,6 +198,8 @@ type DeviceAnswer = HeldAnswer<HostGateRefusal | undefined>;
 const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun, ended: AbortSignal, ask: DeviceAsk): Promise<DeviceAnswer> => {
     const answerNotRecorded = (error: unknown): void =>
         services.logger.warn({ err: error, machine: ask.machine }, "safety log: the owner's answer on a device command was not recorded");
+    // A queued call's row stays queued with the owner's answer beside it, so the log tells it from one the turn waited on.
+    const settledAs = (outcome: "allowed" | "refused"): "allowed" | "refused" | "queued" => (ask.queued ? "queued" : outcome);
     const answered = await raiseRequest(
         guards.cards,
         { conversationId: ask.conversationId, push: (event) => run.push(event) },
@@ -218,15 +225,16 @@ const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun,
             alwaysAsks: ask.hard,
             // The owner's own hard rule on their own machine: their devices hear of it even while they work elsewhere.
             insist: ask.hard,
+            queued: ask.queued,
             signal: ended,
         },
     );
     if (answered.decision === "unanswered") {
-        void services.safetyLog.answered(ask.at, "unanswered", "refused").catch(answerNotRecorded);
+        void services.safetyLog.answered(ask.at, "unanswered", settledAs("refused")).catch(answerNotRecorded);
         return { answer: refusal(unanswered(ask.machine)), outcome: { decision: "unanswered" } };
     }
     if (answered.decision === "declined") {
-        void services.safetyLog.answered(ask.at, "declined", "refused").catch(answerNotRecorded);
+        void services.safetyLog.answered(ask.at, "declined", settledAs("refused")).catch(answerNotRecorded);
         const feedback = answered.reply.feedback?.trim();
         return {
             answer: refusal(
@@ -235,7 +243,7 @@ const askOwner = async (services: Services, guards: HostGuardDeps, run: LiveRun,
             outcome: { decision: "declined", ...(feedback ? { feedback } : {}) },
         };
     }
-    void services.safetyLog.answered(ask.at, "allowed", "allowed").catch(answerNotRecorded);
+    void services.safetyLog.answered(ask.at, "allowed", settledAs("allowed")).catch(answerNotRecorded);
     return { answer: undefined, outcome: { decision: "approved" } };
 };
 
@@ -272,25 +280,158 @@ const asksEveryTime = (matches: ReturnType<typeof matchCommand>, admin: AdminAsk
 const barredAsAdmin = async (services: Services, machine: string, admin: AdminAsk | undefined): Promise<string | undefined> =>
     admin === undefined ? undefined : await adminBarred(machine, services.hostHub.state(machine).facts, async () => await deviceScopesOf(services, machine));
 
-// Whether the owner's "Run commands without asking" on this computer answers what would ask (schemas/capabilities.ts
-// `runUnasked`): never a run as administrator, nor wiping a disk or a home folder, which ask whatever stands. Read only
-// once a card would go up, so a command nothing holds costs no read.
-const answeredUnasked = async (services: Services, machine: string, matches: ReturnType<typeof matchCommand>, admin: AdminAsk | undefined): Promise<boolean> =>
-    admin === undefined &&
-    !matches.some((match) => match.live && match.commandClass === "system.destructive") &&
-    (await deviceScopesOf(services, machine))?.runUnasked === "on";
+/* WHAT THE OWNER'S GUARDRAILS ANSWER WHERE A DEVICE CALL WOULD ASK (docs/architecture/guardrails.md). Asked only once a
+   card would go up, so a command nothing holds costs nothing: `devices.commands`, or `devices.admin` for a run as
+   administrator (possible at all only where the device's own `admin` switch is on: adminBarred), for this computer by its
+   capability card. The floor is below every answer: wiping a disk or a home folder (`system.destructive`) asks every
+   time, and the device's own scopes ("Run destructive commands" off) refused before this was reached. In a turn that took
+   in outside content, a delete here (the device's hard-rule classes, what its destructive switch gates) is one of the
+   risky three, answered no looser than `outside.risky`, which Comfort queues. 2026-12-02: replaces the device's
+   "Run commands without asking" switch (`runUnasked`), removed the same day. */
+type DeviceRule = { readonly floor: true } | { readonly floor: false; readonly useCase: GuardrailUseCase; readonly decision: GuardrailDecision; readonly item: string };
 
-// What the safety log says beside the judge's sentence when that switch answered for the owner.
-const UNASKED = (machine: string): string => ` Run without asking: "Run commands without asking" is on for ${machine}.`;
+const deviceRule = (
+    services: Pick<Services, "guardrails" | "hosts">,
+    machine: string,
+    matches: ReturnType<typeof matchCommand>,
+    admin: AdminAsk | undefined,
+    conversationId: string | undefined,
+): DeviceRule => {
+    if (matches.some((match) => match.live && match.commandClass === "system.destructive")) {
+        return { floor: true };
+    }
+    const useCase: GuardrailUseCase = admin === undefined ? "devices.commands" : "devices.admin";
+    const item = services.hosts.cardFor(machine);
+    const deletes = matches.some((match) => match.live && hardRuleClasses(DEVICE).has(match.commandClass));
+    const tainted = conversationId !== undefined && conversationTaintSource(conversationId) !== undefined;
+    return { floor: false, useCase, item, decision: services.guardrails.rule(useCase, { item, tainted, risky: deletes }) };
+};
+
+// What the safety log says beside the judge's sentence when the guardrails answered for the owner: which use case, and
+// where its answer came from.
+const unaskedWords = (machine: string, rule: Extract<DeviceRule, { floor: false }>): string =>
+    ` Run without asking: ${rule.useCase} allows it on ${machine}, ${guardrailSourceWords(rule.decision, rule.item === machine ? `"${machine}"` : `"${machine}" (${rule.item})`)}.`;
+
+// Why a call is queued rather than run, as the agent reads it.
+const queuedBecause = (conversationId: string, decision: GuardrailDecision | undefined): string => {
+    const source = conversationTaintSource(conversationId);
+    return decision?.source !== "outside" && (decision !== undefined || source === undefined)
+        ? `the owner's guardrails hold it for them ${decision === undefined ? "" : guardrailSourceWords(decision)}`.trimEnd()
+        : `this turn took in outside content${source === undefined ? "" : ` (${taintWords(source)})`}`;
+};
+
+// What a queued call answers, at once: nothing ran, the card waits, the yes wakes the conversation.
+const queuedRefusal = (machine: string, kind: ProgramKind, admin: boolean, because: string): HostGateRefusal =>
+    refusal(
+        queuedWords({
+            because,
+            waiting: `${kind === "typed" ? "typing this" : admin ? "running this as administrator" : "running this"} on "${machine}"`,
+            notYet: kind === "typed" ? "Nothing has been typed" : "Nothing has run",
+            another: `${kind === "typed" ? "type" : "run"} a different command to do the same thing`,
+        }),
+    );
 
 // Writes one judged device command to the safety log, with how it came out.
 const recorder =
     (services: Services, at: number, entry: { readonly program: string; readonly classes: readonly CommandClass[]; readonly decision: SafetyVerdict["decision"]; readonly sentence: string; readonly machine: string }) =>
-    (outcome: "allowed" | "asked" | "refused", answer?: "allowed" | "declined"): void => {
+    (outcome: "allowed" | "asked" | "queued" | "refused", answer?: "allowed" | "declined"): void => {
         void services.safetyLog
             .record({ at, ...entry, classes: [...entry.classes], outcome, ...(answer === undefined ? {} : { answer }) })
             .catch((error: unknown) => services.logger.warn({ err: error, machine: entry.machine }, "safety log: a judged device command was not recorded"));
     };
+
+// One device command as the gate is handed it.
+interface HostCommandInput {
+    readonly machine: string;
+    readonly command: string;
+    readonly conversationId: string | undefined;
+    readonly kind: ProgramKind;
+    // Present on run_command's `admin: true`: asked every time, whatever the judge makes of the command.
+    readonly admin?: AdminAsk;
+}
+
+// The exact call within its conversation, as the asked registry and the queued one each hold it.
+const deviceCalls = (input: HostCommandInput, at: number, budgetMs: number) => {
+    const key = askKey(input.machine, input.command, input.admin !== undefined);
+    return {
+        asked: (id: string) => ({
+            conversationId: id,
+            key,
+            waiting: () => refusal(stillWaiting(input.machine, input.kind === "typed", input.admin !== undefined)),
+            budgetMs,
+            arrivedAt: at,
+        }),
+        queued: (id: string, decision: GuardrailDecision | undefined) => ({
+            conversationId: id,
+            key,
+            queued: () => queuedRefusal(input.machine, input.kind, input.admin !== undefined, queuedBecause(id, decision)),
+        }),
+    };
+};
+
+// A command the judge and the hard rule would ask about, with what the gate knows of it by then.
+interface WouldAsk {
+    readonly input: HostCommandInput;
+    readonly at: number;
+    readonly matches: ReturnType<typeof matchCommand>;
+    readonly verdict: SafetyVerdict;
+    readonly asksAlways: boolean;
+    readonly record: ReturnType<typeof recorder>;
+    readonly logged: Parameters<typeof recorder>[2];
+    readonly calls: ReturnType<typeof deviceCalls>;
+}
+
+// What happens to a command that would ask: the owner's guardrails for this computer answer first, live turn or not
+// (allowed, nobody is asked and the log says why); then a queued call answers at once with its card up, and an asked one
+// waits on its card as long as its budget lets it.
+const answerAsk = async (services: Services, guards: HostGuardDeps, ask: WouldAsk): Promise<HostGateRefusal | undefined> => {
+    const { input, verdict, record } = ask;
+    const { conversationId, machine, kind, admin } = input;
+    const rule = deviceRule(services, machine, ask.matches, admin, conversationId);
+    const answer = rule.floor ? "ask" : rule.decision.rule;
+    if (!rule.floor && answer === "allow") {
+        recorder(services, ask.at, { ...ask.logged, sentence: `${verdict.sentence}${unaskedWords(machine, rule)}` })("allowed");
+        return undefined;
+    }
+    if (answer === "never") {
+        record("refused");
+        return refusal(`Refused: ${verdict.sentence} Your owner's guardrails do not allow this on "${machine}". Do not retry, and do not look for another way to do it.`);
+    }
+    const run = conversationId === undefined ? undefined : guards.turnRun(conversationId);
+    if (conversationId === undefined || run === undefined || run.done) {
+        // The unaskable case: a detached call or an ended turn, with no stream left to draw a card in.
+        record("refused");
+        return refusal(
+            `Held for the owner: ${verdict.sentence} This call arrived outside a live turn, so there was nowhere to ask them. ` +
+                `Ask in chat before running it on "${machine}".`,
+        );
+    }
+    const asked: Omit<DeviceAsk, "queued"> = {
+        conversationId,
+        machine,
+        command: input.command,
+        sentence: verdict.sentence,
+        at: ask.at,
+        kind,
+        admin,
+        hard: ask.asksAlways,
+        judged: ask.matches.length > 0,
+    };
+    const card = (queued: boolean) => ({
+        raise: (ended: AbortSignal) => askOwner(services, guards, run, ended, { ...asked, queued }),
+        told: deviceWake(machine, input.command, kind === "typed", admin !== undefined),
+        held: guards.held,
+        finished: run.waitUntilFinished(),
+    });
+    // Queued: the card goes up as it would to ask, and the call answers at once so the turn carries on.
+    if (!rule.floor && answer === "queue") {
+        record("queued");
+        return queuedAsks.queue(ask.calls.queued(conversationId, rule.decision), card(true));
+    }
+    // Asked whoever started the turn: a card nobody has answered yet waits for the owner, it is not a refusal.
+    record("asked");
+    return heldAsks.ask(ask.calls.asked(conversationId), card(false));
+};
 
 // Judges one command headed for `machine`; undefined forwards it, a refusal answers the agent and never touches the
 // tunnel. No live turn means no judgment (forwarded): there's no card, taint bit or policy snapshot to use, and the
@@ -298,18 +439,11 @@ const recorder =
 export const judgeHostCommand = async (
     services: Services,
     guards: HostGuardDeps,
-    input: {
-        readonly machine: string;
-        readonly command: string;
-        readonly conversationId: string | undefined;
-        readonly kind: ProgramKind;
-        // Present on run_command's `admin: true`: asked every time, whatever the judge makes of the command.
-        readonly admin?: AdminAsk;
-    },
+    input: HostCommandInput,
     budgetMs: number = CALL_BUDGET_MS,
 ): Promise<HostGateRefusal | undefined> => {
     const at = Date.now();
-    const { kind, admin } = input;
+    const { kind, admin, conversationId } = input;
     const barred = await barredAsAdmin(services, input.machine, admin);
     if (barred !== undefined) {
         return refusal(barred);
@@ -322,16 +456,10 @@ export const judgeHostCommand = async (
     if (matches.length === 0 && admin === undefined) {
         return undefined;
     }
-    const conversationId = input.conversationId;
-    const call = (id: string) => ({
-        conversationId: id,
-        key: askKey(input.machine, input.command, admin !== undefined),
-        waiting: () => refusal(stillWaiting(input.machine, kind === "typed", admin !== undefined)),
-        budgetMs,
-        arrivedAt: at,
-    });
-    // The same call again, while its card is open or its answer uncollected: no second judge, no second card.
-    const open = conversationId === undefined ? undefined : heldAsks.reattach(call(conversationId));
+    const calls = deviceCalls(input, at, budgetMs);
+    // The same call again, while its card is open or its answer uncollected: no second judge, no second card. A queued
+    // one answers at once again, or with the owner's yes once they gave it.
+    const open = conversationId === undefined ? undefined : (heldAsks.reattach(calls.asked(conversationId)) ?? queuedAsks.reattach(calls.queued(conversationId, undefined)));
     if (open !== undefined) {
         return open;
     }
@@ -341,7 +469,6 @@ export const judgeHostCommand = async (
     if (gated.length > 0 && (await deviceScopesOf(services, input.machine))?.destructive === "off") {
         return refusal(switchedOff(input.machine, gated, kind === "typed"));
     }
-    const run = conversationId === undefined ? undefined : guards.turnRun(conversationId);
     const { verdict, judging } = await commandVerdict(services, guards, input, classes);
     // Only "on" lets the verdict decide; "off"/"watch" just log it, and the hard rule can only tighten the result.
     const enforced = judging === "on" ? verdict.decision : "allow";
@@ -361,28 +488,7 @@ export const judgeHostCommand = async (
         record("refused");
         return refusal(`Refused: ${verdict.sentence} Your owner's safety policy does not allow this on "${input.machine}". Do not retry.`);
     }
-    // The owner already answered for this computer, live turn or not: nobody is asked, and the log says why.
-    if (await answeredUnasked(services, input.machine, matches, admin)) {
-        recorder(services, at, { ...logged, sentence: `${verdict.sentence}${UNASKED(input.machine)}` })("allowed");
-        return undefined;
-    }
-    if (conversationId === undefined || run === undefined || run.done) {
-        // The unaskable case: a detached call or an ended turn, with no stream left to draw a card in.
-        record("refused");
-        return refusal(
-            `Held for the owner: ${verdict.sentence} This call arrived outside a live turn, so there was nowhere to ask them. ` +
-                `Ask in chat before running it on "${input.machine}".`,
-        );
-    }
-    // Asked whoever started the turn: a card nobody has answered yet waits for the owner, it is not a refusal.
-    record("asked");
-    const ask = { conversationId, machine: input.machine, command: input.command, sentence: verdict.sentence, at, kind, admin };
-    return heldAsks.ask(call(conversationId), {
-        raise: (ended) => askOwner(services, guards, run, ended, { ...ask, hard: asksAlways, judged: classes.length > 0 }),
-        told: deviceWake(input.machine, input.command, kind === "typed", admin !== undefined),
-        held: guards.held,
-        finished: run.waitUntilFinished(),
-    });
+    return await answerAsk(services, guards, { input, at, matches, verdict, asksAlways, record, logged, calls });
 };
 
 // What a turn woken by the card's late answer reads: what to repeat, exactly, or the owner's note on a decline.

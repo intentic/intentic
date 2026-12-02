@@ -1,78 +1,68 @@
 <script setup lang="ts">
-import type { AdmissionRule } from "@intentic/sandbox-contract/schemas/command-admission";
-import { InfoHint, Notice, Picker, Row, RowGroup, RowNote } from "@intentic/ui";
+import { RowGroup, Row } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { actionLabel, serviceName } from "../data-protection/dataProtection";
+import { groupTitle, ruleWord } from "../../../models/sandbox/guardrails/guardrailWords";
+import { useGuardrails } from "../../../models/sandbox/guardrails/useGuardrails";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
-import { actionRules, ruleOptions, type ServiceRow, serviceRows, withServiceRule } from "./outwardActions";
+import GuardrailItemPicker from "../../../parts/sandbox/GuardrailItemPicker.vue";
+import { actionLabel, serviceName } from "../data-protection/dataProtection";
+import GuardrailRow from "../../../parts/sandbox/GuardrailRow.vue";
+import { apartActions, outwardItems, type ServiceRow, serviceItem, serviceRows, settingsHolds } from "./outwardActions";
 import { useOutwardActions } from "./useOutwardActions";
-import { type Posture, postureOf, postures, withPosture } from "./spawnPosture";
 
-// What the agent may do out in the world without a person saying yes: start more agents, then one row per service an
-// enabled extension declares outward actions for (send a Discord message, upload to OneDrive). Ask first parks the
-// action in Approvals. A service's actions are set together, and when they were set apart (the preset holds each on its
-// own key) the row says how each stands rather than picking one. Starting subagents sat in Agent ▸ Tools, the rest had no
-// control outside the preset, until 2026-10-16.
+// Out in the world: what the agent does as the owner (a message, a post, an office act an extension declares), one row
+// per service under the use case's own row, each with an answer of its own or the use case's; then whether work a
+// stranger starts may run, and what happens to the risky three in a turn that read outside content. A service's answer is
+// the guardrails item `outward.actions:<service>.*`. Its actions set apart one by one (the agent's CLI can set one) are
+// said under it, and so is a stricter rule left in the workspace's settings, which still holds since it may only tighten.
 
 const t = useT();
-const { settings, patch, refusal } = useSandboxSettings();
+const { document } = useGuardrails();
+const { settings } = useSandboxSettings();
 const offered = useOutwardActions();
 
-const rules = computed(() => settings.value?.actionRules ?? {});
-const rows = computed(() => serviceRows(rules.value, offered.value));
-
-const posture = computed<Posture>(() => postureOf(rules.value));
-const setPosture = (next: Posture): void => patch({ actionRules: withPosture(rules.value, next) });
-const setRule = (row: ServiceRow, rule: AdmissionRule): void => patch({ actionRules: withServiceRule(rules.value, row, rule) });
+const legacy = computed(() => settings.value?.actionRules ?? {});
+const items = computed(() => outwardItems(document.value?.items ?? {}));
+const rows = computed(() => serviceRows(offered.value, [...Object.keys(items.value), ...Object.keys(legacy.value)]));
 
 const actionOf = (key: string): string => actionLabel(key.split(`.`).slice(1).join(`.`));
-const covers = (row: ServiceRow): string => row.keys.map(actionOf).join(` · `);
-// The line under a row whose actions differ, each with how it stands, in the words Data protection uses for the same rules.
-const mixedLine = (row: ServiceRow): string =>
-    actionRules(rules.value, row, offered.value)
-        .map(({ key, rule }) => `${actionOf(key)}: ${t(`sandbox.dataProtection.value.${rule}`)}`)
-        .join(` · `);
+const covers = (row: ServiceRow): string => (row.keys.length === 0 ? t(`sandbox.guardrails.actions.everyAction`) : row.keys.map(actionOf).join(` · `));
+const apartLine = (row: ServiceRow): string | undefined => {
+    const apart = apartActions(items.value, row);
+    return apart.length === 0
+        ? undefined
+        : t(`sandbox.guardrails.actions.apart`, { actions: apart.map(({ key, rule }) => `${actionOf(key)}: ${ruleWord(rule)}`).join(` · `) });
+};
+// In the words Data protection uses for the same rules.
+const holdsLine = (row: ServiceRow): string | undefined => {
+    const holds = settingsHolds(legacy.value, row);
+    return holds.length === 0
+        ? undefined
+        : t(`sandbox.guardrails.actions.settingsHold`, {
+              actions: holds.map(({ key, rule }) => `${key.endsWith(`.*`) ? covers(row) : actionOf(key)}: ${t(`sandbox.dataProtection.value.${rule}`)}`).join(` · `),
+          });
+};
 </script>
 
 <template>
-    <RowGroup data-setting="guardrails-outside-actions" :label="t(`sandbox.guardrails.actions.title`)">
-        <template #info>
-            <InfoHint :label="t(`sandbox.dataProtection.about`, { name: t(`sandbox.guardrails.actions.title`) })">
-                <span class="block text-xs text-content">{{ t(`sandbox.guardrails.actions.intro`) }}</span>
-            </InfoHint>
-        </template>
-        <Row icon="subagents" :title="t(`sandbox.agentSubagents.spawnSubagents`)" :description="t(`sandbox.agentSubagents.spawnedSubagentSpends`)">
+    <RowGroup data-setting="guardrails-world" :label="groupTitle(`world`)">
+        <GuardrailRow use-case="outward.actions" />
+        <Row v-for="row in rows" :key="row.service" icon="send" :title="serviceName(row.service)" :description="covers(row)" indent>
             <template #control>
-                <Picker
-                    :model-value="posture"
-                    :options="postures()"
-                    :disabled="settings === undefined"
-                    class="w-36 justify-between text-xs"
-                    :aria-label="t(`sandbox.agentSubagents.spawnSubagents`)"
-                    :header="t(`sandbox.agentSubagents.spawnSubagents`)"
-                    @update:model-value="(next: Posture | undefined) => next !== undefined && setPosture(next)"
+                <GuardrailItemPicker
+                    use-case="outward.actions"
+                    :item="serviceItem(row)"
+                    :from="t(`sandbox.guardrails.actions.allServices`)"
+                    :label="serviceName(row.service)"
                 />
             </template>
-        </Row>
-        <Row v-for="row in rows" :key="row.service" icon="send" :title="serviceName(row.service)" :description="covers(row)">
-            <template #control>
-                <Picker
-                    :model-value="row.rule"
-                    :options="ruleOptions()"
-                    :placeholder="t(`sandbox.guardrails.actions.mixed`)"
-                    :disabled="settings === undefined"
-                    class="w-36 justify-between text-xs"
-                    :aria-label="serviceName(row.service)"
-                    :header="serviceName(row.service)"
-                    @update:model-value="(next: AdmissionRule | undefined) => next !== undefined && setRule(row, next)"
-                />
-            </template>
-            <template v-if="row.rule === undefined" #below>
-                <p class="text-2xs text-muted">{{ mixedLine(row) }}</p>
+            <template v-if="apartLine(row) !== undefined || holdsLine(row) !== undefined" #below>
+                <p v-if="apartLine(row) !== undefined" class="text-2xs text-muted">{{ apartLine(row) }}</p>
+                <p v-if="holdsLine(row) !== undefined" class="text-2xs text-muted">{{ holdsLine(row) }}</p>
             </template>
         </Row>
-        <RowNote v-if="rows.length === 0" variant="empty">{{ t(`sandbox.guardrails.actions.noServices`) }}</RowNote>
-        <RowNote v-if="refusal !== undefined" variant="block"><Notice :of="refusal" /></RowNote>
+        <GuardrailRow use-case="outside.strangers" />
+        <GuardrailRow use-case="outside.risky" />
     </RowGroup>
 </template>

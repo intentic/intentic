@@ -26,6 +26,9 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     { path: "credential-gates.json", portability: "carry" },
     // Where each secret may be sent (secrets/guards/host-guards.ts).
     { path: "secret-hosts.json", portability: "carry" },
+    // (2026-12-02) What the sandbox stops for: the posture and the owner's answers per use case and per item (the daemon's
+    // guardrails/guardrails-store.ts). Carried: left behind, a Secure sandbox would arrive in Comfort, the loosest reading.
+    { path: "guardrails.json", portability: "carry" },
     // The privacy shield's policy: whether it masks, what it looks for, which providers it trusts.
     { path: "privacy-shield.json", portability: "carry" },
     // The execution boundary agents run in (workload/domain/agent-domain-policy.ts).
@@ -63,9 +66,6 @@ export const AUTH_STATE_FILES: readonly StateFile[] = [
     { path: "conversation-grants.json", portability: "identity" },
     // An approver's release of a gated credential for one conversation.
     { path: "credential-releases.json", portability: "identity" },
-    // (2026-12-02) Every host guard turned off at once (the daemon's secrets/guards/host-guards.ts): a loosening, so it is
-    // decided again on the target, where each secret's own guard decides until the owner says otherwise.
-    { path: "secret-host-mode.json", portability: "identity", note: "Turn every secret's host guard off again from Secrets, if you want that there." },
     // Programs a secret may be typed into unasked; unset, every typing asks.
     { path: "secret-programs.json", portability: "identity", note: "Allow programs to receive secrets again from Secrets." },
     // Per-card credential rules and raw delivery, the owner's widening of a connector's own rules.

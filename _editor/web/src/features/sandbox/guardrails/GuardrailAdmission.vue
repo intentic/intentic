@@ -6,9 +6,10 @@ import { computed } from "vue";
 import { useSandboxSettings } from "../../../models/sandbox/useSandboxSettings";
 import { ADMISSION_KEYS, type AdmissionKey, admissionOptions } from "./outwardActions";
 
-// Whether work started from outside may run at all, per kind of trigger (`settings.admission`): run, wait in Approvals,
-// or be refused. It composes with each automation's own "ask every time", and the stricter wins, so holding every
-// visitor's message needs no edit to each automation. Settable only through the public-office preset until 2026-10-16.
+// Whether work the owner's own setup starts may run at all, per kind of trigger (`settings.admission`): run, wait in
+// Approvals, or be refused. It composes with each automation's own "ask every time", and the stricter wins. Settable only
+// through the public-office preset until 2026-10-16. Work a stranger starts (a visitor, a bug report, a contact request)
+// left this group for the guardrails' `outside.strangers` on 2026-12-02, and its keys left settings.json.
 
 const t = useT();
 const { settings, patch, refusal } = useSandboxSettings();
@@ -35,7 +36,7 @@ const setRule = (key: AdmissionKey, rule: AdmissionRule): void => {
                     :model-value="admission?.[key]"
                     :options="admissionOptions(key)"
                     :disabled="admission === undefined"
-                    class="w-36 justify-between text-xs"
+                    class="w-52 justify-between text-xs"
                     :aria-label="t(`sandbox.guardrails.admission.${key}`)"
                     :header="t(`sandbox.guardrails.admission.${key}`)"
                     @update:model-value="(next: AdmissionRule | undefined) => next !== undefined && setRule(key, next)"

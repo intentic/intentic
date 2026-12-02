@@ -6,6 +6,7 @@ import { AT_REST_KEY_FILE_ENV } from "@intentic/sandbox-contract/schemas/data-pr
 import type { AgentDomainPolicy, SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import type { AnnounceState } from "@intentic/sandbox-contract/schemas/platform-link";
 import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import type { PrivacyProvider, PrivacyShieldPolicy } from "@intentic/sandbox-contract/schemas/privacy";
 import type { SecretHostGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import type { Services } from "../composition.js";
@@ -71,6 +72,8 @@ export interface MemberFacts {
 
 export interface ComplianceFacts {
     readonly settings: SandboxSettings;
+    // The owner's guardrails as the gates read them, an organisation's pins included (docs/architecture/guardrails.md).
+    readonly guardrails: Guardrails;
     // Every outward action the action rules can hold here (preset.ts publicOfficeActionKeys).
     readonly actionKeys: readonly string[];
     readonly privacy: PrivacyShieldPolicy;
@@ -180,6 +183,7 @@ const endpointsOf = (capabilities: readonly Capability[]): EndpointFact[] =>
 export type FactsServices = Pick<
     Services,
     | "sandboxSettings"
+    | "guardrails"
     | "privacyShield"
     | "capabilities"
     | "hostGuardsInForce"
@@ -199,11 +203,12 @@ export type FactsServices = Pick<
     Parameters<typeof providerReadiness>[0];
 
 export const gatherFacts = async (services: FactsServices): Promise<ComplianceFacts> => {
-    const [settings, status, capabilities, guards, gates, automations, channels, members, areas, domain, ready, outward, registry] = await Promise.all([
+    const [settings, guardrails, status, capabilities, guards, gates, automations, channels, members, areas, domain, ready, outward, registry] = await Promise.all([
         services.sandboxSettings.get(),
+        services.guardrails.read(),
         services.privacyShield.status(),
         services.capabilities.list(),
-        // As enforced: with the owner's mode off, no guard counts, whatever each one's own setting says.
+        // As enforced in a turn with no outside content: a guard the guardrails let go anywhere does not count.
         services.hostGuardsInForce(),
         services.credentialGates.list(),
         services.automations.list(),
@@ -225,6 +230,7 @@ export const gatherFacts = async (services: FactsServices): Promise<ComplianceFa
     const config = services.config;
     return {
         settings,
+        guardrails: guardrails.guardrails,
         actionKeys: publicOfficeActionKeys(outward.offered),
         privacy: status.policy,
         readers: status.readers,

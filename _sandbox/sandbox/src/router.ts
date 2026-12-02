@@ -30,6 +30,7 @@ import { createApprovalsRoutes } from "./approvals/approvals.routes.js";
 import { createExtensionsRoutes } from "./extensions/extensions.routes.js";
 import { createEndpointsRoutes } from "./endpoints/endpoints.routes.js";
 import { createGitRoutes } from "./git/git.routes.js";
+import { createGuardrailsRoutes } from "./guardrails/guardrails.routes.js";
 import { createDeviceSystemRoutes } from "./hosts/devices.routes.js";
 import { createRemoteRoutes } from "./hosts/remote/remote.routes.js";
 import { createAudioRoutes } from "./hosts/audio/audio-sessions.routes.js";
@@ -212,6 +213,8 @@ export const createRouter = (services: Services): SandboxRouter => ({
     areas: createAreasRoutes(services),
     endpoints: createEndpointsRoutes(services),
     git: createGitRoutes(services),
+    // What the sandbox stops for: the posture, and the owner's answers per use case and per item.
+    guardrails: createGuardrailsRoutes(services),
     history: createHistoryRoutes(services),
     workspace: {
         ...createWorkspaceRoutes(services),

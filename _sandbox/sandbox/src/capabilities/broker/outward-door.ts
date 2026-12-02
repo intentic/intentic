@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type CapabilityContribution, holdsUnruled } from "@intentic/extension-manifest";
+import type { CapabilityContribution } from "@intentic/extension-manifest";
 import type { ActivityEvent } from "@intentic/sandbox-contract/schemas/activity";
 import type { ActionApprovalSummary } from "@intentic/sandbox-contract/schemas/approvals";
 import type { OutwardActionVerdict } from "@intentic/sandbox-contract/schemas/outward-action";
@@ -8,15 +8,20 @@ import { ORPCError } from "@orpc/server";
 import { ERROR_TAIL } from "../../activity/outbound.js";
 import { outboundSend } from "../../guard/actions.js";
 import { guard } from "../../guard/guard.js";
+import { legacyActionRule, outwardRule } from "../../guard/outbound-guard.js";
+import { conversationTaintSource } from "../../guard/turn-taint.js";
+import type { GuardrailsService } from "../../guardrails/guardrails-service.js";
 import { opt } from "../../opt.js";
 
-// THE OWNER'S ACTION RULES FOR WHAT AN EXTENSION'S BACKEND SENDS WITH A CARD'S CREDENTIAL (2026-11-26). A card whose
+// THE OWNER'S GUARDRAIL ON WHAT AN EXTENSION'S BACKEND SENDS WITH A CARD'S CREDENTIAL (2026-11-26). A card whose
 // credential stays in its extension's backend (IMAP's and Microsoft 365's senders) never hands the agent anything to send
 // with, so the backend is the only place its send can happen, and it asks here first: this decides the rule, records the
 // action in Activity, and on a hold drafts the approvals-queue item that names the extension as its `performer`, which the
 // approvals executor hands to the backend only after it matched and spent a person's yes (approvals/approval-performers.ts).
-// The verdict is the one the command guard and the credential gateway give (guard/outbound-guard.ts); nothing of the
-// rule is the extension's. Before, each CLI read `actionRules` and the approval's status from workspace files the agent
+// The rule is the one the command guard and the credential gateway read (guard/outbound-guard.ts outwardRule: the owner's
+// guardrail for `outward.actions`, a stricter settings.json `actionRules` key, `outside.risky` in a turn that took in
+// outside content); nothing of it is the extension's. No card goes up here, so a queue or an ask is the approvals queue,
+// as a hold always was. Before, each CLI read `actionRules` and the approval's status from workspace files the agent
 // writes, while the card's password sat in the agent's environment.
 
 type CliSpec = Extract<CapabilityContribution, { kind: "cli" }>;
@@ -33,7 +38,9 @@ export interface DoorCard {
 
 export interface OutwardDoorDeps {
     readonly card: (id: string) => Promise<DoorCard | undefined>;
-    // SandboxSettings.actionRules as the daemon reads them, organisation pins applied.
+    // The owner's guardrails, and settings.json's actionRules as the daemon reads them, organisation pins applied, which
+    // may only tighten.
+    readonly guardrails: Pick<GuardrailsService, "rule">;
     readonly actionRules: () => Promise<Readonly<Record<string, AdmissionRule>>>;
     readonly propose: (item: ActionApprovalSummary) => Promise<void>;
     readonly record: (row: Omit<ActivityEvent, "id" | "at">) => Promise<void>;
@@ -63,22 +70,18 @@ export interface OutwardOutcome extends OutwardCall {
 
 interface Declared {
     readonly read: boolean;
-    readonly unruled: AdmissionRule | undefined;
 }
 
 // The action as the card declares it, for its tools (`commandActions`) or its gateway requests (`broker.actions`):
-// undefined when it declares no such action, so an extension asks only about what Guardrails offers a rule for. While no
-// rule names it, it comes to what its declarations say (`unruled`; the mail senders hold, as they always did).
+// undefined when it declares no such action, so an extension asks only about what Guardrails offers a rule for. A
+// declaration's `unruled: "hold"` is no longer read (guard/outbound-guard.ts says why).
 const declaredAction = (spec: CliSpec, action: string): Declared | undefined => {
     const commands = (spec.commandActions ?? []).filter((entry) => entry.action === action);
     const requests = (spec.broker?.actions ?? []).filter((entry) => entry.action === action);
     if (commands.length === 0 && requests.length === 0) {
         return undefined;
     }
-    return {
-        read: [...commands, ...requests].every((entry) => entry.read === true),
-        unruled: holdsUnruled(commands) ? "hold" : undefined,
-    };
+    return { read: [...commands, ...requests].every((entry) => entry.read === true) };
 };
 
 const resolve = async (deps: OutwardDoorDeps, caller: string, input: OutwardCall): Promise<{ card: DoorCard; declared: Declared }> => {
@@ -120,12 +123,12 @@ const approvalIdOf = (kind: string, uuid: string): string => `${kind.replaceAll(
  */
 export const askOutward = async (deps: OutwardDoorDeps, caller: string, input: OutwardAsk): Promise<OutwardActionVerdict> => {
     const { card, declared } = await resolve(deps, caller, input);
-    const verdict = guard(outboundSend, {
-        provider: card.spec.id,
-        type: input.action,
-        rules: await deps.actionRules(),
-        ...opt("unruled", declared.unruled),
-    });
+    const call = { provider: card.spec.id, type: input.action };
+    const tainted = input.conversationId !== undefined && conversationTaintSource(input.conversationId) !== undefined;
+    const rules = await deps.actionRules();
+    // An action that only reads is not the guardrail's (guard/outbound-guard.ts): only a settings.json rule written for it.
+    const rule = declared.read ? (legacyActionRule(rules, call) ?? "allow") : outwardRule(deps.guardrails, call, rules, tainted).rule;
+    const verdict = guard(outboundSend, { ...call, rule });
     if (verdict.effect === "allow") {
         return { verdict: "allow" };
     }

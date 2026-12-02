@@ -12,7 +12,7 @@ import { sandboxRpc } from "../../../client/sandbox/sandboxRpc";
 import { useSecretInventory } from "../../../models/capabilities/useSecrets";
 import { useKeyrings } from "../../capabilities/connect/secrets/useKeyrings";
 import OpenInPasswords from "./OpenInPasswords.vue";
-import SecretHostMode from "./SecretHostMode.vue";
+import GuardrailRow from "../../../parts/sandbox/GuardrailRow.vue";
 import SecretKeyrings from "./SecretKeyrings.vue";
 import SecretWantRow from "./SecretWantRow.vue";
 import { waitingWants } from "./secretWants";
@@ -218,9 +218,12 @@ const generateOne = async (): Promise<void> => {
                     />
                 </RowGroup>
 
-                <!-- One switch over every row's "Goes to" below, so a sandbox that should never stop over a secret is not set
-                     up a row at a time; out of the way while a filter looks for one secret. -->
-                <SecretHostMode v-if="!filtering" />
+                <!-- What a secret going off its "Goes to" list answers, for every row below at once (the guardrails'
+                     `secrets.newHost`, the same row Guardrails lists), so a sandbox that should never stop over a secret is not
+                     set up a row at a time; each row can still answer for itself. Out of the way while a filter looks for one. -->
+                <RowGroup v-if="!filtering" :label="t(`sandbox.sandboxSecrets.newHost.group`)" data-setting="secrets-new-host">
+                    <GuardrailRow use-case="secrets.newHost" :note="t(`sandbox.sandboxSecrets.newHost.note`)" />
+                </RowGroup>
 
                 <!-- The owner's own, then what their computers keep, then what connections hold. -->
                 <div class="flex flex-col gap-6">

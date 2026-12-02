@@ -26,6 +26,13 @@ export const ORG_SECTION_ROUTES = {
             "privacy.setPolicy",
             "privacy.forget",
             "safety.setPolicy",
+            // What the agent stops for (guardrails.contract.ts): an organisation that holds the agent's settings holds it.
+            "guardrails.setPosture",
+            "guardrails.setPaymentCap",
+            "guardrails.setUseCase",
+            "guardrails.clearUseCase",
+            "guardrails.setItem",
+            "guardrails.clearItem",
             "skills.save",
             "skills.remove",
         ],

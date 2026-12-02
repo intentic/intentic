@@ -54,13 +54,22 @@ export interface Answerer {
     // operator panel's token, an extension's) arrives there with nobody behind it. A kind whose yes changes one of the
     // owner's computers (host-power) asks for this instead. Absent: not vouched for, which such a kind reads as no.
     readonly maintainer?: true;
+    // (2026-12-02) The owner's guardrails, answering yes without a card where `capabilities.proposals` allows it
+    // (needs.ts `approveUnasked`): no person, so no email, and the record says whose yes it was (`byGuardrails`).
+    readonly guardrails?: true;
 }
 
 // What a person's answer did. `met` and `declined` settle the need; `working` is a yes still being carried out (a
 // connection's form open, an overlay approved but not built); `refused` leaves it waiting, with the reason.
 export type Answered =
     | ({ readonly status: "met" } & Met)
-    | { readonly status: "working"; readonly subject?: NeedSubject }
+    | {
+          readonly status: "working";
+          readonly subject?: NeedSubject;
+          // What the agent is told while the yes is still being carried out, where it asked in the same call (a yes the
+          // guardrails gave): what happens next, and that the answer reaches it by itself.
+          readonly note?: string;
+      }
     | { readonly status: "declined"; readonly result: string }
     | { readonly refused: string };
 

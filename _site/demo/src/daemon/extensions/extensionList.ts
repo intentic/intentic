@@ -21,6 +21,7 @@ const SHIPPED_MANIFESTS = import.meta.glob<ExtensionSummary["manifest"]>(
         "../../../../../_extensions/telegram/intentic-extension.json",
         "../../../../../_extensions/whatsapp/intentic-extension.json",
         "../../../../../_extensions/onlyoffice/intentic-extension.json",
+        "../../../../../_extensions/devices/intentic-extension.json",
     ],
     { eager: true, import: "default" },
 );
@@ -88,6 +89,9 @@ const CONNECTOR_EXTENSIONS: Omit<ExtensionSummary, "enabled">[] = [
     ...shipped(`whatsapp`, `7c51e0a`),
     // A settings form with a choice that explains each option and a switch, as the Installed page draws them.
     ...shipped(`onlyoffice`, `2e8d5f1`),
+    // The Windows and Linux computer cards, so the owner's PC and the build server (fixture/sandbox.ts) open as the card
+    // a person edits, with its switches and the guardrails' answers set for that one computer.
+    ...shipped(`devices`, `a41c7e3`),
 ];
 
 // One extension installed from a community repository rather than shipped: the storefront kit whose product-copy skill

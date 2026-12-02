@@ -219,7 +219,7 @@ const send = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>): Prom
     }
     // Only an agent's send is the guard's: a person's own, from the editor, is theirs.
     const turn = asker.kind === "turn" && row !== undefined && mayUse(asker, row.scope) ? { asker, row } : undefined;
-    const refused = turn === undefined ? undefined : await deps.guard.refusal();
+    const refused = turn === undefined ? undefined : await deps.guard.refusal(turn.asker.conversationId, turn.row.address, input.data.text);
     if (turn !== undefined && refused !== undefined) {
         deps.guard.record(turn.asker, turn.row, input.data.text, refused);
         return c.json({ state: "refused", reason: refused });
@@ -269,6 +269,6 @@ const takeFiles = async (s2s: S2s, deps: MessagesRouteDeps, c: Context<AppEnv>, 
 };
 
 export const s2sMessagesRawRoutes = defineRawRoutes(
-    (services: Pick<Services, "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "areas" | "files" | "sandboxSettings" | "activity" | "logger">) =>
+    (services: Pick<Services, "s2s" | "agents" | "ownerEmail" | "members" | "workspace" | "areas" | "files" | "outwardGate" | "activity" | "logger">) =>
         messagesRoutesOf(services.s2s, { askers: askerDepsOf(services), guard: sendGuardOf(services), take: services }),
 );

@@ -21,4 +21,9 @@ export interface HostGuardDeps {
     readonly working: (except: string | undefined) => readonly string[];
     /** The safety judge's verdict on one program (agent/tools/command-judge.ts). */
     readonly judge: (input: Parameters<typeof judgeCommand>[2], signal: AbortSignal) => Promise<SafetyVerdict>;
+    /**
+     * Asks the next boot to run again the turns the coming restart cuts, whatever autoResumeOnRestart says
+     * (system/restart-resume.ts): a restart the owner's guardrails let through unasked resumes what it stopped.
+     */
+    readonly resumeAfterRestart: (at: number) => Promise<void>;
 }

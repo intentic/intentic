@@ -19,7 +19,7 @@ export const vendorTurnGate = (
         ...opt("unattended", policy.unattended),
         ...opt("outsideWake", policy.outsideWake),
         ...opt("rulebook", policy.rulebook),
-        ...opt("actionRules", policy.actionRules),
+        ...opt("outward", hooks.outward),
         ...opt("outwardCommands", policy.outwardCommands),
         ...opt("judge", hooks.judge),
         ...opt("log", hooks.logSafety),

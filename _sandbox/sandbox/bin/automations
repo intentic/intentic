@@ -21,7 +21,8 @@ const USAGE = `automations — what this sandbox runs on its own, and how to ask
                                   CI run): each listener's provider id, its events, and whether it names senders
   automations propose <id> <source | --guard '<cmd>' | --webhook> --prompt "…" --why "…" [options]
                                   ask the owner, on a card in this chat, to switch on a watch; nothing runs until they
-                                  approve it, and the card shows what its check sees today
+                                  approve it, and the card shows what its check sees today (under the owner's Comfort
+                                  guardrails, \`guardrails\`, it is switched on at once, without a card)
   automations propose <id> --on <provider> --model <provider>/<model> --prompt "…" --why "…" [options]
                                   ask the owner to switch on an automation that starts an agent whenever its source
                                   delivers something (new Gmail, a Slack message): no script and no schedule of yours,

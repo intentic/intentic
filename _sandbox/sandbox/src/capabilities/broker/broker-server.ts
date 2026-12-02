@@ -93,12 +93,13 @@ export const startCredentialGateway = async (
         sessions: services.brokerSessions,
         card: gatewayCard(services),
         ownerRules: async (capability) => (await services.credentialPolicy.of(capability)).rules,
-        // As enforced: the owner's mode over every guard turns this card's off too.
-        hostGuards: services.hostGuardsInForce,
+        // As stored: the gateway weighs a host off the card's guard against the guardrails itself, outside content included.
+        hostGuards: services.hostGuards,
+        guardrails: services.guardrails,
         credentialGate: services.credentialGate,
         prompts: services.rulePrompts,
         used: useRecorder(services),
-        actionRules: async () => (await services.sandboxSettings.get()).actionRules,
+        outward: services.outwardGate,
         outbound: outboundRecorder(services, runningTurn),
         warn: (message, error) => services.logger.warn({ err: error }, message),
         reaches: async (conversationId, capability) => reachAllows(await services.credentialReach(conversationId), "capability", capability),

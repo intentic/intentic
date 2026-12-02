@@ -25,6 +25,7 @@ import { endpointsContract } from "./contracts/endpoints.contract.js";
 import { exitContract } from "./contracts/exit.contract.js";
 import { extensionsContract } from "./contracts/extensions.contract.js";
 import { gitContract } from "./contracts/git.contract.js";
+import { guardrailsContract } from "./contracts/guardrails.contract.js";
 import { historyContract } from "./contracts/history.contract.js";
 import { hubContract } from "./contracts/hub.contract.js";
 import { logsContract } from "./contracts/logs.contract.js";
@@ -88,6 +89,7 @@ export const sandboxContract: {
     exit: typeof exitContract;
     extensions: typeof extensionsContract;
     git: typeof gitContract;
+    guardrails: typeof guardrailsContract;
     history: typeof historyContract;
     hub: typeof hubContract;
     logs: typeof logsContract;
@@ -145,6 +147,7 @@ export const sandboxContract: {
     exit: exitContract,
     extensions: extensionsContract,
     git: gitContract,
+    guardrails: guardrailsContract,
     history: historyContract,
     hub: hubContract,
     logs: logsContract,

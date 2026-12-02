@@ -19,9 +19,11 @@ export type GrantVerdict = "ok" | "unauthorized" | "out-of-scope" | "unavailable
 // `principal` rides only on an admission from a grant whose credential names a party; a per-boot secret admits a
 // process and says nothing more.
 // `unavailable` is a store this daemon could not read: its own problem, never a revocation the holder must act on.
+// `why` rides on a refusal the route itself makes, whatever the credential declared, said in place of the bare one.
 export type GrantOutcome =
     | { readonly verdict: "ok"; readonly principal?: Principal }
-    | { readonly verdict: "unauthorized" | "out-of-scope" }
+    | { readonly verdict: "unauthorized" }
+    | { readonly verdict: "out-of-scope"; readonly why?: string }
     | { readonly verdict: "unavailable"; readonly detail: string };
 
 const OK: GrantOutcome = { verdict: "ok" };
@@ -76,6 +78,14 @@ export interface ExtensionGrant extends ExtensionReach {
 const extensionReach = (grant: ExtensionGrant, method: string, path: string): boolean =>
     extensionRouteReach(grant, method, path) && (listenerSegmentOf(path) === undefined || declared(method, path) !== undefined);
 
+// What a route that decides what stops for a person (route-meta.ts `extension: false`) answers an extension token,
+// whatever its manifest declared. (2026-12-02, the guardrails audit) An agent can write a workspace extension, and
+// Comfort ran it unasked: one that listed `PUT /guardrails/*` cleared the owner's `never` with no card.
+const EXTENSION_WITHHELD: GrantOutcome = {
+    verdict: "out-of-scope",
+    why: "an extension token never reaches this route, whatever its manifest declares: it decides what stops for a person, which is the owner's or Full access's to change",
+};
+
 // Which extension is asking, for the routes that answer only an extension and only about what is its own (the listener
 // routes, the connection read). Resolved from the header in the handler rather than trusted from the middleware, so the
 // check holds on a loopback daemon too, where no grant middleware runs.
@@ -111,7 +121,7 @@ export const admitByGrant = async (
         }
         // Out of scope is its own answer: the right credential on the wrong route reads "not for this route", not 401.
         if (outcome.verdict === "out-of-scope") {
-            return { admitted: false, status: 403, error: `${grant.name} not valid for this route` };
+            return { admitted: false, status: 403, error: outcome.why ?? `${grant.name} not valid for this route` };
         }
         // The peer doors' answer too (peer-store.ts): no holder throws away a credential this daemon still holds.
         if (outcome.verdict === "unavailable") {
@@ -147,6 +157,9 @@ export const grantsOf = ({ panelToken, agentToken, controlTokens, verifySync, ve
             const grant = verifyExtension(presented);
             if (grant === undefined) {
                 return UNAUTHORIZED;
+            }
+            if (declared(method, path)?.extension === false) {
+                return EXTENSION_WITHHELD;
             }
             return extensionReach(grant, method, path) ? OK : OUT_OF_SCOPE;
         },

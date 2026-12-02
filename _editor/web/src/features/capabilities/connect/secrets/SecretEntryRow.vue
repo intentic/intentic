@@ -9,6 +9,7 @@ import SecretCredentialPolicy from "./SecretCredentialPolicy.vue";
 import SecretDevicePanel from "./SecretDevicePanel.vue";
 import SecretFact from "./SecretFact.vue";
 import SecretHostsEditor from "./SecretHostsEditor.vue";
+import SecretNewHostRule from "./SecretNewHostRule.vue";
 import SecretProgramsEditor from "./SecretProgramsEditor.vue";
 import SecretTooShort from "./SecretTooShort.vue";
 import SecretValue from "./SecretValue.vue";
@@ -285,6 +286,11 @@ const ACTION = ui.iconButton({ tone: `subtle` }, `disabled:opacity-40`);
                 >
                     <SecretApproval :row="row" />
                     <SecretHostsEditor v-if="!row.mountedForTurn && !onComputer" :row="row" />
+                    <SecretNewHostRule
+                        v-if="!row.mountedForTurn && !onComputer && row.entry.hosts?.guard === true"
+                        :item="row.gateSubject"
+                        :name="row.entry.key"
+                    />
                     <SecretProgramsEditor v-if="row.programsHere" :row="row" />
                     <SecretDevicePanel v-if="onComputer" :row="row" part="rules" />
                     <SecretCredentialPolicy :row="row" />

@@ -2,15 +2,12 @@ import { hostPresets, localModelMemorySummary, matchHostPreset, walletPolicySumm
 
 /* The sentences the forms say back. Each is the actual thing being agreed to, so what it claims is pinned. */
 
-test(`says the wallet policy the numbers add up to`, () => {
-    expect(walletPolicySummary({ perPaymentMaxUsd: `1.00`, dailyCapUsd: `5.00`, autoApproveUnderUsd: `0` })).toBe(
-        `Every payment asks you in chat first · at most $1.00 each · $5.00 a day.`,
-    );
-    expect(walletPolicySummary({ perPaymentMaxUsd: `2.50`, dailyCapUsd: `20`, autoApproveUnderUsd: `0.10` })).toBe(
-        `Payments under $0.10 go through on their own, the rest ask you first · at most $2.50 each · $20.00 a day.`,
-    );
+// Which payments ask is the owner's guardrail for payments, never the card's, so the sentence names only the ceilings.
+test(`says the wallet ceilings the numbers add up to`, () => {
+    expect(walletPolicySummary({ perPaymentMaxUsd: `1.00`, dailyCapUsd: `5.00` })).toBe(`At most $1.00 each · $5.00 a day.`);
+    expect(walletPolicySummary({ perPaymentMaxUsd: `2.50`, dailyCapUsd: `20` })).toBe(`At most $2.50 each · $20.00 a day.`);
     // A number that does not parse produces no sentence rather than a wrong one.
-    expect(walletPolicySummary({ perPaymentMaxUsd: `a lot`, dailyCapUsd: `5`, autoApproveUnderUsd: `0` })).toBeUndefined();
+    expect(walletPolicySummary({ perPaymentMaxUsd: `a lot`, dailyCapUsd: `5` })).toBeUndefined();
 });
 
 test(`matches the switches back to the preset they spell`, () => {

@@ -64,3 +64,15 @@ test("pinning a default fills absent discriminants and preserves each existing v
     const conversion = pinDefault("kind", "report");
     expect(holds<Same<ApplyConversion<Old, typeof conversion>, Report | Drop>>()).toBeUndefined();
 });
+
+// A run of drops at one place is replayed as one step (MergedDrops), which keeps a long carried history under the
+// compiler's depth: the shape it leaves has to be the one dropping each key in turn leaves.
+test("a run of drops, at the top or at one place below it, leaves what dropping each key in turn leaves", () => {
+    type Before = { a?: number; b?: string; keep: boolean; nested: { x?: number; y?: number; z: string }; other: { y?: number; w: string } };
+    const run = defineDocument({
+        path: "evolution/run.json",
+        schema: settingsSchema,
+        history: [drop("a"), drop("b"), at("nested", drop("x")), at("nested", drop("y")), at("other", drop("y")), rename("keep", "kept")],
+    });
+    expect(holds<Same<Converted<Before, typeof run>, { kept: boolean; nested: { z: string }; other: { w: string } }>>()).toBeUndefined();
+});

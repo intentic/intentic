@@ -68,7 +68,7 @@ import { AFTER_SKIPPED, afterDue, afterMoved, afterRefusal, afterSummary, resetA
 import { CHILDREN, childResultOf, closeUnstarted, keepChild, PERSON_RUNS, refundReservedSeat, SEAT_LINE, SEATS, settleChild } from "./child-records.js";
 import { ALL_CHILDREN, cancelChild, endUnstarted } from "./family/child-cancel.js";
 import { haltOf, liftHalt, liftHaltOnStart } from "../../conversations/actor/conversation-halt.js";
-import { type Admission, admit, askOwner, HELD_MOVES, labelOf, notYet, refusedByRules, restoredStartAnswer, TURN_GRANTS, unanswerableWhy, unmovable } from "./child-gates.js";
+import { type Admission, admit, askOwner, HELD_MOVES, labelOf, notYet, parentTaint, refusedByRules, restoredStartAnswer, TURN_GRANTS, unanswerableWhy, unmovable } from "./child-gates.js";
 import { ROSTER } from "../../conversations/actor/subagent-roster.js";
 import { spawnCheckoutCostNote } from "./starting/spawn-checkout-note.js";
 import { quietLaneSpawnNote } from "./quiet-lane-words.js";
@@ -201,6 +201,9 @@ export interface ChildRecord {
     // Turns of it its parent paid a seat for (its start and every follow-up), which a restart counts back into the
     // parent's lifetime budget.
     turns: number;
+    // What its parent's turn had taken in as it spawned it (child-gates.ts parentTaint): every turn that opens with its
+    // brief starts tainted by it. Kept in memory only.
+    briefOutside?: string | undefined;
     // The accepted start and its order across a restart; a lane hold already reserves one seat.
     startHold?: import("./spawned-children.js").SpawnedChild["startHold"];
     // Writes the current record through its history handle, including cancellations through the narrow cancel port.
@@ -891,6 +894,9 @@ interface ChildStart {
     // The siblings it starts after (child-after.ts), and the parent's words that started it before they were done.
     readonly after?: readonly string[];
     readonly message?: string;
+    // What the parent's turn had taken in as it asked (child-gates.ts parentTaint): the child's first turn starts tainted
+    // by it. Kept in memory only, like the rest of a start, so a start a restart brings back starts clean.
+    readonly outside?: string;
 }
 
 // Rebuilding a wait keeps its original ordering token instead of moving it behind newer starts.
@@ -1021,7 +1027,7 @@ const startChild = async (
 ): Promise<ChildSpawnResult> => {
     const { asked, depth, id, repointed } = start;
     if (start.spec.provider !== asked.provider) {
-        const refused = await refusedByRules(services, start.spec.provider);
+        const refused = refusedByRules(services, parent.conversationId, start.spec.provider);
         if (refused !== undefined) {
             return { ok: false, message: refused };
         }
@@ -1048,7 +1054,7 @@ const startChild = async (
         if (start.seat !== undefined && services.conversations.holdings(CHILDREN).get(id)?.cancelled === true) {
             return { ok: false, message: NOT_STARTED.cancelled };
         }
-        const record = Object.assign(childRecordOf(parent, governed.spec, depth), opt("after", start.after));
+        const record = Object.assign(childRecordOf(parent, governed.spec, depth), opt("after", start.after), opt("briefOutside", start.outside));
         const turn: TurnInput & { conversationId: string } = {
             // A start its parent's message brought on before its siblings were done opens on its task, then those words.
             prompt: start.message === undefined ? briefOf(governed.spec) : withBrief({ spec: governed.spec }, start.message),
@@ -1057,6 +1063,8 @@ const startChild = async (
             ...childOpening(governed.spec, admitted.limitPolicy),
             // Its starter is the parent, which is also how it inherits the parent's owner (agents-registry.ts).
             ...spokenBy({ kind: "agent", conversationId: parent.conversationId }),
+            // Its brief is its parent's words: whatever the parent's turn had taken in, its turn has taken in too.
+            ...opt("outsideWake", start.outside),
             ...opt("placement", placementOf(placed)),
             ...record.profile,
         };
@@ -1105,13 +1113,16 @@ const waitAfter = (services: Services, parent: ChildParent, start: GovernedStart
             childId: start.id,
             parent: parent.conversationId,
             after,
-            start: async (message) => {
+            start: async (message, outside) => {
                 // Cancelled, or its record gone with a parent disposed while it waited, which starting it would bring back.
                 if (services.conversations.holdings(CHILDREN).get(start.id)?.cancelled !== false) {
                     return { ok: false, message: NOT_STARTED.cancelled };
                 }
                 // Started by its parent's message before its siblings were done, it does not say their work is in.
-                const go = message === undefined ? startChild(services, parent, start) : startChild(services, parent, { ...early, message });
+                const go =
+                    message === undefined
+                        ? startChild(services, parent, start)
+                        : startChild(services, parent, { ...early, message, ...opt("outside", early.outside ?? outside) });
                 const started = await go.catch((error: Error) => ({ ok: false as const, message: errorMessage(error) }));
                 if (!started.ok) {
                     await abandonChildStart(services, parent.conversationId, start.id, `Not started, and nothing spent on it: ${started.message}`);
@@ -1242,6 +1253,7 @@ export const spawnChild = async (services: Services, parent: ChildParent, spec: 
 
 // A spawn once its place in a retry chain is settled.
 const spawnLinked = async (services: Services, parent: ChildParent, { after: named, ...ask }: ChildSpawnSpec): Promise<ChildSpawnResult> => {
+    const outside = parentTaint(parent.conversationId);
     const asked = await withChildEffort(services, wearingParent(services.conversations, parent, ask));
     const after = named === undefined || named.length === 0 ? undefined : [...new Set(named)];
     const unwaitable = afterRefusal(services.conversations, parent.conversationId, after);
@@ -1259,7 +1271,7 @@ const spawnLinked = async (services: Services, parent: ChildParent, { after: nam
     if (refused !== undefined) {
         return { ok: false, message: refused };
     }
-    const start: ChildStart = { asked, depth, id: `${SUBAGENT_PREFIX}${newConversationId()}`, ...opt("after", after) };
+    const start: ChildStart = { asked, depth, id: `${SUBAGENT_PREFIX}${newConversationId()}`, ...opt("after", after), ...opt("outside", outside) };
     if (verdict.kind === "proceed") {
         return startOrAfter(services, parent, { ...start, spec: asked }, true);
     }
@@ -1278,8 +1290,16 @@ const spawnLinked = async (services: Services, parent: ChildParent, { after: nam
 const RESULT_REMINDER =
     "(Your parent reads a structured result from every turn of yours: when this one is done, call the `result` tool again with the value as it now stands, matching the schema from your task.)";
 
-// A follow-up turn on a settled child, resuming its last reported session; with no `message`, its brief alone.
-const followUp = async (services: Services, parent: ChildParent, kid: ChildRecord, childId: string, message: string | undefined): Promise<ChildActionResult> => {
+// A follow-up turn on a settled child, resuming its last reported session; with no `message`, its brief alone. `outside`:
+// what the parent's turn had taken in as it sent the message (child-gates.ts parentTaint).
+const followUp = async (
+    services: Services,
+    parent: ChildParent,
+    kid: ChildRecord,
+    childId: string,
+    message: string | undefined,
+    outside?: string,
+): Promise<ChildActionResult> => {
     composeRuntimeFloor(parent.conversationId, kid.spec.provider, capabilitiesOf(kid.spec.provider, childRouting(kid.spec).harness));
     const admitted = await admitChildTurn(services, parent.conversationId);
     if (!admitted.ok) {
@@ -1288,8 +1308,10 @@ const followUp = async (services: Services, parent: ChildParent, kid: ChildRecor
     // Seat is claimed; same handoff-or-refund rule as startChild covers a throw before the turn starts.
     let handedOff = false;
     try {
-        // A child no model has read the brief of yet opens with it, its parent's words after it (child-brief.ts).
+        // A child no model has read the brief of yet opens with it, its parent's words after it (child-brief.ts), and
+        // carries what its parent had taken in as it wrote either.
         const asked = message === undefined ? briefOf(kid.spec) : withBrief(kid, message);
+        const carried = outside ?? (kid.briefRead === true ? undefined : kid.briefOutside);
         const turn: TurnInput & { conversationId: string } = {
             prompt: kid.spec.result === undefined || message === undefined ? asked : `${asked}\n\n${RESULT_REMINDER}`,
             conversationId: childId,
@@ -1298,6 +1320,7 @@ const followUp = async (services: Services, parent: ChildParent, kid: ChildRecor
             ...childOpening(kid.spec, admitted.limitPolicy),
             // Its parent asked, as for the spawn: the settled turn reports back to that parent (child-report.ts).
             ...spokenBy({ kind: "agent", conversationId: parent.conversationId }),
+            ...opt("outsideWake", carried),
             ...kid.profile,
             // Session from the last turn's report; absent falls back to the ordinary reopened-conversation seed.
             ...opt("sessionId", kid.sessionId),
@@ -1347,14 +1370,14 @@ export const startUnread = (services: Services, childId: string, kid: ChildRecor
 const moveAndFollow = async (
     services: Services,
     parent: ChildParent,
-    moving: { readonly kid: ChildRecord; readonly childId: string; readonly to: ChildSpawnSpec; readonly message: string },
+    moving: { readonly kid: ChildRecord; readonly childId: string; readonly to: ChildSpawnSpec; readonly message: string; readonly outside?: string },
 ): Promise<ChildActionResult> => {
-    const { kid, childId, to, message } = moving;
+    const { kid, childId, to, message, outside } = moving;
     const paused = kid.paused !== undefined;
     const undo = rehomeChild(kid, to);
     let sent: ChildActionResult;
     try {
-        sent = await followUp(services, parent, kid, childId, message);
+        sent = await followUp(services, parent, kid, childId, message, outside);
     } catch (error) {
         undo();
         throw error;
@@ -1369,19 +1392,20 @@ const moveAndFollow = async (
 };
 
 // A message the gate let through: steered into the child's live turn, else a follow-up turn of its own, on `target` where
-// the parent moved it.
+// the parent moved it. Either way it carries what the parent's turn had taken in as it sent it (`outside`).
 const deliverToChild = async (
     services: Services,
     parent: ChildParent,
     kid: ChildRecord,
     childId: string,
-    message: string,
+    sent: { readonly message: string; readonly outside: string | undefined },
     target?: ChildSpawnSpec,
 ): Promise<ChildActionResult> => {
+    const { message, outside } = sent;
     // Its parent's words carry a cancelled child on (conversations/actor/conversation-halt.ts): the sandbox may wake it again.
     liftHalt(services.conversations, childId);
     // Waiting for its siblings, it starts now on its task, these words after it.
-    const early = kid.held === "after" && target === undefined ? await startAfterNow(childId, message) : undefined;
+    const early = kid.held === "after" && target === undefined ? await startAfterNow(childId, message, outside) : undefined;
     if (early !== undefined) {
         return early.ok ? { ok: true, note: AFTER_SKIPPED } : { ok: false, message: `It could not start: ${early.message ?? "wait shows why."}` };
     }
@@ -1392,32 +1416,32 @@ const deliverToChild = async (
     }
     const from = kid.spec;
     if (target !== undefined) {
-        const sent = await moveAndFollow(services, parent, { kid, childId, to: target, message });
-        return sent.ok ? { ok: true, note: `${movedWords(from, kid.spec)} ${sent.note ?? ""}`.trim() } : sent;
+        const moved = await moveAndFollow(services, parent, { kid, childId, to: target, message, ...opt("outside", outside) });
+        return moved.ok ? { ok: true, note: `${movedWords(from, kid.spec)} ${moved.note ?? ""}`.trim() } : moved;
     }
     composeRuntimeFloor(parent.conversationId, kid.spec.provider, capabilitiesOf(kid.spec.provider, childRouting(kid.spec).harness));
     if (kid.running) {
         // Mid-turn, the only door is the runtime's own steering seam; a runtime without one cannot take words yet. Through
         // the port, so a child placed on a runner takes them there (agent/run/turn/runner-steer.ts).
-        return (await services.turns.steer(childId, { text: message, voice: "agent" })) === true
+        return (await services.turns.steer(childId, { text: message, voice: "agent", ...opt("outside", outside) })) === true
             ? { ok: true, note: "Steered: the message lands between its tool calls." }
             : { ok: false, message: "It is mid-turn on a runtime that takes no mid-turn input: wait for it to finish, then send again." };
     }
-    return followUp(services, parent, kid, childId, message);
+    return followUp(services, parent, kid, childId, message, outside);
 };
 
 // A held message once the owner answers: sent, or not, and the parent told when it did not go.
 const sendAllowed = async (
     services: Services,
     parent: ChildParent,
-    sent: { readonly kid: ChildRecord; readonly childId: string; readonly message: string; readonly target: ChildSpawnSpec | undefined },
+    sent: { readonly kid: ChildRecord; readonly childId: string; readonly message: string; readonly outside: string | undefined; readonly target: ChildSpawnSpec | undefined },
     admission: Admission,
 ): Promise<void> => {
-    const { kid, childId, message, target } = sent;
+    const { kid, childId, message, outside, target } = sent;
     kid.held = undefined;
     let outcome: ChildActionResult;
     try {
-        outcome = admission.ok ? await deliverToChild(services, parent, kid, childId, message, target) : admission;
+        outcome = admission.ok ? await deliverToChild(services, parent, kid, childId, { message, outside }, target) : admission;
     } catch (error) {
         outcome = { ok: false, message: errorMessage(error) };
     }
@@ -1437,6 +1461,7 @@ export const sendToChild = async (
     message: string,
     rehome?: ChildRehome,
 ): Promise<ChildActionResult> => {
+    const outside = parentTaint(parent.conversationId);
     const kid = services.conversations.holdings(CHILDREN).get(childId);
     if (kid === undefined || kid.parent !== parent.conversationId) {
         return noSuchChild(services, parent, childId);
@@ -1448,7 +1473,7 @@ export const sendToChild = async (
         return { ok: false, message: verdict.message };
     }
     if (verdict.kind === "proceed") {
-        return deliverToChild(services, parent, kid, childId, message, target);
+        return deliverToChild(services, parent, kid, childId, { message, outside }, target);
     }
     // No card for words that could not go even if the owner allowed them now.
     const waiting = notYet(kid);
@@ -1461,17 +1486,22 @@ export const sendToChild = async (
     }
     kid.held = "message";
     void askOwner(services, parent.conversationId, run, askAbout({ ...kid, spec: target ?? kid.spec }, "send", childId, message), verdict.reason).then(
-        (admission) => sendAllowed(services, parent, { kid, childId, message, target }, admission),
+        (admission) => sendAllowed(services, parent, { kid, childId, message, outside, target }, admission),
     );
     return { ok: true, note: heldMessage(verdict.reason) };
 };
 
-// The parent's picks onto the child's question, asked again: it may have settled while the owner was being asked.
-const settleAnswer = (services: Services, kid: ChildRecord, answers: Record<string, string[]>): ChildActionResult => {
+// The parent's picks onto the child's question, asked again: it may have settled while the owner was being asked. They
+// are the parent's words in the child's turn, so what the parent's turn had taken in (`outside`) taints it first.
+const settleAnswer = (services: Services, kid: ChildRecord, answered: { readonly childId: string; readonly answers: Record<string, string[]>; readonly outside: string | undefined }): ChildActionResult => {
+    const { childId, answers, outside } = answered;
     const pending = kid.pending;
     const unanswerable = unanswerableWhy(pending);
     if (unanswerable !== undefined || pending === undefined) {
         return { ok: false, message: unanswerable ?? "It is not waiting on anything right now." };
+    }
+    if (outside !== undefined) {
+        markConversationTaint(childId, outside);
     }
     // Any answer the parent gives is valid; only whether the question still existed comes back.
     if (services.cards.resolve({ kind: "question", requestId: pending.requestId, answers }) !== "settled") {
@@ -1487,6 +1517,7 @@ export const answerChild = async (
     childId: string,
     answers: Record<string, string[]>,
 ): Promise<ChildActionResult> => {
+    const outside = parentTaint(parent.conversationId);
     const kid = services.conversations.holdings(CHILDREN).get(childId);
     if (kid === undefined || kid.parent !== parent.conversationId) {
         return noSuchChild(services, parent, childId);
@@ -1496,7 +1527,7 @@ export const answerChild = async (
         return { ok: false, message: verdict.message };
     }
     if (verdict.kind === "proceed") {
-        return settleAnswer(services, kid, answers);
+        return settleAnswer(services, kid, { childId, answers, outside });
     }
     const run = liveRunOf(services.conversations, parent.conversationId);
     if (run === undefined) {
@@ -1507,7 +1538,7 @@ export const answerChild = async (
         .map(([question, chosen]) => `${question} → ${chosen.join(", ")}`)
         .join("\n");
     void askOwner(services, parent.conversationId, run, askAbout(kid, "answer", childId, picks), verdict.reason).then((admission) => {
-        const answered = admission.ok ? settleAnswer(services, kid, answers) : admission;
+        const answered = admission.ok ? settleAnswer(services, kid, { childId, answers, outside }) : admission;
         if (!answered.ok) {
             void sayToParent(services, parent.conversationId, answerLostWords(childId, answered.message));
         }

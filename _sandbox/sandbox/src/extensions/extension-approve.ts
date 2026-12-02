@@ -5,8 +5,9 @@ import { reconcileListenerProcesses, startAutoStartProcesses, whilePendingSettle
 
 // A yes to workspace extensions waiting for one, at the powers each declares now, and what that yes lets run: the
 // processes of the enabled ones now, the listener gateways and the backend host on the new set. The Approve press and a
-// land that carried them (landed-extensions.ts) both come through here, so either way they run alike.
-export const approveAndConverge = async (services: Services, extensions: readonly PendingExtension[]): Promise<void> => {
+// land that carried them (landed-extensions.ts) both come through here, so either way they run alike, and so does the
+// owner's guardrails' yes (unasked-extensions.ts), recorded as theirs (`by`).
+export const approveAndConverge = async (services: Services, extensions: readonly PendingExtension[], by?: string): Promise<void> => {
     if (extensions.length === 0) {
         return;
     }
@@ -14,7 +15,7 @@ export const approveAndConverge = async (services: Services, extensions: readonl
     // them as pending and stop what this starts.
     await whilePendingSettles(async () => {
         for (const extension of extensions) {
-            await approveExtension(services.config.historyRoot, extension.id, extension.manifest);
+            await approveExtension(services.config.historyRoot, extension.id, extension.manifest, Date.now(), by);
         }
         for (const extension of extensions) {
             if (extension.enabled) {

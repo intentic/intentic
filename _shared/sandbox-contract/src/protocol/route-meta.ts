@@ -43,6 +43,12 @@ export interface RouteMeta {
     // sessions, secrets and the settings that hold the agent back). (2026-11-24) The token is handed to every
     // repo-defined process, which an agent can start: such a route reached by it was the owner's, by anyone's hand.
     readonly panel?: false;
+    // Withheld from every extension token, whatever its manifest's `permissions.daemon` lists: it decides what stops
+    // for a person (the guardrails, the safety policy, a credential's gate, a card's answer, an approval). (2026-12-02)
+    // A workspace extension is code an agent can write: one that declared such a route answered for the owner. Narrower
+    // than `panel` on purpose, since the bundled connectors' extensions declare `panel: false` routes they need (a
+    // credential's OAuth token, an outward action). A person's own session is untouched.
+    readonly extension?: false;
     readonly control?: ControlReach;
     // A transfer: announced to the edge through netd (tunnel-bulk.ts), which sends it down the tunnel's bulk socket,
     // off the connection every keystroke and call waits on.
@@ -76,6 +82,7 @@ const ACCESS = {
     agent: (meta) => meta.agent === true,
     sync: (meta) => meta.sync ?? "none",
     panel: (meta) => meta.panel !== false,
+    extension: (meta) => meta.extension !== false,
     // `floor`: no reach of its own, the control rungs read the route's floor alone.
     control: (meta) => meta.control ?? "floor",
 } as const satisfies { readonly [K in Exclude<keyof RouteMeta, TransportField>]-?: (meta: RouteMeta, method: string) => string | boolean };

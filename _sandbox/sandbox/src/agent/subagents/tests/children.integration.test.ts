@@ -9,6 +9,8 @@ import type { MemoryReading } from "@intentic/constants/memory-room";
 import { listSubagentSessions, noteSubagentTask, resetSubagents, type SubagentWaitOutcome, waitForSubagent } from "../subagents.js";
 import type { Services } from "../../../composition.js";
 import { HERE_CALM, spawnServices } from "../../../harness/spawn-services.testing.js";
+import { guardrailsAt } from "../../../guardrails/guardrails.testing.js";
+import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { startTurnRun } from "../../run/turn/turn-runs.js";
 import { classifyFailure } from "../../run/frames/classify-failure.js";
 import { conversationIdentity, mainTreePlacement, placedTurn } from "../../run/placement/turn-placement.js";
@@ -439,59 +441,99 @@ describe("the child's life on the roster", () => {
     });
 });
 
-// Every supervisor mutation consults the owner's rulebook and taint floor (guard/actions.ts childSpawn); a tainted
-// parent needs explicit allowance, and a child beyond every gate marks the parent's own turn bit.
-describe("the spawn rulebook and the floors", () => {
-    it("a deny rule refuses every door's spawn, a per-provider hold names the owner", async () => {
-        const denied = await spawnChild(drivenBy(spawnServices({ actionRules: { "agents.spawn": "deny" } }, [], actors), fakeTurn([])), parent, {
-            prompt: "go",
-            provider: "claude",
-            model: "claude-sonnet-4-6",
-        });
-        expect(denied).toMatchObject({ ok: false, message: expect.stringContaining("refused") });
-        const held = await spawnChild(drivenBy(spawnServices({ actionRules: { "agents.spawn.cursor": "hold" } }, [], actors), fakeTurn([])), parent, {
-            prompt: "go",
-            model: "claude-sonnet-4-6",
-            provider: "cursor",
-        });
-        expect(held).toMatchObject({ ok: false, message: expect.stringContaining("owner") });
-        // A per-provider hold doesn't reach a provider the owner didn't name.
-        const other = await spawnChild(
-            drivenBy(spawnServices({ actionRules: { "agents.spawn.cursor": "hold" } }, [], actors), fakeTurn([])),
-            parent,
-            { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" },
-        );
-        expect(other.ok).toBe(true);
-        if (other.ok) {
-            await settled(other.id);
-        }
+// Every supervisor mutation consults the owner's guardrail after outside content (guard/actions.ts childSpawn,
+// `agents.spawnAfterOutside`, item the provider); a child beyond every gate marks the parent's own turn bit.
+describe("the spawn guardrail and the floors", () => {
+    const tainted = (source: string): void => {
+        const taint = createTurnTaint();
+        taint.mark(source);
+        publishTurnTaint(parent.conversationId, taint);
+    };
+    const under = (document: Partial<Guardrails>, over: Partial<SandboxSettings> = {}): Services => ({
+        ...spawnServices(over, [], actors),
+        guardrails: guardrailsAt(document),
     });
 
-    it("a tainted parent is held from every mutation, unless the owner explicitly allowed the surface", async () => {
-        const taint = createTurnTaint();
-        taint.mark("webchat");
-        publishTurnTaint(parent.conversationId, taint);
+    it("after outside content, never refuses every door's spawn, and an item for one provider beats the use case", async () => {
+        tainted("webchat");
         try {
-            const held = await spawnChild(drivenBy(spawnServices({}, [], actors), fakeTurn([])), parent, {
+            const denied = await spawnChild(drivenBy(under({ useCases: { "agents.spawnAfterOutside": "never" } }), fakeTurn([])), parent, {
                 prompt: "go",
                 provider: "claude",
                 model: "claude-sonnet-4-6",
             });
+            expect(denied).toMatchObject({ ok: false, message: expect.stringContaining("refuse subagents on claude") });
+            // Comfort for every provider but the one the owner set to ask.
+            const cursorAsks = { items: { "agents.spawnAfterOutside:cursor": "ask" as const } };
+            const held = await spawnChild(drivenBy(under(cursorAsks), fakeTurn([])), parent, { prompt: "go", model: "claude-sonnet-4-6", provider: "cursor" });
+            expect(held).toMatchObject({ ok: false, message: expect.stringContaining("owner") });
+            const other = await spawnChild(drivenBy(under(cursorAsks), fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+            expect(other.ok).toBe(true);
+            if (other.ok) {
+                await settled(other.id);
+            }
+        } finally {
+            clearTurnTaint(parent.conversationId);
+        }
+    });
+
+    it("Comfort lets a tainted parent's moves through; Secure holds every mutation, and only after outside content", async () => {
+        const secure = { posture: "secure" as const };
+        const clean = await spawnChild(drivenBy(under(secure), fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+        expect(clean.ok).toBe(true);
+        if (clean.ok) {
+            await settled(clean.id);
+        }
+        tainted("webchat");
+        try {
+            const held = await spawnChild(drivenBy(under(secure), fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
             expect(held).toMatchObject({ ok: false, message: expect.stringContaining("webchat") });
-            const allowed = await spawnChild(
-                drivenBy(spawnServices({ actionRules: { "agents.spawn": "allow" } }, [], actors), fakeTurn([])),
-                parent,
-                { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" },
-            );
+            // settings.json's old rule is no longer read either way: it neither refuses under Comfort nor lets Secure go.
+            const allowed = await spawnChild(drivenBy(under({}, { actionRules: { "agents.spawn": "deny" } }), fakeTurn([])), parent, {
+                prompt: "go",
+                provider: "claude",
+                model: "claude-sonnet-4-6",
+            });
             expect(allowed.ok).toBe(true);
             if (allowed.ok) {
                 await settled(allowed.id);
-                const sent = await sendToChild(drivenBy(spawnServices({}, [], actors), fakeTurn([])), parent, allowed.id, "more");
+                const sent = await sendToChild(drivenBy(under(secure, { actionRules: { "agents.spawn": "allow" } }), fakeTurn([])), parent, allowed.id, "more");
                 expect(sent).toMatchObject({ ok: false, message: expect.stringContaining("webchat") });
             }
         } finally {
             clearTurnTaint(parent.conversationId);
         }
+    });
+
+    // (2026-12-02) Comfort lets a tainted parent's moves go with no card, so what its turn had taken in goes with them: a
+    // child it briefed started clean, and its mail, off-list secret and device delete met no queue.
+    it("Comfort lets a tainted parent's spawn and send go with no card, and the child's turns start tainted, naming the parent's source", async () => {
+        const turns: TurnInput[] = [];
+        const services = drivenBy(under({ posture: "comfort" }), fakeTurn(turns));
+        tainted("a fetched page");
+        try {
+            const spawned = await spawnChild(services, parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+            if (!spawned.ok) {
+                throw new Error(spawned.message);
+            }
+            expect(spawned.held).toBeUndefined();
+            await settled(spawned.id);
+            const sent = await sendToChild(services, parent, spawned.id, "more");
+            expect(sent).toMatchObject({ ok: true, note: expect.stringContaining("follow-up turn") });
+            await waitFor(() => expect(turns).toHaveLength(2), SETTLES);
+            const relayed = "a fetched page, relayed by `conv-parent`";
+            expect(turns.map((turn) => turn.outsideWake)).toEqual([relayed, relayed]);
+            await settled(spawned.id);
+        } finally {
+            clearTurnTaint(parent.conversationId);
+        }
+        // A clean parent's child starts clean, as before.
+        const clean = await spawnChild(services, parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+        if (!clean.ok) {
+            throw new Error(clean.message);
+        }
+        await settled(clean.id);
+        expect(turns[2]?.outsideWake).toBeUndefined();
     });
 
     // Pi's own extension now puts every call to the gate (runtimes/pi), so a Pi child is gated like any other.
@@ -1381,10 +1423,11 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
     beforeEach(() => {
         told = [];
     });
-    // The owner's rules and the stream a child runs on, with the parent mid-turn: the parent reads as running and has a
-    // record, and what is said into its turn is kept above.
-    const heldServices = (rules: Record<string, "allow" | "hold" | "deny">, stream: TurnStarter["stream"]): Services => {
-        const driven = drivenBy(spawnServices({ actionRules: rules }, [], actors), stream);
+    // The owner's guardrails and the stream a child runs on, with the parent mid-turn: the parent reads as running and has
+    // a record, and what is said into its turn is kept above. Its turn took in a web chat (beforeEach below), so a move is
+    // held where `agents.spawnAfterOutside` asks.
+    const heldServices = (guardrails: Partial<Guardrails>, stream: TurnStarter["stream"]): Services => {
+        const driven = drivenBy({ ...spawnServices({}, [], actors), guardrails: guardrailsAt(guardrails) }, stream);
         return unstubbed<Services>("services", {
             ...driven,
             conversations: { ...driven.conversations, running: (id: string) => id === parent.conversationId || driven.conversations.running(id) },
@@ -1400,7 +1443,15 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             },
         });
     };
-    const HOLD = { "agents.spawn": "hold" } as const;
+    const HOLD: Partial<Guardrails> = { useCases: { "agents.spawnAfterOutside": "ask" } };
+    beforeEach(() => {
+        const taint = createTurnTaint();
+        taint.mark("webchat");
+        publishTurnTaint(parent.conversationId, taint);
+    });
+    afterEach(() => {
+        clearTurnTaint(parent.conversationId);
+    });
 
     // Polls until `ready` holds, so an assertion never races a detached start.
     const until = async (ready: () => boolean): Promise<void> => {
@@ -1427,7 +1478,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
                 held: true,
                 // Says why the owner is asked and how long the card waits, so the parent can tell a rule from a taint and
                 // knows it may ask again.
-                note: "Held for the owner's approval, because spawning subagents on claude requires owner approval. A card in your chat asks them, and you carry on meanwhile. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and you may ask again. It starts once they allow it; wait on it like any child, which also keeps your turn, and the card, open. If they decline, or your turn ends first, it ends as failed without having run. If nobody may be there to answer for a while and you can do its part yourself, do that instead of waiting on the card.",
+                note: "Held for the owner's approval, because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). A card in your chat asks them, and you carry on meanwhile. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and you may ask again. It starts once they allow it; wait on it like any child, which also keeps your turn, and the card, open. If they decline, or your turn ends first, it ends as failed without having run. If nobody may be there to answer for a while and you can do its part yourself, do that instead of waiting on the card.",
             });
             // Filed as a child already, so the parent's wait parks on it like any other.
             expect(listSubagentSessions(actors).find((session) => session.id === result.id)).toMatchObject({
@@ -1455,26 +1506,23 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
         }
     });
 
-    // The card tells the owner what came in from outside in their own words, beside the agent-facing reason; a hold the
-    // owner's own rule makes carries no such line, since outside content is not why it asks.
-    it("a start held by the taint floor names what came in from outside on its card", async () => {
+    // The card tells the owner what came in from outside in their own words, beside the agent-facing reason; under Comfort
+    // the same start goes with no card at all.
+    it("a start held after outside content names what came in from outside on its card", async () => {
         const live = liveParent();
         const taint = createTurnTaint();
         taint.mark("agent:link-vine-6f4e");
         publishTurnTaint(parent.conversationId, taint);
         try {
-            const held = await spawnChild(heldServices({}, fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+            const held = await spawnChild(heldServices(HOLD, fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
             expect(held).toMatchObject({ ok: true, held: true });
             const floor = await cardOn();
             expect(cardOf(floor)).toMatchObject({ outside: "a message from another conversation, `link-vine-6f4e`" });
             expect(cards.resolve({ kind: "permission", requestId: floor, decision: "deny" })).toBe("settled");
-            const ruled = await spawnChild(heldServices(HOLD, fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
-            expect(ruled).toMatchObject({ ok: true, held: true });
-            const asked = await cardOn();
-            expect(cardOf(asked)?.outside).toBeUndefined();
-            expect(cards.resolve({ kind: "permission", requestId: asked, decision: "deny" })).toBe("settled");
+            const comfort = await spawnChild(heldServices({}, fakeTurn([])), parent, { prompt: "go", provider: "claude", model: "claude-sonnet-4-6" });
+            expect(comfort).toMatchObject({ ok: true });
+            expect(comfort).not.toMatchObject({ held: true });
         } finally {
-            clearTurnTaint(parent.conversationId);
             live.release();
         }
     });
@@ -1499,7 +1547,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             outcome: "finished",
             matched: {
                 status: "failed",
-                error: "Nobody answered the owner's card to start this subagent before your turn ended, so it did not run. It was held because spawning subagents on claude requires owner approval. Nothing was declined: you may ask again, which raises a new card, and waiting on it keeps your turn (and so the card) open. If the work cannot wait for the owner, say what you left undone.",
+                error: "Nobody answered the owner's card to start this subagent before your turn ended, so it did not run. It was held because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). Nothing was declined: you may ask again, which raises a new card, and waiting on it keeps your turn (and so the card) open. If the work cannot wait for the owner, say what you left undone.",
             },
         });
         expect(turns).toEqual([]);
@@ -1727,12 +1775,12 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
         }
     });
 
-    // The card overrides the agent's choice, never the owner's own rulebook.
-    it("a provider the rules refuse stays refused when it is picked on the card", async () => {
+    // The card overrides the agent's choice, never the owner's guardrails.
+    it("a provider the guardrails refuse stays refused when it is picked on the card", async () => {
         const live = liveParent();
         try {
             const turns: AgentTurn[] = [];
-            const result = await spawnChild(heldServices({ "agents.spawn": "hold", "agents.spawn.cursor": "deny" }, fakeTurn(turns)), parent, {
+            const result = await spawnChild(heldServices({ ...HOLD, items: { "agents.spawnAfterOutside:cursor": "never" } }, fakeTurn(turns)), parent, {
                 prompt: "go",
                 provider: "claude",
                 model: "claude-sonnet-4-6",
@@ -1742,7 +1790,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             }
             cards.resolve({ kind: "permission", requestId: await cardOn(), decision: "once", child: { provider: "cursor", model: "composer-2.5" } });
             const ended = await waitForSubagent(actors, parent.conversationId, { target: result.id, until: ["finished"], timeoutMs: 5_000 });
-            expect(ended.matched).toMatchObject({ status: "failed", error: expect.stringContaining("refused by the action rules") });
+            expect(ended.matched).toMatchObject({ status: "failed", error: expect.stringContaining("refuse subagents on cursor") });
             expect(turns).toEqual([]);
         } finally {
             live.release();
@@ -1854,7 +1902,7 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
             const services = heldServices(HOLD, fakeTurn(turns));
             expect(await sendToChild(services, parent, first.id, "Now the lexer too.")).toEqual({
                 ok: true,
-                note: "Held for the owner's approval, because spawning subagents on claude requires owner approval. A card in your chat asks them, and you carry on meanwhile. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and you may ask again. It goes to the child once they allow it, and you are told if it does not.",
+                note: "Held for the owner's approval, because this turn has taken in content from outside (webchat), and a subagent would spend the owner's accounts on its say-so (the owner's guardrails decide this, per provider: `agents.spawnAfterOutside`). A card in your chat asks them, and you carry on meanwhile. The card lasts while your turn does: if nobody answers by then the move does not happen, nothing is declined, and you may ask again. It goes to the child once they allow it, and you are told if it does not.",
             });
             // One message waits on the owner at a time.
             expect(await sendToChild(services, parent, first.id, "And the docs.")).toEqual({
@@ -1909,14 +1957,14 @@ describe("a held supervisor call asks the owner where there is one to ask", () =
     // With no live turn to draw a card on (a backgrounded shell, an ended turn), it still refuses and names which case
     // it is.
     it("with no live turn there is nowhere to ask, and it says so", async () => {
-        const held = await spawnChild(drivenBy(spawnServices({ actionRules: HOLD }, [], actors), fakeTurn([])), parent, {
+        const held = await spawnChild(drivenBy({ ...spawnServices({}, [], actors), guardrails: guardrailsAt(HOLD) }, fakeTurn([])), parent, {
             prompt: "go",
             provider: "claude",
             model: "claude-sonnet-4-6",
         });
         const message = held.ok === false ? held.message : "";
         expect(message).toContain("outside a live turn");
-        expect(message).toContain("agents.spawn");
+        expect(message).toContain("agents.spawnAfterOutside");
     });
 });
 

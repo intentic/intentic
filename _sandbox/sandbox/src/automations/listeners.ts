@@ -13,7 +13,7 @@ import { opt } from "../opt.js";
 import { CHANNEL_SESSION_TTL_MS, THREAD_SESSION_TTL_MS } from "../sessions/thread-sessions.js";
 import { threadKey } from "../seams/thread-key.js";
 import { FIRE_DAILY_MAX_DEFAULT } from "@intentic/sandbox-contract/schemas/automations";
-import { sessionStart } from "../guard/actions.js";
+import { admissionFloorOf, sessionStart } from "../guard/actions.js";
 import { wakeSourceFor } from "./fire/wake-source.js";
 import { guard } from "../guard/guard.js";
 import { doorAdmission } from "./door-admission.js";
@@ -243,15 +243,20 @@ const listenerBatcher = (services: Services, id: string, provider: ListenerMessa
 // Whether a message from this lane would start a turn with nobody's release: the session-start rule every fire is held
 // to (the sandbox's admission floor, the automation's own approval and countdown, the lane's hold). Only such a message
 // may go into a turn already running; anything a person would have had to release waits for its own fire, and its hold.
-export const admittedUnheld = async (services: Pick<Services, "automations" | "sandboxSettings"> & ExtensionHost, automationId: string, lane: SenderLane): Promise<boolean> => {
+export const admittedUnheld = async (
+    services: Pick<Services, "automations" | "sandboxSettings" | "guardrails"> & ExtensionHost,
+    automationId: string,
+    lane: SenderLane,
+): Promise<boolean> => {
     const automation = await services.automations.get(automationId);
     if (automation === undefined || !automation.enabled) {
         return false;
     }
     const { admission } = await services.sandboxSettings.get();
+    const source = await wakeSourceFor(services, automation.trigger);
     const verdict = guard(sessionStart, {
-        source: await wakeSourceFor(services, automation.trigger),
-        admission,
+        source,
+        floor: admissionFloorOf(source, admission, services.guardrails.rule("outside.strangers").rule),
         ...opt("requireApproval", automation.requireApproval === true || lane.requireApproval ? true : undefined),
         ...opt("holdForSeconds", automation.holdForSeconds),
     });

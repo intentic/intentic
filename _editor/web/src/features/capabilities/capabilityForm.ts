@@ -28,7 +28,7 @@ import {
 } from "../../models/capabilities/form";
 import { cleanedPaste, containerUrlFix, expandPaste, normalizeFieldValue, summarisesWireguard, wireguardSummary } from "../../models/capabilities/normalize";
 import { slotsOf } from "./kinds/kindSlots";
-import { hostPresets } from "./model/previews";
+import { hostPresets, withNewDeviceGrants } from "./model/previews";
 import { versionReadToken } from "./model/refs";
 import { openingName, suggestName } from "../../models/capabilities/tiles";
 import type { PairedLink } from "../../components/linkPairing";
@@ -107,6 +107,8 @@ export interface FormHost {
     readonly manifestOf?: ManifestOf;
     // The page's notice, which a fresh form clears.
     readonly error: Ref<NoticeModel | null>;
+    // A new computer opens with Comfort's switches ticked (the guardrails' `capabilities.deviceDefaults` allows it).
+    readonly newDeviceGrants?: Readonly<Ref<boolean>>;
 }
 
 // The form's state a pairing in <LinkPairing> writes: the far sandbox already holds the link, so only Add is left.
@@ -169,6 +171,18 @@ export const addsByItself = (
 // A tile's fields on one side of the Advanced fold, less those this kind of machine cannot offer (a GPU on a hosted one).
 const fieldsOf = (entry: CapabilityCatalogEntry, values: FormValues, on: { advanced: boolean; hosted: boolean }): readonly CapabilityField[] =>
     shownFields(entry, values).filter((field) => (field.advanced === true) === on.advanced && capabilityFieldAvailable(entry, field.key, on.hosted));
+
+// A form's opening answers: the tile's defaults, the connection's own, a link's prefill. A new computer opens with
+// Comfort's switches ticked while the guardrails say so (`newDevice`); never an open one, whose answers are its own.
+const openingAnswers = (
+    entry: CapabilityCatalogEntry,
+    instance: CapabilitySummary | undefined,
+    prefill: Record<string, string>,
+    newDevice: boolean | undefined,
+): FormValues => {
+    const seeded = seedValues(entry, instance?.config, prefill);
+    return entry.kind === `device` && instance === undefined && newDevice === true ? withNewDeviceGrants(seeded, prefill) : seeded;
+};
 
 export const useCapabilityForm = (host: FormHost) => {
     const { selected, editing, instances, capabilities, device, recommendationFor, contributionOf, manifestOf, error } = host;
@@ -244,7 +258,7 @@ export const useCapabilityForm = (host: FormHost) => {
         name.value = opening.name;
         nameEdited.value = opening.chosen;
         // Seed is the live config plus dev autofill; credentials aren't included (see keptSecrets).
-        Object.assign(values, seedValues(entry, instance?.config, recommendationFor(entry.id)?.prefill ?? {}), rememberedSecrets(entry));
+        Object.assign(values, openingAnswers(entry, instance, recommendationFor(entry.id)?.prefill ?? {}, host.newDeviceGrants?.value), rememberedSecrets(entry));
         keptSecrets.value = new Set(instance?.secrets ?? []);
         advancedOpen.value = foldHoldsChoice(entry, values);
         seeded.value = answersKey(values);
@@ -253,6 +267,8 @@ export const useCapabilityForm = (host: FormHost) => {
     // rather than objects: both come from the live list, and watching objects would empty the form on every refetch.
     // `device` rides along: arriving at a tile already open (Connect on one of its own machine rows) changes nothing else.
     watch([() => selected.value?.id, () => editing.value?.id, device], seed, { immediate: true });
+    // The guardrails answering after it opened: a new computer's form nobody has touched yet opens again on them.
+    watch(() => host.newDeviceGrants?.value, () => (selected.value?.kind === `device` && !editing.value && answersKey(values) === seeded.value ? seed() : undefined));
     // Only the opening: the row closing under an add that just landed (the tile's first connection, listed mid-write)
     // must leave the form it is still writing alone.
     watch(() => host.adding?.value === true, (open) => (open ? seed() : undefined));

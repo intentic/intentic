@@ -151,7 +151,11 @@ export type SecretHostSource = z.infer<typeof SecretHostSourceSchema>;
 export const SecretHostGuardSchema = z.object({
     subject: z.string().min(1).describe("Which secret, by the name its reference carries, or which connected capability, by its id."),
     kind: CredentialGateKindSchema,
-    guard: z.boolean().describe("On: a use off the list, or whose destination cannot be read, asks a person first. Off: it never asks."),
+    guard: z
+        .boolean()
+        .describe(
+            "On: a use off the list, or whose destination cannot be read, is the owner's guardrails' to answer (`secrets.newHost`: allowed under Comfort, asked under Secure). Off: it never asks.",
+        ),
     hosts: z
         .array(SecretHostSchema)
         .max(SECRET_HOSTS_MAX)
@@ -160,24 +164,11 @@ export const SecretHostGuardSchema = z.object({
 });
 export type SecretHostGuard = z.infer<typeof SecretHostGuardSchema>;
 
-// (2026-12-02) The owner's one setting over every host guard at once, so a sandbox that should never stop to ask about a
-// secret is not set up one secret at a time, and a secret stored or connected later follows it too.
-export const SecretHostModeSchema = z
-    .enum(["each", "off"])
-    .describe(
-        "each: every secret's own host guard decides, as listed. off: no host guard asks or refuses, whatever each secret's says; each one's own setting is kept for switching back. A secret kept in a keyring on the owner's computers keeps its keyring's list either way.",
-    );
-export type SecretHostMode = z.infer<typeof SecretHostModeSchema>;
-
 export const SecretHostGuardsSchema = z.object({
     guards: z
         .array(SecretHostGuardSchema)
         .describe("Every secret whose host guard has been set, or that a connector guards by default. One not listed has its guard off. Names and hosts only, never a value."),
-    // Defaulted so an answer from a daemon older than this setting reads as what that daemon does.
-    mode: SecretHostModeSchema.default("each"),
 });
-
-export const SecretHostModeSetSchema = z.object({ mode: SecretHostModeSchema });
 
 export const SecretHostGuardSetSchema = z.object({
     subject: z.string().min(1).describe("Which secret, by name, or which connected capability, by id."),

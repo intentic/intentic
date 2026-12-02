@@ -1,5 +1,6 @@
 import type { EnvironmentNeed, Need, NeedAsk, NeedSubject } from "@intentic/sandbox-contract/schemas/needs";
-import type { AskContext, Gone, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
+import type { Answered, AskContext, Gone, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
+import { opt } from "../../opt.js";
 import type { ToolStanding } from "../../environment/environment.js";
 
 // A tool the agent needs in the sandbox image (docs/architecture/needs.md): its steps filed as a draft on the main tree
@@ -15,7 +16,15 @@ export interface EnvironmentNeedDeps {
     readonly standing: (subject: EnvironmentNeed) => Promise<ToolStanding>;
     // The overlay composed now, for a tool found already approved when its card is answered.
     readonly composedHash: () => Promise<string | undefined>;
+    // (2026-12-02) After a yes the owner's guardrails gave (`capabilities.proposals`): puts the overlay of `hash` on the
+    // running container the way their `sandbox.restart` answer says, and answers what the agent is told happens next.
+    // Absent: the rebuild waits for a person, as after a person's Approve.
+    readonly rebuildUnasked?: (hash: string | undefined) => Promise<string | undefined>;
 }
+
+// What the agent is told after the guardrails' yes when nothing here rebuilds by itself.
+export const REBUILD_WAITS =
+    "It reaches this container with a rebuild, which restarts the sandbox and waits for the owner's Rebuild press. Carry on with what does not need it; this conversation is continued once the rebuilt container has it.";
 
 const metFor = (tool: string): Met => ({
     result: `${tool} is in the sandbox image now: this container was rebuilt with it.`,
@@ -56,11 +65,19 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
             }
             return standing === "gone" ? { gone: goneFor(subject.tool) } : undefined;
         },
-        answer: async (need, answer) => {
+        answer: async (need, answer, by) => {
             const subject = subjectOf(need);
             if (subject === undefined || answer.kind !== "approve") {
                 return { refused: "An environment proposal is answered by approving it, or declined." };
             }
+            // Approved into the overlay; met once a rebuild puts it on the running container. A person's yes leaves the
+            // rebuild to the card's Rebuild; the guardrails' starts it as their `sandbox.restart` answer says.
+            const working = async (hash: string | undefined): Promise<Answered> => {
+                const next = { ...subject, ...opt("approvedHash", hash) };
+                return by.guardrails === true
+                    ? { status: "working", subject: next, note: (await deps.rebuildUnasked?.(hash)) ?? REBUILD_WAITS }
+                    : { status: "working", subject: next };
+            };
             // Answered already somewhere else: the card catches up instead of refusing "no draft is waiting".
             const standing = await deps.standing(subject);
             if (standing === "built") {
@@ -70,15 +87,13 @@ export const environmentNeed = (deps: EnvironmentNeedDeps): NeedKindHandler => {
                 return { status: "declined", result: goneFor(subject.tool) };
             }
             if (standing === "approved") {
-                const hash = await deps.composedHash();
-                return { status: "working", subject: { ...subject, ...(hash === undefined ? {} : { approvedHash: hash }) } };
+                return working(await deps.composedHash());
             }
             const approved = await deps.approve(subject.tool);
             if ("problem" in approved) {
                 return { refused: `It cannot be approved: ${approved.problem}.` };
             }
-            // Approved into the overlay; met once a rebuild puts it on the running container.
-            return { status: "working", subject: { ...subject, ...(approved.hash === undefined ? {} : { approvedHash: approved.hash }) } };
+            return working(approved.hash);
         },
         declined: async (need) => {
             const subject = subjectOf(need);

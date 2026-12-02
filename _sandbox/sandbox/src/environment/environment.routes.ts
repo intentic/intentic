@@ -21,6 +21,7 @@ import { workingNames } from "../bootstrap/working-now.js";
 import { manageDeviceSandbox } from "../hosts/device-reports.js";
 import { createRebuildWhenIdle } from "../hosts/idle/rebuild-when-idle.js";
 import { fileRestartResume } from "../system/restart-resume.js";
+import { sharedRebuildWaiter } from "./rebuild-waiter.js";
 
 // The agent-proposed overlay Dockerfile (.intentic/config/environment.Dockerfile): members read it, only the owner
 // approves (copies it to the approved file) or rejects (deletes the proposal). The rebuild itself runs outside the
@@ -198,13 +199,16 @@ const createDevSwapRoutes = (services: Services, swapWaiter: DevSwapWhenIdle, en
 // The agent-proposed overlay Dockerfile: members read, the owner approves, rejects, runtime-installs a line, takes
 // one tool out, or has the rebuild wait until nothing a restart would cut is in flight.
 export const environmentRawRoutes = defineRawRoutes((services: Services) => {
-    const waiter = createRebuildWhenIdle({
-        working: () => workingNames(services, "restart"),
-        relay: (host, flow) => manageDeviceSandbox(services, host, flow),
-        restartResume: fileRestartResume(services.config.historyRoot),
-        slug: () => sandboxSlugOf(services.config.sandbox.name),
-        logger: services.logger,
-    });
+    // Shared with a yes the owner's guardrails gave (needs/rebuild-unasked.ts), so the card shows and cancels either's wait.
+    const waiter = sharedRebuildWaiter(services, () =>
+        createRebuildWhenIdle({
+            working: () => workingNames(services, "restart"),
+            relay: (host, flow) => manageDeviceSandbox(services, host, flow),
+            restartResume: fileRestartResume(services.config.historyRoot),
+            slug: () => sandboxSlugOf(services.config.sandbox.name),
+            logger: services.logger,
+        }),
+    );
     const swapWaiter = createDevSwapWhenIdle({
         working: () => workingNames(services, "restart"),
         run: (host, command) => runDeviceCommand(services, { id: host, command }),

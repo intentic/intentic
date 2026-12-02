@@ -1,7 +1,6 @@
 // Per-sandbox agent settings (.intentic/config/settings.json) and the repository checks they adopt.
 import { z } from "zod";
 import { claudeExperimentSettings } from "./settings-experiments.js";
-import { CommandJudgeModeSchema, ProjectInstallModeSchema } from "../policy/safety-policy.js";
 import { ModelRoleSchema } from "../models/model-roles.js";
 import { MODEL_SETUP_ID, ModelSetupSchema } from "../models/model-setups.js";
 import { AdmissionPolicySchema, AdmissionRuleSchema } from "./command-admission.js";
@@ -13,7 +12,6 @@ import { audioSetting } from "./audio.js";
 import { cameraSetting } from "./camera.js";
 import { gpuSetting } from "./gpu-settings.js";
 import { NightHoursSchema } from "./night-hours.js";
-import { proceedWithoutAskingSetting } from "./proceed-without-asking.js";
 import { LimitHandoffSchema } from "./providers/handoff.js";
 import { SessionsPlacementSchema } from "./offload.js";
 import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolicySchema } from "./turn-break.js";
@@ -619,7 +617,6 @@ export const SandboxSettingsSchema = z.object({
     nightHours: NightHoursSchema.prefault({}).describe(
         "The hours you sleep, on this sandbox's clock, and a night you begin early by hand, which lasts until the next morning. While it is night and nobody is at the editor, a question an agent asks no longer stops its turn until morning: it is answered with the agent's own recommendation, or kept for the morning while the agent finishes everything else, as `questions` says. A plan an agent chose to make is approved the same way under `decide`; permissions, held commands and anything asked of a named person still wait for you.",
     ),
-    proceedWithoutAsking: proceedWithoutAskingSetting,
     // Which repositories' own declarations (`<repo>/.intentic/checks.json`) the owner has switched on, each against the
     // fingerprint of what was declared when they did. A declaration that has since changed no longer matches its
     // fingerprint: the daemon finds the version that did in the repository's history, keeps running each check that is
@@ -683,29 +680,23 @@ export const SandboxSettingsSchema = z.object({
     aiNotice: AiNoticeSchema.prefault({}).describe(
         "A notice members confirm once, telling them they are working with an AI and what to check before relying on it.",
     ),
-    // Defaults all-allow, so a fresh sandbox behaves as it did before this floor existed.
+    // Defaults all-allow, so a fresh sandbox behaves as it did before this floor existed. Only the owner's own sources:
+    // what strangers start is the guardrails' `outside.strangers` (schemas/guardrails.ts), kept off this agent-writable
+    // file, and a key here only ever holds back more than the guardrails would.
     admission: AdmissionPolicySchema.prefault({}).describe(
-        "Whether work started from outside may run, per kind of trigger: let it, hold it for approval, or refuse it. Composes with each automation's own setting, and the stricter of the two wins, so holding every visitor's message needs no edit to each automation.",
+        "Whether work your own setup starts may run, per kind of trigger: let it, hold it for approval, or refuse it. Composes with each automation's own setting, and the stricter of the two wins. Work a stranger starts (a website visitor, a bug report, a contact request) is your guardrails' to answer.",
     ),
-    // Keyed by `<provider>.<type>` ("discord.message.send"), or `<provider>.*` as a wildcard — exact key wins;
-    // unconfigured is allowed. "hold" can't park a live call: it refuses and points to the approvals queue. The
-    // child-agent surface (`agents.spawn`/`agents.spawn.<provider>`) reads the same book, plus its own taint floor for
-    // spawns from tainted turns.
+    // Keyed by `<provider>.<type>` ("discord.message.send"), or `<provider>.*` as a wildcard — exact key wins. Read by
+    // the outward-action gate as a legacy rule that may only tighten the guardrails' `outward.actions` (deny is never,
+    // hold is queue): this file is agent-writable, so a looser value here proves nothing about the owner.
     actionRules: z
         .record(z.string(), AdmissionRuleSchema)
         .default({})
-        .describe("What an agent may do out in the world, per kind of action: go ahead, ask first, or never."),
+        .describe("What an agent may do out in the world, per kind of action, held back further than your guardrails: ask first, or never."),
     contacts: ContactsSettingsSchema,
-    // Command policy itself lives at .intentic/config/safety.md (edited by the Safety page), not here; this only says
-    // whether the judge runs at all. Which model judges is the `safety-judge` job's setup (`roleSetups`), not a field here.
-    commandJudge: CommandJudgeModeSchema.default("off").describe(
-        "Whether a model reads your safety policy before a flagged command runs. Off judges nothing and asks about nothing; Watch judges everything and records it without ever interrupting you, which is how you find out what your policy actually does before you let it stop anything; On lets the verdict decide. Wiping a disk or deleting under /history asks at every setting — that rule is typed rather than judged, and cannot be turned off.",
-    ),
-    // Only whether a person is asked: where the install lands (the conversation's own copy, or the daemon's install lane
-    // for a main-tree turn) is the sandbox's business, so no setting names it.
-    projectInstalls: ProjectInstallModeSchema.default("automatic").describe(
-        "What happens when an agent installs a project's packages itself (pnpm add, npm install, uv sync). Automatic lets it run and keep working; Ask first stops for your answer in the chat, once or for the whole conversation; Never refuses, and a dependency the agent added to a manifest is installed when you land its work. A conversation in its own worktree installs into its own copy, and the land review lists every dependency its work adds.",
-    ),
+    // Whether the safety judge reads a flagged command, and whether an agent's own project install asks first, are the
+    // guardrails' `sandbox.commands` and `sandbox.installs` (schemas/guardrails.ts); the command policy itself lives at
+    // .intentic/config/safety.md, and which model judges is the `safety-judge` job's setup (`roleSetups`).
     // Three separate ceilings since they stop different things: width (parallel fan-out), lifetime (per conversation),
     // depth (how far a child may delegate) — raising width alone just hits the lifetime cap sooner. Defaults mirror the
     // CLI's own unset behavior; hitting one stops the agent rather than retrying.

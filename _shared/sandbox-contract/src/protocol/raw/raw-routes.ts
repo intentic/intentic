@@ -118,7 +118,8 @@ export const RAW_ROUTES = {
     "POST /platform/relink": { floor: "owner", panel: false, control: "never" },
     "GET /environment": {},
     "GET /environment/contents": {},
-    "POST /environment/approve": {},
+    // A person's yes to a build step the image runs as root: never an extension's to give.
+    "POST /environment/approve": { extension: false },
     "POST /environment/reject": {},
     "POST /environment/runtime-install": {},
     "POST /environment/remove": {},

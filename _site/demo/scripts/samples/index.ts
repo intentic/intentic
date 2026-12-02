@@ -19,6 +19,7 @@ import { diffSamples } from "./diff.samples.ts";
 import { endpointsSamples } from "./endpoints.samples.ts";
 import { extensionsSamples } from "./extensions.samples.ts";
 import { gitSamples } from "./git.samples.ts";
+import { guardrailsSamples } from "./guardrails.samples.ts";
 import { historySamples } from "./history.samples.ts";
 import { hubSamples } from "./hub.samples.ts";
 import { logsSamples } from "./logs.samples.ts";
@@ -72,6 +73,7 @@ export const samplesOf = (fixtures: SampleFixtures, now: number): Samples => {
         endpoints: endpointsSamples(context),
         settings: settingsSamples(context),
         safety: safetySamples(context),
+        guardrails: guardrailsSamples(context),
         compliance: complianceSamples(context),
         privacy: privacySamples(context),
         vpn: vpnSamples(context),

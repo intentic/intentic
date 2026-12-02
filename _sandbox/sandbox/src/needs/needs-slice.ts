@@ -27,6 +27,7 @@ import { defineSlice } from "../seams/slice.js";
 import { capabilityNeed } from "./kinds/capability-need.js";
 import { automationNeed } from "./kinds/automation-need.js";
 import { environmentNeed } from "./kinds/environment-need.js";
+import { rebuildUnasked } from "./rebuild-unasked.js";
 import { instructionNeed, type InstructionNeedDeps } from "./kinds/instruction-need.js";
 import { claimNeed } from "./kinds/claim-need.js";
 import { contactNeedOf } from "./kinds/contact-need.js";
@@ -54,6 +55,7 @@ import { needChannelOf, needChannelText } from "./need-channel.js";
 import { strangersOf } from "../automations/fire/wake-source.js";
 import { createNeeds, type Needs, type NeedsDeps } from "./needs.js";
 import { fileNeedsStore, needsDocument } from "./needs-store.js";
+import { guardrailsNeedSeams } from "./unasked.js";
 
 // How long one browser may take to say which sites it allows before the last answer stands, so a sleeping laptop never
 // stalls the needs check.
@@ -150,6 +152,18 @@ const startHostGuard = async (services: Pick<Services, "hostGuards" | "secretHos
         return "failed";
     }
 };
+
+// An environment need over the overlay's drafts and approvals (environment/environment.ts), and the rebuild a yes the
+// owner's guardrails gave starts (rebuild-unasked.ts).
+const environmentNeedOf = (whole: NeedsSliceDeps["whole"]) =>
+    environmentNeed({
+        propose: (tool, steps) => proposeDraft(whole(), tool, steps),
+        approve: (tool) => approveDraft(whole(), tool),
+        reject: (tool) => rejectDraft(whole(), tool),
+        standing: (subject) => toolStanding(whole(), subject),
+        composedHash: async () => (await composeEnvironment(whole()))?.hash,
+        rebuildUnasked: (hash) => rebuildUnasked(whole(), hash),
+    });
 
 // A host-power need over the computer's facts as the hub holds them, its agent op run as the Devices view runs it.
 const hostPowerNeedOf = (whole: NeedsSliceDeps["whole"]) =>
@@ -291,13 +305,7 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
                     (await capabilities()).some((capability) => capability.id === subject) ||
                     (await whole().secretRegistry()).some((stored) => stored.name === subject),
             }),
-            environment: environmentNeed({
-                propose: (tool, steps) => proposeDraft(whole(), tool, steps),
-                approve: (tool) => approveDraft(whole(), tool),
-                reject: (tool) => rejectDraft(whole(), tool),
-                standing: (subject) => toolStanding(whole(), subject),
-                composedHash: async () => (await composeEnvironment(whole()))?.hash,
-            }),
+            environment: environmentNeedOf(whole),
             automation: automationNeed({
                 refuse: (automation) => refuseInvalidAutomation(whole(), automation),
                 // Made by the conversation that proposed it: its people hear what the automation finds.
@@ -366,6 +374,7 @@ const createNeedsSlice = ({ workspaceRoot, logger, whole }: NeedsSliceDeps): Nee
             return receipt.delivered === "queued" ? "queued" : "turn";
         },
         continueWhenMet: async () => (await whole().sandboxSettings.get()).continueWhenNeedMet,
+        ...guardrailsNeedSeams(() => whole().guardrails),
         provideSecret: (need, value, given) => secret.provide(need, value, given),
         onTurnEnded: (listener) => whole().events.subscribe("run.settled", ({ conversationId }) => listener(conversationId)),
         beginCheckPass: sites.begin,

@@ -53,8 +53,6 @@ const DEVICE_GLYPHS = {
     control: `pointer`,
     sandboxes: `boxes`,
     destructive: `trash`,
-    // Goes ahead past what would ask (schemas/capabilities.ts `runUnasked`).
-    runUnasked: `forward`,
     programs: `play`,
     // The glyphs the computer's Sound section draws its sources with (models/sandbox/audio/hearing.ts).
     hearOutput: `volume-up`,

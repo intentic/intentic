@@ -28,6 +28,7 @@ import { conversationEntry } from "../../../../conversations/registry/agents-sto
 import { drivenBy } from "../../../../seams/turn-starter.testing.js";
 import { fleetStoreOver, memoryFleet, notedFleet } from "../../../../conversations/registry/agents-registry.testing.js";
 import { automationConfig } from "../../../../harness/route-stores.testing.js";
+import { guardrailsAt } from "../../../../guardrails/guardrails.testing.js";
 import { fileTranscriptRecord } from "../../../../sessions/transcript-record.js";
 import { fileSandboxSettingsStore } from "../../../../settings/settings-store.js";
 import { OUTAGE_MAX_ATTEMPTS, recordProviderFailure, recordProviderSuccess } from "../../../providers/provider-health.js";
@@ -75,6 +76,8 @@ const fakeServices = (
         // Not a runner: a sandbox's own words start its own turns, never a parent's (runners/ownership/wake.ts).
         runnerParent: {},
         sandboxSettings: fileSandboxSettingsStore(join(root, "settings.json")),
+        // The owner's guardrails as a fresh sandbox has them (Comfort): a re-fired wake reads `outside.strangers` at the gate.
+        guardrails: guardrailsAt(),
         // Read as data by run-role health, so it has to be a real seam: the helpers below spread this object, and a
         // spread keeps only own keys, dropping unstubbed's throwing proxy. Empty ledger: no rung has a failing streak.
         usage: unstubbed<Services["usage"]>("usage", { turns: async () => [] }),

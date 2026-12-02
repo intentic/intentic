@@ -34,7 +34,7 @@ const flows: DataFlow[] = [
         shield: `none`,
         switch: `actionRules`,
     },
-    { id: `webchat`, group: `messaging`, kind: `webchat`, name: `web chat`, hosts: [], active: false, personalData: `yes`, shield: `none`, switch: `admission.webchat` },
+    { id: `webchat`, group: `messaging`, kind: `webchat`, name: `web chat`, hosts: [], active: false, personalData: `yes`, shield: `none`, switch: `guardrails: outside.strangers` },
     {
         id: `connector:github`,
         group: `connectors`,
@@ -184,8 +184,7 @@ const seededItems = (): PresetItem[] => [
     item(`actionRules.slack.message.send`, `actions`, null, `hold`),
     item(`actionRules.agents.spawn`, `actions`, null, `hold`),
     item(`admission.listener`, `admission`, `allow`, `hold`),
-    item(`admission.webchat`, `admission`, `allow`, `hold`),
-    item(`admission.issues`, `admission`, `hold`, `hold`),
+    item(`admission.strangers`, `admission`, `allow`, `hold`),
     item(`commandJudge`, `judge`, `off`, `on`),
 ];
 

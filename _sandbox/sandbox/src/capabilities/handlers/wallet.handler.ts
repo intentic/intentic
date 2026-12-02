@@ -13,7 +13,6 @@ export const walletHandler: CapabilityHandler = {
             network: wallet.network,
             address: wallet.address ?? "",
             perPaymentMaxUsd: wallet.perPaymentMaxUsd,
-            autoApproveUnderUsd: wallet.autoApproveUnderUsd,
             dailyCapUsd: wallet.dailyCapUsd,
             ...(wallet.allow !== undefined ? { allow: wallet.allow } : {}),
             ...(wallet.deny !== undefined ? { deny: wallet.deny } : {}),
@@ -50,7 +49,7 @@ export const walletHandler: CapabilityHandler = {
         yield { kind: "log", message: `Wallet ready: ${address} on ${network?.label ?? wallet.network}.` };
         yield {
             kind: "log",
-            message: `Fund it by sending USDC (on ${network?.label ?? wallet.network}, the network matters) to that address. The agent pays with \`wallet fetch\`, under the entry's caps; every payment above the auto-approve band asks in chat first.`,
+            message: `Fund it by sending USDC (on ${network?.label ?? wallet.network}, the network matters) to that address. The agent pays with \`wallet fetch\`, under the entry's caps; the owner's guardrail for payments decides which go through unasked (up to their cap) and which wait for a yes in chat.`,
         };
     },
     status: async (_ctx, _id, config) => {

@@ -122,7 +122,7 @@ export const headingsOf = (words: string): string[] | undefined => {
 
 // Why a hold refuses with nowhere to ask: a detached `agents` shell, or a turn that already ended.
 export const nowhereToAsk = (reason: string): string =>
-    `Held for the owner: ${reason}. This call arrived outside a live turn, so there was nowhere to ask them. Ask in chat; they can also set the agents.spawn action rule.`;
+    `Held for the owner: ${reason}. This call arrived outside a live turn, so there was nowhere to ask them. Ask in chat; their guardrails decide this per provider (\`agents.spawnAfterOutside\`).`;
 
 // What a move that went unanswered tells its parent: why the owner was asked, and that it may ask again, which raises a
 // new card; nothing about it was declined. A card lives exactly as long as the parent's turn: no clock ends it

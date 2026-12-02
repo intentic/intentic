@@ -95,7 +95,8 @@ export const createGateRoute =
         }
         // Same admission guard as every automation wake; a refusal must happen before the day's budget is spent.
         const { admission } = await services.sandboxSettings.get();
-        const admitted = guard(sessionStart, { source: "workflow", admission });
+        // The gate is the owner's own source (its door token is theirs), so its floor is settings.json's `admission` key.
+        const admitted = guard(sessionStart, { source: "workflow", floor: admission.workflow });
         if (admitted.effect !== "allow") {
             return c.json({ error: admitted.reason }, 403);
         }

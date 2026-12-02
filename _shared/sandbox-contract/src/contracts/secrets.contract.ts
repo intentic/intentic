@@ -18,7 +18,6 @@ import {
     SecretHostGuardSetResultSchema,
     SecretHostGuardSetSchema,
     SecretHostGuardsSchema,
-    SecretHostModeSetSchema,
     SecretKeysSchema,
     SecretProgramGuardSetResultSchema,
     SecretProgramGuardSetSchema,
@@ -163,8 +162,8 @@ export const secretsContract = {
             description:
                 "Names exactly who may release one secret or one connected account, and how far a single release goes. The owner's call alone. A signed-in browser or a mounted server cannot be released for one use, so those are always for the rest of the conversation.",
         })
-        // Who may release a credential is the owner's to say, never a panel process's.
-        .meta({ panel: false })
+        // Who may release a credential is the owner's to say, never a panel process's or an extension's.
+        .meta({ panel: false, extension: false })
         .input(CredentialGateSchema)
         .output(OkSchema),
     removeGate: secretRoute
@@ -174,8 +173,8 @@ export const secretsContract = {
             summary: "Stop requiring approval for a credential",
             description: "Removes one gate, so the agent can use that credential the way it uses any other. The owner's call alone.",
         })
-        // Lifting a gate is the owner's, never a panel process's.
-        .meta({ panel: false })
+        // Lifting a gate is the owner's, never a panel process's or an extension's.
+        .meta({ panel: false, extension: false })
         .input(CredentialGuardSubjectParamSchema)
         .output(OkSchema),
     // The host guard, the gate's second half: kept beside the gates, off the agent-editable config for the same reason. The
@@ -186,7 +185,7 @@ export const secretsContract = {
             path: "/secrets/hosts",
             summary: "Which secrets are host-guarded, and where they may go",
             description:
-                "Every secret and connected account whose host guard is set, on or off, and its hosts. With the guard on, a use aimed off the list, or anywhere a command's text does not show, asks a person first, whatever the safety judge says. Names and hosts only, never values.",
+                "Every secret and connected account whose host guard is set, on or off, and its hosts. With the guard on, a use aimed off the list, or anywhere a command's text does not show, is the owner's guardrails' to answer (`secrets.newHost`), whatever the safety judge says. Names and hosts only, never values.",
         })
         // The `secrets gates` and `secrets hosts` CLI's read, on the agent token.
         .meta({ agent: true })
@@ -203,20 +202,6 @@ export const secretsContract = {
         .meta({ agent: true })
         .input(SecretHostGuardSetSchema)
         .output(SecretHostGuardSetResultSchema),
-    // (2026-12-02) Every host guard at once: off, none asks, for the secrets stored now and every one stored or connected
-    // later; each secret's own setting is kept under it. Loosening every guard is the owner's decision, never the agent's.
-    setHostMode: secretRoute
-        .route({
-            method: "PUT",
-            path: "/secrets/hosts-mode",
-            summary: "Let every secret's own host guard decide, or turn all of them off",
-            description:
-                "Off: no secret's host guard asks or refuses, for the secrets stored now and every one added later, whatever each one's own setting says; each one's own setting is kept, and applies again when this is set back to each. A secret kept in a keyring on the owner's computers keeps its keyring's list either way. Never the agent's to change.",
-        })
-        // Loosens every guard in one write: never a panel process's, and no agent token reaches it.
-        .meta({ panel: false })
-        .input(SecretHostModeSetSchema)
-        .output(SecretHostModeSetSchema),
     // The program guard, the host guard's counterpart for typing into windows on the owner's computers (schemas/secrets.ts
     // SecretProgramsSchema): read by the agent so a use aims where it may go; narrowing is anybody's, widening the owner's.
     programs: secretRoute
@@ -316,8 +301,8 @@ export const secretsContract = {
             description:
                 "The owner's alone, and never the agent's: handing the agent the credential itself, or replacing what the gateway lets it do, is a decision about the credential, not a use of it.",
         })
-        // Hands the agent a credential or rewrites its rules: never a panel process's.
-        .meta({ panel: false })
+        // Hands the agent a credential or rewrites its rules: never a panel process's or an extension's.
+        .meta({ panel: false, extension: false })
         .input(CredentialPolicySetSchema)
         .output(CredentialPolicySchema),
     request: secretRoute

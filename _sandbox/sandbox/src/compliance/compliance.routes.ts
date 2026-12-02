@@ -52,15 +52,38 @@ export const createComplianceRoutes = (
         }),
         preset: i.preset.handler(async () => {
             const facts = await gatherFacts(services);
-            return { items: presetPreview({ settings: facts.settings, privacy: facts.privacy, nameModel: facts.readers.model, actionKeys: facts.actionKeys }) };
+            return {
+                items: presetPreview({
+                    settings: facts.settings,
+                    privacy: facts.privacy,
+                    guardrails: facts.guardrails,
+                    nameModel: facts.readers.model,
+                    actionKeys: facts.actionKeys,
+                }),
+            };
         }),
         applyPreset: i.applyPreset.handler(async ({ input, context }) => {
-            const [settings, status, outward] = await Promise.all([services.sandboxSettings.get(), services.privacyShield.status(), services.outwardActions()]);
-            // The route floors at the owner, so whoever reaches here may change the shield.
-            const state = { settings, privacy: status.policy, nameModel: status.readers.model, actionKeys: publicOfficeActionKeys(outward.offered) };
+            const [settings, guardrails, status, outward] = await Promise.all([
+                services.sandboxSettings.get(),
+                services.guardrails.read(),
+                services.privacyShield.status(),
+                services.outwardActions(),
+            ]);
+            // The route floors at the owner, so whoever reaches here may change the shield and the guardrails.
+            const state = {
+                settings,
+                privacy: status.policy,
+                guardrails: guardrails.guardrails,
+                nameModel: status.readers.model,
+                actionKeys: publicOfficeActionKeys(outward.offered),
+            };
             const outcome = applyPreset(state, input.items, true);
             if (outcome.settingsChanged) {
                 await versionedSettingsWrite(services, [settingsDocument.path], "Settings: public-office preset", () => services.sandboxSettings.set(outcome.settings));
+            }
+            if (outcome.guardrailsChanged) {
+                // The applied items again over the document as it stands when written, so a change saved meanwhile stays.
+                await services.guardrails.update((current) => applyPreset({ ...state, guardrails: current }, outcome.applied, true).guardrails);
             }
             if (outcome.privacyChanged) {
                 await services.privacyShield.setPolicy(outcome.privacy);

@@ -96,7 +96,8 @@ export const sealContract = {
             description:
                 "The second person an organisation's two-person rule asks for: agrees to the owner opening a private conversation without asking, or refuses it. The owner cannot be their own second person.",
         })
-        .meta({ floor: "maintainer" })
+        // The second person is a person: never an extension's token.
+        .meta({ floor: "maintainer", extension: false })
         .input(SealApproveSchema)
         .output(AgentSummarySchema),
 };

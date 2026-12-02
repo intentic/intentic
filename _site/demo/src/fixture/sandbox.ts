@@ -139,6 +139,8 @@ export const demoCapabilities = (): CapabilitySummary[] => [
             screen: `off`,
             control: `off`,
             destructive: `off`,
+            // Running as administrator too, so its card shows both of the guardrails' answers it can set for itself.
+            admin: `on`,
             remoteView: `on`,
             remoteControl: `off`,
             remoteTerminal: `on`,

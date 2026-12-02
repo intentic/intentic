@@ -98,15 +98,15 @@ export const AuditSettingsSchema = z.object({
 });
 export type AuditSettings = z.infer<typeof AuditSettingsSchema>;
 
-// The outward action the core's own gate consults: starting a subagent (the daemon's guard/actions.ts childSpawn). Every
-// other key the action rules (SandboxSettings.actionRules) gate is declared by the extension that performs it, as
+// Every key the action rules (SandboxSettings.actionRules) gate is declared by the extension that performs it, as
 // `<card id>.<action>` (a cli card's `broker.actions` and `commandActions`, extension-manifest capability-broker.ts), and
 // the daemon serves the enabled extensions' union (`GET /settings/outward-actions`) to the Guardrails page and the
 // public-office preset. Writes only: a rule on `messages.read` would hold a bot reading its own channel.
 // (2026-11-25) Until then this file listed every service's keys (Discord, Slack, Telegram and WhatsApp, which the
 // daemon's outbound sniffer matched; IMAP and Microsoft 365, whose CLIs consult them; e-urzad's office acts), and the
 // list drifted from what the gates consulted. A stored rule keeps its key, so every one written before still applies.
-export const SPAWN_ACTION_KEY = "agents.spawn";
+// (2026-12-02) Starting a subagent (`agents.spawn`) was the core's own key in the same book until the guardrails'
+// `agents.spawnAfterOutside` replaced it.
 
 export const OutwardActionSchema = z.object({
     key: z.string().min(1).describe("The key a rule for it is written under: `<card id>.<action>`, such as `slack.message.send`."),
@@ -125,18 +125,13 @@ export const OutwardActionsSchema = z.object({
 });
 export type OutwardActions = z.infer<typeof OutwardActionsSchema>;
 
-// The service an action key belongs to: its first segment, the card id (`discord`, `imap`), or `agents`.
+// The service an action key belongs to: its first segment, the card id (`discord`, `imap`).
 export const outwardActionService = (key: string): string => key.split(".")[0] ?? key;
 
-// The rule an action's gate applies today: the exact key, else the service's wildcard (guard/actions.ts outboundSend).
-// `agents.spawn` has no wildcard of its own. Undefined is no rule, which every gate reads as allowed, except the
-// subagent gate, which holds a spawn after outside content.
-export const effectiveActionRule = (rules: Readonly<Record<string, AdmissionRule>>, key: string): AdmissionRule | undefined => {
-    if (rules[key] !== undefined) {
-        return rules[key];
-    }
-    return key === SPAWN_ACTION_KEY ? undefined : rules[`${outwardActionService(key)}.*`];
-};
+// The legacy rule an action's gate weighs beside the guardrails (guard/outbound-guard.ts): the exact key, else the
+// service's wildcard. Undefined is no rule, which leaves the guardrails' answer as it is.
+export const effectiveActionRule = (rules: Readonly<Record<string, AdmissionRule>>, key: string): AdmissionRule | undefined =>
+    rules[key] ?? rules[`${outwardActionService(key)}.*`];
 
 export const AI_NOTICE_TEXT_MAX = 4000;
 

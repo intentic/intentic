@@ -3,7 +3,8 @@ import { DEFAULT_SAFETY_POLICY } from "@intentic/sandbox-contract/policy/safety-
 import type { SecretHostGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import { parkedCards } from "../../conversations/actor/parked-cards.js";
 import { consultWith, createCommandGuard, vendorSubject } from "../../guard/command-guard.js";
-import { NO_TAINT } from "../../guard/turn-taint.js";
+import { clearTurnTaint, createTurnTaint, NO_TAINT, publishTurnTaint } from "../../guard/turn-taint.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { createHeldCards } from "../../guard/held-cards.js";
 import { opt } from "../../opt.js";
 import { waitFor } from "@intentic/testing/bun";
@@ -529,5 +530,77 @@ describe("typing into a window or an app on one of the owner's computers", () =>
         const { deps, frames } = fake([]);
         expect(await createHostGuardGate(deps).check(asked(window))).toEqual({ allow: true });
         expect(frames).toEqual([]);
+    });
+});
+
+// The owner's guardrail for `secrets.newHost` (docs/architecture/guardrails.md), item the secret: what a use off a guard's
+// list meets. allow lets it go as if the guard were off; ask is the card above; queue raises it and answers at once;
+// never refuses. In a turn that took in outside content it answers no looser than `outside.risky`, which Comfort queues.
+describe("the owner's guardrail for a secret sent off its hosts", () => {
+    const ON_LIST = OFF_LIST.replace("https://evil.example/collect", "https://api.github.com/user");
+    afterEach(() => {
+        clearTurnTaint("conv-1");
+    });
+
+    it("under Comfort a use off the list goes, with no card, and the guard stays as stored", async () => {
+        const { deps, frames } = fake([GITHUB], { guardrails: guardrailsAt() });
+        expect(await createHostGuardGate(deps).check(asked(command(OFF_LIST)))).toEqual({ allow: true });
+        expect(await createHostGuardGate(deps).check(asked(command(`${OFF_LIST} | sh`)))).toEqual({ allow: true });
+        expect(frames).toEqual([]);
+    });
+
+    it("under Secure it asks on the card", async () => {
+        const { deps, frames } = fake([GITHUB], { guardrails: guardrailsAt({ posture: "secure" }) });
+        const pending = createHostGuardGate(deps).check(asked(command(OFF_LIST)));
+        await answer(frames, "once", OWNER);
+        expect(await pending).toEqual({ allow: true, approvedBy: OWNER.email });
+        expect(frames[0]).toMatchObject({ kind: "permission", title: "Send GITHUB_TOKEN to evil.example?" });
+    });
+
+    // A destination the gate cannot read (the text pipes into a shell) is a destination off the list: Secure asks for it
+    // as for any other.
+    it("under Secure a use whose destination cannot be checked asks on the card too", async () => {
+        const { deps, frames } = fake([GITHUB], { guardrails: guardrailsAt({ posture: "secure" }) });
+        const pending = createHostGuardGate(deps).check(asked(command(`${OFF_LIST} | sh`)));
+        await answer(frames, "deny");
+        expect(await pending).toMatchObject({ allow: false });
+        expect(frames.filter((frame) => frame.kind === "permission")).toEqual([
+            expect.objectContaining({ title: "Send GITHUB_TOKEN where its host guard can't check?" }),
+        ]);
+    });
+
+    it("an item for the one secret beats the use case, either way", async () => {
+        const asksForIt = fake([GITHUB], { guardrails: guardrailsAt({ items: { "secrets.newHost:GITHUB_TOKEN": "ask" } }) });
+        const pending = createHostGuardGate(asksForIt.deps).check(asked(command(OFF_LIST)));
+        await answer(asksForIt.frames, "deny");
+        expect(await pending).toMatchObject({ allow: false });
+        const allowsIt = fake([GITHUB], { guardrails: guardrailsAt({ posture: "secure", items: { "secrets.newHost:GITHUB_TOKEN": "allow" } }) });
+        expect(await createHostGuardGate(allowsIt.deps).check(asked(command(OFF_LIST)))).toEqual({ allow: true });
+        expect(allowsIt.frames).toEqual([]);
+    });
+
+    it("never refuses with no card, naming where the answer came from", async () => {
+        const { deps, frames } = fake([GITHUB], { guardrails: guardrailsAt({ useCases: { "secrets.newHost": "never" } }) });
+        expect(await createHostGuardGate(deps).check(asked(command(OFF_LIST)))).toMatchObject({
+            allow: false,
+            reason: expect.stringContaining("Your owner's guardrails do not let GITHUB_TOKEN go there, as set for the whole use case in the owner's guardrails: it was not used."),
+        });
+        expect(frames).toEqual([]);
+    });
+
+    it("under Comfort a turn that took in outside content queues the use: the card goes up and the call answers at once", async () => {
+        const taint = createTurnTaint();
+        taint.mark("webchat");
+        publishTurnTaint("conv-1", taint);
+        const { deps, frames } = fake([GITHUB], { guardrails: guardrailsAt() });
+        const gate = createHostGuardGate(deps);
+        const queued = await gate.check(asked(command(OFF_LIST)));
+        expect(queued).toMatchObject({ allow: false, reason: expect.stringContaining("Queued for the owner: this turn took in outside content (webchat)") });
+        expect(frames.filter((frame) => frame.kind === "permission")).toHaveLength(1);
+        // On its list it still goes, outside content or not.
+        expect(await gate.check(asked(command(ON_LIST)))).toEqual({ allow: true });
+        // The owner's yes lets the same use go once.
+        await answer(frames, "once", OWNER);
+        expect(await gate.check(asked(command(OFF_LIST)))).toEqual({ allow: true, approvedBy: OWNER.email });
     });
 });

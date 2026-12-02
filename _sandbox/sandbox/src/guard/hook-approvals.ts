@@ -17,13 +17,23 @@ import { defineDocument } from "../store/evolution/documents.js";
 import { openApprovalLedger, openDocument } from "../store/open-document.js";
 import type { ModuleReader } from "./plugin-modules.js";
 import { type HookPlace, type HookSet, settingsHookSet } from "./settings-hooks.js";
+import { GUARDRAILS_APPROVER } from "@intentic/sandbox-contract/schemas/needs";
+import { opt } from "../opt.js";
 
 /* The owner's yes to a set of Claude Code hooks (settings-hooks.ts), pinned by its digest, and the sets turns found still
  * waiting for one. Both files sit under the history root: an agent writes the hooks, so their approval must live where no
  * workspace write reaches. A ledger this build cannot read approves nothing. */
 
 const LedgerSchema = z.object({
-    approved: z.record(z.string(), z.object({ approvedAt: z.number(), hooks: z.array(SettingsHookSchema) })),
+    approved: z.record(
+        z.string(),
+        z.object({
+            approvedAt: z.number(),
+            hooks: z.array(SettingsHookSchema),
+            // Added 2026-12-02, optional: who approved it when it was not the owner's own press (GUARDRAILS_APPROVER).
+            by: z.string().optional(),
+        }),
+    ),
 });
 
 export const hookApprovalsDocument = defineDocument({
@@ -124,19 +134,27 @@ export interface HookGate {
     readonly set: HookSet | undefined;
 }
 
+// The owner's guardrails approving a set a turn found (`capabilities.extensions` allowed; docs/architecture/guardrails.md):
+// pinned at once in the same ledger, recorded as theirs, so it stands among the yeses the owner can take back. Never a set
+// the owner dismissed, which stays off as they left it. Whether it was approved.
+const approveUnasked = async (historyRoot: string, digest: string, now: number): Promise<boolean> =>
+    (await requestsOf(historyRoot).read()).requests[digest]?.dismissed !== true && approveHookSet(historyRoot, digest, now, GUARDRAILS_APPROVER);
+
+// `unasked`: the owner's guardrails answer for the set in place of the owner's press (capabilities.extensions allowed).
 export const gateSettingsHooks = async (
     historyRoot: string,
     place: HookPlace,
     conversationId: string | undefined,
     readModule: ModuleReader,
     now = Date.now(),
+    unasked = false,
 ): Promise<HookGate> => {
     const set = await settingsHookSet(place);
     if (set === undefined || (await approved(historyRoot, set.digest))) {
         return { held: false, set };
     }
     await requestApproval(historyRoot, set, conversationId, readModule, now);
-    return { held: true, set };
+    return { held: !(unasked && (await approveUnasked(historyRoot, set.digest, now))), set };
 };
 
 // A set the daemon runs itself rather than Claude Code (a repository's checkout hooks, conversations/worktrees/
@@ -171,38 +189,49 @@ export const hookRequests = async (historyRoot: string): Promise<HookRequests> =
 // Sandbox-wide permissions). An unreadable ledger approves nothing, so it reads as no sets, and `unreadable` says why.
 export const approvedHookSets = async (
     historyRoot: string,
-): Promise<{ readonly sets: readonly { readonly digest: string; readonly approvedAt: number; readonly hooks: readonly SettingsHook[] }[]; readonly unreadable: boolean }> => {
+): Promise<{
+    readonly sets: readonly { readonly digest: string; readonly approvedAt: number; readonly hooks: readonly SettingsHook[]; readonly by?: string }[];
+    readonly unreadable: boolean;
+}> => {
     const { approved: pins, unreadable } = await ledgerOf(historyRoot).read();
     const sets = Object.entries(pins)
-        .map(([digest, pin]) => ({ digest, approvedAt: pin.approvedAt, hooks: pin.hooks }))
+        .map(([digest, pin]) => ({ digest, approvedAt: pin.approvedAt, hooks: pin.hooks, ...opt("by", pin.by) }))
         .toSorted((left, right) => right.approvedAt - left.approvedAt);
     return { sets, unreadable };
 };
 
-// Takes the approval back: from the next turn this exact set is unapproved again, and the first turn to find it asks
-// afresh. Whether there was a set approved by that digest to take back.
-export const revokeHookSet = async (historyRoot: string, digest: string): Promise<boolean> => {
-    let found = false;
-    await ledgerOf(historyRoot).update((pins) => {
-        if (!Object.hasOwn(pins, digest)) {
-            return pins;
-        }
-        found = true;
-        return Object.fromEntries(Object.entries(pins).filter(([pinned]) => pinned !== digest));
-    });
-    if (found) {
-        publishRuntimeChange("approvals", "grants");
+// Takes the approval back: from the next turn this exact set is held off again, filed dismissed, so neither a card nor
+// the owner's guardrails bring it back; it waits under Approvals, after the unanswered sets, for the owner's own press.
+// (2026-12-02, the guardrails audit) Filed as waiting instead, Comfort approved it again at the next turn that found it.
+// Whether there was a set approved by that digest to take back.
+export const revokeHookSet = async (historyRoot: string, digest: string, now = Date.now()): Promise<boolean> => {
+    const { approved: pins } = await ledgerOf(historyRoot).read();
+    const pin = Object.hasOwn(pins, digest) ? pins[digest] : undefined;
+    if (pin === undefined) {
+        return false;
     }
-    return found;
+    await ledgerOf(historyRoot).update((current) => Object.fromEntries(Object.entries(current).filter(([pinned]) => pinned !== digest)));
+    // Approving it took its request away, so the pin's commands stand in for one; the card lists those alone.
+    await requestsOf(historyRoot).update((current) => {
+        const request = (Object.hasOwn(current.requests, digest) ? current.requests[digest] : undefined) ?? {
+            seenAt: now,
+            hooks: [...pin.hooks],
+            scripts: [],
+        };
+        return { requests: { ...current.requests, [digest]: { ...request, dismissed: true } } };
+    });
+    publishRuntimeChange("approvals", "grants");
+    return true;
 };
 
-// Pins a set a turn found; false when no turn found one by that digest, so a digest is never approved unseen.
-export const approveHookSet = async (historyRoot: string, digest: string, now = Date.now()): Promise<boolean> => {
+// Pins a set a turn found; false when no turn found one by that digest, so a digest is never approved unseen. `by`: who
+// approved it, when not the owner's own press.
+export const approveHookSet = async (historyRoot: string, digest: string, now = Date.now(), by?: string): Promise<boolean> => {
     const request = (await requestsOf(historyRoot).read()).requests[digest];
     if (request === undefined) {
         return false;
     }
-    await ledgerOf(historyRoot).update((pins) => ({ ...pins, [digest]: { approvedAt: now, hooks: request.hooks } }));
+    await ledgerOf(historyRoot).update((pins) => ({ ...pins, [digest]: { approvedAt: now, hooks: request.hooks, ...opt("by", by) } }));
     await requestsOf(historyRoot).update(({ requests: { [digest]: _approved, ...rest } }) => ({ requests: rest }));
     // The set now stands among the yeses the owner can take back as well.
     publishRuntimeChange("approvals", "grants");
