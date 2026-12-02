@@ -35,9 +35,11 @@ COPY . .
 # PKG_CONFIG_PATH puts the patched x264 ahead of Debian's; build.rs embeds /opt/castd/lib as castd's rpath. The image
 # gets the binaries stripped (the release profile keeps line tables, for profiling a local build). str0m comes from git
 # (Cargo.toml's [patch.crates-io], pinned by rev in Cargo.lock), fetched beside the registry and cached the same way.
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/usr/local/cargo/git \
-    --mount=type=cache,target=/src/_sandbox/castd/target \
+# The caches are locked, as the apt ones are: two builds on one builder (two CI jobs on one runner's buildkit) share them,
+# and libgit2 fails at once on the other's config.lock in the git cache instead of waiting for it.
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    --mount=type=cache,target=/src/_sandbox/castd/target,sharing=locked \
     PKG_CONFIG_PATH=/opt/castd/lib/pkgconfig cargo build --release --locked --bins \
     && install -s -D -m 0755 target/release/castd /opt/castd/bin/castd \
     && install -s -D -m 0755 target/release/castd-bench /opt/castd/bin/castd-bench \
