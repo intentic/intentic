@@ -4,6 +4,8 @@ import { join } from "node:path";
 import type { ApprovedAction, IdentityReach, PublicRouteHandler } from "@intentic/extension-api";
 import { resolveAddress } from "@intentic/sandbox-contract/s2s";
 import { z } from "zod";
+import { ServedEntrySchema } from "../log/entry.js";
+import { verifyEntry } from "../log/verify.js";
 import { doorOf } from "../server/door.js";
 import { testIdentity } from "../server/identity.testing.js";
 import { LogStore } from "../server/log-store.js";
@@ -124,7 +126,19 @@ describe(`following another sandbox's log`, () => {
         await publishAll(a.publisher, [`one`, `two`]);
         const first = await syncPeer(deps, source, signal);
         expect(first.items.map((item) => item.record.text)).toEqual([`one`, `two`]);
-        expect(first.items[0]).toMatchObject({ nativeId: `a.test#0`, verification: `signature-valid`, verifiedBy: `intentic-log` });
+        expect(first.items[0]).toMatchObject({
+            nativeId: `a.test#0`,
+            proof: {
+                status: `verified`, scheme: `intentic-log`, signer: aIdentity.current().fingerprint,
+                // a.test is the sandbox's host, not a domain its identity names as its own: the address is unconfirmed (L0).
+                binding: { kind: `sandbox`, value: `a.test`, verified: false },
+                checks: [{ check: `signature`, ok: true, value: aIdentity.current().fingerprint }, { check: `log-inclusion`, ok: true, value: `2` }],
+            },
+            original: { seq: 0, signed: { fingerprint: aIdentity.current().fingerprint } },
+        });
+        // What a far reader re-checks: the stored original verifies against the same pinned identity.
+        const stored = bStore.search({ source: source.id }).find((item) => item.nativeId === `a.test#0`);
+        expect((await verifyEntry(aIdentity.current(), ServedEntrySchema.parse(bStore.item(stored?.id ?? ``)?.original))).ok).toBe(true);
         expect(bPeers.peer(source.id)).toMatchObject({ state: `ok`, size: 2, witnessed: [{ witness: `w.test`, size: 2 }] });
 
         const aCheckpoint = bPeers.peer(source.id)?.checkpoint;

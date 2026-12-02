@@ -7,11 +7,26 @@ import { nostrAuthor } from "./bridges/nostr.js";
 import { parseAtlas } from "./bridges/atlas.js";
 import type { NetworkStore } from "./store.js";
 import { relayUrls, type Transport } from "./transport.js";
-import { normalizeAddress } from "@intentic/sandbox-contract/s2s";
+import { normalizeAddress, type TxtAnswer } from "@intentic/sandbox-contract/s2s";
+import type { GuardedGet } from "../net/public.js";
 import type { PeerRead } from "../peers/sync.js";
+import { pendingPost, verifyAtprotoPost } from "./verify/atproto.js";
+import { fetchNostrProfile, type NostrProfile, type RelayQuery, withProfile } from "./verify/nostr-profile.js";
 
 // How a source of kind `intentic` (another sandbox's log) is read: peers/sync.ts, handed in so the poller needs no network of its own.
 export type PeerReader = (source: Source, signal: AbortSignal) => Promise<PeerRead>;
+
+// What a read verifies with (server/verify/): the public-host guarded reader, DNS TXT lookups and, for Nostr profiles, a
+// relay read (transport.ts `queryRelay` when left out). Left out, a read checks nothing past what its bridge checks.
+export interface PollVerify {
+    readonly get: GuardedGet;
+    readonly txt: (name: string, signal?: AbortSignal) => Promise<TxtAnswer>;
+    readonly query?: RelayQuery | undefined;
+}
+// The unchecked Bluesky posts one read checks against their repositories, newest first; the rest wait for the next read.
+const VERIFY_BATCH = 25;
+// The most one source's verify pass may take: 25 posts on one PDS take about 25 seconds at the per-host gap.
+const VERIFY_DEADLINE_MS = 90_000;
 
 export const sourceInput = (input: z.input<typeof AddSourceSchema>): z.infer<typeof AddSourceSchema> => {
     const source = AddSourceSchema.parse(input);
@@ -44,7 +59,7 @@ const relayItems = async (transport: Transport, source: Source, settings: Settin
     for (const relay of relayUrls(settings.nostrRelays)) {
         try {
             for (const item of await transport.nostr(relay, nostrAuthor(source.address), signal)) {
-                if (items.get(item.nativeId)?.verification !== "signature-valid") {items.set(item.nativeId, item);}
+                if (items.get(item.nativeId)?.proof.status !== "verified") {items.set(item.nativeId, item);}
             }
             successes++;
         } catch (error) { errors.push(error instanceof Error ? error.message : "Relay failed"); }
@@ -61,6 +76,16 @@ const parseBody = (source: Source, body: string): BridgeItem[] => {
     return parseAtlas(body, source.address);
 };
 
+// A source's face, as this read found it: a feed's logo, or the avatar of the Bluesky account the source names (one of its
+// own posts, not a repost). A Nostr source's face is its key's profile picture (server/verify/nostr-profile.ts).
+const iconOf = (source: Source, items: readonly BridgeItem[]): string | undefined => {
+    if (source.kind === "rss") {return items.find((item) => item.record.publisher?.logo !== undefined)?.record.publisher?.logo;}
+    if (source.kind !== "bluesky") {return undefined;}
+    const account = source.address.toLowerCase();
+    const own = items.find(({ record }) => record.author?.image !== undefined && [record.author.alternateName, record.author.identifier].some((name) => name?.toLowerCase() === account));
+    return own?.record.author?.image;
+};
+
 // One source read through its bridge; a 304 keeps the validators it had when the server sends none.
 const readSource = async (transport: Transport, source: Source, settings: Settings, signal: AbortSignal, peerRead: PeerReader | undefined): Promise<SourceRead> => {
     if (source.kind === "intentic") {
@@ -75,21 +100,68 @@ const readSource = async (transport: Transport, source: Source, settings: Settin
     return { items: parseBody(source, response.body), etag: response.etag, lastModified: response.lastModified };
 };
 
-export const createPoller = (store: NetworkStore, transport: Transport, getSettings: () => Promise<Settings>, now: () => number = Date.now, peerRead?: PeerReader) => {
+export const createPoller = (store: NetworkStore, transport: Transport, getSettings: () => Promise<Settings>, now: () => number = Date.now, peerRead?: PeerReader, verify?: PollVerify) => {
     let running: Promise<void> | undefined;
     const controller = new AbortController();
-    const pollOne = async (source: Source, settings: Settings, signal: AbortSignal): Promise<void> => {
+    // The Nostr key's profile (a day in the identity cache), or undefined: a profile that cannot be read changes nothing.
+    const profileOf = async (source: Source, settings: Settings, signal: AbortSignal): Promise<NostrProfile | undefined> => {
+        if (verify === undefined || source.kind !== "nostr") {return undefined;}
+        try {
+            return await fetchNostrProfile(nostrAuthor(source.address), { relays: relayUrls(settings.nostrRelays), query: verify.query, get: verify.get, cache: store, now, signal });
+        // allow(silent-catch): a profile that cannot be read leaves the items as the relays gave them
+        } catch { return undefined; }
+    };
+    // What one read brings into the store: its items (named as the key's profile names its author), the source's face, and
+    // its state. A read that found no face keeps the one an earlier read found.
+    const keep = (source: Source, settings: Settings, read: SourceRead, profile: NostrProfile | undefined): void => {
+        const items = profile === undefined ? read.items : read.items?.map((item) => withProfile(item, profile));
+        if (items !== undefined) {store.ingest(source.id, items, now());}
+        const icon = items === undefined ? undefined : profile?.picture ?? iconOf(source, items);
+        if (icon !== undefined && icon !== source.icon) {store.setIcon(source.id, icon);}
+        store.polled(source.id, { lastPollAt: now(), nextPollAt: now() + settings.pollMinutes * 60000, failures: 0, lastError: null, etag: read.etag, lastModified: read.lastModified });
+    };
+    // Whether the read went through; a failed read is recorded on the source.
+    const readOne = async (source: Source, settings: Settings, signal: AbortSignal): Promise<boolean> => {
         try {
             const read = await readSource(transport, source, settings, signal, peerRead);
+            const profile = read.items === undefined ? undefined : await profileOf(source, settings, signal);
             // A source removed or disabled while its request was in flight stays removed or disabled.
-            if (!store.source(source.id)?.enabled) {return;}
-            if (read.items !== undefined) {store.ingest(source.id, read.items, now());}
-            store.polled(source.id, { lastPollAt: now(), nextPollAt: now() + settings.pollMinutes * 60000, failures: 0, lastError: null, etag: read.etag, lastModified: read.lastModified });
+            if (!store.source(source.id)?.enabled) {return false;}
+            keep(source, settings, read, profile);
+            return true;
         } catch (error) {
             if (signal.aborted) {throw error;}
             const lastError = (error instanceof Error ? error.message : "Source read failed").slice(0, 2000);
             store.polled(source.id, { lastPollAt: now(), nextPollAt: now() + backoffMs(source.failures + 1, settings.pollMinutes), failures: source.failures + 1, lastError, etag: source.etag, lastModified: source.lastModified });
+            return false;
         }
+    };
+    // Each unchecked Bluesky post checked against its author's repository (server/verify/atproto.ts), until the poll's
+    // signal ends the pass. A post that cannot be checked stays pending, saying why, and never fails the source's read.
+    const verifyPending = async (source: Source, poll: AbortSignal): Promise<void> => {
+        if (verify === undefined || source.kind !== "bluesky") {return;}
+        // A read the feed starts has no deadline of its own; this pass does, so a host that stalls each request to its
+        // timeout cannot hold the poll (and every refresh waiting on it) for the whole batch.
+        const signal = AbortSignal.any([poll, AbortSignal.timeout(VERIFY_DEADLINE_MS)]);
+        const deps = { get: verify.get, txt: verify.txt, cache: store, now, signal };
+        for (const item of store.pendingProofs(source.id, VERIFY_BATCH)) {
+            const post = pendingPost(item);
+            if (signal.aborted) {return;}
+            if (post === undefined) {continue;}
+            try {
+                const { proof, original } = await verifyAtprotoPost(post, deps);
+                if (signal.aborted) {return;}
+                store.setProof(item.id, proof.status === "pending" ? { ...item.proof, detail: proof.detail, checkedAt: proof.checkedAt } : proof, original);
+            // allow(silent-catch): one post's check that throws leaves it pending for the next read; the others go on
+            } catch { continue; }
+        }
+    };
+    const pollOne = async (source: Source, settings: Settings, signal: AbortSignal): Promise<void> => {
+        if (!(await readOne(source, settings, signal))) {return;}
+        // Retention first: an account's feed carries posts older than it keeps, and checking them against their
+        // repositories only for the end of the poll to delete them would spend the batch on every read.
+        store.prune(now(), settings.retentionDays, settings.maxItems);
+        await verifyPending(source, signal);
     };
     const once = async (force: boolean, only?: string, parent?: AbortSignal): Promise<void> => {
         const settings = await getSettings();

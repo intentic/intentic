@@ -1,9 +1,12 @@
 import type { RawContext } from "@intentic/contract-serve";
 import { json } from "../../transport";
+import { FEED_IDS, type FeedEnvelope, feedEnvelopes, verifiedAgain } from "./network.feed";
 
-// The Network extension's backend namespace (its src/server/routes.ts): acme-shop reads a few feeds, a Nostr key and two
-// other sandboxes' signed logs, one of which was caught rewriting its history, and has published two posts of its own,
-// one approved with a passkey. Adding a source, refreshing or publishing answers as the backend would.
+// The Network extension's backend namespace (its src/server/routes.ts): acme-shop reads Bluesky, Lobsters, a few feeds,
+// an Atlas registry, a Nostr key and two other sandboxes' signed logs, one of which was caught rewriting its history, and
+// has published two posts of its own, one approved with a passkey. The feed's envelopes, one of every state a card can be
+// in, are network.feed.ts's. Adding a source, refreshing, paging the feed, opening an envelope, checking one again or
+// publishing answers as the backend would.
 const NETWORK = `/x/intentic.network`;
 
 const MINUTE = 60_000;
@@ -11,48 +14,7 @@ const HOUR = 60 * MINUTE;
 const now = (): number => Date.now();
 const iso = (ago: number): string => new Date(now() - ago).toISOString();
 
-const record = (type: string, headline: string, text: string, via: string, author: string, ago: number, url: string | null = null) => ({
-    "@context": `https://schema.org`,
-    "@type": type,
-    headline,
-    text,
-    url,
-    datePublished: iso(ago),
-    author: { "@type": `Person`, name: author },
-    sdPublisher: { "@type": `SoftwareApplication`, name: `intentic.network/${via}` },
-    isBasedOn: [via],
-    keywords: [],
-    image: [],
-});
-
-interface DemoItem {
-    readonly id: string;
-    readonly sourceId: string;
-    readonly verification: string;
-    readonly verifiedBy?: string;
-    readonly score: number | null;
-    readonly summary: string | null;
-    readonly labels: readonly string[];
-    readonly record: ReturnType<typeof record>;
-    readonly ago: number;
-}
-
-const item = (rest: DemoItem) => ({
-    id: rest.id,
-    sourceId: rest.sourceId,
-    nativeId: rest.id,
-    record: rest.record,
-    verification: rest.verification,
-    verifiedBy: rest.verifiedBy,
-    fetchedAt: now() - rest.ago,
-    publishedAt: now() - rest.ago,
-    score: rest.score,
-    summary: rest.summary,
-    labels: rest.labels,
-    curatedAt: rest.score === null ? null : now() - 10 * MINUTE,
-});
-
-const source = (id: string, kind: string, address: string, label: string, polledAgo: number, lastError: string | null = null) => ({
+const source = (id: string, kind: string, address: string, label: string, polledAgo: number, lastError: string | null = null, icon: string | null = null) => ({
     id,
     kind,
     address,
@@ -66,59 +28,18 @@ const source = (id: string, kind: string, address: string, label: string, polled
     lastError,
     etag: null,
     lastModified: null,
+    icon,
 });
 
 let sources = [
+    source(`s-bsky`, `bluesky`, `bsky.app`, `Bluesky`, 4 * MINUTE),
+    source(`s-lobsters`, `rss`, `https://lobste.rs/rss`, `Lobsters`, 9 * MINUTE),
     source(`s-energy`, `rss`, `https://energy-weekly.example/feed.xml`, `Energy Weekly`, 8 * MINUTE),
+    source(`s-atlas`, `atlas`, `https://registry.atlas.example`, `Atlas registry`, 15 * MINUTE),
     source(`s-lab`, `intentic`, `lab.acme-research.example`, `Acme Research lab`, 6 * MINUTE),
     source(`s-nostr`, `nostr`, `7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e`, `fiatjaf`, 12 * MINUTE),
     source(`s-mirror`, `intentic`, `sandbox-k3v9.sbx.example`, `Grid watch`, 40 * MINUTE),
     source(`s-blog`, `rss`, `https://old-blog.example/rss`, `Old blog`, 2 * HOUR, `Source returned HTTP 404`),
-];
-
-const items = () => [
-    item({
-        id: `i1`,
-        sourceId: `s-lab`,
-        verification: `signature-valid`,
-        verifiedBy: `intentic-log`,
-        score: 92,
-        summary: `The lab's grid-storage pilot reached 41 MWh; it publishes the raw measurements with each weekly entry.`,
-        labels: [`energy`, `storage`],
-        record: record(`Article`, `Grid storage pilot: week 12 measurements`, `Raw measurements attached.`, `intentic.network`, `Acme Research`, 2 * HOUR),
-        ago: 2 * HOUR,
-    }),
-    item({
-        id: `i2`,
-        sourceId: `s-energy`,
-        verification: `unsigned`,
-        score: 78,
-        summary: `A summary of this week's capacity auctions in Poland and Germany.`,
-        labels: [`energy`, `markets`],
-        record: record(`Article`, `Capacity auctions, week 48`, `This week's auctions…`, `rss`, `Energy Weekly`, 5 * HOUR, `https://energy-weekly.example/48`),
-        ago: 5 * HOUR,
-    }),
-    item({
-        id: `i3`,
-        sourceId: `s-nostr`,
-        verification: `signature-valid`,
-        verifiedBy: `nostr-schnorr`,
-        score: 40,
-        summary: `A short note on relay discovery.`,
-        labels: [`nostr`],
-        record: record(`SocialMediaPosting`, `relays that gossip are relays that survive`, `relays that gossip are relays that survive`, `nostr`, `7e7e9c42…`, 7 * HOUR),
-        ago: 7 * HOUR,
-    }),
-    item({
-        id: `i4`,
-        sourceId: `s-energy`,
-        verification: `unsigned`,
-        score: null,
-        summary: null,
-        labels: [],
-        record: record(`Article`, `Letters: on heat pumps in old buildings`, `Readers write in about…`, `rss`, `Energy Weekly`, 9 * HOUR, `https://energy-weekly.example/letters`),
-        ago: 9 * HOUR,
-    }),
 ];
 
 const peers = () => [
@@ -194,58 +115,94 @@ const settings = {
 
 // The starters' first read, as the backend does it on the feed's open: a few seconds of "reading", then what it brought.
 let readingUntil = 0;
-const starterItems = () =>
-    now() < readingUntil
-        ? []
-        : [
-              item({
-                  id: `i-hn`,
-                  sourceId: `s-hn`,
-                  verification: `unsigned`,
-                  score: null,
-                  summary: null,
-                  labels: [],
-                  record: record(`Article`, `Show HN: A spreadsheet that compares AI models side by side`, ``, `rss`, `tmslnz`, 20 * MINUTE, `https://news.ycombinator.com/`),
-                  ago: 20 * MINUTE,
-              }),
-              item({
-                  id: `i-bsky`,
-                  sourceId: `s-bsky`,
-                  verification: `unsigned`,
-                  score: null,
-                  summary: null,
-                  labels: [],
-                  record: record(`SocialMediaPosting`, `The quiet posters feed is really good: your quieter follows, in one place.`, ``, `bluesky`, `Bluesky`, 3 * HOUR),
-                  ago: 3 * HOUR,
-              }),
-              item({
-                  id: `i-fiatjaf`,
-                  sourceId: `s-fiatjaf`,
-                  verification: `signature-valid`,
-                  verifiedBy: `nostr-schnorr`,
-                  score: null,
-                  summary: null,
-                  labels: [],
-                  record: record(`SocialMediaPosting`, `relays that gossip are relays that survive`, ``, `nostr`, `3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d`, 5 * HOUR),
-                  ago: 5 * HOUR,
-              }),
-          ];
+// What a check run again changed, by envelope id.
+const rechecked = new Map<string, FeedEnvelope>();
 
-// A removed source takes its items with it, as in the backend.
-const kept = () => [...items(), ...starterItems()].filter((entry) => sources.some((known) => known.id === entry.sourceId));
+// A removed source takes its items with it, as in the backend; while the starters are first read, nothing has landed.
+const kept = (): FeedEnvelope[] =>
+    now() < readingUntil ? [] : feedEnvelopes(now()).map((entry) => rechecked.get(entry.id) ?? entry).filter((entry) => sources.some((known) => known.id === entry.sourceId));
 
-const snapshot = () => ({ sources, items: kept(), settings, canWrite: true, uncurated: kept().filter((entry) => entry.score === null).length, publishing: publishing(), peers: peers(), reading: now() < readingUntil });
+const POSTS = new Set([`SocialMediaPosting`, `Comment`]);
+const ARTICLES = new Set([`Article`, `BlogPosting`]);
+const inScope = (entry: FeedEnvelope, scope: string): boolean => {
+    const type = entry.record[`@type`];
+    if (scope === `posts`) {
+        return POSTS.has(type);
+    }
+    if (scope === `articles`) {
+        return ARTICLES.has(type);
+    }
+    if (scope === `signed`) {
+        return entry.proof.status === `verified`;
+    }
+    if (scope.startsWith(`source:`)) {
+        return entry.sourceId === scope.slice(`source:`.length);
+    }
+    return scope.startsWith(`topic:`) ? entry.labels.includes(scope.slice(`topic:`.length)) : true;
+};
+
+const counts = () => {
+    const all = kept();
+    const topics = new Map<string, number>();
+    for (const label of all.flatMap((entry) => entry.labels)) {
+        topics.set(label, (topics.get(label) ?? 0) + 1);
+    }
+    return {
+        all: all.length,
+        posts: all.filter((entry) => inScope(entry, `posts`)).length,
+        articles: all.filter((entry) => inScope(entry, `articles`)).length,
+        signed: all.filter((entry) => inScope(entry, `signed`)).length,
+        sources: Object.fromEntries(sources.map((known) => [known.id, all.filter((entry) => entry.sourceId === known.id).length])),
+        topics: [...topics].map(([label, count]) => ({ label, count })).toSorted((a, b) => b.count - a.count),
+    };
+};
+
+// GET /feed: the backend's keyset pages, stood in for by an offset the cursor carries.
+const feedPage = ({ url }: RawContext): Response => {
+    const params = url.searchParams;
+    const scope = params.get(`scope`) ?? `all`;
+    const words = (params.get(`q`) ?? ``).trim().toLowerCase();
+    const limit = Math.min(60, Number(params.get(`limit`) ?? 30));
+    const offset = Number(params.get(`cursor`) ?? 0);
+    const matching = kept()
+        .filter((entry) => inScope(entry, scope))
+        .filter((entry) => words === `` || `${entry.record.headline} ${entry.record.text ?? ``} ${entry.record.articleBody ?? ``}`.toLowerCase().includes(words))
+        .toSorted((a, b) => (params.get(`order`) === `latest` ? 0 : (b.score ?? 0) - (a.score ?? 0)) || b.publishedAt - a.publishedAt);
+    const items = matching.slice(offset, offset + limit).map(({ original: _original, ...rest }) => rest);
+    return json({ items, next: offset + limit < matching.length ? String(offset + limit) : null });
+};
+
+const snapshot = () => ({ sources, counts: counts(), settings, canWrite: true, uncurated: kept().filter((entry) => entry.score === null).length, publishing: publishing(), peers: peers(), reading: now() < readingUntil });
 
 export const networkBackend = {
     [`GET ${NETWORK}/snapshot`]: () => json(snapshot()),
+    [`GET ${NETWORK}/feed`]: feedPage,
+    // One envelope whole, and a check run again (the demo routes by exact path, so each envelope is a route of its own).
+    ...Object.fromEntries(
+        FEED_IDS.flatMap((id) => [
+            [`GET ${NETWORK}/items/${id}`, () => {
+                const entry = kept().find((known) => known.id === id);
+                return entry === undefined ? json({ error: `No item with that id.` }, 404) : json(entry);
+            }],
+            [`POST ${NETWORK}/items/${id}/verify`, () => {
+                const entry = kept().find((known) => known.id === id);
+                if (entry === undefined) {
+                    return json({ error: `No item with that id.` }, 404);
+                }
+                const next = verifiedAgain(entry, now());
+                rechecked.set(id, next);
+                return json(next);
+            }],
+        ]),
+    ),
     [`POST ${NETWORK}/refresh`]: () => json(snapshot()),
     [`POST ${NETWORK}/curate`]: () => json({ conversationId: `network-curate-demo` }),
     // The starter sources back (the backend's server/starter.ts), once every source was removed.
     [`POST ${NETWORK}/starter`]: () => {
         sources = [
-            source(`s-hn`, `rss`, `https://hnrss.org/frontpage`, `Hacker News`, 0),
+            source(`s-lobsters`, `rss`, `https://lobste.rs/rss`, `Lobsters`, 0),
             source(`s-bsky`, `bluesky`, `bsky.app`, `Bluesky`, 0),
-            source(`s-fiatjaf`, `nostr`, `3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d`, `fiatjaf`, 0),
+            source(`s-nostr`, `nostr`, `3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d`, `fiatjaf`, 0),
         ];
         readingUntil = now() + 5 * 1000;
         return json(snapshot());

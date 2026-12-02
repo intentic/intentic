@@ -1,13 +1,14 @@
 import type { ExtensionCaller } from "@intentic/extension-api";
-import { AddSourceSchema, type DiscoverHitView, PublishRequestSchema, RefreshSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
+import { AddSourceSchema, type DiscoverHitView, type FeedPage, FeedQuerySchema, type Item, PublishRequestSchema, RefreshSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
 import type { NetworkService } from "./service.js";
 
-/* THE VIEW'S DOORS, under /x/<id>: the snapshot is a read anyone who reaches the view may make, and it reads the sources
-   already due by the owner's own interval (service.readDue); adding, removing or switching a source, reading now and
-   starting the curator change what the sandbox fetches and spends, so they are held to a maintainer or the owner (or
-   nobody signed in, on a sandbox that runs without sign-in). */
+/* THE VIEW'S DOORS, under /x/<id>: the snapshot, the feed's pages and one item whole are reads anyone who reaches the view
+   may make, and the snapshot reads the sources already due by the owner's own interval (service.readDue); a feed page
+   reads only what is stored. Adding, removing or switching a source, reading now, checking a signature again and starting
+   the curator change what the sandbox fetches and spends, so they are held to a maintainer or the owner (or nobody signed
+   in, on a sandbox that runs without sign-in). */
 
-type Answer = Snapshot | { readonly error: string } | { readonly conversationId: string } | { readonly approval: string } | { readonly hits: readonly DiscoverHitView[] };
+type Answer = Snapshot | FeedPage | Item | { readonly error: string } | { readonly conversationId: string } | { readonly approval: string } | { readonly hits: readonly DiscoverHitView[] };
 const json = (body: Answer, status = 200): Response => Response.json(body, { status });
 
 const mayWrite = (caller: ExtensionCaller | undefined): boolean =>
@@ -71,6 +72,11 @@ const pressesOf = (service: NetworkService) =>
         return json(await service.snapshot(true));
     },
     "POST curate": async ({ caller }) => json({ conversationId: await service.curateNow(caller) }),
+        // Checks the item's signature again (server/verify/) and answers the envelope as stored after.
+        "POST items/verify": async ({ request, id }) => {
+            const item = id === undefined ? undefined : await service.verifyItem(id, request.signal);
+            return item === undefined ? json({ error: `no item with that id` }, 404) : json(item);
+        },
         // Files the draft in the approvals queue and answers its id: the person approves it there.
         "POST publish": async ({ request }) => {
             const input = PublishRequestSchema.safeParse(await bodyOf(request));
@@ -100,21 +106,63 @@ const keyOf = (method: string, segments: readonly string[]): string => {
     return segments.length === 2 ? `${method} ${head}/` : `${method} ${head}/${verb ?? ``}`;
 };
 
+// A feed page (`GET /feed?order=&scope=&q=&cursor=&limit=`), read from what is stored.
+const feedPage = (service: NetworkService, request: Request): Response => {
+    // A parameter sent empty (`cursor=`) is one left out.
+    const query = FeedQuerySchema.safeParse(Object.fromEntries([...new URL(request.url).searchParams].filter(([, value]) => value !== ``)));
+    if (!query.success) {
+        return json({ error: query.error.issues[0]?.message ?? `not a feed query` }, 400);
+    }
+    try {
+        return json(service.feedPage(query.data));
+    } catch (error) {
+        return json({ error: error instanceof Error ? error.message : `not a feed query` }, 400);
+    }
+};
+
+// The reads anyone who reaches the view may make, by path; undefined for any other. Only the snapshot starts a read of the
+// sources already due.
+const readOf = async (service: NetworkService, request: Request, segments: readonly string[], canWrite: boolean): Promise<Response | undefined> => {
+    const [head, id] = segments;
+    if (segments.length === 2 && head === `items`) {
+        // One envelope with its original.
+        const item = service.item(id ?? ``);
+        return item === undefined ? json({ error: `no item with that id` }, 404) : json(item);
+    }
+    if (segments.length !== 1) {
+        return undefined;
+    }
+    if (head === `snapshot`) {
+        service.readDue();
+        return json(await service.snapshot(canWrite));
+    }
+    if (head === `feed`) {
+        return feedPage(service, request);
+    }
+    if (head === `discover`) {
+        const params = new URL(request.url).searchParams;
+        return json({ hits: await service.discover({ type: params.get(`type`) ?? undefined, keyword: params.get(`keyword`) ?? undefined }, request.signal) });
+    }
+    return undefined;
+};
+
 export const routesOf = (service: NetworkService, callerOf: (request: Request) => ExtensionCaller | undefined) => {
     const presses = new Map<string, Handler>(Object.entries(pressesOf(service)));
     return async (request: Request): Promise<Response | undefined> => {
-        const segments = new URL(request.url).pathname
-            .split(`/`)
-            .slice(1)
-            .map((segment) => decodeURIComponent(segment));
-        const caller = callerOf(request);
-        if (request.method === `GET` && segments.length === 1 && segments[0] === `snapshot`) {
-            service.readDue();
-            return json(await service.snapshot(mayWrite(caller)));
+        let segments: string[];
+        try {
+            segments = new URL(request.url).pathname
+                .split(`/`)
+                .slice(1)
+                .map((segment) => decodeURIComponent(segment));
+        } catch {
+            // allow(silent-catch): a path that is not valid percent-encoding names nothing; the caller hears 400
+            return json({ error: `the address is not valid percent-encoding` }, 400);
         }
-        if (request.method === `GET` && segments.length === 1 && segments[0] === `discover`) {
-            const params = new URL(request.url).searchParams;
-            return json({ hits: await service.discover({ type: params.get(`type`) ?? undefined, keyword: params.get(`keyword`) ?? undefined }, request.signal) });
+        const caller = callerOf(request);
+        const read = request.method === `GET` ? await readOf(service, request, segments, mayWrite(caller)) : undefined;
+        if (read !== undefined) {
+            return read;
         }
         const press = presses.get(keyOf(request.method, segments));
         if (press === undefined || segments.length > 3) {

@@ -1,10 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync, type SQLInputValue, type SQLOutputValue } from "node:sqlite";
 import { z } from "zod";
-import { AddSourceSchema, CurateSchema, ItemSchema, SearchSchema, SourceSchema, type Item, type Search, type Source } from "../wire.js";
-import { BridgeItemSchema, type BridgeItem } from "./records.js";
+import { AddSourceSchema, CurateSchema, FeedQuerySchema, ItemSchema, SearchSchema, SourceSchema, type FeedCounts, type FeedPage, type FeedQuery, type Item, type Search, type Source } from "../wire.js";
+import { afterClause, type Clause, cursorAfter, KIND_COUNTS, orderClause, scopeClause } from "./feed-query.js";
+import { BridgeItemSchema, OriginalSchema, ProofSchema, type BridgeItem, type NetworkRecord, type Proof } from "./records.js";
+import { IDENTITY_KEPT_LONGEST_MS, IDENTITY_KEPT_MS } from "./verify/identity-cache.js";
 
-const MIGRATIONS = [
+// Each migration once, in order (`PRAGMA user_version` counts them); store.test.ts opens a database at an earlier version.
+export const MIGRATIONS = [
     `CREATE TABLE sources (
         id TEXT PRIMARY KEY, kind TEXT NOT NULL, address TEXT NOT NULL, label TEXT NOT NULL,
         schemaType TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, createdAt INTEGER NOT NULL,
@@ -47,6 +50,21 @@ const MIGRATIONS = [
     CREATE TABLE witness_state (origin TEXT PRIMARY KEY, size INTEGER NOT NULL, root TEXT NOT NULL, checkpoint TEXT NOT NULL, at INTEGER NOT NULL);`,
     // 2026-11-30: what this store has done once and must not do again (starter.ts: the starter sources were seeded).
     `CREATE TABLE flags (name TEXT PRIMARY KEY, at INTEGER NOT NULL);`,
+    // 2026-12-01: every item an envelope (records.ts): its proof as JSON, the source's own signed payload beside it, and
+    // the old verification columns kept as a coarse index derived from the proof (`coarseOf`), backfilled here. A source's
+    // face (`icon`), and the identity documents the verifiers cache (DIDs, NIP-05 answers): `identity`, `setIdentity`.
+    `ALTER TABLE items ADD COLUMN original TEXT;
+    ALTER TABLE items ADD COLUMN proof TEXT NOT NULL DEFAULT '{"status":"unsigned","scheme":"https","checks":[]}';
+    UPDATE items SET proof = json_object(
+        'status', CASE verification WHEN 'signature-valid' THEN 'verified' WHEN 'signature-invalid' THEN 'failed' ELSE 'unsigned' END,
+        'scheme', CASE WHEN verification <> 'unsigned' AND verifiedBy IN ('nostr-schnorr', 'atlas-falcon1024', 'atproto-repo', 'intentic-log') THEN verifiedBy ELSE 'https' END,
+        'checks', json('[]')
+    );
+    UPDATE items SET proof = json_set(proof, '$.signer', signingKey) WHERE signingKey IS NOT NULL;
+    ALTER TABLE sources ADD COLUMN icon TEXT;
+    CREATE TABLE identities (key TEXT PRIMARY KEY, kind TEXT NOT NULL, document TEXT NOT NULL, fetchedAt INTEGER NOT NULL);
+    CREATE INDEX items_latest ON items(COALESCE(publishedAt, fetchedAt), id);
+    CREATE INDEX items_top ON items(COALESCE(score, 0), COALESCE(publishedAt, fetchedAt), id);`,
 ] as const;
 
 type Row = Record<string, SQLOutputValue>;
@@ -54,11 +72,49 @@ const sourceRow = (raw: Row): Source => {
     const row = z.looseObject({ enabled: z.number() }).parse(raw);
     return SourceSchema.parse({ ...row, enabled: row.enabled === 1 });
 };
+// A feed page's rows leave out `original` (a Nostr event, an Atlas envelope): `item(id)` reads it.
+const ItemRowSchema = z.looseObject({ record: z.string(), labels: z.string(), proof: z.string(), original: z.string().nullable().optional(), nativeUrl: z.string().nullable() });
 const itemRow = (raw: Row): Item => {
-    const row = z.looseObject({ record: z.string(), labels: z.string(), nativeUrl: z.string().nullable(), verifiedBy: z.string().nullable(), signingKey: z.string().nullable() }).parse(raw);
-    return ItemSchema.parse({ ...row, record: JSON.parse(row.record), labels: JSON.parse(row.labels), nativeUrl: row.nativeUrl ?? undefined, verifiedBy: row.verifiedBy ?? undefined, signingKey: row.signingKey ?? undefined });
+    const row = ItemRowSchema.parse(raw);
+    return ItemSchema.parse({
+        ...row, record: JSON.parse(row.record), labels: JSON.parse(row.labels), proof: JSON.parse(row.proof),
+        original: row.original === null || row.original === undefined ? undefined : JSON.parse(row.original), nativeUrl: row.nativeUrl ?? undefined,
+    });
 };
+const FEED_COLUMNS = "id, sourceId, nativeId, nativeUrl, record, fetchedAt, publishedAt, proof, score, summary, labels, curatedAt";
 const itemId = (sourceId: string, nativeId: string): string => createHash("sha256").update(JSON.stringify([sourceId, nativeId])).digest("hex");
+
+// The old verification columns, kept as a coarse index of the proof (the `signed` scope reads `verification`): only a
+// verified proof is `signature-valid`; a pending one is still `unsigned` until its check passes.
+const coarseOf = (proof: Proof): [verification: string, verifiedBy: string | null, signingKey: string | null] => [
+    proof.status === "verified" ? "signature-valid" : proof.status === "failed" ? "signature-invalid" : "unsigned",
+    proof.scheme === "https" ? null : proof.scheme,
+    proof.signer ?? null,
+];
+// The source's own payload as JSON (records.ts `OriginalSchema`), and identity documents: JSON values, stored as text.
+type Json = z.infer<typeof OriginalSchema>;
+const originalText = (original: Json | undefined): string | null => (original === undefined ? null : JSON.stringify(OriginalSchema.parse(original)));
+
+// What a read changes about an item already stored. A record that differs is new words (curation cleared); the same record
+// with another proof only re-says who signed it. An incoming `pending` proof never undoes a check done out of band
+// (server/verify/): the same record, unchecked again by this poll, keeps the proof and original stored.
+const changeOf = (previous: Item | undefined, item: BridgeItem): "none" | "proof" | "record" => {
+    if (previous === undefined) {return "record";}
+    // A copy that fails its check never replaces one that verified: a Nostr event's or an Atlas envelope's native id is the
+    // hash of what was signed, so a failing copy under that id (other words, or a broken signature) is a relay's forgery.
+    if (previous.proof.status === "verified" && item.proof.status === "failed") {return "none";}
+    if (JSON.stringify(previous.record) !== JSON.stringify(item.record)) {return "record";}
+    if (item.proof.status === "pending") {return "none";}
+    // A binding the read settled differently (a NIP-05 name that now maps the key, or no longer does) is a new proof too.
+    const same = previous.proof.status === item.proof.status && previous.proof.signer === item.proof.signer && JSON.stringify(previous.proof.binding) === JSON.stringify(item.proof.binding);
+    return same ? "none" : "proof";
+};
+const searchTextOf = (record: NetworkRecord): string => [
+    record.headline, record.text, record.articleBody, record.author?.name, record.author?.alternateName, record.publisher?.name,
+    record.sharedContent?.headline, record.sharedContent?.text, ...record.keywords,
+].filter(Boolean).join("\n");
+// The identity documents the verifiers cache (a DID document, a NIP-05 answer), by what they were asked for.
+export interface CachedIdentity { readonly kind: string; readonly document: Json; readonly fetchedAt: number }
 
 export class NetworkStore {
     readonly db: DatabaseSync;
@@ -125,22 +181,55 @@ export class NetworkStore {
             for (const raw of incoming) {
                 const item = BridgeItemSchema.parse(raw);
                 const id = itemId(sourceId, item.nativeId);
-                const record = JSON.stringify(item.record);
-                const previous = this.item(id);
-                if (previous && JSON.stringify(previous.record) === record && previous.verification === item.verification && previous.signingKey === item.signingKey) {continue;}
-                const text = [item.record.headline, item.record.text, item.record.articleBody, item.record.author?.name, ...item.record.keywords].filter(Boolean).join("\n");
-                this.db.prepare(`INSERT INTO items(id, sourceId, nativeId, nativeUrl, record, type, searchText, fetchedAt, publishedAt, verification, verifiedBy, signingKey)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON CONFLICT(id) DO UPDATE SET nativeUrl=excluded.nativeUrl, record=excluded.record, type=excluded.type,
-                    searchText=excluded.searchText, publishedAt=excluded.publishedAt, verification=excluded.verification,
-                    verifiedBy=excluded.verifiedBy, signingKey=excluded.signingKey, score=NULL, summary=NULL, labels='[]', curatedAt=NULL`).run(
-                    id, sourceId, item.nativeId, item.nativeUrl ?? null, record, item.record["@type"], text, now,
-                    item.record.datePublished ? Date.parse(item.record.datePublished) : null, item.verification, item.verifiedBy ?? null, item.signingKey ?? null,
-                );
-                changed++;
+                const change = changeOf(this.item(id), item);
+                if (change === "proof") {
+                    this.setProof(id, item.proof, item.original);
+                } else if (change === "record") {
+                    this.upsert(sourceId, id, item, now);
+                }
+                changed += change === "none" ? 0 : 1;
             }
         });
         return changed;
+    }
+    // New words: the record, its proof and original replace what was stored, and the curator's judgement of the old words goes.
+    private upsert(sourceId: string, id: string, item: BridgeItem, now: number): void {
+        this.db.prepare(`INSERT INTO items(id, sourceId, nativeId, nativeUrl, record, type, searchText, fetchedAt, publishedAt, proof, original, verification, verifiedBy, signingKey)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET nativeUrl=excluded.nativeUrl, record=excluded.record, type=excluded.type,
+            searchText=excluded.searchText, publishedAt=excluded.publishedAt, proof=excluded.proof, original=excluded.original,
+            verification=excluded.verification, verifiedBy=excluded.verifiedBy, signingKey=excluded.signingKey,
+            score=NULL, summary=NULL, labels='[]', curatedAt=NULL`).run(
+            id, sourceId, item.nativeId, item.nativeUrl ?? null, JSON.stringify(item.record), item.record["@type"], searchTextOf(item.record), now,
+            item.record.datePublished ? Date.parse(item.record.datePublished) : null, JSON.stringify(item.proof), originalText(item.original), ...coarseOf(item.proof),
+        );
+    }
+    // A verifier's answer about one item (server/verify/): its proof, and the original it checked when it brings one (left
+    // out, the stored original stays). The curator's judgement stays: the words did not change. False when no such item is
+    // stored.
+    setProof(id: string, proof: Proof, original?: Json): boolean {
+        const parsed = ProofSchema.parse(proof);
+        const result = this.db.prepare(`UPDATE items SET proof=?, original=COALESCE(?, original), verification=?, verifiedBy=?, signingKey=? WHERE id=?`).run(
+            JSON.stringify(parsed), originalText(original), ...coarseOf(parsed), id,
+        );
+        return Number(result.changes) > 0;
+    }
+    // Items of one source still waiting for their signature check, newest first, with their originals (what a check runs on).
+    pendingProofs(sourceId: string, limit: number): Item[] {
+        return this.db.prepare(`SELECT * FROM items WHERE sourceId=? AND json_extract(proof, '$.status')='pending'
+            ORDER BY COALESCE(publishedAt, fetchedAt) DESC, id DESC LIMIT ?`).all(sourceId, limit).map(itemRow);
+    }
+    // A source's face as a read found it (poller.ts); null clears it.
+    setIcon(sourceId: string, icon: string | null): void { this.db.prepare("UPDATE sources SET icon=? WHERE id=?").run(icon, sourceId); }
+    identity(key: string): CachedIdentity | undefined {
+        const row = this.db.prepare("SELECT kind, document, fetchedAt FROM identities WHERE key=?").get(key);
+        if (row === undefined) {return undefined;}
+        const parsed = z.object({ kind: z.string(), document: z.string(), fetchedAt: z.number() }).parse(row);
+        return { kind: parsed.kind, document: z.json().parse(JSON.parse(parsed.document)), fetchedAt: parsed.fetchedAt };
+    }
+    setIdentity(key: string, kind: string, document: Json, fetchedAt: number): void {
+        this.db.prepare("INSERT INTO identities(key, kind, document, fetchedAt) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET kind=excluded.kind, document=excluded.document, fetchedAt=excluded.fetchedAt")
+            .run(key, kind, JSON.stringify(z.json().parse(document)), fetchedAt);
     }
     item(id: string): Item | undefined { const row = this.db.prepare("SELECT * FROM items WHERE id=?").get(id); return row ? itemRow(row) : undefined; }
     search(raw: Partial<Search> = {}, curated = false): Item[] {
@@ -148,13 +237,9 @@ export class NetworkStore {
         const where: string[] = [];
         const args: SQLInputValue[] = [];
         if (input.query?.trim()) {
-            if (this.fullText) {
-                where.push("rowid IN (SELECT rowid FROM item_search WHERE item_search MATCH ?)");
-                args.push(input.query.trim().split(/\s+/u).map((word) => `"${word.replaceAll('"', '""')}"`).join(" AND "));
-            } else {
-                where.push("searchText LIKE ? ESCAPE '\\'");
-                args.push(`%${input.query.replaceAll(/[%_\\]/gu, "\\$&")}%`);
-            }
+            const text = this.textClause(input.query);
+            where.push(text.sql);
+            args.push(...text.args);
         }
         if (input.type) { where.push("type=?"); args.push(input.type); }
         if (input.source) { where.push("sourceId=?"); args.push(input.source); }
@@ -163,6 +248,34 @@ export class NetworkStore {
         args.push(input.limit);
         return this.db.prepare(`SELECT * FROM items ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
             ORDER BY ${curated ? "COALESCE(score, 0) DESC," : ""} COALESCE(publishedAt, fetchedAt) DESC, id LIMIT ?`).all(...args).map(itemRow);
+    }
+    // Words to find: every word, through FTS5 where SQLite has it, else the whole phrase by escaped LIKE.
+    private textClause(query: string): Clause {
+        if (this.fullText) {
+            return { sql: "rowid IN (SELECT rowid FROM item_search WHERE item_search MATCH ?)", args: [query.trim().split(/\s+/u).map((word) => `"${word.replaceAll('"', '""')}"`).join(" AND ")] };
+        }
+        return { sql: "searchText LIKE ? ESCAPE '\\'", args: [`%${query.trim().replaceAll(/[%_\\]/gu, "\\$&")}%`] };
+    }
+    // THE FEED, a page at a time (feed-query.ts): one scope, an optional search, and the rows strictly after the cursor in
+    // the order asked. `next` is null on the last page. Pages leave out each item's original.
+    feed(raw: Partial<FeedQuery> = {}): FeedPage {
+        const query = FeedQuerySchema.parse(raw);
+        const clauses = [scopeClause(query.scope), query.q ? this.textClause(query.q) : undefined, query.cursor === undefined ? undefined : afterClause(query.order, query.cursor)]
+            .filter((clause) => clause !== undefined);
+        const rows = this.db.prepare(`SELECT ${FEED_COLUMNS} FROM items ${clauses.length ? `WHERE ${clauses.map((clause) => clause.sql).join(" AND ")}` : ""}
+            ORDER BY ${orderClause(query.order)} LIMIT ?`).all(...clauses.flatMap((clause) => clause.args), query.limit + 1).map(itemRow);
+        const items = rows.slice(0, query.limit);
+        const last = items.at(-1);
+        return { items, next: rows.length > query.limit && last !== undefined ? cursorAfter(query.order, last) : null };
+    }
+    // How many items each scope of the feed's index holds: every source (none read yet counts 0), and the curator's twenty
+    // most used labels.
+    counts(): FeedCounts {
+        const kinds = z.object({ everything: z.number(), posts: z.number(), articles: z.number(), signed: z.number() }).parse(this.db.prepare(`SELECT ${KIND_COUNTS} FROM items`).get());
+        const sources = z.array(z.object({ id: z.string(), count: z.number() })).parse(this.db.prepare("SELECT sources.id AS id, COUNT(items.id) AS count FROM sources LEFT JOIN items ON items.sourceId = sources.id GROUP BY sources.id").all());
+        const topics = z.array(z.object({ label: z.string(), count: z.number() })).parse(this.db.prepare(`SELECT label.value AS label, COUNT(DISTINCT items.id) AS count
+            FROM items, json_each(items.labels) AS label WHERE label.type = 'text' GROUP BY label.value ORDER BY count DESC, label LIMIT 20`).all());
+        return { all: kinds.everything, posts: kinds.posts, articles: kinds.articles, signed: kinds.signed, sources: Object.fromEntries(sources.map((source) => [source.id, source.count])), topics };
     }
     uncuratedCount(): number {
         return z.object({ count: z.number() }).parse(this.db.prepare("SELECT COUNT(*) AS count FROM items WHERE curatedAt IS NULL").get()).count;
@@ -180,6 +293,11 @@ export class NetworkStore {
         this.transaction(() => {
             this.db.prepare("DELETE FROM items WHERE MIN(COALESCE(publishedAt, fetchedAt), fetchedAt) < ?").run(now - days * 86400000);
             this.db.prepare("DELETE FROM items WHERE id NOT IN (SELECT id FROM items ORDER BY COALESCE(publishedAt, fetchedAt) DESC, id LIMIT ?)").run(maxItems);
+            // The verifiers' identity documents past the time each kind is kept (server/verify/identity-cache.ts).
+            for (const [kind, kept] of Object.entries(IDENTITY_KEPT_MS)) {
+                this.db.prepare("DELETE FROM identities WHERE kind = ? AND fetchedAt < ?").run(kind, now - kept);
+            }
+            this.db.prepare(`DELETE FROM identities WHERE fetchedAt < ?`).run(now - IDENTITY_KEPT_LONGEST_MS);
         });
     }
 }

@@ -15,16 +15,124 @@
         "failing": "{count} source ne peut pas être lue | {count} sources ne peuvent pas être lues",
         "openSources": "Ouvrir les sources"
     },
-    "feed": {
-        "fromSources": "De {count} source | De {count} sources",
-        "curate": "Évaluer {count} nouveau | Évaluer {count} nouveaux",
-        "untitled": "(sans titre)",
+    "rail": {
+        "label": "Ce que montre le fil",
+        "show": "Afficher",
+        "all": "Tout",
+        "posts": "Publications",
+        "articles": "Articles",
+        "signed": "Signés",
+        "sources": "Sources",
+        "topics": "Sujets",
+        "failing": "Illisible",
+        "off": "Désactivée"
+    },
+    "toolbar": {
+        "order": "Ordre",
+        "top": "Pour vous",
+        "latest": "Récents",
+        "topHint": "Le meilleur d’abord",
+        "latestHint": "Le plus récent d’abord",
+        "search": "Rechercher dans le fil"
+    },
+    "stream": {
+        "fresh": "{count} nouveau | {count} nouveaux",
+        "unranked": "{count} nouvel élément n’est pas encore classé. | {count} nouveaux éléments ne sont pas encore classés.",
+        "rank": "Les classer",
         "reading": "Lecture de {count} source… | Lecture de {count} sources…",
-        "noSources": "Rien à lire pour l'instant.",
-        "empty": "Rien de lu pour l'instant. Vos sources sont peut-être désactivées ou en échec.",
-        "chooseSources": "Choisir les sources",
-        "signed": "signé",
-        "invalid": "signature invalide"
+        "noSources": "Rien à lire pour l’instant.",
+        "empty": "Rien lu pour l’instant. Vos sources sont peut-être désactivées ou en échec.",
+        "noMatch": "Rien ne correspond ici.",
+        "clear": "Tout afficher",
+        "chooseSources": "Choisir des sources",
+        "end": "C’est tout ce qui est conservé."
+    },
+    "card": {
+        "by": "par {name}",
+        "via": "via {name}",
+        "reposted": "{name} a republié",
+        "showMore": "Voir plus",
+        "showLess": "Voir moins",
+        "readHere": "Lire ici",
+        "fold": "Replier",
+        "minutes": "{count} min de lecture | {count} min de lecture",
+        "discussion": "Discussion",
+        "curator": "Résumé du curateur",
+        "open": "Ouvrir l’original",
+        "copyLink": "Copier le lien",
+        "envelope": "Enveloppe",
+        "failedStrip": "Sa signature ne correspond pas à la clé qu’il indique. Il ne vient peut-être pas de {name}.",
+        "sensitive": "Média sensible",
+        "showMedia": "Afficher",
+        "alt": "ALT",
+        "image": "Image {index}"
+    },
+    "proof": {
+        "seal": {
+            "verified": "Signé",
+            "failed": "Signature invalide",
+            "pending": "Pas encore vérifié"
+        },
+        "scheme": {
+            "nostr-schnorr": "Nostr (Schnorr)",
+            "atlas-falcon1024": "Atlas (Falcon-1024)",
+            "atproto-repo": "Dépôt ATProto",
+            "intentic-log": "Journal de la sandbox",
+            "https": "HTTPS seulement"
+        },
+        "binding": {
+            "key": "Sa propre clé",
+            "domain": "Domaine",
+            "handle": "Identifiant",
+            "sandbox": "Sandbox"
+        },
+        "verdict": {
+            "verified": "Signé par {who}",
+            "failed": "Signature invalide",
+            "pending": "Signé, pas encore vérifié",
+            "unsigned": "Non signé"
+        },
+        "unsignedNote": "Lu en HTTPS depuis {host}. Rien ne prouve qui l’a écrit au-delà de ce site.",
+        "pendingNote": "Vérifié à la prochaine lecture, ou maintenant avec Revérifier.",
+        "claimed": "revendiqué, non vérifié",
+        "check": {
+            "content-hash": "Empreinte du contenu",
+            "signature": "Signature",
+            "repo-inclusion": "Dans le dépôt de l’auteur",
+            "log-inclusion": "Dans le journal de la sandbox",
+            "witnesses": "Témoins",
+            "handle": "L’identifiant renvoie au signataire",
+            "domain": "Le domaine garantit la clé"
+        },
+        "level": "N{level}"
+    },
+    "envelope": {
+        "title": "Enveloppe",
+        "verify": "Revérifier",
+        "verifyFailed": "Impossible de revérifier.",
+        "checks": "Vérifications",
+        "facts": "Faits",
+        "type": "Type",
+        "hash": "Empreinte",
+        "signer": "Signataire",
+        "scheme": "Schéma",
+        "binding": "Nom lié par",
+        "via": "Relayé par",
+        "source": "Source",
+        "published": "Publié",
+        "read": "Lu",
+        "checked": "Vérifié",
+        "original": "Original",
+        "signedOriginal": "Original signé",
+        "record": "Enregistrement normalisé",
+        "noOriginal": "Pas d’original signé : cette source ne signe rien.",
+        "types": {
+            "SocialMediaPosting": "Publication",
+            "Article": "Article",
+            "BlogPosting": "Billet de blog",
+            "Comment": "Commentaire",
+            "CreativeWork": "Œuvre"
+        }
     },
     "sources": {
         "add": "Ajouter une source",

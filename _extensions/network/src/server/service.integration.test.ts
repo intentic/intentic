@@ -1,4 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync,readFileSync } from "node:fs";
+import { schnorr } from "@noble/curves/secp256k1.js";
+import { z } from "zod";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionCaller, ToolCallContext } from "@intentic/extension-api";
@@ -8,7 +10,9 @@ import { testIdentity } from "./identity.testing.js";
 import { LogStore } from "./log-store.js";
 import { createPoller } from "./poller.js";
 import { createPublisher } from "./publisher.js";
+import { parseNostr, nostrEventId, type NostrEvent } from "./bridges/nostr.js";
 import type { BridgeItem } from "./records.js";
+import type { VerifyItem } from "./service.js";
 import { routesOf } from "./routes.js";
 import { createService } from "./service.js";
 import { seedStarter, STARTER_SOURCES } from "./starter.js";
@@ -18,8 +22,8 @@ import type { HttpRead, Transport } from "./transport.js";
 
 const NOW = Date.parse(`2026-11-28T03:00:00Z`);
 
-const feed = (titles: readonly string[]): string =>
-    `<rss version="2.0"><channel><title>t</title>${titles
+const feed = (titles: readonly string[], logo?: string): string =>
+    `<rss version="2.0"><channel><title>t</title>${logo === undefined ? `` : `<image><url>${logo}</url></image>`}${titles
         .map((title, index) => `<item><title>${title}</title><guid>g${index}</guid><link>https://example.com/${index}</link><pubDate>Fri, 27 Nov 2026 1${index}:00:00 GMT</pubDate><description>About ${title}</description></item>`)
         .join(``)}</channel></rss>`;
 
@@ -29,21 +33,23 @@ interface Harness {
     readonly reads: string[];
     readonly curatorRuns: string[];
     readonly setBody: (read: Partial<HttpRead>) => void;
+    readonly setRelays: (answer: (relay: string) => BridgeItem[]) => void;
     readonly close: () => void;
 }
 
-const harness = (): Harness => {
+const harness = (verify?: VerifyItem): Harness => {
     const dir = mkdtempSync(join(tmpdir(), `network-`));
     const store = new NetworkStore(join(dir, `network.sqlite`));
     const reads: string[] = [];
     const curatorRuns: string[] = [];
     let next: HttpRead = { body: feed([`Fusion`, `Fission`]), status: 200, etag: `"v1"`, lastModified: null };
+    let relays = (_relay: string): BridgeItem[] => [];
     const transport: Transport = {
         http: async (url) => {
             reads.push(url);
             return next;
         },
-        nostr: async (): Promise<BridgeItem[]> => [],
+        nostr: async (relay): Promise<BridgeItem[]> => relays(relay),
     };
     const settings = async () => SettingsSchema.parse({ autoCurate: true });
     const poller = createPoller(store, transport, settings, () => NOW);
@@ -60,6 +66,7 @@ const harness = (): Harness => {
         },
         now: () => NOW,
         log: () => undefined,
+        verify,
     });
     return {
         service,
@@ -68,6 +75,9 @@ const harness = (): Harness => {
         curatorRuns,
         setBody: (read) => {
             next = { ...next, ...read };
+        },
+        setRelays: (answer) => {
+            relays = answer;
         },
         close: () => {
             store.close();
@@ -132,7 +142,10 @@ describe(`the Network service`, () => {
             expect(h.reads).toEqual([`https://example.com/feed.xml`]);
             expect(h.store.source(source.id)).toMatchObject({ failures: 0, lastError: null, etag: `"v1"` });
             expect(h.service.search({ query: `fusion` }).map((item) => item.record.headline)).toEqual([`Fusion`]);
-            expect((await h.service.snapshot()).uncurated).toBe(2);
+            const snapshot = await h.service.snapshot();
+            expect(snapshot.uncurated).toBe(2);
+            expect(snapshot.counts).toMatchObject({ all: 2, articles: 2, posts: 0, signed: 0, sources: { [source.id]: 2 } });
+            expect(snapshot).not.toHaveProperty(`items`);
         } finally {
             h.close();
         }
@@ -222,6 +235,136 @@ describe(`the view's doors`, () => {
             expect(removed?.status).toBe(200);
             expect(h.store.sources()).toEqual([]);
             expect(await owner(request(`GET`, `/nothing`))).toBeUndefined();
+        } finally {
+            h.close();
+        }
+    });
+});
+
+describe(`the faces and proofs a read keeps`, () => {
+    it(`takes a feed's logo, keeps it through a read without one, and takes a Bluesky account's own avatar`, async () => {
+        const h = harness();
+        try {
+            h.setBody({ body: feed([`Fusion`], `https://example.com/logo.png`) });
+            const rss = await h.service.addSource({ kind: `rss`, address: `https://example.com/feed.xml` });
+            expect(h.store.source(rss.id)?.icon).toBe(`https://example.com/logo.png`);
+            h.setBody({ body: feed([`Fusion`]) });
+            await h.service.refresh(rss.id);
+            expect(h.store.source(rss.id)?.icon).toBe(`https://example.com/logo.png`);
+
+            h.setBody({ body: readFileSync(join(import.meta.dir, `bridges`, `fixtures`, `bluesky.json`), `utf8`) });
+            const bluesky = await h.service.addSource({ kind: `bluesky`, address: `@bsky.app` });
+            expect(h.store.source(bluesky.id)?.icon).toBe(`https://cdn.bsky.app/img/avatar/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreihwihm6kpd6zuwhhlro75p5qks5qtrcu55jp3gddbfjsieiv7wuka`);
+            // Its reposts carry other people's faces: an account none of the posts is by gets none.
+            const stranger = await h.service.addSource({ kind: `bluesky`, address: `nobody.example` });
+            expect(h.store.source(stranger.id)?.icon).toBeNull();
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`keeps the copy of a Nostr event whose signature verified, whichever relay sent it first`, async () => {
+        const h = harness();
+        try {
+            const secret = schnorr.utils.randomSecretKey();
+            const pubkey = Buffer.from(schnorr.getPublicKey(secret)).toString(`hex`);
+            const unsigned = { pubkey, created_at: 1_795_800_000, kind: 1 as const, tags: [], content: `gm` };
+            const id = nostrEventId(unsigned);
+            const event: NostrEvent = { ...unsigned, id, sig: Buffer.from(schnorr.sign(Buffer.from(id, `hex`), secret)).toString(`hex`) };
+            const forged: NostrEvent = { ...event, sig: `00`.repeat(64) };
+            h.setRelays((relay) => [parseNostr(relay.includes(`damus`) ? forged : event, relay)]);
+            const source = await h.service.addSource({ kind: `nostr`, address: pubkey });
+            const [item] = h.service.search({ source: source.id });
+            expect(item?.proof).toMatchObject({ status: `verified`, via: `nos.lol` });
+            expect(h.store.feed({ scope: `signed` }).items).toHaveLength(1);
+        } finally {
+            h.close();
+        }
+    });
+});
+
+describe(`the feed's doors`, () => {
+    const request = (method: string, path: string): Request => new Request(`http://x${path}`, { method });
+    const ItemsSchema = z.object({ items: z.array(z.object({ id: z.string(), original: z.json().optional() })), next: z.string().nullable() });
+
+    it(`pages the feed for anyone without starting a read, and serves one envelope whole`, async () => {
+        const h = harness();
+        try {
+            const source = await h.service.addSource({ kind: `rss`, address: `https://example.com/feed.xml` });
+            h.store.add({ kind: `rss`, address: `https://example.com/due.xml` }, NOW);
+            const reader = routesOf(h.service, () => personAt(`r@example.com`, `collaborator`));
+            const first = ItemsSchema.parse(await (await reader(request(`GET`, `/feed?order=latest&scope=source:${source.id}&limit=1`)))?.json());
+            expect(first.items).toHaveLength(1);
+            const second = ItemsSchema.parse(await (await reader(request(`GET`, `/feed?order=latest&scope=source:${source.id}&limit=1&cursor=${first.next ?? ``}`)))?.json());
+            expect(second).toMatchObject({ items: [expect.objectContaining({ id: expect.not.stringMatching(first.items[0]?.id ?? ``) })], next: null });
+            expect(ItemsSchema.parse(await (await reader(request(`GET`, `/feed?cursor=&q=fusion`)))?.json()).items).toHaveLength(1);
+            // A feed page reads only what is stored: the source that is due waits for the snapshot.
+            expect(h.reads).toEqual([`https://example.com/feed.xml`]);
+            expect(h.service.feedPage({}).items).toHaveLength(2);
+
+            expect((await reader(request(`GET`, `/feed?order=sideways`)))?.status).toBe(400);
+            const stale = await reader(request(`GET`, `/feed?order=top&cursor=${first.next ?? ``}`));
+            expect(stale?.status).toBe(400);
+            expect(await stale?.json()).toEqual({ error: `not a cursor of this feed's top order` });
+
+            const one = await reader(request(`GET`, `/items/${first.items[0]?.id ?? ``}`));
+            expect(one?.status).toBe(200);
+            expect(await one?.json()).toMatchObject({ id: first.items[0]?.id, proof: { status: `unsigned`, scheme: `https`, via: `example.com` } });
+            const missing = await reader(request(`GET`, `/items/nope`));
+            expect(missing?.status).toBe(404);
+            expect(await missing?.json()).toEqual({ error: `no item with that id` });
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`checks a signature again only for a maintainer, storing what the verifier found`, async () => {
+        const checked: string[] = [];
+        const h = harness(async (item) => {
+            checked.push(item.id);
+            return { proof: { status: `verified`, scheme: `atproto-repo`, signer: `did:plc:abc`, binding: { kind: `handle`, value: `ada.example`, verified: true }, checks: [{ check: `repo-inclusion`, ok: true }] }, original: { cid: `bafy` } };
+        });
+        try {
+            await h.service.addSource({ kind: `rss`, address: `https://example.com/feed.xml` });
+            const [item] = h.service.search({});
+            const id = item?.id ?? ``;
+            h.service.curate([{ id, score: 60, summary: `kept`, labels: [] }]);
+            const collaborator = routesOf(h.service, () => personAt(`r@example.com`, `collaborator`));
+            expect((await collaborator(request(`POST`, `/items/${id}/verify`)))?.status).toBe(403);
+            expect(checked).toEqual([]);
+            const owner = routesOf(h.service, () => personAt(`o@example.com`, `owner`));
+            const answer = await owner(request(`POST`, `/items/${id}/verify`));
+            expect(answer?.status).toBe(200);
+            expect(await answer?.json()).toMatchObject({ id, proof: { status: `verified`, scheme: `atproto-repo` }, original: { cid: `bafy` }, score: 60 });
+            expect(h.store.feed({ scope: `signed` }).items.map((each) => each.id)).toEqual([id]);
+            expect((await owner(request(`POST`, `/items/nope/verify`)))?.status).toBe(404);
+            expect((await owner(request(`GET`, `/items/%E0%A4%A`)))?.status).toBe(400);
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`keeps a settled proof when a press of Verify cannot reach the network`, async () => {
+        let answer: Awaited<ReturnType<VerifyItem>> = { proof: { status: `verified`, scheme: `atproto-repo`, signer: `did:plc:abc`, checks: [{ check: `signature`, ok: true }] } };
+        const h = harness(async () => answer);
+        try {
+            await h.service.addSource({ kind: `rss`, address: `https://example.com/feed.xml` });
+            const id = h.service.search({})[0]?.id ?? ``;
+            await h.service.verifyItem(id, new AbortController().signal);
+            answer = { proof: { status: `pending`, scheme: `atproto-repo`, signer: `did:plc:abc`, checks: [], detail: `could not reach the PDS` } };
+            expect((await h.service.verifyItem(id, new AbortController().signal))?.proof).toMatchObject({ status: `verified`, checks: [{ check: `signature`, ok: true }] });
+            expect(h.store.item(id)?.proof.status).toBe(`verified`);
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`answers the item as stored when no verifier is wired`, async () => {
+        const h = harness();
+        try {
+            await h.service.addSource({ kind: `rss`, address: `https://example.com/feed.xml` });
+            const [item] = h.service.search({});
+            expect(await h.service.verifyItem(item?.id ?? ``, new AbortController().signal)).toEqual(h.store.item(item?.id ?? ``));
         } finally {
             h.close();
         }

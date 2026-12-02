@@ -5,7 +5,7 @@ Read, verify and curate RSS, Bluesky, Nostr and Atlas records in one feed, publi
 ```mermaid
 flowchart LR
     sources["RSS / Atom / JSON Feed<br/>Bluesky / Nostr / Atlas"] --> bridges["bounded fetch<br/>parse and verify"]
-    bridges --> records["schema.org records<br/>provenance and verification"]
+    bridges --> records["envelopes<br/>schema.org record, proof, signed original"]
     records --> sqlite[("SQLite + full text search")]
     sqlite --> feed["Network feed"]
     sqlite --> tools["agent tools<br/>untrusted content fence"]
@@ -17,6 +17,27 @@ Two views over one backend (extension API 2.59.0): **Feed**, a tile on the rail 
 else; **Network**, a section of the sandbox's Settings (`settings/network`), holds what it reads (Sources, with the Nostr
 relays), the sandboxes it follows (Peers), this sandbox's own log (Published) and the curator's rules (Curation).
 
+The Feed (`src/feed/`) is one reading column of cards beside an index:
+- **Index.** Everything, Posts, Articles and Signed; each source with its face, its count and a red point when it
+  cannot be read; the curator's topics. On a phone it is a picker.
+- **Above the column.** For you (the curator's best first) or Latest, and a search over the store (`/` reaches it).
+  The order, the scope and the search live in the address (`?order=`, `?scope=`, `?q=`).
+- **Every card has one shell** (`EnvelopeCard.vue`): the author's face, name and proof seal, then their handle, verified
+  domain or byline, the time, and who reposted it. A card whose signature failed is headed in red.
+- **The body is chosen by the record's `@type`** (`variants.ts`, the pattern of Atlas's envelope view variants):
+  - a post shows its words with their links, its pictures and video stills (sensitive media covered), and the link
+    card or post it shares;
+  - an article shows its headline, the curator's summary (marked ✦) or its own opening, its picture, its site and a
+    Discussion link, with "Read here" for a body the feed carried whole;
+  - anything else shows its name, words and pictures.
+- **The envelope panel** (the seal, or ⋯ › Envelope) shows the verdict, each check with its result, the facts (hash,
+  signer, scheme, what binds the name, who relayed it, when), the signed original and the normalized record, and
+  "Verify again".
+- **Reading.** Pages load as the reader scrolls. What a poll brings is counted in a pill at the top instead of moving
+  the list, and j and k move between cards.
+- **Pictures** load straight from their https hosts, with no referrer, which tells those hosts the reader's address as
+  opening the original would.
+
 A new store starts with nine starter sources (`src/server/starter.ts`): Hacker News, Lobsters, Simon Willison, GitHub
 Blog, Ars Technica and Hugging Face over RSS, `bsky.app` and `atproto.com` on Bluesky, and fiatjaf on Nostr, all public
 and read without signing in. They are seeded once (the `starter-seeded` flag): a starter the owner removes stays
@@ -26,32 +47,56 @@ feed says it is reading until the first items land. To read while nobody looks, 
 Automations. It checks every five minutes; each source's poll interval and exponential backoff decide when it is due.
 Curation starts only when requested from the feed, or after a scheduled read with `autoCurate` on.
 
-## Record model
+## The envelope
 
-`src/server/records.ts` validates the normalized JSON-LD. `@context` is `https://schema.org`; `@type` is
-`SocialMediaPosting`, `Article`, `BlogPosting`, `Comment`, or `CreativeWork`. Every record has a `headline`,
-`sdPublisher: { "@type": "SoftwareApplication", "name": "intentic.network/<bridge>" }`, and an `isBasedOn`
-array carrying the source address and native identifier. Optional fields are plain `text` or `articleBody`,
-an HTTP(S) `url`, UTC ISO `datePublished`, `author` (`Person` or `Organization`, with `name` and optional
-`url`/`identifier`), and `inLanguage`. `keywords` and `image` are bounded arrays, empty by default.
+Every item, whatever its source, is one shape (`src/server/records.ts`, `ItemSchema` in `src/wire.ts`):
+`{ id, sourceId, nativeId, nativeUrl?, record, proof, original?, fetchedAt, publishedAt, score, summary, labels,
+curatedAt }`. The id is SHA-256 of the source id and native id.
 
-The item wrapper holds a SHA-256 id derived from source id and native id, source id, native id/URL, fetched and
-published times, `verification` (`unsigned`, `signature-valid`, `signature-invalid`), optional `verifiedBy` and
-`signingKey`, plus nullable curator score, summary and time, and labels. The proof describes the original event
-or envelope. Normalization changes the representation; it does not create a signature over the normalized record.
-An author's display name is a claim even when the signing key verifies.
+- **`record`** is what it says, normalized to schema.org JSON-LD.
+  - `@context` is `https://schema.org`; `@type` is `SocialMediaPosting`, `Article`, `BlogPosting`, `Comment` or
+    `CreativeWork`.
+  - Required: a `headline`, `sdPublisher: { "@type": "SoftwareApplication", "name": "intentic.network/<bridge>" }`, and
+    `isBasedOn` (the source address and native identifier).
+  - Optional: `text` or `articleBody`, an HTTP(S) `url`, UTC ISO `datePublished`, `author` (`Person` or `Organization`:
+    `name`, and optionally `url`, `identifier`, `alternateName` for the handle, `image` for the avatar), `publisher` (a
+    feed's channel: `name`, `url`, `logo`), `inLanguage`, `discussionUrl` (a Lobsters or Hacker News thread),
+    `associatedMedia` (up to ten `ImageObject`/`VideoObject` with `contentUrl`, `thumbnailUrl`, `caption`, `width`,
+    `height`), `sharedContent` (the `WebPage` a post links with its preview, or the `SocialMediaPosting` it quotes) and
+    `contentRating: "sensitive"`.
+  - `keywords` and `image` are bounded arrays, empty by default. `associatedMedia` has no default, because a default
+    would add a key to log entries signed before it existed and break their signatures.
+- **`proof`** is what was checked:
+  - `status`: `verified`, `failed`, `pending` (signed, not checked yet) or `unsigned`.
+  - `scheme`: `nostr-schnorr`, `atlas-falcon1024`, `atproto-repo`, `intentic-log`, or `https` for no signature at all.
+  - `signer`: the key, DID or fingerprint that signed.
+  - `binding`: what ties the signer to the name on the card, as `{ kind: key | domain | handle | sandbox, value,
+    verified, level? }`.
+  - `via`: who relayed it.
+  - `checks`: one entry per step, each `content-hash`, `signature`, `repo-inclusion`, `log-inclusion`, `witnesses`,
+    `handle` or `domain`, with `ok` and the value it was about. The view words each step itself.
+  - `detail` and `checkedAt`.
+- **`original`** is the source's own payload as it arrived: the Nostr event, the Atlas envelope, the ATProto record's
+  repository proof (`{ uri, cid, did, rev, car }`), the sandbox's signed log entry. RSS has none. "Verify again" and
+  `reverify` run the check once more on it, so a record can be checked by anyone who holds it, not only when it was
+  read.
+
+Normalization changes the representation; it never creates a signature over the normalized record, and this sandbox
+signs nothing it reads. An author's display name is a claim even when the signing key verifies: only a verified
+binding (a NIP-05 domain, an ATProto handle that points back, a followed sandbox's domain) puts a name to a key.
 
 ## Bridges and trust
 
-| Bridge | What is read | What is verified |
-| --- | --- | --- |
-| RSS | RSS 2.0, Atom, JSON Feed | HTTP transport only; records are unsigned |
-| Bluesky | Public AppView author feed, without login: posts and reposts, no replies | AppView response only; no repository proof verification |
-| Nostr | NIP-01 kinds 1 and 30023 from configured relays | Serialized event SHA-256 id and BIP-340 Schnorr signature |
-| Atlas | Registry `/envelopes/type/<SchemaType>` | Canonical envelope BLAKE3 hash and Falcon-1024 signature |
+| Bridge | What is read | What is verified | What binds the name |
+| --- | --- | --- | --- |
+| RSS | RSS 2.0, Atom, JSON Feed: the channel as publisher, `<comments>` as the discussion, `media:*`, enclosures and the first `<img>` as pictures | HTTPS transport only; records are unsigned | Nothing beyond the site |
+| Bluesky | Public AppView author feed, without login: posts and reposts with avatars, handles, pictures (alt text, shape), video stills, link cards, quoted posts, self-labels; no replies | Each post against its author's signed repository (`src/server/verify/atproto.ts`, below) | The handle, when the DID document names it and the handle points back (DNS TXT or `/.well-known/atproto-did`) |
+| Nostr | NIP-01 kinds 1 and 30023 from configured relays, with picture links as media and NIP-36 content warnings | Serialized event SHA-256 id and BIP-340 Schnorr signature | The key the source follows; a domain once the signed kind-0 profile's NIP-05 name checks out |
+| Atlas | Registry `/envelopes/type/<SchemaType>` | Canonical envelope BLAKE3 hash and Falcon-1024 signature | The key itself; the name is the author's own claim inside the signed data |
 
-All network text remains untrusted, including signed text. Tools fence the whole answer with a fresh random marker.
-The view renders text and opens only HTTP(S) original URLs. Script/style contents and HTML tags are removed before
+All network text remains untrusted, including signed text. Tools fence the whole answer with a fresh random marker, and
+give each item's proof in words. The view renders text, links only http(s) addresses, and opens only HTTP(S) original
+URLs. Script/style contents and HTML tags are removed before
 storage. Polling caps responses, entries, redirects, source count and relay traffic, with deadlines and a per-host gap.
 HTTP polls retain ETag and Last-Modified validators; 304 keeps the stored items.
 
@@ -63,13 +108,74 @@ kemCiphertext: null, recipientHash: null }`, and verifies detached `falcon1024` 
 Tests use locally generated signatures with the pinned libraries. They prove internal consistency, not wire
 compatibility with Atlas. Encrypted envelopes are unsupported.
 
+## Checking signatures (`src/server/verify/`)
+
+A Bluesky post arrives `pending`: the AppView's word only. After each read of a Bluesky source and the retention prune,
+up to 25 of its pending posts, newest first, are checked against their authors' repositories within the poll's deadline
+and at most 90 seconds; the rest wait for the next read. "Verify again" (`POST /items/<id>/verify`) checks a post never
+checked the same way, and runs any other item's checks again on its stored original; a check the network kept from
+running leaves a proof already settled as it was.
+
+- **Per post.** The DID document (`https://plc.directory/<did>`, or `https://<host>/.well-known/did.json` for a
+  `did:web`; at most 64 KB; kept an hour). The record's proof from the PDS the document names
+  (`com.atproto.sync.getRecord`, a CAR of at most 1 MB and 512 blocks, every block hashed against its CID). Then, with
+  no network: the commit's ECDSA signature (secp256k1 or P-256, low-S only) by the document's `#atproto` key over its
+  canonical DAG-CBOR without `sig`; the commit naming this DID; the Merkle Search Tree from the commit to
+  `<collection>/<rkey>`; the CID found there equal to the AppView's; the record's own block in the proof; and the card
+  equal to that signed record (below). The handle is checked both ways: the document's `alsoKnownAs`, then
+  `_atproto.<handle>` TXT or `https://<handle>/.well-known/atproto-did` (kept a day). What the item keeps as its original
+  is the proof alone, a CAR of the commit, the tree nodes on the record's path and the record, not all the PDS sent.
+- **The card against the signed record** (`src/server/verify/bluesky-copy.ts`). The card is drawn from the AppView's
+  copy, so the repository check alone would prove only that a post with that uri and CID exists. The copy must also say
+  what the author signed, compared through the bridge's own normalization: the author's DID; the words, with link facets
+  written out, and the time; each picture, by the blob CID in its AppView address, and its alt text (a video by the CID
+  in its still's address); a link card's address, title, description and picture; and which post is quoted. Any
+  difference fails the proof, with `content-hash` not ok and the parts named ("the AppView's copy differs from the
+  author's signed record: text"). The signature does not cover the display name and avatar, which come from the
+  author's profile, signed apart and not checked here, nor the quoted post's own words.
+- **Per Nostr source read.** The key's newest kind-0 profile from the configured relays (at most four events from
+  each, signature checked), and its NIP-05 name at `https://<domain>/.well-known/nostr.json?name=<local>` (at most
+  256 KB, no redirect followed); kept a day, and when no relay answers, the last profile kept stands (the store keeps it a
+  week). Before the read's items are stored, the profile names their author (`display_name`, else `name`) and gives the
+  picture. When the domain maps the NIP-05 name back to the key, the name becomes `alternateName` (a root name
+  `_@domain` reads as the domain) and the binding is that domain, with a `domain` check; otherwise the name is left out
+  and the binding stays the key. The picture becomes the source's face.
+- **What fails how.** `failed` means a check did not pass: a signature that does not verify (or a high-S one), a commit
+  naming another account, a proof missing a tree block, a CID other than the AppView's or a record the PDS no longer
+  has ("changed or deleted since it was read"), a CAR that is malformed or over 1 MB, a DID that is unknown or
+  deactivated, a document with no `#atproto` key or PDS, or a card that differs from the signed record. Checked again
+  later, a commit signed by a key the DID document no longer lists fails as "rotated since this was read". `pending`
+  means the network kept it from being checked: the DID document or the PDS unreachable or answering an error, or a 200
+  that is not what was asked for (a DID answer that is not JSON, a getRecord answer that is not a CAR, as a proxy or a
+  captive portal serves). The post says why and is tried again on the next read. A handle that does not point back leaves the record verified and its binding only claimed. No check
+  fails a source's read or leaves an error on the source.
+- **Only public hosts.** Every address read here comes out of network data, so each goes through the public-host
+  guard (`src/net/public.ts`): https, public addresses only, checked again at the connect; no redirect; 15 seconds, and
+  5 for each name lookup; a second between two reads of one host. That gap sets the pace: 25 posts on one PDS take
+  about 25 seconds.
+- **Kept identities.** DID documents, handle answers and profiles live in the store's `identities` table, and the
+  store's prune removes them past the time each kind is kept: an hour, a day, a week.
+- **What it tells others.** Checking a post asks its author's PDS for that record, so each PDS learns which of its
+  posts this sandbox read. That is the price of not trusting the AppView.
+
+2026-12-01: one cold check of a bsky.app post took 0.85 s (DID document 0.4 s, getRecord 0.4 s, the offline steps
+17 ms). The suites check generated repositories (both curves, each kind of tampering, each kind of embed) and records
+fetched once from the live network and saved: three bsky.app posts (a quote, pictures, a video) with their AppView
+copies, CARs and DID document, and fiatjaf's kind-0 event with the `nostr.json` its domain serves.
+
 ## Storage and controls
 
 `network.sqlite` lives under `api.stateDir`. Migration 1 creates `sources`, `items`, and, where SQLite supplies
 FTS5, `item_search` with insert/update/delete triggers; migration 4 creates `flags`, what the store did once (seeding
-the starters). Search falls back to escaped LIKE if FTS5 is unavailable.
+the starters); migration 5 adds `items.proof` (backfilled from the old `verification`, `verifiedBy` and `signingKey`,
+which every write now derives from the proof as a coarse index for the Signed scope), `items.original`, `sources.icon`
+(the face the poller last saw: a channel logo, an account's avatar, a profile picture), an `identities` table (DID
+documents, Nostr profiles, handle and NIP-05 checks, each with when it was fetched) and one index per feed order
+(`src/server/feed-query.ts` holds the feed's SQL and cursor). Search falls back to escaped LIKE if FTS5 is unavailable.
 Migrations use `PRAGMA user_version` and transactions; a newer database is refused. Retention removes items by age
-and then count. Removing a source removes its items. Refetched unchanged items retain curation; changed records clear it.
+and then count. Removing a source removes its items. Refetched unchanged items retain curation; changed records clear it, and a changed proof alone keeps it. A stored
+proof is never turned back into `pending` by a later read of the same record. Records gained fields on 2026-12-01, so
+the first read after that upgrade counts every item still in a feed as changed and clears its curation once.
 
 Settings are `curationRules`, `pollMinutes` (5–1440), `retentionDays` (1–3650), `maxItems` (100–100000),
 `nostrRelays` (up to eight `wss://` addresses), `autoCurate` (start a curator run after a scheduled read that brought
@@ -84,9 +190,13 @@ marked as carrying outside words: it reads with `network_search` and writes with
 (`src/server/curator.ts`). A press of Curate starts it as whoever pressed; a scheduled read starts it only with
 `autoCurate` on, and one run at a time.
 
-The views' doors under `/x/<id>`: `GET /snapshot` for anyone who reaches a view (it also starts a read of the sources
-already due, and says `reading` while one runs); `POST /refresh`, `POST /sources`, `POST /sources/<id>/enable`,
-`DELETE /sources/<id>`, `POST /starter` (the starters missing, added back) and `POST /curate` for a maintainer or the owner.
+The views' doors under `/x/<id>`: `GET /snapshot` for anyone who reaches a view (sources, settings, the counts of each
+scope of the feed's index; it also starts a read of the sources already due, and says `reading` while one runs);
+`GET /feed?order=top|latest&scope=all|posts|articles|signed|source:<id>|topic:<label>&q=&cursor=&limit=` and
+`GET /items/<id>` for the same readers (keyset pages without originals, and one envelope with its original; neither
+starts a read); `POST /refresh`, `POST /sources`, `POST /sources/<id>/enable`, `DELETE /sources/<id>`, `POST /starter`
+(the starters missing, added back), `POST /curate` and `POST /items/<id>/verify` (check one envelope again on its
+stored original) for a maintainer or the owner.
 
 
 Run `pnpm --filter @intentic/ext-network test` and `pnpm --filter @intentic/ext-network build` from the repository
@@ -174,9 +284,14 @@ A source of kind `intentic` is another sandbox, by its host or its own domain (`
   approved with a passkey (the share is shown); L3 a vouch in its identity document from an issuer in
   `trustedIssuers` (`verifyAttestation`). **Completeness**: entries verified against the checkpoint's size, and how many
   of the reader's witnesses cosigned that checkpoint. Neither says the content is true.
-- **Only public hosts.** `src/peers/net.ts` refuses loopback, private, link-local and carrier-grade NAT addresses (by
-  name and by every address the name resolves to), so a witness request or a guide result cannot point this sandbox
-  at its own network. `S2S_PRIVATE_HOSTS=1` lifts it for local tests, as for the s2s layer.
+- **Only public hosts.** `src/net/public.ts` refuses loopback, private, link-local, carrier-grade NAT and the other
+  IANA special-purpose addresses (the daemon's OAuth fetch's ranges, and the IPv6 forms that carry an IPv4 address:
+  NAT64, IPv4-compatible, 6to4, Teredo), so a witness request, a guide result, or an address inside a DID document or a
+  NIP-05 name cannot point this sandbox at its own network. A name is checked by every address it resolves to, then
+  again in the connection's own lookup (`createPublicFetch`, Node's http client), so a name that answers public to the
+  check and private to the connect (DNS rebinding) is refused at the connect; peers' requests go through the same
+  transport. `createGuardedGet` reads such an address over https only, follows no redirect, and keeps a gap of a second
+  between two reads of one host. `S2S_PRIVATE_HOSTS=1` lifts it for local tests, as for the s2s layer.
 
 Not yet (2026-11-28): a write bridge to Atlas (an extension-held Falcon-1024 key bound to the sandbox by a signed
 statement) was planned and is not built; nor is pushing a mirror to outside storage (S3, WebDAV). Before witness,
@@ -191,5 +306,8 @@ content means for moderation (the EU Digital Services Act's hosting duties).
 - [src/server/fence.ts](src/server/fence.ts): how network text reaches an agent, fenced as outside data.
 - [src/log/verify.ts](src/log/verify.ts): what a reader checks about a log, without trusting its host.
 - [src/server/starter.ts](src/server/starter.ts): the starter sources, and when they are seeded.
-- [src/NetworkView.vue](src/NetworkView.vue): the feed, on the rail.
+- [src/server/verify/](src/server/verify/): checking ATProto repository proofs, Nostr profiles and NIP-05, and any stored
+  original again.
+- [src/NetworkView.vue](src/NetworkView.vue) and [src/feed/](src/feed/): the feed, on the rail; `feed/envelope.ts` is how
+  an envelope reads on a card, `feed/variants.ts` which body each type draws.
 - [src/NetworkSettingsView.vue](src/NetworkSettingsView.vue): sources, peers, publishing and curation, on Settings.

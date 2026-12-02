@@ -144,3 +144,47 @@ const readRelay = (relay: string, author: string, signal: AbortSignal): Promise<
         catch (error) { finish(error instanceof Error ? error : new Error("Invalid relay response")); }
     });
 });
+
+// A NIP-01 filter, as far as a one-off read needs one.
+export interface RelayFilter { readonly authors?: readonly string[]; readonly kinds?: readonly number[]; readonly ids?: readonly string[]; readonly limit?: number }
+// Every event one relay holds for a filter, as its frames carried them (JSON, unparsed and unverified: the caller parses
+// what it asked for), until EOSE. Bounded as `nostr` is: frames, bytes, events and the deadline.
+export const queryRelay = (relay: string, filter: RelayFilter, parent: AbortSignal): Promise<z.core.util.JSONType[]> => new Promise((resolve, reject) => {
+    relayUrls(relay);
+    const signal = AbortSignal.any([parent, AbortSignal.timeout(TIMEOUT_MS)]);
+    signal.throwIfAborted();
+    const socket = new WebSocket(relay);
+    const subscription = randomUUID();
+    const events: z.core.util.JSONType[] = [];
+    const most = Math.min(filter.limit ?? RELAY_ITEMS_MAX, RELAY_ITEMS_MAX);
+    let bytes = 0;
+    let messages = 0;
+    let ended = false;
+    const finish = (error?: Error): void => {
+        if (ended) {return;}
+        ended = true;
+        signal.removeEventListener("abort", abort);
+        if (socket.readyState === WebSocket.OPEN) {socket.send(JSON.stringify(["CLOSE", subscription]));}
+        socket.close();
+        if (error) {reject(error);} else {resolve(events);}
+    };
+    const abort = () => finish(new Error("Relay read timed out or stopped"));
+    const take = (text: string): void => {
+        bytes += Buffer.byteLength(text);
+        if (++messages > RELAY_MESSAGES_MAX || bytes > BODY_LIMIT) {throw new Error("Relay exceeded response limit");}
+        const frame = FrameSchema.parse(JSON.parse(text));
+        if (frame[1] !== subscription) {return;}
+        if (frame[0] === "EOSE") { finish(); return; }
+        if (frame[0] === "CLOSED") {throw new Error("Relay refused subscription");}
+        if (frame[0] === "EVENT" && frame[2] !== undefined) {events.push(frame[2]);}
+        if (events.length >= most) {finish();}
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    socket.addEventListener("open", () => socket.send(JSON.stringify(["REQ", subscription, { ...filter, limit: most }])));
+    socket.addEventListener("error", () => finish(new Error("Relay connection failed")));
+    socket.addEventListener("close", () => finish(new Error("Relay closed before EOSE")));
+    socket.addEventListener("message", (message) => {
+        try { take(z.string().parse(message.data)); }
+        catch (error) { finish(error instanceof Error ? error : new Error("Invalid relay response")); }
+    });
+});

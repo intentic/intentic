@@ -1,0 +1,13 @@
+{
+    "recordedAt": "2026-12-01T22:22:30Z",
+    "relay": "wss://relay.damus.io",
+    "event": {
+        "content": "{\"name\":\"fiatjaf\",\"about\":\"boa idéia, já que eu também tinha pensado\",\"picture\":\"https://fiatjaf.com/static/favicon.jpg\",\"banner\":\"https://nostr.download/b5b71c2b5df94535bc3f9db77d56aed77fed72ab3a6e811b09ca09555b87bf84.png\",\"website\":\"https://stuff.fiatjaf.com/\",\"nip05\":\"_@fiatjaf.com\"}",
+        "created_at": 1789138347,
+        "id": "67a59200716c385cd43c84dbbc5ebed783844ca56625787fdbf586bfc471ee67",
+        "kind": 0,
+        "pubkey": "3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d",
+        "sig": "8c6937e6d23e60ef3e0743c849c2cb9bc711a81ee227d06c72b39f07598155236340be99ba5165d030fb8b86fd8d458163b24164d1879d1eda02dfca289aa38b",
+        "tags": []
+    }
+}

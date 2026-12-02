@@ -3,10 +3,10 @@ import { classifyIdentityChange, verifyExtensionPayload } from "@intentic/sandbo
 import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { type Checkpoint, type CheckpointFacts, CheckpointSchema } from "../log/checkpoint.js";
-import { CATALOG_PURPOSE, EXTENSION_ID, type ServedEntry, ServedEntrySchema } from "../log/entry.js";
+import { CATALOG_PURPOSE, EXTENSION_ID, type ServedEntry, ServedEntrySchema, type SignedEntry } from "../log/entry.js";
 import { type Hash, rootOf, toBase64 } from "../log/merkle.js";
 import { keysFor, type Verdict, verifyCheckpoint, verifyEntry } from "../log/verify.js";
-import type { BridgeItem } from "../server/records.js";
+import type { BridgeItem, NetworkRecord } from "../server/records.js";
 import type { Source } from "../wire.js";
 import { DOOR_PREFIX, type PeerNet } from "./net.js";
 import type { Peer, PeerStore, Witnessed } from "./peer-store.js";
@@ -110,16 +110,38 @@ const verifyNew = async (document: SandboxIdentity, served: readonly ServedEntry
     return { ok: true, value: { entries, cosigned } };
 };
 
+// Who stands behind a followed sandbox's entries, as far as this read knows: its address, and whether the pinned identity
+// names that address as its own domain (L1). The full trust level needs the reader's issuers (peers/peer-view.ts).
+interface Signer {
+    readonly address: string;
+    readonly domainVerified: boolean;
+    // The size of the checkpoint the entries were verified against.
+    readonly size: number;
+}
+
+// One verified entry as an envelope: its signature checked against the pinned keys, its leaf inside the checkpoint's tree.
+const itemOf = (signer: Signer, served: Extract<ServedEntry, { readonly signed: SignedEntry }>, record: NetworkRecord): BridgeItem => ({
+    nativeId: nativeIdOf(signer.address, served.seq),
+    record,
+    proof: {
+        status: `verified`, scheme: `intentic-log`, signer: served.signed.fingerprint,
+        binding: { kind: `sandbox`, value: signer.address, verified: signer.domainVerified }, via: signer.address,
+        checks: [{ check: `signature`, ok: true, value: served.signed.fingerprint }, { check: `log-inclusion`, ok: true, value: String(signer.size) }],
+    },
+    // The entry as its door served it (position and signed entry): what a reader re-checks the signature and inclusion on.
+    original: z.json().parse(JSON.parse(JSON.stringify(served))),
+});
+
 // The new entries' records as feed items, and the positions their tombstones withdrew.
-const readOf = (address: string, verified: Verified): PeerRead & { readonly positions: number[] } => {
+const readOf = (signer: Signer, verified: Verified): PeerRead & { readonly positions: number[] } => {
     const positions = verified.entries.flatMap(({ served }) => (`signed` in served && served.signed.entry.tombstoneOf !== undefined ? [served.signed.entry.tombstoneOf] : []));
     const items = verified.entries.flatMap(({ served }): BridgeItem[] => {
         if (!(`signed` in served) || served.signed.entry.record === undefined || positions.includes(served.seq)) {
             return [];
         }
-        return [{ nativeId: nativeIdOf(address, served.seq), record: served.signed.entry.record, verification: `signature-valid`, verifiedBy: `intentic-log`, signingKey: served.signed.fingerprint }];
+        return [itemOf(signer, served, served.signed.entry.record)];
     });
-    return { items, withdrawn: positions.map((seq) => nativeIdOf(address, seq)), positions };
+    return { items, withdrawn: positions.map((seq) => nativeIdOf(signer.address, seq)), positions };
 };
 
 // Each trusted witness asked to cosign the checkpoint; only cosignatures that verify are kept.
@@ -205,7 +227,7 @@ export const syncPeer = async (deps: SyncDeps, source: Source, signal: AbortSign
     if (!sameRoot(rootOf([...known, ...verified.entries.map((entry) => entry.leaf)]), facts.root)) {
         return equivocation(deps, peer, checkpoint, `its entries do not hash to the root it signed: its history was rewritten`);
     }
-    const read = readOf(peer.address, verified);
+    const read = readOf({ address: peer.address, domainVerified: document.domains.includes(peer.address), size: facts.size }, verified);
     // Once the checkpoint advances, a retry starts past these entries. Commit the mirror and its feed together.
     const at = deps.now();
     const committed = deps.store.transaction(() => {

@@ -15,16 +15,124 @@
         "failing": "{count} source can't be read | {count} sources can't be read",
         "openSources": "Open sources"
     },
-    "feed": {
-        "fromSources": "From {count} source | From {count} sources",
-        "curate": "Curate {count} new | Curate {count} new",
-        "untitled": "(untitled)",
+    "rail": {
+        "label": "What the feed shows",
+        "show": "Show",
+        "all": "Everything",
+        "posts": "Posts",
+        "articles": "Articles",
+        "signed": "Signed",
+        "sources": "Sources",
+        "topics": "Topics",
+        "failing": "Unreadable",
+        "off": "Off"
+    },
+    "toolbar": {
+        "order": "Order",
+        "top": "For you",
+        "latest": "Latest",
+        "topHint": "Best first",
+        "latestHint": "Newest first",
+        "search": "Search the feed"
+    },
+    "stream": {
+        "fresh": "{count} new | {count} new",
+        "unranked": "{count} new item isn't ranked yet. | {count} new items aren't ranked yet.",
+        "rank": "Rank them",
         "reading": "Reading {count} source… | Reading {count} sources…",
         "noSources": "Nothing to read yet.",
         "empty": "Nothing read yet. Your sources may be off or failing.",
+        "noMatch": "Nothing here matches.",
+        "clear": "Show everything",
         "chooseSources": "Choose sources",
-        "signed": "signed",
-        "invalid": "signature invalid"
+        "end": "That's everything kept."
+    },
+    "card": {
+        "by": "by {name}",
+        "via": "via {name}",
+        "reposted": "{name} reposted",
+        "showMore": "Show more",
+        "showLess": "Show less",
+        "readHere": "Read here",
+        "fold": "Fold",
+        "minutes": "{count} min read | {count} min read",
+        "discussion": "Discussion",
+        "curator": "Curator's summary",
+        "open": "Open original",
+        "copyLink": "Copy link",
+        "envelope": "Envelope",
+        "failedStrip": "Its signature doesn't match the key it names. This may not be from {name}.",
+        "sensitive": "Sensitive media",
+        "showMedia": "Show",
+        "alt": "ALT",
+        "image": "Image {index}"
+    },
+    "proof": {
+        "seal": {
+            "verified": "Signed",
+            "failed": "Signature failed",
+            "pending": "Not checked yet"
+        },
+        "scheme": {
+            "nostr-schnorr": "Nostr (Schnorr)",
+            "atlas-falcon1024": "Atlas (Falcon-1024)",
+            "atproto-repo": "ATProto repository",
+            "intentic-log": "Sandbox log",
+            "https": "HTTPS only"
+        },
+        "binding": {
+            "key": "Its own key",
+            "domain": "Domain",
+            "handle": "Handle",
+            "sandbox": "Sandbox"
+        },
+        "verdict": {
+            "verified": "Signed by {who}",
+            "failed": "Signature failed",
+            "pending": "Signed, not checked yet",
+            "unsigned": "Unsigned"
+        },
+        "unsignedNote": "Read over HTTPS from {host}. Nothing proves who wrote it beyond that site.",
+        "pendingNote": "It is checked on the next read, or now with Verify again.",
+        "claimed": "claimed, not verified",
+        "check": {
+            "content-hash": "Content hash",
+            "signature": "Signature",
+            "repo-inclusion": "In the author's repository",
+            "log-inclusion": "In the sandbox's log",
+            "witnesses": "Witnesses",
+            "handle": "Handle points back",
+            "domain": "Domain vouches for the key"
+        },
+        "level": "L{level}"
+    },
+    "envelope": {
+        "title": "Envelope",
+        "verify": "Verify again",
+        "verifyFailed": "Couldn't check it again.",
+        "checks": "Checks",
+        "facts": "Facts",
+        "type": "Type",
+        "hash": "Hash",
+        "signer": "Signer",
+        "scheme": "Scheme",
+        "binding": "Name bound by",
+        "via": "Relayed by",
+        "source": "Source",
+        "published": "Published",
+        "read": "Read",
+        "checked": "Checked",
+        "original": "Original",
+        "signedOriginal": "Signed original",
+        "record": "Normalized record",
+        "noOriginal": "No signed original: this source signs nothing.",
+        "types": {
+            "SocialMediaPosting": "Post",
+            "Article": "Article",
+            "BlogPosting": "Blog post",
+            "Comment": "Comment",
+            "CreativeWork": "Work"
+        }
     },
     "sources": {
         "add": "Add a source",

@@ -1,0 +1,234 @@
+{
+    "recordedAt": "2026-12-01T22:21:59Z",
+    "source": "https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=bsky.app&limit=10&filter=posts_no_replies",
+    "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n3fbpqxoj227",
+    "cid": "bafyreidnn4x4zb2egxstpgwha4bfu2232mvq5ixygsevt4bvosvzynrsvu",
+    "handle": "bsky.app",
+    "did": "did:plc:z72i7hdynmk6r22z27h6tvur",
+    "pds": "https://puffball.us-east.host.bsky.network",
+    "getRecord": "https://puffball.us-east.host.bsky.network/xrpc/com.atproto.sync.getRecord?did=did:plc:z72i7hdynmk6r22z27h6tvur&collection=app.bsky.feed.post&rkey=3n3fbpqxoj227",
+    "handleTxt": "did=did:plc:z72i7hdynmk6r22z27h6tvur",
+    "didDocument": {
+        "@context": [
+            "https://www.w3.org/ns/did/v1",
+            "https://w3id.org/security/multikey/v1",
+            "https://w3id.org/security/suites/secp256k1-2019/v1"
+        ],
+        "id": "did:plc:z72i7hdynmk6r22z27h6tvur",
+        "alsoKnownAs": [
+            "at://bsky.app"
+        ],
+        "verificationMethod": [
+            {
+                "id": "did:plc:z72i7hdynmk6r22z27h6tvur#atproto",
+                "type": "Multikey",
+                "controller": "did:plc:z72i7hdynmk6r22z27h6tvur",
+                "publicKeyMultibase": "zQ3shQo6TF2moaqMTrUZEM1jeuYRQXeHEx4evX9751y2qPqRA"
+            }
+        ],
+        "service": [
+            {
+                "id": "#atproto_pds",
+                "type": "AtprotoPersonalDataServer",
+                "serviceEndpoint": "https://puffball.us-east.host.bsky.network"
+            }
+        ]
+    },
+    "car": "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",
+    "appView": {
+        "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.post/3n3fbpqxoj227",
+        "cid": "bafyreidnn4x4zb2egxstpgwha4bfu2232mvq5ixygsevt4bvosvzynrsvu",
+        "author": {
+            "did": "did:plc:z72i7hdynmk6r22z27h6tvur",
+            "handle": "bsky.app",
+            "displayName": "Bluesky",
+            "avatar": "https://cdn.bsky.app/img/avatar/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreihwihm6kpd6zuwhhlro75p5qks5qtrcu55jp3gddbfjsieiv7wuka",
+            "associated": {
+                "chat": {
+                    "allowIncoming": "none"
+                },
+                "activitySubscription": {
+                    "allowSubscriptions": "followers"
+                }
+            },
+            "labels": [],
+            "createdAt": "2023-04-12T04:53:57.057Z",
+            "verification": {
+                "verifications": [],
+                "verifiedStatus": "none",
+                "trustedVerifierStatus": "valid"
+            },
+            "status": {
+                "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.actor.status/self",
+                "cid": "bafyreihkojqw7p22odgjcbzjh5sh4vrntow24sd4nvntpqnddrd5pqma44",
+                "record": {
+                    "$type": "app.bsky.actor.status",
+                    "createdAt": "2026-10-20T16:00:37.680Z",
+                    "durationMinutes": 60,
+                    "embed": {
+                        "$type": "app.bsky.embed.external",
+                        "external": {
+                            "$type": "app.bsky.embed.external#external",
+                            "description": "Elon Take The Wheel Livestream: Alex Gibney, Director of \"MUSK\"",
+                            "thumb": {
+                                "$type": "blob",
+                                "ref": {
+                                    "$link": "bafkreifbiu2m3dnnhmzq4dk6u4227p3xuq3zzqhhzvibhuojnz6unengny"
+                                },
+                                "mimeType": "image/jpeg",
+                                "size": 195438
+                            },
+                            "title": "e.w. niedermeyer is live on Streamplace",
+                            "uri": "https://stream.place/niedermeyer.online"
+                        }
+                    },
+                    "status": "app.bsky.actor.status#live"
+                },
+                "status": "app.bsky.actor.status#live",
+                "embed": {
+                    "external": {
+                        "uri": "https://stream.place/niedermeyer.online",
+                        "title": "e.w. niedermeyer is live on Streamplace",
+                        "description": "Elon Take The Wheel Livestream: Alex Gibney, Director of \"MUSK\"",
+                        "thumb": "https://cdn.bsky.app/img/feed_thumbnail/plain/did:plc:z72i7hdynmk6r22z27h6tvur/bafkreifbiu2m3dnnhmzq4dk6u4227p3xuq3zzqhhzvibhuojnz6unengny"
+                    },
+                    "$type": "app.bsky.embed.external#view"
+                },
+                "labels": [],
+                "expiresAt": "2026-10-20T17:00:37.680Z",
+                "isActive": false
+            }
+        },
+        "record": {
+            "$type": "app.bsky.feed.post",
+            "createdAt": "2026-11-28T17:58:10.156Z",
+            "embed": {
+                "$type": "app.bsky.embed.record",
+                "record": {
+                    "cid": "bafyreife3kjivaoiu5wt7ul46aedmjug6oyslnnu2wr5ac7oeuwxbvxqbe",
+                    "uri": "at://did:plc:epihigio3d7un7u3gpqiy5gv/app.bsky.feed.post/3n3fbkrxm5k2t"
+                }
+            },
+            "langs": [
+                "en"
+            ],
+            "text": "That's just science 👇"
+        },
+        "embed": {
+            "record": {
+                "uri": "at://did:plc:epihigio3d7un7u3gpqiy5gv/app.bsky.feed.post/3n3fbkrxm5k2t",
+                "cid": "bafyreife3kjivaoiu5wt7ul46aedmjug6oyslnnu2wr5ac7oeuwxbvxqbe",
+                "author": {
+                    "did": "did:plc:epihigio3d7un7u3gpqiy5gv",
+                    "handle": "drandrewthaler.bsky.social",
+                    "displayName": "Andrew D Thaler",
+                    "pronouns": "he/him",
+                    "avatar": "https://cdn.bsky.app/img/avatar/plain/did:plc:epihigio3d7un7u3gpqiy5gv/bafkreicf23i6lgd5a2mb6bexvat2la6tbrpsekjxa72ymdmpos3cjh4ofy",
+                    "associated": {
+                        "chat": {
+                            "allowIncoming": "following"
+                        },
+                        "activitySubscription": {
+                            "allowSubscriptions": "followers"
+                        }
+                    },
+                    "labels": [],
+                    "createdAt": "2023-05-02T19:06:50.480Z",
+                    "verification": {
+                        "verifications": [
+                            {
+                                "issuer": "did:plc:z72i7hdynmk6r22z27h6tvur",
+                                "issuerDisplayName": "Bluesky",
+                                "issuerHandle": "bsky.app",
+                                "uri": "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.graph.verification/3ms76io4si72q",
+                                "isValid": true,
+                                "createdAt": "2026-08-03T18:57:47.701Z"
+                            }
+                        ],
+                        "verifiedStatus": "valid",
+                        "trustedVerifierStatus": "none"
+                    }
+                },
+                "value": {
+                    "$type": "app.bsky.feed.post",
+                    "createdAt": "2026-11-28T17:55:23.430Z",
+                    "embed": {
+                        "$type": "app.bsky.embed.record",
+                        "record": {
+                            "cid": "bafyreien5msrv6y7amljhykjgw7hvpb47f4yu5jssovizpyre66m2xoeby",
+                            "uri": "at://did:plc:uc2yqahntlmpbxxxbnokjoog/app.bsky.feed.post/3n3fag7ierc2r"
+                        }
+                    },
+                    "langs": [
+                        "en"
+                    ],
+                    "text": "Bluesky now travelling faster than shockwaves. \n\nI know we make The Juice jokes too much, but the first time it became clear that Twitter was a thing was the 2011 DC quake when the tweets hit faster than the quake."
+                },
+                "labels": [],
+                "likeCount": 363,
+                "replyCount": 1,
+                "repostCount": 55,
+                "quoteCount": 4,
+                "indexedAt": "2026-11-28T17:55:23.146Z",
+                "embeds": [
+                    {
+                        "record": {
+                            "uri": "at://did:plc:uc2yqahntlmpbxxxbnokjoog/app.bsky.feed.post/3n3fag7ierc2r",
+                            "cid": "bafyreien5msrv6y7amljhykjgw7hvpb47f4yu5jssovizpyre66m2xoeby",
+                            "author": {
+                                "did": "did:plc:uc2yqahntlmpbxxxbnokjoog",
+                                "handle": "celestelabedz.bsky.social",
+                                "displayName": "Celeste Labedz",
+                                "avatar": "https://cdn.bsky.app/img/avatar/plain/did:plc:uc2yqahntlmpbxxxbnokjoog/bafkreigmrhg6vf46kpoetukdfq4cykxs3wipczrclz5jbo3y5rlxc6oizy",
+                                "associated": {
+                                    "chat": {
+                                        "allowIncoming": "following"
+                                    },
+                                    "activitySubscription": {
+                                        "allowSubscriptions": "followers"
+                                    }
+                                },
+                                "labels": [],
+                                "createdAt": "2023-05-02T17:06:01.898Z"
+                            },
+                            "value": {
+                                "$type": "app.bsky.feed.post",
+                                "createdAt": "2026-11-28T17:34:56.098Z",
+                                "embed": {
+                                    "$type": "app.bsky.embed.record",
+                                    "record": {
+                                        "cid": "bafyreiagsbulo2bmyg3ws77ezm3zhbqyndnqwibdqmjpzpkw5iuzx2om5a",
+                                        "uri": "at://did:plc:555c53zqgqs55yh6gvttf5uv/app.bsky.feed.post/3n3fa7dmq5c2w"
+                                    }
+                                },
+                                "langs": [
+                                    "en"
+                                ],
+                                "text": "I saw this post before receiving my USGS ENS text message.\n\nBluesky has the juice."
+                            },
+                            "labels": [],
+                            "likeCount": 403,
+                            "replyCount": 9,
+                            "repostCount": 36,
+                            "quoteCount": 3,
+                            "opThreadPostIndex": 1,
+                            "opThreadPostCount": 2,
+                            "indexedAt": "2026-11-28T17:34:56.442Z",
+                            "$type": "app.bsky.embed.record#viewRecord"
+                        },
+                        "$type": "app.bsky.embed.record#view"
+                    }
+                ],
+                "$type": "app.bsky.embed.record#viewRecord"
+            },
+            "$type": "app.bsky.embed.record#view"
+        },
+        "bookmarkCount": 44,
+        "replyCount": 35,
+        "repostCount": 512,
+        "likeCount": 7988,
+        "quoteCount": 6,
+        "indexedAt": "2026-11-28T17:58:10.343Z",
+        "labels": []
+    }
+}

@@ -15,16 +15,124 @@
         "failing": "{count} źródła nie da się odczytać | {count} źródeł nie da się odczytać | {count} źródeł nie da się odczytać",
         "openSources": "Otwórz źródła"
     },
-    "feed": {
-        "fromSources": "Z {count} źródła | Z {count} źródeł | Z {count} źródeł",
-        "curate": "Oceń {count} nowy | Oceń {count} nowe | Oceń {count} nowych",
-        "untitled": "(bez tytułu)",
-        "reading": "Odczytuję {count} źródło… | Odczytuję {count} źródła… | Odczytuję {count} źródeł…",
+    "rail": {
+        "label": "Co pokazuje kanał",
+        "show": "Pokaż",
+        "all": "Wszystko",
+        "posts": "Posty",
+        "articles": "Artykuły",
+        "signed": "Podpisane",
+        "sources": "Źródła",
+        "topics": "Tematy",
+        "failing": "Nieczytelne",
+        "off": "Wyłączone"
+    },
+    "toolbar": {
+        "order": "Kolejność",
+        "top": "Dla ciebie",
+        "latest": "Najnowsze",
+        "topHint": "Najlepsze najpierw",
+        "latestHint": "Najnowsze najpierw",
+        "search": "Szukaj w kanale"
+    },
+    "stream": {
+        "fresh": "{count} nowy | {count} nowe | {count} nowych",
+        "unranked": "{count} nowa pozycja nie jest jeszcze oceniona. | {count} nowe pozycje nie są jeszcze ocenione. | {count} nowych pozycji nie jest jeszcze ocenionych.",
+        "rank": "Oceń je",
+        "reading": "Czytam {count} źródło… | Czytam {count} źródła… | Czytam {count} źródeł…",
         "noSources": "Na razie nie ma czego czytać.",
-        "empty": "Nic jeszcze nie odczytano. Twoje źródła mogą być wyłączone albo zawodzić.",
+        "empty": "Jeszcze nic nie przeczytano. Twoje źródła mogą być wyłączone albo zawodzić.",
+        "noMatch": "Nic tu nie pasuje.",
+        "clear": "Pokaż wszystko",
         "chooseSources": "Wybierz źródła",
-        "signed": "podpisane",
-        "invalid": "nieważny podpis"
+        "end": "To wszystko, co jest przechowywane."
+    },
+    "card": {
+        "by": "autor: {name}",
+        "via": "przez {name}",
+        "reposted": "{name} udostępnił",
+        "showMore": "Pokaż więcej",
+        "showLess": "Pokaż mniej",
+        "readHere": "Czytaj tutaj",
+        "fold": "Zwiń",
+        "minutes": "{count} min czytania | {count} min czytania | {count} min czytania",
+        "discussion": "Dyskusja",
+        "curator": "Podsumowanie kuratora",
+        "open": "Otwórz oryginał",
+        "copyLink": "Kopiuj link",
+        "envelope": "Koperta",
+        "failedStrip": "Jego podpis nie pasuje do wskazanego klucza. Może nie pochodzić od {name}.",
+        "sensitive": "Drażliwe multimedia",
+        "showMedia": "Pokaż",
+        "alt": "ALT",
+        "image": "Obraz {index}"
+    },
+    "proof": {
+        "seal": {
+            "verified": "Podpisane",
+            "failed": "Nieprawidłowy podpis",
+            "pending": "Jeszcze nie sprawdzone"
+        },
+        "scheme": {
+            "nostr-schnorr": "Nostr (Schnorr)",
+            "atlas-falcon1024": "Atlas (Falcon-1024)",
+            "atproto-repo": "Repozytorium ATProto",
+            "intentic-log": "Dziennik sandboxa",
+            "https": "Tylko HTTPS"
+        },
+        "binding": {
+            "key": "Własny klucz",
+            "domain": "Domena",
+            "handle": "Nazwa konta",
+            "sandbox": "Sandbox"
+        },
+        "verdict": {
+            "verified": "Podpisane przez {who}",
+            "failed": "Nieprawidłowy podpis",
+            "pending": "Podpisane, jeszcze nie sprawdzone",
+            "unsigned": "Niepodpisane"
+        },
+        "unsignedNote": "Odczytane przez HTTPS z {host}. Poza tą stroną nic nie dowodzi, kto to napisał.",
+        "pendingNote": "Zostanie sprawdzone przy następnym odczycie albo teraz przez „Sprawdź ponownie”.",
+        "claimed": "deklarowane, niesprawdzone",
+        "check": {
+            "content-hash": "Skrót treści",
+            "signature": "Podpis",
+            "repo-inclusion": "W repozytorium autora",
+            "log-inclusion": "W dzienniku sandboxa",
+            "witnesses": "Świadkowie",
+            "handle": "Nazwa konta wskazuje z powrotem",
+            "domain": "Domena poświadcza klucz"
+        },
+        "level": "P{level}"
+    },
+    "envelope": {
+        "title": "Koperta",
+        "verify": "Sprawdź ponownie",
+        "verifyFailed": "Nie udało się sprawdzić ponownie.",
+        "checks": "Sprawdzenia",
+        "facts": "Fakty",
+        "type": "Typ",
+        "hash": "Skrót",
+        "signer": "Podpisujący",
+        "scheme": "Schemat",
+        "binding": "Nazwę wiąże",
+        "via": "Przekazane przez",
+        "source": "Źródło",
+        "published": "Opublikowano",
+        "read": "Odczytano",
+        "checked": "Sprawdzono",
+        "original": "Oryginał",
+        "signedOriginal": "Podpisany oryginał",
+        "record": "Znormalizowany rekord",
+        "noOriginal": "Brak podpisanego oryginału: to źródło niczego nie podpisuje.",
+        "types": {
+            "SocialMediaPosting": "Post",
+            "Article": "Artykuł",
+            "BlogPosting": "Wpis na blogu",
+            "Comment": "Komentarz",
+            "CreativeWork": "Dzieło"
+        }
     },
     "sources": {
         "add": "Dodaj źródło",

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { ToolDefinition } from "@intentic/extension-api";
 import { z } from "zod";
 import { CurateSchema, PublishRequestSchema, SearchSchema, SourceKindSchema } from "../wire.js";
@@ -85,7 +86,9 @@ export const toolsOf = (service: NetworkService): readonly ToolDefinition[] => [
             if (item === undefined) {
                 return { content: [{ type: `text`, text: `No item with that id: find one with network_search.` }], isError: true };
             }
-            return [OUTSIDE_WARNING, `<<<network-item`, itemLines(item, true), `record: ${JSON.stringify(item.record)}`, `network-item>>>`].join(`\n`);
+            // A fresh mark, as fencedItems uses: the whole text is inside, and a fixed mark is one an item's words could close.
+            const mark = randomBytes(6).toString(`hex`);
+            return [OUTSIDE_WARNING, `<<<network-item ${mark}`, itemLines(item, true), `record: ${JSON.stringify(item.record)}`, `proof: ${JSON.stringify(item.proof)}`, `network-item ${mark}>>>`].join(`\n`);
         },
     },
     {

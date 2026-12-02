@@ -42,7 +42,7 @@ test(`network_sources lists every action's fields on one object, and each action
     const service = unstubbed<NetworkService>(`service`, {
         addSource: async (input: z.input<typeof AddSourceSchema>) => {
             calls.push([`add`, input]);
-            return SourceSchema.parse({ ...input, id: `src-1`, enabled: true, createdAt: 0, lastPollAt: null, nextPollAt: 0, failures: 0, lastError: null, etag: null, lastModified: null });
+            return SourceSchema.parse({ ...input, id: `src-1`, enabled: true, createdAt: 0, lastPollAt: null, nextPollAt: 0, failures: 0, lastError: null, etag: null, lastModified: null, icon: null });
         },
         removeSource: (id: string) => {
             calls.push([`remove`, id]);

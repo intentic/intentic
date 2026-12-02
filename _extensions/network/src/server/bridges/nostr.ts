@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 // allow(crypto-primitives): verifies nostr events as NIP-01 fixes them (BIP-340 Schnorr over secp256k1); nothing of ours is signed with it
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { z } from "zod";
-import type { BridgeItem } from "../records.js";
-import { isoDate, recordOf, webUrl } from "./normalize.js";
+import type { BridgeItem, Media, Proof } from "../records.js";
+import { hostOf, isoDate, recordOf, webUrl } from "./normalize.js";
 
 const HEX = /^[0-9a-f]{64}$/u;
 const BECH32 = "qpzry9x8gf2tvdw0s3jn54khce6mua7l";
@@ -40,19 +40,56 @@ export const NostrEventSchema = z.object({
 });
 export type NostrEvent = z.infer<typeof NostrEventSchema>;
 export const nostrEventId = (event: Omit<NostrEvent, "id" | "sig">): string => createHash("sha256").update(JSON.stringify([0, event.pubkey, event.created_at, event.kind, event.tags, event.content])).digest("hex");
-export const verifyNostr = (event: NostrEvent): boolean => {
-    try { return nostrEventId(event) === event.id && schnorr.verify(Buffer.from(event.sig, "hex"), Buffer.from(event.id, "hex"), Buffer.from(event.pubkey, "hex")); }
+// The two checks NIP-01 makes, apart: the id is the SHA-256 of the serialized event, and the signature is the key's over that id.
+export interface NostrChecks { readonly hash: boolean; readonly signature: boolean }
+export const checkNostr = (event: NostrEvent): NostrChecks => {
+    const hash = nostrEventId(event) === event.id;
+    try { return { hash, signature: schnorr.verify(Buffer.from(event.sig, "hex"), Buffer.from(event.id, "hex"), Buffer.from(event.pubkey, "hex")) }; }
     // allow(silent-catch): a malformed key or signature throws in the library; it verifies nothing
-    catch { return false; }
+    catch { return { hash, signature: false }; }
 };
+export const verifyNostr = (event: NostrEvent): boolean => {
+    const checks = checkNostr(event);
+    return checks.hash && checks.signature;
+};
+
+const IMAGE_URL = /^https?:\/\/\S+\.(?:jpe?g|png|gif|webp)(?:\?\S*)?$/iu;
+// A note's picture addresses become its media, out of its text, as clients show them.
+interface NoteBody { readonly text: string; readonly media: Media[] }
+const imagesIn = (content: string): NoteBody => {
+    const media: Media[] = [];
+    // Each address goes with the spaces before it, so the words around it close up as they were written.
+    const text = content.replaceAll(/[ \t]*(\S+)/gu, (whole, token: string) => {
+        const url = IMAGE_URL.test(token) ? webUrl(token) : undefined;
+        if (url === undefined || media.length >= 10) {return whole;}
+        if (!media.some((item) => item.contentUrl === url)) {media.push({ "@type": "ImageObject", contentUrl: url });}
+        return "";
+    });
+    return { text: text.trim(), media };
+};
+
+const proofOf = (event: NostrEvent, relay: string): Proof => {
+    const checks = checkNostr(event);
+    const detail = checks.hash ? (checks.signature ? undefined : "the signature does not verify against the event's key") : "the event's id is not the hash of its content: it was altered";
+    return {
+        status: detail === undefined ? "verified" : "failed", scheme: "nostr-schnorr", signer: event.pubkey,
+        // The key is the identity this source follows: the relay was asked for this key's events only.
+        binding: { kind: "key", value: event.pubkey, verified: true }, via: hostOf(relay),
+        checks: [{ check: "content-hash", ok: checks.hash, value: event.id }, { check: "signature", ok: checks.signature, value: event.pubkey }], detail,
+    };
+};
+
 export const parseNostr = (event: NostrEvent, relay: string): BridgeItem => {
     const tag = (name: string) => event.tags.find((entry) => entry[0] === name)?.[1];
     const url = webUrl(tag("r"));
-    return { nativeId: event.id, nativeUrl: url, verification: verifyNostr(event) ? "signature-valid" : "signature-invalid", verifiedBy: "nostr-schnorr", signingKey: event.pubkey, record: recordOf("nostr", {
-        "@type": event.kind === 1 ? "SocialMediaPosting" : "Article", headline: tag("title") ?? event.content.slice(0, 160),
-        ...(event.kind === 1 ? { text: event.content } : { articleBody: event.content }), url,
+    const note: NoteBody = event.kind === 1 ? imagesIn(event.content) : { text: event.content, media: [] };
+    return { nativeId: event.id, nativeUrl: url, proof: proofOf(event, relay), original: event, record: recordOf("nostr", {
+        "@type": event.kind === 1 ? "SocialMediaPosting" : "Article", headline: tag("title") ?? note.text.slice(0, 160),
+        ...(event.kind === 1 ? { text: note.text } : { articleBody: event.content }), url,
         datePublished: isoDate(event.created_at * 1000), author: { "@type": "Person", name: event.pubkey, identifier: event.pubkey },
         isBasedOn: [relay, `nostr:${event.id}`], keywords: event.tags.filter((entry) => entry[0] === "t").flatMap((entry) => entry[1] ? [entry[1]] : []),
-        image: webUrl(tag("image")) ? [webUrl(tag("image"))!] : [],
+        image: webUrl(tag("image")) ? [webUrl(tag("image"))!] : [], associatedMedia: note.media,
+        // NIP-36: the author asked for the note to be shown behind a warning.
+        contentRating: event.tags.some((entry) => entry[0] === "content-warning") ? "sensitive" : undefined,
     }) };
 };

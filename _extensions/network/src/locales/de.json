@@ -15,16 +15,124 @@
         "failing": "{count} Quelle kann nicht gelesen werden | {count} Quellen können nicht gelesen werden",
         "openSources": "Quellen öffnen"
     },
-    "feed": {
-        "fromSources": "Aus {count} Quelle | Aus {count} Quellen",
-        "curate": "{count} neuen bewerten | {count} neue bewerten",
-        "untitled": "(ohne Titel)",
+    "rail": {
+        "label": "Was der Feed zeigt",
+        "show": "Zeigen",
+        "all": "Alles",
+        "posts": "Beiträge",
+        "articles": "Artikel",
+        "signed": "Signiert",
+        "sources": "Quellen",
+        "topics": "Themen",
+        "failing": "Nicht lesbar",
+        "off": "Aus"
+    },
+    "toolbar": {
+        "order": "Reihenfolge",
+        "top": "Für dich",
+        "latest": "Neueste",
+        "topHint": "Bestes zuerst",
+        "latestHint": "Neueste zuerst",
+        "search": "Feed durchsuchen"
+    },
+    "stream": {
+        "fresh": "{count} neu | {count} neu",
+        "unranked": "{count} neuer Eintrag ist noch nicht eingestuft. | {count} neue Einträge sind noch nicht eingestuft.",
+        "rank": "Einstufen",
         "reading": "{count} Quelle wird gelesen … | {count} Quellen werden gelesen …",
         "noSources": "Noch nichts zu lesen.",
-        "empty": "Noch nichts gelesen. Deine Quellen sind vielleicht aus oder schlagen fehl.",
+        "empty": "Noch nichts gelesen. Deine Quellen sind vielleicht aus oder fehlerhaft.",
+        "noMatch": "Hier passt nichts.",
+        "clear": "Alles zeigen",
         "chooseSources": "Quellen wählen",
-        "signed": "signiert",
-        "invalid": "Signatur ungültig"
+        "end": "Das ist alles, was aufbewahrt wird."
+    },
+    "card": {
+        "by": "von {name}",
+        "via": "über {name}",
+        "reposted": "{name} hat geteilt",
+        "showMore": "Mehr zeigen",
+        "showLess": "Weniger zeigen",
+        "readHere": "Hier lesen",
+        "fold": "Einklappen",
+        "minutes": "{count} Min. Lesezeit | {count} Min. Lesezeit",
+        "discussion": "Diskussion",
+        "curator": "Zusammenfassung des Kurators",
+        "open": "Original öffnen",
+        "copyLink": "Link kopieren",
+        "envelope": "Umschlag",
+        "failedStrip": "Die Signatur passt nicht zum genannten Schlüssel. Das stammt womöglich nicht von {name}.",
+        "sensitive": "Heikle Medien",
+        "showMedia": "Zeigen",
+        "alt": "ALT",
+        "image": "Bild {index}"
+    },
+    "proof": {
+        "seal": {
+            "verified": "Signiert",
+            "failed": "Signatur ungültig",
+            "pending": "Noch nicht geprüft"
+        },
+        "scheme": {
+            "nostr-schnorr": "Nostr (Schnorr)",
+            "atlas-falcon1024": "Atlas (Falcon-1024)",
+            "atproto-repo": "ATProto-Repository",
+            "intentic-log": "Sandbox-Log",
+            "https": "Nur HTTPS"
+        },
+        "binding": {
+            "key": "Eigener Schlüssel",
+            "domain": "Domain",
+            "handle": "Handle",
+            "sandbox": "Sandbox"
+        },
+        "verdict": {
+            "verified": "Signiert von {who}",
+            "failed": "Signatur ungültig",
+            "pending": "Signiert, noch nicht geprüft",
+            "unsigned": "Nicht signiert"
+        },
+        "unsignedNote": "Über HTTPS von {host} gelesen. Nichts belegt, wer es geschrieben hat, außer dieser Website.",
+        "pendingNote": "Es wird beim nächsten Lesen geprüft, oder jetzt mit „Erneut prüfen“.",
+        "claimed": "behauptet, nicht geprüft",
+        "check": {
+            "content-hash": "Inhalts-Hash",
+            "signature": "Signatur",
+            "repo-inclusion": "Im Repository des Autors",
+            "log-inclusion": "Im Log der Sandbox",
+            "witnesses": "Zeugen",
+            "handle": "Handle verweist zurück",
+            "domain": "Domain bürgt für den Schlüssel"
+        },
+        "level": "L{level}"
+    },
+    "envelope": {
+        "title": "Umschlag",
+        "verify": "Erneut prüfen",
+        "verifyFailed": "Erneute Prüfung fehlgeschlagen.",
+        "checks": "Prüfungen",
+        "facts": "Fakten",
+        "type": "Typ",
+        "hash": "Hash",
+        "signer": "Unterzeichner",
+        "scheme": "Verfahren",
+        "binding": "Name gebunden durch",
+        "via": "Weitergeleitet von",
+        "source": "Quelle",
+        "published": "Veröffentlicht",
+        "read": "Gelesen",
+        "checked": "Geprüft",
+        "original": "Original",
+        "signedOriginal": "Signiertes Original",
+        "record": "Normalisierter Datensatz",
+        "noOriginal": "Kein signiertes Original: Diese Quelle signiert nichts.",
+        "types": {
+            "SocialMediaPosting": "Beitrag",
+            "Article": "Artikel",
+            "BlogPosting": "Blogbeitrag",
+            "Comment": "Kommentar",
+            "CreativeWork": "Werk"
+        }
     },
     "sources": {
         "add": "Quelle hinzufügen",

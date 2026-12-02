@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import type { ExtensionServerApi, ServerActivation } from "@intentic/extension-api";
-import type { Source } from "../wire.js";
+import type { Item, Source } from "../wire.js";
+import { createGuardedGet, txtOf } from "../net/public.js";
 import { startCurator } from "./curator.js";
 import { doorOf } from "./door.js";
 import { LogStore } from "./log-store.js";
@@ -16,15 +17,28 @@ import { createService } from "./service.js";
 import { seedStarter } from "./starter.js";
 import { NetworkStore } from "./store.js";
 import { toolsOf } from "./tools.js";
-import { createTransport } from "./transport.js";
+import { createTransport, relayUrls } from "./transport.js";
+import { verifyStored } from "./verify/reverify.js";
 
 /* THE BACKEND'S ACTIVATION (dist/server.js, run by the daemon's extension host): opens the store in the extension's own
    state directory, serves the view under /x/<id>, the agent's tools, and the `poll` handler the "Read Network sources"
    automation fires. A new store starts with the starter sources (starter.ts), so the feed is not empty on first open. They
    are read when someone opens the feed and they are due; nothing is read while nobody looks until the owner switches the
-   automation on. */
+   automation on. Every address a verifier reads out of network data (a PDS, a DID document's host, a handle's or a NIP-05
+   domain's `.well-known`) goes through one public-host guarded reader, whose per-host gap holds across sources. */
 
 export const DATABASE_FILE = `network.sqlite`;
+
+// The relays a profile is read from when an item is verified; a setting that does not parse reads none, and a source read
+// says why.
+const relaysOf = (value: string): readonly string[] => {
+    try {
+        return relayUrls(value);
+    } catch {
+        // allow(silent-catch): the poller's read of a Nostr source reports the broken setting on the source
+        return [];
+    }
+};
 
 export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const store = new NetworkStore(join(api.stateDir, DATABASE_FILE));
@@ -37,7 +51,18 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     const peers = new PeerStore(store.db);
     const net = createPeerNet();
     const peerRead = (source: Source, signal: AbortSignal) => syncPeer({ net, peers, store, witnesses: async () => list((await settings()).witnesses), now: Date.now }, source, signal);
-    const poller = createPoller(store, createTransport(), settings, Date.now, peerRead);
+    // The verifiers' network (server/verify/): one guarded reader and DNS TXT, the store as their identity cache.
+    const checkNet = { get: createGuardedGet(), txt: txtOf };
+    const poller = createPoller(store, createTransport(), settings, Date.now, peerRead, checkNet);
+    // A press of Verify: the item checked from its original, against the DID document as it is now, the Nostr key's
+    // profile read from the configured relays, or the identity document pinned for the sandbox it came from.
+    const verify = async (item: Item, signal: AbortSignal) =>
+        verifyStored(item, {
+            atproto: { ...checkNet, cache: store, now: Date.now, signal },
+            pinnedIdentity: (sourceId) => peers.peer(sourceId)?.document,
+            nostr: { relays: relaysOf((await settings()).nostrRelays) },
+            now: Date.now,
+        });
     const logs = new LogStore(store.db);
     const publisher = createPublisher({
         logs,
@@ -62,6 +87,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         startCurator: (current, caller) => startCurator(api.daemon, current, caller),
         now: Date.now,
         log: api.log,
+        verify,
     });
     api.routes.mount(routesOf(service, (request) => api.caller(request)));
     api.tools.serve(() => toolsOf(service));

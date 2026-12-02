@@ -1,18 +1,39 @@
-<!-- The Network's rail view: the feed alone, read from the backend's one snapshot. What it reads, who it follows, what it
-     publishes and how it curates are configuration, on the sandbox's Settings (NetworkSettingsView.vue). -->
+<!-- The Network's rail view: the feed alone. An index of what it shows (everything, a kind, the signed, a source, a topic)
+     beside one reading column of envelopes (feed/). What it reads, who it follows, what it publishes and how it curates
+     are configuration, on the sandbox's Settings (NetworkSettingsView.vue). The order, the scope and the search live in
+     the address, so what is on screen can be linked. -->
 <script setup lang="ts">
-import { Button, Icon, messageOr, NoticeStack, type NoticeModel, SkeletonRows, RowGroup, SplitView } from "@intentic/extension-ui";
+import { Button, Icon, messageOr, NoticeStack, type NoticeModel, SkeletonRows, SplitView } from "@intentic/extension-ui";
 import { computed } from "vue";
-import FeedList from "./FeedList.vue";
+import FeedRail from "./feed/FeedRail.vue";
+import FeedSkeleton from "./feed/FeedSkeleton.vue";
+import FeedStream from "./feed/FeedStream.vue";
+import type { FeedSelection } from "./feed/useFeed";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import { useNetwork } from "./useNetwork";
+import { FeedOrderSchema, FeedScopeSchema, type FeedOrder } from "./wire";
 
 const { snapshot, refresh, curate, starter } = useNetwork();
 
 const data = computed(() => snapshot.data.value);
 const failing = computed(() => data.value?.sources.filter((source) => source.enabled && source.lastError !== null).length ?? 0);
 const pressError = computed(() => [refresh, curate, starter].map((press) => press.error.value).find((error) => error !== null));
+
+// The address is the view's state: `?order=latest`, `?scope=source:<id>`, `?q=words`; the defaults leave it bare.
+const query = (): Readonly<Record<string, string>> => host().route.query();
+const selection = computed<FeedSelection>(() => {
+    const order = FeedOrderSchema.safeParse(query()[`order`]);
+    const scope = FeedScopeSchema.safeParse(query()[`scope`]);
+    return { order: order.success ? order.data : `top`, scope: scope.success ? scope.data : `all`, q: query()[`q`] ?? `` };
+});
+const setOrder = (order: FeedOrder): void => host().route.setQuery({ order: order === `top` ? undefined : order });
+const setQuery = (q: string): void => host().route.setQuery({ q: q.trim() === `` ? undefined : q });
+// The rail writes `` for everything, so the bare address is everything.
+const railScope = computed({
+    get: () => (selection.value.scope === `all` ? `` : selection.value.scope),
+    set: (scope: string) => host().route.setQuery({ scope: scope === `` || scope === `all` ? undefined : scope }, { push: true }),
+});
 
 // The sandbox's Settings page, on this extension's section.
 const openSettings = (): void => {
@@ -33,9 +54,9 @@ const onCurate = async (): Promise<void> => {
 </script>
 
 <template>
-    <SplitView :title="t(`feedTitle`)" scroll="page">
+    <SplitView :title="t(`feedTitle`)" scroll="page" :scroll-key="railScope">
         <template #actions>
-            <Button v-if="data?.canWrite && data.sources.length > 0" :label="t(`view.refresh`)" size="small" tier="quiet" :loading="refresh.isPending.value || data.reading" @click="refresh.mutate(undefined)">
+            <Button v-if="data?.canWrite && data.sources.length > 0" :label="t(`view.refresh`)" size="small" tier="boring" :loading="refresh.isPending.value || data.reading" @click="refresh.mutate(undefined)">
                 <template #icon><Icon name="refresh" class="text-2xs" /></template>
             </Button>
             <Button :label="t(`view.sources`)" size="small" tier="quiet" @click="openSettings">
@@ -47,18 +68,28 @@ const onCurate = async (): Promise<void> => {
             <NoticeStack :of="notices" />
         </template>
 
+        <!-- Drawn while the snapshot is read too, its rows as placeholders: SplitView settles on docking an index from the slots
+             it is first given, so a rail that only appeared with the data would never dock. -->
+        <template v-if="data === undefined || data.sources.length > 0" #rail>
+            <FeedRail v-if="data !== undefined" v-model="railScope" :counts="data.counts" :sources="data.sources" />
+            <div v-else class="flex flex-col gap-0.5" aria-busy="true"><SkeletonRows :rows="6" density="dense" /></div>
+        </template>
+
         <template #detail>
-            <RowGroup v-if="data === undefined" role="status" aria-busy="true">
-                <SkeletonRows :rows="6" description />
-            </RowGroup>
-            <FeedList
+            <div v-if="data === undefined" class="mx-auto w-full max-w-read-lg overflow-hidden rounded-xl bg-card shadow-sm" role="status" aria-busy="true">
+                <FeedSkeleton />
+            </div>
+            <FeedStream
                 v-else
-                :items="data.items"
+                :selection="selection"
                 :sources="data.sources"
                 :uncurated="data.uncurated"
                 :can-write="data.canWrite"
-                :curating="curate.isPending.value"
                 :reading="data.reading"
+                :curating="curate.isPending.value"
+                @order="setOrder"
+                @query="setQuery"
+                @scope="(scope) => (railScope = scope)"
                 @curate="onCurate"
                 @starter="starter.mutate()"
                 @sources="openSettings"

@@ -13,7 +13,7 @@ import {
     vouchFor,
 } from "@intentic/sandbox-contract/s2s";
 import { checkpointBody, originOf } from "./checkpoint.js";
-import { CHECKPOINT_PURPOSE, type Entry, ENTRY_PURPOSE, entryLeaf, EXTENSION_ID, type SignedEntry } from "./entry.js";
+import { CHECKPOINT_PURPOSE, type Entry, ENTRY_PURPOSE, entryLeaf, EntrySchema, EXTENSION_ID, type SignedEntry } from "./entry.js";
 import { rootOf } from "./merkle.js";
 import { verifyEntry, verifyLog } from "./verify.js";
 
@@ -82,4 +82,12 @@ describe(`a log signed across the move onto s2s/2`, () => {
         // An s2s/1 signature named as the s2s/2 key's is no signature of it.
         expect(await verifyEntry(identity, { seq: 0, signed: { ...before, fingerprint: current.fingerprint } })).toEqual({ ok: false, reason: `entry 0's signature does not verify` });
     });
+});
+
+// A stored entry is parsed again whenever it is served (server/log-store.ts), and its signature and leaf are over its
+// JSON: a record field the schema defaults would add a key the signer never signed. 2026-12-01: `associatedMedia` came in
+// optional, not defaulted, for this reason.
+test(`an entry signed before the record gained its media fields parses back to exactly what was signed`, () => {
+    const entry = entryAt(0);
+    expect(Object.keys(EntrySchema.parse(JSON.parse(JSON.stringify(entry))).record ?? {}).toSorted()).toEqual(Object.keys(entry.record ?? {}).toSorted());
 });

@@ -3,10 +3,47 @@ import { BridgeItemSchema, RecordTypeSchema } from "./server/records.js";
 
 export const SourceKindSchema = z.enum(["rss", "bluesky", "nostr", "atlas", "intentic"]);
 export const AddSourceSchema = z.object({ kind: SourceKindSchema, address: z.string().trim().min(1).max(4096), label: z.string().trim().max(200).default(""), schemaType: RecordTypeSchema.default("Article") });
-export const SourceSchema = AddSourceSchema.extend({ id: z.string(), enabled: z.boolean(), createdAt: z.number(), lastPollAt: z.number().nullable(), nextPollAt: z.number(), failures: z.number(), lastError: z.string().nullable(), etag: z.string().nullable(), lastModified: z.string().nullable() });
+// `icon` is the source's face (a feed's channel image, a Bluesky account's avatar, a Nostr profile's picture), as the
+// poller last saw it, so the feed's index shows the face its cards do.
+export const SourceSchema = AddSourceSchema.extend({ id: z.string(), enabled: z.boolean(), createdAt: z.number(), lastPollAt: z.number().nullable(), nextPollAt: z.number(), failures: z.number(), lastError: z.string().nullable(), etag: z.string().nullable(), lastModified: z.string().nullable(), icon: z.string().nullable() });
 export type Source = z.infer<typeof SourceSchema>;
+// An envelope as this store holds it (server/records.ts): the bridge's record, proof and original, with where and when it
+// was read and the curator's judgement. `original` is left out of feed pages and sent by `GET /items/<id>` alone.
 export const ItemSchema = BridgeItemSchema.extend({ id: z.string(), sourceId: z.string(), fetchedAt: z.number(), publishedAt: z.number().nullable(), score: z.number().nullable(), summary: z.string().nullable(), labels: z.array(z.string()), curatedAt: z.number().nullable() });
 export type Item = z.infer<typeof ItemSchema>;
+// THE FEED'S ONE READ: an order, one scope (everything, a kind, the signed ones, one source or one topic), an optional
+// text search, and a cursor from the page before. Posts are SocialMediaPosting and Comment; articles Article and
+// BlogPosting; CreativeWork shows only under everything.
+export const FeedOrderSchema = z.enum(["top", "latest"]);
+export type FeedOrder = z.infer<typeof FeedOrderSchema>;
+export const FeedScopeSchema = z.union([
+    z.enum(["all", "posts", "articles", "signed"]),
+    z.string().regex(/^source:.{1,100}$/u),
+    z.string().regex(/^topic:.{1,60}$/u),
+]);
+export type FeedScope = z.infer<typeof FeedScopeSchema>;
+export const FeedQuerySchema = z.object({
+    order: FeedOrderSchema.default("top"),
+    scope: FeedScopeSchema.default("all"),
+    q: z.string().trim().max(500).optional(),
+    // Opaque: the last page's `next`, never built by a caller.
+    cursor: z.string().max(500).optional(),
+    limit: z.coerce.number().int().min(1).max(60).default(30),
+});
+export type FeedQuery = z.infer<typeof FeedQuerySchema>;
+export const FeedPageSchema = z.object({ items: z.array(ItemSchema), next: z.string().nullable() });
+export type FeedPage = z.infer<typeof FeedPageSchema>;
+// How many items each scope of the feed's index holds now.
+export const FeedCountsSchema = z.object({
+    all: z.number().int().min(0),
+    posts: z.number().int().min(0),
+    articles: z.number().int().min(0),
+    signed: z.number().int().min(0),
+    sources: z.record(z.string(), z.number().int().min(0)),
+    // The curator's labels, most used first, at most twenty.
+    topics: z.array(z.object({ label: z.string(), count: z.number().int().min(0) })).max(20),
+});
+export type FeedCounts = z.infer<typeof FeedCountsSchema>;
 export const SearchSchema = z.object({ query: z.string().max(500).optional(), type: RecordTypeSchema.optional(), source: z.string().max(100).optional(), since: z.iso.datetime().optional(), limit: z.number().int().min(1).max(100).default(30), uncurated: z.boolean().optional() });
 export type Search = z.infer<typeof SearchSchema>;
 export const CurateSchema = z.object({ id: z.string().min(1).max(100), score: z.number().min(0).max(100), summary: z.string().max(2000), labels: z.array(z.string().trim().min(1).max(60)).max(12) });
@@ -78,7 +115,8 @@ export const DiscoverHitSchema = z.object({ address: z.string(), name: z.string(
 export type DiscoverHitView = z.infer<typeof DiscoverHitSchema>;
 export const SnapshotSchema = z.object({
     sources: z.array(SourceSchema),
-    items: z.array(ItemSchema),
+    // The feed's items are read page by page (`GET /feed`); the snapshot says how many each scope holds.
+    counts: FeedCountsSchema,
     settings: SettingsSchema,
     // Whether the reader may change sources and start runs (a maintainer or the owner, or nobody signed in).
     canWrite: z.boolean(),
@@ -91,4 +129,5 @@ export const SnapshotSchema = z.object({
 export type Snapshot = z.infer<typeof SnapshotSchema>;
 export const SourceToggleSchema = z.object({ enabled: z.boolean() });
 export const RefreshSchema = z.object({ source: z.string().max(100).optional() });
-export const routes = { snapshot: "/snapshot", refresh: "/refresh", sources: "/sources", curate: "/curate", publish: "/publish", withdraw: "/withdraw", peers: "/peers", discover: "/discover", starter: "/starter" } as const;
+// `items` is `GET /items/<id>` (one envelope with its original) and `POST /items/<id>/verify` (check it again).
+export const routes = { snapshot: "/snapshot", feed: "/feed", items: "/items", refresh: "/refresh", sources: "/sources", curate: "/curate", publish: "/publish", withdraw: "/withdraw", peers: "/peers", discover: "/discover", starter: "/starter" } as const;

@@ -15,16 +15,124 @@
         "failing": "{count} fuente no se puede leer | {count} fuentes no se pueden leer",
         "openSources": "Abrir fuentes"
     },
-    "feed": {
-        "fromSources": "De {count} fuente | De {count} fuentes",
-        "curate": "Valorar {count} nuevo | Valorar {count} nuevos",
-        "untitled": "(sin título)",
+    "rail": {
+        "label": "Qué muestra el feed",
+        "show": "Mostrar",
+        "all": "Todo",
+        "posts": "Publicaciones",
+        "articles": "Artículos",
+        "signed": "Firmado",
+        "sources": "Fuentes",
+        "topics": "Temas",
+        "failing": "Ilegible",
+        "off": "Desactivada"
+    },
+    "toolbar": {
+        "order": "Orden",
+        "top": "Para ti",
+        "latest": "Recientes",
+        "topHint": "Lo mejor primero",
+        "latestHint": "Lo más nuevo primero",
+        "search": "Buscar en el feed"
+    },
+    "stream": {
+        "fresh": "{count} nuevo | {count} nuevos",
+        "unranked": "{count} elemento nuevo aún no está clasificado. | {count} elementos nuevos aún no están clasificados.",
+        "rank": "Clasificarlos",
         "reading": "Leyendo {count} fuente… | Leyendo {count} fuentes…",
         "noSources": "Aún no hay nada que leer.",
-        "empty": "Aún no se ha leído nada. Puede que tus fuentes estén apagadas o fallando.",
+        "empty": "Aún no se ha leído nada. Tus fuentes pueden estar desactivadas o fallando.",
+        "noMatch": "Nada coincide aquí.",
+        "clear": "Mostrar todo",
         "chooseSources": "Elegir fuentes",
-        "signed": "firmado",
-        "invalid": "firma no válida"
+        "end": "Eso es todo lo que se guarda."
+    },
+    "card": {
+        "by": "por {name}",
+        "via": "vía {name}",
+        "reposted": "{name} lo compartió",
+        "showMore": "Ver más",
+        "showLess": "Ver menos",
+        "readHere": "Leer aquí",
+        "fold": "Plegar",
+        "minutes": "{count} min de lectura | {count} min de lectura",
+        "discussion": "Debate",
+        "curator": "Resumen del curador",
+        "open": "Abrir el original",
+        "copyLink": "Copiar enlace",
+        "envelope": "Sobre",
+        "failedStrip": "Su firma no coincide con la clave que indica. Puede que no sea de {name}.",
+        "sensitive": "Contenido sensible",
+        "showMedia": "Mostrar",
+        "alt": "ALT",
+        "image": "Imagen {index}"
+    },
+    "proof": {
+        "seal": {
+            "verified": "Firmado",
+            "failed": "Firma no válida",
+            "pending": "Aún sin comprobar"
+        },
+        "scheme": {
+            "nostr-schnorr": "Nostr (Schnorr)",
+            "atlas-falcon1024": "Atlas (Falcon-1024)",
+            "atproto-repo": "Repositorio ATProto",
+            "intentic-log": "Registro de la sandbox",
+            "https": "Solo HTTPS"
+        },
+        "binding": {
+            "key": "Su propia clave",
+            "domain": "Dominio",
+            "handle": "Usuario",
+            "sandbox": "Sandbox"
+        },
+        "verdict": {
+            "verified": "Firmado por {who}",
+            "failed": "Firma no válida",
+            "pending": "Firmado, aún sin comprobar",
+            "unsigned": "Sin firmar"
+        },
+        "unsignedNote": "Leído por HTTPS desde {host}. Nada prueba quién lo escribió más allá de ese sitio.",
+        "pendingNote": "Se comprueba en la próxima lectura, o ahora con Volver a comprobar.",
+        "claimed": "declarado, no verificado",
+        "check": {
+            "content-hash": "Hash del contenido",
+            "signature": "Firma",
+            "repo-inclusion": "En el repositorio del autor",
+            "log-inclusion": "En el registro de la sandbox",
+            "witnesses": "Testigos",
+            "handle": "El usuario apunta de vuelta",
+            "domain": "El dominio respalda la clave"
+        },
+        "level": "L{level}"
+    },
+    "envelope": {
+        "title": "Sobre",
+        "verify": "Volver a comprobar",
+        "verifyFailed": "No se pudo volver a comprobar.",
+        "checks": "Comprobaciones",
+        "facts": "Datos",
+        "type": "Tipo",
+        "hash": "Hash",
+        "signer": "Firmante",
+        "scheme": "Esquema",
+        "binding": "Nombre vinculado por",
+        "via": "Retransmitido por",
+        "source": "Fuente",
+        "published": "Publicado",
+        "read": "Leído",
+        "checked": "Comprobado",
+        "original": "Original",
+        "signedOriginal": "Original firmado",
+        "record": "Registro normalizado",
+        "noOriginal": "Sin original firmado: esta fuente no firma nada.",
+        "types": {
+            "SocialMediaPosting": "Publicación",
+            "Article": "Artículo",
+            "BlogPosting": "Entrada de blog",
+            "Comment": "Comentario",
+            "CreativeWork": "Obra"
+        }
     },
     "sources": {
         "add": "Añadir una fuente",
