@@ -22,6 +22,11 @@ export default {
     },
     // In place: a sandbox copy holds only the root node_modules, through which no package resolves under pnpm.
     inPlace: true,
+    // Off: bun strips types without checking them, so a mutant's type error can't fail a run. Left at its default,
+    // in place, it rewrote every .ts/.vue/.mjs under any src/ (22k files, `// @ts-nocheck` on top, `@ts-expect-error`
+    // stripped), and a run killed before its restore left them all changed in the owner's tree (2026-12-02). Now
+    // only the files in `mutate` are ever written.
+    disableTypeChecks: false,
     reporters: ["json"],
     coverageAnalysis: "off",
     mutate: [
