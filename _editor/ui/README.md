@@ -119,9 +119,10 @@ flowchart LR
   the theme's text color at 3%, preserving the enclosing surface and its texture rather than painting over them.
 - **Elevation is light, not lines; a picked thing is raised** (2026-12-03, every look). A raised surface (a card, a
   menu, a dialog, the composer, a filled button, the pill that is on) catches a lit lip along its top edge, is set off
-  by a hairline of light rather than a drawn rule, and casts a soft, wide drop in the room's tint. A picked row, rail
-  tile or session card is lifted the same way, with the accent's fine diagonal hatch on its face and a hairline of the
-  accent round it, instead of a wash and an edge bar. A field is a soft well whose focus is the rim in the accent with
+  by a hairline of light rather than a drawn rule, and casts a soft, wide drop in the room's tint. A picked row or rail
+  tile is lifted the same way, with the accent's fine diagonal hatch on its face and a hairline of the accent round it,
+  instead of a wash and an edge bar. A picked session card keeps the hairline over a faint wash of the accent and wears
+  no hatch, which read as noise across a card's whole face (web `src/styles.css`). A field is a soft well whose focus is the rim in the accent with
   a halo outside it. The sandbox switcher's tile is a neutral plate, since a logo brings its own colours. These are
   tokens in `src/styles/semantic-colors.css` (`--ui-lip`, `--ui-edge`, `--ui-edge-line`, `--ui-drop-sm`/`--ui-drop`/
   `--ui-drop-lg`, `--ui-face`, `--ui-hatch`, `--ui-raised`, `--ui-raised-shadow`, `--ui-well-shadow`, `--ui-plate*`),
@@ -137,7 +138,7 @@ flowchart LR
   component that names `primary-500` is gold there without a rule of its own. The site and the entry screens use the
   same gold. Ember, the site's orange, is decoration in those looks (the wordmark, the lotus, the full stop, a
   figure's glow, the warmth a site link takes under the pointer). It never marks a state. Status meanings get the status colours (`success`, `warning`, `danger`, `info`), never the
-  accent. The mark carries the state: the hatch and 1px hairline on a raised row, tile or card, 2px for a tab, 1px for
+  accent. The mark carries the state: the hatch and 1px hairline on a raised row or tile, the 1px hairline on a card, 2px for a tab, 1px for
   an outline entry. The label next to it can
   get brighter, but it never changes hue. A new emphasis uses the accent ramp. Don't add a second colour for it, and
   don't write a skin rule for one component.

@@ -28,11 +28,14 @@ flowchart LR
   (`features/setup/add/seedLook.ts`).
 - Every look shares the kit's surface principles (2026-12-03, "Elevation is light, not lines; a picked thing is
   raised" in [../../../ui/README.md](../../../ui/README.md)): raised surfaces catch a lit lip and a soft drop rather
-  than a drawn rule, a picked row, tile or card is lifted with the accent's fine hatch, section labels are sentence
+  than a drawn rule, a picked row or tile is lifted with the accent's fine hatch (a picked session card with a faint
+  wash of it, since the hatch read as noise across a card's face), section labels are sentence
   case, and the sandbox switcher's tile is a neutral plate under the logo. A skin answers the tokens
   (`--ui-lip`, `--ui-hatch`, `--ui-raised`, `--ui-plate`, …) in its own light rather than restating the rules.
 - Sanctum is warm ash stone and gold, smooth: plates are gradients lit from above, the room keeps a whisper of grain,
   lips and hairlines are the stone's pale ink, drops the room's warm black, and the hatch on a picked thing is gold.
+  The board's session cards have no hairline at rest and only the faintest lip, since a ring and the kit's lip round
+  every card read as shiny rims (2026-12-03); a picked one carries the gold hairline over a 5% wash of gold.
   A committing button is limestone, the quiet tiers basalt, and the loud button the house's bronze cartouche. Its
   canvas is the plain dark's, and the rail is the column's stone a shade down with gilt light falling down it. The
   columns stay flush: floating them as rounded trays with gutters was tried and read as too many boxes (2026-12-03).

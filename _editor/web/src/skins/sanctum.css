@@ -153,10 +153,11 @@
         background-size: 2.6rem 2.6rem;
     }
 
-    /* THE SESSION CARD at rest: lit along its top, a hairline of light round it and a soft drop under it. */
+    /* THE SESSION CARD at rest: a soft drop under it and the faintest light along its top, with no hairline round it. A
+       board is many cards side by side, and the ring with the kit's lip round every one read as shiny rims (2026-12-03,
+       the owner): the plate's own gradient and the drop already set it off the canvas. */
     [data-skin="sanctum"] .session-card {
-        --card-ring: inset 0 0 0 1px rgb(255 240 210 / 0.035);
-        --card-ledge: var(--ui-lip);
+        --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
         --card-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 10px 24px -12px rgb(6 4 2 / 0.6);
     }
 
@@ -616,9 +617,10 @@
     --chat-prompt-lift: inset 0 1px 0 rgb(255 246 228 / 0.06);
 }
 
-/* A PICKED SESSION CARD is raised as in every look (styles.css), with a breath of the stone's light for its tint rather than
-   a wash of gold, and the gold's hairline a touch lower. */
+/* A PICKED SESSION CARD is set apart by a faint wash of gold and the gold's hairline, the one edge on the board. Its lip stays
+   the resting card's: the kit's bright lip over the gold ring read as a shiny rim. */
 [data-skin="sanctum"] .session-card.session-card-on {
-    --card-tint: rgb(255 246 228 / 0.02);
-    --card-ring: inset 0 0 0 1px rgb(201 160 92 / 0.13);
+    --card-tint: rgb(201 160 92 / 0.05);
+    --card-ring: inset 0 0 0 1px rgb(201 160 92 / 0.12);
+    --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
 }
