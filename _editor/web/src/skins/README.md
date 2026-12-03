@@ -28,16 +28,15 @@ flowchart LR
   metal (the rule is "One signal colour" in [../../../ui/README.md](../../../ui/README.md)). The open sandbox's
   colour tints its rail's stone (`sandboxColor.css`), as it does the rail in every look.
 - Sanctum Slick is a copy of Sanctum dressed as a soft, calm interface, so the two can be compared on the theme row and
-  `diff sanctum.css sanctum-slick.css` shows the treatment. Same ash stone, cream ink and gold ramp. The sandbox shell's
-  rail, middle and docked chat float as rounded panes in a darker room, with an 8px gutter round and between them
-  (a leading margin on each pane rather than a grid gap, since a tucked chat leaves a 0px column). Elevation is light:
-  a raised surface is a step lighter, has a lit lip along its top and a wide shadow tinted warm, and drawn rules become a
-  hairline of light. Grain, pitting and veining are gone, and only the room keeps a faint tooth. A picked row, rail tile,
-  pill or session card is raised out of its tray with a fine gold hatch on its face, with no edge capsule. The sandbox
-  switcher is the one solid gold plate on the rail. Section and field labels are sentence case in the muted ink, and
-  headings drop their carved shadow. The bronze loud button is kept as the one ornament. Shared rules that single out
-  Sanctum (`primeng.css`'s gilded button, `dialog.css`'s rules, `styles.css`'s card paint, `sandboxColor.css`'s rail)
-  name Sanctum Slick beside it.
+  `diff sanctum.css sanctum-slick.css` shows the treatment. It keeps the same ash stone, cream ink and gold ramp, and the
+  same flush columns. Floating the panes with gutters was tried and read as too many boxes. Elevation is light: a raised
+  surface is a step lighter, has a lit lip along its top and a wide shadow tinted warm, and drawn rules become a hairline
+  of light. Grain, pitting and veining are gone. A picked row, rail tile, pill or session card is lifted a little, with a
+  faint gold hatch on its face and no edge capsule. The sandbox switcher sits on a dim, neutral plate, never a colour,
+  since a logo brings its own colours. Section and field labels are sentence case in the muted ink, and headings drop
+  their carved shadow. The bronze loud button is kept as the one ornament. Shared rules that single out Sanctum
+  (`primeng.css`'s gilded button, `dialog.css`'s rules, `styles.css`'s card paint, `sandboxColor.css`'s rail) name
+  Sanctum Slick beside it.
 - Silver is smoked glass in a misty room, in neutral greys. The room is `valley-ground.avif`, the valley blurred past
   recognition (`wallpaper:art` makes it). The canvas, the rail, the panes and the raised surfaces (composer, dialogs,
   menus) each paint that same ground, fixed to the window, under a near-opaque veil of their own tone. Only 3–5% of
@@ -77,7 +76,7 @@ canvas band and stop pinning, since a pinned header with nothing behind it would
 
 - [useSkin.ts](useSkin.ts) — the preference, the rule that resolves `system`, and the dark pin.
 - [sanctum.css](sanctum.css) — the carved-stone skin, as role tokens and surfaces under `[data-skin="sanctum"]`.
-- [sanctum-slick.css](sanctum-slick.css) — Sanctum's copy with soft, floating panes, under `[data-skin="sanctum-slick"]`.
+- [sanctum-slick.css](sanctum-slick.css) — Sanctum's copy, smoothed and lit from above, under `[data-skin="sanctum-slick"]`.
 - [silver.css](silver.css) — the frosted-glass skin, under `[data-skin="silver"]`.
 - [themeRow.ts](themeRow.ts) — how the six looks map onto scheme and skin.
 - [useWallpaper.ts](useWallpaper.ts) — the wallpaper preference and the attribute it writes.

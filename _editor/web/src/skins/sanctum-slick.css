@@ -2,19 +2,20 @@
    sanctum.css, rescoped to `[data-skin="sanctum-slick"]`, so the two looks sit side by side on the theme row and a diff
    of the two files is exactly what the slick treatment changes. What it takes from that kind of design:
 
-   1. PANES FLOAT. The rail, the middle and the docked chat are rounded trays standing in a darker room, a gutter of the
-      room between them, instead of columns butted together and parted by 1px rules.
+   1. COLUMNS STAY FLUSH. The rail, the middle and the docked chat run edge to edge, parted by a step of tone and one soft
+      hairline. Floating them as rounded trays with a gutter round and between them was tried, and read as too many
+      boxes on one screen (2026-12-03, the owner).
    2. ELEVATION IS LIGHT, NOT LINES. A raised surface is a step lighter, catches one lit lip along its top edge, and casts a
       soft, wide, warm-tinted shadow. Drawn rules are a hairline of light at most. Gold is kept for what it signals.
    3. SMOOTH MATERIAL. Grain, pitting and veining go; only the room keeps a whisper of tooth. Plates are gradients lit
       from above, which read as stone at a distance and stay quiet up close.
    4. A PICKED THING IS RAISED. The picked row, tile, pill or card is lifted out of its tray with a fine gold hatch on its
       face, rather than flooded with a wash and marked by an edge bar.
-   5. ONE ANCHOR. The sandbox switcher at the head of the rail is the one solid, high-contrast plate on screen; every
-      other tile is a line glyph on the rail.
+   5. THE LOGO STANDS ON NEUTRAL STONE. The sandbox switcher's tile is a dim raised plate of the rail's own stone, never
+      a colour: a sandbox's logo brings its own colours, and a gold plate under it made an orange one unreadable.
    6. QUIET TYPE. Section labels are sentence case in the muted ink, not tracked gold capitals; headings are crisp, with no
       carved shadow; field labels are not shouted.
-   7. GENEROUS RADII, nested: panes are rounder than the cards in them, cards rounder than the controls in those. */
+   7. GENEROUS RADII, nested: cards are rounder than the controls in them. */
 
 /* THE ACCENT IS GOLD, as in Sanctum (sanctum.css says why the whole ramp is restated rather than the roles). */
 :root[data-skin="sanctum-slick"] {
@@ -56,19 +57,14 @@
     --slick-drop-lg: 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
 
     /* THE PICKED FACE: a fine diagonal hatch in the gold, laid over a raised fill. Texture marks the one picked thing,
-       where Sanctum put texture on everything. */
-    --slick-hatch: repeating-linear-gradient(135deg, rgb(201 160 92 / 0.08) 0 1px, transparent 1px 6px);
-    /* The raised fill a picked row or tile is lifted to: light from above, over whatever tray it sits in. */
-    --slick-raised: linear-gradient(180deg, rgb(255 246 228 / 0.075), rgb(255 246 228 / 0.04));
-    --slick-raised-shadow: var(--slick-lip-bright), 0 0 0 1px rgb(201 160 92 / 0.14), var(--slick-drop-sm);
+       where Sanctum put texture on everything. Both are faint: the lift says which one, and the hatch only grains it.
+       At twice these values the picked row out-shouted the words on it. */
+    --slick-hatch: repeating-linear-gradient(135deg, rgb(201 160 92 / 0.035) 0 1px, transparent 1px 6px);
+    /* The raised fill a picked row or tile is lifted to: light from above, over whatever column it sits in. */
+    --slick-raised: linear-gradient(180deg, rgb(255 246 228 / 0.05), rgb(255 246 228 / 0.028));
+    --slick-raised-shadow: var(--slick-lip), 0 0 0 1px rgb(201 160 92 / 0.09), var(--slick-drop-sm);
 
-    /* THE ROOM the panes stand in, a step below the canvas, and the gutter between them. */
-    --slick-room: color-mix(in oklab, var(--color-surface-950) 58%, black);
-    --slick-gap: 0.5rem;
-    --slick-pane-radius: 0.875rem;
-    --slick-pane-shadow: var(--slick-ring), var(--slick-drop);
-
-    /* The room's tooth: Sanctum's grain at a third of its strength, and on the room alone. */
+    /* The window's tooth: Sanctum's grain at a third of its strength, on the body alone. */
     --sanctum-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cdefs%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='37' stitchTiles='stitch' result='macro'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' seed='19' stitchTiles='stitch' result='fine'/%3E%3CfeComposite in='fine' in2='macro' operator='arithmetic' k1='0.35' k2='0.65' k3='0' k4='-0.06' result='grain'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.55 0 0 0 0 0.52 0 0 0 0 0.48 0.04 0 0 0 -0.012'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='480' height='480' filter='url(%23f)'/%3E%3C/svg%3E");
 
     --sanctum-shadow: color-mix(in oklab, var(--color-surface-950) 90%, black);
@@ -84,7 +80,7 @@
 
     --sanctum-lotus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1.3 32 32' fill='%23c9a05c' fill-opacity='0.22'%3E%3Cpath d='M8.4 25.6c-3.2 0-5.6-1-7.2-3 3.6-1.2 6.6-.7 9 1.4z' opacity='.42'/%3E%3Cpath d='M23.6 25.6c3.2 0 5.6-1 7.2-3-3.6-1.2-6.6-.7-9 1.4z' opacity='.42'/%3E%3Cpath d='M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z' transform='rotate(-74 16 22.6)' opacity='.55'/%3E%3Cpath d='M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z' transform='rotate(74 16 22.6)' opacity='.55'/%3E%3Cpath d='M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z' transform='rotate(-39 16 21.7)' opacity='.78'/%3E%3Cpath d='M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z' transform='rotate(39 16 21.7)' opacity='.78'/%3E%3Cpath d='M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1.9-4.2-4.4-4.2-7.3 0-3.1 1.4-6.6 4.2-10.6z'/%3E%3C/svg%3E");
 
-    /* TIER 1 · THE ROLES. The canvas is one step up from Sanctum's, since the room now lies under it. */
+    /* TIER 1 · THE ROLES. The canvas is one step up from Sanctum's, so a column on it is set off by tone more than by line. */
     --role-canvas: var(--color-surface-950);
     --role-card: var(--color-surface-900);
     --role-overlay: color-mix(in oklab, var(--color-surface-800) 93%, var(--color-surface-900));
@@ -118,8 +114,7 @@
        rather than a slot. */
     --sanctum-cut: color-mix(in oklab, var(--color-surface-950) 78%, black);
 
-    /* TIER 2 · THE GEOMETRY. Rounder than Sanctum at every step, and nested: a pane (--slick-pane-radius) is rounder than
-       a card in it, and a card rounder than a control in that. */
+    /* TIER 2 · THE GEOMETRY. Rounder than Sanctum at every step, and nested: a card is rounder than a control in it. */
     --radius-xs: 0.1875rem;
     --radius-sm: 0.3125rem;
     --radius-md: 0.5rem;
@@ -130,10 +125,10 @@
 }
 
 @layer components {
-    /* THE ROOM. What shows round the floating panes: the darkest value, smooth but for a whisper of tooth, with the one
-       light falling from the top left. */
+    /* THE WINDOW'S GROUND, under any page that paints none of its own: the canvas, smooth but for a whisper of tooth, with
+       the one light falling from the top left. */
     [data-skin="sanctum-slick"] body {
-        background-color: var(--slick-room);
+        background-color: var(--color-canvas);
         background-image:
             radial-gradient(90% 70% at 0% 0%, rgb(229 196 137 / 0.07), transparent 62%),
             var(--sanctum-grain);
@@ -628,39 +623,8 @@
     }
 }
 
-/* THE PANES FLOAT. The sandbox shell's grid (ShellDesktop.vue) stands its three columns in the room with a gutter round and
-   between them, and each column is a rounded tray: the rail, the middle, the docked chat. Named by the rail it holds, so
-   the sign-in pages' own `.shell` and Intentic OS's screen (its bar runs edge to edge) keep their layout. */
-[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) {
-    padding: var(--slick-gap);
-    background-color: transparent;
-}
-
-[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > :is(.icon-rail, main, .side-panel) {
-    border-radius: var(--slick-pane-radius);
-    border-width: 0;
-    box-shadow: var(--slick-pane-shadow);
-}
-
-/* The gutter between panes is each pane's own leading margin, not the grid's gap: a tucked chat leaves its column 0px
-   wide (ShellDesktop.vue `--side-width`), and a gap beside it doubled the room on the right. */
-[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > :is(main, .side-panel) {
-    margin-inline-start: var(--slick-gap);
-}
-
-/* The middle is the canvas, a step above the room. It already clips its view, so the view's corners follow its own. */
-[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > main {
-    background-color: var(--color-canvas);
-}
-
-/* The chat's tray clips what it holds, so its bar and its composer's well round off with it. Its edge seam lies inside
-   it (ResizeSeam `edge`), and its menus are teleported to the body, so nothing it needs is cut. */
-[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > .side-panel {
-    overflow: hidden;
-}
-
-/* THE RAIL IS A TRAY OF THE SAME STONE AS THE COLUMN BESIDE IT, ONE SHADE DOWN, smooth, with the gilt light falling down
-   it (sanctum.css says why it is mixed from the surface ramp). Its lit lip and drop are the panes'. */
+/* THE RAIL IS THE SAME STONE AS THE COLUMN BESIDE IT, ONE SHADE DOWN, smooth, with the gilt light falling down it
+   (sanctum.css says why it is mixed from the surface ramp). */
 [data-skin="sanctum-slick"] .icon-rail {
     --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 70%, var(--color-surface-950));
     background-color: var(--ui-tile-ground);
@@ -672,10 +636,7 @@
     );
     background-size: 100% 100%;
     background-repeat: no-repeat;
-}
-
-[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > .icon-rail {
-    box-shadow: var(--slick-lip), var(--slick-pane-shadow);
+    box-shadow: none;
 }
 
 /* INTENTIC OS'S BAR IS THE SAME STONE, smooth. */
@@ -710,20 +671,16 @@
     outline-offset: -2px;
 }
 
-/* THE ONE ANCHOR: the sandbox switcher at the head of the rail is a solid plate of the gold, its glyph or monogram in the
-   dark ink, so the eye finds where it is before anything else. Every other tile stays a line glyph on the stone. */
+/* THE LOGO STANDS ON NEUTRAL STONE: the sandbox switcher's tile is a dim plate raised a step out of the rail, lit along
+   its top, in no colour of its own. A sandbox's logo brings its colours with it, so the plate under it has to be the
+   quietest thing on the rail; a gold plate turned an orange logo to mud. Its words (a monogram) keep the rail's ink. */
 [data-skin="sanctum-slick"] .icon-rail .sandbox-switcher.icon-rail-tile,
 [data-skin="sanctum-slick"] .icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on {
-    color: #1d160e !important;
-    background: linear-gradient(180deg, #e2c58f, #b99251) !important;
-    box-shadow:
-        inset 0 1px 0 rgb(255 248 230 / 0.5),
-        0 0 0 1px rgb(30 22 10 / 0.45),
-        0 2px 4px rgb(6 4 2 / 0.4),
-        0 6px 14px -6px rgb(6 4 2 / 0.6) !important;
+    background: linear-gradient(180deg, rgb(255 246 228 / 0.055), rgb(255 246 228 / 0.025)) !important;
+    box-shadow: var(--slick-lip), 0 0 0 1px rgb(255 240 210 / 0.05), var(--slick-drop-sm) !important;
 }
 [data-skin="sanctum-slick"] .icon-rail .sandbox-switcher.icon-rail-tile:hover {
-    background: linear-gradient(180deg, #ebd09c, #c49c5a) !important;
+    background: linear-gradient(180deg, rgb(255 246 228 / 0.08), rgb(255 246 228 / 0.04)) !important;
 }
 
 /* THE COMPOSER IS A RAISED WELL: a tray a step above the chat, lit along its top, floating on a soft drop, ringed in light.
@@ -764,8 +721,8 @@
    goes, as on every picked row here. Unlayered and naming the grounds, to outrank styles.css's own ground rules. */
 [data-skin="sanctum-slick"] :is(.agents-board, .ground-card, .ground-canvas) .session-card.session-card-on {
     --card-mark: linear-gradient(#0000, #0000), linear-gradient(#0000, #0000), linear-gradient(#0000, #0000);
-    --card-tint: rgb(255 246 228 / 0.035);
-    --card-ring: inset 0 0 0 1px rgb(201 160 92 / 0.2);
+    --card-tint: rgb(255 246 228 / 0.02);
+    --card-ring: inset 0 0 0 1px rgb(201 160 92 / 0.13);
     --card-ledge: var(--slick-lip-bright);
 }
 [data-skin="sanctum-slick"] .session-card.session-card-on::after {
