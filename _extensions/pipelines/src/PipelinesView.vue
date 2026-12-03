@@ -40,10 +40,10 @@ import { host } from "./host";
 import { usePipelines } from "./usePipelines";
 import { t } from "./i18n.js";
 
-// A DevOps-grade CI dashboard: a top-bar picker scopes the board to one repository or all of them, counts ride the
-// title row, runs group by repo, and each row auto-fetches its jobs and renders an inline connected-circles graph. A
-// stage circle pops job details; the chevron expands the full job flow. A main-line branch that is failing says so once
-// at the head of its repository's runs, with the one fix agent the daemon put on it.
+// A DevOps-grade CI dashboard: a picker in the title row's corner scopes the board to one repository or all of them,
+// counts ride the title row, runs group by repo, and each row auto-fetches its jobs and renders an inline
+// connected-circles graph. A stage circle pops job details; the chevron expands the full job flow. A main-line branch
+// that is failing says so once at the head of its repository's runs, with the one fix agent the daemon put on it.
 
 const api = host();
 const { repos: allRepos, runs: allRuns, failures: allFailures, ownerSteps, loaded, rerun, cancel, dispatch, forget, fix } = usePipelines();
@@ -70,8 +70,8 @@ const scopeRepo = computed<string | undefined>({
 const sections = computed(() => (scope.value === undefined ? standings.value.filter((standing) => !standing.silent) : [scope.value]));
 const scopedRuns = computed<readonly PipelineRun[]>(() => (scope.value === undefined ? runs.value : scope.value.runs));
 
-// Repository choice lives in the top bar like every repo-scoped view's, so the wide job-graph body isn't squeezed by
-// permanent chrome. The failing-branch count survives as the picker row's own annotation.
+// Repository choice lives in the title row's corner like every repo-scoped view's, so the wide job-graph body isn't
+// squeezed by permanent chrome. The failing-branch count survives as the picker row's own annotation.
 const repoOption = (standing: RepoStanding): PickerOption => ({
     value: standing.repo.repo,
     label: standing.repo.repo,
@@ -288,8 +288,8 @@ const fixRun = async (
             <!-- `min-w-0 flex-1`: the tally is what gives here. Absent with no runs at all, where the body's own empty-state
                  sentence is the whole answer, and for a board that never answered, which its body says. -->
             <Await v-if="!narrowBoard && loaded.state !== `failed`" :of="loaded" imprint="pipelines.tally">
-                <PipelinesTally v-if="scopedRuns.length > 0" :items="counts" :rate="successRate" class="ml-1 min-w-0 flex-1" />
-                <template #fallback><PipelinesTally skeleton class="ml-1 min-w-0 flex-1" /></template>
+                <PipelinesTally v-if="scopedRuns.length > 0" :items="counts" :rate="successRate" class="min-w-0 flex-1" />
+                <template #fallback><PipelinesTally skeleton class="min-w-0 flex-1" /></template>
             </Await>
         </template>
 

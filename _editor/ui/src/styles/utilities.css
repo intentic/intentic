@@ -855,7 +855,7 @@
 }
 
 /* THE TOP OF A FULL-HEIGHT COLUMN, AND SO ONE SEGMENT OF THE WINDOW'S TOP BAR. Every column that runs the window's height
-   (a board, a sidebar, a pane of tabs, a settings index, the chat) starts with one, so side by side they read as ONE bar
+   (a board, a sidebar, a pane of tabs, the chat) starts with one, so side by side they read as ONE bar
    across the window, each column filling its own segment with what belongs to it (the Workspace's Files/Changes switch
    over its tree, a pane's tabs over the pane, the board's filter over the board) and leaving it empty when it has
    nothing. No bar spans the columns: a segment is its column's own, so it follows that column's width through every
@@ -866,7 +866,8 @@
    page) is drawn over it rather than a pixel above. Controls in a segment are h-7 or lower, so every segment's controls
    share one centre line. The desktop app's window buttons take their corner from whichever segment reaches it (web's
    controlsReserve.ts). (2026-11-23: until then each column drew its own top, transparent on one, filled on the next, with
-   no line, and the seams between them read as separate bars.) */
+   no line, and the seams between them read as separate bars.) A page is not such a column: a view names itself in
+   PageHeader over its page, or at the head of its index, never in the bar (2026-12-03). */
 @layer components {
     .view-header {
         --view-header-fill: var(--color-card);
@@ -881,7 +882,7 @@
     /* A SEGMENT THAT BLENDS WITH ITS COLUMN: no ground and no line, so the column's own surface (the board's wallpaper, the
        chat's surface, a settings page's canvas, an extension's view) runs up under it, and only the height ties it to the
        segments beside it: their controls share one centre line, and that is enough to read as one bar. For a top that is
-       its column's own head (the board's filter, the chat's title, a view's title, an empty segment), not chrome laid
+       its column's own head (the board's filter, the chat's title, an empty segment), not chrome laid
        over something else (a row of tabs, a toolbar over a web page), which keeps its ground and line. (2026-11-23: the
        soft line stayed on a blended segment for one round, and the owner found it unnecessary.) */
     .view-header-blend {

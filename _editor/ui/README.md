@@ -42,15 +42,20 @@ flowchart LR
   and the retired names (`linkButton`, `textAction`, `inputSm`, `inputInline`, `sectionLabelSm`) still work, because
   installed extensions call them through the host.
 - **The window's top bar.** No component draws it. Every column that runs the window's height (a board, a sidebar, a pane
-  of tabs, `SplitView`'s index and body, the chat) starts with a `.view-header`, and side by side those read as one bar:
+  of tabs, the chat) starts with a `.view-header`, and side by side those read as one bar:
   each column fills its own segment (or leaves it empty), and `utilities.css` draws, once, what makes them one: the
   height (`--bar-height`), and for chrome over something else (a row of tabs, a toolbar over a web page) a ground and a
   line under it, an inset shadow a selected tab's rule covers. A segment that is its column's own head (the board's
-  filter, the chat's title, a view's title, an empty segment) is `.view-header-blend`: no ground, no line, held to the
+  filter, the chat's title, an empty segment) is `.view-header-blend`: no ground, no line, held to the
   rest by the height alone. A segment's controls are h-7 or lower so they share a centre line. A skin tunes
-  `--view-header-fill` and `--view-header-rule`. `SplitView` with an index leaves the index's segment empty and names the screen under it,
-  over its search, and gives the body no segment at all, so the page starts at the top; without one, the name and its
-  `#actions` take the segment over the page, centred (`ViewBar.vue`). A phone, which has no window bar, keeps `PageHeader`.
+  `--view-header-fill` and `--view-header-rule`. A page is no column with a bar: the bar holds no view's name.
+- **A view's head.** Every view that names itself over its page (no index beside it, or a pane too narrow for one, and
+  every phone page) draws `PageHeader`, the same one whether `SplitView` draws it or the view does: the way back, the
+  name at a page title's size and `#info` on the left, `#actions` (a repository picker, a filter, the one call to
+  action) at the right end of the same line, a description under them, and always the same distance above the body. It
+  is the page's first row and scrolls with it. `SplitView` with an index names the screen at the index's head instead,
+  a page's padding below the top, and puts its description and `#actions` over the body on that same line, so the
+  controls keep the top-right corner either way.
 - **Chips and pills.** Their sizes are decided once, in `utilities.css`. A chip presses: `ui.chip({ size })` is `sm`
   20px (a list header's fold, a viewer toolbar's toggle, a token in a field), `md` 26px by default (the dense control's
   height, as `<Button size="small">` and the `sm` field are, so the three share a toolbar's line) or `lg` 32px (a phone

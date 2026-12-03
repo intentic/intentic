@@ -106,7 +106,7 @@ const EXAMPLE = `{
 <template>
     <SplitView :title="t(`run.view.title`)" scroll="page" :scroll-key="picked">
         <template v-if="running > 0" #info>
-            <span class="ml-1 text-xs tabular-nums text-subtle">{{ t(`run.view.runningCount`, { count: running }, running) }}</span>
+            <span class="text-sm tabular-nums text-muted">{{ t(`run.view.runningCount`, { count: running }, running) }}</span>
         </template>
 
         <template #actions>

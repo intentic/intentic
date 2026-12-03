@@ -13,8 +13,8 @@ const { title } = defineProps<{
 </script>
 
 <template>
-    <!-- <SplitView>'s undocked shape, which most views with a title draw: the name in the window's top bar, so the real one
-         lands where this one stood. An empty title draws a bar in its place. The body is the one a hub's section draws
+    <!-- <SplitView>'s undocked shape, which most views with a title draw: the name over the page (PageHeader), so the real
+         one lands where this one stood. An empty title draws a bar in its place. The body is the one a hub's section draws
          while it waits (SectionsOutline.vue): most views are labelled groups of rows too. -->
     <SplitView :title="title ?? ``" scroll="page">
         <template #detail>

@@ -20,7 +20,7 @@ export const segmented = tv({
         //   outgrow it SCROLL (the open one kept in view, SegmentedControl.vue) rather than wrap, since a wrapped row
         //   leaves the first line's rule floating over the second, under no line at all.
         // - title: a column's NAME that switches, in its segment of the window's top bar (`.view-header`): the open part is
-        //   the bar's title, in the type every name in the bar takes (13px, regular, as ViewBar's and the chat's), at full
+        //   the bar's title, in the type every name in the bar takes (13px, regular, as the chat's title), at full
         //   ink, and the others are quieter words beside it (the Workspace's Files | Changes). No rule and no line: an
         //   underline here stood on the bar's own line and turned the bar into a tab strip (2026-11-23). One line,
         //   scrolling like tabs where it outgrows it.

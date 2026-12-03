@@ -7,9 +7,11 @@
 /**
  * Bumped when the encoding below changes, or when a layout every view stands in moves under all their imprints at once;
  * a stored imprint of another version is ignored and taken again. 3: <SplitView> docked its index to the shell's rail
- * (2026-11-09), so an imprint taken before replayed the centred page the view no longer draws.
+ * (2026-11-09), so an imprint taken before replayed the centred page the view no longer draws. 4: a view without an index
+ * names itself in PageHeader over its page, not in the window's top bar (2026-12-03), and the docked index lost the empty
+ * bar over its name, so an imprint taken before replayed a head the view no longer draws.
  */
-export const IMPRINT_VERSION = 3;
+export const IMPRINT_VERSION = 4;
 
 /**
  * An element kept as itself. Strings are indices into the imprint's table, so a list's repeated classes cost once.

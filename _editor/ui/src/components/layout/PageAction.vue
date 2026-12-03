@@ -47,7 +47,7 @@ const tooltip = computed((): TooltipValue => {
 </script>
 
 <template>
-    <!-- In a top bar (ViewBar.vue) the glyph takes the bar's control height, h-7, so the bar keeps its own. -->
+    <!-- In a column's top bar (`.view-header`) the glyph takes the bar's control height, h-7, so the bar keeps its own. -->
     <component
         :is="href === undefined ? `button` : `a`"
         v-if="iconOnly"

@@ -3,10 +3,8 @@
 import { computed, ref, useSlots } from "vue";
 import Page from "./Page.vue";
 import PageHeader from "./PageHeader.vue";
-import ViewBar from "./ViewBar.vue";
 import { usePageBack } from "./pageBack.js";
 import { ui } from "../../lib/ui.js";
-import { useDevice } from "../../composables/useDevice.js";
 import { useNarrow } from "../../composables/useNarrow.js";
 import { useScrollReset } from "../../composables/useScrollReset.js";
 import { useScrollportHeight } from "../../composables/useScrollportHeight.js";
@@ -38,8 +36,6 @@ const {
 }>();
 
 const slots = useSlots();
-// A phone has no window top bar to share: its pages keep PageHeader's large title, a padding below the top.
-const { mobile: phone } = useDevice();
 // The docked index's head draws its own way back, at a column's size rather than PageHeader's.
 const back = usePageBack();
 
@@ -104,16 +100,14 @@ const hasDescription = computed(() => description !== undefined && description !
                     :class="scroll === `page` ? `sticky top-0 max-h-dvh` : `flex-1`"
                     :style="viewport === undefined ? undefined : { maxHeight: viewport }"
                 >
-                    <!-- The index's segment of the window's top bar, empty and blended (`.view-header-blend`, utilities.css): the
-                         index's own ground runs up under it, with no line, and only its height ties it to the segments beside it. -->
-                    <div class="view-header view-header-blend" aria-hidden="true"></div>
-                    <!-- WHAT THIS INDEX IS ("Settings", "Account", "Capabilities"), under the bar rather than in it, at a column
-                         heading's size: the body beside it carries its own headings, and a 2xl name in a 16rem column outweighed all
-                         of them. One word where one will do. The body beside it has no segment of its own: its page starts at the
-                         top (2026-11-23: in the bar, centred over the body or small over the index, the name read as chrome, and
-                         the owner had it brought back here). Never whose it is: the shell's rail already wears the sandbox's face
-                         and the overview its name, and a third copy of either was noise (2026-11-09). -->
-                    <header class="flex min-h-9 shrink-0 items-center gap-3 pl-5 pr-4">
+                    <!-- WHAT THIS INDEX IS ("Settings", "Account", "Capabilities"), at the head of the index, at a column heading's
+                         size: the body beside it carries its own headings, and a 2xl name in a 16rem column outweighed all of them.
+                         One word where one will do. A page's padding below the top, the row the body's first line and its
+                         `#actions` stand on, so the name and the page beside it start on one line (2026-12-03: an empty segment of
+                         the window's top bar stood over it until then, holding it a bar's height lower than everything beside it).
+                         Never whose it is: the shell's rail already wears the sandbox's face and the overview its name, and a third
+                         copy of either was noise (2026-11-09). -->
+                    <header class="mt-(--ui-page-padding) flex min-h-8 shrink-0 items-center gap-3 pl-5 pr-4">
                         <button
                             v-if="back"
                             type="button"
@@ -123,7 +117,7 @@ const hasDescription = computed(() => description !== undefined && description !
                         >
                             <Icon name="arrow-left" />
                         </button>
-                        <h1 class="min-w-0 flex-1 truncate text-base leading-tight font-semibold">{{ title }}</h1>
+                        <h1 class="min-w-0 flex-1 truncate text-lg leading-tight font-semibold tracking-tight">{{ title }}</h1>
                         <slot name="info" />
                     </header>
                     <div class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-(--ui-page-padding) pl-4 pr-2 pt-3">
@@ -138,46 +132,38 @@ const hasDescription = computed(() => description !== undefined && description !
                     class="mx-auto flex w-full min-w-0 flex-col"
                     :class="[width === `full` ? `` : `max-w-240`, scroll === `panes` ? `min-h-0 flex-1` : ``]"
                 >
-                    <!-- What the title row carried besides the title: a sentence about what is shown, and its actions, over
-                         the body they act on. -->
+                    <!-- What the title row carries besides the title, whose name heads the index: a sentence about what is
+                         shown, and the view's controls in the top-right corner every view keeps them in (PageHeader.vue), over
+                         the body they act on, as far above it as PageHeader stands. -->
                     <header
                         v-if="hasDescription || $slots[`actions`]"
-                        class="ui-page-header mb-4 flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2"
+                        class="ui-page-header mb-6 flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2"
                     >
-                        <p v-if="hasDescription" class="min-w-0 flex-auto text-sm text-muted">{{ description }}</p>
+                        <p v-if="hasDescription" class="min-w-0 max-w-read flex-auto text-sm text-muted">{{ description }}</p>
                         <div v-if="$slots[`actions`]" class="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
                             <slot name="actions" />
                         </div>
                     </header>
-                    <div v-if="$slots[`strips`]" class="mb-4 flex shrink-0 flex-col gap-3"><slot name="strips" /></div>
+                    <!-- `empty:hidden`: a strip whose notices are all absent right now keeps no margin over the body. -->
+                    <div v-if="$slots[`strips`]" class="mb-4 flex shrink-0 flex-col gap-3 empty:hidden"><slot name="strips" /></div>
                     <slot name="detail" :compact="false" />
                 </div>
             </div>
         </template>
 
-        <!-- UNDOCKED (no index, or a pane too narrow for one beside the body): the screen's name and controls in the top bar
-             over the page (ViewBar.vue), lined up with the page's column (Page's cap and gutters); on a phone, in
-             PageHeader. NOT PINNED (2026-11-26, the owner's call on Pipelines and Maintenance): in `page` mode the bar is
-             the page's own first row and scrolls away with it, so a long report gets the whole height; with panes the bar
-             never moves anyway, since only the panes under it scroll. With panes, the page is the height its container
-             leaves under the bar, and nothing past it: no column of its own to fill. -->
-        <ViewBar
-            v-if="!docked && !phone"
-            :title="title"
-            :align="width === `full` ? `px-(--ui-page-padding)` : `max-w-320 px-(--ui-page-padding)`"
-        >
-            <template v-if="$slots[`info`]" #info><slot name="info" /></template>
-            <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
-        </ViewBar>
+        <!-- UNDOCKED (no index, or a pane too narrow for one beside the body): the screen's name, what it says about itself
+             and its controls in PageHeader, the first row of the page's own column, as on every view that names itself over
+             its page: desktop and phone alike, and a view drawing PageHeader itself alike. With panes, the page is the height
+             its container gives it, and nothing past it: no column of its own to fill. -->
         <Page v-if="!docked" :width="width" class="flex flex-col" :class="scroll === `panes` ? `min-h-0 flex-1 overflow-hidden` : ``">
-            <PageHeader v-if="phone" :title="title" :description="description">
+            <PageHeader :title="title" :description="description">
                 <template v-if="$slots[`info`]" #info><slot name="info" /></template>
                 <template v-if="$slots[`actions`]" #actions><slot name="actions" /></template>
             </PageHeader>
-            <p v-else-if="hasDescription" class="mb-4 shrink-0 text-sm text-muted">{{ description }}</p>
 
-            <!-- Screen-wide banners (error, live run, draft), above the split so they're never inside the pane they describe. -->
-            <div v-if="$slots[`strips`]" class="mb-4 flex shrink-0 flex-col gap-3"><slot name="strips" /></div>
+            <!-- Screen-wide banners (error, live run, draft), above the split so they're never inside the pane they describe.
+                 Gone, margin and all, while none of them is showing (`empty:hidden`: Vue leaves only comments behind). -->
+            <div v-if="$slots[`strips`]" class="mb-4 flex shrink-0 flex-col gap-3 empty:hidden"><slot name="strips" /></div>
 
             <!-- Folded: the rail above the body, full width (`collapse`), or one of the two at a time (`swap`). -->
             <div class="flex flex-col gap-4" :class="scroll === `panes` ? `min-h-0 flex-1` : ``">
