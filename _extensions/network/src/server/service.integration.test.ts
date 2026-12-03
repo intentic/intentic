@@ -102,6 +102,37 @@ describe(`the starter sources`, () => {
         }
     });
 
+    it(`move a store seeded with hnrss to Hacker News's own feed once, keeping the source and what it read`, () => {
+        const h = harness();
+        try {
+            const old = h.store.add({ kind: `rss`, address: `https://hnrss.org/frontpage`, label: `Hacker News` }, NOW);
+            h.store.enable(old.id, false);
+            h.store.polled(old.id, { lastPollAt: NOW, nextPollAt: NOW + 60_000, failures: 4, lastError: `fetch failed`, etag: `"e"`, lastModified: null });
+            h.store.setFlag(`starter-seeded`);
+            expect(seedStarter(h.store, NOW)).toBe(0);
+            expect(h.store.sources()).toMatchObject([{ id: old.id, address: `https://news.ycombinator.com/rss`, label: `Hacker News`, enabled: false, failures: 0, lastError: null, etag: null }]);
+            // Once: an hnrss source the owner adds later is theirs to keep.
+            h.store.add({ kind: `rss`, address: `https://hnrss.org/frontpage` }, NOW);
+            seedStarter(h.store, NOW);
+            expect(h.store.sources().map((source) => source.address)).toEqual([`https://news.ycombinator.com/rss`, `https://hnrss.org/frontpage`]);
+        } finally {
+            h.close();
+        }
+    });
+
+    it(`drop the hnrss source when the store already reads Hacker News's own feed`, () => {
+        const h = harness();
+        try {
+            h.store.add({ kind: `rss`, address: `https://hnrss.org/frontpage` }, NOW);
+            h.store.add({ kind: `rss`, address: `https://news.ycombinator.com/rss` }, NOW + 1);
+            h.store.setFlag(`starter-seeded`);
+            seedStarter(h.store, NOW);
+            expect(h.store.sources().map((source) => source.address)).toEqual([`https://news.ycombinator.com/rss`]);
+        } finally {
+            h.close();
+        }
+    });
+
     it(`leave a store that already reads something as its owner set it`, async () => {
         const h = harness();
         try {

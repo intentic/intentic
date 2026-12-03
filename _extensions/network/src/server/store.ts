@@ -165,6 +165,10 @@ export class NetworkStore {
         return this.source(id)!;
     }
     remove(id: string): void { this.db.prepare("DELETE FROM sources WHERE id = ?").run(id); }
+    // The same source read from a new address: its items, label and switch stay, its validators and backoff start over.
+    readFrom(id: string, address: string): void {
+        this.db.prepare("UPDATE sources SET address=?, etag=NULL, lastModified=NULL, failures=0, lastError=NULL, nextPollAt=0 WHERE id=?").run(address, id);
+    }
     flag(name: string): boolean { return this.db.prepare("SELECT 1 FROM flags WHERE name = ?").get(name) !== undefined; }
     setFlag(name: string, now = Date.now()): void { this.db.prepare("INSERT OR IGNORE INTO flags(name, at) VALUES (?, ?)").run(name, now); }
     // An item its source withdrew (a peer's tombstone): it leaves this store too.

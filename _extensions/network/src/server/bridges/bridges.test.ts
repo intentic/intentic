@@ -9,8 +9,8 @@ import { expandLinks, parseBluesky } from "./bluesky.js";
 import { checkNostr, nostrAuthor, nostrEventId, type NostrEvent, parseNostr, verifyNostr } from "./nostr.js";
 import { parseFeed } from "./rss.js";
 
-// Answers recorded from the live sources on 2026-12-01 and trimmed to a few items each (fixtures/): Lobsters, hnrss, Ars
-// Technica and Simon Willison's Atom feed as served; Bluesky from the public AppView's getAuthorFeed for bsky.app, one item
+// Answers recorded from the live sources on 2026-12-01 and trimmed to a few items each (fixtures/): Lobsters, hnrss, Hacker
+// News's own feed (2026-12-03), Ars Technica and Simon Willison's Atom feed as served; Bluesky from the public AppView's getAuthorFeed for bsky.app, one item
 // per embed kind (a page of 100, since the first 30 held no recordWithMedia).
 const fixture = (name: string): string => readFileSync(join(import.meta.dir, `fixtures`, name), `utf8`);
 const byId = (items: readonly BridgeItem[], nativeId: string): BridgeItem => {
@@ -153,6 +153,21 @@ describe(`recorded feeds`, () => {
         });
         expect(items.every((item) => item.record.articleBody === undefined)).toBe(true);
         expect(first?.proof).toEqual({ status: `unsigned`, scheme: `https`, via: `hnrss.org`, checks: [] });
+    });
+
+    it(`Hacker News's own feed: the bare "Comments" link is no body, the thread is the discussion, the article is the item`, () => {
+        const items = parseFeed(fixture(`hn.xml`), `https://news.ycombinator.com/rss`);
+        expect(items).toHaveLength(3);
+        expect(items[0]?.nativeId).toBe(`https://www.grilled.media/feed-a-bee/`);
+        expect(items[0]?.record).toMatchObject({
+            headline: `Bayer's 'Feed a Bee' campaign was used to fight bee protections`,
+            url: `https://www.grilled.media/feed-a-bee/`,
+            datePublished: `2026-12-03T14:43:06.000Z`,
+            discussionUrl: `https://news.ycombinator.com/item?id=50746447`,
+            publisher: { name: `Hacker News`, url: `https://news.ycombinator.com/` },
+        });
+        expect(items.every((item) => item.record.articleBody === undefined)).toBe(true);
+        expect(items[0]?.proof).toEqual({ status: `unsigned`, scheme: `https`, via: `news.ycombinator.com`, checks: [] });
     });
 
     it(`Ars Technica: the channel logo, one Media RSS picture per story (not its thumbnail), and no discussion on its own page`, () => {

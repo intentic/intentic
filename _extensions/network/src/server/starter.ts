@@ -5,13 +5,14 @@ import type { NetworkStore } from "./store.js";
 
 /* THE STARTER SOURCES: what a new Network reads before its owner has chosen anything, so the feed has something in it the
    first time it is opened, without anyone learning what a relay or a handle is first. Public, read without signing in, and
-   each read live through these bridges on 2026-11-30. Seeded once per store: a starter the owner removes stays removed,
+   each read live through these bridges on 2026-11-30 (Hacker News's own feed on 2026-12-03). Seeded once per store: a starter the owner removes stays removed,
    and the Sources tab offers them again only when no source is left. */
 
 type StarterSource = z.input<typeof AddSourceSchema> & { readonly label: string };
 
 export const STARTER_SOURCES: readonly StarterSource[] = [
-    { kind: `rss`, address: `https://hnrss.org/frontpage`, label: `Hacker News` },
+    // Hacker News's own feed: hnrss.org, read before, refused about every other connection and failed half its reads.
+    { kind: `rss`, address: `https://news.ycombinator.com/rss`, label: `Hacker News` },
     { kind: `rss`, address: `https://lobste.rs/rss`, label: `Lobsters` },
     { kind: `rss`, address: `https://simonwillison.net/atom/everything/`, label: `Simon Willison` },
     { kind: `rss`, address: `https://github.blog/feed/`, label: `GitHub Blog` },
@@ -24,6 +25,28 @@ export const STARTER_SOURCES: readonly StarterSource[] = [
 ];
 
 const SEEDED = `starter-seeded`;
+// Where the Hacker News starter was read until 2026-12-03, and the flag saying a store has been moved off it.
+const HNRSS = `https://hnrss.org/frontpage`;
+const HN = `https://news.ycombinator.com/rss`;
+const HN_MOVED = `starter-hn-moved`;
+
+// A store seeded with the hnrss starter reads Hacker News's own feed instead, as the same source (its items, label and
+// switch stay; both feeds name an item by its article's address). A store already reading that feed drops the hnrss one.
+const moveHackerNews = (store: NetworkStore): void => {
+    if (store.flag(HN_MOVED)) {
+        return;
+    }
+    const sources = store.sources().filter((source) => source.kind === `rss`);
+    const old = sources.find((source) => source.address === HNRSS);
+    if (old !== undefined) {
+        if (sources.some((source) => source.address === HN)) {
+            store.remove(old.id);
+        } else {
+            store.readFrom(old.id, HN);
+        }
+    }
+    store.setFlag(HN_MOVED);
+};
 
 // Adds every starter source this store does not read yet, and answers how many it added. Run inside a transaction or
 // alone; it opens none of its own, so a caller's transaction holds it.
@@ -41,6 +64,7 @@ const addMissing = (store: NetworkStore, now: number): number => {
 // (one from before starters existed) keeps exactly what its owner chose.
 export const seedStarter = (store: NetworkStore, now: number): number =>
     store.transaction(() => {
+        moveHackerNews(store);
         if (store.flag(SEEDED)) {
             return 0;
         }

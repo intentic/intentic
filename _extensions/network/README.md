@@ -65,7 +65,9 @@ A new store starts with nine starter sources (`src/server/starter.ts`): Hacker N
 Blog, Ars Technica and Hugging Face over RSS, `bsky.app` and `atproto.com` on Bluesky, and fiatjaf on Nostr, all public
 and read without signing in. They are seeded once (the `starter-seeded` flag): a starter the owner removes stays
 removed, a store that already had sources keeps exactly those, and the Sources tab offers the starters again only when
-no source is left. Opening the feed reads whatever sources are due by their poll interval, in the background, and the
+no source is left. Hacker News is read from its own feed, `news.ycombinator.com/rss`; a store seeded before
+2026-12-03 read it from hnrss.org, which refused about every other connection, and is moved once (the
+`starter-hn-moved` flag) to the same source at the new address. Opening the feed reads whatever sources are due by their poll interval, in the background, and the
 feed says it is reading until the first items land. To read while nobody looks, enable **Read Network sources** in
 Automations. It checks every five minutes; each source's poll interval and exponential backoff decide when it is due.
 Curation starts only when requested from the feed, or after a scheduled read with `autoCurate` on.
