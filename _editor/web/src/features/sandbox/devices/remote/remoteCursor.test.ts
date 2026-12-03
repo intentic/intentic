@@ -1,6 +1,6 @@
 // The computer's own pointer over its picture: placed by the picture's own pixels on the box the picture fills, drawn
-// with the computer's cursor image where it sent one, never off the picture, and hidden while this viewer's own pointer
-// moves over the stage and drives.
+// with the computer's cursor image where it sent one, never off the picture, never while the computer hides it, and
+// hidden while this viewer's own pointer moves over the stage and drives.
 import { effectScope, nextTick, ref } from "vue";
 import { OWN_POINTER_MS, spriteAt, useRemoteCursor } from "./remoteCursor";
 
@@ -27,11 +27,13 @@ it("hides it while this viewer's own pointer moves over the stage and drives, an
     const timers: { run: () => void; cancelled: boolean; ms: number }[] = [];
     const pointer = ref<{ readonly x: number; readonly y: number } | undefined>({ x: 100, y: 100 });
     const driving = ref(true);
+    const hidden = ref(false);
     const scope = effectScope();
     const sprite = scope.run(() =>
         useRemoteCursor({
             pointer,
             look: ref(undefined),
+            hidden,
             size: ref(SIZE),
             box: ref(BOX),
             driving,
@@ -57,6 +59,10 @@ it("hides it while this viewer's own pointer moves over the stage and drives, an
     still.run();
     pointer.value = { x: 200, y: 0 };
     expect(sprite.value).toEqual({ left: 110, top: 20 });
+    // The computer hides its pointer: nothing is drawn for it, still or not.
+    hidden.value = true;
+    expect(sprite.value).toBeUndefined();
+    hidden.value = false;
     // Leaving the stage hands it back at once.
     stage.dispatchEvent(new Event(`pointermove`));
     stage.dispatchEvent(new Event(`pointerleave`));

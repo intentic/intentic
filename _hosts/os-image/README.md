@@ -197,10 +197,13 @@ bash _hosts/os-image/view.sh down
   root (sparse), and the VM writes to an overlay on it, so a pairing or anything else done in the VM survives a `down`
   and the next `up`. `--fresh` starts the overlay again; `--rebuild`, a `--pull` that brings a newer image, or another
   `--image` (by its id) makes the disk again.
-- **The screen is std VGA with an EDID**, so sway takes `--size` (default 1600x900) as the screen's preferred mode and
-  the window is the guest's screen pixel for pixel, and a USB tablet, so a click in the editor or through `click`
-  lands on the pixel a shot shows. Typing through the monitor goes by `send-key` on a US layout, which is what the
-  session starts with. SSH is never published: `view.sh ssh` runs ssh inside the runner container.
+- **The screen is virtio-vga in a window matchbox holds at the X screen's size**, so sway takes `--size` (default
+  1600x900) as the screen's preferred mode and the window is the guest's screen pixel for pixel. virtio-vga's cursor
+  plane keeps the guest's pointer out of the picture: QEMU's window wears it as its X cursor, and the editor's pointer
+  takes that look with no round trip (on std VGA sway drew it into every picture and the editor's own pointer was
+  blank). A USB tablet makes a click in the editor or through `click` land on the pixel a shot shows. Typing through
+  the monitor goes by `send-key` on a US layout, which is what the session starts with. SSH is never published:
+  `view.sh ssh` runs ssh inside the runner container.
 
 ## Testing on a physical machine
 

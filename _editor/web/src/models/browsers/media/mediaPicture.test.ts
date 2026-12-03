@@ -4,6 +4,7 @@
 import "@intentic/testing/dom";
 import type { BrowserMediaClientMessage, BrowserMediaServerMessage, ClipboardContent } from "@intentic/sandbox-contract/browser-wire";
 import { stubGlobal, unstubAllGlobals, waitFor } from "@intentic/testing/bun";
+import { DOT_CURSOR } from "./cursorCss";
 import { mediaPicture, type MediaPicture } from "./mediaPicture";
 import type { ChannelLike, PeerLike } from "./mediaRtc";
 import type { MediaWorker } from "./mediaWorker";
@@ -214,7 +215,12 @@ it("turns castd's cursor into the stage's CSS, and hands a copy to the clipboard
     fake.open();
     fake.castd(hello);
     fake.castd({ type: `cursor`, cursor: { css: `text` } });
-    expect(picture.cursor.value).toBe(`text`);
+    expect([picture.cursor.value, picture.cursorHidden.value]).toEqual([`text`, false]);
+    // The computer hides its pointer: the person's own becomes the dot, and the view draws none of the computer's.
+    fake.castd({ type: `cursor`, cursor: { css: `none` } });
+    expect([picture.cursor.value, picture.cursorHidden.value]).toEqual([DOT_CURSOR, true]);
+    fake.castd({ type: `cursor`, cursor: { css: `pointer` } });
+    expect([picture.cursor.value, picture.cursorHidden.value]).toEqual([`pointer`, false]);
     fake.castd({ type: `clipboard`, content: { text: `copied` } });
     expect(copies).toEqual([{ text: `copied` }]);
 });
@@ -231,7 +237,7 @@ it("keeps where castd says the pointer is and its look, for the view to draw the
     // A hello on the socket (no track): the pictures stay the canvas's.
     expect(picture.tracked.value).toBe(false);
     picture.stop();
-    expect([picture.pointer.value, picture.cursorLook.value]).toEqual([undefined, undefined]);
+    expect([picture.pointer.value, picture.cursorLook.value, picture.cursorHidden.value]).toEqual([undefined, undefined, false]);
 });
 
 it("hands no copy to the clipboard from a read-only socket", async () => {

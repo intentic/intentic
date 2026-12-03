@@ -28,7 +28,7 @@ ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo 
 read -r -a ENGINE_CMD <<< "$ENGINE"
 # Tagged by its own recipe, so a changed recipe builds a new runner rather than reusing an old one.
 RUNNER_FILE='FROM quay.io/fedora/fedora:44
-RUN dnf -y install qemu-system-x86-core qemu-ui-gtk qemu-img openssh-clients python3 xorg-x11-server-Xvfb xorg-x11-xauth && dnf clean all
+RUN dnf -y install qemu-system-x86-core qemu-ui-gtk qemu-device-display-virtio-vga qemu-img openssh-clients python3 xorg-x11-server-Xvfb xorg-x11-xauth matchbox-window-manager && dnf clean all
 '
 RUNNER="localhost/intentic-os-view-runner:$(printf '%s' "$RUNNER_FILE" | sha256sum | cut -c1-12)"
 
@@ -186,13 +186,20 @@ rm -f "$XAUTHORITY" "$XAUTHORITY.local"
 )
 Xvfb "$DISPLAY" -screen 0 "${WIDTH}x${HEIGHT}x24" -auth "$XAUTHORITY" -nolisten tcp -noreset &
 for _ in $(seq 1 100); do [ -S "/tmp/.X11-unix/X$DISPLAY_NUM" ] && break; sleep 0.1; done
-# std VGA with an EDID hands sway the size as the screen's preferred mode. Unzoomed, QEMU sizes its window to each mode
-# the guest sets, and with no window manager to say otherwise the window is the guest's screen at 0,0, pixel for pixel
-# (zoomed or full-screen, it kept the firmware's 640x480 and shrank the desktop into it). The USB tablet gives absolute
-# pointer positions, so a click in the editor and a click through the monitor land on the pixel a shot shows.
-# grab-on-hover takes the keyboard while the pointer is over the window, which once the desktop is up is always.
+# virtio-vga gives sway a cursor plane, so the guest's pointer is not painted into its screen: QEMU's GTK window wears it
+# as its own X cursor, which remoted sends the editor as the pointer's look, and the person's pointer there takes it with
+# no round trip (std VGA has no cursor plane: sway drew the pointer into every picture, and QEMU's window showed a blank
+# cursor, so the editor saw only the drawn pointer, a network and an encode late). virtio-gpu offers the guest the size
+# of the window it is shown in as its preferred mode, so matchbox holds QEMU's window at the X screen's full size (with
+# no window manager the window shrank to the firmware's 720x400 and the guest took that); the guest's screen is then
+# the window at 0,0, pixel for pixel. Its root cursor stays blank until the window is up. Out of the jobs `wait -n`
+# watches: it is no reason to stop the VM, and it ends with the container.
+(matchbox-window-manager -use_titlebar no -use_cursor no &)
+# The USB tablet gives absolute pointer positions, so a click in the editor and a click through the monitor land on the
+# pixel a shot shows. grab-on-hover takes the keyboard while the pointer is over the window, which once the desktop is
+# up is always.
 qemu-system-x86_64 -name "Intentic OS" -enable-kvm -cpu host -m "$MEM" -smp "$CPUS" \
-    -vga none -device "VGA,edid=on,xres=$WIDTH,yres=$HEIGHT" \
+    -vga none -device "virtio-vga,edid=on,xres=$WIDTH,yres=$HEIGHT" \
     -device qemu-xhci -device usb-tablet \
     -device virtio-rng-pci \
     -drive file=overlay.qcow2,if=virtio,format=qcow2,discard=unmap \

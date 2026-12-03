@@ -132,7 +132,7 @@ watch(
 
 const cursor = computed(() => (lock.pointerLocked.value ? `none` : driving.value ? picture.cursor.value : `default`));
 // The computer's own pointer where it is not this viewer's (remoteCursor.ts).
-const sprite = useRemoteCursor({ pointer: picture.pointer, look: picture.cursorLook, size: pictureSize, box, driving, stage: stageEl });
+const sprite = useRemoteCursor({ pointer: picture.pointer, look: picture.cursorLook, hidden: picture.cursorHidden, size: pictureSize, box, driving, stage: stageEl });
 // The kept cursor while the pointer is locked, on the stage.
 const lockedDot = computed(() => {
     const at = input.lockedCursor.value;

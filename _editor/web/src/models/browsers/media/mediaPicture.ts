@@ -1,7 +1,7 @@
 import type { BrowserMediaClientMessage, MediaCursor } from "@intentic/sandbox-contract/browser-wire";
 import { ref, type Ref, shallowRef } from "vue";
 import { type ClipboardOut, stageClipboard } from "./clipboardOut";
-import { cursorCss, supportsImageSetCursor } from "./cursorCss";
+import { blankCursorImage, cursorCss, DOT_CURSOR, saysHidden, supportsImageSetCursor } from "./cursorCss";
 import type { FrameWindow } from "./displayRate";
 import type { MediaStats } from "./frameBook";
 import { type MediaHello, type MediaOffer, type MediaServerMessage, readMediaText } from "./mediaMessages";
@@ -45,6 +45,9 @@ export interface MediaPicture {
     // Where the pointer is on the picture, in its pixels, as castd last said (`pointer`), and its look as castd sent it.
     readonly pointer: Ref<{ readonly x: number; readonly y: number } | undefined>;
     readonly cursorLook: Ref<MediaCursor | undefined>;
+    // The computer's pointer is hidden (castd said `none`, or its image has nothing to see in it): `cursor` is then the
+    // dot that stands in for it (cursorCss.ts), and nothing draws the computer's pointer over the picture.
+    readonly cursorHidden: Ref<boolean>;
     readonly sound: MediaSound;
     // Why no picture will ever come (this browser cannot decode castd's stream).
     readonly failed: Ref<string | undefined>;
@@ -107,6 +110,7 @@ const pictureRefs = () => {
         failed: ref<string | undefined>(),
         pointer: shallowRef<{ readonly x: number; readonly y: number } | undefined>(),
         cursorLook: shallowRef<MediaCursor | undefined>(),
+        cursorHidden: ref(false),
     };
     let edge: string | undefined;
     return {
@@ -125,6 +129,7 @@ const pictureRefs = () => {
             refs.failed.value = undefined;
             refs.pointer.value = undefined;
             refs.cursorLook.value = undefined;
+            refs.cursorHidden.value = false;
             edge = undefined;
         },
     };
@@ -195,8 +200,20 @@ const textReader =
         } else if (message?.type === `pointer`) {
             refs.pointer.value = { x: message.x, y: message.y };
         } else if (message?.type === `cursor`) {
-            refs.cursorLook.value = message.cursor;
-            refs.cursor.value = cursorCss(message.cursor, refs.hello.value?.scale ?? 1, supportsImageSetCursor());
+            const look = message.cursor;
+            refs.cursorLook.value = look;
+            refs.cursorHidden.value = saysHidden(look);
+            refs.cursor.value = cursorCss(look, refs.hello.value?.scale ?? 1, supportsImageSetCursor());
+            // An image with nothing in it hides the pointer as `none` does (a castd that predates saying so, QEMU's
+            // blank cursor): once decoded, unless another look came meanwhile.
+            if (look.png !== undefined && look.png !== `` && !refs.cursorHidden.value) {
+                void blankCursorImage(look.png).then((blank) => {
+                    if (blank && refs.cursorLook.value === look) {
+                        refs.cursorHidden.value = true;
+                        refs.cursor.value = DOT_CURSOR;
+                    }
+                });
+            }
         } else if (message?.type === `clipboard` && refs.hello.value?.readOnly === false) {
             // A read-only viewer watches: nothing the window copies is written over its clipboard.
             parts.clipboard.remote(message.content);

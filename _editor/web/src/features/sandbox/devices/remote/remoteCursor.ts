@@ -6,7 +6,8 @@ import { computed, type ComputedRef, onScopeDispose, ref, type Ref, watch } from
 // computer, or by an app warping it, was not seen here until the next frame happened to show what it did. castd now says
 // where the pointer is as it moves (`pointer`, picture pixels), and the pointer is drawn there whenever it is not this
 // viewer's own: while the viewer only watches, or once its own pointer has been still over the stage for a moment (its
-// own moves come back as `pointer` too, at the same place, and its own cursor already stands there).
+// own moves come back as `pointer` too, at the same place, and its own cursor already stands there). A pointer the
+// computer hides is drawn nowhere: the picture shows whatever stands in for it there (a VM's own pointer, painted in).
 
 /** How long this viewer's own pointer must be still before the computer's is drawn beside it. */
 export const OWN_POINTER_MS = 400;
@@ -74,6 +75,8 @@ const pngWidth = (base64: string): number => {
 export interface RemoteCursorOptions {
     readonly pointer: Ref<{ readonly x: number; readonly y: number } | undefined>;
     readonly look: Ref<MediaCursor | undefined>;
+    // The computer's pointer is hidden (MediaPicture's `cursorHidden`).
+    readonly hidden: Ref<boolean>;
     readonly size: Ref<{ readonly width: number; readonly height: number } | undefined>;
     readonly box: Ref<Box | undefined>;
     // This viewer drives the computer (its pointer is the computer's while it moves).
@@ -122,7 +125,7 @@ export const useRemoteCursor = (options: RemoteCursorOptions): ComputedRef<Sprit
         const pointer = options.pointer.value;
         const size = options.size.value;
         const box = options.box.value;
-        if (pointer === undefined || size === undefined || box === undefined || (options.driving.value && ownMoving.value)) {
+        if (pointer === undefined || size === undefined || box === undefined || options.hidden.value || (options.driving.value && ownMoving.value)) {
             return undefined;
         }
         return spriteAt(pointer, size, box, options.look.value);

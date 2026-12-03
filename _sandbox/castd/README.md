@@ -88,6 +88,8 @@ Exactly browser-wire's protocol (`_sandbox/netd/crates/browser-wire/src/lib.rs`)
   smooth XI2 scroll motion, pixel for pixel; on a stock Xvfb it sends wheel clicks (Chromium on X11 scrolls 120 CSS px
   a click, `--scroll-px-per-notch`) and carries what a click could not express to the next event, never dropping it.
 - **`cursor`** carries the X cursor as a PNG with its hotspot, and a CSS keyword where the X name is a standard one.
+  A cursor with nothing to see in it (QEMU's blank cursor over a VM, an app hiding the pointer) goes as `none` with no
+  image, and the viewer gives its person a dot of their own there rather than no pointer at all.
 - **`pointer`** says where the pointer is on the picture as it moves (XInput 2 raw motion on the display, then a
   `QueryPointer`, at most every 8 ms), so a viewer can draw the computer's own pointer when something other than its
   own hand moved it: an app warping it, or the person at a connected computer (cast-core's README).
