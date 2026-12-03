@@ -91,29 +91,35 @@ const glyph = computed(() => GLYPHS[shown.value?.kind ?? `back`]);
     </span>
     <!-- Same slot and grammar as the running tool and the settled date: a card is only ever one of those three things at a time. -->
     <!-- Fills what the line leaves it, words in a size container like the running readout's below: a watch's label names a whole CI run, and sized to that it pushed the corner onto a row of its own. -->
-    <span v-else-if="watch !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5">
-        <!-- Readout and its hint wrap together, separately from the press beside them. -->
-        <span class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-link" v-tooltip.top="watch.hint">
-            <span class="@container min-w-4 flex-1 truncate text-right"
-                ><Icon name="eye" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{
-                    watch.text
-                }}</span></span
-            >
-            <span class="shrink-0 tabular-nums">{{ watch.countdown }}</span>
-        </span>
-        <!-- The one visible way to disarm a watch; its negative margin keeps the 26px button from making the summary row taller than a card without a watch. Previously the only way was a right-click menu or a drag, neither discoverable from the readout that announces it. -->
-        <Button
-            size="small"
-            tier="quiet"
-            class="-my-1.5 shrink-0"
-            :aria-label="stopsCommand ? t(`agents.agentCard.stopCommand`) : t(`agents.words.stopWatching`)"
-            v-tooltip.top="{ title: stopsCommand ? t(`agents.agentCard.stopCommand`) : t(`agents.words.stopWatching`), note: t(`agents.agentCard.chatWontWake`) }"
-            :disabled="busy"
-            :class="mobile ? 'opacity-60' : 'opacity-0 focus-visible:opacity-100 group-hover:opacity-100'"
-            @click.stop="emit(`unwatch`)"
+    <span v-else-if="watch !== undefined" class="flex min-w-0 flex-1 items-center gap-1.5 font-medium text-link">
+        <span class="@container min-w-4 flex-1 truncate text-right" v-tooltip.top="watch.hint"
+            ><Icon name="eye" class="mr-1.5 text-2xs" /><span class="hidden @[4.5rem]:inline">{{ watch.text }}</span></span
         >
-            {{ t(`ui.action.stop`) }}
-        </Button>
+        <!-- Countdown and press share one cell at the card's right edge: the press shows only on hover, and reserving its
+             width beside the countdown left a blank gap there that the countdown never reached. Hovering the card swaps
+             the countdown for the press in place (the cell is as wide as the wider of the two), so the row's width and
+             height stay the same. On a phone there is no hover, so the press stays visible beside the countdown. -->
+        <span class="shrink-0 items-center" :class="mobile ? 'flex gap-1.5' : 'grid justify-items-end'">
+            <!-- The one visible way to disarm a watch; its negative margin keeps the 26px button from making the summary row taller than a card without a watch. Previously the only way was a right-click menu or a drag, neither discoverable from the readout that announces it. -->
+            <Button
+                size="small"
+                tier="quiet"
+                class="peer -my-1.5 shrink-0"
+                :aria-label="stopsCommand ? t(`agents.agentCard.stopCommand`) : t(`agents.words.stopWatching`)"
+                v-tooltip.top="{ title: stopsCommand ? t(`agents.agentCard.stopCommand`) : t(`agents.words.stopWatching`), note: t(`agents.agentCard.chatWontWake`) }"
+                :disabled="busy"
+                :class="mobile ? 'order-last opacity-60' : '[grid-area:1/1] opacity-0 focus-visible:opacity-100 group-hover:opacity-100'"
+                @click.stop="emit(`unwatch`)"
+            >
+                {{ t(`ui.action.stop`) }}
+            </Button>
+            <!-- After the press in the DOM so it paints above it (and takes the clicks) while the press is hidden. -->
+            <span
+                class="tabular-nums"
+                :class="mobile ? '' : '[grid-area:1/1] group-hover:invisible peer-focus-visible:invisible'"
+                v-tooltip.top="watch.hint"
+            >{{ watch.countdown }}</span>
+        </span>
     </span>
 
 </template>
