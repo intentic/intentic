@@ -16,6 +16,13 @@ flowchart LR
 Two views over one backend (extension API 2.59.0): **Feed**, a tile on the rail (`/ext/network`), is the feed and nothing
 else; **Network**, a section of the sandbox's Settings (`settings/network`), holds what it reads (Sources, with the Nostr
 relays), the sandboxes it follows (Peers), this sandbox's own log (Published) and the curator's rules (Curation).
+The tab is in the address (`?section=peers`; Sources, the default, leaves it bare).
+
+When a source can't be read, the Feed names it (or counts several) with why in a sentence,
+and its "See why" opens the Sources tab, which leads with a **Can't be read** group. Each entry there says what happened
+and what to do (`diagnosis.ts` sorts the read's own error into gone, refused, busy, down, unreachable, address, too big,
+relays or unknown), then the address, the raw error, how many reads failed in a row and when it is tried again, with
+Try again (bright when waiting is the fix), Turn off and Remove beside it.
 
 The Feed (`src/feed/`) is one reading column of separate cards beside an index:
 - **Index.** Everything, Posts, Articles and Signed; each source with its face, its count and a red point when it

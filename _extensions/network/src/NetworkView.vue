@@ -11,13 +11,14 @@ import FeedStream from "./feed/FeedStream.vue";
 import type { FeedSelection } from "./feed/useFeed";
 import { host } from "./host";
 import { t } from "./i18n.js";
+import { diagnose, failingSources } from "./diagnosis";
 import { useNetwork } from "./useNetwork";
 import { FeedOrderSchema, FeedScopeSchema, type FeedOrder } from "./wire";
 
 const { snapshot, refresh, curate, starter } = useNetwork();
 
 const data = computed(() => snapshot.data.value);
-const failing = computed(() => data.value?.sources.filter((source) => source.enabled && source.lastError !== null).length ?? 0);
+const failing = computed(() => failingSources(data.value?.sources ?? []));
 const pressError = computed(() => [refresh, curate, starter].map((press) => press.error.value).find((error) => error !== null));
 
 // The address is the view's state: `?order=latest`, `?scope=source:<id>`, `?q=words`; the defaults leave it bare.
@@ -35,16 +36,30 @@ const railScope = computed({
     set: (scope: string) => host().route.setQuery({ scope: scope === `` || scope === `all` ? undefined : scope }, { push: true }),
 });
 
-// The sandbox's Settings page, on this extension's section.
+// The sandbox's Settings page, on this extension's section. The Sources tab leads with what can't be read, so the
+// warning's press lands on the fix.
 const openSettings = (): void => {
     const api = host();
-    api.navigate(api.links.sandboxSettings(`network`));
+    api.navigate(api.links.sandboxSettings(`network`, { query: { section: `sources` } }));
 };
+
+// One source is named, with why in a sentence; several are counted and named in the detail.
+const failingNotice = computed<NoticeModel | undefined>(() => {
+    const [first, ...rest] = failing.value;
+    if (first === undefined) {
+        return undefined;
+    }
+    const action = { label: t(`view.seeWhy`), run: openSettings };
+    if (rest.length === 0) {
+        return { tone: `warning`, title: t(`view.failingOne`, { name: first.label }), detail: t(`diagnosis.${diagnose(first.lastError ?? ``)}.reason`), action };
+    }
+    return { tone: `warning`, title: t(`view.failing`, { count: failing.value.length }, failing.value.length), detail: failing.value.map((source) => source.label).join(`, `), action };
+});
 
 const notices = computed<readonly (NoticeModel | undefined)[]>(() => [
     snapshot.error.value === null ? undefined : { tone: `danger`, title: t(`view.couldNotRead`), detail: messageOr(snapshot.error.value, ``) },
     pressError.value === undefined ? undefined : { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(pressError.value, ``) },
-    failing.value === 0 ? undefined : { tone: `warning`, title: t(`view.failing`, { count: failing.value }, failing.value), action: { label: t(`view.openSources`), run: openSettings } },
+    failingNotice.value,
 ]);
 
 const onCurate = async (): Promise<void> => {

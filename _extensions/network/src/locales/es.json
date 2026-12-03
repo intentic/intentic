@@ -13,7 +13,8 @@
         "couldNotRead": "No se pudo leer la Red.",
         "pressFailed": "No se pudo hacer.",
         "failing": "{count} fuente no se puede leer | {count} fuentes no se pueden leer",
-        "openSources": "Abrir fuentes"
+        "failingOne": "No se puede leer {name}",
+        "seeWhy": "Ver por qué"
     },
     "rail": {
         "label": "Qué muestra el feed",
@@ -138,6 +139,7 @@
         "add": "Añadir una fuente",
         "kindLabel": "Tipo de fuente",
         "title": "Fuentes",
+        "unreadable": "No se pueden leer",
         "kind": {
             "rss": "Feed",
             "bluesky": "Bluesky",
@@ -160,17 +162,60 @@
         "labelPlaceholder": "Nombre (opcional)",
         "addButton": "Añadir y leer",
         "failing": "fallando ({count}×): {error}",
+        "cantRead": "no se puede leer",
+        "attempts": "falló {count} vez seguida | falló {count} veces seguidas",
+        "nextTry": "nuevo intento {when}",
         "notRead": "aún sin leer",
         "read": "leído {when}",
         "off": "desactivada",
         "readNow": "Leer ahora",
         "enabled": "Leer esta fuente",
         "remove": "Quitar con sus elementos",
+        "tryAgain": "Reintentar",
+        "turnOff": "Desactivar",
         "empty": "Aún no hay fuentes.",
         "starter": "Añadir fuentes iniciales",
         "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, un autor de Nostr y algunas más, para empezar.",
         "relays": "Relays de Nostr",
         "relaysHint": "Una dirección wss:// por línea. Cada fuente de Nostr se lee desde estos."
+    },
+    "diagnosis": {
+        "gone": {
+            "reason": "La dirección ya no tiene un feed.",
+            "step": "Si el sitio movió su feed, quita esta fuente y añade la nueva dirección. Si el feed ya no existe, quítala."
+        },
+        "refused": {
+            "reason": "El sitio se negó a entregarlo.",
+            "step": "Puede que pida iniciar sesión o rechace lectores automáticos. Desactívala o quítala."
+        },
+        "busy": {
+            "reason": "El sitio pidió que se lea con menos frecuencia.",
+            "step": "No hay nada que hacer: se vuelve a leer más tarde por sí sola."
+        },
+        "down": {
+            "reason": "El sitio tiene problemas ahora mismo.",
+            "step": "No hay nada que hacer: se vuelve a leer más tarde por sí sola. Quítala si sigue así durante días."
+        },
+        "unreachable": {
+            "reason": "El sitio no respondió.",
+            "step": "Comprueba que la dirección esté bien escrita. Si lo está, puede que el sitio esté caído; se vuelve a leer por sí sola."
+        },
+        "address": {
+            "reason": "Esta dirección no se puede leer desde aquí.",
+            "step": "Solo se leen direcciones https públicas. Quita esta fuente y añade su dirección https pública."
+        },
+        "tooBig": {
+            "reason": "El feed es demasiado grande para leerlo.",
+            "step": "Busca en el sitio un feed más pequeño, por ejemplo de un solo tema o autor."
+        },
+        "relays": {
+            "reason": "Ningún relay de Nostr respondió.",
+            "step": "Revisa los relays de Nostr más abajo o añade otro. Se vuelve a leer por sí sola."
+        },
+        "unknown": {
+            "reason": "Lo que devolvió no se pudo leer como feed.",
+            "step": "Comprueba que la dirección apunte a un feed y no a una página web, y vuelve a intentarlo."
+        }
     },
     "published": {
         "compose": "Escribir",

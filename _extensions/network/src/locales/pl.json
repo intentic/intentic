@@ -13,7 +13,8 @@
         "couldNotRead": "Nie udało się odczytać Sieci.",
         "pressFailed": "To się nie udało.",
         "failing": "{count} źródła nie da się odczytać | {count} źródeł nie da się odczytać | {count} źródeł nie da się odczytać",
-        "openSources": "Otwórz źródła"
+        "failingOne": "Nie da się odczytać: {name}",
+        "seeWhy": "Zobacz dlaczego"
     },
     "rail": {
         "label": "Co pokazuje kanał",
@@ -138,6 +139,7 @@
         "add": "Dodaj źródło",
         "kindLabel": "Rodzaj źródła",
         "title": "Źródła",
+        "unreadable": "Nie da się odczytać",
         "kind": {
             "rss": "Kanał",
             "bluesky": "Bluesky",
@@ -160,17 +162,60 @@
         "labelPlaceholder": "Nazwa (opcjonalnie)",
         "addButton": "Dodaj i odczytaj",
         "failing": "błąd ({count}×): {error}",
+        "cantRead": "nie da się odczytać",
+        "attempts": "{count} nieudany odczyt z rzędu | {count} nieudane odczyty z rzędu | {count} nieudanych odczytów z rzędu",
+        "nextTry": "kolejna próba {when}",
         "notRead": "jeszcze nie odczytane",
         "read": "odczytane {when}",
         "off": "wyłączone",
         "readNow": "Odczytaj teraz",
         "enabled": "Odczytuj to źródło",
         "remove": "Usuń razem z wpisami",
+        "tryAgain": "Spróbuj ponownie",
+        "turnOff": "Wyłącz",
         "empty": "Brak źródeł.",
         "starter": "Dodaj źródła startowe",
         "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, autor z Nostr i kilka innych, na początek.",
         "relays": "Relaye Nostr",
         "relaysHint": "Jeden adres wss:// w wierszu. Z nich odczytywane jest każde źródło Nostr."
+    },
+    "diagnosis": {
+        "gone": {
+            "reason": "Pod tym adresem nie ma już kanału.",
+            "step": "Jeśli strona przeniosła kanał, usuń to źródło i dodaj nowy adres. Jeśli kanał zniknął na dobre, usuń je."
+        },
+        "refused": {
+            "reason": "Strona odmówiła udostępnienia.",
+            "step": "Może wymagać logowania albo odrzucać automatyczne czytniki. Wyłącz je lub usuń."
+        },
+        "busy": {
+            "reason": "Strona prosi o rzadsze odczyty.",
+            "step": "Nic nie trzeba robić: zostanie odczytane później samo."
+        },
+        "down": {
+            "reason": "Strona ma teraz problemy.",
+            "step": "Nic nie trzeba robić: zostanie odczytane później samo. Usuń je, jeśli potrwa to kilka dni."
+        },
+        "unreachable": {
+            "reason": "Strona nie odpowiedziała.",
+            "step": "Sprawdź, czy adres jest wpisany poprawnie. Jeśli tak, strona może nie działać; zostanie odczytane ponownie samo."
+        },
+        "address": {
+            "reason": "Tego adresu nie da się stąd odczytać.",
+            "step": "Odczytywane są tylko publiczne adresy https. Usuń to źródło i dodaj jego publiczny adres https."
+        },
+        "tooBig": {
+            "reason": "Kanał jest za duży, by go odczytać.",
+            "step": "Poszukaj na stronie mniejszego kanału, np. dla jednego tematu lub autora."
+        },
+        "relays": {
+            "reason": "Żaden przekaźnik Nostr nie odpowiedział.",
+            "step": "Sprawdź przekaźniki Nostr poniżej albo dodaj kolejny. Źródło zostanie odczytane ponownie samo."
+        },
+        "unknown": {
+            "reason": "Odpowiedzi nie da się odczytać jako kanału.",
+            "step": "Sprawdź, czy adres wskazuje kanał, a nie stronę internetową, i spróbuj ponownie."
+        }
     },
     "published": {
         "compose": "Napisz",

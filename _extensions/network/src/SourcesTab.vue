@@ -1,8 +1,10 @@
-<!-- The sources this sandbox reads: add one by kind and address, read one or all now, switch one off, remove it, take the
+<!-- The sources this sandbox reads: the ones that can't be read first, each with why, what to do and its fixes (the Feed's
+     warning lands here); then add one by kind and address, read one or all now, switch one off, remove it, take the
      starter sources back once none is left; and the Nostr relays every Nostr source is read from. -->
 <script setup lang="ts">
-import { Button, Icon, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ToggleSwitch, ui, useNow } from "@intentic/extension-ui";
+import { Button, formatWhen, Icon, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ToggleSwitch, ui, useNow } from "@intentic/extension-ui";
 import { computed, ref, watch } from "vue";
+import { diagnose, failingSources, retries } from "./diagnosis";
 import { host } from "./host";
 import { t } from "./i18n.js";
 import type { Source } from "./wire";
@@ -60,9 +62,27 @@ const saveRelays = async (): Promise<void> => {
     }
 };
 
+// Each failing source with why, in words, and what to do. Waiting is the fix only for what the site or the network caused,
+// so only then is "Try again" the step the group asks for; otherwise the step is in the sentence (an address, a relay).
+const failing = computed(() =>
+    failingSources(sources).map((source) => {
+        const reason = diagnose(source.lastError ?? ``);
+        return { source, reason, retries: retries(reason) };
+    }),
+);
+// The read's own error, how long it has failed, and when the poller tries again on its own.
+const factsOf = (source: Source): string =>
+    [
+        source.lastError,
+        t(`sources.attempts`, { count: source.failures }, source.failures),
+        source.nextPollAt > now.value ? t(`sources.nextTry`, { when: formatWhen(source.nextPollAt, now.value) }) : undefined,
+    ]
+        .filter((part) => part !== undefined && part !== null)
+        .join(` · `);
+
 const stateOf = (source: Source): string => {
     if (source.lastError !== null) {
-        return t(`sources.failing`, { count: source.failures, error: source.lastError });
+        return source.enabled ? t(`sources.cantRead`) : t(`sources.failing`, { count: source.failures, error: source.lastError });
     }
     return source.lastPollAt === null ? t(`sources.notRead`) : t(`sources.read`, { when: timeAgo(source.lastPollAt, { now: now.value }) });
 };
@@ -70,6 +90,25 @@ const stateOf = (source: Source): string => {
 
 <template>
     <div class="flex flex-col gap-4">
+        <RowGroup v-if="failing.length > 0" :label="t(`sources.unreadable`)">
+            <Row v-for="entry in failing" :key="entry.source.id" indent icon="exclamation" tone="warning" :title="entry.source.label" :description="t(`diagnosis.${entry.reason}.reason`)">
+                <template v-if="canWrite" #control>
+                    <Button :label="t(`sources.tryAgain`)" size="small" :tier="entry.retries ? `accent` : `boring`" :loading="reading" :disabled="busy" @click="emit(`refresh`, entry.source.id)" />
+                    <Button :label="t(`sources.turnOff`)" size="small" tier="quiet" :disabled="busy" @click="emit(`toggle`, entry.source.id, false)" />
+                    <Button :aria-label="t(`sources.remove`)" size="small" tier="quiet" tone="danger" :disabled="busy" @click="emit(`remove`, entry.source.id)">
+                        <template #icon><Icon name="trash" class="text-2xs" /></template>
+                    </Button>
+                </template>
+                <template #below>
+                    <div class="flex flex-col gap-1 pb-1">
+                        <p class="text-xs">{{ t(`diagnosis.${entry.reason}.step`) }}</p>
+                        <p class="break-all text-2xs text-subtle">{{ t(`sources.kind.${entry.source.kind}`) }} · {{ entry.source.address }}</p>
+                        <p class="text-2xs text-subtle">{{ factsOf(entry.source) }}</p>
+                    </div>
+                </template>
+            </Row>
+        </RowGroup>
+
         <RowGroup v-if="canWrite" :label="t(`sources.add`)">
             <RowNote variant="block"><div class="flex flex-col gap-2">
                 <SegmentedControl v-model="kind" :options="kinds" size="xs" :aria-label="t(`sources.kindLabel`)" />

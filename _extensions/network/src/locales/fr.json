@@ -13,7 +13,8 @@
         "couldNotRead": "Impossible de lire le Réseau.",
         "pressFailed": "Cela n'a pas abouti.",
         "failing": "{count} source ne peut pas être lue | {count} sources ne peuvent pas être lues",
-        "openSources": "Ouvrir les sources"
+        "failingOne": "Impossible de lire {name}",
+        "seeWhy": "Voir pourquoi"
     },
     "rail": {
         "label": "Ce que montre le fil",
@@ -138,6 +139,7 @@
         "add": "Ajouter une source",
         "kindLabel": "Type de source",
         "title": "Sources",
+        "unreadable": "Illisibles",
         "kind": {
             "rss": "Flux",
             "bluesky": "Bluesky",
@@ -160,17 +162,60 @@
         "labelPlaceholder": "Nom (facultatif)",
         "addButton": "Ajouter et lire",
         "failing": "en échec ({count}×) : {error}",
+        "cantRead": "illisible",
+        "attempts": "{count} échec d'affilée | {count} échecs d'affilée",
+        "nextTry": "nouvel essai {when}",
         "notRead": "pas encore lue",
         "read": "lue {when}",
         "off": "désactivée",
         "readNow": "Lire maintenant",
         "enabled": "Lire cette source",
         "remove": "Retirer avec ses éléments",
+        "tryAgain": "Réessayer",
+        "turnOff": "Désactiver",
         "empty": "Aucune source pour l'instant.",
         "starter": "Ajouter les sources de départ",
         "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, un auteur Nostr et quelques autres, pour commencer.",
         "relays": "Relais Nostr",
         "relaysHint": "Une adresse wss:// par ligne. Chaque source Nostr est lue depuis ces relais."
+    },
+    "diagnosis": {
+        "gone": {
+            "reason": "Cette adresse n'a plus de flux.",
+            "step": "Si le site a déplacé son flux, retirez cette source et ajoutez la nouvelle adresse. Si le flux a disparu, retirez-la."
+        },
+        "refused": {
+            "reason": "Le site a refusé de le fournir.",
+            "step": "Il demande peut-être une connexion ou refuse les lecteurs automatiques. Désactivez-la ou retirez-la."
+        },
+        "busy": {
+            "reason": "Le site demande à être lu moins souvent.",
+            "step": "Rien à faire : elle sera relue plus tard d'elle-même."
+        },
+        "down": {
+            "reason": "Le site rencontre des problèmes en ce moment.",
+            "step": "Rien à faire : elle sera relue plus tard d'elle-même. Retirez-la si cela dure des jours."
+        },
+        "unreachable": {
+            "reason": "Le site n'a pas répondu.",
+            "step": "Vérifiez que l'adresse est bien écrite. Si c'est le cas, le site est peut-être hors ligne ; elle sera relue d'elle-même."
+        },
+        "address": {
+            "reason": "Cette adresse ne peut pas être lue d'ici.",
+            "step": "Seules les adresses https publiques sont lues. Retirez cette source et ajoutez son adresse https publique."
+        },
+        "tooBig": {
+            "reason": "Le flux est trop volumineux pour être lu.",
+            "step": "Cherchez sur le site un flux plus petit, par exemple pour un seul sujet ou auteur."
+        },
+        "relays": {
+            "reason": "Aucun relais Nostr n'a répondu.",
+            "step": "Vérifiez les relais Nostr ci-dessous ou ajoutez-en un. Elle sera relue d'elle-même."
+        },
+        "unknown": {
+            "reason": "La réponse n'a pas pu être lue comme un flux.",
+            "step": "Vérifiez que l'adresse pointe vers un flux et non une page web, puis réessayez."
+        }
     },
     "published": {
         "compose": "Écrire",

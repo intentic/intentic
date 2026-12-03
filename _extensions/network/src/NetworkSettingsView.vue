@@ -3,20 +3,28 @@
      (NetworkView.vue). -->
 <script setup lang="ts">
 import { messageOr, NoticeStack, type NoticeModel, RowGroup, SegmentedControl, SkeletonRows } from "@intentic/extension-ui";
-import { computed, ref } from "vue";
+import { computed } from "vue";
 import CurationTab from "./CurationTab.vue";
 import PeersTab from "./PeersTab.vue";
 import PublishedTab from "./PublishedTab.vue";
 import { t } from "./i18n.js";
 import SourcesTab from "./SourcesTab.vue";
+import { failingSources } from "./diagnosis";
+import { host } from "./host";
 import { useNetwork } from "./useNetwork";
 import type { Source } from "./wire";
 
 const { snapshot, refresh, add, remove, toggle, starter, publish, withdraw, release, discover } = useNetwork();
 type Tab = `sources` | `peers` | `published` | `curation`;
-const tab = ref<Tab>(`sources`);
+const TABS: readonly Tab[] = [`sources`, `peers`, `published`, `curation`];
+// The tab lives in the address (`?section=`, as the Settings page's own sections do), so the Feed's warning and any
+// other link can land on one; Sources, the default, leaves it bare.
+const tab = computed<Tab>({
+    get: () => TABS.find((name) => name === host().route.query()[`section`]) ?? `sources`,
+    set: (next) => host().route.setQuery({ section: next === `sources` ? undefined : next }),
+});
 const tabs = computed(() => [
-    { value: `sources` as const, label: t(`tabs.sources`), icon: `link` as const, badge: snapshot.data.value?.sources.filter((source) => source.lastError !== null).length || undefined },
+    { value: `sources` as const, label: t(`tabs.sources`), icon: `link` as const, badge: failingSources(snapshot.data.value?.sources ?? []).length || undefined },
     { value: `peers` as const, label: t(`tabs.peers`), icon: `users` as const, badge: snapshot.data.value?.peers.filter((peer) => peer.state !== `ok`).length || undefined },
     { value: `published` as const, label: t(`tabs.published`), icon: `upload` as const, badge: snapshot.data.value?.publishing.waiting.length || undefined },
     { value: `curation` as const, label: t(`tabs.curation`), icon: `sparkles` as const },

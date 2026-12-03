@@ -13,7 +13,8 @@
         "couldNotRead": "Couldn't read the Network.",
         "pressFailed": "That didn't go through.",
         "failing": "{count} source can't be read | {count} sources can't be read",
-        "openSources": "Open sources"
+        "failingOne": "{name} can't be read",
+        "seeWhy": "See why"
     },
     "rail": {
         "label": "What the feed shows",
@@ -138,6 +139,7 @@
         "add": "Add a source",
         "kindLabel": "Kind of source",
         "title": "Sources",
+        "unreadable": "Can't be read",
         "kind": {
             "rss": "Feed",
             "bluesky": "Bluesky",
@@ -160,17 +162,60 @@
         "labelPlaceholder": "Name (optional)",
         "addButton": "Add and read",
         "failing": "failing ({count}×): {error}",
+        "cantRead": "can't be read",
+        "attempts": "failed {count} time in a row | failed {count} times in a row",
+        "nextTry": "tries again {when}",
         "notRead": "not read yet",
         "read": "read {when}",
         "off": "off",
         "readNow": "Read now",
         "enabled": "Read this source",
         "remove": "Remove with its items",
+        "tryAgain": "Try again",
+        "turnOff": "Turn off",
         "empty": "No sources yet.",
         "starter": "Add starter sources",
         "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, a Nostr author and a few more, to start from.",
         "relays": "Nostr relays",
         "relaysHint": "One wss:// address per line. Every Nostr source is read from these."
+    },
+    "diagnosis": {
+        "gone": {
+            "reason": "The address no longer has a feed.",
+            "step": "If the site moved its feed, remove this source and add the new address. If the feed is gone for good, remove it."
+        },
+        "refused": {
+            "reason": "The site refused to hand it over.",
+            "step": "It may need a sign-in, or turn away automated readers. Turn it off or remove it."
+        },
+        "busy": {
+            "reason": "The site asked to be read less often.",
+            "step": "Nothing to do: it's read again later by itself."
+        },
+        "down": {
+            "reason": "The site is having trouble right now.",
+            "step": "Nothing to do: it's read again later by itself. Remove it if this goes on for days."
+        },
+        "unreachable": {
+            "reason": "The site didn't answer.",
+            "step": "Check that the address is spelled right. If it is, the site may be down and it's read again by itself."
+        },
+        "address": {
+            "reason": "This address can't be read from here.",
+            "step": "Only public https addresses are read. Remove this source and add its public https address."
+        },
+        "tooBig": {
+            "reason": "The feed is too large to read.",
+            "step": "Look on the site for a smaller feed, such as one for a single topic or author."
+        },
+        "relays": {
+            "reason": "No Nostr relay answered.",
+            "step": "Check the Nostr relays below, or add one more. It's read again by itself."
+        },
+        "unknown": {
+            "reason": "What came back couldn't be read as a feed.",
+            "step": "Check that the address points at a feed, not a web page, then try again."
+        }
     },
     "published": {
         "compose": "Write",

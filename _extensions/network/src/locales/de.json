@@ -13,7 +13,8 @@
         "couldNotRead": "Das Netzwerk konnte nicht gelesen werden.",
         "pressFailed": "Das hat nicht geklappt.",
         "failing": "{count} Quelle kann nicht gelesen werden | {count} Quellen können nicht gelesen werden",
-        "openSources": "Quellen öffnen"
+        "failingOne": "{name} kann nicht gelesen werden",
+        "seeWhy": "Warum?"
     },
     "rail": {
         "label": "Was der Feed zeigt",
@@ -138,6 +139,7 @@
         "add": "Quelle hinzufügen",
         "kindLabel": "Art der Quelle",
         "title": "Quellen",
+        "unreadable": "Nicht lesbar",
         "kind": {
             "rss": "Feed",
             "bluesky": "Bluesky",
@@ -160,17 +162,60 @@
         "labelPlaceholder": "Name (optional)",
         "addButton": "Hinzufügen und lesen",
         "failing": "fehlerhaft ({count}×): {error}",
+        "cantRead": "nicht lesbar",
+        "attempts": "{count}-mal in Folge fehlgeschlagen | {count}-mal in Folge fehlgeschlagen",
+        "nextTry": "nächster Versuch {when}",
         "notRead": "noch nicht gelesen",
         "read": "gelesen {when}",
         "off": "aus",
         "readNow": "Jetzt lesen",
         "enabled": "Diese Quelle lesen",
         "remove": "Mit ihren Einträgen entfernen",
+        "tryAgain": "Erneut versuchen",
+        "turnOff": "Ausschalten",
         "empty": "Noch keine Quellen.",
         "starter": "Startquellen hinzufügen",
         "starterHint": "Hacker News, Lobsters, GitHub Blog, Bluesky, ein Nostr-Autor und ein paar mehr, zum Einstieg.",
         "relays": "Nostr-Relays",
         "relaysHint": "Eine wss://-Adresse pro Zeile. Jede Nostr-Quelle wird über diese gelesen."
+    },
+    "diagnosis": {
+        "gone": {
+            "reason": "Unter der Adresse gibt es keinen Feed mehr.",
+            "step": "Ist der Feed umgezogen, entferne diese Quelle und füge die neue Adresse hinzu. Ist er endgültig weg, entferne sie."
+        },
+        "refused": {
+            "reason": "Die Website hat den Abruf verweigert.",
+            "step": "Vielleicht braucht sie eine Anmeldung oder weist automatische Leser ab. Schalte die Quelle aus oder entferne sie."
+        },
+        "busy": {
+            "reason": "Die Website bittet, seltener zu lesen.",
+            "step": "Nichts zu tun: Sie wird später von selbst erneut gelesen."
+        },
+        "down": {
+            "reason": "Die Website hat gerade Probleme.",
+            "step": "Nichts zu tun: Sie wird später von selbst erneut gelesen. Entferne sie, wenn das tagelang anhält."
+        },
+        "unreachable": {
+            "reason": "Die Website hat nicht geantwortet.",
+            "step": "Prüfe, ob die Adresse richtig geschrieben ist. Wenn ja, ist die Website vielleicht offline und wird von selbst erneut gelesen."
+        },
+        "address": {
+            "reason": "Diese Adresse kann von hier nicht gelesen werden.",
+            "step": "Gelesen werden nur öffentliche https-Adressen. Entferne diese Quelle und füge ihre öffentliche https-Adresse hinzu."
+        },
+        "tooBig": {
+            "reason": "Der Feed ist zu groß zum Lesen.",
+            "step": "Suche auf der Website einen kleineren Feed, etwa für ein einzelnes Thema oder einen Autor."
+        },
+        "relays": {
+            "reason": "Kein Nostr-Relay hat geantwortet.",
+            "step": "Prüfe die Nostr-Relays unten oder füge ein weiteres hinzu. Die Quelle wird von selbst erneut gelesen."
+        },
+        "unknown": {
+            "reason": "Die Antwort ließ sich nicht als Feed lesen.",
+            "step": "Prüfe, ob die Adresse auf einen Feed zeigt und nicht auf eine Webseite, und versuche es erneut."
+        }
     },
     "published": {
         "compose": "Schreiben",
