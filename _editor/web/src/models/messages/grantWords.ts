@@ -1,8 +1,11 @@
 import { S2S_GRANT_KINDS, type S2sGrantKind, type S2sGrantsInput } from "@intentic/sandbox-contract/schemas/s2s";
+import type { IconName, StatusVariant } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 
-// What a contact may do here, in words: the short ones a row and a contact card list, joined, and the label and hover each
-// grant's switch carries. One table, so the Contacts part and the `contact` card name a grant alike.
+// What a contact may do here, in words and a glyph: the short ones a row and a contact card list, joined, and the
+// label, glyph, one visible line and weight each grant's control carries. One table, so the Contacts part, the
+// directory listing and the `contact` card name and draw a grant alike: a reader who learnt the eye for "read records"
+// in one place recognises it in the next.
 
 /** The grants that are on, in the contract's order. */
 const grantsOn = (grants: S2sGrantsInput): S2sGrantKind[] =>
@@ -32,24 +35,58 @@ export const grantsLine = (grants: S2sGrantsInput): string => {
     return on.length === 0 ? t(`sandbox.messages.grants.none`) : on.map(grantWord).join(`, `);
 };
 
-/** One grant's switch: its label, and what its hover says it lets the contact do. */
+/** The glyph a grant is drawn with wherever it is named, so it is recognised before it is read. */
+export const GRANT_ICONS = {
+    message: `envelope`,
+    report: `exclamation-triangle`,
+    task: `play`,
+    records: `eye`,
+    operate: `terminal`,
+    wake: `sun`,
+} as const satisfies Record<S2sGrantKind, IconName>;
+
+/** What giving a grant away costs, for the ones that cost more than a message: drawn as a toned tag beside its label. */
+export interface GrantWeight {
+    readonly label: string;
+    readonly tone: StatusVariant;
+}
+
+/** One grant's control: its label and glyph, the one line under it saying what it reaches, and its weight. */
 export interface GrantLabel {
     readonly label: string;
-    readonly hint: string;
+    readonly icon: IconName;
+    readonly line: string;
+    readonly weight?: GrantWeight | undefined;
 }
 export const grantLabel = (kind: S2sGrantKind): GrantLabel => {
+    const icon = GRANT_ICONS[kind];
     switch (kind) {
         case `message`:
-            return { label: t(`sandbox.messages.grants.message`), hint: t(`sandbox.messages.grants.messageHint`) };
+            return { icon, label: t(`sandbox.messages.grants.message`), line: t(`sandbox.messages.grants.messageHint`) };
         case `report`:
-            return { label: t(`sandbox.messages.grants.report`), hint: t(`sandbox.messages.grants.reportHint`) };
+            return { icon, label: t(`sandbox.messages.grants.report`), line: t(`sandbox.messages.grants.reportHint`) };
         case `task`:
-            return { label: t(`sandbox.messages.grants.task`), hint: t(`sandbox.messages.grants.taskHint`) };
+            return {
+                icon,
+                label: t(`sandbox.messages.grants.task`),
+                line: t(`sandbox.messages.grants.taskHint`),
+                weight: { label: t(`sandbox.messages.grants.weight.allowance`), tone: `warning` },
+            };
         case `records`:
-            return { label: t(`sandbox.messages.grants.records`), hint: t(`sandbox.messages.grants.recordsHint`) };
+            return {
+                icon,
+                label: t(`sandbox.messages.grants.records`),
+                line: t(`sandbox.messages.grants.recordsHint`),
+                weight: { label: t(`sandbox.messages.grants.weight.private`), tone: `warning` },
+            };
         case `operate`:
-            return { label: t(`sandbox.messages.grants.operate`), hint: t(`sandbox.messages.grants.operateHint`) };
+            return {
+                icon,
+                label: t(`sandbox.messages.grants.operate`),
+                line: t(`sandbox.messages.grants.operateHint`),
+                weight: { label: t(`sandbox.messages.grants.weight.full`), tone: `danger` },
+            };
         case `wake`:
-            return { label: t(`sandbox.messages.grants.wake`), hint: t(`sandbox.messages.grants.wakeHint`) };
+            return { icon, label: t(`sandbox.messages.grants.wake`), line: t(`sandbox.messages.grants.wakeHint`) };
     }
 };

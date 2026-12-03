@@ -12748,23 +12748,28 @@
             },
             "grants": {
                 "message": "Send messages",
-                "messageHint": "It may send this sandbox messages and files. On by default once accepted.",
+                "messageHint": "Messages and files, into the inbox here",
                 "report": "Report problems",
-                "reportHint": "It may report problems into this sandbox's issues inbox.",
+                "reportHint": "Problems, into this sandbox's issues inbox",
                 "task": "Hand over tasks",
-                "taskHint": "It may hand this sandbox tasks, which run here under the terms set below and spend this sandbox's model allowance.",
+                "taskHint": "Work that runs here, on this sandbox's models",
                 "records": "Read records",
-                "recordsHint": "It may read this sandbox's conversations, logs and diagnostics by call, read-only.",
+                "recordsHint": "Conversations, logs and diagnostics, read-only",
                 "operate": "Operate",
-                "operateHint": "It may run commands and read and write files here, as the owner's own terminal does.",
+                "operateHint": "Commands and files, as the owner's terminal",
                 "wake": "Wake this sandbox",
-                "wakeHint": "It holds this sandbox's wake secret, so a message from it starts this sandbox when it sleeps.",
+                "wakeHint": "A message from it starts this sandbox when asleep",
                 "operateSandboxOnly": "Only a contact that is a sandbox as itself may operate this one.",
                 "approve": "Ask first",
                 "turnsPerHour": "turns an hour",
                 "actsAs": "Role its tasks wear",
                 "noRole": "No role",
                 "none": "nothing",
+                "weight": {
+                    "allowance": "Spends allowance",
+                    "private": "Sees private data",
+                    "full": "Full access"
+                },
                 "words": {
                     "message": "message",
                     "report": "report",
@@ -12930,8 +12935,7 @@
                 "dropped": "{count} card left out: its address contradicts it. | {count} cards left out: their addresses contradict them.",
                 "vouches": "Vouched for once | Vouched for {count} times",
                 "trusted": "{count} by issuers you trust",
-                "language": "Language",
-                "offers": "Offers: {offers}"
+                "offers": "Offers"
             },
             "recovery": {
                 "title": "Recovery",

@@ -2,11 +2,13 @@
 import { S2S_CARD_DESCRIPTION_MAX, S2S_CARD_KEYWORDS_MAX, S2S_CARD_OFFERS, type S2sCardOffer, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { Avatar, Button, InfoHint, Notice, Row, RowGroup, RowNote, StatusBadge, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import Checkbox from "primevue/checkbox";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, watch } from "vue";
 import { identityHue } from "../../../../lib/identityHue";
 import { S2S_LISTING } from "../../../../lib/queryKeys";
 import DirectoryCardBody from "../../../../parts/messages/DirectoryCardBody.vue";
+import GrantFace from "../../../../parts/messages/GrantFace.vue";
 import { draftChanged, draftOf, draftProblem, type ListingDraft, listingOf, listingStateWords, useListing, wordsOf } from "../../../../models/messages/directory";
 import { grantLabel } from "../../../../models/messages/grantWords";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
@@ -139,22 +141,28 @@ const keywordCount = computed(() => wordsOf(draft.value.keywords).length);
                         />
                     </label>
                 </div>
-                <fieldset class="flex flex-col gap-1.5">
-                    <legend class="mb-1.5 text-xs text-muted">{{ t(`sandbox.messages.listing.offers`) }}</legend>
-                    <div class="flex flex-wrap gap-1.5">
-                        <button
+                <!-- Each grant on offer says what it reaches and what it costs on the page itself, so the choice is made
+                     reading, not hovering four chips in turn. The whole line is the press target. -->
+                <fieldset class="flex flex-col">
+                    <legend class="mb-1 text-xs text-muted">{{ t(`sandbox.messages.listing.offers`) }}</legend>
+                    <div class="-mx-2 flex flex-col">
+                        <label
                             v-for="offer in S2S_CARD_OFFERS"
                             :key="offer"
-                            type="button"
-                            :class="ui.chip({ on: draft.offers.includes(offer) })"
-                            :aria-pressed="draft.offers.includes(offer)"
-                            :title="grantLabel(offer).hint"
-                            :disabled="busy !== undefined"
+                            class="flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors"
+                            :class="busy === undefined ? `cursor-pointer hover:bg-overlay` : `cursor-default`"
                             :data-listing-offer="offer"
-                            @click="toggleOffer(offer)"
                         >
-                            {{ grantLabel(offer).label }}
-                        </button>
+                            <GrantFace :kind="offer" :on="draft.offers.includes(offer)" class="flex-1" />
+                            <Checkbox
+                                :model-value="draft.offers.includes(offer)"
+                                :binary="true"
+                                size="small"
+                                :disabled="busy !== undefined"
+                                :aria-label="grantLabel(offer).label"
+                                @update:model-value="toggleOffer(offer)"
+                            />
+                        </label>
                     </div>
                 </fieldset>
 

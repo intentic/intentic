@@ -12748,23 +12748,28 @@
             },
             "grants": {
                 "message": "Enviar mensajes",
-                "messageHint": "Puede enviar a este sandbox mensajes y archivos. Activado por defecto al aceptarlo.",
+                "messageHint": "Mensajes y archivos, a la bandeja de aquí",
                 "report": "Informar de problemas",
-                "reportHint": "Puede informar de problemas en la bandeja de incidencias de este sandbox.",
+                "reportHint": "Problemas, a la bandeja de incidencias de este sandbox",
                 "task": "Encargar tareas",
-                "taskHint": "Puede encargar tareas a este sandbox, que se ejecutan aquí con las condiciones de abajo y gastan la cuota de modelos de este sandbox.",
+                "taskHint": "Trabajo que se ejecuta aquí, con los modelos de este sandbox",
                 "records": "Leer registros",
-                "recordsHint": "Puede leer las conversaciones, registros y diagnósticos de este sandbox mediante llamadas, solo lectura.",
+                "recordsHint": "Conversaciones, registros y diagnósticos, solo lectura",
                 "operate": "Operar",
-                "operateHint": "Puede ejecutar comandos y leer y escribir archivos aquí, como la terminal del propietario.",
+                "operateHint": "Comandos y archivos, como la terminal del propietario",
                 "wake": "Despertar este sandbox",
-                "wakeHint": "Guarda el secreto de activación de este sandbox, así que un mensaje suyo lo arranca cuando duerme.",
+                "wakeHint": "Un mensaje suyo despierta este sandbox",
                 "operateSandboxOnly": "Solo un contacto que es un sandbox en sí mismo puede operar este.",
                 "approve": "Preguntar antes",
                 "turnsPerHour": "turnos por hora",
                 "actsAs": "Rol de sus tareas",
                 "noRole": "Sin rol",
                 "none": "nada",
+                "weight": {
+                    "allowance": "Gasta cuota",
+                    "private": "Ve datos privados",
+                    "full": "Acceso total"
+                },
                 "words": {
                     "message": "mensajes",
                     "report": "informes",
@@ -12930,8 +12935,7 @@
                 "dropped": "{count} tarjeta omitida: su dirección la contradice. | {count} tarjetas omitidas: sus direcciones las contradicen.",
                 "vouches": "Avalado una vez | Avalado {count} veces",
                 "trusted": "{count} por emisores de tu confianza",
-                "language": "Idioma",
-                "offers": "Ofrece: {offers}"
+                "offers": "Ofrece"
             },
             "recovery": {
                 "title": "Recuperación",

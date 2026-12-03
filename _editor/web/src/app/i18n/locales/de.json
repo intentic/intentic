@@ -12748,23 +12748,28 @@
             },
             "grants": {
                 "message": "Nachrichten senden",
-                "messageHint": "Darf dieser Sandbox Nachrichten und Dateien senden. Nach dem Annehmen standardmäßig an.",
+                "messageHint": "Nachrichten und Dateien, in den Posteingang hier",
                 "report": "Probleme melden",
-                "reportHint": "Darf Probleme in den Problem-Posteingang dieser Sandbox melden.",
+                "reportHint": "Probleme, in den Issues-Eingang dieser Sandbox",
                 "task": "Aufgaben übergeben",
-                "taskHint": "Darf dieser Sandbox Aufgaben übergeben, die hier zu den Bedingungen darunter laufen und das Modellkontingent dieser Sandbox verbrauchen.",
+                "taskHint": "Arbeit, die hier läuft, mit den Modellen dieser Sandbox",
                 "records": "Aufzeichnungen lesen",
-                "recordsHint": "Darf Unterhaltungen, Logs und Diagnosen dieser Sandbox per Abruf lesen, nur lesend.",
+                "recordsHint": "Unterhaltungen, Logs und Diagnosen, nur lesend",
                 "operate": "Bedienen",
-                "operateHint": "Darf hier Befehle ausführen und Dateien lesen und schreiben, wie das eigene Terminal des Eigentümers.",
+                "operateHint": "Befehle und Dateien, wie das Terminal des Eigentümers",
                 "wake": "Diese Sandbox wecken",
-                "wakeHint": "Hält das Wecksecret dieser Sandbox, sodass eine Nachricht von ihm diese Sandbox startet, wenn sie schläft.",
+                "wakeHint": "Eine Nachricht von ihr weckt diese Sandbox",
                 "operateSandboxOnly": "Nur ein Kontakt, der als Sandbox selbst spricht, darf diese bedienen.",
                 "approve": "Erst fragen",
                 "turnsPerHour": "Durchläufe pro Stunde",
                 "actsAs": "Rolle seiner Aufgaben",
                 "noRole": "Keine Rolle",
                 "none": "nichts",
+                "weight": {
+                    "allowance": "Verbraucht Kontingent",
+                    "private": "Sieht private Daten",
+                    "full": "Voller Zugriff"
+                },
                 "words": {
                     "message": "Nachrichten",
                     "report": "melden",
@@ -12930,8 +12935,7 @@
                 "dropped": "{count} Karte ausgelassen: Ihre Adresse widerspricht ihr. | {count} Karten ausgelassen: Ihre Adressen widersprechen ihnen.",
                 "vouches": "Einmal bestätigt | {count}-mal bestätigt",
                 "trusted": "{count} von Ausstellern, denen du vertraust",
-                "language": "Sprache",
-                "offers": "Bietet: {offers}"
+                "offers": "Bietet"
             },
             "recovery": {
                 "title": "Wiederherstellung",

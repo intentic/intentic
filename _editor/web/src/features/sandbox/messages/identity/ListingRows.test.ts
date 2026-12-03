@@ -112,7 +112,7 @@ it(`lists the sandbox with the words written, previewing the card, and draws the
     await type(`[data-listing-description]`, `Translations between English and Polish.`);
     await type(`[data-listing-keywords]`, `translation, polish, translation`);
     await type(`[data-listing-languages]`, `en, pl`);
-    field<HTMLButtonElement>(`[data-listing-offer="task"]`).click();
+    field<HTMLLabelElement>(`[data-listing-offer="task"]`).click();
     await nextTick();
 
     // The preview is the card as a search will show it: the identity's name and address over the words being written.

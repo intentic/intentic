@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { LINK_TURNS_PER_HOUR_DEFAULT } from "@intentic/sandbox-contract/schemas/links";
 import { S2S_GRANT_KINDS, type S2sGrantKind, type S2sGrants, type S2sGrantsUpdate, type S2sTaskGrant } from "@intentic/sandbox-contract/schemas/s2s";
-import { InfoHint, Picker, type PickerOption, ui } from "@intentic/ui";
+import { Picker, type PickerOption, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed } from "vue";
 import { useRoles } from "../../../models/sandbox/roles/useRoles";
 import { grantLabel } from "../../../models/messages/grantWords";
+import GrantFace from "../../../parts/messages/GrantFace.vue";
 
-// WHAT A CONTACT MAY DO HERE, one switch per grant, each its label and its control, what it lets the contact do behind
-// its (i). A task grant opens its own terms under it, the link terms under their own names: whether each task waits for
+// WHAT A CONTACT MAY DO HERE, one switch per grant, each its face (GrantFace: glyph, label, what it costs, the line saying
+// what it lets the contact do, all on the page) and its control. A task grant opens its own terms under it, the link terms under their own names: whether each task waits for
 // a person here, how many turns an hour, and the role they wear. Every change goes out at once as the one field it
 // changed (`change`); the caller writes it, or keeps it as a draft for an Accept. Operating is for a contact that is a
 // sandbox as itself, never a person's route, as the daemon holds it.
@@ -70,14 +71,10 @@ const writeTurns = (event: Event): void => {
 <template>
     <div class="flex flex-col divide-y divide-line-subtle" data-grants>
         <div v-for="kind in S2S_GRANT_KINDS" :key="kind" class="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
-            <div class="flex items-center gap-1.5">
-                <span class="text-sm text-content" :class="held(kind) ? `opacity-60` : ``">{{ grantLabel(kind).label }}</span>
-                <InfoHint :label="grantLabel(kind).label">
-                    <span class="block text-xs text-content">{{ grantLabel(kind).hint }}</span>
-                    <span v-if="kind === `operate` && personal" class="mt-1 block text-xs text-muted">{{ t(`sandbox.messages.grants.operateSandboxOnly`) }}</span>
-                </InfoHint>
+            <div class="flex items-center gap-3">
+                <GrantFace :kind="kind" :on="on(kind)" :held="held(kind)" class="flex-1" />
                 <ToggleSwitch
-                    class="ui-switch-sm ml-auto"
+                    class="ui-switch-sm shrink-0"
                     :model-value="on(kind)"
                     :disabled="held(kind)"
                     :aria-label="grantLabel(kind).label"
@@ -85,8 +82,10 @@ const writeTurns = (event: Event): void => {
                     @update:model-value="flip(kind, $event)"
                 />
             </div>
-            <!-- The task grant's own terms, under it while it is on. -->
-            <div v-if="kind === `task` && task" class="flex flex-wrap items-center gap-x-4 gap-y-2 pl-3">
+            <!-- Why operating is held, said where it is held rather than behind a hover. -->
+            <p v-if="kind === `operate` && personal" class="pl-9.5 text-xs text-muted" data-grant-held>{{ t(`sandbox.messages.grants.operateSandboxOnly`) }}</p>
+            <!-- The task grant's own terms, under it while it is on, indented to its words. -->
+            <div v-if="kind === `task` && task" class="flex flex-wrap items-center gap-x-4 gap-y-2 pl-9.5">
                 <label class="flex items-center gap-2 text-xs text-content">
                     <ToggleSwitch class="ui-switch-sm" :model-value="task.approve" :disabled="disabled" @update:model-value="changeTask({ approve: $event })" />
                     {{ t(`sandbox.messages.grants.approve`) }}

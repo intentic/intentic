@@ -12748,23 +12748,28 @@
             },
             "grants": {
                 "message": "Envoyer des messages",
-                "messageHint": "Peut envoyer des messages et des fichiers à ce sandbox. Activé par défaut une fois accepté.",
+                "messageHint": "Messages et fichiers, dans la boîte de réception ici",
                 "report": "Signaler des problèmes",
-                "reportHint": "Peut signaler des problèmes dans la boîte des incidents de ce sandbox.",
+                "reportHint": "Problèmes, dans la boîte des tickets de ce sandbox",
                 "task": "Confier des tâches",
-                "taskHint": "Peut confier des tâches à ce sandbox, exécutées ici selon les conditions ci-dessous et sur le quota de modèles de ce sandbox.",
+                "taskHint": "Du travail exécuté ici, sur les modèles de ce sandbox",
                 "records": "Lire les journaux",
-                "recordsHint": "Peut lire les conversations, journaux et diagnostics de ce sandbox par appel, en lecture seule.",
+                "recordsHint": "Conversations, journaux et diagnostics, en lecture seule",
                 "operate": "Opérer",
-                "operateHint": "Peut exécuter des commandes et lire et écrire des fichiers ici, comme le terminal du propriétaire.",
+                "operateHint": "Commandes et fichiers, comme le terminal du propriétaire",
                 "wake": "Réveiller ce sandbox",
-                "wakeHint": "Détient le secret de réveil de ce sandbox : un message de sa part le démarre quand il dort.",
+                "wakeHint": "Un message de sa part réveille ce sandbox",
                 "operateSandboxOnly": "Seul un contact qui est un sandbox en tant que tel peut opérer celui-ci.",
                 "approve": "Demander d'abord",
                 "turnsPerHour": "tours par heure",
                 "actsAs": "Rôle de ses tâches",
                 "noRole": "Aucun rôle",
                 "none": "rien",
+                "weight": {
+                    "allowance": "Consomme le quota",
+                    "private": "Voit des données privées",
+                    "full": "Accès complet"
+                },
                 "words": {
                     "message": "messages",
                     "report": "signalements",
@@ -12930,8 +12935,7 @@
                 "dropped": "{count} fiche écartée : son adresse la contredit. | {count} fiches écartées : leurs adresses les contredisent.",
                 "vouches": "Recommandée une fois | Recommandée {count} fois",
                 "trusted": "{count} par des émetteurs de confiance",
-                "language": "Langue",
-                "offers": "Propose : {offers}"
+                "offers": "Propose"
             },
             "recovery": {
                 "title": "Récupération",

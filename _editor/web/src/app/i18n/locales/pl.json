@@ -12040,23 +12040,28 @@
             },
             "grants": {
                 "message": "Wysyłanie wiadomości",
-                "messageHint": "Może wysyłać temu sandboxowi wiadomości i pliki. Domyślnie włączone po przyjęciu.",
+                "messageHint": "Wiadomości i pliki, do skrzynki tutaj",
                 "report": "Zgłaszanie problemów",
-                "reportHint": "Może zgłaszać problemy do skrzynki zgłoszeń tego sandboxa.",
+                "reportHint": "Problemy, do skrzynki zgłoszeń tego sandboxa",
                 "task": "Zlecanie zadań",
-                "taskHint": "Może zlecać temu sandboxowi zadania, które działają tutaj na warunkach poniżej i zużywają limit modeli tego sandboxa.",
+                "taskHint": "Praca, która działa tutaj, na modelach tego sandboxa",
                 "records": "Odczyt zapisów",
-                "recordsHint": "Może czytać rozmowy, logi i diagnostykę tego sandboxa przez wywołania, tylko do odczytu.",
+                "recordsHint": "Rozmowy, logi i diagnostyka, tylko do odczytu",
                 "operate": "Obsługa",
-                "operateHint": "Może uruchamiać polecenia oraz czytać i zapisywać pliki tutaj, jak terminal właściciela.",
+                "operateHint": "Polecenia i pliki, jak terminal właściciela",
                 "wake": "Budzenie tego sandboxa",
-                "wakeHint": "Zna sekret budzenia tego sandboxa, więc wiadomość od niego uruchomi uśpiony sandbox.",
+                "wakeHint": "Wiadomość od niego budzi ten sandbox",
                 "operateSandboxOnly": "Tylko kontakt będący sandboxem jako takim może obsługiwać ten sandbox.",
                 "approve": "Najpierw pytaj",
                 "turnsPerHour": "tur na godzinę",
                 "actsAs": "Rola jego zadań",
                 "noRole": "Bez roli",
                 "none": "nic",
+                "weight": {
+                    "allowance": "Zużywa limit",
+                    "private": "Widzi prywatne dane",
+                    "full": "Pełny dostęp"
+                },
                 "words": {
                     "message": "wiadomości",
                     "report": "zgłoszenia",
@@ -12222,8 +12227,7 @@
                 "dropped": "Pominięto {count} wizytówkę: jej adres jej przeczy. | Pominięto {count} wizytówki: ich adresy im przeczą. | Pominięto {count} wizytówek: ich adresy im przeczą.",
                 "vouches": "Poręczony raz | Poręczony {count} razy | Poręczony {count} razy",
                 "trusted": "{count} od zaufanych wystawców",
-                "language": "Język",
-                "offers": "Oferuje: {offers}"
+                "offers": "Oferuje"
             },
             "recovery": {
                 "title": "Odzyskiwanie",
