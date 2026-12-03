@@ -1,0 +1,347 @@
+import { briefDuration } from "@intentic/base/format";
+import { CLEANERS, cleanLines, type SecretValue, secretValues } from "@intentic/output-cleaners/cleaners";
+import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
+import type { ConversationActors } from "../../../conversations/actor/conversation-actors.js";
+import { type Holding, steerHeard, turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
+import { steerTurn } from "../../checkpoints/agent-steering.js";
+import { type BackgroundJob, jobFinished, jobHandle, jobInputWait, jobOutputPath, JOBS, lastModelRequestAt } from "../../tools/jobs/background-jobs.js";
+import { OUTPUT_FILE } from "../../tools/jobs/job-files.js";
+import { readRunFile, readRunFileAt } from "../../tools/jobs/run-files.js";
+import { captureStart, type OutputMark, type OutputRead, readOutputOn, shownLine } from "./output-lines.js";
+import { noteOutputLook, outputLookOf } from "./wait-progress.js";
+
+/* PROGRESS NEWS FOR A COMMAND THAT CAME BACK STILL RUNNING (2026-12-03). A foreground call that runs past bin/tmux-run's
+   soft timeout comes back early and is filed as a job (fileOverrunCommand); until then the agent heard nothing more of it
+   before it exited, so it polled the log (1,916 polling calls behind 922 early returns, 2026-09-26..10-02), and the soft
+   timeout was raised to 110 s to make that rarer, which held every such turn for 110 s. Now the turn that filed the job
+   is told how it is going without asking, on the reference design's schedule (sagent's WakeSchedule): a wake each time
+   the job has run twice as long, at most five minutes apart, and before the prompt cache would lapse. Each says only what
+   the command printed since the agent last saw its output, cleaned as shell output is and cut to its last 2 KB, as the
+   sandbox's own words between two tool calls, never as the owner's. With the news pushed, the soft timeout came down.
+
+   Never while a `wait` is parked: one on this job says the end itself, and any other would be handed back by the words
+   at the cost of a model step (a wait on a child while a build runs). Never once the turn that filed
+   it is over or the job exited (the exit path reports that), never on a runtime that takes no words mid-turn, and never a
+   turn started for it. Only while one of the agent's tool calls is in flight, and not twice behind the same call: a runtime
+   reads steered words with the next tool result, while words that arrive after the model's last answer would start a run
+   of their own. A wake that finds nothing new is skipped unless a cap set it (the five-minute gap or the cache), which
+   says `(no new output)`; a capture it cannot read is said as the elapsed time alone. */
+
+// The gap to the next wake is as long as the job has run, never under the first: so a wake comes each time it has run
+// twice as long. At most MAX_GAP_MS apart, and CACHE_MARGIN_MS before the prompt cache would lapse (sagent's figures).
+export const FIRST_GAP_MS = 15_000;
+export const MAX_GAP_MS = 5 * 60_000;
+export const CACHE_MARGIN_MS = 30_000;
+
+// How soon a wake held back (a wait on the job, the model answering, the last news not read yet) looks again.
+export const HELD_RETRY_MS = 5_000;
+
+// Most bytes of output one piece of news says, and how many lines are read from the end before that bound cuts.
+export const NEWS_BYTES = 2_000;
+const NEWS_LINES = 80;
+
+/** When the next wake comes, and whether a cap set it: such a wake says something even when nothing was printed. */
+export interface NextWake {
+    readonly delayMs: number;
+    readonly forced: boolean;
+    // The cache's deadline set it, as the clock stood at `cachedAt`: a request since warmed the cache again.
+    readonly byCache: boolean;
+}
+
+/** The next wake after a job has run `elapsedMs`, with `cacheLeftMs` until the prompt cache must be kept warm. */
+export const nextWake = (elapsedMs: number, cacheLeftMs: number = Number.POSITIVE_INFINITY): NextWake => {
+    const paced = Math.max(FIRST_GAP_MS, elapsedMs);
+    const cap = Math.min(cacheLeftMs, MAX_GAP_MS);
+    return { delayMs: Math.min(paced, cap), forced: cap <= paced, byCache: cacheLeftMs < MAX_GAP_MS && cacheLeftMs <= paced };
+};
+
+/** A conversation's prompt-cache clock: its last main-thread request and the TTL its entry was written under (prompt-cache.ts). */
+export interface CacheClock {
+    readonly at: number;
+    readonly ttlMs: number;
+}
+
+/** How long until a wake must come to keep the cache warm; unbounded with no clock, or once it lapsed (nothing keeps it). */
+export const cacheLeftMs = (clock: CacheClock | undefined, now: number): number => {
+    if (clock === undefined) {
+        return Number.POSITIVE_INFINITY;
+    }
+    const left = clock.at + clock.ttlMs - CACHE_MARGIN_MS - now;
+    return left > 0 ? left : Number.POSITIVE_INFINITY;
+};
+
+/* ---- the waits that say a job's end themselves ---- */
+
+// The jobs each parked `wait` returns on, by park: such a wait answers with the exit, so news meanwhile would only cut it
+// short (work-wait.ts parks here).
+const JOB_WAITS: Holding<readonly string[]> = { name: "job waits" };
+let parks = 0;
+
+/** Files a wait parked on these jobs until the stop it answers; nothing for none. */
+export const parkOnJobs = (actors: Pick<ConversationActors, "holdings">, jobs: readonly BackgroundJob[]): (() => void) => {
+    const first = jobs[0];
+    if (first === undefined) {
+        return () => undefined;
+    }
+    parks += 1;
+    const id = `park-${String(parks)}`;
+    actors.holdings(JOB_WAITS).hold(first.conversationId, id, jobs.map((job) => job.id));
+    return () => {
+        actors.holdings(JOB_WAITS).drop(id);
+    };
+};
+
+/** Whether a parked wait returns on this job's exit. */
+const jobAwaited = (actors: Pick<ConversationActors, "holdings">, job: BackgroundJob): boolean =>
+    actors
+        .holdings(JOB_WAITS)
+        .of(job.conversationId)
+        .some((ids) => ids.includes(job.id));
+
+/* ---- reading what is new ---- */
+
+// The top-level tool calls of a live run still waiting on their results: words steered now arrive with one of them.
+const toolsInFlight = (rows: readonly TranscriptRow[]): readonly string[] =>
+    rows.flatMap((row) => (row.role === "assistant" ? (row.tools ?? []).filter((tool) => tool.status === "pending" || tool.status === "in_progress").map((tool) => tool.id) : []));
+
+// What the shell's own filter does with a still-running command's lines (output-cleaners' cleanLines on a non-zero code:
+// repeats folded, a generous tail, secrets masked), with the sandbox's stored values.
+const cleanRunning = (lines: readonly string[], command: string): readonly string[] => {
+    let values: readonly SecretValue[];
+    try {
+        values = secretValues();
+    } catch {
+        // allow(silent-catch): an unreadable vault leaves the name-shaped masking, as the shell filter does
+        values = [];
+    }
+    return cleanLines(lines, { command, exitCode: "running", enabled: new Set(CLEANERS), values }).lines;
+};
+
+// The mark just past what the early return showed: tmux-run writes the capture's size as it returns (`shown`), cut back to
+// the last whole line, which is said again rather than lost. The capture's start where it wrote none.
+const shownMarkOf = (dir: string): OutputMark => {
+    try {
+        const offset = Number(readRunFile(dir, SHOWN_FILE).text.trim());
+        if (!Number.isInteger(offset) || offset <= 0) {
+            return captureStart(dir);
+        }
+        const head = readRunFileAt(dir, OUTPUT_FILE, 0, offset).data;
+        const cut = head.lastIndexOf(10) + 1;
+        let lines = 0;
+        for (let at = head.indexOf(10); at !== -1 && at < cut; at = head.indexOf(10, at + 1)) {
+            lines += 1;
+        }
+        return { path: captureStart(dir).path, offset: cut, lines };
+    } catch {
+        // allow(silent-catch): an early return that wrote no size is read from the capture's start
+        return captureStart(dir);
+    }
+};
+
+/** What bin/tmux-run writes beside the capture as a call comes back early: how many bytes of it that answer showed. */
+export const SHOWN_FILE = "shown";
+
+// Whether the capture can be read at all: one that cannot is said as the elapsed time alone.
+const readable = (dir: string): boolean => {
+    try {
+        readRunFileAt(dir, OUTPUT_FILE, 0, 0);
+        return true;
+    } catch {
+        // allow(silent-catch): a capture swept or never written is exactly what this asks
+        return false;
+    }
+};
+
+// The lines kept from the end within NEWS_BYTES; a line is never cut, since shownLine already bounds each.
+const lastWithin = (lines: readonly string[]): readonly string[] => {
+    const kept: string[] = [];
+    let bytes = 0;
+    for (const line of lines.toReversed()) {
+        const size = Buffer.byteLength(line) + 1;
+        if (kept.length > 0 && bytes + size > NEWS_BYTES) {
+            break;
+        }
+        kept.unshift(line);
+        bytes += size;
+    }
+    return kept;
+};
+
+/** The body of one piece of news: what was printed since `read` started, its last lines within NEWS_BYTES. */
+const newsBody = (job: BackgroundJob, read: OutputRead, clean: (lines: readonly string[], command: string) => readonly string[]): string => {
+    if (read.bytes === 0) {
+        return "(no new output)";
+    }
+    const lines = clean([...read.last.map(shownLine), ...(read.unfinished === undefined ? [] : [read.unfinished])], job.command);
+    const kept = lastWithin(lines);
+    const earlier = read.lines - kept.length;
+    return [...(earlier > 0 ? [`… ${String(earlier)} earlier new lines in ${jobOutputPath(job)}`] : []), ...kept].join("\n");
+};
+
+/* ---- one job's news ---- */
+
+export interface JobNewsDeps {
+    readonly conversations: Pick<ConversationActors, "steer" | "send" | "holdings">;
+    // The conversation's prompt-cache clock, undefined where nobody knows its TTL.
+    readonly cacheClock: (conversationId: string) => CacheClock | undefined;
+    // How a still-running command's lines are cleaned before they are said; the shell filter's own by default.
+    readonly clean?: (lines: readonly string[], command: string) => readonly string[];
+}
+
+// The next wake as it was armed: when, and what forces it to say something: the five-minute gap, or the cache's deadline
+// as the clock stood then (a request since warmed the cache again, and the wake goes back to being paced).
+interface WakePlan {
+    readonly at: number;
+    readonly byGap: boolean;
+    readonly byCacheAt: number | undefined;
+}
+
+/** One job's news, driven from outside: `wake` looks once at `now` and answers when to look next, undefined once it stopped. */
+export interface JobNews {
+    readonly wake: (now: number) => number | undefined;
+    readonly stop: () => void;
+}
+
+/**
+ * The news of a job filed in a live turn, armed for its first wake; undefined where no turn is running to hear it. `now`
+ * is the moment it was filed.
+ */
+export const jobNewsOf = (deps: JobNewsDeps, job: BackgroundJob, now: number): JobNews | undefined => {
+    const actors = deps.conversations;
+    const run = turnRunOf(actors, job.conversationId);
+    if (run === undefined || run.done) {
+        return undefined;
+    }
+    const filedIn = run.id;
+    const clean = deps.clean ?? cleanRunning;
+    let mark = shownMarkOf(job.dir);
+    let stopped = false;
+    // The tool calls in flight when the last news went: until each has its result, that news is still on its way.
+    let carriers: readonly string[] = [];
+    let plan: WakePlan = { at: 0, byGap: false, byCacheAt: undefined };
+    const arm = (at: number): number => {
+        const clock = deps.cacheClock(job.conversationId);
+        const next = nextWake(at - job.startedAt, cacheLeftMs(clock, at));
+        plan = { at: at + next.delayMs, byGap: next.forced && !next.byCache, byCacheAt: next.byCache ? clock?.at : undefined };
+        return plan.at;
+    };
+    arm(now);
+    const stop = (): void => {
+        stopped = true;
+    };
+    // Its turn is the one that filed it and still running, and the job neither ended nor was decided about.
+    const live = (): boolean => {
+        const record = actors.holdings(JOBS).get(job.id);
+        const current = turnRunOf(actors, job.conversationId);
+        return record !== undefined && !record.ended && record.fate === undefined && !jobFinished(job) && current?.id === filedIn && !current.done;
+    };
+    // Any parked wait holds it back, not only one on this job: steered words hand a wait back at once (work-wait.ts
+    // wordsSaid), so news of a build said while the agent waits on a child would cost a model step to say nothing it asked.
+    const held = (): boolean => {
+        if (jobAwaited(actors, job) || steerHeard(actors, job.conversationId)) {
+            return true;
+        }
+        const flying = toolsInFlight(turnRunOf(actors, job.conversationId)?.rows ?? []);
+        return flying.length === 0 || carriers.some((id) => flying.includes(id));
+    };
+    // From the farther of its own mark and the last look a wait filed on the same capture.
+    const readFrom = (): OutputMark => {
+        const look = outputLookOf(actors, job);
+        return look !== undefined && look.path === mark.path && look.offset > mark.offset ? look : mark;
+    };
+    const say = (at: number, forced: boolean): boolean | undefined => {
+        const header = `[sandbox: background job ${jobHandle(actors, job)} ("${job.label}") still running after ${briefDuration(Math.round((at - job.startedAt) / 1000))}; automatic progress, not the user's words]`;
+        const waiting = jobInputWait(job);
+        const prompt = waiting === undefined ? [] : [`(waiting for input: ${waiting.program} is blocked reading its terminal, and nothing in your turn can type into it)`];
+        if (!readable(job.dir)) {
+            return forced ? steerTurn(actors, job.conversationId, { text: [header, ...prompt].join("\n"), voice: "sandbox" }) : undefined;
+        }
+        const read = readOutputOn(job.dir, readFrom(), { last: NEWS_LINES });
+        if (read.bytes === 0 && !forced) {
+            return undefined;
+        }
+        const said = steerTurn(actors, job.conversationId, { text: [header, newsBody(job, read, clean), ...prompt].join("\n"), voice: "sandbox" });
+        if (said) {
+            mark = read.mark;
+            const look = outputLookOf(actors, job);
+            if (look === undefined || look.path === read.mark.path) {
+                noteOutputLook(actors, job, read.mark);
+            }
+        }
+        return said;
+    };
+    const wake = (at: number): number | undefined => {
+        if (stopped || !live()) {
+            stopped = true;
+            return undefined;
+        }
+        if (at < plan.at) {
+            return plan.at;
+        }
+        if (held()) {
+            return at + HELD_RETRY_MS;
+        }
+        const forced = plan.byGap || (plan.byCacheAt !== undefined && deps.cacheClock(job.conversationId)?.at === plan.byCacheAt);
+        const said = say(at, forced);
+        if (said === false) {
+            // No steerable turn took the words: the runtime takes none mid-turn, or the turn is closing.
+            stopped = true;
+            return undefined;
+        }
+        if (said === true) {
+            carriers = toolsInFlight(turnRunOf(actors, job.conversationId)?.rows ?? []);
+        }
+        return arm(at);
+    };
+    return { wake, stop };
+};
+
+// Each job's news while it runs, held by its conversation: a dispose clears the timer.
+const NEWS: Holding<JobNews> = { name: "job news", dropped: (news) => news.stop() };
+
+/** Starts a filed job's news on timers of its own; nothing where no turn is running to hear it. */
+const followJobNews = (deps: JobNewsDeps, job: BackgroundJob): void => {
+    const news = jobNewsOf(deps, job, Date.now());
+    if (news === undefined) {
+        return;
+    }
+    const holdings = deps.conversations.holdings(NEWS);
+    holdings.hold(job.conversationId, job.id, news);
+    const look = (at: number): void => {
+        const timer = setTimeout(() => {
+            const next = news.wake(Date.now());
+            if (next === undefined) {
+                holdings.drop(job.id);
+                return;
+            }
+            look(next);
+        }, Math.max(0, at - Date.now()));
+        timer.unref();
+    };
+    const first = news.wake(Date.now());
+    if (first === undefined) {
+        holdings.drop(job.id);
+        return;
+    }
+    look(first);
+};
+
+// The clock a conversation's cache keeps: the TTL its last measured request was written under, from the later of that
+// request and the last main-thread request this turn made (background-jobs.ts lastModelRequestAt); none without a TTL.
+const cacheClockOf =
+    (conversations: Pick<ConversationActors, "state" | "holdings">) =>
+    (conversationId: string): CacheClock | undefined => {
+        const cache = conversations.state(conversationId)?.turn.promptCache;
+        return cache === undefined ? undefined : { at: Math.max(cache.at, lastModelRequestAt(conversations, conversationId) ?? 0), ttlMs: cache.ttlMs };
+    };
+
+/**
+ * What a turn's job seed starts each filed job's news with (BackgroundJobSeed.news), for a runtime that takes words
+ * mid-turn; undefined for one that takes none (AgentCapabilities.steering), whose jobs hear nothing until they end.
+ */
+export const jobNewsStarter = (
+    conversations: Pick<ConversationActors, "steer" | "send" | "holdings" | "state">,
+    runtime: { readonly agent: Parameters<typeof capabilitiesOf>[0]; readonly harness: Parameters<typeof capabilitiesOf>[1] },
+): ((job: BackgroundJob) => void) | undefined =>
+    capabilitiesOf(runtime.agent, runtime.harness).steering ? (job) => followJobNews({ conversations, cacheClock: cacheClockOf(conversations) }, job) : undefined;

@@ -4,7 +4,7 @@ The daemon writes everything down. Ask the records instead of re-instrumenting c
 with `ToolSearch` `+diagnostics`; they read `/history/logs`, `/history/activity.jsonl` and the spend ledger over a
 window you choose and answer newest first. They cannot write, and nothing in this playbook restarts anything.
 
-The same queries answer from a shell as the `diagnostics` command (`diagnostics errors|timeline|turns|restarts|slow|resources|failures|tools`,
+The same queries answer from a shell as the `diagnostics` command (`diagnostics errors|timeline|turns|restarts|slow|resources|failures|tools|cache`,
 `--help` for the flags), for every runtime and for a person in a terminal. `errors --from <ISO> --until <ISO>` (`--to` is `--until`) reads the
 log lines around a moment you already know, which a window reaching back from now cannot once the log has moved on.
 
@@ -34,6 +34,13 @@ log lines around a moment you already know, which a window reaching back from no
 - A turn started with a large context before anyone typed → `mcp__diagnostics__tools` (or `diagnostics tools
   [--conversation <id>]`): what each MCP server's tool definitions cost that conversation's latest turn, by server,
   in tools, characters and estimated tokens, heaviest first.
+- A conversation keeps paying to write its prompt cache, or its turns open cold → `diagnostics cache
+  [--conversation <id>]`: each model request the privacy gateway forwarded, as `extends` (the request before it is a
+  prefix of it), `expired` (intact, but past the lifetime it was written with), `mutated` (something inside the prefix
+  changed, named by the first block that differs: the tools, a system block, `tool_choice`/`thinking`, or a message with
+  its role and kinds of content) or `new`, per conversation with the mutation sites that cost the most cache writes. It
+  sees only traffic through the gateway, which runs while the privacy shield masks or watches. Only the shell command
+  answers it.
 - Something errored in the daemon (an automation, a sync, a land, a refused provider) → `mcp__diagnostics__errors`
   (`sinceMinutes`; `contains` a conversation id, route or code; `level`). Many matches come back grouped by message
   with a count and first/last time; `group: false` lists every line, `stacks: true` adds the stacks.
@@ -82,7 +89,8 @@ A bug the owner met in ANOTHER of their sandboxes is read from here, never by `d
                       resource-metrics.jsonl, client.jsonl (what the editor reported about itself),
                       filter-stats.jsonl (what the output filter cut from each Bash call),
                       command-runs.jsonl (failed commands and each turn's clean runs; older ones gzipped beside it,
-                      kept a month), raw-output/ (a
+                      kept a month), prompt-cache.jsonl (each gateway-forwarded model request's cache reading),
+                      raw-output/ (a
                       filtered call's whole output), terminals/ (every pane's lossless log)
 /history/activity.jsonl                              turns started, completed or failed, CI repairs, refused pushes
 /history/conversations/<id>/transcript.jsonl.zst     a conversation's transcript

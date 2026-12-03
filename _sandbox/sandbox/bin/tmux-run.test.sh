@@ -121,6 +121,8 @@ case "$out" in *started*"still running"*) ;; *) echo "FAIL: soft-timeout output 
 # hourly prune may already have taken).
 f="${out##*output so far: }"
 grep -q started "$f" 2>/dev/null || { echo "FAIL: soft-timeout output names '$f', which does not hold the command's output"; exit 1; }
+# Beside it, how much of the capture the early return showed, so the progress news that follows says only what came after.
+[ "$(cat "$(dirname "$f")/shown" 2>/dev/null)" -ge 8 ] 2>/dev/null || { echo "FAIL: soft timeout left no shown size beside '$f'"; exit 1; }
 tmux list-panes -s -t "=$S" -F '#{pane_dead}' | grep -q 0 || { echo "FAIL: long-running pane did not survive early return"; exit 1; }
 
 # A call that asked for more time says so in `soft` beside its line, and is waited on that long: a command finishing at

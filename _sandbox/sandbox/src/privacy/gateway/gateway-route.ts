@@ -10,6 +10,7 @@ import { compactAnthropicTools } from "./protocols/anthropic-tools.js";
 import { isRecord, isText, type Json, toJson } from "./protocols/walk.js";
 import type { Masker } from "../masker.js";
 import { noteCoinedCall } from "./coined-calls.js";
+import { type CacheBreakWatch, cacheWatchOf, watchedSend } from "./cache-watch.js";
 import { emptyTally, maskingShield, watchingShield } from "./request-shield.js";
 import { sentScope } from "./sent-forms.js";
 import type { GatewaySession } from "./session-token.js";
@@ -25,6 +26,9 @@ export interface GatewayRouteDeps {
     readonly shield: PrivacyShield;
     readonly warn: (message: string, error?: unknown) => void;
     readonly fetch?: typeof fetch;
+    // Where each Messages request's prompt-cache reading goes (cache-breaks.ts); unwatched without one.
+    readonly cacheBreaks?: CacheBreakWatch;
+    readonly now?: () => number;
 }
 
 // Shaped like each wire's own error, so the runtime shows the sentence instead of a parse failure. A 400, not a 5xx: a
@@ -153,7 +157,7 @@ const restOf = (c: Context<AppEnv>, token: string): string => {
     return `${path === "" ? "/" : path}${url.search}`;
 };
 
-export const createGatewayRoute = ({ shield, warn, fetch: send = fetch }: GatewayRouteDeps) => {
+export const createGatewayRoute = ({ shield, warn, fetch: send = fetch, cacheBreaks, now = Date.now }: GatewayRouteDeps) => {
     const statefulGiven = new BoundedMap<string, Set<string>>(STATEFUL_CONVERSATIONS);
     const record = (
         session: GatewaySession,
@@ -258,12 +262,12 @@ export const createGatewayRoute = ({ shield, warn, fetch: send = fetch }: Gatewa
         headers.set("accept-encoding", "identity");
         let upstream: Response;
         try {
-            upstream = await send(upstreamUrl, {
-                method: c.req.method,
-                headers,
-                ...(body !== undefined ? { body } : {}),
-                signal: c.req.raw.signal,
-            });
+            upstream = await watchedSend(
+                send,
+                upstreamUrl,
+                { method: c.req.method, headers, ...(body !== undefined ? { body } : {}), signal: c.req.raw.signal },
+                cacheWatchOf(cacheBreaks, { protocol, method: c.req.method, rest, body, headers: c.req.raw.headers, conversationId: session.conversationId, at: now() }),
+            );
         } catch (error) {
             if (c.req.raw.signal.aborted) {
                 return new Response(null, { status: 499 });

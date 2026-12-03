@@ -34,7 +34,8 @@
         "bench:handoff": "tsx bench/handoff-bench.ts",
         "bench:harbor": "bun bench/harbor/harbor-bench.ts",
         "bench:home": "tsx bench/home-cost-stats.ts",
-        "bench:map": "tsx bench/map-stats.ts"
+        "bench:map": "tsx bench/map-stats.ts",
+        "bench:trim": "tsx bench/trim-bench.ts"
     },
     "dependencies": {
         "@agentclientprotocol/sdk": "catalog:",

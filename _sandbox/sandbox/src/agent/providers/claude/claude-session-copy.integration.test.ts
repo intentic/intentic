@@ -47,8 +47,13 @@ const resultsOf = (entries: Record<string, unknown>[]): string[] =>
         return Array.isArray(content) ? (content as { type: string; content: string }[]).filter((b) => b.type === "tool_result").map((b) => b.content) : [];
     });
 
+// Outputs long enough that a stub is shorter: one no longer than its stub is left as it was (claude-session-trim.ts).
+const output = (count: number, word: string): string => Array.from({ length: count }, (_, index) => `${word} ${index}: some output long enough to count`).join("\n");
+const TEST_OUT = output(3, "test");
+const CAT_OUT = output(1, "x.ts").repeat(4);
+
 const session = (): SessionLine[] =>
-    chain([user("fix the flaky test"), thinking(), call("t1", "pnpm test"), result("t1", "a\nb\nc"), call("t2", "cat x.ts"), result("t2", "x"), call("t3", "git diff", 90_000), result("t3", "diff")]);
+    chain([user("fix the flaky test"), thinking(), call("t1", "pnpm test"), result("t1", TEST_OUT), call("t2", "cat x.ts"), result("t2", CAT_OUT), call("t3", "git diff", 90_000), result("t3", "diff")]);
 
 describe("copySession", () => {
     it("keeps the newest results whole and stubs the rest with what they were", () => {
@@ -75,7 +80,7 @@ describe("copySession", () => {
     it("with no limit copies every result and only strips thinking", () => {
         const { text, stats } = copySession(session(), Number.POSITIVE_INFINITY, "new");
         expect(stats.cleared).toBe(0);
-        expect(resultsOf(parse(text))).toEqual(["a\nb\nc", "x", "diff"]);
+        expect(resultsOf(parse(text))).toEqual([TEST_OUT, CAT_OUT, "diff"]);
     });
 });
 
@@ -125,7 +130,7 @@ describe("writeSessionCopy", () => {
             await mkdir(dir, { recursive: true });
             const lines = chain([
                 user("go"),
-                ...Array.from({ length: 12 }, (_, index) => [call(`c${index}`, `cat ${index}`), result(`c${index}`, `out ${index}`)]).flat(),
+                ...Array.from({ length: 12 }, (_, index) => [call(`c${index}`, `cat ${index}`), result(`c${index}`, output(4, `out ${index}`))]).flat(),
                 user("and the docs"),
                 refused(),
             ]);
@@ -168,42 +173,41 @@ test("a session the cold-session sweep compressed is read whole, and thawed in p
     }
 });
 
-test("superseded reads clear even among the newest results, while current results keep their budget", () => {
-    const fileCall = (id: string, name: string, path: string) => ({
-        type: "assistant",
-        message: { content: [{ type: "tool_use", id, name, input: { file_path: path } }] },
-    });
+const fileCall = (id: string, name: string, input: Record<string, string | number>) => ({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id, name, input }] },
+});
+// The CLI's Read output for lines first..last: each numbered, then a tab.
+const numbered = (first: number, last: number): string => Array.from({ length: last - first + 1 }, (_, index) => `${first + index}\tconst row = ${first + index}; // a line of code`).join("\n");
+
+test("a read later reads show again clears even among the newest results, while an edit leaves its read current", () => {
     const entries = chain([
-        fileCall("r1", "Read", "/a.ts"),
-        result("r1", "old a"),
-        fileCall("r2", "Read", "/b.ts"),
-        result("r2", "old b"),
-        fileCall("r3", "Read", "/a.ts"),
-        result("r3", "new a"),
-        fileCall("e", "Edit", "/b.ts"),
-        result("e", "edited b"),
+        fileCall("r1", "Read", { file_path: "/a.ts", offset: 5, limit: 6 }),
+        result("r1", numbered(5, 10)),
+        fileCall("r2", "Read", { file_path: "/b.ts" }),
+        result("r2", numbered(1, 8)),
+        fileCall("r3", "Read", { file_path: "/a.ts" }),
+        result("r3", numbered(1, 20)),
+        fileCall("e", "Edit", { file_path: "/b.ts", old_string: "row = 2", new_string: "row = 3" }),
+        result("e", "The file /b.ts has been updated."),
     ]);
     const copied = copySession(entries, 10, "copy");
-    expect(copied.stats).toEqual({ cleared: 2, kept: 2, droppedLines: 0 });
+    expect(copied.stats).toEqual({ cleared: 1, kept: 3, droppedLines: 0 });
     expect(resultsOf(parse(copied.text))).toEqual([
-        "[Output cleared at hand-off to save context: Read /a.ts, was 1 line. Re-read /a.ts if you need it.]",
-        "[Output cleared at hand-off to save context: Read /b.ts, was 1 line. Re-read /b.ts if you need it.]",
-        "new a",
-        "edited b",
+        "[Output cleared at hand-off to save context: Read /a.ts, was 6 lines. Later reads of /a.ts show these lines again.]",
+        numbered(1, 8),
+        numbered(1, 20),
+        "The file /b.ts has been updated.",
     ]);
     expect(copySession(entries, Infinity, "whole").stats.cleared).toBe(0);
 });
 
-test.each(["Write", "MultiEdit"])("%s invalidates a prior Read", (name) => {
-    const entries = chain([
-        { type: "assistant", message: { content: [{ type: "tool_use", id: "r", name: "Read", input: { file_path: "/a/./b" } }] } },
-        result("r", "old"),
-        { type: "assistant", message: { content: [{ type: "tool_use", id: "w", name, input: { file_path: "/a/b" } }] } },
-        result("w", "written"),
-    ]);
-    expect(copySession(entries, 10, "copy").stats).toEqual({ cleared: 1, kept: 1, droppedLines: 0 });
+test("a later Write replaces what a Read showed; an Edit or MultiEdit does not", () => {
+    for (const [name, cleared] of [["Write", 1], ["Edit", 0], ["MultiEdit", 0]] as const) {
+        const entries = chain([fileCall("r", "Read", { file_path: "/a/./b" }), result("r", numbered(1, 12)), fileCall("w", name, { file_path: "/a/b" }), result("w", "written")]);
+        expect(copySession(entries, 10, "copy").stats).toEqual({ cleared, kept: 2 - cleared, droppedLines: 0 });
+    }
 });
-
 
 test("failed file edits and failed re-reads leave the earlier snapshot current", () => {
     const entries = chain([

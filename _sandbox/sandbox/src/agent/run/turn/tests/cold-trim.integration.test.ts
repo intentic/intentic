@@ -53,7 +53,7 @@ const transcript = (lastAt?: number) => {
             ...when,
             message: { content: [{ type: "tool_use", id: `t${i}`, name: "Read", input: { file_path: `/file${i}` } }], ...(usage === undefined ? {} : { usage }) },
         });
-        append({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `t${i}`, content: "file content" }] } });
+        append({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `t${i}`, content: "file content\n".repeat(20) }] } });
     }
     append({ type: "user", message: { content: "Preserve this unanswered instruction" } });
     return `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`;

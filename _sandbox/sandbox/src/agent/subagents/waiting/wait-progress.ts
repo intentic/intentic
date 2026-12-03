@@ -44,10 +44,11 @@ const FILES_NAMED = 3;
 const jobKey = (job: BackgroundJob): string => `job:${job.id}`;
 const childKey = (id: string): string => `child:${id}`;
 
-// How far the last answer about this command read its output.
-const outputLookOf = (actors: Actors, job: BackgroundJob): OutputMark | undefined => actors.holdings(LOOKS).get(jobKey(job))?.output;
+/** How far the last answer about this command read its output: a wait's, or the progress news said into its turn (job-news.ts). */
+export const outputLookOf = (actors: Actors, job: BackgroundJob): OutputMark | undefined => actors.holdings(LOOKS).get(jobKey(job))?.output;
 
-const noteOutputLook = (actors: Actors, job: BackgroundJob, mark: OutputMark): void => {
+/** Files how far an answer about this command read its output, so the next one says only what came since. */
+export const noteOutputLook = (actors: Actors, job: BackgroundJob, mark: OutputMark): void => {
     const looks = actors.holdings(LOOKS);
     looks.hold(job.conversationId, jobKey(job), { ...looks.get(jobKey(job)), output: mark });
 };

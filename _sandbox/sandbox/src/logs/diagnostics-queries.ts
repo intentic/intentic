@@ -11,6 +11,7 @@ import { renderLines, renderRestarts, renderRollups, renderSeries, renderSpans, 
 import { readRollups } from "./diagnostics-rollups.js";
 import { commandFailuresAnswer } from "./command-runs-log.js";
 import { toolSchemasAnswer } from "./tool-schemas-log.js";
+import { promptCacheAnswer } from "./prompt-cache-log.js";
 
 // THE DIAGNOSTICS QUERIES, answered: read-only questions over what the daemon already recorded, each worded as text to
 // be read. One function behind every door that asks them (schemas/diagnostics.ts): the `diagnostics` tools a turn
@@ -262,5 +263,7 @@ export const runDiagnosticsQuery = async (deps: DiagnosticsDeps, ask: Diagnostic
             return failures(deps, now, ask);
         case "tools":
             return toolSchemasAnswer(deps.historyRoot, ask);
+        case "cache":
+            return promptCacheAnswer(deps.historyRoot, { window: windowOf(now, ask.sinceMinutes), conversationId: ask.conversationId, limit: ask.limit });
     }
 };

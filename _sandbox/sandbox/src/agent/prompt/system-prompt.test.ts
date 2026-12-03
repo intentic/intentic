@@ -361,7 +361,7 @@ test("an unattended turn keeps them: a wake nobody watches is where polling cost
 });
 
 // The request's own fields decide the child profile and the on-demand arm, so the prompt sent and the one disclosed agree.
-test("a spawned child's turn composes the child profile, and the on-demand arm its one-line capabilities", async () => {
+test("a spawned child's turn is not told nobody is watching, and the on-demand arm composes its one-line capabilities", async () => {
     const request = (spec: { readonly spawnDepth?: number; readonly guidanceOnDemand?: boolean }) => ({
         spec: { systemPromptMode: "intentic" as const, systemPrompt: "", ...spec },
         policy: { unattended: true, toolSearch: true },
@@ -376,9 +376,10 @@ test("a spawned child's turn composes the child profile, and the on-demand arm i
 
     // SAFETY: the intentic mode replaces the preset with one string (sdkSystemPrompt), never the preset's object form.
     const child = (await systemPromptOf(promptInputOf(request({ spawnDepth: 2, guidanceOnDemand: true }), true))) as string;
-    expect(child).toContain("The conversation that spawned you briefed this task");
+    // Its parent's paragraphs stay, so the two share one cached prompt; who they mean rides its brief (child-preamble.ts).
+    expect(child).not.toContain("The conversation that spawned you briefed this task");
     expect(child).not.toContain("Nobody is watching this turn right now");
-    expect(child).not.toContain("agents redirect");
+    expect(child).toContain("agents redirect");
     expect(child).toContain("references/sandbox-tools.md");
     expect(child).not.toContain("`--remote-debugging-port=9222`");
     // SAFETY: as above, a string.

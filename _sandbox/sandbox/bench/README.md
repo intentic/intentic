@@ -30,6 +30,19 @@ pnpm --filter @intentic/sandbox bench:agents --tasks browser:covered,browser:can
 
 The cost runner and the agent tasks need the sandbox's Chromium, and Xvfb for a headed window (without it the browser runs headless). The agent bench also needs `@intentic/lsp` built (`pnpm --filter @intentic/lsp build`), which the harness imports.
 
+## Trimming a cold session
+
+`bench:trim` (`trim-bench.ts`) measures what a cold trim keeps (`src/agent/providers/claude/claude-session-trim.ts`)
+against the rule before 2026-12-03, over the sandbox's own Claude Code sessions, frozen ones included. It cuts each
+session where a cold trim would find it, before a person's message once the context is over 100,000 tokens, and
+reports results cleared, characters and estimated tokens kept, the guidance and named-file results the old rule
+stubbed, and the old rule's lossy supersedes. It also sweeps the reference window and an Edit superseding a Read. It
+spends no model allowance.
+
+```sh
+pnpm --filter @intentic/sandbox bench:trim --sessions 300 --cuts 3 --json /tmp/trim.json
+```
+
 ## ADEMark: Intentic beside the ADEs it is compared with
 
 [ADEMark](https://github.com/zqkra/ademark) is an open benchmark of agentic development environments. Its v1 measured 15 desktop apps against Claude Code alone on one Mac. `bench:ademark` (`ademark/`) runs the parts of it that do not depend on that Mac, for Intentic as shipped and for Claude Code alone on this machine. It uses ADEMark's own prompts, arena, capture addon and token-scoring code, from a pinned commit, so the counts line up with theirs:

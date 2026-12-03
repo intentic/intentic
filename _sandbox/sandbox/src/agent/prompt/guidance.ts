@@ -107,23 +107,14 @@ const askText = (facts: GuidanceFacts): string => {
     return [ask, plan].filter((paragraph) => paragraph !== undefined).join("\n\n");
 };
 
-// The question card as a spawned child holds it: the same tool, answered by the conversation that spawned it
-// (subagents' `answer`), while a plan's approval still waits for the owner (child-gates.ts unanswerableWhy). In place of
-// the paragraph above and the "nobody is watching" one, both written for a person at the composer.
-const parentAskText = (facts: GuidanceFacts): string => {
-    const card = facts.runtime.nativeAsk ? "the AskUserQuestion tool" : toolName(facts, "ui", "ask");
-    const plan = facts.runtime.planMode ? " Do not enter plan mode: a plan's approval waits for the owner, not your parent." : "";
-    return (
-        "The conversation that spawned you briefed this task and reads your final report; no person reads along. Decide " +
-        `what you can yourself, and ask it with ${card} only what is genuinely its call.${plan}`
-    );
-};
-
 // Whether the card tool is there to ask with: the loop's own, or the `ui` server's.
 const asks = (facts: GuidanceFacts): boolean => facts.runtime.nativeAsk || facts.uiAsk !== false;
 
-// Not a child's: what only a person at the composer can be the subject of (whose sandbox a message belongs in, a rule
-// the owner states).
+// Not a child's: that nobody is at the composer, which a spawned child is told otherwise (its card goes to its parent).
+// Asked only of a volatile entry: every stable one reads the same for a spawned child as for its parent, so the two
+// share one cached system prompt, and what a child is told in place of the paragraphs written for a person (the question
+// card, whose sandbox a message belongs in, a rule the owner states) rides its brief's note instead
+// (subagents/starting/child-preamble.ts, 2026-12-03).
 const personFacing = ({ spawned }: GuidanceFacts): boolean => spawned !== true;
 
 // The owner's night, as their night hours say what a question gets then (settings `nightHours`). Told so the turn
@@ -284,11 +275,10 @@ const ENTRIES: readonly GuidanceEntry[] = [
     {
         id: "interactive",
         // Every turn a person may answer: a card an unattended turn raises waits for the owner rather than being refused
-        // ("unwatched" below). A spawned child's card goes to its parent instead ("parent-ask").
-        when: (facts) => asks(facts) && personFacing(facts),
+        // ("unwatched" below). A spawned child holds it too, and is told in its brief's note that its parent answers.
+        when: asks,
         text: askText,
     },
-    { id: "parent-ask", when: (facts) => asks(facts) && !personFacing(facts), text: parentAskText },
     {
         id: "pages",
         // Only where the owner left the page tools on; off, nothing names them.
@@ -304,7 +294,7 @@ const ENTRIES: readonly GuidanceEntry[] = [
         id: "unwatched",
         volatile: true,
         // An automation, a loop or a scheduled wake: nobody is at the composer when it starts. In the owner's night the
-        // entry below says what a question gets instead; a spawned child's card is its parent's ("parent-ask").
+        // entry below says what a question gets instead; a spawned child's card is its parent's (child-preamble.ts).
         when: (facts) => facts.unattended && facts.night === undefined && personFacing(facts),
         text:
             "Nobody is watching this turn right now: it is an automation, a loop or a scheduled run. A question, a plan " +
@@ -401,8 +391,7 @@ const ENTRIES: readonly GuidanceEntry[] = [
         // (2026-11-25) A message sent to the wrong one of a person's sandboxes is offered on, on a card, rather than worked
         // around (account-routing.md). The owner chose a line in every turn over the skill alone: unprompted, an agent
         // that cannot find what a message names searches harder instead of asking whether it is in the wrong place. A
-        // spawned child's message is its parent's brief, never a person's.
-        when: personFacing,
+        // spawned child's message is its parent's brief, never a person's, which its brief's note says.
         text:
             "When a person's message plainly belongs in another of their sandboxes (it names a project or repository this " +
             "workspace lacks), offer it there instead of working around it: `agents redirect <sandbox>` or " +
@@ -434,8 +423,8 @@ const ENTRIES: readonly GuidanceEntry[] = [
             "withholds. The answer continues this conversation by itself, so carry on with what does not need it and never poll.",
     },
     { id: "guardrails", when: ({ posture }) => posture !== undefined, text: postureText },
-    // A spawned child hears no owner state a rule: its parent's brief is about the task at hand.
-    { id: "remember", when: personFacing, text: REMEMBER },
+    // A spawned child hears no owner state a rule, which its brief's note says: its parent's brief is about the task.
+    { id: "remember", text: REMEMBER },
     // Only while ic says the owner's fence is enforced here (guidance/egress-fence.ts).
     { id: "egress", when: () => egressFenced(), text: EGRESS_FENCE_GUIDANCE },
     // Only where this sandbox has the host's GPU (guidance/host-gpu.ts): on a Windows PC, the owner's display GPU.

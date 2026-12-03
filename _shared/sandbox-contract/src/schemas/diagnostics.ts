@@ -3,7 +3,7 @@ import { SystemPromptDisclosureSchema } from "./system-prompt.js";
 
 // THE DIAGNOSTICS QUERIES: read-only questions over what a sandbox's daemon already recorded (its log, the editor's
 // reports, slow spans and rollups, the turn ledger, the resource series, its boots, one conversation's timeline, the
-// commands agents ran that failed). One
+// commands agents ran that failed, where a conversation's prompt cache broke). One
 // set of arguments serves every door that asks them: the `diagnostics` tools a turn mounts, the `diagnostics` command on
 // the agent's PATH (POST /diagnostics), and a linked sandbox reading this one's records (POST /link/records/diagnostics).
 // Each answers with text written to be read, never the raw lines, and each takes a window.
@@ -128,6 +128,18 @@ export const DiagnosticsToolsArgs = {
         .describe("The conversation whose latest turn to read. Leave it out for the newest conversation that recorded a listing."),
 };
 
+/** `cache`: where each conversation's prompt cache broke, from the requests the privacy gateway forwarded
+ *  (logs/prompt-cache.jsonl). */
+export const DiagnosticsCacheArgs = {
+    conversationId: z
+        .string()
+        .max(200)
+        .optional()
+        .describe("Narrow to one conversation; its newest mutations are then listed one by one. Leave it out for every conversation, costliest first."),
+    sinceMinutes: minutes(),
+    limit: limit(),
+};
+
 // One query, named by `query`, with that query's own arguments.
 export const DiagnosticsQuerySchema = z.discriminatedUnion("query", [
     z.object({ query: z.literal("errors"), ...DiagnosticsErrorsArgs }),
@@ -138,10 +150,11 @@ export const DiagnosticsQuerySchema = z.discriminatedUnion("query", [
     z.object({ query: z.literal("timeline"), ...DiagnosticsTimelineArgs }),
     z.object({ query: z.literal("failures"), ...DiagnosticsFailuresArgs }),
     z.object({ query: z.literal("tools"), ...DiagnosticsToolsArgs }),
+    z.object({ query: z.literal("cache"), ...DiagnosticsCacheArgs }),
 ]);
 export type DiagnosticsQuery = z.infer<typeof DiagnosticsQuerySchema>;
 export type DiagnosticsQueryName = DiagnosticsQuery["query"];
-export const DIAGNOSTICS_QUERY_NAMES = ["errors", "slow", "turns", "resources", "restarts", "timeline", "failures", "tools"] as const satisfies readonly DiagnosticsQueryName[];
+export const DIAGNOSTICS_QUERY_NAMES = ["errors", "slow", "turns", "resources", "restarts", "timeline", "failures", "tools", "cache"] as const satisfies readonly DiagnosticsQueryName[];
 
 // POST /diagnostics: one query of this sandbox's records, or, with `on`, of the linked sandbox that card names, read
 // through the link (its owner must share records on it).

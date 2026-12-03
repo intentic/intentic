@@ -46,10 +46,15 @@ const GROUP_CAPS = new Map([
 // needs nothing of the reader.
 export const COMMAND_RUNS_FILE = "command-runs.jsonl";
 
+// Each model request's prompt-cache reading, from the privacy gateway (prompt-cache-log.ts): a few hundred bytes a
+// request, read back by `diagnostics cache`. Rotated like the others the diagnostics read, with no archive: a break worth
+// finding shows again on the next turn.
+export const PROMPT_CACHE_FILE = "prompt-cache.jsonl";
+
 // Logs whose cut keeps an older segment: what the diagnostics tools read, so a cut never swings their reach from five
 // days down to one. Before 2026-10-11 the cut dropped four fifths of daemon.log, and an investigation found the night
 // it needed gone. Copy-and-truncate rather than rename, since pino's destination keeps writing to the file it opened.
-const ROTATED = new Set(["daemon.log", "perf.jsonl", "client.jsonl", PERF_ROLLUPS_FILE, COMMAND_RUNS_FILE]);
+const ROTATED = new Set(["daemon.log", "perf.jsonl", "client.jsonl", PERF_ROLLUPS_FILE, COMMAND_RUNS_FILE, PROMPT_CACHE_FILE]);
 
 const DAY_MS = 24 * 3_600_000;
 

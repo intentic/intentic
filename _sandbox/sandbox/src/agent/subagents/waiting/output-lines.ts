@@ -132,12 +132,27 @@ const readWindow = (dir: string, from: OutputMark, cap: number): OutputWindow =>
 // A read that found nothing to read: the file gone, unreadable, or the mark at its end.
 const nothing = (from: OutputMark, size = from.offset): OutputRead => ({ mark: from, size, bytes: 0, lines: 0, skipped: 0, last: [] });
 
+// A read without a pattern: what came since the mark, counted, with its last `keep` lines and the line still being written.
+const countedRead = (from: OutputMark, window: OutputWindow, whole: number, unfinished: number, keep: number): OutputRead => {
+    const { data, start, size } = window;
+    const lines = newlines(data, whole) + unfinished;
+    const mark = { path: from.path, offset: start + whole, lines: from.lines + lines };
+    const rest = lineText(data.subarray(whole)).trim();
+    const counted = { mark, size, bytes: size - from.offset, lines, skipped: start - from.offset, last: lastLines(data, whole, mark.lines, keep) };
+    return rest === "" ? counted : { ...counted, unfinished: shownLine({ number: mark.lines + 1, text: rest }) };
+};
+
 /**
  * Reads `dir`'s job output on from `from`, one complete line at a time; `final` reads the unfinished last line too, for a
  * command that has exited. With `until`, stops at the first line it matches, and the mark stops just past that line.
- * Never throws: a file gone or unreadable reads as nothing new.
+ * `last` is how many lines a read without a pattern keeps from its end. Never throws: a file gone or unreadable reads as
+ * nothing new.
  */
-export const readOutputOn = (dir: string, from: OutputMark, options: { readonly until?: RegExp; readonly final?: boolean; readonly cap?: number } = {}): OutputRead => {
+export const readOutputOn = (
+    dir: string,
+    from: OutputMark,
+    options: { readonly until?: RegExp; readonly final?: boolean; readonly cap?: number; readonly last?: number } = {},
+): OutputRead => {
     let read: OutputWindow;
     try {
         read = readWindow(dir, from, options.cap ?? READ_CAP);
@@ -155,11 +170,7 @@ export const readOutputOn = (dir: string, from: OutputMark, options: { readonly 
     const whole = options.final === true ? data.length : lastNewline + 1;
     const unfinished = options.final === true && data.length > 0 && data.at(-1) !== NEWLINE ? 1 : 0;
     if (options.until === undefined) {
-        const lines = newlines(data, whole) + unfinished;
-        const mark = { path: from.path, offset: start + whole, lines: from.lines + lines };
-        const rest = lineText(data.subarray(whole)).trim();
-        const counted = { mark, size, bytes: size - from.offset, lines, skipped, last: lastLines(data, whole, mark.lines, LAST_KEPT) };
-        return rest === "" ? counted : { ...counted, unfinished: shownLine({ number: mark.lines + 1, text: rest }) };
+        return countedRead(from, read, whole, unfinished, options.last ?? LAST_KEPT);
     }
     const before: OutputLine[] = [];
     let at = 0;

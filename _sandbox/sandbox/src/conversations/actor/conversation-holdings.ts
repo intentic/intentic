@@ -232,6 +232,10 @@ export const whenSteered = (actors: Pick<HoldingsIndex, "holdings">, conversatio
     };
 };
 
+/** Whether anything in this conversation's live turn is parked listening for steered words, which would hand it back. */
+export const steerHeard = (actors: Pick<HoldingsIndex, "holdings">, conversationId: string): boolean =>
+    actors.holdings(STEER_HEARD).of(conversationId).length > 0;
+
 // Every run held, less the ones past retention, which are dropped as they are found.
 const retained = (actors: Pick<HoldingsIndex, "holdings">): readonly (readonly [string, LiveRun])[] => {
     const runs = actors.holdings(RUNS);

@@ -7,7 +7,7 @@ import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { SandboxSettings } from "@intentic/sandbox-contract/schemas/settings";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { conversationFence } from "../../../areas/area-scope.js";
-import { parentOfActor } from "../../../auth/principal.js";
+import { parentOfActor, supervisorOf } from "../../../auth/principal.js";
 import { compactedSinceLastTurn, type PersistedAgent } from "../../../conversations/registry/agents-store.js";
 import { capRole, roleFence, type TurnRole, turnRole } from "../../../roles/roles.js";
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
@@ -48,6 +48,8 @@ export interface PremiseFacts {
     // The most its tools may be, as everything it acts for is held to, the role it wears included
     // (access/principal-chain.ts); undefined is no ceiling.
     readonly ceiling?: ToolCeiling | undefined;
+    // The conversation its prompt experiments' arms are drawn for (armKeyOf); absent, its own.
+    readonly armKey?: string | undefined;
 }
 
 export interface TurnPremise {
@@ -109,8 +111,37 @@ const landingChecksDue = (input: AgentTurn, entry: ConversationEntry | undefined
 // beta. A translator or minted endpoint wears Anthropic's wire over a vendor that may not.
 const toolSearchReaches = (runtime: TurnRuntime): boolean => providerHas(runtime.provider, "firstPartyAnthropic") && runtime.capabilities.runtime === "claude-code";
 
+// Further up than any nesting the settings allow (subagentDepth), so a loop in the records cannot hold a turn; the same
+// bound decide/proceed.ts walks the same chain with.
+const MAX_HOPS = 16;
+
+/** The conversation a turn's prompt and tool-loading arms are drawn for: the top of the tree it hangs in, walked up the
+ *  conversations that started it (supervisorOf). A child drawing arms of its own composed another system prompt and
+ *  tool list than its parent's in about seven of eight spawns (three arms held out at half by default), so neither it
+ *  nor its siblings could read the prefix the parent had cached; drawn for the tree, the parent, its children and theirs
+ *  draw alike (2026-12-03, child-prompt-parity.test.ts). The experiments then count a tree's turns in its root's arm
+ *  rather than each spawn as a fresh draw. Where a record up the chain is gone, the last id named stands. Undefined for a
+ *  turn with no conversation. */
+export const armKeyOf = (
+    entry: Pick<PersistedAgent, "id" | "identity"> | undefined,
+    entryOf: (id: string) => Pick<PersistedAgent, "id" | "identity"> | undefined,
+): string | undefined => {
+    let key = entry?.id;
+    let current = entry;
+    for (let hop = 0; current !== undefined && hop < MAX_HOPS; hop += 1) {
+        const up = supervisorOf(current.identity);
+        if (up === undefined) {
+            break;
+        }
+        key = up;
+        current = entryOf(up);
+    }
+    return key;
+};
+
 // The prompt and tool-loading experiments' arms for one conversation on one runtime, and the switch each decides: a
-// conversation a switch never reaches is out of its experiment, not in its control group.
+// conversation a switch never reaches is out of its experiment, not in its control group. `conversationId` is the one
+// they are drawn for (armKeyOf), a spawned child's root rather than its own.
 const loadingOf = (
     settings: SandboxSettings,
     conversationId: string | undefined,
@@ -157,7 +188,7 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
     // A conversation the map never reaches is out of the experiment, not in its control group.
     const sendsMap = mapped(briefing, entry);
     const map = sendsMap ? armOf(EXPERIMENTS.workspaceMap, settings, input.conversationId) : undefined;
-    const { switches, ...arms } = loadingOf(settings, input.conversationId, runtime);
+    const { switches, ...arms } = loadingOf(settings, facts.armKey ?? input.conversationId, runtime);
     return {
         role,
         briefing,

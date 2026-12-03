@@ -1,18 +1,19 @@
-import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join, normalize } from "node:path";
+import { dirname, join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { TRIM_KEEPS_RESULTS } from "@intentic/sandbox-contract/schemas/providers/handoff";
 import { thawClaudeSession } from "../../../sessions/session-freeze.js";
+import { type TrimPlan, trimPlan } from "./claude-session-trim.js";
 
 /* A COPY OF A CLAUDE CODE SESSION, TO RESUME INSTEAD OF THE ORIGINAL.
 
    When a spent allowance holds a turn and the prompt cache has gone cold, resuming the session re-reads all of it, and
    every call of the next turn reads it again. Most of it is old tool output (~94% by characters, measured over 400
    sessions: sandbox/bench/handoff-bench.ts). A trimmed copy keeps every word the person and the agent wrote and every
-   tool call, and replaces all but the newest tool results with a one-line stub naming what was there; it strips
-   thinking too, since an edited history invalidates the thinking after it and no other session can read it anyway.
+   tool call, and replaces the tool results it does not need with a one-line stub naming what was there: those a later
+   result shows again, and the old ones nothing recent names, short of guidance (claude-session-trim.ts says which). It
+   strips thinking too, since an edited history invalidates the thinking after it and no other session can read it.
 
    The copy is written beside the original under a new id, so the CLI resumes it exactly as it resumes the original, and
    the original stays untouched: the conversation's history, a rewind and a fork all still read it. */
@@ -149,89 +150,8 @@ export const answeredChain = (chain: readonly SessionLine[], dropUnanswered: boo
 export const contentChars = (lines: readonly SessionLine[]): number =>
     lines.reduce((sum, line) => (isMainEntry(line.entry) ? sum + JSON.stringify(line.entry.message?.content ?? "").length : sum), 0);
 
-interface ToolCall {
-    readonly name: string;
-    readonly input: Record<string, unknown>;
-}
-
-const toolCalls = (lines: readonly SessionLine[]): Map<string, ToolCall> => {
-    const calls = new Map<string, ToolCall>();
-    for (const { entry } of lines) {
-        if (isMainEntry(entry) && entry.type === "assistant") {
-            for (const block of blocksOf(entry)) {
-                if (block.type === "tool_use") {
-                    calls.set(String(block["id"]), { name: String(block["name"]), input: (block["input"] ?? {}) as Record<string, unknown> });
-                }
-            }
-        }
-    }
-    return calls;
-};
-
-// The one argument that says what a call was about: the path, the command, the pattern.
-export const targetOf = (call: ToolCall): string => {
-    for (const key of ["file_path", "path", "command", "pattern", "query", "url", "description", "subject", "prompt"]) {
-        const value = call.input[key];
-        if (typeof value === "string" && value !== "") {
-            const flat = value.replaceAll(/\s+/gu, " ");
-            return flat.length > 120 ? `${flat.slice(0, 120)}…` : flat;
-        }
-    }
-    return "";
-};
-
-export const resultText = (block: SessionBlock): string => {
-    const content = block["content"];
-    if (typeof content === "string") {
-        return content;
-    }
-    if (Array.isArray(content)) {
-        return (content as SessionBlock[]).map((part) => (part.type === "text" ? String(part["text"] ?? "") : `[${part.type}]`)).join("\n");
-    }
-    return "";
-};
-
-export const stubFor = (call: ToolCall | undefined, text: string): string => {
-    const lines = text === "" ? 0 : text.split("\n").length;
-    const what = call === undefined ? "tool" : `${call.name}${targetOf(call) === "" ? "" : ` ${targetOf(call)}`}`;
-    const target = z.string().safeParse(call?.input[call.name === "Read" ? "file_path" : "command"]);
-    const recovery = target.success && call?.name === "Read"
-        ? `Re-read ${target.data} if you need it.`
-        : target.success && call?.name === "Bash"
-            ? `Re-run ${target.data} if you need it.`
-            : "Run it again if you need it.";
-    return `[Output cleared at hand-off to save context: ${what}, was ${lines} line${lines === 1 ? "" : "s"}. ${recovery}]`;
-};
-
-const mainBlocks = (chain: readonly SessionLine[], type: "user" | "assistant"): SessionBlock[] =>
-    chain.flatMap(({ entry }) => isMainEntry(entry) && entry.type === type ? blocksOf(entry) : []);
-
-const fileCall = (block: SessionBlock, calls: ReadonlyMap<string, ToolCall>, succeeded: ReadonlySet<string>) => {
-    const id = String(block["id"]);
-    if (block.type !== "tool_use" || !succeeded.has(id)) {return undefined;}
-    const call = calls.get(id);
-    if (call === undefined || !["Read", "Edit", "Write", "MultiEdit"].includes(call.name)) {return undefined;}
-    const path = z.string().safeParse(call.input["file_path"] ?? call.input["path"]);
-    return path.success ? { id, name: call.name, path: normalize(path.data) } : undefined;
-};
-
-// Later successful reads supersede earlier snapshots; successful edits invalidate them. Compare only named paths,
-// normalized for ./ segments, without guessing a cwd for relative paths or treating other tools as file edits.
-const supersededReads = (chain: readonly SessionLine[]): ReadonlySet<string> => {
-    const succeeded = new Set(mainBlocks(chain, "user")
-        .filter((block) => block.type === "tool_result" && block["is_error"] !== true)
-        .map((block) => String(block["tool_use_id"])));
-    const calls = toolCalls(chain);
-    const later = new Set<string>();
-    const stale = new Set<string>();
-    for (const block of mainBlocks(chain, "assistant").toReversed()) {
-        const call = fileCall(block, calls, succeeded);
-        if (call === undefined) {continue;}
-        if (call.name === "Read" && later.has(call.path)) {stale.add(call.id);}
-        later.add(call.path);
-    }
-    return stale;
-};
+// The main chain's message blocks in order, what the trim plan reads.
+export const mainBlocks = (chain: readonly SessionLine[]): SessionBlock[] => chain.flatMap(({ entry }) => (isMainEntry(entry) ? blocksOf(entry) : []));
 
 const THINKING = new Set(["thinking", "redacted_thinking"]);
 const INPUT_STRING_CAP = 600;
@@ -262,17 +182,18 @@ export interface CopyStats {
 }
 
 // The chain as a session file of its own, renamed to `sessionId`. With a finite `keep`, every user word, agent word and
-// tool call stays while all but the newest `keep` tool results become stubs, the inputs of the calls whose results went
-// are capped, and thinking is stripped; `keep: Infinity` copies the messages whole and only strips thinking. A line
+// tool call stays while the results trimPlan clears (all but the newest `keep`, short of what it keeps for being named
+// or guidance, and anything shown again later) become stubs, the inputs of the calls whose results went are capped,
+// and thinking is stripped; `keep: Infinity` copies the messages whole and only strips thinking. A line
 // left with no content is removed and its children re-parented, so the uuid chain the CLI resumes along stays whole.
-export const copySession = (chain: readonly SessionLine[], keep: number, sessionId: string): { text: string; stats: CopyStats } => {
-    const calls = toolCalls(chain);
-    const resultIds = mainBlocks(chain, "user")
-        .filter((block) => block.type === "tool_result")
-        .map((block) => String(block["tool_use_id"]));
-    const stale = supersededReads(chain);
-    const currentResults = resultIds.filter((id) => !stale.has(id));
-    const kept = new Set(keep === Number.POSITIVE_INFINITY ? resultIds : currentResults.slice(Math.max(0, currentResults.length - keep)));
+// `plan` replaces the trim plan, for a bench comparing another one.
+export const copySession = (
+    chain: readonly SessionLine[],
+    keep: number,
+    sessionId: string,
+    plan: Pick<TrimPlan, "kept" | "cleared"> = trimPlan(mainBlocks(chain), keep),
+): { text: string; stats: CopyStats } => {
+    const { kept, cleared: stubs } = plan;
     const removed = new Map<string, string | null>();
     const out: SessionEntry[] = [];
     const raw: string[] = [];
@@ -291,9 +212,10 @@ export const copySession = (chain: readonly SessionLine[], keep: number, session
             if (THINKING.has(block.type)) {
                 return [];
             }
-            if (block.type === "tool_result" && !kept.has(String(block["tool_use_id"]))) {
+            const stub = block.type === "tool_result" ? stubs.get(String(block["tool_use_id"])) : undefined;
+            if (stub !== undefined) {
                 cleared += 1;
-                return [{ ...block, content: stubFor(calls.get(String(block["tool_use_id"])), resultText(block)) }];
+                return [{ ...block, content: stub.stub }];
             }
             if (block.type === "tool_use" && !kept.has(String(block["id"]))) {
                 return [{ ...block, input: capInput(block["input"]) }];

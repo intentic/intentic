@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { query, type HookCallback, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { STATE_GROUP_DIR } from "@intentic/sandbox-contract/state/workspace-state";
-import { statePath } from "../src/state-paths.js";
 import {
     carrySession,
     chainBefore,
@@ -19,6 +18,7 @@ import {
     lastExchanges,
     loadSession,
     renderTranscript,
+    sessionFiles,
     seedPrompt,
     type SessionLine,
     trimSession,
@@ -36,7 +36,6 @@ import {
    Needs CLAUDE_CODE_OAUTH_TOKEN (a subscription account) for `run`. Results live under
    /work/.intentic/records/bench/handoff/, one directory per cut, and a step already on disk is never re-run. */
 
-const SESSIONS = process.env["HANDOFF_SESSIONS"] ?? statePath(WORKSPACE_ROOT, ".intentic/records/sessions/claude/", "projects");
 const OUT = process.env["HANDOFF_OUT"] ?? join(WORKSPACE_ROOT, STATE_GROUP_DIR.records, "bench", "handoff");
 const ARM_MODEL = "claude-opus-5-5";
 const JUDGE_MODEL = "claude-opus-5-5";
@@ -63,25 +62,6 @@ const flags = (): Map<string, string> => {
         }
     }
     return map;
-};
-
-const sessionFiles = (minBytes: number): { file: string; bytes: number }[] => {
-    const found: { file: string; bytes: number }[] = [];
-    for (const dir of readdirSync(SESSIONS)) {
-        const path = join(SESSIONS, dir);
-        if (!statSync(path).isDirectory()) {
-            continue;
-        }
-        for (const name of readdirSync(path)) {
-            if (name.endsWith(".jsonl")) {
-                const bytes = statSync(join(path, name)).size;
-                if (bytes >= minBytes) {
-                    found.push({ file: join(path, name), bytes });
-                }
-            }
-        }
-    }
-    return found.toSorted((a, b) => b.bytes - a.bytes);
 };
 
 const compacted = (lines: readonly SessionLine[], before: number): boolean =>
@@ -153,7 +133,7 @@ const candidates = (file: string): Cut[] => {
         const turnCalls = callsBetween(lines, start, end);
         const next = humanText(lines[start]?.entry)!;
         const model = modelBefore(lines, start);
-        if (!/^claude-opus-5/u.test(model)) {
+        if (!model.startsWith('claude-opus-5')) {
             continue;
         }
         // A cut before this human message: the session gets the message as the first thing after the hand-off. Context is
@@ -340,10 +320,10 @@ const tier0 = (): void => {
         }
         const avg = (v: number): number => v / row.n;
         process.stdout.write(
-            `${k(bands[index]!)}-${k(bands[index + 1]!)}`.padEnd(12) +
+            `${`${k(bands[index]!)}-${k(bands[index + 1]!)}`.padEnd(12) +
                 `${row.n}`.padEnd(5) +
-                `${Math.round(row.calls / row.n)}`.padEnd(11) +
-                `| ${arms.map((arm) => k(avg(row.base[arm])).padStart(arm.length + 1)).join(" ")} | ${arms.map((arm) => `$${avg(row[arm]).toFixed(2)}`.padStart(arm.length + 2)).join(" ")}\n`,
+                `${Math.round(row.calls / row.n)}`.padEnd(11) 
+                }| ${arms.map((arm) => k(avg(row.base[arm])).padStart(arm.length + 1)).join(" ")} | ${arms.map((arm) => `$${avg(row[arm]).toFixed(2)}`.padStart(arm.length + 2)).join(" ")}\n`,
         );
         summary.push({ band: [bands[index], bands[index + 1]], n: row.n, callsPerTurn: row.calls / row.n, base: Object.fromEntries(arms.map((arm) => [arm, avg(row.base[arm])])), cost: Object.fromEntries(arms.map((arm) => [arm, avg(row[arm])])) });
     }

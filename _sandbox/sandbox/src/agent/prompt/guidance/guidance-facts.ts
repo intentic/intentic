@@ -78,7 +78,8 @@ export interface GuidanceFacts {
     readonly runtime: RuntimeFacts;
     readonly unattended: boolean;
     // A turn of a conversation another one spawned (TurnSpec.spawnDepth above 0): its parent briefed the task, answers its
-    // questions and reads its final report, and no person reads along. Absent reads as not spawned.
+    // questions and reads its final report, and no person reads along. Only the volatile entries read it, so the stable
+    // block is its parent's word for word; the rest is its brief's note (child-preamble.ts). Absent reads as not spawned.
     readonly spawned?: boolean;
     // The on-demand arm (decide/experiments.ts guidanceOnDemand): the paragraphs about a mounted capability a turn
     // rarely needs say it exists in one line and point at the intentic skill's reference for the rest. Absent reads as off.

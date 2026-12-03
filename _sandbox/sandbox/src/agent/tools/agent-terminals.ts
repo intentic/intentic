@@ -149,20 +149,29 @@ const startJob = (
 // The Bash tool's own timeout when a call names none, and the longest it accepts, in ms.
 const BASH_DEFAULT_TIMEOUT_MS = 120_000;
 const BASH_MAX_TIMEOUT_MS = 600_000;
-// What bin/tmux-run returns early by when nothing else is said, and the margin it keeps under the call's own timeout.
-const SOFT_TIMEOUT_S = 110;
+// What bin/tmux-run returns early by when nothing else is said (its INTENTIC_RUN_SOFT_TIMEOUT_S default, which says why
+// 20), and the margin it keeps from the call's own timeout.
+const SOFT_TIMEOUT_S = 20;
 const SOFT_MARGIN_S = 10;
 
+// Without progress news (a runtime that takes no words mid-turn, or a turn that files no job), an early return leaves
+// the agent only a log to poll, so such a call keeps the 110 s it waited before the news came (922 early returns and
+// 1,916 polling calls in the week measured at tmux-run's soft timeout).
+const QUIET_SOFT_TIMEOUT_S = 110;
+
 /**
- * Seconds bin/tmux-run waits on a foreground call before returning early, for a call that asked for more time than the
- * default; undefined leaves its 110. A shorter timeout keeps 110 too, so the CLI's own kill still ends the command at the
- * time the agent set, as it asked.
+ * Seconds bin/tmux-run waits on a foreground call before returning early. With news, undefined leaves tmux-run's 20 for a
+ * call that named no timeout. A timeout of the Bash default or longer is waited on that long less a margin. A shorter one
+ * is waited on past its end, so the CLI's own kill still ends the command at the time the agent set, as it asked, rather
+ * than an early return handing it on as a job no deadline holds. Without news the floor is QUIET_SOFT_TIMEOUT_S.
  */
-export const softTimeoutOf = (timeoutMs: number | undefined): number | undefined => {
-    if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= BASH_DEFAULT_TIMEOUT_MS) {
-        return undefined;
+export const softTimeoutOf = (timeoutMs: number | undefined, news = true): number | undefined => {
+    const floor = news ? SOFT_TIMEOUT_S : QUIET_SOFT_TIMEOUT_S;
+    if (timeoutMs === undefined || !Number.isFinite(timeoutMs)) {
+        return news ? undefined : floor;
     }
-    return Math.max(SOFT_TIMEOUT_S, Math.floor(Math.min(timeoutMs, BASH_MAX_TIMEOUT_MS) / 1000) - SOFT_MARGIN_S);
+    const asked = timeoutMs < BASH_DEFAULT_TIMEOUT_MS ? Math.ceil(timeoutMs / 1000) + SOFT_MARGIN_S : Math.floor(Math.min(timeoutMs, BASH_MAX_TIMEOUT_MS) / 1000) - SOFT_MARGIN_S;
+    return Math.max(floor, asked);
 };
 
 // What this module reads of a Bash call beyond its command, each field absent when the CLI sent something else.
@@ -178,13 +187,15 @@ const STILL_RUNNING = "--- command still running in tmux window ";
 const WAITING_FOR_INPUT = /^--- waiting for input: (.+)$/mu;
 
 // What the agent is told of a call that came back early and was filed as a job: the id to wait on, and what not to do.
-// One that came back at a prompt is told that waiting is what not to do: nothing in its turn can type into a pane.
-// Stopping goes through the `stop` tool (subagent-wait.ts), never TaskStop: such a job has only the sandbox's id, which
-// the CLI's TaskStop refuses before any hook can see it (taskStopHook below). The output named is the job's own capture
-// in its run dir, which lives until the job is collected, never the pane log tmux-run's own line names (see tmux-run).
-export const overrunNote = (job: BackgroundJob, waiting?: string): string =>
+// Where the runtime takes words mid-turn, how the job goes is said into the turn by itself (job-news.ts), so the note says
+// so: work on, or wait. One that came back at a prompt is told that waiting is what not to do: nothing in its turn can
+// type into a pane. Stopping goes through the `stop` tool (subagent-wait.ts), never TaskStop: such a job has only the
+// sandbox's id, which the CLI's TaskStop refuses before any hook can see it (taskStopHook below). The output named is the
+// job's own capture in its run dir, which lives until the job is collected, never the pane log tmux-run's own line names
+// (see tmux-run). What it printed so far is the call's own result, above the note.
+export const overrunNote = (job: BackgroundJob, waiting?: string, news = false): string =>
     waiting === undefined
-        ? `That command is still running, now as background job ${job.id}. Wait for it with the \`wait\` tool (target "${job.id}"), which returns when it exits with its exit code and output tail; do not poll its output with sleep and tail, and do not re-run it beside the live one. To end it early, use the \`stop\` tool (target "${job.id}"); TaskStop does not know this id. Full output so far: ${jobOutputPath(job)}`
+        ? `That command is still running, now as background job ${job.id}.${news ? " Its progress (elapsed time and its new output) will be said into your turn by itself while it runs, so carry on with other work meanwhile." : ""} When you need its result, use the \`wait\` tool (target "${job.id}"), which returns when it exits with its exit code and output tail; do not poll its output with sleep, tail or cat, and do not re-run it beside the live one. To end it early, use the \`stop\` tool (target "${job.id}"); TaskStop does not know this id. Full output so far: ${jobOutputPath(job)}`
         : `That command is waiting for input: ${waiting} is blocked reading its terminal and nothing has moved since, so it will sit there until something types into it, and nothing in your turn can. It is still running as background job ${job.id}: stop it with the \`stop\` tool (target "${job.id}"; TaskStop does not know this id), then run it so it cannot ask (a flag that answers for it such as --yes or --no-input, its answer piped in, or prompting turned off: npm_config_yes, GIT_TERMINAL_PROMPT=0). If only a person can answer (a password, a one-time code), hand them the terminal with request_help instead. A \`| tail\` or \`| head\` after it holds back the question itself until the command exits. Output so far: ${jobOutputPath(job)}`;
 
 // A foreground call on its way to the pane, kept until its result shows whether it came back early.
@@ -212,6 +223,7 @@ export const followForeground = (call: Omit<ForegroundCall, "unfollow">, owner: 
 const holdForeground = (
     call: Omit<ForegroundCall, "unfollow"> & { readonly toolUseId: string; readonly timeoutMs: number | undefined; readonly owner: string | undefined },
     foreground: Map<string, ForegroundCall> | undefined,
+    news: boolean,
 ): number | undefined => {
     // The soft clock excludes queue waits. Leave a wall deadline below the SDK ceiling so a queued call can
     // return a follow handle before the SDK kills it. Explicit short deadlines retain the caller's timeout.
@@ -219,7 +231,7 @@ const holdForeground = (
     if (waitThroughQueue) {
         writeRunFile(call.dir, "wall", `${String(BASH_MAX_TIMEOUT_MS / 1000 - SOFT_MARGIN_S)}\n`);
     }
-    const soft = softTimeoutOf(call.timeoutMs);
+    const soft = softTimeoutOf(call.timeoutMs, news);
     if (soft !== undefined) {
         writeRunFile(call.dir, "soft", `${String(soft)}\n`);
     }
@@ -265,7 +277,10 @@ export const settleForeground = (jobs: BackgroundJobSeed, call: ForegroundCall, 
         text: `Background job: ${job.label}`,
         backgroundJob: { id: job.id, label: job.label, command: jobCommandLine(call.command), startedAt: job.startedAt },
     });
-    return overrunNote(job, waiting);
+    // A job at a prompt only waits to be stopped: nothing new would ever be said of it.
+    const news = waiting === undefined ? jobs.news : undefined;
+    news?.(job);
+    return overrunNote(job, waiting, news !== undefined);
 };
 
 // Every string a runtime's own result object carries, in order.
@@ -498,7 +513,7 @@ export const bashTmuxHooks = (
                         writeRunFile(dir, "said", command);
                         writeRunFile(dir, "name", windowSlug(tool.description));
                         const { description, timeout } = CallFieldsSchema.parse(tool);
-                        const foregroundTimeout = job === undefined ? holdForeground({ dir, command, session, description, startedAt: Date.now(), toolUseId: input.tool_use_id, timeoutMs: timeout, owner }, foreground) : undefined;
+                        const foregroundTimeout = job === undefined ? holdForeground({ dir, command, session, description, startedAt: Date.now(), toolUseId: input.tool_use_id, timeoutMs: timeout, owner }, foreground, jobs?.news !== undefined) : undefined;
                         const jobFlag = job === undefined ? "" : `-b ${shellQuote(job.dir)} `;
                         return {
                             hookSpecificOutput: {

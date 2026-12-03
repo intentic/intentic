@@ -25,6 +25,7 @@ import { whenSteered } from "../../../conversations/actor/conversation-holdings.
 import { ROSTER, subagentRunning } from "../../../conversations/actor/subagent-roster.js";
 import { opt } from "../../../opt.js";
 import { withdrawQueuedReport } from "./queued-reports.js";
+import { parkOnJobs } from "./job-news.js";
 
 // The one park for work a conversation started here: a child agent, or a background command.
 
@@ -77,6 +78,8 @@ const waitForJobs = (
         // What the wait holds (its deadline, the caller's abort, each job's watch and follow, the poll) joins this store
         // as it is made, and the first answer disposes the lot, so every way out tears down alike.
         const held = new DisposableStore();
+        // A wait that answers with these jobs' exits: their progress news holds back meanwhile (job-news.ts).
+        held.push(parkOnJobs(actors, jobs));
         let settled = false;
         const settle = (outcome: Promise<WorkWaitOutcome>): void => {
             if (settled) {

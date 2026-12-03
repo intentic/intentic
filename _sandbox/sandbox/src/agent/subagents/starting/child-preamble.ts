@@ -84,6 +84,8 @@ export interface ChildPreambleFacts {
     readonly memory: { readonly kept: readonly string[]; readonly notGiven: readonly string[] };
     // Claude Code's own loader reads CLAUDE.md files; no other loop here does (claude-builtins.ts, codex-instructions.ts).
     readonly claudeMd: boolean;
+    // The loop has plan mode (the Claude Code loop alone: guidance-facts.ts RuntimeFacts.planMode).
+    readonly planMode: boolean;
     readonly landing: Landing;
     // Where its evidence goes, named only for a brief that asks for some (asksForEvidence).
     readonly artifacts: string | undefined;
@@ -109,6 +111,17 @@ const instructionsLine = ({ memory, claudeMd }: ChildPreambleFacts): string => {
     const claude = claudeMd ? " Claude Code loads `CLAUDE.md` files by itself." : "";
     return `- Instructions: ${given}${not}${claude}`;
 };
+
+// Who answers it, in place of the paragraphs its system prompt holds for a person at the composer. They stay there, so a
+// child's system prompt is its parent's word for word and both read one cached prefix (guidance.ts personFacing,
+// child-prompt-parity.test.ts); until 2026-12-03 the guidance swapped them for a child, and the sentences below were that
+// swap's own. Said wherever the note is: every runtime's guidance carries those paragraphs.
+const answersLine = ({ planMode }: ChildPreambleFacts): string =>
+    "- Who reads you: your parent, not a person. It briefed this task, answers your question card and reads your final " +
+    'report, so where your instructions say "the user", read your parent. Decide what you can yourself and ask it only ' +
+    `what is genuinely its call.${planMode ? " Do not enter plan mode: a plan's approval waits for the owner, not your parent." : ""} ` +
+    "The paragraphs on redirecting a person's message and on keeping a rule the owner states do not apply: your brief is " +
+    "your parent's words.";
 
 const LANDING_WORDS = {
     parent: "When your turn ends, the sandbox brings your changes into your parent's checkout, uncommitted; any that clash with your parent's edits wait on your branch for your parent to merge.",
@@ -172,6 +185,7 @@ export const childPreambleText = (facts: ChildPreambleFacts): string =>
         "",
         `You are ${code(facts.childId)}, a subagent of ${code(facts.parentId)}. The sandbox adds this note to every subagent's first message; your parent wrote only the task.`,
         "",
+        answersLine(facts),
         instructionsLine(facts),
         `- Your work: do not commit or push. ${LANDING_WORDS[facts.landing]}`,
         ...(facts.artifacts === undefined ? [] : [`- Artifacts (screenshots, logs, probe scripts) go in ${code(`${facts.artifacts}/`)}, never in a repository.`]),
@@ -330,6 +344,7 @@ export const childNoteFor = async (deps: ChildPreambleDeps, turn: ChildTurn): Pr
         parentId: kid.parent,
         memory: { kept, notGiven: instructionFilesBelow(turn.root, kept, MEMORY_FILE) },
         claudeMd: turn.runtime === "claude-code" && claudeMdNear(turn.root, turn.start),
+        planMode: turn.runtime === "claude-code",
         landing: landingOf(deps.agents, childId, kid.parent),
         artifacts: asksForEvidence(kid.spec.prompt) ? childArtifactsDir(childId) : undefined,
         siblings: siblings.slice(0, SIBLINGS_NAMED),

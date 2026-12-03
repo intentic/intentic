@@ -306,49 +306,28 @@ const textsOf = (facts: GuidanceFacts): ReadonlyMap<string, string> => new Map(g
 // Everything a turn can hold at once, unattended and with the page tools, so every gated entry would otherwise apply.
 const TOP_LEVEL: GuidanceFacts = { ...EVERYTHING_MOUNTED, unattended: true, pages: true, proceed: true };
 
-// What only a person at the composer can be the subject of: a card they answer, the note that nobody is at it, whose
-// sandbox their message belongs in, and a rule they state.
-const PERSON_FACING = ["interactive", "unwatched", "redirect", "remember"];
+// The one entry a spawned child is not told: nobody is at the composer, which is its parent's card to answer. Volatile,
+// so under a stable prompt it rides the message and never the block.
+const PERSON_FACING = new Set(["unwatched"]);
 
-test("a spawned child's guidance omits exactly the entries written for a person, and tells it its questions go to its parent", () => {
-    for (const top of [TOP_LEVEL, { ...OTHER_MOUNTED, unattended: true, pages: true }]) {
+// 2026-12-03: a child's block swapped the paragraphs written for a person (the question card, whose sandbox a message
+// belongs in, a rule the owner states) for one saying its parent answers, so no child could read the system prompt its
+// parent had cached. They stay now, and its brief's note says who they mean (child-preamble.ts answersLine).
+test("a spawned child's stable guidance is its parent's word for word, and only 'nobody is watching' leaves the full block", () => {
+    for (const top of [TOP_LEVEL, { ...OTHER_MOUNTED, unattended: true, pages: true }, NOTHING_MOUNTED]) {
         const child = { ...top, spawned: true };
-        expect(idsOf(top).filter((id) => !idsOf(child).includes(id))).toEqual(PERSON_FACING);
-        expect(idsOf(child).filter((id) => !idsOf(top).includes(id))).toEqual(["parent-ask"]);
-        // Every entry both hold reads the same: the work itself is told to a child as to anyone.
+        expect(guidanceBlock(child, true)).toBe(guidanceBlock(top, true));
+        expect(idsOf(child)).toEqual(idsOf(top).filter((id) => !PERSON_FACING.has(id)));
         const topTexts = textsOf(top);
         for (const [id, text] of textsOf(child)) {
-            if (id !== "parent-ask") {
-                expect(topTexts.get(id)).toBe(text);
-            }
+            expect(topTexts.get(id)).toBe(text);
         }
     }
-    const claude = guidanceBlock({ ...TOP_LEVEL, spawned: true });
-    expect(claude).toContain("The conversation that spawned you briefed this task and reads your final report");
-    expect(claude).toContain("ask it with the AskUserQuestion tool only what is genuinely its call");
-    // A child's plan would wait for the owner's approval, not its parent's (child-gates.ts unanswerableWhy).
-    expect(claude).toContain("Do not enter plan mode: a plan's approval waits for the owner, not your parent.");
-    for (const gone of ["clickable card in the chat", "Nobody is watching this turn right now", "agents redirect", "instructions propose"]) {
-        expect(claude).not.toContain(gone);
-    }
-    // What makes the work good stays: search, batching, context reuse, deliverables, the stash, walks, outside content,
-    // secrets and waiting.
-    for (const kept of [
-        "Search code with `rg`",
-        "ORIENTING",
-        "already read this session",
-        "Only what the task asks for goes into a repository",
-        "Leave `git stash` alone",
-        "Never walk the filesystem",
-        "<untrusted-content",
-        "Stored secrets show as",
-        "Never wait with `sleep N`",
-    ]) {
+    const claude = guidanceBlock({ ...TOP_LEVEL, spawned: true }, true);
+    for (const kept of ["clickable card in the chat", "agents redirect", "instructions propose", "Search code with `rg`", "Never wait with `sleep N`"]) {
         expect(claude).toContain(kept);
     }
-    const other = guidanceBlock({ ...OTHER_MOUNTED, spawned: true });
-    expect(other).toContain("ask it with `mcp__ui__ask` only what is genuinely its call.");
-    expect(other).not.toContain("plan mode");
+    expect(claude).not.toContain("The conversation that spawned you");
 });
 
 // The child profile is a fact a turn carries, never a default: a turn nobody spawned reads the block it always did.
@@ -356,8 +335,7 @@ test("a top-level turn's guidance is the same with the child fact false or absen
     for (const facts of [NOTHING_MOUNTED, TOP_LEVEL, OTHER_MOUNTED]) {
         expect(guidanceBlock({ ...facts, spawned: false })).toBe(guidanceBlock(facts));
     }
-    expect(idsOf(TOP_LEVEL)).toEqual(expect.arrayContaining(PERSON_FACING));
-    expect(idsOf(TOP_LEVEL)).not.toContain("parent-ask");
+    expect(idsOf(TOP_LEVEL)).toEqual(expect.arrayContaining(["interactive", "unwatched", "redirect", "remember"]));
 });
 
 // Under a stable prompt "nobody is watching" rides the message (surroundings.ts); a child's says nothing of it.

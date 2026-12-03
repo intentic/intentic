@@ -2,7 +2,7 @@ import { experimentArm } from "@intentic/agent-context/experiments";
 import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
-import { type ConversationEntry, premiseOf, type TurnRuntime } from "./turn-premise.js";
+import { armKeyOf, type ConversationEntry, premiseOf, type TurnRuntime } from "./turn-premise.js";
 
 // Whether the premise sends the map: the arm decides where one was drawn, the switch where none was.
 
@@ -52,4 +52,35 @@ test("a spawned child is not sent the map, a fresh session on another conversati
         ).send.map;
     expect(mapFor({ startedBy: "agent:origin-1" })).toBe(false);
     expect(mapFor({ startedBy: "agent:origin-1", fresh: { of: "origin-1", kind: "review", at: 1 } })).toBe(true);
+});
+
+// A spawned child draws its prompt and tool-loading arms for the tree it hangs in, so it composes the prompt its parent
+// cached (child-prompt-parity.test.ts); a review a person opened is a conversation of its own.
+test("the arms are drawn for the top of the tree a conversation hangs in", () => {
+    const chain: readonly Pick<ConversationEntry, "id" | "identity">[] = [
+        { id: "lead", identity: { startedBy: "ada@example.com" } },
+        { id: "kid", identity: { startedBy: "agent:lead" } },
+        { id: "grandkid", identity: { startedBy: "agent:kid" } },
+        { id: "review", identity: { startedBy: "agent:kid", fresh: { of: "kid", kind: "review", at: 1, by: "lead" } } },
+        { id: "opened", identity: { startedBy: "agent:kid", fresh: { of: "kid", kind: "review", at: 1 } } },
+        { id: "orphan", identity: { startedBy: "agent:gone" } },
+        { id: "loop", identity: { startedBy: "agent:loop" } },
+    ];
+    const records = new Map(chain.map((record) => [record.id, record]));
+    const keyOf = (id: string): string | undefined => armKeyOf(records.get(id), (up) => records.get(up));
+    expect(["lead", "kid", "grandkid", "review"].map(keyOf)).toEqual(["lead", "lead", "lead", "lead"]);
+    expect(keyOf("opened")).toBe("opened");
+    // A parent whose record is gone is still the last id named; a record naming itself cannot hold the turn.
+    expect(keyOf("orphan")).toBe("gone");
+    expect(keyOf("loop")).toBe("loop");
+    expect(armKeyOf(undefined, () => undefined)).toBeUndefined();
+
+    // A child whose own id draws the other arm composes its root's.
+    const settings = { stableSystemPrompt: true, stableSystemPromptHoldout: 0.5 };
+    const root = conversationIn("stable-system-prompt", true);
+    const child = conversationIn("stable-system-prompt", false);
+    const drawn = (armKey: string | undefined) =>
+        premiseOf({ entry: undefined, settings: SandboxSettingsSchema.parse(settings), roles: [], areas: [], armKey }, { prompt: "hi", conversationId: child }, RUNTIME);
+    expect(drawn(undefined).stablePrompt).toBe(false);
+    expect(drawn(root)).toMatchObject({ stablePrompt: true, arms: { stablePrompt: true } });
 });

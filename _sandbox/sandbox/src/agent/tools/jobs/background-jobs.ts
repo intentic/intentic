@@ -64,6 +64,9 @@ export interface BackgroundJobSeed {
     // Where the job's dir is made: a fenced turn's own temp dir, the only one its sandbox sees; the daemon's otherwise.
     readonly tmp?: string;
     readonly historyRoot?: string;
+    // Starts telling the live turn how a foreground call it filed as a job is going (subagents/waiting/job-news.ts);
+    // absent where the runtime takes no words mid-turn, so its jobs say nothing until they end.
+    readonly news?: (job: BackgroundJob) => void;
 }
 
 // A job file is read back by a later daemon, so it is validated, never trusted. `turn` holds the opening turn's profile.
@@ -555,14 +558,21 @@ export const noteJobNotice = (actors: Holders, shellId: string): void => {
     }
 };
 
-/** A main-thread model request reads every completion notice queued before it. */
-export const noteModelRequest = (actors: Holders, conversationId: string): void => {
+// When each conversation's turn last sent the model a main-thread request: the clock its prompt cache runs from.
+const LAST_REQUEST: Holding<number> = { name: "last model request" };
+
+/** A main-thread model request reads every completion notice queued before it, and warms the prompt cache again. */
+export const noteModelRequest = (actors: Holders, conversationId: string, at: number = Date.now()): void => {
+    actors.holdings(LAST_REQUEST).hold(conversationId, conversationId, at);
     for (const record of actors.holdings(JOBS).of(conversationId)) {
         if (record.notice === "queued") {
             record.notice = "read";
         }
     }
 };
+
+/** When the conversation's turn last sent a main-thread request, as noteModelRequest heard it; undefined before any. */
+export const lastModelRequestAt = (actors: Holders, conversationId: string): number | undefined => actors.holdings(LAST_REQUEST).get(conversationId);
 
 export interface SettledJobs {
     // Still running when the turn ended.

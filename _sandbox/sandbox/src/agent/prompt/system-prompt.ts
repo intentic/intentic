@@ -7,7 +7,7 @@ import type { HostDeviceReach } from "../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../phones/phone-peer.js";
 import { ROLE_NOTE_TITLE } from "../../roles/roles.js";
-import { claudeCodeRuntime, GUIDANCE_TITLE, guidanceBlock } from "./guidance.js";
+import { claudeCodeRuntime, GUIDANCE_TITLE, type GuidanceFacts, guidanceBlock } from "./guidance.js";
 import { ANONYMOUS_BROWSER_SERVER } from "../../browser/tools/browser-servers.js";
 import { intenticSystemPrompt } from "./intentic-prompt.js";
 import type { TurnPolicy, TurnSpec, TurnTools } from "../providers/agent-request.js";
@@ -148,8 +148,9 @@ export interface SdkSystemPromptInput {
     readonly append: string | undefined;
     // Nobody is watching: drop the interactive guidance, which describes widgets such a turn cannot use.
     readonly unattended: boolean;
-    // A turn of a conversation another one spawned (TurnSpec.spawnDepth above 0): told it answers to its parent, and not
-    // what only a person at the composer can be the subject of.
+    // A turn of a conversation another one spawned (TurnSpec.spawnDepth above 0): not told that nobody is watching, the
+    // one volatile entry it changes. The stable guidance reads as its parent's; what it is told instead rides its brief's
+    // note (child-preamble.ts).
     readonly spawned?: boolean;
     // The on-demand guidance arm (decide/experiments.ts guidanceOnDemand): a rarely needed capability's paragraph is one
     // line pointing at the intentic skill's reference.
@@ -256,11 +257,9 @@ export const promptInputOf = ({ spec, policy, tools }: PromptRequest, terminal: 
     deferredTools: policy.toolSearch === true,
 });
 
-// This product's guidance block, then whatever the turn composed. Shared by both built-in bases, so they differ only in
-// the base itself; a window with no room for it drops the whole block, never a paragraph at a time.
-export const harnessGuidance = ({
-    append,
-    trim,
+// What the Claude Code loop's guidance is composed from, read off the prompt input: one mapping, so a test reading the
+// paragraphs by id reads the ones the block is made of.
+export const harnessGuidanceFacts = ({
     unattended,
     spawned,
     onDemand,
@@ -281,39 +280,35 @@ export const harnessGuidance = ({
     ownBrowsers,
     ownPhones,
     fleetPressure,
-    stable = false,
     deferredTools = true,
-}: Omit<SdkSystemPromptInput, "mode" | "model" | "custom">): string[] => [
-    ...(trim?.guidance === true
-        ? []
-        : [
-              guidanceBlock(
-                  {
-                      runtime: claudeCodeRuntime(deferredTools),
-                      unattended,
-                      ...opt("spawned", spawned),
-                      ...opt("onDemand", onDemand),
-                      night,
-                      ...opt("proceed", proceed),
-                      ...opt("posture", posture),
-                      browserOutputDir,
-                      browserAccounts: browserAccounts === true,
-                      ...opt("anonymousBrowser", anonymousBrowser),
-                      desktop: desktop === true,
-                      diagnostics: diagnostics === true,
-                      ...opt("audio", audio),
-                      ...opt("camera", camera),
-                      pages: pages === true,
-                      ...opt("watch", watch),
-                      terminal: terminal === true,
-                      hostDevices,
-                      ownBrowsers,
-                      ownPhones,
-                      ...opt("fleetPressure", fleetPressure),
-                  },
-                  stable,
-              ),
-          ]),
+}: Omit<SdkSystemPromptInput, "mode" | "model" | "custom" | "append" | "trim" | "stable">): GuidanceFacts => ({
+    runtime: claudeCodeRuntime(deferredTools),
+    unattended,
+    ...opt("spawned", spawned),
+    ...opt("onDemand", onDemand),
+    night,
+    ...opt("proceed", proceed),
+    ...opt("posture", posture),
+    browserOutputDir,
+    browserAccounts: browserAccounts === true,
+    ...opt("anonymousBrowser", anonymousBrowser),
+    desktop: desktop === true,
+    diagnostics: diagnostics === true,
+    ...opt("audio", audio),
+    ...opt("camera", camera),
+    pages: pages === true,
+    ...opt("watch", watch),
+    terminal: terminal === true,
+    hostDevices,
+    ownBrowsers,
+    ownPhones,
+    ...opt("fleetPressure", fleetPressure),
+});
+
+// This product's guidance block, then whatever the turn composed. Shared by both built-in bases, so they differ only in
+// the base itself; a window with no room for it drops the whole block, never a paragraph at a time.
+export const harnessGuidance = ({ append, trim, stable = false, ...facts }: Omit<SdkSystemPromptInput, "mode" | "model" | "custom">): string[] => [
+    ...(trim?.guidance === true ? [] : [guidanceBlock(harnessGuidanceFacts(facts), stable)]),
     ...(append === undefined ? [] : [append]),
 ];
 

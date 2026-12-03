@@ -1,9 +1,10 @@
 // Shared needs CLI verdicts: exit 0 met, 1 refused/declined, 2 error/no verdict, 3 open (answer arrives automatically; never poll or re-ask).
-// Hold raises 90s by default (--wait 0..100), below the shell's 110s cutoff; the daemon owns card wording, this CLI carries words/facts.
+// Hold raises 90s by default (--wait 0..100); the hold pauses the shell's soft timeout as a queue wait does (holdRecord); the daemon owns card wording, this CLI carries words/facts.
 // Use node:http to avoid undici header timeouts. Per-boot agent auth admits only needs routes, none returning credentials.
 
-import { readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
+import { join } from "node:path";
 
 // Overridable so a suite can point a command at a daemon of its own; the image never sets either.
 const TOKEN_PATH = process.env.INTENTIC_AGENT_TOKEN_PATH ?? "/run/intentic/agent.token";
@@ -131,6 +132,44 @@ const waitOf = (command, raw) => {
     return seconds;
 };
 
+// A HOLD IS NOT THE COMMAND RUNNING. tmux-run hands a foreground call back as a background job at its soft timeout (20 s)
+// and leaves out of that clock the time its pane spent waiting in the queue, by the `wait.<pid>` records queue-run writes
+// beside the capture (INTENTIC_QUEUE_CAPTURE_DIR): `start end pid` in /proc/uptime centiseconds, end 0 while it lasts, and
+// a note. A hold for a person's answer is the same kind of wait, so it writes the same record: the ask comes back as its
+// answer, not as a job to wait on. Written whole under a temporary name and renamed, never through a planted link; any
+// failure only leaves the clock running, as before.
+const uptimeCs = () => {
+    try {
+        return Math.round(Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 100);
+    } catch {
+        // allow(silent-catch): no /proc/uptime, no monotonic clock to record the hold by; the soft timeout counts it, as before
+        return undefined;
+    }
+};
+const holdRecord = (command) => {
+    const dir = process.env.INTENTIC_QUEUE_CAPTURE_DIR;
+    const start = uptimeCs();
+    if (dir === undefined || dir === "" || start === undefined) {
+        return () => undefined;
+    }
+    const put = (end) => {
+        try {
+            mkdirSync(dir, { recursive: true });
+            if (lstatSync(dir).isSymbolicLink()) {
+                return;
+            }
+            const tmp = join(dir, `.tmp.hold.${process.pid}`);
+            // allow(primitive-tiers): this CLI runs from /usr/local/bin with node's builtins alone, where @intentic/base is not installed
+            writeFileSync(tmp, `${start} ${end} ${process.pid}\nwaiting for a person to answer ${command}\n`, { flag: "w", mode: 0o600 });
+            renameSync(tmp, join(dir, `wait.${process.pid}`));
+        } catch {
+            // allow(silent-catch): an unwritable capture leaves the soft timeout counting the hold, as it did before
+        }
+    };
+    put(0);
+    return () => put(uptimeCs() ?? start);
+};
+
 // Raises one ask and exits by how it came back: prints the daemon's sentence, and the need's id when one is open.
 // `follow`, where a command has more to say about what the answer means for it, gives one more line for the answer
 // (the empty string for none).
@@ -142,7 +181,8 @@ export const raise = async (command, ask, flags, follow = () => "") => {
 
 // The same for a route of its own that answers a raised need (`/stack-grants/request`): posts `body` to `path`.
 export const raiseAt = async (command, path, body, follow = () => "") => {
-    const { status, text } = await call(command, "POST", path, JSON.stringify(body));
+    const held = holdRecord(command);
+    const { status, text } = await call(command, "POST", path, JSON.stringify(body)).finally(held);
     if (status < 200 || status >= 300) {
         return die(command, refusalOf(text));
     }

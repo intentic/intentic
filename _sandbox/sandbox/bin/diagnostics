@@ -40,6 +40,11 @@ const USAGE = `diagnostics — what this sandbox's daemon recorded, read-only. A
   diagnostics tools [--conversation <id>]
                                  what each MCP server's tool definitions cost a conversation's latest turn:
                                  tools, chars and estimated tokens by server, heaviest first
+  diagnostics cache [--conversation <id>] [--since <minutes>] [--limit <n>]
+                                 where each conversation's prompt cache broke, from the model requests the
+                                 privacy gateway forwarded: requests that extended the one before, found it
+                                 expired, or changed a block inside it (which one, and the cache writes it
+                                 cost); with --conversation, its newest mutations one by one
   diagnostics restarts [--since <minutes>] [--limit <n>]
                                  the daemon's boots, and why each run before ended (who stopped it, a kill,
                                  an update, memory)
@@ -122,6 +127,7 @@ const QUERIES = {
     },
     restarts: { flags: COMMON },
     tools: { flags: { conversation: ["conversationId", TEXT()] } },
+    cache: { flags: { ...COMMON, conversation: ["conversationId", TEXT()] } },
     slow: { flags: { ...COMMON, source: ["source", TEXT()], op: ["op", TEXT()], "group-by": ["groupBy", TEXT()] } },
     resources: { positional: "field", flags: COMMON },
 };

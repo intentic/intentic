@@ -432,21 +432,35 @@ test("a pkill pattern the command names appears in no argv of its own call, and 
 });
 
 // A call that asked for longer than the CLI's two-minute default used to come back at 110 s anyway (922 times in one
-// week), and its agent then polled the log. A shorter timeout keeps 110, so the CLI's own kill still lands when asked.
+// week), and its agent then polled the log. Since the default came down to 20 s (2026-12-03), a shorter timeout is waited
+// on past its end, so the CLI's own kill still lands when asked instead of an early return handing the command on.
 test("tmux-run waits as long as the call asked for, less a margin, and never past ten minutes", () => {
-    expect([undefined, 30_000, 120_000].map(softTimeoutOf)).toEqual([undefined, undefined, undefined]);
-    expect([121_000, 300_000, 600_000, 3_600_000].map(softTimeoutOf)).toEqual([111, 290, 590, 590]);
+    expect(softTimeoutOf(undefined)).toBeUndefined();
+    expect([1_000, 30_000, 115_000, 120_000].map((ms) => softTimeoutOf(ms))).toEqual([20, 40, 125, 110]);
+    expect([121_000, 300_000, 600_000, 3_600_000].map((ms) => softTimeoutOf(ms))).toEqual([111, 290, 590, 590]);
 });
 
-test("a long call's wait rides beside its line as `soft`; an ordinary call writes none", async () => {
-    const long = await rewritten({ command: "pnpm test", timeout: 300_000 });
-    const dir = dirname((/ -f (\S+) /u.exec(long ?? "")?.[1] ?? "").replaceAll("'", ""));
-    expect(readFileSync(join(dir, "soft"), "utf8")).toBe("290\n");
-    rmSync(dir, { recursive: true, force: true });
-    const plain = await rewritten({ command: "pnpm test" });
-    const plainDir = dirname((/ -f (\S+) /u.exec(plain ?? "")?.[1] ?? "").replaceAll("'", ""));
-    expect(existsSync(join(plainDir, "soft"))).toBe(false);
-    rmSync(plainDir, { recursive: true, force: true });
+// With no progress news to follow an early return (a runtime that takes no words mid-turn, a turn that files no job), the
+// agent would only poll the log, so such a call keeps the 110 s it had before the news.
+test("without progress news a call keeps the 110 s floor it had before", () => {
+    expect(softTimeoutOf(undefined, false)).toBe(110);
+    expect([1_000, 60_000, 120_000].map((ms) => softTimeoutOf(ms, false))).toEqual([110, 110, 110]);
+    expect([300_000, 600_000].map((ms) => softTimeoutOf(ms, false))).toEqual([290, 590]);
+});
+
+test("a long call's wait rides beside its line as `soft`; an ordinary call in a turn that hears news writes none", async () => {
+    const dirOf = (command: string | undefined): string => dirname((/ -f (\S+) /u.exec(command ?? "")?.[1] ?? "").replaceAll("'", ""));
+    const heard = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, { conversationId: "conv-soft-news", profile: {}, conversations: actors, news: () => undefined });
+    const long = dirOf(await rewritten({ command: "pnpm test", timeout: 300_000 }, heard));
+    expect(readFileSync(join(long, "soft"), "utf8")).toBe("290\n");
+    rmSync(long, { recursive: true, force: true });
+    const plain = dirOf(await rewritten({ command: "pnpm test" }, heard));
+    expect(existsSync(join(plain, "soft"))).toBe(false);
+    rmSync(plain, { recursive: true, force: true });
+    // No news to follow an early return: the call keeps the 110 s it had before.
+    const quiet = dirOf(await rewritten({ command: "pnpm test" }));
+    expect(readFileSync(join(quiet, "soft"), "utf8")).toBe("110\n");
+    rmSync(quiet, { recursive: true, force: true });
 });
 
 const postToolUse = (hooks: ReturnType<typeof bashTmuxHooks>, response: unknown) => {
@@ -532,6 +546,23 @@ test("a call that came back at a prompt is told to stop it and run it so it cann
     expect(told).toContain("request_help");
     expect(told).not.toContain("`wait` tool");
     rmSync(dir, { recursive: true, force: true });
+});
+
+// 2026-12-03: where the runtime takes words mid-turn, the job's progress is said into the turn by itself (job-news.ts), so
+// the note says to carry on rather than to wait at once; a seed without news keeps the plain note.
+test("an overrun filed by a turn that hears news starts the job's news and says it will come by itself", async () => {
+    const started: string[] = [];
+    const jobs = { conversationId: "conv-overrun-news", profile: {}, conversations: actors, news: (job: { readonly id: string }) => void started.push(job.id) };
+    const hooks = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, jobs);
+    const { id, dir, told } = await overrun(hooks, "conv-overrun-news", (at) => `--- command still running in tmux window run · output so far: ${at}/out`);
+    expect(started).toEqual([id]);
+    expect(told).toContain("will be said into your turn by itself");
+    expect(told).toContain(`the \`wait\` tool (target "${id}")`);
+    rmSync(dir, { recursive: true, force: true });
+    const quiet = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, { conversationId: "conv-overrun-quiet", profile: {}, conversations: actors });
+    const plain = await overrun(quiet, "conv-overrun-quiet", (at) => `--- command still running in tmux window run · output so far: ${at}/out`);
+    expect(plain.told).not.toContain("by itself");
+    rmSync(plain.dir, { recursive: true, force: true });
 });
 
 // 2026-10-04 and 170 times from 10-02 to 10-26: the agent was told to stop an overrun's job with TaskStop by the sandbox's

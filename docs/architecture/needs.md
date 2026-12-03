@@ -18,7 +18,7 @@ A parked card (plan, question, permission, payment, a per-use credential) holds 
 
 ## The agent's side
 
-Every ask is one CLI call that answers in under 100 seconds, below the shell's 110-second cutoff:
+Every ask is one CLI call that answers in under 100 seconds. The shell hands a call back as a background job after 20 seconds, but a raise records its hold as a queue wait beside the capture (`holdRecord` in [`needs-cli.mjs`](../../_sandbox/sandbox/bin/needs-cli.mjs)), so that clock leaves the person's answer out and the ask comes back as its answer:
 
 | Command | Raises | Met when |
 | --- | --- | --- |

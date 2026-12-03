@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -92,6 +92,8 @@ const daemon = async (): Promise<Daemon> => {
 const TOKEN_DIR = mkdtempSync(join(tmpdir(), "needs-cli-"));
 const TOKEN = join(TOKEN_DIR, "agent.token");
 writeFileSync(TOKEN, "agent-token-for-the-suite\n");
+// Where a command records its hold for tmux-run's soft clock: the suite's own, never the queue of a pane it runs in.
+const QUEUE = join(TOKEN_DIR, "queue");
 
 // `stdin`, when given, is piped into the command and closed: what `… | secrets import NAME --stdin` reads.
 const run = (
@@ -102,7 +104,13 @@ const run = (
 ): Promise<{ code: number | null; stdout: string; stderr: string }> =>
     new Promise((resolve) => {
         const child = spawn(process.execPath.endsWith("bun") ? "node" : process.execPath, [join(BIN, command), ...args], {
-            env: { ...process.env, SANDBOX_PORT: String(port), INTENTIC_AGENT_TOKEN_PATH: TOKEN, INTENTIC_TURN_OWNER: "conv-cli" },
+            env: {
+                ...process.env,
+                SANDBOX_PORT: String(port),
+                INTENTIC_AGENT_TOKEN_PATH: TOKEN,
+                INTENTIC_TURN_OWNER: "conv-cli",
+                INTENTIC_QUEUE_CAPTURE_DIR: QUEUE,
+            },
         });
         if (stdin !== undefined) {
             child.stdin.end(stdin);
@@ -174,6 +182,20 @@ describe("the asking commands speak the needs contract", () => {
         });
         expect(request?.headers["x-intentic-agent"]).toBe("agent-token-for-the-suite");
         expect(request?.headers["x-intentic-conversation"]).toBe("conv-cli");
+    });
+
+    it("a raise records its hold as a finished queue wait, so tmux-run's soft clock leaves the person's answer out", async () => {
+        rmSync(QUEUE, { recursive: true, force: true });
+        server.answer = raised({ state: "met", message: "Connected." });
+        expect((await run(server.port, "capabilities", ["request", "github", "--wait", "5"])).code).toBe(0);
+        const records = readdirSync(QUEUE).filter((name) => name.startsWith("wait."));
+        expect(records).toHaveLength(1);
+        const [times = "", note] = readFileSync(join(QUEUE, records[0] ?? ""), "utf8").split("\n");
+        const [start = 0, end = 0, pid = 0] = times.split(" ").map(Number);
+        expect(records[0]).toBe(`wait.${pid}`);
+        expect(end).toBeGreaterThanOrEqual(start);
+        expect(end).toBeGreaterThan(0);
+        expect(note).toBe("waiting for a person to answer capabilities");
     });
 
     it("capabilities request --reconnect asks for a new credential, and exits 3 while it is still open", async () => {

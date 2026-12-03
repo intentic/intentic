@@ -17,8 +17,8 @@
 #
 # -f hands the command over BY FILE, which is how the agent's hook calls it: `line` is what the pane runs, and beside
 # it `said` is the command as the agent wrote it (the output filter's subject: which cleaners match, which un-cleaned
-# commands deserve a handler), `name` the window's name and, when the call asked for more time than the default,
-# `soft` the seconds to wait before returning early (see the soft timeout below). None of it rides an argv — not this wrapper's, not the
+# commands deserve a handler), `name` the window's name and, when the call named a timeout of its own, `soft` the
+# seconds to wait before returning early (see the soft timeout below). None of it rides an argv — not this wrapper's, not the
 # CLI's shell that starts it, not the pane's — because `pkill -f PATTERN` matches every process's whole command line,
 # and an agent command naming a pattern used to kill its own call through whichever of those carried it. The file's
 # directory is this run's capture dir, owned and removed like one this wrapper made (or the job dir under -b).
@@ -283,6 +283,10 @@ emit() {
     fi
 }
 
+# How much of the capture an early return shows, so the progress news that follows it says only what came after
+# (src/agent/subagents/waiting/job-news.ts). Taken before the read, so a line printed in between is said twice, never lost.
+shown() { wc -c <"$d/out" >"$d/shown" 2>/dev/null; }
+
 # New ACTIVE window (an attached client follows the newest command). This command IS the session's first
 # window when the session doesn't exist yet: a bare `tmux new-session` would leave a shell running in window 0
 # forever, and one never-dying pane makes the daemon read the whole session as `running` for good (paneStates,
@@ -370,14 +374,23 @@ fi
 # $d/out (line above), so once it exists the captured output is complete and flushed — no tail-follow,
 # inotify, or flush-window race. Pane liveness stays only as the kill escape hatch: a user ×-killing the
 # session would otherwise hang this wrapper — and its caller — forever waiting for a status that never comes.
-# Soft timeout for long-running commands (dev servers, watch, tail -f): return early with the output so
-# far and a follow handle instead of hanging until the SDK's Bash timeout kills the pane. The pane (and
-# $d — the runner still tees into it) stays alive; the dead-window prune sweeps it once it exits. Default
-# sits under the SDK's 2-minute Bash timeout; 0 disables (the daemon runner blocks to real completion).
-soft="${INTENTIC_RUN_SOFT_TIMEOUT_S:-110}"
-# A call that asked for a longer timeout (the Bash tool's `timeout`, up to ten minutes) is waited on that long, less a
-# margin, instead of being returned at 110 seconds anyway: the hook writes the figure to `soft` beside the line. Measured
-# 2026-09-26..10-02: 922 commands came back at 110 s, and their agents spent 1,916 more calls polling the log.
+# Soft timeout for long-running commands (a build, a test run, a dev server, tail -f): return early with the output so
+# far and a follow handle instead of holding the agent's turn until the command ends. The pane (and $d — the runner still
+# tees into it) stays alive and the dead-window prune sweeps it once it exits; the daemon files the run as a background
+# job, and while the turn lasts it tells the agent how the job is going by itself (src/agent/subagents/waiting/job-news.ts),
+# so the agent works on or `wait`s rather than polling. 0 disables (the daemon runner blocks to real completion).
+#
+# 20 s, from how long agents' foreground calls ran (2026-11-26..12-03, 21,388 calls naming no timeout of their own): p95
+# 7 s, p98 17 s, p99 33 s; 1.7% ran past 20 s, 0.26% past the 110 s this used to wait. A call newly returned early costs
+# its agent about one `wait` (one model step: p50 4.5 s, p75 8 s after a Bash result) and frees the rest of its run for
+# other work. Across using 25-100% of that freed time and 4.5-16 s per extra call, 20 s lost least against the best
+# threshold of each case (10, 15, 20, 25, 30, 45, 60 and 110 s compared). A turn that hears no news (a runtime that takes no
+# words mid-turn, or one that files no job) keeps 110 s: the hook writes it as `soft` (agent-terminals.ts softTimeoutOf).
+soft="${INTENTIC_RUN_SOFT_TIMEOUT_S:-20}"
+# A call that named its own timeout (the Bash tool's `timeout`, up to ten minutes) is waited on as it asked: the hook writes
+# the figure to `soft` beside the line, a longer one less a margin and a shorter one past it, so the CLI's own kill still
+# ends that command when the agent said. Before the news, 922 commands came back at 110 s anyway in one week
+# (2026-09-26..10-02), and their agents spent 1,916 more calls polling the log.
 case "${callsoft:-}" in '' | *[!0-9]*) ;; *) soft="$callsoft" ;; esac
 case "$soft" in '' | *[!0-9]*) soft=0 ;; *) soft=$((10#$soft)) ;; esac
 # The SDK still caps a foreground call by wall time. Its hook raises that cap and leaves this margin below it.
@@ -435,6 +448,7 @@ queue_clock() {
 while [ ! -f "$d/status" ]; do
     [ -z "$jobdir" ] && queue_clock
     if [ -z "$jobdir" ] && [ -f "$d/input-wait" ]; then
+        shown
         emit running
         printf '\n--- waiting for input: %s\n' "$(head -n 1 "$d/input-wait" 2>/dev/null)"
         [ -n "$queue_note" ] && printf -- '--- %s\n' "$queue_note"
@@ -447,6 +461,7 @@ while [ ! -f "$d/status" ]; do
     if { [ "$soft" -ge 1 ] && [ "$((elapsed_cs - queued_cs))" -ge "$((soft * 100))" ]; } ||
         { [ "$wall" -ge 1 ] && [ "$elapsed_cs" -ge "$((wall * 100))" ]; } ||
         { [ -z "$jobdir" ] && [ -f "$d/release" ]; }; then
+        shown
         emit running
         [ -n "$queue_note" ] && printf '\n--- %s\n' "$queue_note"
         printf '\n--- command still running in tmux window %s · output so far: %s\n' "$name" "$d/out"

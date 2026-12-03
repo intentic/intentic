@@ -35,6 +35,7 @@ const FACTS: ChildPreambleFacts = {
     parentId: PARENT,
     memory: { kept: ["AGENTS.md"], notGiven: ["game/AGENTS.md"] },
     claudeMd: false,
+    planMode: false,
     landing: "parent",
     artifacts: ARTIFACTS,
     siblings: [
@@ -56,6 +57,7 @@ describe("the note's text", () => {
                 "",
                 "You are `sub-kid`, a subagent of `conv-lead`. The sandbox adds this note to every subagent's first message; your parent wrote only the task.",
                 "",
+                '- Who reads you: your parent, not a person. It briefed this task, answers your question card and reads your final report, so where your instructions say "the user", read your parent. Decide what you can yourself and ask it only what is genuinely its call. The paragraphs on redirecting a person\'s message and on keeping a rule the owner states do not apply: your brief is your parent\'s words.',
                 "- Instructions: `AGENTS.md` is already in your instructions: do not read it again. Not in your instructions, so read a repository's own before you change it: `game/AGENTS.md`.",
                 "- Your work: do not commit or push. When your turn ends, the sandbox brings your changes into your parent's checkout, uncommitted; any that clash with your parent's edits wait on your branch for your parent to merge.",
                 `- Artifacts (screenshots, logs, probe scripts) go in \`${ARTIFACTS}/\`, never in a repository.`,
@@ -74,8 +76,19 @@ describe("the note's text", () => {
                 "- Report: your final message is what your parent reads, in a few lines: what changed, checks run and their results, decisions the task left open, what you did not verify.",
             ].join("\n"),
         );
-        // 350 until 2026-12-01, when the tests line (19 words) asked for tests in proportion to the change.
-        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(366);
+        // 350 until 2026-12-01, when the tests line (19 words) asked for tests in proportion to the change; 366 until
+        // 2026-12-03, when who reads a child moved here from its system prompt, so a child's prompt is its parent's.
+        expect(words(childPreambleText(FACTS))).toBeLessThanOrEqual(436);
+    });
+
+    // What the guidance said to a child in place of its paragraphs for a person until 2026-12-03 (child-prompt-parity.test.ts):
+    // those paragraphs now stay in its system prompt, its parent's word for word, and this line says who they mean.
+    it("tells a child its parent answers it, and a Claude Code child not to plan", () => {
+        expect(childPreambleText(FACTS)).toContain("your parent, not a person. It briefed this task, answers your question card and reads your final report");
+        expect(childPreambleText(FACTS)).not.toContain("plan mode");
+        expect(childPreambleText({ ...FACTS, planMode: true })).toContain(
+            "what is genuinely its call. Do not enter plan mode: a plan's approval waits for the owner, not your parent. The paragraphs",
+        );
     });
 
     // 2026-11-30: children told of a folder wrote evidence files for coding items nobody asked to see. The guidance every

@@ -27,6 +27,8 @@ import { LITERAL_SLASH_NOTE } from "../../prompt/turn-preamble.js";
 import { releasingMounts } from "../../tools/turn-mounts.js";
 import { turnToolsOf, type TurnToolsDeps } from "../../tools/turn-tools.js";
 import { opt } from "../../../opt.js";
+import { jobNewsStarter } from "../../subagents/waiting/job-news.js";
+import type { BackgroundJobSeed } from "../../tools/jobs/background-jobs.js";
 import { agentMounts } from "./agent-mounts.js";
 import { skillsOutOfReach } from "./withheld-tools.js";
 import { harnessHooks, type HarnessHooksDeps } from "./harness-hooks.js";
@@ -220,6 +222,20 @@ const mountedFlags = (sdkServers: ReturnType<typeof harnessServers>): Pick<TurnT
     ...opt("watch", sdkServers["watch"] === undefined ? false : undefined),
 });
 
+// A `run_in_background` job outlives this turn, so its completion is delivered to a conversation rather than to the process
+// that started it; the same profile the watch takes, for the same reason. A call filed as a job when it ran past its soft
+// timeout is told about to this turn as it goes, where the runtime takes words mid-turn (job-news.ts).
+const jobSeedOf = (deps: HarnessPlanDeps, input: RoutedAgentTurn): BackgroundJobSeed | undefined =>
+    input.conversationId === undefined
+        ? undefined
+        : {
+              historyRoot: deps.config.historyRoot,
+              conversationId: input.conversationId,
+              profile: profileOf(input),
+              conversations: deps.conversations,
+              ...opt("news", jobNewsStarter(deps.conversations, input)),
+          };
+
 export const planHarnessTurn = async (
     deps: HarnessPlanDeps,
     input: RoutedAgentTurn,
@@ -308,11 +324,7 @@ export const planHarnessTurn = async (
                 // At `turn.ending` only what a repository declared runs: an owner's rule left standing there from before
                 // the moment came back stays inert (repo-checks.ts's declaredChecks).
                 ...harnessHooks(deps, context, standing(settings.rules, "file.edited"), declaredChecks(standing(settings.rules, "turn.ending"))),
-                // A `run_in_background` job outlives this turn, so its completion is delivered to a conversation rather
-                // than to the process that started it; the same profile the watch takes, for the same reason.
-                ...(input.conversationId === undefined
-                    ? {}
-                    : { backgroundJobs: { historyRoot: deps.config.historyRoot, conversationId: input.conversationId, profile: profileOf(input), conversations: deps.conversations } }),
+                ...opt("backgroundJobs", jobSeedOf(deps, input)),
             },
         },
         resolved.credentials.account,

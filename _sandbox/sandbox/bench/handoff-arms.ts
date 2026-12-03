@@ -1,6 +1,11 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { zstdDecompressSync } from "node:zlib";
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { withRuntimeHistory } from "../src/sessions/vocabulary/runtime-history.js";
+import { FROZEN } from "../src/sessions/session-freeze.js";
+import { statePath } from "../src/state-paths.js";
 
 /* WHAT A CONTINUING SESSION IS HANDED AT A CUT, ONE BUILDER PER ARM.
 
@@ -42,8 +47,33 @@ interface Entry {
     readonly [key: string]: unknown;
 }
 
+/* ---------- the corpus: the sandbox's own Claude Code sessions ---------- */
+
+const SESSIONS = process.env["HANDOFF_SESSIONS"] ?? statePath(WORKSPACE_ROOT, ".intentic/records/sessions/claude/", "projects");
+
+// Session files at least `minBytes` long, largest first. `frozen` adds the ones the cold-session sweep compressed
+// (sessions/session-freeze.ts), measured by their compressed size, which runs about a third of the session's.
+export const sessionFiles = (minBytes: number, options: { readonly frozen?: boolean } = {}): { file: string; bytes: number }[] => {
+    const found: { file: string; bytes: number }[] = [];
+    for (const dir of readdirSync(SESSIONS)) {
+        const path = join(SESSIONS, dir);
+        if (!statSync(path).isDirectory()) {
+            continue;
+        }
+        for (const name of readdirSync(path)) {
+            if (name.endsWith(".jsonl") || (options.frozen === true && name.endsWith(`.jsonl${FROZEN}`))) {
+                const bytes = statSync(join(path, name)).size;
+                if (bytes >= minBytes) {
+                    found.push({ file: join(path, name), bytes });
+                }
+            }
+        }
+    }
+    return found.toSorted((a, b) => b.bytes - a.bytes);
+};
+
 export const loadSession = (file: string): SessionLine[] =>
-    readFileSync(file, "utf8")
+    (file.endsWith(FROZEN) ? zstdDecompressSync(readFileSync(file)).toString("utf8") : readFileSync(file, "utf8"))
         .split("\n")
         .filter((raw) => raw !== "")
         .map((raw) => {
