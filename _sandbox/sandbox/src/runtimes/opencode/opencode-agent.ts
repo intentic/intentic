@@ -528,6 +528,7 @@ async function* runOpenCodeTurn(
     let family: ReturnType<typeof sessionFamily> | undefined;
     let route: ShellRoute | undefined;
     const progress = turnProgress();
+    let unwatchAbort = (): void => {};
     let stopListening = (): void => {};
     let detachRelay = (): void => {};
     let unmount = async (): Promise<void> => {};
@@ -546,7 +547,7 @@ async function* runOpenCodeTurn(
         const queue = turnQueue();
         // whenAborted also handles a signal aborted before the session id existed. The queue is woken too: a turn waiting
         // on a background shell has no execution for OpenCode to say it interrupted, so nothing else would end the wait.
-        whenAborted(turn.signal, () => {
+        unwatchAbort = whenAborted(turn.signal, () => {
             stopping = interrupt(c, sessionId);
             queue.lose(new Error("The turn was stopped."));
         });
@@ -595,6 +596,7 @@ async function* runOpenCodeTurn(
             outsideName: mcpToolNameOf(mounts),
         });
     } finally {
+        unwatchAbort();
         // A turn that ended any other way than settling still closes its steering, so a later message is the next turn.
         await steering?.close();
         stopListening();

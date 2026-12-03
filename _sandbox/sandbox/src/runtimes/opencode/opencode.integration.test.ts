@@ -2,7 +2,7 @@ import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import type { CredentialEntry, OpenCodeClient, OpenCodeEvent } from "@opencode/client";
+import type { CredentialEntry, OpenCodeClient, OpenCodeEvent, ServerInfo } from "@opencode/client";
 import { eventSubscription } from "./testing/opencode-events.testing.js";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
 import { unstubbed } from "@intentic/testing";
@@ -49,6 +49,38 @@ const scratch = async (): Promise<{ xdg: string; dir: string }> => {
     await mkdir(dir, { recursive: true });
     return { xdg, dir };
 };
+
+test("the private client closes each RPC connection while the event stream stays open", async () => {
+    const { xdg } = await scratch();
+    const connections: (string | null)[] = [];
+    const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+            if (new URL(request.url).pathname === "/api/event") {
+                const connected: OpenCodeEvent = { id: "evt_connected", type: "server.connected", data: {} };
+                const stream = new ReadableStream({
+                    start: (output) => output.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(connected)}\n\n`)),
+                });
+                return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+            }
+            connections.push(request.headers.get("connection"));
+            return Response.json({ version: "fixture", pid: process.pid, urls: [new URL(request.url).origin], paths: { tmp: tmpdir() } } satisfies ServerInfo);
+        },
+    });
+    const service = createOpenCodeService(xdg, {
+        spawnServer: async () => ({ url: server.url.href, headers: {}, process: undefined, close: () => {}, onExit: () => {} }),
+    });
+    try {
+        const client = await service.client();
+        await client.server.info();
+        await client.server.info();
+        expect(connections).toEqual(["close", "close"]);
+    } finally {
+        await service.stop();
+        await server.stop(true);
+    }
+});
 
 interface Row {
     readonly id: string;

@@ -1398,6 +1398,17 @@ test("a stopped turn ends quietly, its session told to stop, whatever the stream
     expect(fake.leases.released).toBe(1);
 });
 
+test("aborting a finished turn's signal sends no interrupt to its session", async () => {
+    const finished = succeeded("s1");
+    const fake = fakeOpenCode({ replies: [[finished]] });
+    const controller = new AbortController();
+    const run = createOpenCodeRunner(fake.openCode);
+
+    expect(await drain(run({ ...runnerTurn, signal: controller.signal }))).toEqual([ran("s1"), finished]);
+    controller.abort();
+    expect(fake.calls.interrupt).toEqual([]);
+});
+
 test("OpenCode interrupting a turn this turn did not stop is a failure that names why", async () => {
     const fake = fakeOpenCode({ replies: [[started("s1"), textDelta("s1", "Working."), interrupted("s1", "shutdown")]] });
 

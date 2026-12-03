@@ -274,7 +274,9 @@ export const createOpenCodeService = (
         routes,
         fetchImpl = fetch,
         spawnServer = spawnOpencodeServe,
-        makeClient = ({ url, headers }) => OpenCode.make({ baseUrl: url, headers }),
+        // OpenCode expires idle HTTP connections. A fresh loopback connection keeps the next RPC from racing the
+        // closure of a pooled socket. The event stream keeps its connection until the stream ends.
+        makeClient = ({ url, headers }) => OpenCode.make({ baseUrl: url, headers: { ...headers, connection: "close" } }),
         alive = processAlive,
         idleStopMs = OPENCODE_IDLE_STOP_MS,
     } = options;
