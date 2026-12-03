@@ -1,16 +1,52 @@
 #!/usr/bin/env bash
-# The Run view's `os` target (.intentic/run.json): view.sh's VM as a run on a computer, so Run boots it, the run's log is
-# its serial console, and Stop shuts it down cleanly. Arguments go to `view.sh up` (--image, --size, --fresh, ...).
+# The Run view's `os` and `os-stable` targets (.intentic/run.json): view.sh's VM as a run on a computer, so Run boots
+# it, the run's log is its serial console, and Stop shuts it down cleanly. Arguments go to `view.sh up` (--image,
+# --size, --fresh, ...).
+#
+# FROM THE CHECKOUT (`os`): the target's build made the desktop app's .rpm and `ic` in the sandbox from the checkout,
+# and the run carried them here beside the image's own files (the Containerfiles, rootfs, build.sh, disk.sh). This
+# builds both editions from them with build.sh on this computer's engine, under local tags no registry holds, and boots
+# that: the session, the app and `ic` are the checkout's. The page the app opens is still app.intentic.dev, which only
+# a release moves. Without those files (`os-stable`) it boots view.sh's default, the published :stable.
 #
 # The VM's disk and overlay stay in OS_VIEW_OUT (default ~/.local/state/intentic-os-view), outside the run's own folder,
 # which each new build replaces: a fresh folder would make the disk again (minutes) and lose what was done in the VM.
-# A shell on the computer drives the same VM with `bash view.sh shot|type|key|click|ssh --out "$OS_VIEW_OUT"`.
+# A new image makes the disk again anyway, so a checkout build that changed anything starts the VM afresh (a pairing
+# included). A shell on the computer drives the same VM with `bash view.sh shot|type|key|click|ssh --out "$OS_VIEW_OUT"`.
+# OS_VIEW_NAME names the runner container (view.sh's --name, default intentic-os-view): with an OS_VIEW_OUT of its own,
+# a second VM beside the first.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${OS_VIEW_OUT:-${XDG_STATE_HOME:-$HOME/.local/state}/intentic-os-view}"
 mkdir -p "$OUT"
 
-view() { bash "$HERE/view.sh" "$@" --out "$OUT"; }
+NAME="${OS_VIEW_NAME:-intentic-os-view}"
+
+view() { bash "$HERE/view.sh" "$@" --out "$OUT" --name "$NAME"; }
+
+# Local tags, never pushed: `checkout` as the channel too, so the image's release.json names no channel a machine follows.
+CHECKOUT_SERVER=localhost/intentic-os-view/os:checkout
+CHECKOUT_DESKTOP=localhost/intentic-os-view/os-desktop:checkout
+if [ -f "$HERE/app.rpm" ] && [ -f "$HERE/ic" ] && [ -f "$HERE/Containerfile.desktop" ]; then
+    ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podman)}"
+    read -r -a ENGINE_CMD <<< "$ENGINE"
+    # The images this replaces, removed once nothing tags them, so a run a day does not leave gigabytes behind.
+    old=()
+    for tag in "$CHECKOUT_SERVER" "$CHECKOUT_DESKTOP"; do
+        id="$("${ENGINE_CMD[@]}" image inspect -f '{{.Id}}' "$tag" 2>/dev/null)" && old+=("$id")
+    done
+    echo "view-run: building Intentic OS from the checkout (its app .rpm and ic were built in the sandbox)"
+    bash "$HERE/build.sh" --edition server --channel checkout --ic "$HERE/ic" --tag "$CHECKOUT_SERVER" || exit 1
+    bash "$HERE/build.sh" --edition desktop --channel checkout --base "$CHECKOUT_SERVER" --app-rpm "$HERE/app.rpm" \
+        --tag "$CHECKOUT_DESKTOP" || exit 1
+    # Only an image the build left untagged: an unchanged build kept its id, and that one is the image to boot.
+    for id in "${old[@]}"; do
+        if [ "$("${ENGINE_CMD[@]}" image inspect -f '{{len .RepoTags}}' "$id" 2>/dev/null)" = 0 ]; then
+            "${ENGINE_CMD[@]}" image rm "$id" >/dev/null 2>&1 || true
+        fi
+    done
+    set -- --image "$CHECKOUT_DESKTOP" "$@"
+fi
 
 # A Stop is a SIGTERM (forced once the target's stopGraceSeconds pass): power the VM off, so its overlay is consistent.
 stopping=0
@@ -35,7 +71,7 @@ while view display >/dev/null 2>&1; do
     if [ "$noted" = 0 ] && grep -aq 'login: ' "$OUT/serial.log" 2>/dev/null; then
         noted=1
         printf '\nview-run: that login prompt is the serial console, which takes no login (no passwords in the image, and this log takes no typing).\n'
-        printf "view-run: use the VM as this computer's screen in the editor (Devices); a root shell in it: bash %s ssh --out %s\n" "$HERE/view.sh" "$OUT"
+        printf "view-run: use the VM as this computer's screen in the editor (Devices); a root shell in it: bash %s ssh --out %s --name %s\n" "$HERE/view.sh" "$OUT" "$NAME"
     fi
     sleep 5 &
     wait $! 2>/dev/null

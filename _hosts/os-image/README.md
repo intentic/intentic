@@ -178,9 +178,15 @@ bash _hosts/os-image/view.sh ssh journalctl -b -u greetd
 bash _hosts/os-image/view.sh down
 ```
 
-- **The editor's Run view starts it too.** The `os` target in the repository's `.intentic/run.json` carries
-  [view-run.sh](view-run.sh) and view.sh to a computer (z440 unless another is picked) and runs `view.sh up` there; the
-  run's log follows the VM's serial console, and Stop powers it off with `view.sh down`. The boot ends on the serial
+- **The editor's Run view starts it too, built from the checkout.** The `os` target in the repository's
+  `.intentic/run.json` builds the desktop app's `.rpm` and `ic` in the sandbox from the checkout
+  (`build-desktop.sh 0.0.0 --linux-only`), carries them to a computer (z440 unless another is picked) with
+  [view-run.sh](view-run.sh), view.sh, build.sh, disk.sh and the image's own files, and there build.sh makes both
+  editions under local tags (`localhost/intentic-os-view/os-desktop:checkout`, channel `checkout`, never pushed) and
+  `view.sh up --image` boots them. So the session, the app and `ic` are the checkout's; the page the app opens is still
+  app.intentic.dev, which only a release moves. A build that changed the image makes the disk again, so the VM starts
+  afresh and asks to be paired again. `os-stable` carries the scripts alone and boots the published `:stable`. Either
+  way the run's log follows the VM's serial console, and Stop powers it off with `view.sh down`. The boot ends on the serial
   getty's `login:` prompt, which takes no login (the image has no passwords, and the log takes no typing), so the run
   adds a line after it pointing to Devices. Its disk and overlay stay in
   `~/.local/state/intentic-os-view` on that computer (`OS_VIEW_OUT`), since each run's own folder is new, so to drive

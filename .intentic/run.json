@@ -36,7 +36,28 @@
         },
         {
             "name": "os",
-            "description": "Intentic OS (desktop edition, :stable) in a VM on the computer: its screen is that computer's screen in Devices, the log is its serial console, Stop powers it off. Needs /dev/kvm and Docker.",
+            "description": "Intentic OS built from this checkout in a VM on the computer: the desktop app's .rpm and ic are built here, both editions on the computer, then it boots; a changed build starts the VM afresh. The app's page is still app.intentic.dev. Needs /dev/kvm and Docker.",
+            "device": "z440",
+            "build": "bash _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only",
+            "artifact": {
+                "view-run.sh": "_hosts/os-image/view-run.sh",
+                "view.sh": "_hosts/os-image/view.sh",
+                "view-qmp.py": "_hosts/os-image/view-qmp.py",
+                "disk.sh": "_hosts/os-image/disk.sh",
+                "build.sh": "_hosts/os-image/build.sh",
+                "Containerfile": "_hosts/os-image/Containerfile",
+                "Containerfile.desktop": "_hosts/os-image/Containerfile.desktop",
+                "rootfs": "_hosts/os-image/rootfs",
+                "desktop/rootfs": "_hosts/os-image/desktop/rootfs",
+                "ic": "_editor/desktop-app/src-tauri/binaries/intentic-ic-x86_64-unknown-linux-gnu",
+                "app.rpm": "_editor/desktop-app/dist-bin/Intentic-0.0.0-x86_64.rpm"
+            },
+            "program": "view-run.sh",
+            "stopGraceSeconds": 120
+        },
+        {
+            "name": "os-stable",
+            "description": "Intentic OS as released (desktop edition, :stable from the registry) in a VM on the computer: its screen is that computer's screen in Devices, the log is its serial console, Stop powers it off. Needs /dev/kvm and Docker.",
             "device": "z440",
             "artifact": {
                 "view-run.sh": "_hosts/os-image/view-run.sh",

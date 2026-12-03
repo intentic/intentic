@@ -49,9 +49,11 @@ else
     STORE_VOLUME="${OS_PODMAN_STORE:-intentic-os-podman-store}"
     docker volume create "$STORE_VOLUME" >/dev/null
     echo "disk.sh: copying $IMAGE into the podman store ($STORE_VOLUME)"
+    # Then the images that load left untagged go: a tag rebuilt run after run (view-run.sh's checkout build) would
+    # otherwise keep every earlier build of it in the volume, a few GB each.
     docker save "$IMAGE" | docker run --rm -i --privileged \
         -v "$STORE_VOLUME:/var/lib/containers" \
-        --entrypoint podman "$IMAGE" load
+        --entrypoint sh "$IMAGE" -c 'podman load && podman image prune -f >/dev/null'
     # Mounted where bootc-image-builder looks, exactly: it checks that path itself, not a parent of it.
     store=(--mount "type=volume,src=$STORE_VOLUME,dst=/var/lib/containers/storage,volume-subpath=storage")
     # The host's cgroup namespace: in a private one on a cgroup v2 host, the podman inside cannot enable the pids
