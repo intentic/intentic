@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import type { S2sCardOffer } from "@intentic/sandbox-contract/schemas/s2s";
 import { Icon, vTooltip } from "@intentic/ui";
-import { activeLocale, useT } from "@intentic/ui/i18n";
+import { useT } from "@intentic/ui/i18n";
+import { languageName } from "../../models/messages/directory";
 import { GRANT_ICONS, grantWord } from "../../models/messages/grantWords";
 
 // WHAT A DIRECTORY CARD SAYS under its name and address: the sandbox's description in its own words (line breaks kept,
 // folded to three lines), the keywords it is found by, the languages it answers in and what it may grant a stranger it
-// accepts. The same body under a search hit (DirectoryResults) and in the Identity section's preview of this sandbox's
-// own card (ListingRows), so the owner sees what a searcher will. What it offers is drawn with each grant's own glyph,
+// accepts. The body under a search hit (DirectoryResults); this sandbox's own card is its Profile in Settings ▸ Messages,
+// edited where it is read (ProfileCard). What it offers is drawn with each grant's own glyph,
 // the one the owner ticked it by (GrantFace), and a language code names its language on hover.
 
 defineProps<{
@@ -18,15 +19,6 @@ defineProps<{
 }>();
 
 const t = useT();
-
-// "pl" as the reader's own word for it ("Polish", "polski"); a tag Intl cannot name is left as it is.
-const languageName = (tag: string): string => {
-    try {
-        return new Intl.DisplayNames([activeLocale.value], { type: `language` }).of(tag) ?? tag;
-    } catch {
-        return tag;
-    }
-};
 </script>
 
 <template>

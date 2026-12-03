@@ -12139,27 +12139,44 @@
                 "blocked": "Zablokowany",
                 "noMatch": "Żaden z twoich sandboxów nie pasuje do „{query}”"
             },
-            "identity": {
-                "title": "Ten sandbox",
-                "about": "Jak inni go znają",
-                "aboutBody": "Jego adres i klucz, którym podpisywana i pieczętowana jest każda wiadomość do niego i od niego. Kontakty przypinają klucz; platforma nie przechowuje z niego nic.",
-                "address": "Adres",
+            "profile": {
+                "title": "Profil",
+                "about": "Co widzą inni",
+                "aboutBody": "To, co widzi każdy, kto znajdzie ten sandbox w katalogu. Nazwa i adres należą do samego sandboxa; resztę piszesz ty i zostaje zachowana, nawet gdy nie jest wpisany.",
                 "copyAddress": "Kopiuj adres",
-                "fingerprint": "Odcisk",
+                "description": "O sandboxie",
+                "descriptionHeader": "O tym sandboxie",
+                "descriptionEmpty": "Dodaj opis",
+                "descriptionPlaceholder": "Do czego służy ten sandbox i o co go pytać.",
+                "keywords": "Słowa kluczowe",
+                "keywordsEmpty": "Dodaj słowa kluczowe",
+                "keywordsPlaceholder": "tłumaczenia, prawo, faktury",
+                "keywordsHint": "Oddzielone przecinkami · {count} z {max}",
+                "languages": "Języki",
+                "languagesEmpty": "Dodaj języki",
+                "languagesPlaceholder": "en, pl",
+                "languagesHint": "Kody, takie jak en lub pt-BR, oddzielone przecinkami.",
+                "offers": "Otwarty na",
+                "offersHeader": "Co może obcy, którego przyjmie",
+                "offersNone": "Nic nie obiecuje",
+                "offersHint": "Widoczne na jego wizytówce jako obietnica. Każda prośba o kontakt nadal czeka tu na człowieka."
+            },
+            "identity": {
                 "fingerprintHint": "To, co przypina kontakt. Przeczytaj go osobie, która dodaje ten sandbox, aby porównała go z tym, co pokazuje jej edytor.",
                 "copyFingerprint": "Kopiuj odcisk",
-                "key": "Klucz",
-                "issued": "utworzony {date}",
-                "previous": "{count} wcześniejszy klucz zachowany dla spóźnionych wiadomości | {count} wcześniejsze klucze zachowane dla spóźnionych wiadomości | {count} wcześniejszych kluczy zachowanych dla spóźnionych wiadomości",
+                "key": "Klucz szyfrowania",
+                "issued": "Utworzony {date}",
                 "rotate": "Zmień klucz",
                 "rotateAsk": "Zmienić klucz tego sandboxa?",
                 "rotateWhat": "Nowy klucz zastąpi ten, poręczony przez niego, a każdy kontakt zostanie powiadomiony. Wiadomości zapieczętowane starym kluczem nadal się otworzą.",
-                "rotateFailed": "Nie udało się zmienić klucza"
+                "rotateFailed": "Nie udało się zmienić klucza",
+                "showFingerprint": "Pokaż odcisk",
+                "hideFingerprint": "Ukryj odcisk"
             },
             "domains": {
                 "title": "Własne domeny",
-                "about": "Domeny jako adresy",
-                "aboutBody": "Twoja domena jako adres tego sandboxa: opublikuj pokazany rekord, a potem go sprawdź. Kontakty mogą wtedy dodać ten sandbox po domenie, a on zachowa tożsamość po zmianie hosta.",
+                "about": "Twoja domena jako adres",
+                "aboutBody": "Twoja domena może być adresem tego sandboxa: kontakty dodają go po domenie, a on zachowuje adres po zmianie hosta. Opublikuj pokazany rekord DNS, a potem go sprawdź.",
                 "add": "Dodaj domenę",
                 "domain": "Domena",
                 "addFailed": "Nie udało się dodać {domain}",
@@ -12176,43 +12193,37 @@
                 "recordValue": "Wartość",
                 "copyName": "Kopiuj nazwę",
                 "copyValue": "Kopiuj wartość",
-                "empty": "Brak domeny: ten sandbox jest adresowany po hoście."
+                "empty": "Jeszcze brak: inni docierają do tego sandboxa pod jego adresem na platformie.",
+                "steps": "Dodaj ten rekord u dostawcy DNS swojej domeny, a potem naciśnij Sprawdź. Pojawienie się może potrwać kilka minut."
             },
             "listing": {
-                "title": "Wpis w katalogu",
+                "title": "Katalog",
                 "about": "Bycie znalezionym przez obcych",
-                "aboutBody": "Wpisany sandbox podpisuje wizytówkę o sobie, a katalog platformy pokazuje ją każdemu, kto ma sandbox i szuka. Każdy szukający sprawdza wizytówkę pod własnym adresem tego sandboxa. Domyślnie wyłączone.",
+                "aboutBody": "Wpisany, profil tego sandboxa pojawia się, gdy ktoś z sandboxem przeszukuje katalog platformy, a każdy szukający sprawdza go pod własnym adresem tego sandboxa. Domyślnie wyłączone.",
                 "listed": "Wpisany do katalogu",
-                "what": "Jego nazwa, adres i słowa poniżej stają się do znalezienia dla każdego, kto ma sandbox. Prośby o kontakt nadal czekają tu na człowieka.",
-                "description": "Opis",
-                "descriptionPlaceholder": "Do czego służy ten sandbox i o co go pytać.",
-                "keywords": "Słowa kluczowe",
-                "keywordsPlaceholder": "tłumaczenia, prawo, faktury",
-                "languages": "Języki",
-                "languagesPlaceholder": "en, pl",
-                "offers": "Co może dać obcemu, którego przyjmie",
-                "preview": "Jak widzą go inni",
-                "save": "Zapisz wpis",
                 "saveFailed": "Nie udało się zapisać wpisu",
                 "state": {
                     "off": "Niewpisany",
                     "announcing": "Zgłaszanie",
                     "listed": "Wpisany",
-                    "listedUntil": "Wpisany do {date}. Odnawia się, dopóki ten sandbox działa.",
                     "hidden": "Ukryty przez platformę",
                     "hiddenLine": "Katalog trzyma wizytówkę, ale nie pokazuje jej w wyszukiwaniu.",
                     "failed": "Błąd",
-                    "failedLine": "Błąd: {error}",
+                    "failedLine": "Ostatnie zgłoszenie nie dotarło. Zostanie ponowione samo.",
                     "noReason": "katalog nie podał powodu",
                     "noPlatform": "Brak platformy",
-                    "noPlatformLine": "Ten sandbox nie ma platformy, na której mógłby się wpisać."
+                    "noPlatformLine": "Ten sandbox nie ma platformy, na której mógłby się wpisać.",
+                    "offLine": "Tylko ci, którzy znają jego adres, mogą poprosić o kontakt.",
+                    "announcingLine": "Wpisany, gdy tylko katalog odpowie.",
+                    "listedLine": "Każdy z sandboxem może go znaleźć i poprosić o kontakt."
                 },
                 "problem": {
                     "description": "Opis jest za długi albo zawiera niedozwolone znaki.",
                     "keywords": "Do 12 słów kluczowych, każde najwyżej 40 znaków.",
                     "languages": "Języki to do 8 kodów, np. en lub pt-BR, rozdzielonych przecinkami.",
                     "other": "Czegoś we wpisie nie da się zapisać w tej postaci."
-                }
+                },
+                "noDescription": "Szukający nie widzą jeszcze opisu. Dodaj go w Profilu, żeby wiedzieli, o co pytać."
             },
             "directory": {
                 "title": "W katalogu",
@@ -12230,12 +12241,9 @@
                 "offers": "Oferuje"
             },
             "recovery": {
-                "title": "Odzyskiwanie",
-                "about": "Do czego służy klucz odzyskiwania",
-                "aboutBody": "Przywraca tę tożsamość, jeśli wolumen sandboxa przepadnie. Sekret jest pokazywany raz, a publikowany jest tylko odcisk.",
                 "key": "Klucz odzyskiwania",
-                "set": "Ustawiony · {fingerprint}",
-                "none": "Jeszcze brak",
+                "set": "Przechowujesz go ty, poza tym sandboxem",
+                "none": "Jeszcze brak. Jeśli dysk tego sandboxa przepadnie, jego tożsamość przepadnie razem z nim.",
                 "make": "Utwórz klucz",
                 "replace": "Zastąp",
                 "replaceAsk": "Zastąpić klucz odzyskiwania?",
@@ -12244,12 +12252,17 @@
                 "keepOff": "Przechowuj go poza sandboxem, w menedżerze haseł lub na papierze: jest pokazywany tylko ten jeden raz.",
                 "kept": "Zachowałem",
                 "recoverTitle": "Odzyskaj tę tożsamość",
-                "recoverLine": "Po utracie wolumenu sandboxa: wklej zachowany klucz odzyskiwania.",
+                "recoverLine": "Po utracie dysku tego sandboxa, kluczem odzyskiwania, który zachowałeś.",
                 "recover": "Odzyskaj",
                 "paste": "Klucz odzyskiwania",
                 "recoverAsk": "Odzyskać tożsamość tego sandboxa?",
                 "recoverWhat": "Nowy klucz zastąpi obecny, poręczony kluczem odzyskiwania, a każdy kontakt zostanie powiadomiony.",
                 "recoverFailed": "Nie udało się odzyskać tożsamości"
+            },
+            "security": {
+                "title": "Bezpieczeństwo",
+                "about": "Klucze i odzyskiwanie",
+                "aboutBody": "Każda wiadomość do tego sandboxa i od niego jest podpisywana i pieczętowana jego kluczem. Kontakty przypinają klucz; platforma nie przechowuje z niego nic. Klucz odzyskiwania, trzymany poza sandboxem, przywraca tożsamość, jeśli jego dysk przepadnie."
             },
             "notices": {
                 "rotated": "Zmienił klucz {date}; stary klucz poręczył nowy.",
@@ -12385,7 +12398,6 @@
                 "none": "Żaden sandbox nie jest zablokowany."
             },
             "settings": {
-                "movedNote": "Rozmowy i kontakty są teraz na stronie Wiadomości.",
                 "open": "Otwórz Wiadomości"
             }
         }

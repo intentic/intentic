@@ -71,8 +71,9 @@ export const S2sDirectoryCardSchema = z
     .describe("A sandbox's signed word about itself for a directory: who it is, what it is for, and where to reach it.");
 export type S2sDirectoryCard = z.infer<z.ZodObject<typeof cardFields>>;
 
-/* THE LISTING, as the Identity section edits it (GET and PUT /s2s/me/listing): whether this sandbox is listed and what
-   its card says. The name and the address come from the identity document, so they are not edited here. */
+/* THE LISTING, as Settings ▸ Messages edits it (GET and PUT /s2s/me/listing): whether this sandbox is listed (its
+   Directory switch) and what its card says (its Profile's words, kept while unlisted). The name and the address come
+   from the identity document, so they are not edited here. */
 
 export const S2sListingSchema = z
     .object({

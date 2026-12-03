@@ -7,9 +7,10 @@ import { ref } from "vue";
 import { useMessagesApi } from "../../../../models/messages/messagesApi";
 import { useIdentityWrite } from "./useIdentityWrite";
 
-// OWN DOMAINS: a domain the owner controls, as this sandbox's address. Each shows the exact TXT record to publish, its
-// name and its value copied apart, until a check finds it; the daemon checks daily too, and lists the domain in its
-// document only while the record matches. Check asks now; Remove lets the domain go.
+// CUSTOM DOMAINS: a domain the owner controls, as this sandbox's address. One waiting for its record says what to publish
+// at the domain's DNS provider, the record's name and value each copied apart, with Check as the way forward; the daemon
+// checks daily too, and lists the domain in its document only while the record matches. A verified one is its name and
+// when it was last checked, with Remove to let it go.
 
 defineProps<{ domains: readonly S2sDomainClaim[] }>();
 
@@ -68,7 +69,7 @@ const lineOf = (claim: S2sDomainClaim): string => {
             </form>
         </RowNote>
 
-        <Row v-for="claim in domains" :key="claim.domain" icon="globe" :title="claim.domain" :description="lineOf(claim)" :data-domain="claim.domain">
+        <Row v-for="claim in domains" :key="claim.domain" :title="claim.domain" :description="lineOf(claim)" :data-domain="claim.domain">
             <template #meta>
                 <StatusBadge
                     :variant="claim.verified ? `success` : `warning`"
@@ -79,9 +80,10 @@ const lineOf = (claim: S2sDomainClaim): string => {
             </template>
             <template #control>
                 <Button
+                    v-if="!claim.verified"
                     :label="t(`sandbox.messages.domains.check`)"
                     size="small"
-                    :tier="claim.verified ? `boring` : `accent`"
+                    tier="accent"
                     :loading="busy === `check:${claim.domain}`"
                     :disabled="busy !== undefined"
                     @click="check(claim)"
@@ -90,16 +92,19 @@ const lineOf = (claim: S2sDomainClaim): string => {
             </template>
             <!-- The record to publish, until it is found: its name and value each copied apart, as a DNS form asks for them. -->
             <template v-if="!claim.verified" #below>
-                <dl class="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 rounded-lg bg-canvas p-3 text-xs">
-                    <dt class="text-subtle">{{ t(`sandbox.messages.domains.recordType`) }}</dt>
-                    <dd class="col-span-2 font-mono text-content">TXT</dd>
-                    <dt class="text-subtle">{{ t(`sandbox.messages.domains.recordName`) }}</dt>
-                    <dd class="min-w-0 break-all font-mono text-content">{{ claim.record.name }}</dd>
-                    <CopyButton :text="claim.record.name" :aria-label="t(`sandbox.messages.domains.copyName`)" />
-                    <dt class="text-subtle">{{ t(`sandbox.messages.domains.recordValue`) }}</dt>
-                    <dd class="min-w-0 break-all font-mono text-content">{{ claim.record.value }}</dd>
-                    <CopyButton :text="claim.record.value" :aria-label="t(`sandbox.messages.domains.copyValue`)" />
-                </dl>
+                <div class="flex flex-col gap-2" data-domain-record>
+                    <p class="text-xs text-muted">{{ t(`sandbox.messages.domains.steps`) }}</p>
+                    <dl class="grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-1.5 rounded-lg bg-canvas p-3 text-xs">
+                        <dt class="text-subtle">{{ t(`sandbox.messages.domains.recordType`) }}</dt>
+                        <dd class="col-span-2 font-mono text-content">TXT</dd>
+                        <dt class="text-subtle">{{ t(`sandbox.messages.domains.recordName`) }}</dt>
+                        <dd class="min-w-0 break-all font-mono text-content">{{ claim.record.name }}</dd>
+                        <CopyButton :text="claim.record.name" :aria-label="t(`sandbox.messages.domains.copyName`)" />
+                        <dt class="text-subtle">{{ t(`sandbox.messages.domains.recordValue`) }}</dt>
+                        <dd class="min-w-0 break-all font-mono text-content">{{ claim.record.value }}</dd>
+                        <CopyButton :text="claim.record.value" :aria-label="t(`sandbox.messages.domains.copyValue`)" />
+                    </dl>
+                </div>
             </template>
         </Row>
         <RowNote v-if="domains.length === 0 && !adding" variant="empty">{{ t(`sandbox.messages.domains.empty`) }}</RowNote>

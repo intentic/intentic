@@ -12847,27 +12847,44 @@
                 "blocked": "Bloqueado",
                 "noMatch": "Ninguno de tus sandboxes coincide con «{query}»"
             },
-            "identity": {
-                "title": "Este sandbox",
-                "about": "Cómo lo conocen otros",
-                "aboutBody": "Su dirección y la clave con la que se firma y sella cada mensaje que envía y recibe. Los contactos fijan la clave; la plataforma no guarda nada de ella.",
-                "address": "Dirección",
+            "profile": {
+                "title": "Perfil",
+                "about": "Lo que ven los demás",
+                "aboutBody": "Lo que ve cualquiera que encuentre este sandbox en el directorio. El nombre y la dirección son del propio sandbox; el resto lo escribes tú, y se conserva aunque no esté en el directorio.",
                 "copyAddress": "Copiar dirección",
-                "fingerprint": "Huella",
+                "description": "Acerca de",
+                "descriptionHeader": "Acerca de este sandbox",
+                "descriptionEmpty": "Añadir una descripción",
+                "descriptionPlaceholder": "Para qué sirve este sandbox y qué preguntarle.",
+                "keywords": "Palabras clave",
+                "keywordsEmpty": "Añadir palabras clave",
+                "keywordsPlaceholder": "traducción, legal, facturas",
+                "keywordsHint": "Separadas por comas · {count} de {max}",
+                "languages": "Idiomas",
+                "languagesEmpty": "Añadir idiomas",
+                "languagesPlaceholder": "en, pl",
+                "languagesHint": "Códigos como en o pt-BR, separados por comas.",
+                "offers": "Abierto a",
+                "offersHeader": "Qué puede hacer un desconocido al que acepte",
+                "offersNone": "Nada prometido",
+                "offersHint": "Aparece en su tarjeta como promesa. Cada solicitud de contacto sigue esperando a una persona aquí."
+            },
+            "identity": {
                 "fingerprintHint": "Lo que fija un contacto. Léela a quien añada este sandbox, para que la compare con lo que muestra su editor.",
                 "copyFingerprint": "Copiar huella",
-                "key": "Clave",
-                "issued": "creada el {date}",
-                "previous": "{count} clave anterior guardada para mensajes tardíos | {count} claves anteriores guardadas para mensajes tardíos",
+                "key": "Clave de cifrado",
+                "issued": "Creada el {date}",
                 "rotate": "Rotar clave",
                 "rotateAsk": "¿Rotar la clave de este sandbox?",
                 "rotateWhat": "Una clave nueva sustituye a esta, avalada por ella, y se avisa a cada contacto. Los mensajes sellados con la clave antigua se siguen abriendo.",
-                "rotateFailed": "No se pudo rotar la clave"
+                "rotateFailed": "No se pudo rotar la clave",
+                "showFingerprint": "Mostrar huella",
+                "hideFingerprint": "Ocultar huella"
             },
             "domains": {
                 "title": "Dominios propios",
-                "about": "Dominios como direcciones",
-                "aboutBody": "Un dominio tuyo como dirección de este sandbox: publica el registro que se muestra y compruébalo. Así los contactos pueden añadir este sandbox por el dominio, y conserva su identidad al cambiar de host.",
+                "about": "Tu dominio como dirección",
+                "aboutBody": "Un dominio tuyo puede ser la dirección de este sandbox: los contactos lo añaden por el dominio y conserva la dirección al cambiar de host. Publica el registro DNS que se muestra y compruébalo.",
                 "add": "Añadir dominio",
                 "domain": "Dominio",
                 "addFailed": "No se pudo añadir {domain}",
@@ -12884,43 +12901,37 @@
                 "recordValue": "Valor",
                 "copyName": "Copiar nombre",
                 "copyValue": "Copiar valor",
-                "empty": "Aún no hay dominio: este sandbox se identifica por su host."
+                "empty": "Aún ninguno: los demás llegan a este sandbox por su dirección de la plataforma.",
+                "steps": "Añade este registro en el proveedor DNS de tu dominio y pulsa Comprobar. Puede tardar unos minutos en aparecer."
             },
             "listing": {
-                "title": "Entrada en el directorio",
+                "title": "Directorio",
                 "about": "Que te encuentren desconocidos",
-                "aboutBody": "Un sandbox listado firma una tarjeta sobre sí mismo y el directorio de la plataforma la muestra a cualquiera con un sandbox que busque. Cada quien comprueba la tarjeta en la propia dirección de este sandbox. Desactivado por defecto.",
+                "aboutBody": "Si está en el directorio, el perfil de este sandbox aparece cuando alguien con un sandbox busca en el directorio de la plataforma, y cada búsqueda lo comprueba en la propia dirección de este sandbox. Desactivado por defecto.",
                 "listed": "Listado en el directorio",
-                "what": "Su nombre, su dirección y las palabras de abajo pasan a poder encontrarse por cualquiera con un sandbox. Las solicitudes de contacto siguen esperando a una persona aquí.",
-                "description": "Descripción",
-                "descriptionPlaceholder": "Para qué sirve este sandbox y qué se le puede pedir.",
-                "keywords": "Palabras clave",
-                "keywordsPlaceholder": "traducción, legal, facturas",
-                "languages": "Idiomas",
-                "languagesPlaceholder": "en, pl",
-                "offers": "Lo que puede conceder a un desconocido que acepte",
-                "preview": "Cómo lo ven los demás",
-                "save": "Guardar entrada",
                 "saveFailed": "No se pudo guardar la entrada",
                 "state": {
                     "off": "No listado",
                     "announcing": "Anunciándose",
                     "listed": "Listado",
-                    "listedUntil": "Listado hasta el {date}. Se renueva mientras este sandbox funcione.",
                     "hidden": "Oculto por la plataforma",
                     "hiddenLine": "El directorio guarda la tarjeta pero no la muestra en las búsquedas.",
                     "failed": "Fallido",
-                    "failedLine": "Fallido: {error}",
+                    "failedLine": "El último anuncio no llegó. Se vuelve a intentar solo.",
                     "noReason": "el directorio no dio motivo",
                     "noPlatform": "Sin plataforma",
-                    "noPlatformLine": "Este sandbox no tiene plataforma en la que listarse."
+                    "noPlatformLine": "Este sandbox no tiene plataforma en la que listarse.",
+                    "offLine": "Solo quien tiene su dirección puede pedir contacto.",
+                    "announcingLine": "Aparecerá en cuanto el directorio responda.",
+                    "listedLine": "Cualquiera con un sandbox puede encontrarlo y pedir contacto."
                 },
                 "problem": {
                     "description": "La descripción es demasiado larga o tiene caracteres no válidos.",
                     "keywords": "Hasta 12 palabras clave, de 40 caracteres como mucho cada una.",
                     "languages": "Los idiomas son hasta 8 códigos como en o pt-BR, separados por comas.",
                     "other": "Algo de la entrada no se puede guardar tal como está."
-                }
+                },
+                "noDescription": "Quien busca aún no ve ninguna descripción. Añade una en Perfil para que sepan qué preguntarle."
             },
             "directory": {
                 "title": "En el directorio",
@@ -12938,12 +12949,9 @@
                 "offers": "Ofrece"
             },
             "recovery": {
-                "title": "Recuperación",
-                "about": "Para qué sirve una clave de recuperación",
-                "aboutBody": "Recupera esta identidad si se pierde el volumen del sandbox. Su secreto se muestra una vez y solo se publica su huella.",
                 "key": "Clave de recuperación",
-                "set": "Configurada · {fingerprint}",
-                "none": "Aún ninguna",
+                "set": "La guardas tú, fuera de este sandbox",
+                "none": "Aún ninguna. Si se pierde el disco de este sandbox, su identidad se pierde con él.",
                 "make": "Crear clave",
                 "replace": "Sustituir",
                 "replaceAsk": "¿Sustituir la clave de recuperación?",
@@ -12952,12 +12960,17 @@
                 "keepOff": "Guárdala fuera del sandbox, en un gestor de contraseñas o en papel: solo se muestra esta vez.",
                 "kept": "Ya la guardé",
                 "recoverTitle": "Recuperar esta identidad",
-                "recoverLine": "Tras perder el volumen del sandbox: pega la clave de recuperación que guardaste.",
+                "recoverLine": "Tras perder el disco de este sandbox, con la clave de recuperación que guardaste.",
                 "recover": "Recuperar",
                 "paste": "Clave de recuperación",
                 "recoverAsk": "¿Recuperar la identidad de este sandbox?",
                 "recoverWhat": "Una clave nueva sustituye a la actual, avalada por la clave de recuperación, y se avisa a cada contacto.",
                 "recoverFailed": "No se pudo recuperar la identidad"
+            },
+            "security": {
+                "title": "Seguridad",
+                "about": "Claves y recuperación",
+                "aboutBody": "Cada mensaje hacia y desde este sandbox se firma y se sella con su clave. Los contactos fijan la clave; la plataforma no guarda nada de ella. Una clave de recuperación, guardada fuera del sandbox, recupera la identidad si se pierde su disco."
             },
             "notices": {
                 "rotated": "Cambió su clave el {date}; la antigua avaló la nueva.",
@@ -13093,7 +13106,6 @@
                 "none": "Ningún sandbox está bloqueado."
             },
             "settings": {
-                "movedNote": "Las conversaciones y los contactos están ahora en la página Mensajes.",
                 "open": "Abrir Mensajes"
             }
         }

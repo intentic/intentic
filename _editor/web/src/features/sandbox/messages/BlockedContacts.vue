@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { Button, InfoHint, Notice, Row, RowGroup, RowNote } from "@intentic/ui";
+import { Avatar, Button, InfoHint, Notice, Row, RowGroup, RowNote } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
-import { contactSections, shortFingerprint } from "../../../models/messages/messagesView";
+import { identityHue } from "../../../lib/identityHue";
+import { contactSections } from "../../../models/messages/messagesView";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
 
-// SETTINGS ▸ MESSAGES ▸ BLOCKED: the sandboxes this one blocked, quietly, each by its name, address and key, to unblock.
+// SETTINGS ▸ MESSAGES ▸ BLOCKED: the sandboxes this one blocked, quietly, each by its face, name and address, to unblock.
 // A blocked sandbox is answered as if accepted and nothing it sends is kept, so it never learns of the block; unblocking
 // forgets it, and it may ask again. The conversations themselves are the Messages page's (features/messages/).
 
@@ -40,13 +41,10 @@ const unblock = async (id: string): Promise<void> => {
             </InfoHint>
         </template>
         <template v-if="loaded.state === `ready`">
-            <Row
-                v-for="contact in blocked"
-                :key="contact.id"
-                icon="lock"
-                :title="contact.name"
-                :description="contact.name === contact.address ? shortFingerprint(contact.fingerprint) : `${contact.address} · ${shortFingerprint(contact.fingerprint)}`"
-            >
+            <Row v-for="contact in blocked" :key="contact.id" lead="face" :title="contact.name" :description="contact.name === contact.address ? undefined : contact.address">
+                <template #lead="{ mark }">
+                    <Avatar :size="mark" :name="contact.name" :hue="identityHue(contact.id)" idle />
+                </template>
                 <template #control>
                     <Button
                         :label="t(`sandbox.messages.contacts.unblock`)"

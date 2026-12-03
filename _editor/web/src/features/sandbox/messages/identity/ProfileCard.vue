@@ -1,0 +1,215 @@
+<script setup lang="ts">
+import { S2S_CARD_DESCRIPTION_MAX, S2S_CARD_KEYWORDS_MAX, S2S_CARD_OFFERS, type S2sCardOffer, type SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import { Avatar, Button, CopyButton, InfoHint, RowGroup, RowNote, ui } from "@intentic/ui";
+import { useT } from "@intentic/ui/i18n";
+import Checkbox from "primevue/checkbox";
+import { computed, ref } from "vue";
+import { RouterLink } from "vue-router";
+import { identityHue } from "../../../../lib/identityHue";
+import GrantFace from "../../../../parts/messages/GrantFace.vue";
+import { draftChanged, draftProblem, type ListingDraft, languageName, listingServed, wordsOf } from "../../../../models/messages/directory";
+import { grantLabel } from "../../../../models/messages/grantWords";
+import { messagesPath } from "../../../../models/sandbox/sandboxNav";
+import ProfileField from "./ProfileField.vue";
+import { useListingPatch } from "./useListingPatch";
+
+// THIS SANDBOX'S PROFILE, what another one sees of it: its face, its name and the address a contact adds, copied in one
+// press, then its card's words (what it is for, the keywords and languages it is found by, what it is open to from a
+// stranger), each a value pressed to change it where it is read and saved on its own. The name and the address are the
+// identity's; the words are the directory listing's, kept while unlisted, so they are written here whether or not the
+// sandbox is listed, and the switch that lists them is the Directory section's (DirectoryListing).
+
+const props = defineProps<{ document: SandboxIdentity }>();
+
+const t = useT();
+const { listing, busy, notice, draft: savedDraft, save } = useListingPatch();
+
+const name = computed(() => props.document.name ?? props.document.host);
+// The address a search shows and a contact adds: the first own domain the document lists, as the card names it, else the host.
+const address = computed(() => props.document.domains[0] ?? props.document.host);
+
+type Field = `description` | `keywords` | `languages` | `offers`;
+const editing = ref<Field>();
+const draft = ref<ListingDraft>();
+const opener = (field: Field) => ({
+    open: editing.value === field,
+    "onUpdate:open": (open: boolean): void => {
+        if (open) {
+            draft.value = savedDraft();
+            notice.value = undefined;
+            editing.value = field;
+        } else if (editing.value === field) {
+            editing.value = undefined;
+        }
+    },
+});
+const problem = computed(() => (draft.value === undefined ? undefined : draftProblem(draft.value)));
+const canSave = computed(() => draft.value !== undefined && listing.value !== undefined && problem.value === undefined && draftChanged(draft.value, listing.value));
+const keep = async (field: Field): Promise<void> => {
+    const written = draft.value;
+    if (written !== undefined && (await save(field, (saved) => Object.assign(saved, { [field]: written[field] }), t(`sandbox.messages.listing.saveFailed`)))) {
+        editing.value = undefined;
+    }
+};
+
+const toggleOffer = (offer: S2sCardOffer): void => {
+    if (draft.value !== undefined) {
+        const on = draft.value.offers.includes(offer);
+        draft.value.offers = on ? draft.value.offers.filter((each) => each !== offer) : [...draft.value.offers, offer];
+    }
+};
+
+const keywordCount = computed(() => wordsOf(draft.value?.keywords ?? ``).length);
+const typedLanguages = computed(() => wordsOf(draft.value?.languages ?? ``).map(languageName).join(`, `));
+const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description.length ?? 0));
+</script>
+
+<template>
+    <RowGroup :label="t(`sandbox.messages.profile.title`)" data-profile>
+        <template #info>
+            <InfoHint :label="t(`sandbox.messages.profile.about`)">
+                <span class="block text-xs text-content">{{ t(`sandbox.messages.profile.aboutBody`) }}</span>
+            </InfoHint>
+        </template>
+        <template #actions>
+            <Button :as="RouterLink" :to="messagesPath()" size="small" tier="quiet" :label="t(`sandbox.messages.settings.open`)" />
+        </template>
+
+        <RowNote variant="block">
+            <div class="flex min-w-0 items-center gap-3" data-profile-hero>
+                <Avatar :size="44" :name="name" :hue="identityHue(address)" />
+                <div class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate text-base font-medium text-content">{{ name }}</span>
+                    <span class="flex min-w-0 items-center gap-1">
+                        <span class="truncate font-mono text-xs text-muted" data-profile-address>{{ address }}</span>
+                        <CopyButton class="shrink-0" :text="address" :aria-label="t(`sandbox.messages.profile.copyAddress`)" />
+                    </span>
+                </div>
+            </div>
+        </RowNote>
+
+        <RowNote v-if="listingServed() && listing" variant="block">
+            <dl class="flex flex-col gap-1">
+                <ProfileField
+                    v-bind="opener(`description`)"
+                    field="description"
+                    :label="t(`sandbox.messages.profile.description`)"
+                    :header="t(`sandbox.messages.profile.descriptionHeader`)"
+                    :saving="busy === `description`"
+                    :can-save="canSave"
+                    :problem="problem"
+                    :notice="notice"
+                    @save="keep(`description`)"
+                >
+                    <span v-if="listing.description !== ``" class="line-clamp-4 whitespace-pre-line">{{ listing.description }}</span>
+                    <span v-else class="text-muted">{{ t(`sandbox.messages.profile.descriptionEmpty`) }}</span>
+                    <template #editor>
+                        <label v-if="draft" class="flex flex-col gap-1">
+                            <textarea
+                                v-model="draft.description"
+                                rows="5"
+                                :maxlength="S2S_CARD_DESCRIPTION_MAX"
+                                :placeholder="t(`sandbox.messages.profile.descriptionPlaceholder`)"
+                                :aria-label="t(`sandbox.messages.profile.description`)"
+                                :class="ui.input({ size: `sm` }, `w-full resize-y`)"
+                                data-profile-input
+                            />
+                            <span v-if="left < 100" class="self-end text-2xs tabular-nums text-subtle">{{ t(`sandbox.messages.add.left`, { count: left }, left) }}</span>
+                        </label>
+                    </template>
+                </ProfileField>
+
+                <ProfileField
+                    v-bind="opener(`keywords`)"
+                    field="keywords"
+                    :label="t(`sandbox.messages.profile.keywords`)"
+                    :header="t(`sandbox.messages.profile.keywords`)"
+                    :saving="busy === `keywords`"
+                    :can-save="canSave"
+                    :problem="problem"
+                    :notice="notice"
+                    @save="keep(`keywords`)"
+                >
+                    <span v-if="listing.keywords.length > 0">{{ listing.keywords.join(`, `) }}</span>
+                    <span v-else class="text-muted">{{ t(`sandbox.messages.profile.keywordsEmpty`) }}</span>
+                    <template #editor>
+                        <label v-if="draft" class="flex flex-col gap-1">
+                            <input
+                                v-model="draft.keywords"
+                                type="text"
+                                autocomplete="off"
+                                :placeholder="t(`sandbox.messages.profile.keywordsPlaceholder`)"
+                                :aria-label="t(`sandbox.messages.profile.keywords`)"
+                                :class="ui.input({ size: `sm` }, `w-full`)"
+                                data-profile-input
+                            />
+                            <span class="text-2xs tabular-nums text-subtle">{{ t(`sandbox.messages.profile.keywordsHint`, { count: keywordCount, max: S2S_CARD_KEYWORDS_MAX }) }}</span>
+                        </label>
+                    </template>
+                </ProfileField>
+
+                <ProfileField
+                    v-bind="opener(`languages`)"
+                    field="languages"
+                    :label="t(`sandbox.messages.profile.languages`)"
+                    :header="t(`sandbox.messages.profile.languages`)"
+                    :saving="busy === `languages`"
+                    :can-save="canSave"
+                    :problem="problem"
+                    :notice="notice"
+                    @save="keep(`languages`)"
+                >
+                    <span v-if="listing.languages.length > 0">{{ listing.languages.map(languageName).join(`, `) }}</span>
+                    <span v-else class="text-muted">{{ t(`sandbox.messages.profile.languagesEmpty`) }}</span>
+                    <template #editor>
+                        <label v-if="draft" class="flex flex-col gap-1">
+                            <input
+                                v-model="draft.languages"
+                                type="text"
+                                autocomplete="off"
+                                spellcheck="false"
+                                :placeholder="t(`sandbox.messages.profile.languagesPlaceholder`)"
+                                :aria-label="t(`sandbox.messages.profile.languages`)"
+                                :class="ui.input({ size: `sm` }, `w-full font-mono`)"
+                                data-profile-input
+                            />
+                            <!-- The codes as the reader's own words while they type them, so "de" is seen to be German before it is saved. -->
+                            <span class="text-2xs text-subtle" data-profile-languages-read>{{ typedLanguages || t(`sandbox.messages.profile.languagesHint`) }}</span>
+                        </label>
+                    </template>
+                </ProfileField>
+
+                <ProfileField
+                    v-bind="opener(`offers`)"
+                    field="offers"
+                    :label="t(`sandbox.messages.profile.offers`)"
+                    :header="t(`sandbox.messages.profile.offersHeader`)"
+                    :saving="busy === `offers`"
+                    :can-save="canSave"
+                    :problem="problem"
+                    :notice="notice"
+                    @save="keep(`offers`)"
+                >
+                    <span v-if="listing.offers.length > 0">{{ listing.offers.map((offer) => grantLabel(offer).label).join(`, `) }}</span>
+                    <span v-else class="text-muted">{{ t(`sandbox.messages.profile.offersNone`) }}</span>
+                    <template #editor>
+                        <!-- Each grant says what it reaches and what it costs on the panel itself; the whole line is the press target. -->
+                        <fieldset v-if="draft" class="-mx-2 flex flex-col">
+                            <legend class="sr-only">{{ t(`sandbox.messages.profile.offersHeader`) }}</legend>
+                            <label
+                                v-for="offer in S2S_CARD_OFFERS"
+                                :key="offer"
+                                class="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-overlay"
+                                :data-profile-offer="offer"
+                            >
+                                <GrantFace :kind="offer" :on="draft.offers.includes(offer)" class="flex-1" />
+                                <Checkbox :model-value="draft.offers.includes(offer)" :binary="true" size="small" :aria-label="grantLabel(offer).label" @update:model-value="toggleOffer(offer)" />
+                            </label>
+                        </fieldset>
+                        <p class="text-2xs text-subtle">{{ t(`sandbox.messages.profile.offersHint`) }}</p>
+                    </template>
+                </ProfileField>
+            </dl>
+        </RowNote>
+    </RowGroup>
+</template>

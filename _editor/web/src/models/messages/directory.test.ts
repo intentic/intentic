@@ -1,35 +1,33 @@
-import { draftChanged, draftOf, draftProblem, listingOf, listingStateWords, vouchLine, wordsOf } from "./directory";
-import { directoryCard } from "./directory.testing";
+import { draftChanged, draftOf, draftProblem, listingOf, listingStateShown, listingStateWords, vouchLine, wordsOf } from "./directory";
 
-// THE DIRECTORY in words: where this sandbox's listing stands, the form's comma-separated fields read both ways, why a
+// THE DIRECTORY in words: where this sandbox's listing stands, the profile's comma-separated fields read both ways, why a
 // draft cannot be saved, and a search hit's vouches as a trust hint.
 
-const VALID_UNTIL = Date.UTC(2026, 11, 8, 12);
-
 describe(`listingStateWords`, () => {
-    const view = (state: `off` | `announcing` | `listed` | `hidden` | `failed` | `no-platform`, error?: string, withCard = true) => ({
-        card: withCard ? directoryCard({ validUntil: VALID_UNTIL }) : null,
+    const view = (state: `off` | `announcing` | `listed` | `hidden` | `failed` | `no-platform`, error?: string) => ({
         directory: error === undefined ? { state } : { state, error },
     });
 
-    it(`says each state in plain words, the listed one with the date its card lapses`, () => {
-        expect(listingStateWords(view(`off`, undefined, false))).toEqual({ badge: `Not listed`, tone: `neutral` });
-        expect(listingStateWords(view(`announcing`))).toEqual({ badge: `Being announced`, tone: `info` });
-        const listed = listingStateWords(view(`listed`));
-        expect([listed.badge, listed.tone]).toEqual([`Listed`, `success`]);
-        expect(listed.line).toMatch(/^Listed until .*2026.*\. It renews while this sandbox runs\.$/u);
+    it(`says each state as a badge and the sentence the switch reads with`, () => {
+        expect(listingStateWords(view(`off`))).toEqual({ badge: `Not listed`, tone: `neutral`, line: `Only those who have its address can ask to connect.` });
+        expect(listingStateWords(view(`announcing`))).toEqual({ badge: `Being announced`, tone: `info`, line: `Listed as soon as the directory answers.` });
+        expect(listingStateWords(view(`listed`))).toEqual({ badge: `Listed`, tone: `success`, line: `Anyone with a sandbox can find it and ask to connect.` });
         expect(listingStateWords(view(`hidden`))).toEqual({ badge: `Hidden by the platform`, tone: `warning`, line: `The directory holds the card but does not show it in searches.` });
-        expect(listingStateWords(view(`failed`, `directory unreachable`))).toEqual({ badge: `Failed`, tone: `danger`, line: `Failed: directory unreachable` });
-        expect(listingStateWords(view(`no-platform`, undefined, false))).toEqual({
-            badge: `No platform`,
-            tone: `neutral`,
-            line: `This sandbox has no platform to be listed on.`,
-        });
+        expect(listingStateWords(view(`no-platform`))).toEqual({ badge: `No platform`, tone: `neutral`, line: `This sandbox has no platform to be listed on.` });
     });
 
-    it(`says a failure with no reason given as such, and a listed state with no card yet without a date`, () => {
-        expect(listingStateWords(view(`failed`)).line).toBe(`Failed: the directory gave no reason`);
-        expect(listingStateWords(view(`listed`, undefined, false))).toEqual({ badge: `Listed`, tone: `success` });
+    it(`keeps what a refused announce was told apart from the sentence, and says when nothing was`, () => {
+        expect(listingStateWords(view(`failed`, `directory unreachable`))).toEqual({
+            badge: `Failed`,
+            tone: `danger`,
+            line: `The last announcement didn't land. It is tried again by itself.`,
+            problem: `directory unreachable`,
+        });
+        expect(listingStateWords(view(`failed`)).problem).toBe(`the directory gave no reason`);
+    });
+
+    it(`badges only the states the switch alone does not say`, () => {
+        expect(([`off`, `announcing`, `listed`, `hidden`, `failed`, `no-platform`] as const).filter(listingStateShown)).toEqual([`announcing`, `hidden`, `failed`, `no-platform`]);
     });
 });
 

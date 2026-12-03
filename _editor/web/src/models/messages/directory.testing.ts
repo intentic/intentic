@@ -1,9 +1,9 @@
 import type { S2sDirectoryCard, S2sDirectoryHit } from "@intentic/sandbox-contract/schemas/s2s";
 
-// Directory fixtures the listing's and the search's suites share: a signed card as the contract shapes it (its signature
-// a stand-in, since nothing in the editor checks one), and a search hit around it.
+// A directory search hit for the add-contact suite: a signed card as the contract shapes it (its signature a stand-in,
+// since nothing in the editor checks one), and the hit around it.
 
-export const directoryCard = (extra: Partial<S2sDirectoryCard> = {}): S2sDirectoryCard => ({
+const directoryCard = (extra: Partial<S2sDirectoryCard> = {}): S2sDirectoryCard => ({
     v: 1,
     type: `directory-card`,
     sandbox: `sbx-ada`,

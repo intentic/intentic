@@ -131,7 +131,7 @@ export const S2sContactBootstrapAnswerSchema = z.object({
 });
 export type S2sContactBootstrapAnswer = z.infer<typeof S2sContactBootstrapAnswerSchema>;
 
-/* IDENTITY, as the Messages tab's Identity section shows it. */
+/* IDENTITY, as Settings ▸ Messages shows it: the address, own domains, key and recovery key. */
 
 export const S2sDomainClaimSchema = z.object({
     domain: S2sDomainSchema,

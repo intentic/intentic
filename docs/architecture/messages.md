@@ -122,7 +122,7 @@ and derives the rest through the suites.
 
 **Addresses.** A contact is addressed by a sandbox host (`<id>.<zone>`, what every sandbox has) or by an own domain.
 
-- An own domain is claimed on Settings ▸ Messages ▸ Identity: the daemon shows the TXT record to publish,
+- An own domain is claimed on Settings ▸ Messages ▸ Custom domains: the daemon shows the TXT record to publish,
   `_intentic.<domain>` = `v=isk2 fp=<fingerprint> host=<host>`, checks it (`node:dns` `resolveTxt`) on demand and
   daily, and lists the domain in its document only while the record matches. A record naming the key before the current
   one, which vouched for it, still matches (2026-12-01): one rotation, the move onto `s2s/2` among them, does not cut a
@@ -559,7 +559,7 @@ each is the sandbox speaking as itself:
 | `attestation.issued` | the signed vouch, a note; `replyTo` names the request | checked (a vouch this build reads, signed by the sender's key or the one before, verifying against this sandbox's document), refused `malformed` with the reason if not, else filed unread in the thread |
 
 Neither is acted on when it arrives, by an automation or otherwise, and no agent token reaches the routes that act on
-one. The owner or a maintainer answers from the thread or the Identity section:
+one. The owner or a maintainer answers from the thread or Settings ▸ Messages ▸ Vouched for by:
 
 - `POST /s2s/me/attestations/ask` (`{ contact, claims, note? }`) sends a request.
 - `POST /s2s/attestations/issue` (`{ contact, claims, validUntil, note?, replyTo? }`) signs a `sandbox-vouch` now, for the
@@ -621,8 +621,8 @@ volume: the listing, the seq, the card, the identity facts it was signed from, a
   (a rotation, a recovery, a domain checked or dropped), and when less than two days of its week are left; each gets the
   next `seq`. The check is lazy: on every `/s2s/card` and every view, after a rotation, and on a one-minute timer.
 - A new card is announced at once, then again a day later less up to three hours of jitter. A platform that does not
-  answer, or fails on its side, is asked again after a minute, doubling to an hour; a refusal is kept word for word for the
-  Identity section and asked again after six hours, or at once when the listing changes. An answer about a card no longer
+  answer, or fails on its side, is asked again after a minute, doubling to an hour; a refusal is kept word for word for
+  Settings ▸ Messages ▸ Directory and asked again after six hours, or at once when the listing changes. An answer about a card no longer
   served is ignored.
 - Turned off, the card stops being served in the same write, and the withdraw is retried on the same backoff until the
   directory hears. A daemon with no platform, or no connect token, reads `no-platform` and still serves its card.
@@ -684,16 +684,26 @@ of work) than the stranger limits above.
   messenger starts a new chat: it filters your own sandboxes, listed under it with a Connect each (paired at once, as
   this sandbox or just for you), and an address typed into it opens the request right there, a note in the composer's
   frame sent with Enter. An address that already is a contact offers its conversation instead.
-- **Settings ▸ Messages** keeps what is set once, a maintainer's: **Identity** (the address, the fingerprint, own domains
-  and the TXT record each needs, rotate, the vouches this sandbox carries and asking a contact for one, recovery key) and
-  the **blocked** contacts, to unblock. An address from before the page (`?section=contacts&open=<contact>`, which the
-  push saying a task waits still writes, or `?section=inbox` / `?open=<thread>`) opens the Messages page on that contact.
+- **Settings ▸ Messages** is how other sandboxes see and reach this one, a maintainer's, in the order a reader asks
+  (redrawn 2026-12-03; `features/sandbox/messages/`). **Profile** leads: the sandbox's face, its name and the address a
+  contact adds (the first own domain its document lists, else its host, as its directory card names it), copied in one
+  press, then its card's words, About, Keywords, Languages (read back as names, "English, Polish") and Open to (what it
+  may grant a stranger it accepts). Each word is a value pressed to change it in a panel hanging off it (a sheet on a
+  phone) and saved on its own, as the saved listing with that one field changed; the daemon keeps the words while
+  unlisted, so they are written whether or not the sandbox is listed. **Directory** is one switch, saved at the press,
+  with a sentence for what being listed or not means now, a badge only for what the switch cannot say (being announced,
+  hidden, failed, no platform), a refusal's words on a toned line, and a line when it is listed with no description.
+  Then **Custom domains** (a waiting one carries the TXT record and Check; a verified one is its name and when it was
+  checked), **Vouched for by** (each issuer's face and name, who it says this sandbox is and until when, its address and
+  claims folded under it; Ask a contact), **Security** (the encryption key's date, its fingerprint on request, Rotate;
+  for the owner, the recovery key and recovering the identity) and the **blocked** contacts, to unblock. A link at the
+  top opens the Messages page. An address from before the page (`?section=contacts&open=<contact>`, which the push saying
+  a task waits still writes, or `?section=inbox` / `?open=<thread>`) opens the Messages page on that contact.
 - (2026-12-01) Add contact also searches the directory for words that are no address, after a pause, below the
   person's own sandboxes: each card with its checked or unconfirmed mark and why, own domain and vouches, and Open for an
   address that already is a contact. Add puts the card's address in the field, which opens the same request; nothing is
-  sent until Send request. Settings ▸ Messages ▸ Identity holds the **Directory listing**: the switch, the description,
-  keywords, languages and offers saved together (the card is signed whole), a preview as others see it, and where the
-  listing stands with the directory. A card is drawn by one part, [`DirectoryCardBody.vue`](../../_editor/web/src/parts/messages/DirectoryCardBody.vue).
+  sent until Send request. A hit's card is drawn by [`DirectoryCardBody.vue`](../../_editor/web/src/parts/messages/DirectoryCardBody.vue);
+  this sandbox's own card is its Profile in Settings ▸ Messages (above), edited where it is read.
 - The Overview's Received card is gone: its attention item points at the Messages page.
 - The `contact` card answers an agent's ask to add or accept a contact.
 - Access ▸ Programs keeps its Linked sandboxes section for links not yet upgraded and only counts the upgraded ones,

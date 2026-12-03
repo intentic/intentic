@@ -12847,27 +12847,44 @@
                 "blocked": "Blockiert",
                 "noMatch": "Keine deiner Sandboxes passt zu „{query}“"
             },
-            "identity": {
-                "title": "Diese Sandbox",
-                "about": "Wie andere sie kennen",
-                "aboutBody": "Ihre Adresse und der Schlüssel, mit dem jede Nachricht von und an sie signiert und versiegelt wird. Kontakte heften den Schlüssel an; die Plattform hält nichts davon.",
-                "address": "Adresse",
+            "profile": {
+                "title": "Profil",
+                "about": "Was andere sehen",
+                "aboutBody": "Was alle sehen, die diese Sandbox im Verzeichnis finden. Name und Adresse gehören der Sandbox selbst; den Rest schreibst du, und er bleibt erhalten, auch wenn sie nicht eingetragen ist.",
                 "copyAddress": "Adresse kopieren",
-                "fingerprint": "Fingerabdruck",
+                "description": "Über",
+                "descriptionHeader": "Über diese Sandbox",
+                "descriptionEmpty": "Beschreibung hinzufügen",
+                "descriptionPlaceholder": "Wofür diese Sandbox da ist und was man sie fragen kann.",
+                "keywords": "Schlagwörter",
+                "keywordsEmpty": "Schlagwörter hinzufügen",
+                "keywordsPlaceholder": "Übersetzung, Recht, Rechnungen",
+                "keywordsHint": "Durch Kommas getrennt · {count} von {max}",
+                "languages": "Sprachen",
+                "languagesEmpty": "Sprachen hinzufügen",
+                "languagesPlaceholder": "en, pl",
+                "languagesHint": "Kürzel wie en oder pt-BR, durch Kommas getrennt.",
+                "offers": "Offen für",
+                "offersHeader": "Was ein angenommener Fremder darf",
+                "offersNone": "Nichts zugesagt",
+                "offersHint": "Steht als Zusage auf ihrer Karte. Jede Kontaktanfrage wartet weiterhin auf eine Person hier."
+            },
+            "identity": {
                 "fingerprintHint": "Was ein Kontakt anheftet. Lies ihn vor, wenn jemand diese Sandbox hinzufügt, damit er ihn mit seinem Editor vergleichen kann.",
                 "copyFingerprint": "Fingerabdruck kopieren",
-                "key": "Schlüssel",
-                "issued": "erstellt {date}",
-                "previous": "{count} früherer Schlüssel für späte Nachrichten aufbewahrt | {count} frühere Schlüssel für späte Nachrichten aufbewahrt",
+                "key": "Verschlüsselungsschlüssel",
+                "issued": "Erstellt {date}",
                 "rotate": "Schlüssel wechseln",
                 "rotateAsk": "Den Schlüssel dieser Sandbox wechseln?",
                 "rotateWhat": "Ein neuer Schlüssel ersetzt diesen, von ihm bestätigt, und jeder Kontakt wird benachrichtigt. Nachrichten an den alten Schlüssel lassen sich weiter öffnen.",
-                "rotateFailed": "Schlüssel konnte nicht gewechselt werden"
+                "rotateFailed": "Schlüssel konnte nicht gewechselt werden",
+                "showFingerprint": "Fingerabdruck zeigen",
+                "hideFingerprint": "Fingerabdruck ausblenden"
             },
             "domains": {
                 "title": "Eigene Domains",
-                "about": "Domains als Adressen",
-                "aboutBody": "Eine Domain, die dir gehört, als Adresse dieser Sandbox: Veröffentliche den gezeigten Eintrag und prüfe ihn dann. Kontakte können diese Sandbox dann über die Domain hinzufügen, und sie behält ihre Identität beim Umzug auf einen anderen Host.",
+                "about": "Deine Domain als Adresse",
+                "aboutBody": "Eine Domain, die dir gehört, kann die Adresse dieser Sandbox sein: Kontakte fügen sie über die Domain hinzu, und sie behält die Adresse beim Umzug auf einen anderen Host. Veröffentliche den gezeigten DNS-Eintrag und prüfe ihn dann.",
                 "add": "Domain hinzufügen",
                 "domain": "Domain",
                 "addFailed": "{domain} konnte nicht hinzugefügt werden",
@@ -12884,43 +12901,37 @@
                 "recordValue": "Wert",
                 "copyName": "Name kopieren",
                 "copyValue": "Wert kopieren",
-                "empty": "Noch keine Domain: Diese Sandbox wird über ihren Host adressiert."
+                "empty": "Noch keine: Andere erreichen diese Sandbox über ihre Plattformadresse.",
+                "steps": "Lege diesen Eintrag bei deinem DNS-Anbieter an und drücke dann Prüfen. Es kann ein paar Minuten dauern, bis er sichtbar ist."
             },
             "listing": {
-                "title": "Verzeichniseintrag",
+                "title": "Verzeichnis",
                 "about": "Von Fremden gefunden werden",
-                "aboutBody": "Eine eingetragene Sandbox signiert eine Karte über sich, und das Verzeichnis der Plattform zeigt sie allen mit einer Sandbox, die suchen. Jeder Suchende prüft die Karte an der eigenen Adresse dieser Sandbox. Standardmäßig aus.",
+                "aboutBody": "Eingetragen erscheint das Profil dieser Sandbox, wenn jemand mit einer Sandbox das Verzeichnis der Plattform durchsucht, und jeder Suchende prüft es an der eigenen Adresse dieser Sandbox. Standardmäßig aus.",
                 "listed": "Im Verzeichnis eingetragen",
-                "what": "Name, Adresse und die Angaben unten werden für alle mit einer Sandbox auffindbar. Kontaktanfragen warten weiterhin auf eine Person hier.",
-                "description": "Beschreibung",
-                "descriptionPlaceholder": "Wofür diese Sandbox da ist und was man sie fragen kann.",
-                "keywords": "Schlagwörter",
-                "keywordsPlaceholder": "Übersetzung, Recht, Rechnungen",
-                "languages": "Sprachen",
-                "languagesPlaceholder": "en, pl",
-                "offers": "Was sie einem angenommenen Fremden erlauben kann",
-                "preview": "So sehen andere sie",
-                "save": "Eintrag speichern",
                 "saveFailed": "Eintrag konnte nicht gespeichert werden",
                 "state": {
                     "off": "Nicht eingetragen",
                     "announcing": "Wird angemeldet",
                     "listed": "Eingetragen",
-                    "listedUntil": "Eingetragen bis {date}. Erneuert sich, solange diese Sandbox läuft.",
                     "hidden": "Von der Plattform verborgen",
                     "hiddenLine": "Das Verzeichnis hält die Karte, zeigt sie aber in Suchen nicht.",
                     "failed": "Fehlgeschlagen",
-                    "failedLine": "Fehlgeschlagen: {error}",
+                    "failedLine": "Die letzte Anmeldung kam nicht an. Sie wird von selbst erneut versucht.",
                     "noReason": "das Verzeichnis nannte keinen Grund",
                     "noPlatform": "Keine Plattform",
-                    "noPlatformLine": "Diese Sandbox hat keine Plattform, auf der sie eingetragen werden kann."
+                    "noPlatformLine": "Diese Sandbox hat keine Plattform, auf der sie eingetragen werden kann.",
+                    "offLine": "Nur wer ihre Adresse hat, kann eine Kontaktanfrage stellen.",
+                    "announcingLine": "Eingetragen, sobald das Verzeichnis antwortet.",
+                    "listedLine": "Alle mit einer Sandbox können sie finden und eine Kontaktanfrage stellen."
                 },
                 "problem": {
                     "description": "Die Beschreibung ist zu lang oder enthält unzulässige Zeichen.",
                     "keywords": "Bis zu 12 Schlagwörter, jedes höchstens 40 Zeichen.",
                     "languages": "Sprachen sind bis zu 8 Kürzel wie en oder pt-BR, durch Kommas getrennt.",
                     "other": "Etwas im Eintrag kann so nicht gespeichert werden."
-                }
+                },
+                "noDescription": "Suchende sehen noch keine Beschreibung. Füge unter Profil eine hinzu, damit sie wissen, was sie fragen können."
             },
             "directory": {
                 "title": "Im Verzeichnis",
@@ -12938,12 +12949,9 @@
                 "offers": "Bietet"
             },
             "recovery": {
-                "title": "Wiederherstellung",
-                "about": "Wozu ein Wiederherstellungsschlüssel dient",
-                "aboutBody": "Er bringt diese Identität zurück, wenn das Volume der Sandbox verloren geht. Sein Geheimnis wird einmal gezeigt, und nur sein Fingerabdruck wird veröffentlicht.",
                 "key": "Wiederherstellungsschlüssel",
-                "set": "Festgelegt · {fingerprint}",
-                "none": "Noch keiner",
+                "set": "Von dir außerhalb der Sandbox aufbewahrt",
+                "none": "Noch keiner. Geht der Datenträger dieser Sandbox verloren, ist ihre Identität mit weg.",
                 "make": "Schlüssel erstellen",
                 "replace": "Ersetzen",
                 "replaceAsk": "Wiederherstellungsschlüssel ersetzen?",
@@ -12952,12 +12960,17 @@
                 "keepOff": "Bewahre ihn außerhalb der Sandbox auf, in einem Passwortmanager oder auf Papier: Er wird nur dieses eine Mal gezeigt.",
                 "kept": "Aufbewahrt",
                 "recoverTitle": "Diese Identität wiederherstellen",
-                "recoverLine": "Nachdem das Volume der Sandbox verloren ging: Füge den aufbewahrten Schlüssel ein.",
+                "recoverLine": "Nachdem der Datenträger dieser Sandbox verloren ging, mit dem aufbewahrten Wiederherstellungsschlüssel.",
                 "recover": "Wiederherstellen",
                 "paste": "Wiederherstellungsschlüssel",
                 "recoverAsk": "Die Identität dieser Sandbox wiederherstellen?",
                 "recoverWhat": "Ein neuer Schlüssel ersetzt den aktuellen, vom Wiederherstellungsschlüssel bestätigt, und jeder Kontakt wird benachrichtigt.",
                 "recoverFailed": "Identität konnte nicht wiederhergestellt werden"
+            },
+            "security": {
+                "title": "Sicherheit",
+                "about": "Schlüssel und Wiederherstellung",
+                "aboutBody": "Jede Nachricht von und an diese Sandbox wird mit ihrem Schlüssel signiert und versiegelt. Kontakte heften den Schlüssel an; die Plattform hält nichts davon. Ein Wiederherstellungsschlüssel, außerhalb der Sandbox aufbewahrt, bringt die Identität zurück, wenn ihr Datenträger verloren geht."
             },
             "notices": {
                 "rotated": "Hat am {date} seinen Schlüssel gewechselt; der alte Schlüssel hat den neuen bestätigt.",
@@ -13093,7 +13106,6 @@
                 "none": "Keine Sandbox ist blockiert."
             },
             "settings": {
-                "movedNote": "Unterhaltungen und Kontakte sind jetzt auf der Seite Nachrichten.",
                 "open": "Nachrichten öffnen"
             }
         }

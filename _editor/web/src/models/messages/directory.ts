@@ -7,16 +7,15 @@ import {
     type S2sListingView,
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { Tone } from "@intentic/ui";
-import { formatDate } from "@intentic/ui/format";
-import { t } from "@intentic/ui/i18n";
+import { activeLocale, t } from "@intentic/ui/i18n";
 import { type MaybeRefOrGetter, computed, onScopeDispose, ref, toValue, watch } from "vue";
 import { useSandboxQuery } from "../../client/sandbox/useSandboxQuery";
 import { supportsRoute } from "../../client/sandbox/useDaemonRoutes";
 import { S2S_DIRECTORY, S2S_LISTING } from "../../lib/queryKeys";
 import { useMessagesApi } from "./messagesApi";
 
-// THE DIRECTORY as the editor draws it (contract: schemas/s2s-directory.ts): this sandbox's listing, which the Identity
-// section edits (features/sandbox/messages/identity/ListingRows.vue), and a search of it, which the add-contact pane
+// THE DIRECTORY as the editor draws it (contract: schemas/s2s-directory.ts): this sandbox's listing, whose words Settings ▸
+// Messages edits as its profile and whose switch it shows apart (features/sandbox/messages/identity/), and a search of it, which the add-contact pane
 // runs on what the reader types (features/messages/contacts/DirectoryResults.vue). Listing is off by default and a
 // maintainer's; a search is anyone's, and every hit was checked by the daemon at the card's own address first.
 
@@ -74,38 +73,42 @@ export const useDirectorySearch = (words: MaybeRefOrGetter<string>, enabled: May
     };
 };
 
-/** Where the listing stands, in words: a short badge, its tone, and the sentence that says more, when there is more. */
+/** Where the listing stands, in words: a short badge and its tone, the sentence the switch reads with (what being listed,
+ *  or not, means now) and, when an announce did not land, what the directory or the way to it said. */
 export interface ListingStateWords {
     readonly badge: string;
     readonly tone: Tone;
-    readonly line?: string;
+    readonly line: string;
+    readonly problem?: string;
 }
 
-export const listingStateWords = (view: Pick<S2sListingView, `card` | `directory`>): ListingStateWords => {
+/** The states the switch alone does not say: on with no answer yet, held back, refused or unreachable, nowhere to list. */
+export const listingStateShown = (state: S2sListingView[`directory`][`state`]): boolean => state !== `off` && state !== `listed`;
+
+export const listingStateWords = (view: Pick<S2sListingView, `directory`>): ListingStateWords => {
     const { state, error } = view.directory;
     switch (state) {
         case `off`:
-            return { badge: t(`sandbox.messages.listing.state.off`), tone: `neutral` };
+            return { badge: t(`sandbox.messages.listing.state.off`), tone: `neutral`, line: t(`sandbox.messages.listing.state.offLine`) };
         case `announcing`:
-            return { badge: t(`sandbox.messages.listing.state.announcing`), tone: `info` };
-        case `listed`: {
-            const listed: ListingStateWords = { badge: t(`sandbox.messages.listing.state.listed`), tone: `success` };
-            return view.card === null ? listed : { ...listed, line: t(`sandbox.messages.listing.state.listedUntil`, { date: formatDate(view.card.validUntil) }) };
-        }
+            return { badge: t(`sandbox.messages.listing.state.announcing`), tone: `info`, line: t(`sandbox.messages.listing.state.announcingLine`) };
+        case `listed`:
+            return { badge: t(`sandbox.messages.listing.state.listed`), tone: `success`, line: t(`sandbox.messages.listing.state.listedLine`) };
         case `hidden`:
             return { badge: t(`sandbox.messages.listing.state.hidden`), tone: `warning`, line: t(`sandbox.messages.listing.state.hiddenLine`) };
         case `failed`:
             return {
                 badge: t(`sandbox.messages.listing.state.failed`),
                 tone: `danger`,
-                line: t(`sandbox.messages.listing.state.failedLine`, { error: error ?? t(`sandbox.messages.listing.state.noReason`) }),
+                line: t(`sandbox.messages.listing.state.failedLine`),
+                problem: error ?? t(`sandbox.messages.listing.state.noReason`),
             };
         case `no-platform`:
             return { badge: t(`sandbox.messages.listing.state.noPlatform`), tone: `neutral`, line: t(`sandbox.messages.listing.state.noPlatformLine`) };
     }
 };
 
-/** The listing as its form edits it: the lists as the text a person types, comma-separated. */
+/** The listing as its fields edit it: the lists as the text a person types, comma-separated. */
 export interface ListingDraft {
     listed: boolean;
     description: string;
@@ -155,6 +158,15 @@ export const draftProblem = (draft: ListingDraft): string | undefined => {
             return t(`sandbox.messages.listing.problem.languages`);
         default:
             return t(`sandbox.messages.listing.problem.other`);
+    }
+};
+
+/** A language tag as the reader's own word for it ("pl" as "Polish", "polski"); a tag Intl cannot name is left as it is. */
+export const languageName = (tag: string): string => {
+    try {
+        return new Intl.DisplayNames([activeLocale.value], { type: `language` }).of(tag) ?? tag;
+    } catch {
+        return tag;
     }
 };
 

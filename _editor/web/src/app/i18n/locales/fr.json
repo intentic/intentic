@@ -12847,27 +12847,44 @@
                 "blocked": "Bloqué",
                 "noMatch": "Aucun de vos sandboxes ne correspond à « {query} »"
             },
-            "identity": {
-                "title": "Ce sandbox",
-                "about": "Comment les autres le connaissent",
-                "aboutBody": "Son adresse, et la clé qui signe et scelle chaque message qu'il envoie et reçoit. Les contacts épinglent la clé ; la plateforme n'en détient rien.",
-                "address": "Adresse",
+            "profile": {
+                "title": "Profil",
+                "about": "Ce que voient les autres",
+                "aboutBody": "Ce que voit quiconque trouve ce sandbox dans l'annuaire. Le nom et l'adresse sont ceux du sandbox ; le reste, c'est vous qui l'écrivez, et il est conservé même hors de l'annuaire.",
                 "copyAddress": "Copier l'adresse",
-                "fingerprint": "Empreinte",
+                "description": "À propos",
+                "descriptionHeader": "À propos de ce sandbox",
+                "descriptionEmpty": "Ajouter une description",
+                "descriptionPlaceholder": "À quoi sert ce sandbox, et quoi lui demander.",
+                "keywords": "Mots-clés",
+                "keywordsEmpty": "Ajouter des mots-clés",
+                "keywordsPlaceholder": "traduction, juridique, factures",
+                "keywordsHint": "Séparés par des virgules · {count} sur {max}",
+                "languages": "Langues",
+                "languagesEmpty": "Ajouter des langues",
+                "languagesPlaceholder": "en, pl",
+                "languagesHint": "Des codes comme en ou pt-BR, séparés par des virgules.",
+                "offers": "Ouvert à",
+                "offersHeader": "Ce qu'un inconnu accepté peut faire",
+                "offersNone": "Rien de promis",
+                "offersHint": "Affiché sur sa carte comme une promesse. Chaque demande de contact attend toujours une personne ici."
+            },
+            "identity": {
                 "fingerprintHint": "Ce qu'un contact épingle. Lisez-la à qui ajoute ce sandbox, pour qu'il la compare avec ce qu'affiche son éditeur.",
                 "copyFingerprint": "Copier l'empreinte",
-                "key": "Clé",
-                "issued": "créée le {date}",
-                "previous": "{count} clé précédente gardée pour les messages tardifs | {count} clés précédentes gardées pour les messages tardifs",
+                "key": "Clé de chiffrement",
+                "issued": "Créée le {date}",
                 "rotate": "Changer de clé",
                 "rotateAsk": "Changer la clé de ce sandbox ?",
                 "rotateWhat": "Une nouvelle clé remplace celle-ci, cautionnée par elle, et chaque contact en est informé. Les messages scellés pour l'ancienne clé s'ouvrent toujours.",
-                "rotateFailed": "Impossible de changer la clé"
+                "rotateFailed": "Impossible de changer la clé",
+                "showFingerprint": "Afficher l'empreinte",
+                "hideFingerprint": "Masquer l'empreinte"
             },
             "domains": {
-                "title": "Domaines propres",
-                "about": "Domaines comme adresses",
-                "aboutBody": "Un domaine qui vous appartient, comme adresse de ce sandbox : publiez l'enregistrement affiché, puis vérifiez-le. Les contacts peuvent alors ajouter ce sandbox par le domaine, et il garde son identité quand il change d'hôte.",
+                "title": "Domaines personnalisés",
+                "about": "Votre domaine comme adresse",
+                "aboutBody": "Un domaine qui vous appartient peut être l'adresse de ce sandbox : les contacts l'ajoutent par le domaine, et il garde l'adresse s'il change d'hôte. Publiez l'enregistrement DNS affiché, puis vérifiez-le.",
                 "add": "Ajouter un domaine",
                 "domain": "Domaine",
                 "addFailed": "Impossible d'ajouter {domain}",
@@ -12884,43 +12901,37 @@
                 "recordValue": "Valeur",
                 "copyName": "Copier le nom",
                 "copyValue": "Copier la valeur",
-                "empty": "Pas encore de domaine : ce sandbox est adressé par son hôte."
+                "empty": "Aucun pour l'instant : les autres joignent ce sandbox à son adresse sur la plateforme.",
+                "steps": "Ajoutez cet enregistrement chez le fournisseur DNS de votre domaine, puis appuyez sur Vérifier. Il peut falloir quelques minutes pour qu'il apparaisse."
             },
             "listing": {
-                "title": "Inscription à l'annuaire",
+                "title": "Annuaire",
                 "about": "Être trouvé par des inconnus",
-                "aboutBody": "Une sandbox inscrite signe une fiche sur elle-même, et l'annuaire de la plateforme la montre à toute personne disposant d'une sandbox qui cherche. Chacun vérifie la fiche à l'adresse propre de cette sandbox. Désactivé par défaut.",
+                "aboutBody": "Inscrit, le profil de ce sandbox apparaît quand quelqu'un ayant un sandbox cherche dans l'annuaire de la plateforme, et chaque recherche le vérifie à l'adresse propre de ce sandbox. Désactivé par défaut.",
                 "listed": "Inscrite à l'annuaire",
-                "what": "Son nom, son adresse et les mots ci-dessous deviennent trouvables par toute personne disposant d'une sandbox. Les demandes de contact attendent toujours une personne ici.",
-                "description": "Description",
-                "descriptionPlaceholder": "À quoi sert cette sandbox, et quoi lui demander.",
-                "keywords": "Mots-clés",
-                "keywordsPlaceholder": "traduction, juridique, factures",
-                "languages": "Langues",
-                "languagesPlaceholder": "en, pl",
-                "offers": "Ce qu'elle peut accorder à un inconnu qu'elle accepte",
-                "preview": "Telle que les autres la voient",
-                "save": "Enregistrer l'inscription",
                 "saveFailed": "Impossible d'enregistrer l'inscription",
                 "state": {
                     "off": "Non inscrite",
                     "announcing": "Annonce en cours",
                     "listed": "Inscrite",
-                    "listedUntil": "Inscrite jusqu'au {date}. Elle se renouvelle tant que cette sandbox tourne.",
                     "hidden": "Masquée par la plateforme",
                     "hiddenLine": "L'annuaire garde la fiche mais ne la montre pas dans les recherches.",
                     "failed": "Échec",
-                    "failedLine": "Échec : {error}",
+                    "failedLine": "La dernière annonce n'a pas abouti. Elle est retentée d'elle-même.",
                     "noReason": "l'annuaire n'a donné aucune raison",
                     "noPlatform": "Aucune plateforme",
-                    "noPlatformLine": "Cette sandbox n'a pas de plateforme où s'inscrire."
+                    "noPlatformLine": "Cette sandbox n'a pas de plateforme où s'inscrire.",
+                    "offLine": "Seuls ceux qui ont son adresse peuvent demander à entrer en contact.",
+                    "announcingLine": "Inscrit dès que l'annuaire répond.",
+                    "listedLine": "Quiconque a un sandbox peut le trouver et demander à entrer en contact."
                 },
                 "problem": {
                     "description": "La description est trop longue ou contient des caractères non admis.",
                     "keywords": "Jusqu'à 12 mots-clés, de 40 caractères au plus chacun.",
                     "languages": "Les langues sont jusqu'à 8 codes comme en ou pt-BR, séparés par des virgules.",
                     "other": "Quelque chose dans l'inscription ne peut pas être enregistré tel quel."
-                }
+                },
+                "noDescription": "Les chercheurs ne voient pas encore de description. Ajoutez-en une dans Profil pour qu'ils sachent quoi lui demander."
             },
             "directory": {
                 "title": "Dans l'annuaire",
@@ -12938,12 +12949,9 @@
                 "offers": "Propose"
             },
             "recovery": {
-                "title": "Récupération",
-                "about": "À quoi sert une clé de récupération",
-                "aboutBody": "Elle restaure cette identité si le volume du sandbox est perdu. Son secret n'est montré qu'une fois, et seule son empreinte est publiée.",
                 "key": "Clé de récupération",
-                "set": "Définie · {fingerprint}",
-                "none": "Aucune pour l'instant",
+                "set": "Gardée par vous, hors de ce sandbox",
+                "none": "Aucune pour l'instant. Si le disque de ce sandbox est perdu, son identité l'est aussi.",
                 "make": "Créer une clé",
                 "replace": "Remplacer",
                 "replaceAsk": "Remplacer la clé de récupération ?",
@@ -12952,12 +12960,17 @@
                 "keepOff": "Conservez-la hors du sandbox, dans un gestionnaire de mots de passe ou sur papier : elle n'est montrée que cette fois.",
                 "kept": "Je l'ai gardée",
                 "recoverTitle": "Récupérer cette identité",
-                "recoverLine": "Après la perte du volume du sandbox : collez la clé de récupération gardée.",
+                "recoverLine": "Après la perte du disque de ce sandbox, avec la clé de récupération que vous avez gardée.",
                 "recover": "Récupérer",
                 "paste": "Clé de récupération",
                 "recoverAsk": "Récupérer l'identité de ce sandbox ?",
                 "recoverWhat": "Une nouvelle clé remplace l'actuelle, cautionnée par la clé de récupération, et chaque contact en est informé.",
                 "recoverFailed": "Impossible de récupérer l'identité"
+            },
+            "security": {
+                "title": "Sécurité",
+                "about": "Clés et récupération",
+                "aboutBody": "Chaque message vers et depuis ce sandbox est signé et scellé avec sa clé. Les contacts épinglent la clé ; la plateforme n'en détient rien. Une clé de récupération, gardée hors du sandbox, restaure l'identité si son disque est perdu."
             },
             "notices": {
                 "rotated": "A changé de clé le {date} ; l'ancienne clé a cautionné la nouvelle.",
@@ -13093,7 +13106,6 @@
                 "none": "Aucune sandbox n'est bloquée."
             },
             "settings": {
-                "movedNote": "Les conversations et les contacts sont désormais sur la page Messages.",
                 "open": "Ouvrir Messages"
             }
         }
