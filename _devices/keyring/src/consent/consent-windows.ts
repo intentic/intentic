@@ -357,12 +357,17 @@ ${WINRT_AWAIT}
 [Windows.Security.Credentials.KeyCredentialManager,Windows.Security.Credentials,ContentType=WindowsRuntime] | Out-Null
 [Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null
 [Windows.Security.Cryptography.Core.CryptographicPublicKeyBlobType,Windows.Security.Cryptography.Core,ContentType=WindowsRuntime] | Out-Null
+[Windows.Storage.Streams.IBuffer,Windows.Storage.Streams,ContentType=WindowsRuntime] | Out-Null
 $buffers = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]
+# A buffer WinRT hands back reaches Windows PowerShell 5.1 as a bare System.__ComObject, which its overload matching
+# cannot pass as an IBuffer ("Cannot find an overload for ToArray"). Invoked through reflection, the CLR casts it itself.
+$toArray = $buffers.GetMethod('ToArray', [Type[]]@([Windows.Storage.Streams.IBuffer]))
+function BytesOf($buffer) { return ,[byte[]]$toArray.Invoke($null, @($buffer)) }
 function SignWith($credential) {
   $challenge = $buffers::AsBuffer([Convert]::FromBase64String($KeyringInput.challenge))
   $signed = Await ($credential.RequestSignAsync($challenge)) ([Windows.Security.Credentials.KeyCredentialOperationResult])
   if ([string]$signed.Status -ne 'Success') { return @{ ok = $false; status = [string]$signed.Status } }
-  return @{ ok = $true; signature = [Convert]::ToBase64String($buffers::ToArray($signed.Result)) }
+  return @{ ok = $true; signature = [Convert]::ToBase64String((BytesOf $signed.Result)) }
 }
 try {
   $op = $KeyringInput.op
@@ -379,7 +384,7 @@ try {
       if ([string]$made.Status -ne 'Success') { Answer @{ ok = $false; status = [string]$made.Status } } else {
         $answer = SignWith $made.Credential
         # X.509 SubjectPublicKeyInfo, which the protected service reads with node:crypto to check later signatures.
-        $answer.publicKey = [Convert]::ToBase64String($buffers::ToArray($made.Credential.RetrievePublicKey([Windows.Security.Cryptography.Core.CryptographicPublicKeyBlobType]::X509SubjectPublicKeyInfo)))
+        $answer.publicKey = [Convert]::ToBase64String((BytesOf $made.Credential.RetrievePublicKey([Windows.Security.Cryptography.Core.CryptographicPublicKeyBlobType]::X509SubjectPublicKeyInfo)))
         Answer $answer
       }
     } else {
