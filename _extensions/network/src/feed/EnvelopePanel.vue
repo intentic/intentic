@@ -1,5 +1,5 @@
 <!-- THE ENVELOPE, OPENED: what can be proven about one item, in the order a sceptic asks. First the verdict in one line,
-     then each check that was run with its result, then the facts (what it is, its hash, who signed, what ties the name to
+     beside the face the card wears (the signing key's, which names the key in its three words), then each check that was run with its result, then the facts (what it is, its hash, who signed, what ties the name to
      the signer, who relayed it, when), then the two documents themselves: the source's own signed original, byte for
      byte, and the schema.org record the card was drawn from. "Verify again" runs the check once more on the stored
      original. -->
@@ -8,7 +8,9 @@ import { Button, Code, formatDateTime, Icon, InfoTable, messageOr, Modal, Notice
 import { computed } from "vue";
 import { t } from "../i18n.js";
 import type { Item, Source } from "../wire";
-import { domainOf, shortKey } from "./envelope";
+import { domainOf, npubOf, present } from "./envelope";
+import { identityHash, nameOfHash } from "./identity";
+import SenderFace from "./SenderFace.vue";
 import { useEnvelope, useVerify } from "./useFeed";
 
 const { item, source, canWrite } = defineProps<{ item: Item; source: Source | undefined; canWrite: boolean }>();
@@ -26,8 +28,9 @@ const who = computed(() => {
     if (binding?.verified === true && binding.kind !== `key`) {
         return binding.kind === `handle` ? `@${binding.value}` : binding.value;
     }
-    return proof.value.signer === undefined ? (source?.label ?? ``) : shortKey(proof.value.signer);
+    return proof.value.signer === undefined ? (source?.label ?? ``) : nameOfHash(identityHash(proof.value.signer));
 });
+const face = computed(() => present(envelope.value, source).face);
 const VERDICT = {
     verified: { icon: `check-circle`, ink: `text-success` },
     failed: { icon: `exclamation-triangle`, ink: `text-danger` },
@@ -47,11 +50,12 @@ const note = computed(() => {
 const facts = computed<string[][]>(() => {
     const { record, id, fetchedAt } = envelope.value;
     const { signer, scheme, binding, via, checkedAt } = proof.value;
-    const bound = binding === undefined ? undefined : `${t(`proof.binding.${binding.kind}`)}: ${binding.kind === `key` ? shortKey(binding.value) : binding.value}${binding.level === undefined ? `` : ` · ${t(`proof.level`, { level: binding.level })}`}${binding.verified ? `` : ` (${t(`proof.claimed`)})`}`;
+    const bound = binding === undefined ? undefined : `${t(`proof.binding.${binding.kind}`)}: ${binding.kind === `key` ? nameOfHash(identityHash(binding.value)) : binding.value}${binding.level === undefined ? `` : ` · ${t(`proof.level`, { level: binding.level })}`}${binding.verified ? `` : ` (${t(`proof.claimed`)})`}`;
     const rows: (readonly [string, string | undefined])[] = [
         [t(`envelope.type`), `${t(`envelope.types.${record[`@type`]}`)} · ${record[`@type`]}`],
         [t(`envelope.hash`), id],
-        [t(`envelope.signer`), signer],
+        // A Nostr key as its npub, the form people recognise it by; any other signer as it was given.
+        [t(`envelope.signer`), signer === undefined ? undefined : (npubOf(signer) ?? signer)],
         [t(`envelope.scheme`), t(`proof.scheme.${scheme}`)],
         [t(`envelope.binding`), bound],
         [t(`envelope.via`), via],
@@ -72,9 +76,9 @@ const recordJson = computed(() => JSON.stringify(envelope.value.record, null, 2)
     <Modal v-model:open="open" size="lg" :header="t(`envelope.title`)">
         <div class="flex flex-col gap-5">
             <div class="flex items-start gap-3">
-                <Icon :name="verdict.icon" class="shrink-0 text-lg" :class="verdict.ink" />
+                <SenderFace :face :size="40" />
                 <div class="min-w-0">
-                    <p class="text-base font-semibold text-content">{{ verdictWords }}</p>
+                    <p class="flex items-center gap-1.5 text-base font-semibold text-content"><Icon :name="verdict.icon" class="shrink-0" :class="verdict.ink" />{{ verdictWords }}</p>
                     <p v-if="note" class="mt-0.5 text-sm text-muted">{{ note }}</p>
                 </div>
             </div>

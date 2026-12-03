@@ -39,6 +39,7 @@
         "fresh": "{count} neu | {count} neu",
         "unranked": "{count} neuer Eintrag ist noch nicht eingestuft. | {count} neue Einträge sind noch nicht eingestuft.",
         "rank": "Einstufen",
+        "more": "{count} weiterer von {name} | {count} weitere von {name}",
         "reading": "{count} Quelle wird gelesen … | {count} Quellen werden gelesen …",
         "noSources": "Noch nichts zu lesen.",
         "empty": "Noch nichts gelesen. Deine Quellen sind vielleicht aus oder fehlerhaft.",
@@ -48,8 +49,6 @@
         "end": "Das ist alles, was aufbewahrt wird."
     },
     "card": {
-        "by": "von {name}",
-        "via": "über {name}",
         "reposted": "{name} hat geteilt",
         "showMore": "Mehr zeigen",
         "showLess": "Weniger zeigen",
@@ -86,6 +85,7 @@
             "handle": "Handle",
             "sandbox": "Sandbox"
         },
+        "key": "Schlüssel",
         "verdict": {
             "verified": "Signiert von {who}",
             "failed": "Signatur ungültig",

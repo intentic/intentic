@@ -76,7 +76,7 @@ const onCurate = async (): Promise<void> => {
         </template>
 
         <template #detail>
-            <div v-if="data === undefined" class="mx-auto w-full max-w-read-lg overflow-hidden rounded-xl bg-card shadow-sm" role="status" aria-busy="true">
+            <div v-if="data === undefined" class="mx-auto flex w-full max-w-read-lg flex-col gap-3" role="status" aria-busy="true">
                 <FeedSkeleton />
             </div>
             <FeedStream

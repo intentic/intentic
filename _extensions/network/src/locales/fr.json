@@ -39,6 +39,7 @@
         "fresh": "{count} nouveau | {count} nouveaux",
         "unranked": "{count} nouvel élément n’est pas encore classé. | {count} nouveaux éléments ne sont pas encore classés.",
         "rank": "Les classer",
+        "more": "{count} autre de {name} | {count} autres de {name}",
         "reading": "Lecture de {count} source… | Lecture de {count} sources…",
         "noSources": "Rien à lire pour l’instant.",
         "empty": "Rien lu pour l’instant. Vos sources sont peut-être désactivées ou en échec.",
@@ -48,8 +49,6 @@
         "end": "C’est tout ce qui est conservé."
     },
     "card": {
-        "by": "par {name}",
-        "via": "via {name}",
         "reposted": "{name} a republié",
         "showMore": "Voir plus",
         "showLess": "Voir moins",
@@ -86,6 +85,7 @@
             "handle": "Identifiant",
             "sandbox": "Sandbox"
         },
+        "key": "Clé",
         "verdict": {
             "verified": "Signé par {who}",
             "failed": "Signature invalide",

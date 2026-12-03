@@ -39,6 +39,7 @@
         "fresh": "{count} new | {count} new",
         "unranked": "{count} new item isn't ranked yet. | {count} new items aren't ranked yet.",
         "rank": "Rank them",
+        "more": "{count} more from {name} | {count} more from {name}",
         "reading": "Reading {count} source… | Reading {count} sources…",
         "noSources": "Nothing to read yet.",
         "empty": "Nothing read yet. Your sources may be off or failing.",
@@ -48,8 +49,6 @@
         "end": "That's everything kept."
     },
     "card": {
-        "by": "by {name}",
-        "via": "via {name}",
         "reposted": "{name} reposted",
         "showMore": "Show more",
         "showLess": "Show less",
@@ -86,6 +85,7 @@
             "handle": "Handle",
             "sandbox": "Sandbox"
         },
+        "key": "Key",
         "verdict": {
             "verified": "Signed by {who}",
             "failed": "Signature failed",

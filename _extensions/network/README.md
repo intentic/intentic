@@ -17,26 +17,40 @@ Two views over one backend (extension API 2.59.0): **Feed**, a tile on the rail 
 else; **Network**, a section of the sandbox's Settings (`settings/network`), holds what it reads (Sources, with the Nostr
 relays), the sandboxes it follows (Peers), this sandbox's own log (Published) and the curator's rules (Curation).
 
-The Feed (`src/feed/`) is one reading column of cards beside an index:
+The Feed (`src/feed/`) is one reading column of separate cards beside an index:
 - **Index.** Everything, Posts, Articles and Signed; each source with its face, its count and a red point when it
   cannot be read; the curator's topics. On a phone it is a picker.
 - **Above the column.** For you (the curator's best first) or Latest, and a search over the store (`/` reaches it).
   The order, the scope and the search live in the address (`?order=`, `?scope=`, `?q=`).
-- **Every card has one shell** (`EnvelopeCard.vue`): the author's face, name and proof seal, then their handle, verified
-  domain or byline, the time, and who reposted it. A card whose signature failed is headed in red.
+- **Every card has one shell** (`EnvelopeCard.vue`), on a surface of its own: the sender's face, name and proof seal,
+  then their handle, verified domain, the key's own name or the publication, the time, and who reposted it. A card whose
+  signature failed is headed in red, inside that card.
+- **Faces and names come from keys** (`identity.ts`), as Atlas draws them: a signed record wears the face drawn from its
+  signing key's hash, never the profile picture it claims, so two names claimed by one key wear one face. A key with no
+  name, or one shown beside a claimed name, is called by three words from the same hash ("Totally implicit wildfowl"),
+  never by a slice of its base64. An unsigned article's byline gets a face drawn for that person within that source,
+  with the publication's logo on its corner; a publication with no byline wears its logo, or a face drawn for it. An
+  Atlas key is hashed as Atlas hashes it (BLAKE3 of its bytes), so the face and the name match Atlas's own, held there
+  by the pinned DiceBear release. Faces are inline SVG: drawing one fetches nothing.
+- **A run of one sender folds.** Past its first two cards, a run of one key (or one source's byline) becomes a line,
+  "18 more from Energy Weekly", that opens it in place; a source picked in the index never folds.
 - **The body is chosen by the record's `@type`** (`variants.ts`, the pattern of Atlas's envelope view variants):
   - a post shows its words with their links, its pictures and video stills (sensitive media covered), and the link
     card or post it shares;
   - an article shows its headline, the curator's summary (marked ✦) or its own opening, its picture, its site and a
     Discussion link, with "Read here" for a body the feed carried whole;
   - anything else shows its name, words and pictures.
-- **The envelope panel** (the seal, or ⋯ › Envelope) shows the verdict, each check with its result, the facts (hash,
-  signer, scheme, what binds the name, who relayed it, when), the signed original and the normalized record, and
-  "Verify again".
+- **The envelope panel** (the seal, or ⋯ › Envelope) shows the verdict beside the card's face, each check with its
+  result, the facts (hash, signer, a Nostr key as its npub, scheme, what binds the name, who relayed it, when), the signed
+  original and the normalized record, and "Verify again".
 - **Reading.** Pages load as the reader scrolls. What a poll brings is counted in a pill at the top instead of moving
   the list, and j and k move between cards.
 - **Pictures** load straight from their https hosts, with no referrer, which tells those hosts the reader's address as
   opening the original would.
+
+The faces are DiceBear's Adventurer style (`@dicebear/core`, MIT; the Adventurer art by Lisa Wischofsky, CC BY 4.0,
+https://www.figma.com/community/file/1184595184137881796), and the words of a key's name are Atlas's own dictionaries
+(`identity-words.ts`), in Atlas's order.
 
 A new store starts with nine starter sources (`src/server/starter.ts`): Hacker News, Lobsters, Simon Willison, GitHub
 Blog, Ars Technica and Hugging Face over RSS, `bsky.app` and `atproto.com` on Bluesky, and fiatjaf on Nostr, all public
@@ -309,5 +323,6 @@ content means for moderation (the EU Digital Services Act's hosting duties).
 - [src/server/verify/](src/server/verify/): checking ATProto repository proofs, Nostr profiles and NIP-05, and any stored
   original again.
 - [src/NetworkView.vue](src/NetworkView.vue) and [src/feed/](src/feed/): the feed, on the rail; `feed/envelope.ts` is how
-  an envelope reads on a card, `feed/variants.ts` which body each type draws.
+  an envelope reads on a card, `feed/identity.ts` the face and name a key wears, `feed/variants.ts` which body each type
+  draws.
 - [src/NetworkSettingsView.vue](src/NetworkSettingsView.vue): sources, peers, publishing and curation, on Settings.

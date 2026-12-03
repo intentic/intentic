@@ -1,14 +1,17 @@
-<!-- ONE CARD FOR EVERY ENVELOPE. The shell is the same whatever the type: who speaks (face, name, seal, the line under the
-     name, when), who brought it ("reposted"), and its presses. The body is the variant its schema.org type picks
-     (variants.ts). A failed signature heads the card in red: whoever reads on is told first. Pressing the card opens
-     the original in a new tab, or the envelope when there is no original to open. -->
+<!-- ONE CARD FOR EVERY ENVELOPE, each on its own surface: two cards side by side are two senders, never one thread. The
+     shell is the same whatever the type: who speaks (the face its key or byline is drawn as, the name, the seal; then the
+     handle, the key's own name or the publication, and when), who brought it ("reposted"), and its presses. The body is
+     the variant its schema.org type picks (variants.ts). A failed signature heads the card in red, inside it: whoever
+     reads on is told first, and about this card only. Pressing the card opens the original in a new tab, or the
+     envelope when there is no original to open. -->
 <script setup lang="ts">
-import { Avatar, clipboardOf, formatDateTime, Icon, OverflowActions, timeAgo, toneFill, toneInk, useNow, type ActionItem } from "@intentic/extension-ui";
+import { clipboardOf, formatDateTime, Icon, OverflowActions, timeAgo, toneFill, toneInk, useNow, type ActionItem } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { t } from "../i18n.js";
 import type { Item, Source } from "../wire";
 import { present } from "./envelope";
 import ProofSeal from "./ProofSeal.vue";
+import SenderFace from "./SenderFace.vue";
 import { variantOf } from "./variants";
 
 const { item, source, position, size } = defineProps<{
@@ -21,7 +24,7 @@ const { item, source, position, size } = defineProps<{
 const emit = defineEmits<{ envelope: []; topic: [label: string] }>();
 const now = useNow();
 
-const shown = computed(() => present(item, source, { by: (name) => t(`card.by`, { name }), via: (name) => t(`card.via`, { name }) }));
+const shown = computed(() => present(item, source));
 const body = computed(() => variantOf(shown.value));
 const titleId = computed(() => `envelope-${item.id.slice(0, 16)}`);
 
@@ -77,54 +80,64 @@ const discussion = computed(() => (shown.value.kind === `article` ? undefined : 
         :aria-setsize="size"
         tabindex="-1"
         data-envelope
-        class="group/card relative cursor-pointer px-4 py-3 outline-none transition-colors hover:bg-content/2 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+        class="group/card relative cursor-pointer overflow-hidden rounded-xl border border-line bg-card shadow-sm outline-none transition-colors hover:border-line-strong focus-visible:ring-2 focus-visible:ring-accent"
         @click="press"
         @keydown.enter.self="activate"
     >
-        <p v-if="shown.seal === `failed`" :class="[toneFill(`danger`, `soft`), toneInk(`danger`)]" class="-mx-4 -mt-3 mb-3 flex items-center gap-2 px-4 py-2 text-xs" role="note">
+        <p v-if="shown.seal === `failed`" :class="[toneFill(`danger`, `soft`), toneInk(`danger`)]" class="flex items-center gap-2 px-4 py-2 text-xs" role="note">
             <Icon name="exclamation-triangle" class="shrink-0" />
             <span>{{ t(`card.failedStrip`, { name: shown.face.name }) }}</span>
         </p>
-        <p v-if="shown.repostedBy !== undefined" class="mb-1 flex items-center gap-3 text-xs font-medium text-muted">
-            <span class="flex w-10 shrink-0 justify-end"><Icon name="repeat" /></span>
-            <span class="truncate">{{ t(`card.reposted`, { name: shown.repostedBy }) }}</span>
-        </p>
-        <div class="flex gap-3">
-            <Avatar :size="40" :name="shown.face.name" :src="shown.face.image" :hue="shown.face.hue" />
-            <div class="min-w-0 flex-1" :class="shown.seal === `failed` ? `opacity-80` : ``">
-                <header class="flex min-w-0 items-center gap-1 text-sm leading-5">
-                    <span :id="titleId" class="max-w-3/5 shrink-0 truncate font-semibold text-content">{{ shown.face.name }}</span>
-                    <ProofSeal v-if="shown.seal !== undefined" :seal="shown.seal" :proof="item.proof" @open="emit(`envelope`)" />
-                    <span v-if="shown.face.secondary" class="min-w-0 truncate" :class="shown.face.bound ? `text-content/70` : `text-muted`">{{ shown.face.secondary }}</span>
-                    <span class="shrink-0 text-muted" aria-hidden="true">·</span>
-                    <a
-                        v-if="shown.href !== undefined"
-                        :href="shown.href"
-                        target="_blank"
-                        rel="noopener noreferrer nofollow ugc"
-                        class="shrink-0 text-muted hover:underline"
-                        v-tooltip.bottom="formatDateTime(shown.when)"
-                        @click.stop
-                        ><time :datetime="new Date(shown.when).toISOString()">{{ timeAgo(shown.when, { now, days: true }) }}</time></a
-                    >
-                    <time v-else v-tooltip.bottom="formatDateTime(shown.when)" class="shrink-0 text-muted" :datetime="new Date(shown.when).toISOString()">{{
-                        timeAgo(shown.when, { now, days: true })
-                    }}</time>
-                    <div class="-my-1 ml-auto shrink-0 pl-2">
-                        <OverflowActions
-                            :actions="actions"
-                            :header="shown.face.name"
-                            button-class="md:opacity-0 md:group-hover/card:opacity-100 md:group-focus-within:opacity-100"
-                        />
-                    </div>
-                </header>
-                <component :is="body" :shown="shown" />
-                <footer v-if="discussion !== undefined || shown.labels.length > 0" class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                    <a v-if="discussion !== undefined" :href="discussion" target="_blank" rel="noopener noreferrer nofollow ugc" class="inline-flex items-center gap-1 hover:text-content" @click.stop
-                        ><Icon name="comments" />{{ t(`card.discussion`) }}</a
-                    >
-                    <button v-for="label in shown.labels.slice(0, 4)" :key="label" type="button" class="text-link hover:underline" @click.stop="emit(`topic`, label)">#{{ label }}</button>
-                </footer>
+        <div class="px-4 py-3">
+            <p v-if="shown.repostedBy !== undefined" class="mb-1.5 flex items-center gap-3 text-xs font-medium text-muted">
+                <span class="flex w-10 shrink-0 justify-end"><Icon name="repeat" /></span>
+                <span class="truncate">{{ t(`card.reposted`, { name: shown.repostedBy }) }}</span>
+            </p>
+            <div class="flex gap-3">
+                <SenderFace :face="shown.face" />
+                <div class="min-w-0 flex-1" :class="shown.seal === `failed` ? `opacity-80` : ``">
+                    <header class="flex min-w-0 items-start gap-2">
+                        <div class="min-w-0 flex-1">
+                            <p class="flex min-w-0 items-center gap-1 text-sm leading-5">
+                                <span :id="titleId" class="truncate font-semibold text-content">{{ shown.face.name }}</span>
+                                <ProofSeal v-if="shown.seal !== undefined" :seal="shown.seal" :proof="item.proof" :key-name="shown.face.keyName" @open="emit(`envelope`)" />
+                            </p>
+                            <p class="flex min-w-0 items-center gap-1 text-xs leading-5 text-muted">
+                                <template v-if="shown.face.secondary">
+                                    <span class="min-w-0 truncate" :class="shown.face.bound ? `text-content/70` : ``">{{ shown.face.secondary }}</span>
+                                    <span class="shrink-0" aria-hidden="true">·</span>
+                                </template>
+                                <a
+                                    v-if="shown.href !== undefined"
+                                    :href="shown.href"
+                                    target="_blank"
+                                    rel="noopener noreferrer nofollow ugc"
+                                    class="shrink-0 hover:underline"
+                                    v-tooltip.bottom="formatDateTime(shown.when)"
+                                    @click.stop
+                                    ><time :datetime="new Date(shown.when).toISOString()">{{ timeAgo(shown.when, { now, days: true }) }}</time></a
+                                >
+                                <time v-else v-tooltip.bottom="formatDateTime(shown.when)" class="shrink-0" :datetime="new Date(shown.when).toISOString()">{{
+                                    timeAgo(shown.when, { now, days: true })
+                                }}</time>
+                            </p>
+                        </div>
+                        <div class="-my-1 shrink-0">
+                            <OverflowActions
+                                :actions="actions"
+                                :header="shown.face.name"
+                                button-class="md:opacity-0 md:group-hover/card:opacity-100 md:group-focus-within:opacity-100"
+                            />
+                        </div>
+                    </header>
+                    <div class="mt-1.5"><component :is="body" :shown="shown" /></div>
+                    <footer v-if="discussion !== undefined || shown.labels.length > 0" class="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
+                        <a v-if="discussion !== undefined" :href="discussion" target="_blank" rel="noopener noreferrer nofollow ugc" class="inline-flex items-center gap-1 hover:text-content" @click.stop
+                            ><Icon name="comments" />{{ t(`card.discussion`) }}</a
+                        >
+                        <button v-for="label in shown.labels.slice(0, 4)" :key="label" type="button" class="hover:text-content hover:underline" @click.stop="emit(`topic`, label)">#{{ label }}</button>
+                    </footer>
+                </div>
             </div>
         </div>
     </article>

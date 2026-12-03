@@ -39,6 +39,7 @@
         "fresh": "{count} nowy | {count} nowe | {count} nowych",
         "unranked": "{count} nowa pozycja nie jest jeszcze oceniona. | {count} nowe pozycje nie są jeszcze ocenione. | {count} nowych pozycji nie jest jeszcze ocenionych.",
         "rank": "Oceń je",
+        "more": "Jeszcze {count} od {name} | Jeszcze {count} od {name} | Jeszcze {count} od {name}",
         "reading": "Czytam {count} źródło… | Czytam {count} źródła… | Czytam {count} źródeł…",
         "noSources": "Na razie nie ma czego czytać.",
         "empty": "Jeszcze nic nie przeczytano. Twoje źródła mogą być wyłączone albo zawodzić.",
@@ -48,8 +49,6 @@
         "end": "To wszystko, co jest przechowywane."
     },
     "card": {
-        "by": "autor: {name}",
-        "via": "przez {name}",
         "reposted": "{name} udostępnił",
         "showMore": "Pokaż więcej",
         "showLess": "Pokaż mniej",
@@ -86,6 +85,7 @@
             "handle": "Nazwa konta",
             "sandbox": "Sandbox"
         },
+        "key": "Klucz",
         "verdict": {
             "verified": "Podpisane przez {who}",
             "failed": "Nieprawidłowy podpis",

@@ -1,5 +1,6 @@
 import type { Media, NetworkRecord, Proof } from "../server/records.js";
 import type { Item, Source } from "../wire.js";
+import { identityHash, nameOfHash } from "./identity.js";
 
 /* HOW AN ENVELOPE READS ON A CARD: who speaks (face, name, the line under it), what can be proven about it (the seal),
    what shape it is (a post, an article, anything else), and the parts each shape draws. Pure, so every rule here is a
@@ -11,13 +12,22 @@ export type Seal = `verified` | `failed` | `pending` | undefined;
 
 export interface Face {
     readonly name: string;
-    // The line beside the name: a handle, a verified domain, a short key, a byline.
+    // The line under the name: a handle, a verified domain, the key's own name, the publication a byline wrote for.
     readonly secondary: string | undefined;
     // Whether `secondary` is what the proof's binding verified (a handle, a domain), drawn as part of the seal's claim.
     readonly bound: boolean;
+    // Whether the name is a person's byline in a publication rather than the publication itself.
     readonly byline: boolean;
+    // A picture the source gave for itself (a publication's logo), drawn instead of the derived face. Never a signer's
+    // claimed profile picture: the signature does not cover it, and the key's face is what a forger cannot copy.
     readonly image: string | undefined;
-    readonly hue: number;
+    // The hash the derived face is drawn from (identity.ts): the signing key's, else the byline's within its source,
+    // else the source's. One key, one face, whatever name it claims.
+    readonly seed: string;
+    // The three-word name the signing key wears in Atlas too, when a key signed it.
+    readonly keyName: string | undefined;
+    // The publication's logo, drawn small on a byline's face.
+    readonly badge: string | undefined;
 }
 
 export interface Presented {
@@ -48,15 +58,6 @@ export interface Presented {
 }
 
 const HEX_KEY = /^[0-9a-f]{64}$/u;
-
-// One hue per identity, the same in the rail and on every card: a string's djb2 hash, folded to a colour wheel.
-export const hueOf = (value: string): number => {
-    let hash = 5381;
-    for (const char of value) {
-        hash = ((hash << 5) + hash + (char.codePointAt(0) ?? 0)) | 0;
-    }
-    return Math.abs(hash) % 360;
-};
 
 // A picture is drawn only from an https address (http would be mixed content) or an inline image, which fetches nothing;
 // a record from the backend never carries the latter (records.ts takes only http(s)), the demo's fixtures do.
@@ -141,13 +142,6 @@ export const npubOf = (hex: string): string | undefined => {
     return `npub1${[...words, ...checksum].map((word) => BECH32[word]).join(``)}`;
 };
 
-// A long key or identifier shortened to what a reader compares at a glance: its head and its tail.
-export const shortKey = (value: string): string => {
-    const npub = npubOf(value);
-    const shown = npub ?? value;
-    return shown.length <= 20 ? shown : `${shown.slice(0, npub === undefined ? 10 : 12)}…${shown.slice(-6)}`;
-};
-
 const words = (value: string): number => value.split(/\s+/u).filter(Boolean).length;
 
 // The verified handle, domain or sandbox address the proof ties the signer to, when there is one. A key "bound" to
@@ -166,62 +160,80 @@ const nameOf = (record: NetworkRecord): string | undefined => {
     return name === undefined || name === `` || HEX_KEY.test(name) ? undefined : name;
 };
 
-// The line beside an account's name: what the proof verified first, then the handle it claims, then its key.
-const accountLine = (item: Item, source: Source | undefined): string | undefined => {
-    const bound = boundValueOf(item.proof);
-    if (bound !== undefined) {
-        return bound;
-    }
-    const handle = item.record.author?.alternateName;
-    if (handle !== undefined) {
-        return source?.kind === `bluesky` ? `@${handle}` : handle;
-    }
-    return item.proof.signer === undefined ? undefined : shortKey(item.proof.signer);
-};
-
 // An aggregator's byline names the linked site before the person: Lobsters says "cells.example by mkowal" for an author
 // who submitted their own work and "ioccc.org via fanf" for anyone else's. The site is already on the card's foot, so
-// the byline keeps the person, by or via.
-const bylineOf = (record: NetworkRecord, wording: Pick<PresentOptions, `by` | `via`>): string | undefined => {
+// the byline keeps the person alone.
+const bylineOf = (record: NetworkRecord): string | undefined => {
     const author = nameOf(record);
     const domain = domainOf(record.url);
-    if (author === undefined) {
-        return undefined;
+    if (author === undefined || domain === undefined) {
+        return author;
     }
     const lower = author.toLowerCase();
-    if (domain !== undefined && lower.startsWith(`${domain} via `)) {
-        return wording.via(author.slice(domain.length + ` via `.length));
+    const joint = [` via `, ` by `].find((word) => lower.startsWith(`${domain}${word}`));
+    return joint === undefined ? author : author.slice(domain.length + joint.length);
+};
+
+// A publication speaks through its byline when it has one: the person's face, wearing the publication's logo; else it
+// speaks for itself, with its logo, or a face of its own when it has none.
+const publicationFace = (item: Item, source: Source | undefined, label: string): Face => {
+    const publication = item.record.publisher?.name || label;
+    const person = bylineOf(item.record);
+    const logo = pictureOf(item.record.publisher?.logo ?? source?.icon ?? undefined);
+    const scope = source?.id ?? publication;
+    if (person === undefined || person === publication) {
+        return { name: publication, secondary: undefined, bound: false, byline: false, image: logo, seed: identityHash(scope), keyName: undefined, badge: undefined };
     }
-    const person = domain !== undefined && lower.startsWith(`${domain} by `) ? author.slice(domain.length + ` by `.length) : author;
-    return wording.by(person);
+    return { name: person, secondary: publication, bound: false, byline: true, image: undefined, seed: identityHash(`${scope}:${person}`), keyName: undefined, badge: logo };
 };
 
-// A publication speaks for its feed; the byline is secondary.
-const publicationFace = (item: Item, source: Source | undefined, label: string, wording: Pick<PresentOptions, `by` | `via`>): Face => {
-    const name = item.record.publisher?.name || label;
-    const byline = nameOf(item.record) === name ? undefined : bylineOf(item.record, wording);
-    const image = pictureOf(item.record.publisher?.logo ?? source?.icon ?? undefined);
-    return { name, secondary: byline, bound: false, byline: byline !== undefined, image, hue: hueOf(source?.id ?? name) };
-};
-
-// A person's account, key or sandbox speaks for itself.
-const accountFace = (item: Item, source: Source | undefined, label: string): Face => {
+// A signed record speaks as its key: the key's face and name, under whatever name the record claims; the line under it
+// says what the proof verified, else the handle it claims, else the key's own name.
+const keyFace = (item: Item, source: Source | undefined, label: string, signer: string): Face => {
     const { record, proof } = item;
-    const ownFace = source?.kind === `nostr` || source?.kind === `intentic` ? (source.icon ?? undefined) : undefined;
+    const seed = identityHash(signer);
+    const keyName = nameOfHash(seed);
+    // A source that follows one account (a Nostr key, a sandbox) may name it; a registry's name says nothing of the key.
+    const name = nameOf(record) ?? (source === undefined || source.kind === `atlas` ? keyName : label);
+    const bound = boundValueOf(proof);
+    const handle = record.author?.alternateName;
+    const claimed = handle === undefined ? undefined : source?.kind === `bluesky` ? `@${handle}` : handle;
     return {
-        name: nameOf(record) ?? label,
-        secondary: accountLine(item, source),
-        bound: boundValueOf(proof) !== undefined,
+        name,
+        secondary: bound ?? claimed ?? (name === keyName ? undefined : keyName),
+        bound: bound !== undefined,
         byline: false,
-        image: pictureOf(record.author?.image ?? ownFace),
-        hue: hueOf(proof.signer ?? record.author?.identifier ?? source?.id ?? label),
+        image: undefined,
+        seed,
+        keyName,
+        badge: undefined,
     };
 };
 
-const faceOf = (item: Item, source: Source | undefined, wording: Pick<PresentOptions, `by` | `via`>): Face => {
+// An unsigned account (none of the bridges reads one today) speaks for itself.
+const accountFace = (item: Item, source: Source | undefined, label: string): Face => {
+    const { record } = item;
+    const handle = record.author?.alternateName;
+    return {
+        name: nameOf(record) ?? label,
+        secondary: handle === undefined ? undefined : source?.kind === `bluesky` ? `@${handle}` : handle,
+        bound: false,
+        byline: false,
+        image: pictureOf(record.author?.image ?? source?.icon ?? undefined),
+        seed: identityHash(record.author?.identifier ?? source?.id ?? label),
+        keyName: undefined,
+        badge: undefined,
+    };
+};
+
+const faceOf = (item: Item, source: Source | undefined): Face => {
     const label = source?.label ?? item.record.sdPublisher.name.replace(`intentic.network/`, ``);
+    const signer = item.proof.status === `unsigned` ? undefined : item.proof.signer;
+    if (signer !== undefined && signer !== ``) {
+        return keyFace(item, source, label, signer);
+    }
     const publication = source === undefined ? item.record.publisher !== undefined : source.kind === `rss`;
-    return publication ? publicationFace(item, source, label, wording) : accountFace(item, source, label);
+    return publication ? publicationFace(item, source, label) : accountFace(item, source, label);
 };
 
 // A Bluesky author feed carries the account's reposts: a post by someone the source does not name was reposted by it.
@@ -273,13 +285,7 @@ export const openingOf = (text: string, limit = 260): string => {
 const READING_WPM = 230;
 const READ_HERE_CHARS = 700;
 
-export interface PresentOptions {
-    // "by {name}" and "via {name}", in the reader's language.
-    readonly by: (name: string) => string;
-    readonly via: (name: string) => string;
-}
-
-export const present = (item: Item, source: Source | undefined, options: PresentOptions): Presented => {
+export const present = (item: Item, source: Source | undefined): Presented => {
     const { record } = item;
     const kind = kindOf(record);
     const href = webOnly(record.url ?? item.nativeUrl);
@@ -293,7 +299,7 @@ export const present = (item: Item, source: Source | undefined, options: Present
     const firstMedia = media[0];
     return {
         kind,
-        face: faceOf(item, source, options),
+        face: faceOf(item, source),
         repostedBy: reposter(item, source),
         seal: sealOf(item.proof),
         when: record.datePublished === undefined ? item.fetchedAt : Date.parse(record.datePublished),

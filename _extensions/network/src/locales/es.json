@@ -39,6 +39,7 @@
         "fresh": "{count} nuevo | {count} nuevos",
         "unranked": "{count} elemento nuevo aún no está clasificado. | {count} elementos nuevos aún no están clasificados.",
         "rank": "Clasificarlos",
+        "more": "{count} más de {name} | {count} más de {name}",
         "reading": "Leyendo {count} fuente… | Leyendo {count} fuentes…",
         "noSources": "Aún no hay nada que leer.",
         "empty": "Aún no se ha leído nada. Tus fuentes pueden estar desactivadas o fallando.",
@@ -48,8 +49,6 @@
         "end": "Eso es todo lo que se guarda."
     },
     "card": {
-        "by": "por {name}",
-        "via": "vía {name}",
         "reposted": "{name} lo compartió",
         "showMore": "Ver más",
         "showLess": "Ver menos",
@@ -86,6 +85,7 @@
             "handle": "Usuario",
             "sandbox": "Sandbox"
         },
+        "key": "Clave",
         "verdict": {
             "verified": "Firmado por {who}",
             "failed": "Firma no válida",

@@ -19,6 +19,8 @@
         "test": "suites"
     },
     "dependencies": {
+        "@dicebear/adventurer": "catalog:",
+        "@dicebear/core": "catalog:",
         "@intentic/extension-api": "workspace:*",
         "@intentic/extension-manifest": "workspace:*",
         "@intentic/extension-ui": "workspace:*",

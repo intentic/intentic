@@ -1,10 +1,11 @@
 <!-- What a post shares, inside it: a link with its preview (picture, site, title, a line of description), or a post it
-     quotes (its author, its words). The whole card is the link. -->
+     quotes (its author, with the face their key wears on their own cards, and their words). The whole card is the link. -->
 <script setup lang="ts">
 import { Avatar, timeAgo, useNow } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { NetworkRecord } from "../server/records.js";
-import { domainOf, hueOf, pictureOf } from "./envelope";
+import { domainOf, pictureOf } from "./envelope";
+import { faceOfHash, identityHash } from "./identity";
 import RichText from "./RichText.vue";
 
 const { shared } = defineProps<{ shared: NonNullable<NetworkRecord[`sharedContent`]> }>();
@@ -30,7 +31,7 @@ const when = computed(() => (shared.datePublished === undefined ? undefined : ti
         <template v-if="quote">
             <div class="flex flex-col gap-1 px-3 py-2.5">
                 <div v-if="shared.author !== undefined" class="flex min-w-0 items-center gap-1.5 text-xs">
-                    <Avatar :size="16" :name="shared.author.name" :src="pictureOf(shared.author.image)" :hue="hueOf(shared.author.identifier ?? shared.author.name)" />
+                    <Avatar :size="16" :name="shared.author.name" :src="faceOfHash(identityHash(shared.author.identifier ?? shared.author.name))" />
                     <span class="truncate font-semibold text-content">{{ shared.author.name }}</span>
                     <span class="truncate text-muted">
                         <template v-if="shared.author.alternateName">@{{ shared.author.alternateName }}</template>

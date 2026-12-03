@@ -1,12 +1,14 @@
 <!-- What the feed shows, as an index: everything, a kind, only what is signed, one source, or one topic the curator
-     labelled. Each row says how many items it holds; a source that cannot be read wears a red point. The same face as
-     the source's cards, so a source and its posts are recognised together. On a phone, a picker. -->
+     labelled. Each row says how many items it holds; a source that cannot be read wears a red point. A source wears the
+     face its own cards do: a Nostr key its key's face, a publication its logo, or a face drawn for it when it has none.
+     On a phone, a picker. -->
 <script setup lang="ts">
 import { Avatar, type IconName, type NavGroup, NavRail, Picker, type PickerOptions, Row, useDevice, useRailMemory } from "@intentic/extension-ui";
 import { computed } from "vue";
 import { t } from "../i18n.js";
 import type { FeedCounts, FeedScope, Source } from "../wire";
-import { hueOf, pictureOf } from "./envelope";
+import { pictureOf } from "./envelope";
+import { faceOfHash, identityHash } from "./identity";
 
 const { counts, sources } = defineProps<{ counts: FeedCounts; sources: readonly Source[] }>();
 const selected = defineModel<string>({ required: true });
@@ -34,6 +36,16 @@ const groups = computed<NavGroup<ScopeRow>[]>(() => [
     { key: `sources`, label: t(`rail.sources`), items: sourceRows.value },
     ...(topicRows.value.length === 0 ? [] : [{ key: `topics`, label: t(`rail.topics`), items: topicRows.value }]),
 ]);
+
+// A Nostr source followed by its hex key wears that key's face; one followed by npub keeps its picture, since the key's
+// face is drawn from its bytes and the npub is not decoded here.
+const HEX_KEY = /^[0-9a-f]{64}$/u;
+const faceOf = (source: Source): string => {
+    if (source.kind === `nostr` && HEX_KEY.test(source.address)) {
+        return faceOfHash(identityHash(source.address));
+    }
+    return pictureOf(source.icon ?? undefined) ?? faceOfHash(identityHash(source.id));
+};
 
 // The last scope read, put back when the feed opens on its bare address; never one that no longer exists.
 const picked = useRailMemory(`network.scope`, selected, () => [...pinned.value, ...sourceRows.value, ...topicRows.value].map((row) => row.key));
@@ -80,7 +92,7 @@ const options = computed<PickerOptions<string>>(() => [
                 @click="picked = row.key"
             >
                 <template v-if="row.source !== undefined" #lead="{ mark }">
-                    <Avatar :size="mark" :name="row.source.label" :src="pictureOf(row.source.icon ?? undefined)" :hue="hueOf(row.source.id)" />
+                    <Avatar :size="mark" :name="row.source.label" :src="faceOf(row.source)" />
                 </template>
                 <template #meta>
                     <span v-if="row.failing" v-tooltip.bottom="row.source?.lastError ?? t(`rail.failing`)" class="size-1.5 rounded-full bg-danger" :aria-label="t(`rail.failing`)" role="img"></span>

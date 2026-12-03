@@ -1,15 +1,19 @@
-<!-- THE READING COLUMN: the order and search above, then one surface of cards separated by hairlines, read page by page as
-     the reader nears the end. What a poll brings while someone reads is counted in a pill at the top instead of pushing
-     the list down under them. j and k move between cards, Enter opens one, `/` searches. -->
+<!-- THE READING COLUMN: the order and search above, then one card per envelope with air between them, read page by page as
+     the reader nears the end. A run of one sender (one key, or one source's byline) folds after its first two cards into
+     a line that opens it, so a feed that posts thirty times does not bury everyone else; a source picked in the index
+     never folds. What a poll brings while someone reads is counted in a pill at the top instead of pushing the list down
+     under them. j and k move between cards, Enter opens one, `/` searches. -->
 <script setup lang="ts">
-import { Button, Icon, RowNote } from "@intentic/extension-ui";
+import { Avatar, Button, Icon, RowNote } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { t } from "../i18n.js";
 import type { FeedOrder, Item, Source } from "../wire";
 import EnvelopeCard from "./EnvelopeCard.vue";
+import { type Face, present } from "./envelope";
 import EnvelopePanel from "./EnvelopePanel.vue";
 import FeedSkeleton from "./FeedSkeleton.vue";
 import FeedToolbar from "./FeedToolbar.vue";
+import { faceOfHash } from "./identity";
 import { type FeedSelection, useFeed } from "./useFeed";
 
 const { selection, sources, uncurated, canWrite, reading, curating } = defineProps<{
@@ -26,6 +30,44 @@ const { pages, items, fresh, showFresh, replace } = useFeed(() => selection, () 
 const byId = computed(() => new Map(sources.map((source) => [source.id, source])));
 const enabled = computed(() => sources.filter((source) => source.enabled).length);
 const narrowed = computed(() => selection.scope !== `all` || selection.q.trim() !== ``);
+
+// RUNS OF ONE SENDER: a key is one sender whatever name it claims; an unsigned record is its source and its byline.
+type Entry =
+    | { readonly kind: `card`; readonly key: string; readonly item: Item; readonly index: number }
+    | { readonly kind: `fold`; readonly key: string; readonly run: string; readonly hidden: number; readonly face: Face };
+const SHOWN_OF_RUN = 2;
+const FOLDS_AT = 2;
+const senderOf = (item: Item): string =>
+    item.proof.status !== `unsigned` && item.proof.signer !== undefined ? `key:${item.proof.signer}` : `${item.sourceId}:${item.record.author?.name ?? ``}`;
+const unfolded = ref<ReadonlySet<string>>(new Set());
+const unfold = (run: string): void => {
+    unfolded.value = new Set([...unfolded.value, run]);
+};
+const stream = computed<Entry[]>(() => {
+    const folding = !selection.scope.startsWith(`source:`);
+    const out: Entry[] = [];
+    let start = 0;
+    while (start < items.value.length) {
+        const sender = senderOf(items.value[start]!);
+        let end = start + 1;
+        while (end < items.value.length && senderOf(items.value[end]!) === sender) {
+            end += 1;
+        }
+        const run = items.value[start]!.id;
+        const fold = folding && end - start - SHOWN_OF_RUN >= FOLDS_AT && !unfolded.value.has(run);
+        const shownEnd = fold ? start + SHOWN_OF_RUN : end;
+        for (let index = start; index < shownEnd; index += 1) {
+            const item = items.value[index]!;
+            out.push({ kind: `card`, key: item.id, item, index });
+        }
+        if (fold) {
+            const next = items.value[shownEnd]!;
+            out.push({ kind: `fold`, key: `fold:${run}`, run, hidden: end - shownEnd, face: present(next, byId.value.get(next.sourceId)).face });
+        }
+        start = end;
+    }
+    return out;
+});
 
 const order = computed({ get: () => selection.order, set: (value: FeedOrder) => emit(`order`, value) });
 const query = computed({ get: () => selection.q, set: (value: string) => emit(`query`, value) });
@@ -111,33 +153,37 @@ const takeFresh = async (): Promise<void> => {
             </Button>
         </div>
 
-        <div class="overflow-hidden rounded-xl bg-card shadow-sm">
-            <div v-if="selection.order === `top` && canWrite && uncurated > 0" class="flex items-center gap-3 border-b border-line-subtle bg-primary-tint px-4 py-2 text-xs text-content">
-                <Icon name="sparkles" class="shrink-0 text-primary-500" />
-                <span class="min-w-0 flex-1">{{ t(`stream.unranked`, { count: uncurated }, uncurated) }}</span>
-                <Button :label="t(`stream.rank`)" size="small" tier="boring" :loading="curating" @click="emit(`curate`)" />
-            </div>
+        <div v-if="selection.order === `top` && canWrite && uncurated > 0" class="flex items-center gap-3 rounded-xl bg-primary-tint px-4 py-2 text-xs text-content">
+            <Icon name="sparkles" class="shrink-0 text-primary-500" />
+            <span class="min-w-0 flex-1">{{ t(`stream.unranked`, { count: uncurated }, uncurated) }}</span>
+            <Button :label="t(`stream.rank`)" size="small" tier="boring" :loading="curating" @click="emit(`curate`)" />
+        </div>
 
-            <div role="feed" :aria-busy="pages.isFetching.value" :aria-label="t(`feedTitle`)" class="divide-y divide-line-subtle">
+        <div role="feed" :aria-busy="pages.isFetching.value" :aria-label="t(`feedTitle`)" class="flex flex-col gap-3">
+            <template v-for="entry in stream" :key="entry.key">
                 <EnvelopeCard
-                    v-for="(item, index) in items"
-                    :key="item.id"
-                    :item="item"
-                    :source="byId.get(item.sourceId)"
-                    :position="index + 1"
+                    v-if="entry.kind === `card`"
+                    :item="entry.item"
+                    :source="byId.get(entry.item.sourceId)"
+                    :position="entry.index + 1"
                     :size="items.length"
-                    @envelope="opened = item"
+                    @envelope="opened = entry.item"
                     @topic="(label) => emit(`scope`, `topic:${label}`)"
                 />
-            </div>
+                <Button v-else :label="t(`stream.more`, { count: entry.hidden, name: entry.face.name }, entry.hidden)" size="small" tier="quiet" class="self-center" @click="unfold(entry.run)">
+                    <template #icon><Avatar :size="16" :name="entry.face.name" :src="entry.face.image ?? faceOfHash(entry.face.seed)" /></template>
+                </Button>
+            </template>
+        </div>
 
-            <template v-if="items.length === 0">
-                <FeedSkeleton v-if="pages.isPending.value" />
-                <template v-else-if="reading">
-                    <RowNote role="status">{{ t(`stream.reading`, { count: enabled }, enabled) }}</RowNote>
-                    <FeedSkeleton :cards="3" />
-                </template>
-                <RowNote v-else-if="sources.length === 0" variant="empty" class="flex flex-col items-center gap-2">
+        <template v-if="items.length === 0">
+            <FeedSkeleton v-if="pages.isPending.value" />
+            <template v-else-if="reading">
+                <RowNote role="status" class="rounded-xl border border-line bg-card">{{ t(`stream.reading`, { count: enabled }, enabled) }}</RowNote>
+                <FeedSkeleton :cards="3" />
+            </template>
+            <div v-else class="overflow-hidden rounded-xl border border-line bg-card">
+                <RowNote v-if="sources.length === 0" variant="empty" class="flex flex-col items-center gap-2">
                     <span class="text-sm">{{ t(`stream.noSources`) }}</span>
                     <span class="text-2xs text-subtle">{{ t(`sources.starterHint`) }}</span>
                     <div class="flex gap-2">
@@ -153,12 +199,12 @@ const takeFresh = async (): Promise<void> => {
                     <span class="text-sm">{{ t(`stream.empty`) }}</span>
                     <Button :label="t(`stream.chooseSources`)" size="small" tier="quiet" @click="emit(`sources`)" />
                 </RowNote>
-            </template>
+            </div>
+        </template>
 
-            <FeedSkeleton v-if="pages.isFetchingNextPage.value" :cards="2" />
-            <p v-else-if="items.length > 0 && !pages.hasNextPage.value" class="border-t border-line-subtle px-4 py-3 text-center text-2xs text-subtle">{{ t(`stream.end`) }}</p>
-            <div ref="end" aria-hidden="true"></div>
-        </div>
+        <FeedSkeleton v-if="pages.isFetchingNextPage.value" :cards="2" />
+        <p v-else-if="items.length > 0 && !pages.hasNextPage.value" class="py-2 text-center text-2xs text-subtle">{{ t(`stream.end`) }}</p>
+        <div ref="end" aria-hidden="true"></div>
 
         <EnvelopePanel v-if="opened !== undefined" v-model:open="panelOpen" :item="opened" :source="byId.get(opened.sourceId)" :can-write="canWrite" @updated="updated" />
     </div>
