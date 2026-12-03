@@ -149,15 +149,19 @@ const carried = (fields: { readonly runner?: string | undefined; readonly model?
     return kept;
 };
 
+// A line cut before the first ` (options: ` when it ends with `)`, as `/ \(options: .*\)$/` would, without the regex's
+// polynomial backtracking on a line of many such openings (CodeQL js/polynomial-redos, 2026-12-03).
+const OPTIONS_OPENING = " (options: ";
+const withoutOptions = (line: string): string => {
+    const at = line.indexOf(OPTIONS_OPENING);
+    return at !== -1 && line.endsWith(")") && line.length > at + OPTIONS_OPENING.length ? line.slice(0, at) : line;
+};
+
 // The first question a subagent asks, without the options the sentence lists after it.
-const firstQuestion = (prompt: string): Carried =>
-    carried({
-        cause: prompt
-            .split("\n")
-            .find((line) => line.startsWith("- "))
-            ?.slice(2)
-            .replace(/ \(options: .*\)$/u, ""),
-    });
+const firstQuestion = (prompt: string): Carried => {
+    const line = prompt.split("\n").find((each) => each.startsWith("- "));
+    return carried({ cause: line === undefined ? undefined : withoutOptions(line.slice(2)) });
+};
 
 const READINGS: readonly Reading[] = [
     {

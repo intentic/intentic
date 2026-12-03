@@ -52,7 +52,8 @@ const wordsOf = (svg: Document): Words[] =>
 const inside = (rect: PictureRect, x: number, y: number): boolean => x >= rect.x && y >= rect.y && x <= rect.x + rect.width && y <= rect.y + rect.height;
 const holds = (outer: PictureRect, inner: PictureRect): boolean => inside(outer, inner.x + inner.width / 2, inner.y + inner.height / 2);
 const slug = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/gu, `-`).replace(/^-|-$/gu, ``);
-const literal = (text: string): string => `'${text.replace(/'/gu, `\\'`)}'`;
+// A single-quoted JS string literal: the backslash escaped before the quote, or `\'` in the text would close it.
+const literal = (text: string): string => `'${text.replace(/[\\']/gu, (char) => `\\${char}`)}'`;
 const light = (fill: string): boolean => fill === `#ffffff` || fill === `#fff` || fill.startsWith(`#f`);
 
 // The element a box stands for, by how it is drawn.

@@ -38,6 +38,15 @@ test("a wmctrl class with a parenthesised instance keeps the host out of the tit
     expect(after?.title).toBe("(untitled) notes.txt");
 });
 
+// The shapes CodeQL found the old one-regex parser took polynomial time on: read at once, or the test times out.
+test("a long crafted wmctrl line is read without backtracking", () => {
+    const hostless = `0x01  0 1 0 0 1 1 ${"!\t(\t)".repeat(20_000)}`;
+    const padded = `0x02  0 1 0 0 1 1 ${"!\t".repeat(20_000)}x`;
+    const windows = parseWmctrl(`${hostless}\n${padded}`);
+    expect(windows.map((window) => window.id)).toEqual(["0x02"]);
+    expect(windows[0]?.title.endsWith("!\tx")).toBe(true);
+});
+
 test("wmctrl rows keep the whole title, spaces, dashes and all", () => {
     const windows = parseWmctrl(WMCTRL);
     expect(windows).toHaveLength(3);

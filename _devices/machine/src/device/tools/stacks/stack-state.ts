@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, rm, stat, symlink, unlink } from "node:fs/promises";
+import { constants } from "node:fs";
+import { chmod, lstat, mkdir, open, readFile, rm, stat, symlink, unlink } from "node:fs/promises";
 import { join } from "node:path";
-import { undefinedIfMissing } from "@intentic/base/errors";
+import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
 import { writeFileAtomic } from "@intentic/base/fs";
 import { parseJsonWith } from "@intentic/base/json";
 import { homeDir } from "@intentic/local-agent";
@@ -50,16 +51,40 @@ const stateDir = async (dir: string, make: boolean): Promise<string | undefined>
 
 // ---- the `.env` --------------------------------------------------------------------------------------------------
 
+// The digest of the regular file at `path`, read through one handle so what is judged is what was opened (never a file
+// swapped in between a look and a read); undefined for anything else under the name (a link, where the platform can
+// refuse to follow one, or a folder), "missing" for nothing there.
+const NOT_A_FILE = new Set(["ELOOP", "EISDIR"]);
+const envDigestAt = async (path: string): Promise<string | undefined | "missing"> => {
+    let handle: Awaited<ReturnType<typeof open>>;
+    try {
+        handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    } catch (error) {
+        const code = errnoCode(error);
+        if (code === "ENOENT") {
+            return "missing";
+        }
+        if (code !== undefined && NOT_A_FILE.has(code)) {
+            return undefined;
+        }
+        throw error;
+    }
+    try {
+        return (await handle.stat()).isFile() ? envDigestOf(await handle.readFile("utf8")) : undefined;
+    } finally {
+        await handle.close();
+    }
+};
+
 // Before anything is written: a `.env` that is not the one the last managed deploy wrote (none recorded, or another
 // digest) was placed or edited by a person, and is theirs. It is refused rather than overwritten, and the refusal says
 // where, never what is in it.
 export const refuseHandPlacedEnv = async (name: string, dir: string, recorded: string | undefined): Promise<void> => {
     const path = join(dir, ENV_FILE);
-    const found = await lstat(path).catch(undefinedIfMissing);
-    if (found === undefined) {
+    const digest = await envDigestAt(path);
+    if (digest === "missing") {
         return;
     }
-    const digest = found.isFile() ? envDigestOf(await readFile(path, "utf8")) : undefined;
     if (digest !== undefined && digest === recorded) {
         return;
     }

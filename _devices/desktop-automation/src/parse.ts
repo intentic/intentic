@@ -19,7 +19,55 @@ import {
 // `instance.Class` after the dot. The class column may hold spaces inside parentheses: Chromium started with
 // --user-data-dir names its instance `chromium-browser (/tmp/profile)`, which split on spaces read the host as part of
 // the title and the app as `chromium-browser (/tmp/profile)` cut short (2026-11-30).
-const WMCTRL_ROW = /^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+((?:[^\s(]|\s*\([^)]*\))+)\s+(\S+)(?:\s+(\S.*))?$/;
+//
+// The seven leading columns are one regex (each a run of non-space then of space, so it cannot backtrack); the class
+// column is walked by hand, because a regex for "words and parenthesised groups, with spaces only before a group" is
+// ambiguous and took polynomial time on a long crafted title (CodeQL js/polynomial-redos, 2026-12-03).
+const WMCTRL_HEAD = /^(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+/;
+const SPACE = /\s/;
+
+// Where the class column ends in `rest`: at the first space outside parentheses that a parenthesised group does not
+// follow, or at a `(` that never closes.
+const classEnd = (rest: string): number => {
+    let at = 0;
+    while (at < rest.length) {
+        const char = rest[at]!;
+        if (char === "(") {
+            const close = rest.indexOf(")", at);
+            if (close === -1) {
+                return at;
+            }
+            at = close + 1;
+        } else if (SPACE.test(char)) {
+            let next = at;
+            while (next < rest.length && SPACE.test(rest[next]!)) {
+                next += 1;
+            }
+            if (rest[next] !== "(" || !rest.includes(")", next)) {
+                return at;
+            }
+            at = next;
+        } else {
+            at += 1;
+        }
+    }
+    return at;
+};
+
+// The class, host and title of what follows the seven leading columns; undefined when the host is missing.
+const wmctrlTail = (rest: string): { readonly wmClass: string; readonly title: string } | undefined => {
+    const end = classEnd(rest);
+    const after = rest.slice(end);
+    if (end === 0 || !SPACE.test(after[0] ?? "")) {
+        return undefined;
+    }
+    const hostAndTitle = after.trimStart();
+    if (hostAndTitle === "") {
+        return undefined;
+    }
+    const hostEnd = hostAndTitle.search(SPACE);
+    return { wmClass: rest.slice(0, end), title: hostEnd === -1 ? "" : hostAndTitle.slice(hostEnd) };
+};
 
 export const parseWmctrl = (output: string, focusedId?: string): WindowInfo[] =>
     output
@@ -27,16 +75,18 @@ export const parseWmctrl = (output: string, focusedId?: string): WindowInfo[] =>
         .map((line) => line.trim())
         .filter((line) => line !== "")
         .flatMap((line) => {
-            // One regex instead of split-and-rejoin: padded columns cannot be rejoined and titles often contain spaces.
-            const fields = WMCTRL_ROW.exec(line);
-            if (fields === null) {
+            // Matched rather than split-and-rejoined: padded columns cannot be rejoined and titles often contain spaces.
+            const head = WMCTRL_HEAD.exec(line);
+            const tail = head === null ? undefined : wmctrlTail(line.slice(head[0].length));
+            if (head === null || tail === undefined) {
                 return [];
             }
-            const [, id, , pidColumn, x, y, width, height, wmClass, , rawTitle] = fields;
-            if (id === undefined || wmClass === undefined) {
+            const [, id, , pidColumn, x, y, width, height] = head;
+            const { wmClass, title: rawTitle } = tail;
+            if (id === undefined) {
                 return [];
             }
-            const title = (rawTitle ?? "").trim();
+            const title = rawTitle.trim();
             const app = wmClass.includes(".") ? (wmClass.split(".").pop() ?? wmClass) : wmClass;
             // The window's own _NET_WM_PID; wmctrl prints 0 for a window that names no process (an old Xt program).
             const pid = Number(pidColumn);

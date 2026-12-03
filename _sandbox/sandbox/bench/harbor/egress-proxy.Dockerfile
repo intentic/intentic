@@ -3,7 +3,7 @@
 # in such a task reaches the model's API and nothing else (its network policy allowlists the inference host), so the
 # bridged agents get the same: CONNECT to api.anthropic.com:443, every other destination refused and logged (squid runs
 # as its own user, which cannot write the container's stdout, so the log is /var/log/squid/access.log).
-FROM debian:trixie
+FROM debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends squid && rm -rf /var/lib/apt/lists/*
 RUN printf '%s\n' \
     'http_port 3128' \

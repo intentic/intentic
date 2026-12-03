@@ -36,7 +36,8 @@ const concretePath = (routes: readonly WakesRoute[], route: string, automationId
     if ((declared.automation === true) !== (automationId !== undefined)) {
         return { error: declared.automation === true ? `the route "${route}" is an automation's: name it` : `the route "${route}" is no automation's` };
     }
-    return { path: route.replace("*", automationId ?? "*") };
+    // A `wakes` route has at most one `*` (version.ts 2.57.0), so every `*` filled is that one.
+    return { path: route.replaceAll("*", automationId ?? "*") };
 };
 
 export interface FakeSleep {

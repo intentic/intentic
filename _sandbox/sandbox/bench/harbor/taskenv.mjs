@@ -2,7 +2,7 @@
 // `taskenv`: the agent's only way into a Harbor task's environment, copied onto the agent container's PATH. It speaks to
 // the trial's bridge (intentic_harbor/bridge.py) over the Unix socket mounted at /run/taskenv/sock. Plain Node, no
 // dependencies: it runs in the Intentic image and in the bare Claude Code image alike.
-import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 
 const SOCKET = process.env.TASKENV_SOCKET ?? "/run/taskenv/sock";
@@ -77,8 +77,12 @@ const put = async ([local, remote]) => {
     if (local === undefined || remote === undefined) {
         fail("usage: taskenv put LOCAL_FILE REMOTE_FILE");
     }
-    const mode = (statSync(local).mode & 0o7777).toString(8);
-    const answer = await call(`/put?path=${encodeURIComponent(remote)}&mode=${mode}`, readFileSync(local), { "content-type": "application/octet-stream" });
+    // Its mode and bytes through one descriptor, so both are the same file's.
+    const fd = openSync(local, "r");
+    const mode = (fstatSync(fd).mode & 0o7777).toString(8);
+    const bytes = readFileSync(fd);
+    closeSync(fd);
+    const answer = await call(`/put?path=${encodeURIComponent(remote)}&mode=${mode}`, bytes, { "content-type": "application/octet-stream" });
     if (answer.status !== 200) {
         fail(JSON.parse(answer.body.toString("utf8")).error ?? `bridge answered ${answer.status}`, 1);
     }

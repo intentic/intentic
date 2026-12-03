@@ -45,7 +45,7 @@ const sha256 = (secret: string): string => createHash("sha256").update(secret).d
 
 /** The public path of one `wakes` route, its `*` filled with the automation an automation's route is for. */
 export const wakeRoutePath = (extension: string, route: string, automationId?: string): string =>
-    publicDoorPath(extension, automationId === undefined ? route : route.replace("*", encodeURIComponent(automationId)));
+    publicDoorPath(extension, automationId === undefined ? route : route.replaceAll("*", encodeURIComponent(automationId)));
 
 type Live = WakeDoorSources["automations"][number];
 

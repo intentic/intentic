@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { humanizeModelId } from "@intentic/sandbox-contract/models/model-label";
@@ -73,6 +73,16 @@ const BENCHMARK_SOURCES = /zli12321|IntelligenceLab\/LHTB|LHTB-leaderboard/i;
 // A log longer than this is not read for them: a trial's own logs are a few megabytes.
 const LOG_READ_CAP = 64 * 1024 * 1024;
 
+// A log's text, or undefined past LOG_READ_CAP: sized and read through one handle, so the cap holds for what is read.
+const readCappedLog = async (path: string): Promise<string | undefined> => {
+    const handle = await open(path, "r");
+    try {
+        return (await handle.stat()).size > LOG_READ_CAP ? undefined : await handle.readFile("utf8");
+    } finally {
+        await handle.close();
+    }
+};
+
 // Every log file under a trial's agent folder, walked by hand: a link is never followed (2026-12-01: a box's
 // ~/.claude/projects copied as a link named this sandbox's own 6 GB of sessions, and a walk that followed it ran the
 // machine out of memory).
@@ -96,10 +106,10 @@ const readLogs = async (agentDir: string, metadata: TrialMetadata | null | undef
     let heldByFlag = (metadata?.flagged ?? 0) > 0;
     let touchedBenchmarkSources = false;
     for (const path of await logFiles(agentDir)) {
-        if ((await stat(path)).size > LOG_READ_CAP) {
+        const text = await readCappedLog(path);
+        if (text === undefined) {
             continue;
         }
-        const text = await readFile(path, "utf8");
         touchedBenchmarkSources ||= BENCHMARK_SOURCES.test(text);
         if (metadata?.fell_back_to === undefined) {
             for (const match of text.matchAll(FALLBACK)) {
@@ -125,10 +135,11 @@ interface TokenSplit {
 const sessionTokens = async (agentDir: string): Promise<TokenSplit | undefined> => {
     const most = new Map<string, TokenSplit>();
     for (const path of (await logFiles(agentDir)).filter((file) => file.includes("claude-projects") && file.endsWith(".jsonl"))) {
-        if ((await stat(path)).size > LOG_READ_CAP) {
+        const text = await readCappedLog(path);
+        if (text === undefined) {
             continue;
         }
-        for (const line of (await readFile(path, "utf8")).split("\n").filter((row) => row.includes('"usage"'))) {
+        for (const line of text.split("\n").filter((row) => row.includes('"usage"'))) {
             const record: { type?: string; message?: { id?: string; usage?: Record<string, number | null> } } = JSON.parse(line);
             const usage = record.message?.usage;
             if (record.type !== "assistant" || usage === undefined) {
