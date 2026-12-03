@@ -61,6 +61,7 @@
         "open": "Original öffnen",
         "copyLink": "Link kopieren",
         "envelope": "Umschlag",
+        "more": "Mehr",
         "failedStrip": "Die Signatur passt nicht zum genannten Schlüssel. Das stammt womöglich nicht von {name}.",
         "sensitive": "Heikle Medien",
         "showMedia": "Zeigen",

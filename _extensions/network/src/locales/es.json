@@ -61,6 +61,7 @@
         "open": "Abrir el original",
         "copyLink": "Copiar enlace",
         "envelope": "Sobre",
+        "more": "Más",
         "failedStrip": "Su firma no coincide con la clave que indica. Puede que no sea de {name}.",
         "sensitive": "Contenido sensible",
         "showMedia": "Mostrar",

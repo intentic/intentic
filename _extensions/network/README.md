@@ -29,9 +29,11 @@ The Feed (`src/feed/`) is one reading column of separate cards beside an index:
   cannot be read; the curator's topics. On a phone it is a picker.
 - **Above the column.** For you (the curator's best first) or Latest, and a search over the store (`/` reaches it).
   The order, the scope and the search live in the address (`?order=`, `?scope=`, `?q=`).
-- **Every card has one shell** (`EnvelopeCard.vue`), on a surface of its own: the sender's face, name and proof seal,
-  then their handle, verified domain, the key's own name or the publication, the time, and who reposted it. A card whose
-  signature failed is headed in red, inside that card.
+- **Every card has one shell** (`EnvelopeCard.vue`), on a soft surface of its own with no border: who reposted it, then
+  a header row of the sender's face and one line beside it (name and proof seal, then their handle, verified domain, the
+  key's own name or the publication, and the time), with one ⋯ in the corner holding the card's presses (a menu, a sheet
+  on a phone). The body runs the card's full width under that row. A card whose signature failed is headed in red,
+  inside that card.
 - **Faces and names come from keys** (`identity.ts`), as Atlas draws them: a signed record wears the face drawn from its
   signing key's hash, never the profile picture it claims, so two names claimed by one key wear one face. A key with no
   name, or one shown beside a claimed name, is called by three words from the same hash ("Totally implicit wildfowl"),

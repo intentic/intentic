@@ -1,15 +1,16 @@
-<!-- Cards still to come, in the shape they will have (a card: a face, a name, two lines), so nothing jumps when they land. -->
+<!-- Cards still to come, in the shape they will have (a face beside one line of who and when, then the body's lines under
+     both), so nothing jumps when they land. -->
 <script setup lang="ts">
 const { cards = 4 } = defineProps<{ cards?: number }>();
 </script>
 
 <template>
-    <div v-for="index in cards" :key="index" class="flex gap-3 rounded-xl border border-line bg-card px-4 py-3" aria-hidden="true">
-        <span class="skeleton size-10 shrink-0 rounded-full"></span>
-        <div class="flex min-w-0 flex-1 flex-col gap-2 pt-1">
+    <div v-for="index in cards" :key="index" class="flex flex-col gap-3 rounded-2xl bg-card/50 px-4 pt-3 pb-3.5" aria-hidden="true">
+        <div class="flex items-center gap-3">
+            <span class="skeleton size-11 shrink-0 rounded-full"></span>
             <span class="skeleton h-3 w-2/5 rounded-sm"></span>
-            <span class="skeleton h-3 w-full rounded-sm"></span>
-            <span class="skeleton h-3 w-3/4 rounded-sm"></span>
         </div>
+        <span class="skeleton h-3 w-full rounded-sm"></span>
+        <span class="skeleton h-3 w-3/4 rounded-sm"></span>
     </div>
 </template>

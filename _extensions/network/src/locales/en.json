@@ -61,6 +61,7 @@
         "open": "Open original",
         "copyLink": "Copy link",
         "envelope": "Envelope",
+        "more": "More",
         "failedStrip": "Its signature doesn't match the key it names. This may not be from {name}.",
         "sensitive": "Sensitive media",
         "showMedia": "Show",

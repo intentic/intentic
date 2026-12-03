@@ -61,6 +61,7 @@
         "open": "Otwórz oryginał",
         "copyLink": "Kopiuj link",
         "envelope": "Koperta",
+        "more": "Więcej",
         "failedStrip": "Jego podpis nie pasuje do wskazanego klucza. Może nie pochodzić od {name}.",
         "sensitive": "Drażliwe multimedia",
         "showMedia": "Pokaż",

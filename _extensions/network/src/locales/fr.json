@@ -61,6 +61,7 @@
         "open": "Ouvrir l’original",
         "copyLink": "Copier le lien",
         "envelope": "Enveloppe",
+        "more": "Plus",
         "failedStrip": "Sa signature ne correspond pas à la clé qu’il indique. Il ne vient peut-être pas de {name}.",
         "sensitive": "Média sensible",
         "showMedia": "Afficher",
