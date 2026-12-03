@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sleep } from "@intentic/base/async";
+import { keyedLock, sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import type { Logger } from "pino";
@@ -13,10 +13,15 @@ import type { ActivityStore } from "../../activity/activity-store.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { LandOutcome } from "./land.js";
 import { unhiddenSentences } from "./unhidden/unhidden.js";
+import { opt } from "../../opt.js";
 
 // Exclude merge=derived files from land/rebase deltas; regenerate them from landed sources in the destination tree with its dependencies.
-// After the land lease releases, run only derived writers under the repo lock, serializing per tree and coalescing bursts of lands.
-// Keep rustfmt and ratchet tightening out of land. Writer failures leave existing files for CI to report rather than failing the land.
+// After the land lease releases, run only derived writers, serializing per tree and coalescing bursts of lands: the writers
+// of tracked files under the repo lock, which every Stage, Commit and version commit waits for, since it carries what they
+// write; then the writers of ignored files (main's dist) with the lock released, which nothing waits for. Until
+// 2026-12 both ran under the lock, and of 38 slow Stage presses on intentic in a week, 36 had waited on it (7 s mean,
+// 40 s worst). Keep rustfmt and ratchet tightening out of land. Writer failures leave existing files for CI to report
+// rather than failing the land.
 
 export const REPO_FIXERS = "_tools/scripts/verify/fixers.mjs";
 
@@ -30,6 +35,15 @@ const FIXERS_TIMEOUT_MS = 180_000;
 
 // The one line fixers.mjs prints: the fixers that ran and the repo-relative paths whose content they moved.
 const FixersOutputSchema = z.object({ ran: z.array(z.string()), wrote: z.array(z.string()) });
+const NOTHING_RAN = JSON.stringify({ ran: [], wrote: [] });
+
+// Which half of the derived writers a run is (fixers.mjs `--only derived:<half>`): `tracked` writes what a commit of the
+// landed work carries, so it runs under the repo lock; `untracked` writes only what git ignores, so it runs without it.
+export type FixersPass = "tracked" | "untracked";
+
+// fixers.mjs exits 2 only on an argument it refuses, and every argument here but the half is one it has always taken: a
+// 2 answering a half is a fixers.mjs from before the halves.
+const REFUSED_ARGUMENT = 2;
 
 // What one repository's derived writers did in the tree a land wrote into; `failed` when they could not run at all.
 export type Rederived =
@@ -55,27 +69,43 @@ export const rederiveWrites = (writes: readonly ((RederiveWrite & { readonly kin
     return handed.length > 0 ? handed : undefined;
 };
 
-// Runs the repository's derived writers in `dir` over the paths listed in `pathsFile`, answering what they printed.
-export type FixersRunner = (dir: string, pathsFile: string) => Promise<string>;
+// Runs one half of the repository's derived writers in `dir` over the paths listed in `pathsFile`, answering what they printed.
+export type FixersRunner = (dir: string, pathsFile: string, pass: FixersPass) => Promise<string>;
 
-const defaultRunner: FixersRunner = async (dir, pathsFile) => {
-    const ran = await runCheck({
-        argv: [process.execPath, REPO_FIXERS, "--worktree", dir, "--paths-file", pathsFile, "--only", "derived"],
+const runFixers = (dir: string, pathsFile: string, only: string, env?: NodeJS.ProcessEnv) =>
+    runCheck({
+        argv: [process.execPath, REPO_FIXERS, "--worktree", dir, "--paths-file", pathsFile, "--only", only],
         cwd: dir,
+        ...opt("env", env),
         timeoutMs: FIXERS_TIMEOUT_MS,
         workload: { class: "toolchain" },
         kind: "fixers",
         captureBytes: 64 * 1024,
         keep: "tail",
     });
+
+// The untracked half runs beside a commit that holds the repo lock: its `git status` reads must not take the index lock
+// that commit needs.
+const unlockedEnv = (): NodeJS.ProcessEnv => ({ ...process.env, GIT_OPTIONAL_LOCKS: "0" });
+
+const defaultRunner: FixersRunner = async (dir, pathsFile, pass) => {
+    let ran = await runFixers(dir, pathsFile, `derived:${pass}`, pass === "untracked" ? unlockedEnv() : undefined);
+    // A checkout whose fixers.mjs predates the halves: the tracked run is every writer under the lock, as it always was,
+    // and leaves the untracked run nothing to do.
+    if (ran.exitCode === REFUSED_ARGUMENT) {
+        if (pass === "untracked") {
+            return NOTHING_RAN;
+        }
+        ran = await runFixers(dir, pathsFile, "derived");
+    }
     if (ran.exitCode !== 0) {
         throw new Error(ran.spawnError ?? ran.ended ?? (ran.stderr.trim() || `exit ${String(ran.exitCode)}`));
     }
     return ran.stdout;
 };
 
-// Runs the derived writers in `main` over `paths`. Undefined where the repository ships no fixers; never throws.
-const rederive = async (main: string, repo: string, paths: readonly string[], run: FixersRunner): Promise<Rederived | undefined> => {
+// Runs one half of the derived writers in `main` over `paths`. Undefined where the repository ships no fixers; never throws.
+const rederive = async (main: string, repo: string, paths: readonly string[], run: FixersRunner, pass: FixersPass): Promise<Rederived | undefined> => {
     if (!existsSync(join(main, REPO_FIXERS))) {
         return undefined;
     }
@@ -83,7 +113,7 @@ const rederive = async (main: string, repo: string, paths: readonly string[], ru
     try {
         const pathsFile = join(scratch, "paths");
         await writeFile(pathsFile, paths.join("\n"));
-        const printed = FixersOutputSchema.parse(JSON.parse((await run(main, pathsFile)).trim().split("\n").at(-1) ?? ""));
+        const printed = FixersOutputSchema.parse(JSON.parse((await run(main, pathsFile, pass)).trim().split("\n").at(-1) ?? ""));
         return { repo, ...printed };
     } catch (error) {
         return { repo, failed: errorMessage(error) };
@@ -99,14 +129,19 @@ export interface RederiveDeps {
     readonly activity?: Pick<ActivityStore, "append">;
 }
 
-// Per main checkout: the paths lands wrote that no run has taken yet, the run draining them while one is going, and
-// every hand-off not yet through a run (what rederiveSettled waits on).
+// Per main checkout: the paths lands wrote that no tracked run has taken yet, the run draining them while one is going,
+// what the hand-offs waiting on the next tracked run wait for, and every hand-off not yet through one (what
+// rederiveSettled waits on); then the paths the untracked run still owes a look at, and that run while one is going.
 interface TreeQueue {
     readonly repo: string;
     readonly pending: Set<string>;
     readonly ids: Set<string>;
     readonly handed: Set<Promise<void>>;
     draining: Promise<void> | undefined;
+    taken: PromiseWithResolvers<void>;
+    readonly owed: Set<string>;
+    readonly owedIds: Set<string>;
+    building: Promise<void> | undefined;
 }
 const queues = new Map<string, TreeQueue>();
 
@@ -115,7 +150,17 @@ const queueOf = (main: string, repo: string): TreeQueue => {
     if (known !== undefined) {
         return known;
     }
-    const queue: TreeQueue = { repo, pending: new Set(), ids: new Set(), handed: new Set(), draining: undefined };
+    const queue: TreeQueue = {
+        repo,
+        pending: new Set(),
+        ids: new Set(),
+        handed: new Set(),
+        draining: undefined,
+        taken: Promise.withResolvers(),
+        owed: new Set(),
+        owedIds: new Set(),
+        building: undefined,
+    };
     queues.set(main, queue);
     return queue;
 };
@@ -128,31 +173,83 @@ const report = (logger: RederiveDeps["logger"], ids: readonly string[], done: Re
     }
 };
 
-// One run under the repo lock, so no land writes the tree while the writers read and write it.
+// One tracked run under the repo lock, so no land writes the tree while the writers read and write it, and no commit
+// records the landed work without what they write.
 const runLocked = async (deps: RederiveDeps, main: string, repo: string, paths: readonly string[], run: FixersRunner): Promise<Rederived | undefined> => {
     try {
-        return await deps.agentWorktrees.withRepoLock(repo, () => rederive(main, repo, paths, run));
+        return await deps.agentWorktrees.withRepoLock(repo, () => rederive(main, repo, paths, run, "tracked"));
     } catch (error) {
         return { repo, failed: errorMessage(error) };
     }
 };
 
-// Takes whatever is pending in one go, so every land that came while a run was going is folded into the next one. The
-// draining mark is cleared with no await after the last look at `pending`, so a path added later always starts a run.
+// Takes whatever is pending in one go, so every land that came while a run was going is folded into the next one, and
+// lets the hand-offs it took go as soon as that run ends. The draining mark is cleared with no await after the last look
+// at `pending`, so a path added later always starts a run; the untracked run is started once no tracked one is left.
 const drain = async (deps: RederiveDeps, main: string, queue: TreeQueue, run: FixersRunner): Promise<void> => {
     try {
         while (queue.pending.size > 0) {
             const paths = [...queue.pending].toSorted();
             const ids = [...queue.ids];
+            const taken = queue.taken;
             queue.pending.clear();
             queue.ids.clear();
-            const done = await runLocked(deps, main, queue.repo, paths, run);
+            queue.taken = Promise.withResolvers();
+            try {
+                const done = await runLocked(deps, main, queue.repo, paths, run);
+                if (done !== undefined) {
+                    report(deps.logger, ids, done);
+                }
+            } finally {
+                taken.resolve();
+            }
+            for (const path of paths) {
+                queue.owed.add(path);
+            }
+            for (const id of ids) {
+                queue.owedIds.add(id);
+            }
+        }
+    } finally {
+        queue.draining = undefined;
+    }
+    queue.building ??= build(deps, main, queue, run);
+};
+
+// THE BUILD AND THE LANDS IT COMPILES. The untracked writers compile the sources they find (main's dist), so a land
+// writing a source mid-build would leave a dist stamped after that source yet built from the one before it, which every
+// staleness check then reads as current. A land waits out a build of its tree before it writes (landAgent), as it
+// waited out the whole run when the build held the repo lock; a Stage or a Commit, which writes no source, does not.
+const builds = keyedLock<string>();
+
+/** Runs a land's writes into `mains` once no untracked build is going in any of them, holding the next one off meanwhile. */
+export const withoutBuilds = <T>(mains: readonly string[], task: () => Promise<T>): Promise<T> => {
+    const ordered = [...new Set(mains)].toSorted();
+    const acquire = (index: number): Promise<T> => {
+        const main = ordered[index];
+        return main === undefined ? task() : builds(main, () => acquire(index + 1));
+    };
+    return acquire(0);
+};
+
+// The untracked writers over every path the tracked runs took since its last run, without the repo lock: a Stage or a
+// Commit goes ahead beside it, a land waits for it (withoutBuilds). It gives way to a tracked run (one in hand when it
+// looks again stops it, and that run's drain starts it again), so the writers a commit waits for never queue behind a
+// build. Never throws.
+const build = async (deps: RederiveDeps, main: string, queue: TreeQueue, run: FixersRunner): Promise<void> => {
+    try {
+        while (queue.owed.size > 0 && queue.draining === undefined) {
+            const paths = [...queue.owed].toSorted();
+            const ids = [...queue.owedIds];
+            queue.owed.clear();
+            queue.owedIds.clear();
+            const done = await builds(main, () => rederive(main, queue.repo, paths, run, "untracked"));
             if (done !== undefined) {
                 report(deps.logger, ids, done);
             }
         }
     } finally {
-        queue.draining = undefined;
+        queue.building = undefined;
     }
 };
 
@@ -166,7 +263,7 @@ const changedPaths = async (deps: RederiveDeps, id: string, write: RederiveWrite
     }
 };
 
-// Queues one write's paths and makes sure a run is going; resolves once the run that took them has ended.
+// Queues one write's paths and makes sure a run is going; resolves once the tracked run that took them has ended.
 const handOver = async (deps: RederiveDeps, id: string, write: RederiveWrite, queue: TreeQueue, git: GitRunner, run: FixersRunner): Promise<void> => {
     const paths = await changedPaths(deps, id, write, git);
     if (paths.length === 0) {
@@ -176,8 +273,10 @@ const handOver = async (deps: RederiveDeps, id: string, write: RederiveWrite, qu
         queue.pending.add(path);
     }
     queue.ids.add(id);
+    // Read before a drain starts: a drain swaps it for the next batch's the moment it takes these paths.
+    const taken = queue.taken.promise;
     queue.draining ??= drain(deps, write.main, queue, run);
-    await queue.draining;
+    await taken;
 };
 
 /**
@@ -203,8 +302,9 @@ export const scheduleRederive = (
 };
 
 /**
- * Resolves once no derived writer is running or queued for any of `mains`, or after `capMs`; never rejects. What a
- * version commit waits on, so the derived files ride the commit of the work they were derived from.
+ * Resolves once no writer of tracked derived files is running or queued for any of `mains`, or after `capMs`; never
+ * rejects. What a version commit and a person's Stage or Commit wait on, so the derived files ride the commit of the work
+ * they were derived from. The untracked writers (the dist) may still be running: a commit carries nothing of theirs.
  */
 export const rederiveSettled = async (mains: readonly string[], capMs: number = FIXERS_TIMEOUT_MS): Promise<void> => {
     const going = mains.flatMap((main) => [...(queues.get(main)?.handed ?? [])]);

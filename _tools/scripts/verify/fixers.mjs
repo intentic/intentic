@@ -10,13 +10,16 @@
 // `--only derived` runs just the DERIVED writers. That is all the sandbox runs after a land, in the background and
 // never as part of the land itself (the sandbox's conversations/land/rederive.ts): a land is a git operation, and the
 // derived files it leaves out are written again from what landed. rustfmt and the ratchet's `--tighten` take the whole
-// tree tens of seconds, so they stay commands a person or CI runs.
+// tree tens of seconds, so they stay commands a person or CI runs. The sandbox runs them in two halves:
+// `--only derived:tracked`, the writers of files git tracks, under the repo lock, since a commit of the landed work has
+// to carry what they write; then `--only derived:untracked`, the writers of what git ignores (the dist), with the lock
+// already released, so a person's Stage or Commit never waits on a build it does not carry.
 //
 // Every fixer is scoped to the change and idempotent: a second run writes nothing. It prints one JSON line on stdout,
 // `{"ran":[…],"wrote":[…]}`, the fixers that ran and the repo-relative paths whose content moved, and exits 0; a bad
 // argument exits 2. It touches nothing outside the tree it is pointed at.
 import { spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { CHECKS } from "../../checks/manifest.mjs";
@@ -142,9 +145,12 @@ export const DERIVED = [
     { id: "layer tables", wants: touchesTables, cwd: ".", argv: [process.execPath, "_tools/checks/layer-tables.mjs", "--fix"], writes: [] },
     // Main's dist, which every worktree overlays, rebuilt where a landed source left it stale. Until 2026-10-27 nothing
     // after a land did, and half a week's conversations found it stale and rebuilt their own (dist-rebuild.mjs says how
-    // many). Writes nothing git tracks, so it never shows among what a land's fixers wrote.
+    // many). Writes nothing git tracks (`tracked: false`), so it never shows among what a land's fixers wrote, and the
+    // sandbox runs it after the repo lock is released: a rebuild of a shared package takes tens of seconds, and every
+    // Stage and Commit pressed after a land used to queue behind it.
     {
         id: "dist",
+        tracked: false,
         wants: (_root, path) => /^_[\w-]+\/[\w-]+\/src\/.+\.(?:ts|mts|vue)$/u.test(path) && !/\.test\.[mc]?ts$/u.test(path),
         cwd: ".",
         argv: [process.execPath, "_tools/scripts/build/dist-rebuild.mjs"],
@@ -160,25 +166,71 @@ export const DERIVED = [
     },
 ];
 
+// The writers whose output git tracks, and those (the dist) whose output it ignores: after a land only the first run
+// under the repo lock (`--only derived:tracked`), and the second once it is released (`--only derived:untracked`).
+const TRACKED_DERIVED = new Set(DERIVED.filter((writer) => writer.tracked !== false).map((writer) => writer.id));
+const UNTRACKED_DERIVED = new Set(DERIVED.filter((writer) => writer.tracked === false).map((writer) => writer.id));
+
+// Past node's 1 MiB default, a tree with thousands of dirty paths would read as a failed hash.
+const HASH_BUFFER = 64 * 1024 * 1024;
+
+// Every path git reports dirty, untracked files included, a rename by its new name. `-z`, so a path git would quote reads
+// as itself.
+const dirtyPaths = (root) => {
+    const fields = (git(root, "status", "--porcelain", "-z", "--untracked-files=all") ?? "").split("\0");
+    const paths = [];
+    for (let at = 0; at < fields.length; at += 1) {
+        const field = fields[at] ?? "";
+        if (field.length > 3) {
+            paths.push(field.slice(3));
+            // A rename or a copy names its source in the field after it.
+            at += /[RC]/u.test(field.slice(0, 2)) ? 1 : 0;
+        }
+    }
+    return paths;
+};
+
+// Each path's content hash, `absent` for one not there and `dir` for a directory (a nested repository): one batched
+// `hash-object` for the lot rather than one process per path, which this ran several times a land under the repo lock.
+const contentsOf = (root, paths) => {
+    const kind = (path) => {
+        try {
+            return statSync(join(root, path)).isDirectory() ? "dir" : "file";
+        } catch {
+            // allow(silent-catch): a path that cannot be read is one the tree does not hold, which is what it records
+            return "absent";
+        }
+    };
+    const kinds = new Map(paths.map((path) => [path, kind(path)]));
+    const files = paths.filter((path) => kinds.get(path) === "file" && !path.includes("\n"));
+    const batch = files.length === 0 ? undefined : spawnSync("git", ["hash-object", "--stdin-paths"], { cwd: root, input: files.join("\n"), encoding: "utf8", maxBuffer: HASH_BUFFER });
+    const hashes = batch?.status === 0 ? batch.stdout.split("\n") : [];
+    const hashed = new Map(hashes.length >= files.length ? files.map((path, index) => [path, hashes[index]]) : []);
+    // A batch git refused (a file gone between the stat and the hash) is asked again a path at a time.
+    return new Map(paths.map((path) => [path, kinds.get(path) === "file" ? (hashed.get(path) ?? git(root, "hash-object", path)?.trim()) : kinds.get(path)]));
+};
+
 // Each dirty path's content (or its absence), so a fixer's write shows even on a file the change had already modified.
-const dirtyContents = (root) =>
-    new Map(
-        (git(root, "status", "--porcelain", "--untracked-files=all") ?? "")
-            .split("\n")
-            .filter(Boolean)
-            .map((line) => line.slice(3).trim().split(" -> ").at(-1))
-            .map((path) => [path, existsSync(join(root, path)) ? git(root, "hash-object", path)?.trim() : "absent"]),
-    );
-const snapshot = (root) => JSON.stringify([...dirtyContents(root)]);
+const dirtyContents = (root) => contentsOf(root, dirtyPaths(root));
+
+// What a writer could have moved, as it stands: the files it declares, or every dirty path for one writing inside
+// hand-written files (the layer tables, the translations), which declares none, and for a formatter (no writer).
+const snapshot = (root, writer = undefined) => JSON.stringify([...contentsOf(root, (writer?.writes.length ?? 0) > 0 ? writer.writes : dirtyPaths(root))]);
 
 // Runs, in `root`, every writer whose inputs `changed` touches; answers the ids of those that moved a file. A writer
-// whose directory the tree lacks has nothing to write. `ids` narrows it to those writers.
+// whose directory the tree lacks has nothing to write. `ids` narrows it to those writers. One writing nothing git tracks
+// is run without a look before and after: it never moves a file this answers for.
 export const writeDerived = (root, changed, ids = undefined) =>
     DERIVED.filter((writer) => (ids === undefined || ids.has(writer.id)) && changed.some((path) => writer.wants(root, path)) && existsSync(join(root, writer.cwd)))
         .filter((writer) => {
-            const before = snapshot(root);
-            spawnSync(writer.argv[0], writer.argv.slice(1), { cwd: join(root, writer.cwd), stdio: "ignore" });
-            return snapshot(root) !== before;
+            const run = () => spawnSync(writer.argv[0], writer.argv.slice(1), { cwd: join(root, writer.cwd), stdio: "ignore" });
+            if (writer.tracked === false) {
+                run();
+                return false;
+            }
+            const before = snapshot(root, writer);
+            run();
+            return snapshot(root, writer) !== before;
         })
         .map((writer) => writer.id);
 
@@ -198,13 +250,21 @@ const lintFix = (root, changed) => {
     return snapshot(root) !== before;
 };
 
+// What `--only` takes.
+const ONLY = ["derived", "derived:tracked", "derived:untracked", "format"];
+
 /**
  * Every machine fixer scoped to `changed` (repo-relative paths), in `root`: rustfmt on the crates it touched, the
  * ratcheted baselines it beat, and every derived file whose sources it reached (DERIVED); with `only` "derived", just
- * the last; with "format", the formatters (rustfmt, oxlint --fix, FORMAT_DERIVED). Answers which ran and which paths
- * they wrote.
+ * the last, and with "derived:tracked" or "derived:untracked" just that half of it; with "format", the formatters
+ * (rustfmt, oxlint --fix, FORMAT_DERIVED). Answers which ran and which paths they wrote.
  */
 export const fixChange = (root, changed, only = undefined) => {
+    // Nothing git tracks can move, so there is nothing to look at before or after.
+    if (only === "derived:untracked") {
+        writeDerived(root, changed, UNTRACKED_DERIVED);
+        return { ran: [], wrote: [] };
+    }
     const before = dirtyContents(root);
     const ran = [];
     if (only === "format") {
@@ -215,14 +275,14 @@ export const fixChange = (root, changed, only = undefined) => {
             ran.push("oxlint --fix");
         }
         ran.push(...writeDerived(root, changed, FORMAT_DERIVED));
-    } else if (only !== "derived") {
+    } else if (only === undefined) {
         if (rustfmtAvailable(root) && formatCrates(root, touchedCrates(root, changed)).length > 0) {
             ran.push("rustfmt");
         }
         ran.push(...tightenBaselines(root, changed));
     }
     if (only !== "format") {
-        ran.push(...writeDerived(root, changed));
+        ran.push(...writeDerived(root, changed, only === "derived:tracked" ? TRACKED_DERIVED : undefined));
     }
     const after = dirtyContents(root);
     const wrote = [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path)).toSorted();
@@ -245,8 +305,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
         process.stderr.write("fixers: --worktree <dir> and exactly one of --paths a,b / --paths-file <file> / --since <rev>\n");
         process.exit(2);
     }
-    if (only !== undefined && only !== "derived" && only !== "format") {
-        process.stderr.write(`fixers: --only takes "derived" or "format", not ${only}\n`);
+    if (only !== undefined && !ONLY.includes(only)) {
+        process.stderr.write(`fixers: --only takes ${ONLY.map((value) => `"${value}"`).join(", ")}, not ${only}\n`);
         process.exit(2);
     }
     const root = resolve(worktree);

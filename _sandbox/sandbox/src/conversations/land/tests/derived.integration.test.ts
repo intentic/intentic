@@ -23,7 +23,7 @@ import { workspacePaths } from "../../../workspace/workspace.js";
 import { presenceOf } from "../agent-changes.js";
 import { landAgent } from "../land.js";
 import { createAgentOrigins } from "../origins.js";
-import { afterLand, REPO_FIXERS, rederiveSettled, scheduleRederive, withRederivedRepo } from "../rederive.js";
+import { afterLand, type FixersPass, type FixersRunner, REPO_FIXERS, rederiveSettled, scheduleRederive, withoutBuilds, withRederivedRepo } from "../rederive.js";
 import { syncConversation } from "../sync.js";
 
 // A file the repository marks `merge=derived` is a function of the tree it sits in. The evidence this pins: in two weeks
@@ -58,8 +58,13 @@ const landThenDerive = async (worktrees: AgentWorktrees, work: string, entry: Pa
     return landed;
 };
 
+// Its untracked half (the dist, in intentic's) writes nothing a test reads.
 const FIXERS = `import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+if (process.argv.includes("derived:untracked")) {
+    console.log(JSON.stringify({ ran: [], wrote: [] }));
+    process.exit(0);
+}
 const dir = process.argv[process.argv.indexOf("--worktree") + 1];
 const src = join(dir, "src");
 writeFileSync(join(dir, "derived.txt"), readdirSync(src).sort().map((name) => readFileSync(join(src, name), "utf8")).join(""));
@@ -159,7 +164,11 @@ test("lands that come while the writers run are folded into one next run, under 
     const locked: boolean[] = [];
     const { promise: started, resolve: start } = Promise.withResolvers<void>();
     const { promise: released, resolve: release } = Promise.withResolvers<void>();
-    const run = async (_dir: string, pathsFile: string): Promise<string> => {
+    const run = async (_dir: string, pathsFile: string, pass: FixersPass): Promise<string> => {
+        // The build after them takes no lock, and is the next test's.
+        if (pass === "untracked") {
+            return JSON.stringify({ ran: [], wrote: [] });
+        }
         runs.push((await readFile(pathsFile, "utf8")).split("\n"));
         // The first run is held, so the next two lands come while it is going.
         if (runs.length === 1) {
@@ -196,6 +205,68 @@ test("lands that come while the writers run are folded into one next run, under 
     await rederiveSettled([work]);
     expect(runs).toEqual([["src/a.txt"], ["src/b.txt", "src/c.txt"]]);
     expect(locked).toEqual([true, true]);
+});
+
+test("the untracked writers run after the tracked ones with the repo lock released: a commit and the next tracked run go ahead, a land's writes wait", async () => {
+    const { work, worktrees } = await setup();
+    const first = await worktrees.ensure("c1", []);
+    const second = await worktrees.ensure("c2", []);
+    await write(first.cwd, { "src/a.txt": "a1\n" });
+    await write(second.cwd, { "src/b.txt": "b2\n" });
+    const one = await landAgent(worktrees, isolatedAgent(first.repos));
+    const two = await landAgent(worktrees, isolatedAgent(second.repos, { id: "c2" }));
+    const passes: string[] = [];
+    const { promise: building, resolve: buildStarted } = Promise.withResolvers<void>();
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const run: FixersRunner = async (_dir, pathsFile, pass) => {
+        passes.push(`${pass} ${await readFile(pathsFile, "utf8")} ${worktrees.repoBusy("root") ? "locked" : "unlocked"}`);
+        // The first build is held, so what comes after it comes while it runs.
+        if (passes.length === 2) {
+            buildStarted();
+            await held;
+        }
+        return JSON.stringify({ ran: [], wrote: [] });
+    };
+    const handOff = (id: string, outcome: Awaited<ReturnType<typeof landAgent>>): void =>
+        scheduleRederive({ agentWorktrees: worktrees, logger }, id, outcome.rederive ?? [], defaultGit, run);
+    handOff("c1", one);
+    // What a Stage or a Commit waits for is over once the tracked writers are, the build still going, and the lock is free.
+    await rederiveSettled([work]);
+    await building;
+    expect(await worktrees.withRepoLock("root", async () => "committed")).toBe("committed");
+    // A later land's tracked writers run beside the build, and are waited for without it.
+    handOff("c2", two);
+    await rederiveSettled([work]);
+    expect(passes).toEqual(["tracked src/a.txt locked", "untracked src/a.txt unlocked", "tracked src/b.txt locked"]);
+    // A land's writes, though, wait the build out: it may be compiling the very source they would change.
+    let wrote = false;
+    const writing = withoutBuilds([work], async () => {
+        wrote = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(wrote).toBe(false);
+    release();
+    await writing;
+    expect(wrote).toBe(true);
+    await waitFor(() => expect(passes).toEqual([...passes.slice(0, 3), "untracked src/b.txt unlocked"]), SETTLES);
+});
+
+test("a checkout whose fixers know no halves still has its derived files written, every writer under the lock", async () => {
+    const { work, worktrees } = await setup();
+    // What fixers.mjs said to an --only it did not take, before the halves.
+    await write(work, {
+        [REPO_FIXERS]: `const only = process.argv[process.argv.indexOf("--only") + 1];
+if (only !== "derived") {
+    process.stderr.write("fixers: --only takes \\"derived\\" or \\"format\\", not " + only + "\\n");
+    process.exit(2);
+}
+${FIXERS}`,
+    });
+    const conversation = await worktrees.ensure("c1", []);
+    await write(conversation.cwd, { "src/a.txt": "a1\n" });
+    const landed = await landThenDerive(worktrees, work, isolatedAgent(conversation.repos));
+    expect(landed.landed).toBe(true);
+    expect(await readFile(join(work, "derived.txt"), "utf8")).toBe("a1\nb\n");
 });
 
 test("a derived path reads as landed, and while it differs from HEAD it is the newest landing's alone", async () => {

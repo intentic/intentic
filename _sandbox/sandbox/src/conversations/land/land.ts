@@ -16,7 +16,7 @@ import { withConversationTrailer } from "../../git-identity.js";
 import { writeChangesPatch, writePatch } from "./patch/land-patch.js";
 import { reconcileLockfile } from "./lockfile-reconcile.js";
 import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChangeOf, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
-import { type RederiveWrite, rederiveWrites, UNDERIVED } from "./rederive.js";
+import { type RederiveWrite, rederiveWrites, UNDERIVED, withoutBuilds } from "./rederive.js";
 import { planThreeWay, type ThreeWay, unwrittenThreeWay, writeThreeWay } from "./patch/three-way.js";
 import { hiddenBeforeWrites, settleWrites, type Unhidden } from "./unhidden/unhidden.js";
 import { opt } from "../../opt.js";
@@ -284,14 +284,15 @@ interface RepoLandPlan {
 }
 
 // Locks stay held through both phases, or another request could stage/discard/land between check and write.
-// Alphabetical order queues composed lands instead of deadlocking them.
-const withRepoLocks = async <T>(worktrees: AgentWorktrees, repos: readonly string[], task: () => Promise<T>): Promise<T> => {
-    const ordered = [...new Set(repos)].sort();
+// Alphabetical order queues composed lands instead of deadlocking them. A build compiling a main tree's sources is waited
+// out first, outside the locks, so a commit is not held behind it too (rederive.ts withoutBuilds).
+const withRepoLocks = async <T>({ worktrees, entry, into, lines }: LandRun, task: () => Promise<T>): Promise<T> => {
+    const ordered = [...new Set(entry.placement.repos.map(({ repo }) => repo))].sort();
     const acquire = async (index: number): Promise<T> => {
         const repo = ordered[index];
         return repo === undefined ? task() : worktrees.withRepoLock(repo, async () => acquire(index + 1));
     };
-    return acquire(0);
+    return withoutBuilds(into === undefined ? ordered.map((repo) => lineDirOf(worktrees, lines, repo)) : [], () => acquire(0));
 };
 
 const advancedRepo = async (target: RepoLandTarget, git: GitRunner): Promise<RepoRecord> => {
@@ -598,8 +599,7 @@ export const landAgent = async (
     try {
         const lockfileFailures = await reconcileLockfiles(run);
         const outcome = await withRepoLocks<LandOutcome>(
-            worktrees,
-            entry.placement.repos.map(({ repo }) => repo),
+            run,
             async () => {
                 // Phase one: read-only, computes every repo's plan; nothing is written if any repo conflicts.
                 const plannings: RepoPlanning[] = [];

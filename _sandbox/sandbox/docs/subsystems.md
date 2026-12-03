@@ -131,7 +131,8 @@ whose steps are named in `agent/run/placement/turn-close.ts`:
    under the lease. Every land, whichever door it goes through, leaves out the files the repository marks
    `merge=derived` and then runs the repository's own fixers (`_tools/scripts/verify/fixers.mjs` where it ships them)
    in the tree it wrote into, on what landed, so a derived file is always the one that tree's sources make
-   (`conversations/land/rederive.ts`). With the owner's version rule standing, the land's claim is then committed
+   (`conversations/land/rederive.ts`): the writers of tracked files under the repo lock, which a commit there waits for,
+   then those of ignored files (main's dist) with the lock released, which nothing waits for. With the owner's version rule standing, the land's claim is then committed
    (`conversations/land/version-landed.ts`), the one place any land (a turn's, by hand, a conflict's re-land, a fix
    agent's) becomes a commit: a subject that narrates instead of describing a change is replaced there by one built
    from the claimed paths (`committableSubject`), whichever path drafted or stored it.

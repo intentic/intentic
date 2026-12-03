@@ -68,6 +68,35 @@ test("a derived file is written again only for its own sources, and counts only 
     }
 });
 
+// After a land the sandbox runs the tracked half under the repo lock and the rest once it is released (rederive.ts), so
+// a commit waits only for what it carries. A writer of tracked files misfiled as untracked would race that commit.
+test("only a writer that declares no tracked file is untracked, and each half of `derived` runs only its own writers", () => {
+    for (const writer of DERIVED.filter((candidate) => candidate.tracked === false)) {
+        assert.deepEqual(writer.writes, [], writer.id);
+    }
+    assert.deepEqual(DERIVED.filter((writer) => writer.tracked === false).map(({ id }) => id), ["dist"]);
+    const root = mkdtempSync(join(tmpdir(), "derived-halves-"));
+    const routes = join(root, "_sandbox/sandbox/src/app-raw-routes.ts");
+    const built = join(root, "built.txt");
+    try {
+        spawnSync("git", ["init", "-q"], { cwd: root });
+        writeFileSync(join(root, ".gitignore"), "built.txt\n");
+        mkdirSync(join(root, "_sandbox/sandbox/scripts"), { recursive: true });
+        mkdirSync(dirname(routes), { recursive: true });
+        mkdirSync(join(root, "_tools/scripts/build"), { recursive: true });
+        writeFileSync(join(root, "_sandbox/sandbox/scripts/write-indexes.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(routes)}, "routes\\n");\n`);
+        writeFileSync(join(root, "_tools/scripts/build/dist-rebuild.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(built)}, "dist\\n");\n`);
+        const changed = ["_sandbox/sandbox/src/app.ts"];
+        assert.deepEqual(fixChange(root, changed, "derived:tracked"), { ran: ["daemon indexes"], wrote: ["_sandbox/sandbox/src/app-raw-routes.ts"] });
+        assert.throws(() => readFileSync(built), { code: "ENOENT" });
+        // The build half reports nothing: what it writes is nothing git tracks.
+        assert.deepEqual(fixChange(root, changed, "derived:untracked"), { ran: [], wrote: [] });
+        assert.equal(readFileSync(built, "utf8"), "dist\n");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
 test("extension schemas, SDK snapshots and generator changes refresh the wire lock", () => {
     const root = mkdtempSync(join(tmpdir(), "derived-contract-"));
     const contract = join(root, "_shared/sandbox-contract");
@@ -154,6 +183,12 @@ test("the worktree entry refuses without a tree and one change list, and answers
     assert.equal(run("--worktree", tmpdir(), "--paths", "a.ts").status, 2);
     assert.equal(run("--worktree", ".", "--paths", "a.ts", "--since", "HEAD").status, 2);
     assert.equal(run("--worktree", repoRoot(import.meta.url), "--paths", "a.ts", "--only", "rustfmt").status, 2);
+    // The two halves a land runs, each its own value; nothing in a.ts calls for a writer.
+    for (const half of ["derived:tracked", "derived:untracked"]) {
+        const answered = run("--worktree", repoRoot(import.meta.url), "--paths", "a.ts", "--only", half);
+        assert.equal(answered.status, 0, half);
+        assert.deepEqual(JSON.parse(answered.stdout), { ran: [], wrote: [] });
+    }
     const root = mkdtempSync(join(tmpdir(), "fix-change-"));
     try {
         spawnSync("git", ["init", "-q"], { cwd: root });
