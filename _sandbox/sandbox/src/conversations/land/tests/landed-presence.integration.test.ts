@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { defaultGit, observeGitCommands } from "@intentic/base/git";
+import { STATE_DIR } from "@intentic/constants";
 import { ensureRootRepo } from "../../../git/remote/root-repo.js";
 import { discardPaths } from "../../../git/changes/changes-index.js";
 import { createLogger } from "../../../logger.js";
@@ -69,6 +70,29 @@ test("landed work still sitting in the tree reads as present, nothing to say", a
     const presences = createLandedPresences(worktrees, logger, createExpiryTracker());
     expect(await presences.refresh([isolatedAgent(landed.repos)])).toBe(false);
     expect(presences.of("c1")).toBeUndefined();
+});
+
+// The root repo ignores most of `.intentic/`; a land writes such a path anyway, and Changes, never listing it, offers no
+// way to discard it. It is in the workspace, so the card must not say it was taken out and offer Land again.
+test("a landed path the main checkout ignores reads as present while it is on disk, and as gone once deleted", async () => {
+    const { work, worktrees, conversation } = await setup();
+    await mkdir(join(conversation.cwd, STATE_DIR), { recursive: true });
+    await writeFile(join(conversation.cwd, STATE_DIR, "notes.json"), "{}\n");
+    // Forced onto the branch, as an agent's `git add -f` does: the branch's snapshot leaves ignored paths out otherwise.
+    await sh(conversation.cwd, "add", "-f", `${STATE_DIR}/notes.json`);
+    await writeFile(join(conversation.cwd, "app.ts"), edited(1));
+    const landed = await landAgent(worktrees, isolatedAgent(conversation.repos));
+    expect(await readFile(join(work, STATE_DIR, "notes.json"), "utf8")).toBe("{}\n");
+    expect(await sh(work, "status", "--porcelain", "--", STATE_DIR)).toBe("");
+    const entry = isolatedAgent(landed.repos);
+
+    const presences = createLandedPresences(worktrees, logger, createExpiryTracker());
+    expect(await presences.refresh([entry])).toBe(false);
+    expect(presences.of("c1")).toBeUndefined();
+
+    await rm(join(work, STATE_DIR, "notes.json"));
+    expect(await presences.refresh([entry])).toBe(true);
+    expect(presences.of("c1")).toEqual({ landed: 2, present: 1 });
 });
 
 test("discarding the whole land reads as removed from the workspace", async () => {

@@ -10,8 +10,9 @@ import { createPathLists, type ExpiryTracker } from "../registry/expiry.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 
 // Whether a land's uncommitted work is still in the main tree, the one thing sha-keyed standing (standing.ts) can't
-// see: discard those changes and no sha moves, yet nothing of the land remains. Present means still dirty, or absorbed
-// into history; opposite of origins.ts, where a commit ENDS a claim instead of confirming it.
+// see: discard those changes and no sha moves, yet nothing of the land remains. Present means still dirty, absorbed
+// into history, or on disk where the checkout's ignore rules hide it from git (ignoredOnDisk); opposite of origins.ts,
+// where a commit ENDS a claim instead of confirming it.
 //
 // WHO TOOK IT OUT is read off who acted on the main tree between two readings: the people noted as they threw changes
 // away (`note`) and the agents the caller saw at work there (`refresh`'s `active`). Only a sole candidate is named; two,
@@ -44,26 +45,26 @@ export interface LandedPresences {
     readonly metrics: () => Readonly<Record<string, number>>;
 }
 
-// How many paths a landing put in the tree, and how many are still there (dirty or committed). `applied` narrows the
-// agent's own paths to what this patch actually carried.
+// How many paths a landing put in the tree, and which of them neither git reading finds there (dirty or committed).
+// `applied` narrows the agent's own paths to what this patch actually carried.
 const tallyLanding = (
     own: readonly string[],
     applied: ReadonlySet<string>,
     committed: ReadonlySet<string>,
     uncommitted: ReadonlySet<string>,
-): { readonly count: number; readonly here: number } => {
+): { readonly count: number; readonly missing: readonly string[] } => {
     let count = 0;
-    let here = 0;
+    const missing: string[] = [];
     for (const path of own) {
         if (!applied.has(path)) {
             continue;
         }
         count += 1;
-        if (committed.has(path) || uncommitted.has(path)) {
-            here += 1;
+        if (!committed.has(path) && !uncommitted.has(path)) {
+            missing.push(path);
         }
     }
-    return { count, here };
+    return { count, missing };
 };
 
 // One key per candidate: an agent by its id, a person by their address (one with none is one unnamed person).
@@ -133,6 +134,30 @@ const uncommittedPaths = (dir: string, git: GitRunner): Promise<ReadonlySet<stri
             git(dir, ["ls-files", "--others", "--exclude-standard", "-z"]),
         ]);
         return new Set([...tracked.stdout.split("\0"), ...untracked.stdout.split("\0")].filter((path) => path !== ""));
+    });
+
+// Pathspecs per `ls-files` call, well under the kernel's argument limit even for long paths. The runner reads each as a
+// literal name (literalPathspecs), so a `[slug]` folder matches only itself.
+const PATHS_PER_CALL = 500;
+
+// Of these paths, the ones on disk that the checkout's ignore rules hide from `ls-files --others --exclude-standard`. A
+// land applies a patch, which writes an ignored path like any other (a `.intentic/` file the root repo does not track),
+// and nothing a person discards in Changes can reach it, since Changes never lists it: it is still there, and reading
+// it as gone offered Land again for work the workspace held. Only asked of paths the other readings missed, so nearly
+// always not at all; kept per generation like the dirty set.
+const ignoredOnDisk = (dir: string, paths: readonly string[], git: GitRunner): Promise<ReadonlySet<string>> =>
+    readOnFeed(`landed-ignored\u0000${paths.join("\u0000")}`, dir, git, async (): Promise<ReadonlySet<string>> => {
+        const found = new Set<string>();
+        for (let start = 0; start < paths.length; start += PATHS_PER_CALL) {
+            const chunk = paths.slice(start, start + PATHS_PER_CALL);
+            const { stdout } = await git(dir, ["ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", ...chunk]);
+            for (const path of stdout.split("\0")) {
+                if (path !== "") {
+                    found.add(path);
+                }
+            }
+        }
+        return found;
     });
 
 export const createLandedPresences = (
@@ -247,8 +272,9 @@ export const createLandedPresences = (
                     const committed = await expiry.committedSince(dir, repo, landedHead, head, applied);
                     const uncommitted = await dirtyIn(repo, dir);
                     // Every-path-committed is the absorbed condition, but the durable mark is written elsewhere.
-                    const { count, here } = tallyLanding(own, applied, committed, uncommitted);
-                    return { landed: count, present: here };
+                    const { count, missing } = tallyLanding(own, applied, committed, uncommitted);
+                    const ignored = missing.length === 0 ? 0 : (await ignoredOnDisk(dir, missing, git)).size;
+                    return { landed: count, present: count - missing.length + ignored };
                 } catch (error) {
                     // Unresolvable shas report nothing; caught so one agent can't sink the whole roster read.
                     logger.debug({ err: error, repo, agent: id }, "landed presence: landing unresolvable");
