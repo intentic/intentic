@@ -13175,12 +13175,11 @@
             "theme": {
                 "dark": "Sombre",
                 "light": "Clair",
-                "sanctum": "Sanctum",
-                "sanctumHint": "Pierre cendrée chaude éclairée par le haut : des ombres douces plutôt que des traits, l'or pour l'essentiel, et la typographie du site.",
+                "darkHint": "Pierre cendrée chaude éclairée par le haut : des ombres douces plutôt que des traits, l'or pour l'essentiel, et la typographie du site.",
                 "silver": "Argent",
                 "silverHint": "Ardoise froide et verre dépoli sur une vallée brumeuse, avec l'argent pour chaque accent.",
                 "system": "Système",
-                "systemHint": "Suit votre système d'exploitation : Sanctum quand il est sombre, l'apparence claire sinon."
+                "systemHint": "Suit votre système d'exploitation : l'apparence sombre quand il est sombre, l'apparence claire sinon."
             },
             "wallpaper": {
                 "mist": "Brume",

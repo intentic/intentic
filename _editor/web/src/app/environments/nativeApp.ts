@@ -14,12 +14,14 @@ const LOOK_KEY = `intentic.embed.look`;
 /** The tab's keys, which a self-heal's wipe keeps (selfHeal.ts). */
 export const EMBED_TAB_KEYS: readonly string[] = [EMBED_KEY, LOOK_KEY];
 
-/** The looks the app can hand over: Settings ▸ Appearance's five (skins/themeRow.ts). */
-export const NATIVE_LOOKS = [`system`, `light`, `dark`, `sanctum`, `silver`] as const;
+/** The looks the app can hand over: Settings ▸ Appearance's four (skins/themeRow.ts). */
+export const NATIVE_LOOKS = [`system`, `light`, `dark`, `silver`] as const;
 export type NativeLook = (typeof NATIVE_LOOKS)[number];
 
-/** A look by name, as an address, the tab or the app spells it; undefined for any other word. */
-export const nativeLookOf = (value: string | null | undefined): NativeLook | undefined => NATIVE_LOOKS.find((look) => look === value);
+/** A look by name, as an address, the tab or the app spells it; undefined for any other word. `sanctum` is how app builds
+ *  and tabs from before 2026-12-03 spell Dark, which it has been since. */
+export const nativeLookOf = (value: string | null | undefined): NativeLook | undefined =>
+    value === `sanctum` ? `dark` : NATIVE_LOOKS.find((look) => look === value);
 
 /** What this page tells the app. Through `postMessage` it is this object as JSON; through methods, `kind` is the method. */
 export type NativeMessage =

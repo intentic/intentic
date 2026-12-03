@@ -4,11 +4,12 @@ import { THEME_ROW, type ThemeRow, themeRowLook, themeRowValue } from "./themeRo
 
 // The Theme row is one control over two preferences, so the mapping has to answer for pairs the row cannot make:
 // a scheme pinned from the design kit, the look a first hands-off sandbox gives, a value already in storage. The bug this pins is that one
-// of them — a dark scheme with the skin left following — wore sanctum while the row read "Dark".
+// of them — a dark scheme with the skin left following — wore sanctum while the row read the plain Dark. Since 2026-12-03
+// sanctum IS Dark, and the plain dark is gone: a "none" skin under a dark scheme wears sanctum.
 
 /** useSkin's own rule, so the cases below name the pair and the resolved skin comes out of one place. */
 const resolve = (scheme: SchemeChoice, skin: SkinChoice, os: "light" | "dark"): Skin => {
-    if (skin !== `system`) {
+    if (skin === `sanctum` || skin === `silver`) {
         return skin;
     }
     return (scheme === `system` ? os : scheme) === `dark` ? `sanctum` : `none`;
@@ -24,14 +25,14 @@ describe(`what the row shows`, () => {
     });
 
     it(`names what is worn when a scheme was pinned and the skin left to follow`, () => {
-        expect(rowFor(`dark`, `system`)).toBe(`sanctum`);
+        expect(rowFor(`dark`, `system`)).toBe(`dark`);
         expect(rowFor(`light`, `system`)).toBe(`light`);
     });
 
     it(`reads each pinned pair back as the look that made it`, () => {
         expect(rowFor(`light`, `none`)).toBe(`light`);
         expect(rowFor(`dark`, `none`)).toBe(`dark`);
-        expect(rowFor(`dark`, `sanctum`)).toBe(`sanctum`);
+        expect(rowFor(`dark`, `sanctum`)).toBe(`dark`);
         expect(rowFor(`dark`, `silver`)).toBe(`silver`);
     });
 });
@@ -44,8 +45,8 @@ describe(`what a press stores`, () => {
         }
     });
 
-    it(`takes sanctum's scheme with it, since sanctum has no daylight dress`, () => {
-        expect(themeRowLook(`sanctum`)).toEqual({ scheme: `dark`, skin: `sanctum` });
+    it(`stores Dark as sanctum and its scheme, since sanctum has no daylight dress`, () => {
+        expect(themeRowLook(`dark`)).toEqual({ scheme: `dark`, skin: `sanctum` });
     });
 
     it(`takes silver's scheme with it, for the same reason`, () => {

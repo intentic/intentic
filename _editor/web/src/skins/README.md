@@ -14,10 +14,13 @@ flowchart LR
   `src/styles.css`, so the skin `none` needs no stylesheet: it writes no attribute and the app shows its plain look.
 - The setting is stored under `ui-skin` and holds `system`, `none`, `sanctum` or `silver`. `system` is the default
   and follows the colour scheme: dark wears `sanctum`, light wears `none`, and an OS that flips at dusk carries the
-  look with it. Silver is worn only when picked.
+  look with it. Silver is worn only when picked. `none` is the plain look, which has no dark of its own: under a dark
+  scheme it wears `sanctum` too (2026-12-03, when Sanctum became the Dark look and the plain dark was removed).
 - Both skins are built on a dark canvas and have no daylight dress. Pinning either with `setSkin` also sets the
-  scheme to dark. Settings offers them as two of five looks on the theme row (`themeRow.ts`) rather than as their
-  own control, since two controls could put a light scheme under a dark skin.
+  scheme to dark. Settings offers four looks on the theme row (`themeRow.ts`), System, Light, Dark (the `sanctum`
+  skin, which keeps that name in storage, the attribute and the native apps' protocol) and Silver, rather than a skin
+  control of its own, since two controls could put a light scheme under a dark skin. A native app or a stored tab
+  look that still says `sanctum` is read as Dark.
 - `index.html` runs the same rule in its pre-paint script, so the attribute is in place before the bundle loads
   and there is no flash of the plain look. Anything that needs a fixed look, such as the screenshot tooling, writes
   `ui-skin` and `ui-color-scheme` before boot. A profile link no longer does (2026-11): the look is the person's own,
@@ -57,7 +60,7 @@ flowchart LR
 ## Wallpapers
 
 A wallpaper is a picture behind the agents board (`/agents`), picked on its own row in Appearance and worn under any of
-the five looks. On Intentic OS's screen it is also the system's ground: the bar across the top is frosted glass over it
+the four looks. On Intentic OS's screen it is also the system's ground: the bar across the top is frosted glass over it
 and Home with no sandbox is the bare desktop (`.os-desktop`), the same picture pinned to the window under both, while the
 rail stays solid (the last block of `wallpapers.css`). `useWallpaper.ts` stores it under `ui-wallpaper` (`none`, `mist` or `valley`, `mist` by default) and writes it as
 `data-wallpaper` on `<html>`; `wallpapers.css` draws it as the backgrounds of `.agents-board`. All other views keep
@@ -78,5 +81,5 @@ canvas band and stop pinning, since a pinned header with nothing behind it would
 - [useSkin.ts](useSkin.ts) — the preference, the rule that resolves `system`, and the dark pin.
 - [sanctum.css](sanctum.css) — the warm stone and gold skin, as role tokens, the kit's light in its warmth, and its plates under `[data-skin="sanctum"]`.
 - [silver.css](silver.css) — the frosted-glass skin, under `[data-skin="silver"]`.
-- [themeRow.ts](themeRow.ts) — how the five looks map onto scheme and skin.
+- [themeRow.ts](themeRow.ts) — how the four looks map onto scheme and skin.
 - [useWallpaper.ts](useWallpaper.ts) — the wallpaper preference and the attribute it writes.

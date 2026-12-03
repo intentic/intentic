@@ -91,18 +91,24 @@
     box-shadow: 0 0 0 calc(var(--icon-rail-tile-size) * 0.035) var(--ui-tile-ground);
 }
 
-/* THE LOGO STANDS ON A NEUTRAL PLATE, in every look (2026-12-03): the sandbox switcher's tile is a dim plate raised a step
-   out of the rail, lit along its top, in no colour of its own (`--ui-plate`, @intentic/ui semantic-colors.css). A sandbox's
-   logo brings its own colours, so the plate under it has to be the quietest thing on the rail: a coloured one (Sanctum's
-   gold, the accent's wash when its settings were open) turned an orange logo to mud. It stays the same plate when its page
-   is open; the rail's tooltip and the page say where the reader is. */
-.icon-rail .sandbox-switcher.icon-rail-tile,
+/* THE LOGO STANDS ON NOTHING UNTIL ITS PAGE IS OPEN (2026-12-03). At rest the sandbox switcher is the logo alone on the
+   rail: a plate under it at rest read as a tile that was always picked, which no other tile on the rail is. Pointed at,
+   a dim neutral wash; while its own page (the sandbox's settings) is open, a neutral raised plate (`--ui-plate`,
+   @intentic/ui semantic-colors.css) rather than the accent's hatch: a sandbox's logo brings its own colours, and a
+   coloured plate under it (Sanctum's gold, the accent's wash) turned an orange logo to mud. */
+.icon-rail .sandbox-switcher.icon-rail-tile {
+    background: transparent;
+    box-shadow: none;
+}
 .icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on {
     background: var(--ui-plate);
     box-shadow: var(--ui-plate-shadow);
 }
 @media (hover: hover) {
     .icon-rail .sandbox-switcher.icon-rail-tile:hover {
+        background: var(--ui-plate);
+    }
+    .icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on:hover {
         background: var(--ui-plate-hover);
     }
 }

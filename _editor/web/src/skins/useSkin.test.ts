@@ -71,13 +71,14 @@ describe(`useSkin`, () => {
         expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
     });
 
-    it(`restores a pinned "none" just as well`, async () => {
+    // The plain look has no dark of its own (2026-12-03: Dark is Sanctum), so a stored "none" is plain only by day.
+    it(`wears sanctum over a stored "none" once the scheme is dark`, async () => {
         systemIs(`dark`);
         localStorage.setItem(`ui-skin`, `none`);
         const { useSkin } = await load();
 
-        expect(useSkin().skin.value).toBe(`none`);
-        expect(root().hasAttribute(`data-skin`)).toBe(false);
+        expect(useSkin().skin.value).toBe(`sanctum`);
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
     });
 
     it(`treats a stored value that is not a skin as nobody having chosen`, async () => {
@@ -123,14 +124,14 @@ describe(`useSkin`, () => {
         expect(root().getAttribute(`data-skin`)).toBe(`silver`);
     });
 
-    it(`turns it off completely: no attribute left, and the scheme stays where it was`, async () => {
+    it(`stores "none" without moving the scheme, and keeps sanctum on while that scheme is dark`, async () => {
         systemIs(`dark`);
         localStorage.setItem(`ui-skin`, `sanctum`);
         const { useSkin } = await load();
 
         useSkin().setSkin(`none`);
 
-        expect(root().hasAttribute(`data-skin`)).toBe(false);
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum`);
         expect(localStorage.getItem(`ui-skin`)).toBe(`none`);
         expect(root().getAttribute(`data-mode`)).toBe(`dark`);
     });
@@ -157,11 +158,11 @@ describe(`a skin the Android app handed over`, () => {
         localStorage.setItem(`ui-skin`, `sanctum`);
         const { useSkin } = await load();
 
-        useSkin().hand(`none`);
+        useSkin().hand(`silver`);
 
-        expect(useSkin().skin.value).toBe(`none`);
-        expect(useSkin().handed.value).toBe(`none`);
-        expect(root().hasAttribute(`data-skin`)).toBe(false);
+        expect(useSkin().skin.value).toBe(`silver`);
+        expect(useSkin().handed.value).toBe(`silver`);
+        expect(root().getAttribute(`data-skin`)).toBe(`silver`);
         expect(localStorage.getItem(`ui-skin`)).toBe(`sanctum`);
         expect(localStorage.getItem(`ui-color-scheme`)).toBeNull();
 

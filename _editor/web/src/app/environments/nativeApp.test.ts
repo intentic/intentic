@@ -36,8 +36,14 @@ beforeEach(() => {
 
 describe(`whether this page is the app's`, () => {
     it(`is turned on by the address and kept for the tab, with the look it names`, () => {
+        expect(readEmbed(`?embed=native&look=silver`)).toBe(true);
+        expect(tabHolds()).toEqual({ "intentic.embed": `native`, "intentic.embed.look": `silver` });
+    });
+
+    // Dark has been Sanctum since 2026-12-03; an app build or a tab from before spells it `sanctum`.
+    it(`reads the old spelling of Dark as Dark`, () => {
         expect(readEmbed(`?embed=native&look=sanctum`)).toBe(true);
-        expect(tabHolds()).toEqual({ "intentic.embed": `native`, "intentic.embed.look": `sanctum` });
+        expect(tabHolds()).toEqual({ "intentic.embed": `native`, "intentic.embed.look": `dark` });
     });
 
     // An in-app navigation drops the query, and a reload loads the address the page was left on: the tab remembers.
@@ -79,9 +85,9 @@ describe(`the look the app wears`, () => {
     it(`is what the app's object says now, over what the tab kept`, async () => {
         sessionStorage.setItem(`intentic.embed`, `native`);
         sessionStorage.setItem(`intentic.embed.look`, `light`);
-        window.intenticNative = methodsApp(`sanctum`).native;
+        window.intenticNative = methodsApp(`silver`).native;
         const { nativeLook } = await load();
-        expect(nativeLook()).toBe(`sanctum`);
+        expect(nativeLook()).toBe(`silver`);
     });
 
     it(`is the one the tab kept when the app's object has none, or says a word it does not know`, async () => {

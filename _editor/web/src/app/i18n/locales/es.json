@@ -13175,12 +13175,11 @@
             "theme": {
                 "dark": "Oscuro",
                 "light": "Claro",
-                "sanctum": "Sanctum",
-                "sanctumHint": "Piedra ceniza cálida iluminada desde arriba: sombras suaves en lugar de líneas, oro para lo que importa y la tipografía del propio sitio.",
+                "darkHint": "Piedra ceniza cálida iluminada desde arriba: sombras suaves en lugar de líneas, oro para lo que importa y la tipografía del propio sitio.",
                 "silver": "Plata",
                 "silverHint": "Pizarra fría y cristal esmerilado sobre un valle con niebla, con plata en cada resalte.",
                 "system": "Sistema",
-                "systemHint": "Sigue a tu sistema operativo: Sanctum cuando está en oscuro, el aspecto claro cuando no."
+                "systemHint": "Sigue a tu sistema operativo: el aspecto oscuro cuando está en oscuro, el claro cuando no."
             },
             "wallpaper": {
                 "mist": "Niebla",

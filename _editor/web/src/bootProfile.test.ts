@@ -121,7 +121,7 @@ const looks = (result: BootResult): Frame => ({
 const worn = (row: ThemeRow, os: `light` | `dark`): Frame => {
     const { scheme, skin } = themeRowLook(row);
     const dark = scheme === `system` ? os === `dark` : scheme === `dark`;
-    const wornSkin = skin === `system` ? (dark ? `sanctum` : `none`) : skin;
+    const wornSkin = skin === `sanctum` || skin === `silver` ? skin : dark ? `sanctum` : `none`;
     return { mode: dark ? `dark` : undefined, skin: wornSkin === `none` ? undefined : wornSkin };
 };
 
@@ -265,7 +265,7 @@ describe(`the first frame inside the Android app`, () => {
     });
 
     it(`takes the app's object at its word over the address, and the tab's memory after a reload`, () => {
-        expect(looks(boot(`https://app.intentic.dev/settings?embed=native&look=light`, { app: { look: () => `sanctum` } }))).toEqual(worn(`sanctum`, `light`));
+        expect(looks(boot(`https://app.intentic.dev/settings?embed=native&look=light`, { app: { look: () => `silver` } }))).toEqual(worn(`silver`, `light`));
         expect(looks(boot(`https://app.intentic.dev/settings`, { tab: { "intentic.embed": `native`, "intentic.embed.look": `dark` } }))).toEqual(
             worn(`dark`, `light`),
         );

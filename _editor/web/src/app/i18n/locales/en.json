@@ -13175,12 +13175,11 @@
             "theme": {
                 "dark": "Dark",
                 "light": "Light",
-                "sanctum": "Sanctum",
-                "sanctumHint": "Warm ash stone lit from above: soft shadows instead of lines, gold for what matters, and the site's own type.",
+                "darkHint": "Warm ash stone lit from above: soft shadows instead of lines, gold for what matters, and the site's own type.",
                 "silver": "Silver",
                 "silverHint": "Cool slate and frosted glass over a misty valley, with silver for every highlight.",
                 "system": "System",
-                "systemHint": "Follows your operating system: Sanctum when it is dark, the light look when it is not."
+                "systemHint": "Follows your operating system: the dark look when it is dark, the light look when it is not."
             },
             "wallpaper": {
                 "mist": "Mist",

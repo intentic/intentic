@@ -40,9 +40,14 @@ const given = ref<SkinChoice | undefined>(undefined);
 
 // THE APP'S OWN LOOK, IN EACH LIGHT: sanctum is the dark one and there is no light one, so daylight is the app
 // undressed. Silver is only ever worn when picked. Derived rather than stored, so an OS that flips at dusk carries the whole look with it.
+// `none` is the plain look, and the plain look has no dark of its own any more (2026-12-03: Dark is Sanctum), so under
+// a dark scheme it wears sanctum too, whatever stored or handed it.
 const skin: ComputedRef<Skin> = computed(() => {
     const asked = given.value ?? choice.value;
-    return asked === `system` ? (scheme.value === `dark` ? `sanctum` : `none`) : asked;
+    if (asked === `silver` || asked === `sanctum`) {
+        return asked;
+    }
+    return scheme.value === `dark` ? `sanctum` : `none`;
 });
 
 watch(skin, apply, { immediate: true, flush: `sync` });

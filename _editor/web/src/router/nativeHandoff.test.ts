@@ -319,12 +319,12 @@ describe(`the app opening a route in the page`, () => {
 describe(`the look the app hands over`, () => {
     it(`is worn as both halves of the Theme row's look, and stored nowhere but the tab`, () => {
         const { embed } = stage();
-        expect(embed.setLook(`sanctum`)).toBe(true);
+        expect(embed.setLook(`dark`)).toBe(true);
         expect(useTheme().scheme.value).toBe(`dark`);
         expect(useSkin().skin.value).toBe(`sanctum`);
         expect(localStorage.getItem(`ui-color-scheme`)).toBeNull();
         expect(localStorage.getItem(`ui-skin`)).toBeNull();
-        expect(sessionStorage.getItem(`intentic.embed.look`)).toBe(`sanctum`);
+        expect(sessionStorage.getItem(`intentic.embed.look`)).toBe(`dark`);
 
         expect(embed.setLook(`light`)).toBe(true);
         expect(useTheme().scheme.value).toBe(`light`);

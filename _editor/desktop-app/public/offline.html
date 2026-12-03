@@ -31,9 +31,9 @@
         <script>
             // Before paint: the look the workspace was in. The app hands the window the look a page last announced
             // (`__INTENTIC_LOOK__`); a local face on this origin may have stored one of its own; else the OS decides, as
-            // the editor does (dark wears sanctum, light the plain look).
+            // the editor does (dark wears sanctum, light the plain look; the plain look has no dark of its own).
             (function () {
-                var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "none"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"] };
+                var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "sanctum"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"] };
                 // A setting is the signed-in account's, in its drawer (_editor/ui/src/lib/browserStorage.ts); one still kept for the
                 // whole browser is read until the editor moves it in.
                 function setting(name) {
@@ -57,7 +57,7 @@
                     var dark = scheme === "dark" || (scheme !== "light" && !!os && os.matches);
                     if (skin === "sanctum" || skin === "silver") return skin;
                     if (!dark) return "light";
-                    return skin === "none" ? "dark" : "sanctum";
+                    return "sanctum";
                 }
                 document.documentElement.setAttribute("data-look", look());
                 if (os && os.addEventListener) {
@@ -90,7 +90,7 @@
                 unicode-range: U+0000-00FF, U+2000-206F;
             }
 
-            /* THE FOUR LOOKS, as the editor's tokens resolve them (semantic-colors.css, skins/sanctum.css, skins/silver.css).
+            /* THE THREE LOOKS (Dark is Sanctum), as the editor's tokens resolve them (semantic-colors.css, skins/sanctum.css, skins/silver.css).
                `--wire` is the route's line, a step darker than the editor's hairline so it reads at a glance; `--signal`
                the spark that travels it; `--warn` where it breaks; `--ember` the lotus, the brand's own mark in every look. */
             :root,
@@ -117,24 +117,6 @@
                 --boring-lift: none;
                 --wash: rgb(41 32 26 / 0.06);
                 --grain: none;
-            }
-            :root[data-look="dark"] {
-                color-scheme: dark;
-                --canvas: oklch(16% 0.007 65);
-                --ink: oklch(94% 0.006 65);
-                --muted: oklch(71% 0.01 65);
-                --subtle: oklch(58% 0.011 65);
-                --plate: oklch(20% 0.008 65);
-                --plate-edge: oklch(32% 0.01 65);
-                --wire: oklch(36% 0.012 65);
-                --signal: oklch(75% 0.13 55);
-                --warn: oklch(76% 0.14 80);
-                --accent-fill: rgb(234 152 94 / 0.1);
-                --accent-ink: oklch(75% 0.123 55);
-                --accent-edge: rgb(234 152 94 / 0.2);
-                --boring-fill: rgb(238 234 232 / 0.08);
-                --boring-edge: rgb(238 234 232 / 0.16);
-                --wash: rgb(238 234 232 / 0.06);
             }
             /* Gold on warm stone: the bright gold is the signal, the button that does the thing is the smooth limestone
                plate, the rest the basalt one, each with the editor's own lit lip and soft drop. */

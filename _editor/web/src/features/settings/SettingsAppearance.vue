@@ -106,10 +106,10 @@ const diffOpenOptions = computed(
 const { skin, choice: skinChoice, handed: handedSkin, setSkin, hand: handSkin } = useSkin();
 // Its own row rather than another look: a wallpaper is worn under any of them, in its dark or light version.
 const { wallpaper } = useWallpaper();
-// The plain light and dark say what they are; the other three explain themselves.
+// Light says what it is; the other three explain themselves (Dark is Sanctum's stone and gold).
 const THEME_HINT = new Map<ThemeRow, string>([
     [`system`, `systemHint`],
-    [`sanctum`, `sanctumHint`],
+    [`dark`, `darkHint`],
     [`silver`, `silverHint`],
 ]);
 const themeOptions = computed(() =>
@@ -119,7 +119,7 @@ const themeOptions = computed(() =>
     }),
 );
 // Icon names the look, not the light level: what the row now chooses.
-const THEME_ICON: Record<ThemeRow, IconName> = { system: `desktop`, light: `sun`, dark: `moon`, sanctum: `star-fill`, silver: `cloud` };
+const THEME_ICON: Record<ThemeRow, IconName> = { system: `desktop`, light: `sun`, dark: `moon`, silver: `cloud` };
 // A look the window was handed (the Android app's, app/environments/nativeApp.ts) is the one on screen, so it is the one
 // the row shows.
 const themeChoice = computed<ThemeRow>(() =>
