@@ -71,6 +71,20 @@
         --ui-button-tone: var(--color-danger-fill);
     }
 
+    /* EVERY FILLED BUTTON IS A PLATE LIT FROM ABOVE: a lip along its top and a small soft drop, so it reads as something to
+       press. The press sinks it (no lip, no drop); a disabled button is flat. */
+    .p-button:where(:not(.p-button-text, .p-button-link, .p-button-outlined)) {
+        box-shadow: var(--ui-lip), var(--ui-drop-sm);
+    }
+
+    .p-button:where(:not(.p-button-text, .p-button-link, .p-button-outlined)):enabled:active {
+        box-shadow: var(--ui-well-shadow);
+    }
+
+    .p-button:where(:not(.p-button-text, .p-button-link, .p-button-outlined)):disabled:not(.p-button-loading) {
+        box-shadow: none;
+    }
+
     /* Quiet destructive actions need the same readable ink as their notices, including on hover. */
     .p-button-danger:where(.p-button-text, .p-button-outlined) {
         color: var(--color-danger);
@@ -174,10 +188,10 @@
     }
 
 /* THE GILDED LOUD TIER — `ui-button-loud ui-button-gilded`: the loud button cast in the house gold (house.css, the site's
-   own download plaque), for the one moment the workspace itself moves up a version. Sanctum (and Sanctum Slick) already
-   casts every loud button in that metal with its cut corners, so this rule stands down there and the pair reads as loud; the other
+   own download plaque), for the one moment the workspace itself moves up a version. Sanctum already casts every loud
+   button in that metal with its cut corners, so this rule stands down there and the pair reads as loud; the other
    looks keep their own radius and get the same bronze body, bevel and a sheen that crosses it under the pointer. */
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:where(:not(:disabled), .p-button-loading) {
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:where(:not(:disabled), .p-button-loading) {
         position: relative;
         isolation: isolate;
         overflow: hidden;
@@ -199,7 +213,7 @@
     }
     /* The sheen: one layer between the metal and the label (the button is its own stacking context), parked off the
        right edge and drawn across on hover or focus. */
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded::after {
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -212,8 +226,8 @@
             background-position 0.65s ease,
             opacity 0.2s ease;
     }
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:hover,
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:focus-visible {
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:hover,
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:focus-visible {
         color: var(--house-bronze-ink);
         background-color: var(--house-bronze-fill);
         background-image: var(--house-bronze-sweep), var(--house-bronze-grain), var(--house-bronze-body);
@@ -223,21 +237,21 @@
             0 0 0 3px rgb(206 156 80 / 0.16),
             0 6px 18px -6px rgb(206 156 80 / 0.6);
     }
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:hover::after,
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:focus-visible::after {
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:hover::after,
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:focus-visible::after {
         background-position: 0% 0;
     }
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:active {
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:active {
         color: var(--house-bronze-ink);
         background-color: var(--house-bronze-fill);
         background-image: var(--house-bronze-grain), var(--house-bronze-body);
         box-shadow: var(--house-bronze-bevel-pressed);
     }
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:active::after {
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:active::after {
         opacity: 0;
     }
     /* Inside the metal, where no outer ring can be clipped by a card's `overflow: hidden`. */
-    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:focus-visible {
+    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:focus-visible {
         outline: 2px solid var(--house-bronze-ink);
         outline-offset: -4px;
     }
@@ -367,6 +381,7 @@
         border-radius: var(--radius-md);
         border: 1px solid var(--ui-field-line);
         background: var(--color-canvas);
+        box-shadow: var(--ui-well-shadow);
         color: var(--color-content);
         padding-block: var(--ui-control-padding-y);
         padding-inline: var(--ui-control-padding-x);
@@ -397,11 +412,12 @@
         border-color: var(--ui-field-line-hover);
     }
 
-/* `:focus`, NOT `:focus-visible`. */
+/* `:focus`, NOT `:focus-visible`. The rim takes the accent and a soft halo of it lies outside, round the well (2026-12-03;
+   until then a 2px ring was cut inward). */
     .ui-field-box:focus,
     .p-inputtext:focus {
         border-color: var(--ui-field-focus-line);
-        box-shadow: inset 0 0 0 var(--ui-field-focus-inset) var(--ui-field-focus-ring);
+        box-shadow: var(--ui-well-shadow), 0 0 0 3px var(--ui-field-focus-ring);
         outline: 2px solid transparent;
         outline-offset: -2px;
     }
@@ -453,6 +469,7 @@
         border-radius: var(--radius-md);
         border: 1px solid var(--ui-field-line);
         background: var(--color-canvas);
+        box-shadow: var(--ui-well-shadow);
         transition:
             border-color var(--motion-hover),
             box-shadow var(--motion-hover);
@@ -464,7 +481,13 @@
 
     .ui-field-shell:focus-within {
         border-color: var(--ui-field-focus-line);
-        box-shadow: inset 0 0 0 var(--ui-field-focus-inset) var(--ui-field-focus-ring);
+        box-shadow: var(--ui-well-shadow), 0 0 0 3px var(--ui-field-focus-ring);
+    }
+
+/* An unticked box is a soft well too, like a field; ticked, it is the accent's solid plate. */
+    .p-checkbox:not(.p-checkbox-checked) .p-checkbox-box,
+    .p-radiobutton:not(.p-radiobutton-checked) .p-radiobutton-box {
+        box-shadow: var(--ui-well-shadow);
     }
 
 /* A BORDERLESS FIELD LIGHTS ITS GROUND, because it has no edge to move. */
@@ -506,7 +529,7 @@
         --ui-field-line: var(--color-danger-500);
         --ui-field-line-hover: var(--color-danger-500);
         --ui-field-focus-line: var(--color-danger-500);
-        --ui-field-focus-ring: color-mix(in srgb, var(--color-danger-500) 22%, transparent);
+        --ui-field-focus-ring: color-mix(in srgb, var(--color-danger-500) 18%, transparent);
         border-color: var(--ui-field-line);
     }
 
@@ -523,18 +546,39 @@
         color: var(--color-muted);
     }
 
-    /* This selector is the single shared card surface. */
+    /* This selector is the single shared card surface: a raised plate, lit along its top, set off by a hairline of light and
+       a soft drop rather than a drawn rule (semantic-colors.css, "Elevation is light, not lines"). A section's grouped list
+       (a card of rows, `<Section>`) is the same plate. */
+    .ui-card,
+    section > .bg-card.divide-y {
+        background-color: var(--color-card);
+        background-image: var(--ui-face);
+        box-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop);
+    }
+
     .ui-card {
         border-radius: var(--ui-radius);
-        background: var(--color-card);
         padding: var(--ui-card-padding);
-        box-shadow: var(--shadow-sm);
     }
 
     .ui-card-dashed {
         border: 1px dashed var(--color-line);
         box-shadow: none;
         background: transparent;
+    }
+
+    /* OVERLAYS FLOAT: opaque, lit along the top, ringed in a hairline and set on a wide soft drop. AnchoredOverlay's own
+       surface is anchored-overlay.css's; dialogs are dialog.css's. */
+    .p-popover,
+    .p-menu,
+    .p-contextmenu,
+    .p-tieredmenu,
+    .p-select-overlay,
+    .p-multiselect-overlay,
+    .p-autocomplete-overlay {
+        background-image: var(--ui-face);
+        border-color: var(--ui-edge-line);
+        box-shadow: var(--ui-lip), var(--ui-drop-lg);
     }
 
 /* Centered, width-constrained page shell. */

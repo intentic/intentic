@@ -60,7 +60,7 @@ const custom = {
                 borderColor: `var(--ui-dialog-line)`,
                 color: `var(--color-content)`,
                 borderRadius: `var(--radius-xl)`,
-                shadow: `var(--ui-shadow-3)`,
+                shadow: `var(--ui-lip), var(--ui-drop-lg)`,
             },
             header: { padding: `var(--ui-dialog-pad) var(--ui-dialog-pad) calc(var(--spacing) * 3)`, gap: `calc(var(--spacing) * 4)` },
             title: { fontSize: `var(--text-lg)`, fontWeight: `var(--font-weight-semibold)` },

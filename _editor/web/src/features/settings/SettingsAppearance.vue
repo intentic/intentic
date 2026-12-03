@@ -106,34 +106,20 @@ const diffOpenOptions = computed(
 const { skin, choice: skinChoice, handed: handedSkin, setSkin, hand: handSkin } = useSkin();
 // Its own row rather than another look: a wallpaper is worn under any of them, in its dark or light version.
 const { wallpaper } = useWallpaper();
-// The plain light and dark say what they are; the other four explain themselves.
+// The plain light and dark say what they are; the other three explain themselves.
 const THEME_HINT = new Map<ThemeRow, string>([
     [`system`, `systemHint`],
     [`sanctum`, `sanctumHint`],
-    [`sanctum-slick`, `sanctumSlickHint`],
     [`silver`, `silverHint`],
 ]);
-// A look's label key: its own name, except where the name is not a message key's spelling.
-const THEME_LABEL = { "sanctum-slick": `sanctumSlick` } satisfies Partial<Record<ThemeRow, string>>;
 const themeOptions = computed(() =>
     THEME_ROW.map((value) => {
         const hint = THEME_HINT.get(value);
-        return {
-            label: t(`settings.appearance.theme.${value === `sanctum-slick` ? THEME_LABEL[value] : value}`),
-            value,
-            ...(hint === undefined ? {} : { title: t(`settings.appearance.theme.${hint}`) }),
-        };
+        return { label: t(`settings.appearance.theme.${value}`), value, ...(hint === undefined ? {} : { title: t(`settings.appearance.theme.${hint}`) }) };
     }),
 );
 // Icon names the look, not the light level: what the row now chooses.
-const THEME_ICON: Record<ThemeRow, IconName> = {
-    system: `desktop`,
-    light: `sun`,
-    dark: `moon`,
-    sanctum: `star-fill`,
-    "sanctum-slick": `sparkles`,
-    silver: `cloud`,
-};
+const THEME_ICON: Record<ThemeRow, IconName> = { system: `desktop`, light: `sun`, dark: `moon`, sanctum: `star-fill`, silver: `cloud` };
 // A look the window was handed (the Android app's, app/environments/nativeApp.ts) is the one on screen, so it is the one
 // the row shows.
 const themeChoice = computed<ThemeRow>(() =>

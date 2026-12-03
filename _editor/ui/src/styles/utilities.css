@@ -40,9 +40,12 @@
         background-color: var(--ui-hover-wash, var(--color-overlay));
     }
 
-/* THE PILL THAT IS ON, in a <SegmentedControl>: the same arithmetic and the same fix, on the one state that is not a hover. */
+/* THE PILL THAT IS ON, in a <SegmentedControl>: RAISED, so a row of pills reads as a switch with its knob up — a step
+   lighter than the ground, lit along its top and set on a small drop (semantic-colors.css, "A picked thing is raised"). */
     .ui-pill-on {
-        background-color: var(--ui-pill-on, var(--color-overlay));
+        background-color: var(--ui-pill-on, color-mix(in oklab, var(--color-content) 10%, var(--color-card)));
+        background-image: var(--ui-face);
+        box-shadow: var(--ui-lip-bright), var(--ui-edge), var(--ui-drop-sm);
         color: var(--ui-pill-on-content, var(--color-content));
     }
 
@@ -233,37 +236,25 @@
         box-shadow: inset 0 0 0 1px var(--color-primary-500);
     }
 
-/* After the hover rule, so the selected tint survives the pointer resting on it. */
+/* A PICKED ROW IS RAISED (2026-12-03): lifted out of its column, lit along its top, the accent's fine hatch on its face and
+   a hairline of the accent round it (semantic-colors.css). No flood and no edge bar: the lift alone says which one, and
+   the words on it keep their own ink. After the hover rule, so the lift survives the pointer resting on it. A row and a
+   tile (the icon rail's, a horizontal strip's) are lifted alike. Until then a picked row was a 15% wash of the accent,
+   and a skin drew a 3px capsule at its leading edge. */
     .ui-row-select-on,
     .ui-row-select-on:hover:not(:disabled) {
-        background: color-mix(in srgb, var(--color-primary-500) 15%, transparent);
+        background: var(--ui-hatch), var(--ui-raised);
+        box-shadow: var(--ui-raised-shadow);
     }
 
-/* THE PICKED ROW'S MARK, for a skin that draws one (Sanctum's gold, Silver's bright): a 3px capsule, 16px tall, standing
-   at the row's leading edge on its centre line. Background layers, laid over the skin's wash, and not an inset shadow:
-   a shadow follows the row's radius, so on a rounded row (the index column's, 8px) a full-height edge bends into a
-   bracket at both corners. The capsule keeps clear of the corners at any row height, needs no positioned
-   pseudo-element on some two hundred call sites, and leaves `box-shadow` to the focus ring. */
-    .ui-row-select-on {
-        --ui-row-select-mark:
-            radial-gradient(circle closest-side, var(--color-selection-edge) 96%, transparent) left calc(50% - 6.5px) / 3px 3px
-                no-repeat,
-            radial-gradient(circle closest-side, var(--color-selection-edge) 96%, transparent) left calc(50% + 6.5px) / 3px 3px
-                no-repeat,
-            linear-gradient(var(--color-selection-edge) 0 0) left center / 3px 13px no-repeat;
+    .ui-row-select-on:focus-visible {
+        box-shadow: var(--ui-raised-shadow), inset 0 0 0 1px var(--color-primary-500);
     }
 
 /* A folder about to take a drop (a tree row, a home tile, a breadcrumb): fuller than the selected tint, with a rule. */
     .ui-row-select-drop {
         background: color-mix(in srgb, var(--color-primary-500) 28%, transparent);
         box-shadow: inset 0 0 0 1px var(--color-primary-500);
-    }
-
-/* A compact HORIZONTAL strip, and a tile (the icon rail's), keep selection to its tint and icon colour: the edge a skin
-   draws marks a row in a column of rows, which neither is. */
-    .ui-row-select-horizontal.ui-row-select-on,
-    .ui-row-select-horizontal.ui-row-select-on:hover:not(:disabled) {
-        box-shadow: none;
     }
 
     /* THE CHIP AND PILL SIZES, decided once (2026-10-20). A chip presses and a pill only says, so a pill sits a step
@@ -445,8 +436,9 @@
         --ui-search-fill-focus: var(--color-card);
         --ui-search-edge-focus: var(--ui-field-focus-line);
         border: 1px solid transparent;
-        border-radius: var(--radius-md);
+        border-radius: var(--radius-lg);
         background-color: var(--ui-search-fill);
+        box-shadow: var(--ui-well-shadow);
         cursor: text;
         transition:
             background-color var(--motion-hover),
@@ -550,8 +542,9 @@
         }
     }
 
-/* A KEYCAP, drawn as a key: a raised face with a heavier lower lip, so a single `/` reads as "press this" rather than as
-   punctuation in a box. Sans, not mono: a key's legend is printed in the keyboard's face, not the terminal's. */
+/* A KEYCAP, drawn as a key: a soft raised chip, a step off its ground, lit along its top with a shadow lip under it and no
+   drawn rim, so a single `/` reads as "press this" rather than as punctuation in a box. Sans, not mono: a key's legend is
+   printed in the keyboard's face, not the terminal's. */
     .ui-keycap {
         display: inline-flex;
         height: 1.125rem;
@@ -559,10 +552,14 @@
         flex-shrink: 0;
         align-items: center;
         justify-content: center;
-        border: 1px solid var(--color-line);
-        border-bottom-width: 2px;
+        border: 1px solid transparent;
         border-radius: var(--radius-sm);
-        background-color: var(--color-card);
+        background-color: color-mix(in oklab, var(--color-content) 6%, var(--color-card));
+        background-image: var(--ui-face);
+        box-shadow:
+            var(--ui-lip),
+            var(--ui-edge),
+            0 1px 0 rgb(var(--ui-shadow-tint) / 0.3);
         padding-inline: 0.3125rem;
         font-family: var(--font-sans);
         font-size: var(--text-3xs);

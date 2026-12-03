@@ -1017,9 +1017,9 @@
     line-height: 1.5;
     white-space: pre;
 }
-/* The taken option on a DECIDED card: quieter than the live `.ui-row-select-on` it replaces. */
+/* The taken option on a DECIDED card: the live `.ui-row-select-on`'s raised face and hatch, without its hairline or drop. */
 .chat-option-picked {
-    background: color-mix(in srgb, var(--color-primary-500) 10%, transparent);
+    background: var(--ui-hatch), var(--ui-raised);
 }
 /* THE TWO HALVES OF A HELD COMMAND: the fragment the gate stopped it for, and everything else. */
 .chat-command-dim {

@@ -209,12 +209,14 @@ export interface SectionLabelVariants {
 
 /** The section header's look, drawn by <SectionHeader> (and so by <Section>, <RowGroup> and <NavRail>), whose tier picks
  *  the size. In this repository nothing else calls it (`recipe-tiers.mjs`): a header styled by hand at a call site is
- *  how counts, captions, bands and per-view spacing kept coming back. Kept on `ui` for installed extensions. */
+ *  how counts, captions, bands and per-view spacing kept coming back. Kept on `ui` for installed extensions.
+ *  QUIET TYPE (2026-12-03): sentence case in the muted ink, at a size that reads without tracking, so a column of
+ *  sections reads as names over their rows rather than as tracked capitals shouting over them. */
 const sectionLabelRecipe = tv({
-    base: `font-semibold uppercase tracking-wide`,
+    base: `ui-section-label font-semibold`,
     variants: {
-        size: { sm: `text-xs`, xs: `text-2xs` },
-        tone: { neutral: `text-subtle`, danger: `text-danger`, warning: `text-warning`, success: `text-success` },
+        size: { sm: `text-[0.8125rem]/4`, xs: `text-2xs` },
+        tone: { neutral: `text-muted`, danger: `text-danger`, warning: `text-warning`, success: `text-success` },
     },
     defaultVariants: { size: `sm`, tone: `neutral` },
 });

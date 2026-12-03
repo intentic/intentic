@@ -33,18 +33,17 @@ html[data-sandbox-color] :is(.icon-rail, .os-bar) {
 html[data-sandbox-color]:not([data-skin]) :is(.icon-rail, .os-bar) {
     border-color: color-mix(in oklab, var(--sandbox-color) 30%, transparent);
 }
-/* The picked tile is a plate of the page's own ground on the tinted strip: the brand's orange wash it wears on a plain
-   rail read as a second colour fighting the sandbox's. Sanctum and Silver keep their own (gold, glass). */
-html[data-sandbox-color]:not([data-skin]) .icon-rail-tile.ui-row-select-on {
-    background: color-mix(in oklab, var(--color-card) 72%, transparent);
-}
-html[data-sandbox-color][data-mode="dark"]:not([data-skin]) .icon-rail-tile.ui-row-select-on {
-    background: rgb(255 255 255 / 0.1);
+/* The picked tile is raised as anywhere (utilities.css), but in no hue: the accent's hatch and hairline on the tinted
+   strip read as a second colour fighting the sandbox's. Sanctum and Silver keep their own (gold, silver); the switcher
+   keeps its neutral plate (iconRail.css). */
+html[data-sandbox-color]:not([data-skin]) .icon-rail-tile.ui-row-select-on:not(.sandbox-switcher) {
+    background: var(--ui-raised);
+    box-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop-sm);
 }
 
-/* Sanctum's rail (and Sanctum Slick's) is stone painted in its tile ground (sanctum.css), under its grain and the gilt light that falls down
+/* Sanctum's rail is stone painted in its tile ground (sanctum.css), under its grain and the gilt light that falls down
    it: the deepest ground takes the stone's place, and the grain and the light stay on it. */
-html[data-sandbox-color]:is([data-skin="sanctum"], [data-skin="sanctum-slick"]) :is(.icon-rail, .os-bar) {
+html[data-sandbox-color][data-skin="sanctum"] :is(.icon-rail, .os-bar) {
     box-shadow: none;
     --ui-tile-ground: var(--sandbox-deep);
 }

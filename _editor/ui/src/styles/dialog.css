@@ -37,7 +37,8 @@
         border: 1px solid var(--ui-dialog-line);
         border-radius: var(--radius-xl);
         background-color: var(--ui-dialog-fill);
-        box-shadow: var(--ui-shadow-3);
+        background-image: var(--ui-face);
+        box-shadow: var(--ui-lip), var(--ui-drop-lg);
         color: var(--color-content);
         font-size: var(--text-sm);
         line-height: var(--text-sm--line-height);
@@ -46,15 +47,17 @@
     .p-dialog {
         /* What a count chip is ringed in follows the ground it lies on, and inside a dialog that is the dialog. */
         --ui-tile-ground: var(--ui-dialog-fill);
+        /* The light falling down its top, as on every raised surface; its lip and drop are the preset's (theme.ts). */
+        background-image: var(--ui-face);
         /* The box itself takes focus when nothing in it asked to (Modal.vue): it is a landing, not a control. */
         outline: none;
     }
 
     /* THE DARK SCHEME'S RULES ARE MIXED ONTO THE CARD, opaque (semantic-colors.css), and on the dialog's lighter fill
        they came out the fill's own value: a bordered list inside lost its border and every divider. Here they are mixed
-       onto the dialog instead, each the same step from it as from a card. Sanctum's rules (and Sanctum Slick's) are gold
-       at an alpha and read on any stone, so it keeps them. */
-    :root[data-mode="dark"]:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) :is(.p-dialog, .ui-dialog-surface) {
+       onto the dialog instead, each the same step from it as from a card. Sanctum's rules are gold at an alpha and read
+       on any stone, so it keeps them. */
+    :root[data-mode="dark"]:not([data-skin="sanctum"]) :is(.p-dialog, .ui-dialog-surface) {
         --color-line: color-mix(in srgb, var(--color-content) 6%, var(--ui-dialog-fill));
         --color-line-strong: color-mix(in srgb, var(--color-content) 11%, var(--ui-dialog-fill));
         --color-line-subtle: color-mix(in srgb, var(--color-content) 3%, var(--ui-dialog-fill));

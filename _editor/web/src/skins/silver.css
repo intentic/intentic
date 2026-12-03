@@ -73,6 +73,21 @@
     --silver-wash-strong: rgb(255 255 255 / 0.08);
     --silver-frost: blur(20px) saturate(1.1);
 
+    /* THE KIT'S LIGHT (@intentic/ui semantic-colors.css) in the glass: the glint is the lip, the hairline the edge, and a
+       picked thing is a lifted pane of brighter glass with a silver hatch on its face and a silver hairline round it. */
+    --ui-lip: var(--silver-glint);
+    --ui-lip-bright: inset 0 1px 0 rgb(255 255 255 / 0.08);
+    --ui-edge: 0 0 0 1px rgb(255 255 255 / 0.03);
+    --ui-edge-line: var(--silver-hairline);
+    --ui-hatch: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.03) 0 1px, transparent 1px 6px);
+    --ui-raised: linear-gradient(180deg, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.045));
+    --ui-raised-shadow:
+        var(--ui-lip-bright),
+        0 0 0 1px color-mix(in oklab, var(--silver-bright) 14%, transparent),
+        0 1px 2px rgb(0 0 0 / 0.3),
+        0 3px 8px -4px rgb(0 0 0 / 0.45);
+    --ui-well-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
+
     /* The polished plate: the loud button, and nothing else that shouts. */
     --silver-plate: linear-gradient(180deg, #f1f2f3 0%, #dcdee0 46%, #c6c9cc 54%, #d5d7da 100%);
     --silver-plate-ink: #18191b;
@@ -244,7 +259,6 @@
     [data-skin="silver"] .ui-field-box,
     [data-skin="silver"] .p-inputtext {
         background-color: var(--silver-well);
-        box-shadow: none;
     }
     [data-skin="silver"] .ui-field-box:not(.ui-field-inline, .ui-field-error-box),
     [data-skin="silver"] .p-inputtext {
@@ -255,7 +269,9 @@
     [data-skin="silver"] .p-inputtext:focus-visible {
         outline: none;
         border-color: var(--ui-field-focus-line);
-        box-shadow: 0 0 0 3px rgb(255 255 255 / 0.05);
+        box-shadow:
+            var(--ui-well-shadow),
+            0 0 0 3px rgb(255 255 255 / 0.05);
     }
 
     [data-skin="silver"] button:not(.ui-field-box):focus-visible,
@@ -270,7 +286,6 @@
         --ui-search-fill-hover: rgb(0 0 0 / 0.18);
         --ui-search-fill-focus: rgb(0 0 0 / 0.26);
         border-color: var(--silver-hairline);
-        box-shadow: none;
     }
     [data-skin="silver"] .ui-search:focus-within {
         border-color: var(--ui-field-focus-line);
@@ -399,17 +414,7 @@
         background-color: var(--silver-well);
     }
 
-    /* A PICKED ROW is a wash of light with a soft silver edge; a pointed-at row, half that wash. */
-    [data-skin="silver"] .ui-row-select-on,
-    [data-skin="silver"] .ui-row-select-on:hover:not(:disabled) {
-        background:
-            var(--ui-row-select-mark),
-            var(--silver-wash-strong);
-    }
-    [data-skin="silver"] .ui-row-select-horizontal.ui-row-select-on,
-    [data-skin="silver"] .ui-row-select-horizontal.ui-row-select-on:hover:not(:disabled) {
-        background: var(--silver-wash-strong);
-    }
+    /* A picked row is lifted as in every look (the tokens above); a pointed-at row is a wash of light. */
     @media (hover: hover) {
         [data-skin="silver"] .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
             background: rgb(255 255 255 / 0.04);
@@ -424,10 +429,6 @@
     }
     [data-skin="silver"] .md-prose :is(h1, h2, h3, h4) {
         color: inherit;
-    }
-
-    [data-skin="silver"] .font-semibold.uppercase.tracking-wide {
-        letter-spacing: 0.12em;
     }
 
     /* THE EDGES OF THE WINDOW: a scrollbar of mist, the selection in the metal. */
@@ -529,14 +530,12 @@
         var(--silver-ground);
     box-shadow: none;
 }
-[data-skin="silver"] .icon-rail-tile:hover {
-    background: rgb(255 255 255 / 0.06) !important;
+/* The picked tile stays lifted under the pointer, and the switcher keeps its neutral plate (iconRail.css). */
+[data-skin="silver"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):hover {
+    background: rgb(255 255 255 / 0.06);
 }
-[data-skin="silver"] .icon-rail-tile:active {
-    background: rgb(255 255 255 / 0.1) !important;
-}
-[data-skin="silver"] .icon-rail-tile.ui-row-select-on {
-    background: rgb(255 255 255 / 0.09) !important;
+[data-skin="silver"] .icon-rail-tile:not(.sandbox-switcher, .ui-row-select-on):active {
+    background: rgb(255 255 255 / 0.1);
 }
 [data-skin="silver"] .icon-rail-tile.ui-row-select-on > .icon-rail-glyph {
     color: var(--silver-heading-ink);
@@ -564,11 +563,8 @@
 [data-skin="silver"] .chat-card-live .chat-question-title {
     color: var(--silver-heading-ink);
 }
-[data-skin="silver"] .chat-option-picked {
-    background: var(--silver-wash-strong);
-}
 
 /* Lane names over the valley take the brighter ink: the subtle grey they wear on the canvas sank into the mist. */
-[data-skin="silver"][data-wallpaper] .agents-board [data-lane] .font-semibold.uppercase.tracking-wide {
+[data-skin="silver"][data-wallpaper] .agents-board [data-lane] .ui-section-label {
     color: color-mix(in oklab, var(--color-content) 82%, transparent);
 }

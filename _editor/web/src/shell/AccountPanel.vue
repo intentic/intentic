@@ -254,7 +254,7 @@ const communityPressed = (): void => {
     <!-- The active plate is a sibling so the avatar image remains undecorated. -->
     <div class="account-control relative shrink-0" :class="{ 'mt-auto': place === `rail` }">
         <!-- The lit plate is a tile's, whatever the avatar's own size, so the open account lights like an open section. -->
-        <span v-if="onAccountPage" class="account-plate pointer-events-none absolute rounded-lg bg-primary-600/15" aria-hidden="true"></span>
+        <span v-if="onAccountPage" class="account-plate pointer-events-none absolute rounded-lg" aria-hidden="true"></span>
         <button
             ref="trigger"
             type="button"
@@ -450,8 +450,11 @@ const communityPressed = (): void => {
 </template>
 
 <style scoped>
+/* Raised like any picked tile (`.ui-row-select-on`, @intentic/ui utilities.css), from the look's own tokens. */
 .account-plate {
     inset: calc((var(--icon-rail-picture-size, 1.75rem) - var(--icon-rail-tile-size, 2.25rem)) / 2);
+    background: var(--ui-hatch), var(--ui-raised);
+    box-shadow: var(--ui-raised-shadow);
 }
 
 .account-control {

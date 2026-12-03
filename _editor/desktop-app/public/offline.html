@@ -33,7 +33,7 @@
             // (`__INTENTIC_LOOK__`); a local face on this origin may have stored one of its own; else the OS decides, as
             // the editor does (dark wears sanctum, light the plain look).
             (function () {
-                var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "none"], sanctum: ["dark", "sanctum"], "sanctum-slick": ["dark", "sanctum-slick"], silver: ["dark", "silver"] };
+                var PAIRS = { system: ["system", "system"], light: ["light", "none"], dark: ["dark", "none"], sanctum: ["dark", "sanctum"], silver: ["dark", "silver"] };
                 // A setting is the signed-in account's, in its drawer (_editor/ui/src/lib/browserStorage.ts); one still kept for the
                 // whole browser is read until the editor moves it in.
                 function setting(name) {
@@ -56,8 +56,6 @@
                 function look() {
                     var dark = scheme === "dark" || (scheme !== "light" && !!os && os.matches);
                     if (skin === "sanctum" || skin === "silver") return skin;
-                    // Sanctum Slick is Sanctum's own stone, so this page wears Sanctum's dress for it.
-                    if (skin === "sanctum-slick") return "sanctum";
                     if (!dark) return "light";
                     return skin === "none" ? "dark" : "sanctum";
                 }
@@ -138,30 +136,30 @@
                 --boring-edge: rgb(238 234 232 / 0.16);
                 --wash: rgb(238 234 232 / 0.06);
             }
-            /* Gold on warm stone: the bright gold is the signal, the button that does the thing is the bone plaque, the
-               rest the stone one, each with the editor's own lit lip and drop. */
+            /* Gold on warm stone: the bright gold is the signal, the button that does the thing is the smooth limestone
+               plate, the rest the basalt one, each with the editor's own lit lip and soft drop. */
             :root[data-look="sanctum"] {
                 color-scheme: dark;
-                --canvas: color-mix(in oklab, oklch(16% 0.007 65) 84%, black);
+                --canvas: oklch(16% 0.007 65);
                 --ink: #efe3cd;
                 --muted: #b7a68d;
                 --subtle: #9c8b73;
-                --plate: oklch(18.5% 0.01 70);
-                --plate-edge: rgb(201 160 92 / 0.26);
+                --plate: oklch(21% 0.009 68);
+                --plate-edge: rgb(201 160 92 / 0.2);
                 --wire: rgb(201 160 92 / 0.3);
                 --signal: #e5c489;
                 --warn: oklch(72% 0.13 62);
-                --radius: 5px;
-                --accent-fill: rgb(179 167 148);
+                --radius: 8px;
+                --accent-fill: #bfb39f linear-gradient(180deg, rgb(255 252 244 / 0.2), rgb(255 252 244 / 0) 55%, rgb(0 0 0 / 0.05));
                 --accent-ink: rgb(29 22 14);
-                --accent-edge: rgb(44 36 24 / 0.5);
-                --accent-lift: inset 0 1px 0 rgb(255 250 238 / 0.2), 0 1px 0 rgb(0 0 0 / 0.5), 0 2px 5px -2px rgb(0 0 0 / 0.6);
-                --boring-fill: oklab(0.365 0.0047 0.0155);
+                --accent-edge: rgb(30 24 16 / 0.5);
+                --accent-lift: inset 0 1px 0 rgb(255 252 244 / 0.42), 0 1px 2px rgb(6 4 2 / 0.45), 0 4px 12px -6px rgb(6 4 2 / 0.6);
+                --boring-fill: #37312a linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
                 --boring-ink: #efe3cd;
-                --boring-edge: rgb(10 8 5 / 0.7);
-                --boring-lift: inset 0 1px 0 rgb(255 244 222 / 0.1), 0 1px 0 rgb(0 0 0 / 0.4), 0 2px 5px -2px rgb(0 0 0 / 0.6);
-                --wash: rgb(201 160 92 / 0.08);
-                --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cdefs%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='37' stitchTiles='stitch' result='macro'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' seed='19' stitchTiles='stitch' result='fine'/%3E%3CfeComposite in='fine' in2='macro' operator='arithmetic' k1='0.35' k2='0.65' k3='0' k4='-0.06' result='grain'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.55 0 0 0 0 0.52 0 0 0 0 0.48 0.12 0 0 0 -0.035'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='480' height='480' filter='url(%23f)'/%3E%3C/svg%3E");
+                --boring-edge: rgb(6 4 2 / 0.55);
+                --boring-lift: inset 0 1px 0 rgb(255 246 228 / 0.08), 0 1px 2px rgb(6 4 2 / 0.4), 0 3px 8px -4px rgb(6 4 2 / 0.5);
+                --wash: rgb(255 246 228 / 0.06);
+                --grain: none;
             }
             :root[data-look="silver"] {
                 color-scheme: dark;

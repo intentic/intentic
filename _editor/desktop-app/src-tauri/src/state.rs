@@ -114,8 +114,6 @@ pub enum Look {
     Light,
     Dark,
     Sanctum,
-    #[serde(rename = "sanctum-slick")]
-    SanctumSlick,
     Silver,
 }
 
@@ -127,7 +125,6 @@ impl Look {
             "light" => Some(Look::Light),
             "dark" => Some(Look::Dark),
             "sanctum" => Some(Look::Sanctum),
-            "sanctum-slick" => Some(Look::SanctumSlick),
             "silver" => Some(Look::Silver),
             _ => None,
         }
@@ -139,7 +136,6 @@ impl Look {
             Look::Light => "light",
             Look::Dark => "dark",
             Look::Sanctum => "sanctum",
-            Look::SanctumSlick => "sanctum-slick",
             Look::Silver => "silver",
         }
     }
@@ -1042,7 +1038,6 @@ mod tests {
             Look::Light,
             Look::Dark,
             Look::Sanctum,
-            Look::SanctumSlick,
             Look::Silver,
         ] {
             assert_eq!(Look::parse(look.id()), Some(look));

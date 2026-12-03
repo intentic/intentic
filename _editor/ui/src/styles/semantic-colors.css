@@ -190,6 +190,33 @@
     --ui-shadow-2: 0 2px 4px rgb(var(--ui-shadow-tint) / 0.07), 0 12px 28px -8px rgb(var(--ui-shadow-tint) / 0.20);
     --ui-shadow-3: 0 4px 10px rgb(var(--ui-shadow-tint) / 0.08), 0 24px 56px -12px rgb(var(--ui-shadow-tint) / 0.26);
 
+/* ELEVATION IS LIGHT, NOT LINES (2026-12-03, every look). A raised surface is set off the way a soft interface sets one off:
+   it catches one lit lip along its top edge (`lip`), a hairline of light or shade stands in for a drawn border (`edge`, a
+   ring; `edge-line`, a border's colour), and it casts a soft, wide drop in the room's own tint. `face` is the light falling
+   down its top. The kit's surfaces read these (primeng.css, utilities.css, dialog.css, anchored-overlay.css) and every
+   look answers them; in daylight the lip is white and the drop warm, since the paper is lit from above. */
+    --ui-lip: inset 0 1px 0 rgb(255 255 255 / 0.8);
+    --ui-lip-bright: inset 0 1px 0 rgb(255 255 255);
+    --ui-edge: 0 0 0 1px rgb(var(--ui-shadow-tint) / 0.07);
+    --ui-edge-line: rgb(var(--ui-shadow-tint) / 0.11);
+    --ui-drop-sm: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.08), 0 3px 8px -4px rgb(var(--ui-shadow-tint) / 0.16);
+    --ui-drop: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.06), 0 12px 28px -14px rgb(var(--ui-shadow-tint) / 0.24);
+    --ui-drop-lg: 0 2px 6px rgb(var(--ui-shadow-tint) / 0.06), 0 28px 64px -20px rgb(var(--ui-shadow-tint) / 0.32);
+    --ui-face: linear-gradient(180deg, rgb(255 255 255 / 0.45), transparent 40%);
+/* A PICKED THING IS RAISED: the picked row, tile, pill or card is lifted out of its tray, with a fine diagonal hatch of the
+   accent on its face and a hairline of it round it, rather than flooded with a wash and marked by an edge bar. Both are
+   faint: the lift says which one, and the hatch only grains it. */
+    --ui-hatch: repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-primary-600) 6%, transparent) 0 1px, transparent 1px 6px);
+    --ui-raised: linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.62));
+    --ui-raised-shadow: var(--ui-lip), 0 0 0 1px color-mix(in oklab, var(--color-primary-600) 16%, transparent), var(--ui-drop-sm);
+/* A field is a soft well: a gentle shadow under its top edge. */
+    --ui-well-shadow: inset 0 1px 2px rgb(var(--ui-shadow-tint) / 0.08);
+/* THE LOGO STANDS ON A NEUTRAL PLATE (iconRail.css): a sandbox's logo brings its own colours, so the tile under it is the
+   quietest raised thing on the rail, in no colour of its own. */
+    --ui-plate: linear-gradient(180deg, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.4));
+    --ui-plate-hover: linear-gradient(180deg, rgb(255 255 255 / 0.95), rgb(255 255 255 / 0.6));
+    --ui-plate-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop-sm);
+
 /* THE DIALOG AND THE PAGE IT STOPS — dialog.css draws them, and these are what each look answers. The dialog is the
    topmost plane, so it takes the plate's own warm paper (pure white beside it read as a sheet from another stack) and
    the warm rule a card has, never a neutral grey one. The scrim behind it is the room's own shadow, not black: black
@@ -213,8 +240,8 @@
     --ui-hover-wash: color-mix(in oklab, var(--color-primary-600) 8%, transparent);
     --ui-press-wash: color-mix(in oklab, var(--color-primary-600) 13%, transparent);
 
-/* THE PILL THAT IS ON, in a <SegmentedControl>. */
-    --ui-pill-on: color-mix(in oklab, var(--color-primary-600) 14%, transparent);
+/* THE PILL THAT IS ON, in a <SegmentedControl>: a raised knob of the whitest paper, in the accent's ink (utilities.css). */
+    --ui-pill-on: color-mix(in oklab, var(--color-surface-0) 96%, var(--paper-tint));
     --ui-pill-on-content: var(--color-link);
 
     /* Status fills use separate area roles instead of text roles. */
@@ -284,6 +311,23 @@
     --ui-shadow-1: 0 4px 12px rgb(var(--ui-shadow-tint) / 0.28);
     --ui-shadow-2: 0 10px 30px rgb(var(--ui-shadow-tint) / 0.32);
     --ui-shadow-3: 0 18px 48px rgb(var(--ui-shadow-tint) / 0.45);
+
+/* The same light in the dark: the lip a breath of white, the edge a hairline of it, the drops deep and soft. */
+    --ui-lip: inset 0 1px 0 rgb(255 255 255 / 0.05);
+    --ui-lip-bright: inset 0 1px 0 rgb(255 255 255 / 0.09);
+    --ui-edge: 0 0 0 1px rgb(255 255 255 / 0.045);
+    --ui-edge-line: rgb(255 255 255 / 0.07);
+    --ui-drop-sm: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.4), 0 3px 8px -4px rgb(var(--ui-shadow-tint) / 0.5);
+    --ui-drop: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.35), 0 12px 28px -14px rgb(var(--ui-shadow-tint) / 0.7);
+    --ui-drop-lg: 0 2px 6px rgb(var(--ui-shadow-tint) / 0.35), 0 28px 64px -20px rgb(var(--ui-shadow-tint) / 0.85);
+    --ui-face: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 40%);
+    --ui-hatch: repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-primary-400) 5%, transparent) 0 1px, transparent 1px 6px);
+    --ui-raised: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.028));
+    --ui-raised-shadow: var(--ui-lip), 0 0 0 1px color-mix(in oklab, var(--color-primary-400) 12%, transparent), var(--ui-drop-sm);
+    --ui-well-shadow: inset 0 1px 2px rgb(var(--ui-shadow-tint) / 0.35);
+    --ui-plate: linear-gradient(180deg, rgb(255 255 255 / 0.055), rgb(255 255 255 / 0.025));
+    --ui-plate-hover: linear-gradient(180deg, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0.04));
+    --ui-plate-shadow: var(--ui-lip), 0 0 0 1px rgb(255 255 255 / 0.05), var(--ui-drop-sm);
 
 /* IN THE DARK, WHAT IS NEARER IS LIGHTER — a shadow cannot be seen on near-black, so lightness is the only depth cue
    left. The dialog sits between the card (900) and the overlay step (800): a step above every card it covers, and

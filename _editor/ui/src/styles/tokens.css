@@ -115,10 +115,10 @@
     --ui-field-padding-x-sm: calc(var(--spacing) * 2);
     --ui-field-padding-y-sm: var(--spacing);
 
-    /* Focus rings are inset so ancestors cannot clip them. */
+    /* Focus is the rim in the accent with a soft halo of it outside (primeng.css). Where an ancestor clips the halo, the
+       rim alone still says which field has the caret. */
     --ui-field-focus-line: var(--color-primary-fill);
-    --ui-field-focus-ring: color-mix(in srgb, var(--color-primary-fill) 22%, transparent);
-    --ui-field-focus-inset: 2px;
+    --ui-field-focus-ring: color-mix(in srgb, var(--color-primary-fill) 18%, transparent);
 
 /* A BUTTON IS WIDER THAN A FIELD AT THE SAME HEIGHT, and that is not a stylistic preference — it is the difference between the two controls. */
     --ui-button-padding-x: calc(var(--spacing) * 4);

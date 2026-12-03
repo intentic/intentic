@@ -65,7 +65,8 @@ flowchart LR
   `ui-status-pill-inline` 16px inside a line of text. A call site states no padding, height, gap, type size or radius
   on either (the `recipes` check). _2026-10-20: about sixty call sites each re-spelled a chip's box, from `px-2 py-px`
   at a lane's tail to a 36px quick-bar pill, and a pill's `text-2xs` was written at every one of them._
-- **Primitives, never their copies.** The section label's look (uppercase, tracked) is `SectionHeader`'s alone: a
+- **Primitives, never their copies.** The section label's look (sentence case, semibold, muted, with the
+  `ui-section-label` hook a skin can target) is `SectionHeader`'s alone: a
   menu's group heading, a drawer's sub-label and a card's eyebrow are `<SectionHeader density="dense">` (or a
   `Section` around what they head), and words inside a row take no uppercase. A tab strip is `SegmentedControl`, a
   search field `SearchBar` (whose `focus("end")` puts the caret after a prefix), an expanding row `DisclosureRow`, a
@@ -114,11 +115,21 @@ flowchart LR
   surface, which went olive on warm stone).
   `DisclosureRow` uses `ui-row-open` for one quiet surface behind its header and details, and nothing else wears it:
   an expanding row is a `DisclosureRow`. `ui-row-select-on` is reserved for selection, the icon rail's current tile
-  included (with `ui-row-select-horizontal`, which keeps a tile's or a strip's mark to its tint). The translucent `--ui-row-open-wash` token uses
+  included (with `ui-row-select-horizontal`). The translucent `--ui-row-open-wash` token uses
   the theme's text color at 3%, preserving the enclosing surface and its texture rather than painting over them.
+- **Elevation is light, not lines; a picked thing is raised** (2026-12-03, every look). A raised surface (a card, a
+  menu, a dialog, the composer, a filled button, the pill that is on) catches a lit lip along its top edge, is set off
+  by a hairline of light rather than a drawn rule, and casts a soft, wide drop in the room's tint. A picked row, rail
+  tile or session card is lifted the same way, with the accent's fine diagonal hatch on its face and a hairline of the
+  accent round it, instead of a wash and an edge bar. A field is a soft well whose focus is the rim in the accent with
+  a halo outside it. The sandbox switcher's tile is a neutral plate, since a logo brings its own colours. These are
+  tokens in `src/styles/semantic-colors.css` (`--ui-lip`, `--ui-edge`, `--ui-edge-line`, `--ui-drop-sm`/`--ui-drop`/
+  `--ui-drop-lg`, `--ui-face`, `--ui-hatch`, `--ui-raised`, `--ui-raised-shadow`, `--ui-well-shadow`, `--ui-plate*`),
+  answered per scheme and re-answered by each skin in its own light. A surface reads them; it never spells a shadow
+  of its own.
 - **One signal colour.** Each look has one colour for emphasis, and it is the accent ramp (`primary-*`, `text-accent`,
-  `primary-fill`). That colour marks where you are (the current nav row's edge, the active tab's underline, the
-  current rail tile, the current outline entry), what is picked or on (a check, a picked row, an on chip or toggle, a
+  `primary-fill`). That colour marks where you are (the current nav row's hatch, the active tab's underline, the
+  current rail tile's hatch and hairline, the current outline entry), what is picked or on (a check, a picked row, an on chip or toggle, a
   ticked box, the effort rungs), where focus is, and the primary action (Send). Light and Dark use orange, the same
   for everyone: there is no personal accent (removed 2026-11-24). The colour that varies is the open sandbox's own,
   which tints only the rail, the wallpaper and the composer's rim (web `skins/sandboxColor.css`) and never a mark of
@@ -126,7 +137,8 @@ flowchart LR
   component that names `primary-500` is gold there without a rule of its own. The site and the entry screens use the
   same gold. Ember, the site's orange, is decoration in those looks (the wordmark, the lotus, the full stop, a
   figure's glow, the warmth a site link takes under the pointer). It never marks a state. Status meanings get the status colours (`success`, `warning`, `danger`, `info`), never the
-  accent. The mark carries the state: 2px for a row edge or a tab, 1px for an outline entry. The label next to it can
+  accent. The mark carries the state: the hatch and 1px hairline on a raised row, tile or card, 2px for a tab, 1px for
+  an outline entry. The label next to it can
   get brighter, but it never changes hue. A new emphasis uses the accent ramp. Don't add a second colour for it, and
   don't write a skin rule for one component.
 - **Motion.** One module, `src/motion/` (`@intentic/ui/motion`), with its stylesheet `src/styles/motion.css`.

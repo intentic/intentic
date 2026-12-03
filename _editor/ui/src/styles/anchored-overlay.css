@@ -13,10 +13,12 @@
         flex-direction: column;
         min-height: 0;
         overflow: hidden;
-        border: 1px solid var(--color-line);
+        /* Floating, as every overlay floats (primeng.css): a hairline rather than a rule, lit along its top, on a wide drop. */
+        border: 1px solid var(--ui-edge-line);
         border-radius: var(--ui-radius);
-        background: var(--ui-anchored-fill, var(--color-card));
-        box-shadow: var(--ui-shadow-2);
+        background-color: var(--ui-anchored-fill, var(--color-card));
+        background-image: var(--ui-face);
+        box-shadow: var(--ui-lip), var(--ui-drop-lg);
     }
 
 /* The arrow: two stacked triangles, the back one a pixel behind the front, so it reads as the surface's own border turning a corner.
@@ -37,7 +39,7 @@
         margin-left: -6px;
     }
     .ui-anchored-top::before {
-        border-top-color: var(--ui-anchored-line, var(--color-line));
+        border-top-color: var(--ui-anchored-line, var(--ui-edge-line));
     }
     .ui-anchored-top::after {
         margin-top: -1px;
@@ -51,7 +53,7 @@
         margin-left: -6px;
     }
     .ui-anchored-bottom::before {
-        border-bottom-color: var(--ui-anchored-line, var(--color-line));
+        border-bottom-color: var(--ui-anchored-line, var(--ui-edge-line));
     }
     .ui-anchored-bottom::after {
         margin-bottom: -1px;
@@ -65,7 +67,7 @@
         margin-top: -6px;
     }
     .ui-anchored-left::before {
-        border-left-color: var(--ui-anchored-line, var(--color-line));
+        border-left-color: var(--ui-anchored-line, var(--ui-edge-line));
     }
     .ui-anchored-left::after {
         margin-left: -1px;
@@ -79,7 +81,7 @@
         margin-top: -6px;
     }
     .ui-anchored-right::before {
-        border-right-color: var(--ui-anchored-line, var(--color-line));
+        border-right-color: var(--ui-anchored-line, var(--ui-edge-line));
     }
     .ui-anchored-right::after {
         margin-right: -1px;
