@@ -58,6 +58,12 @@
             "dependsOn": ["^build"],
             "outputs": ["dist/**", ".cache/**", "generated/**", ".astro/**"]
         },
+        // The kit compiles Await.vue against the SDK's injected declarations. A cache hit restores the
+        // workspace dist but skips pnpm's build hook that refreshes the injected copy in node_modules.
+        "@intentic/extension-api#build": {
+            "dependsOn": ["^build"],
+            "cache": false
+        },
         // A suite imports its dependencies' dist, so CI runs this graph as `turbo run build test` and the edge
         // below is what lets each package's tests start the moment its own deps are built.
         //

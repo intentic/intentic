@@ -38,6 +38,7 @@ const warnUnaimedInScope = (aimedAt: MaybeRefOrGetter<string | undefined> | unde
 export function useSandboxQuery<T, Selected = T>(options: UseQueryOptions<T, Error, Selected>, aimedAt?: MaybeRefOrGetter<string | undefined>) {
     warnUnaimedInScope(aimedAt);
     const resolved = toValue(options);
+    const canReach = computed(() => toValue(aimedAt) !== undefined || toValue(reachable) === true);
     // Every daemon-backed read is timed here rather than at each call site, so none can skip it. `queryKey`'s first
     // element groups the table entry; the rest of the key varies per call and isn't part of the op name.
     const key = String(toValue(resolved.queryKey)?.[0] ?? `unknown`);
@@ -56,11 +57,7 @@ export function useSandboxQuery<T, Selected = T>(options: UseQueryOptions<T, Err
                 : {}),
             // Reachability is an additional gate, not a replacement: a caller's own `enabled` (e.g. missing id) still
             // applies.
-            enabled: computed(
-                () =>
-                    (toValue(aimedAt) !== undefined || toValue(reachable)) &&
-                    (resolved.enabled === undefined || toValue(resolved.enabled) !== false),
-            ),
+            enabled: computed(() => canReach.value && (resolved.enabled === undefined || toValue(resolved.enabled) !== false)),
         },
         // Passed explicitly rather than resolved via inject(), which needs a Vue setup context a read triggered from a
         // plain handler doesn't have.
@@ -105,7 +102,7 @@ export function useSandboxQuery<T, Selected = T>(options: UseQueryOptions<T, Err
             error: standingFailure.value,
             fetching: query.isFetching.value && locked.value === undefined,
             wanted,
-            held: wanted && toValue(aimedAt) === undefined && !reachable.value,
+            held: wanted && !canReach.value,
             retry: () => void query.refetch(),
         };
     });

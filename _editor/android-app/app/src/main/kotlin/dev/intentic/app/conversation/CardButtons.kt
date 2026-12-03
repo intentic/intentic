@@ -53,8 +53,8 @@ class CardButtons(private val ui: Ui, private val actions: CardActions) {
                 status.setTextColor(ui.color(R.color.danger))
             }
         }
-        fun button(label: Int, tone: Ui.Tone = Ui.Tone.SECONDARY, text: String? = null, onClick: () -> Unit) =
-            ui.button(text ?: context.getString(label), tone, onClick).also(presses::add)
+        fun button(label: Int, tone: Ui.Tone = Ui.Tone.SECONDARY, onClick: () -> Unit) =
+            ui.button(context.getString(label), tone, onClick).also(presses::add)
         // A page, or a page's question: the page itself answers it, shown full screen by the web.
         if (page || card?.kind == CardRowKind.PageAsk) {
             into.addView(
@@ -75,11 +75,13 @@ class CardButtons(private val ui: Ui, private val actions: CardActions) {
             CardRowKind.Question -> questions(card, presses) { answers ->
                 send(CardAnswer.Question(CardAnswerQuestionInner(id, answers, cancelled = false)))
             }
-            CardRowKind.Permission -> listOf(
-                button(R.string.chat_chat_message_view_allow_once, Ui.Tone.PRIMARY) { send(permission(id, PermissionDecision.Once)) },
-                button(R.string.sandbox_spawn_posture_always_allow, text = card.alwaysLabel) { send(permission(id, PermissionDecision.Always)) },
-                button(R.string.ui_action_no) { send(permission(id, PermissionDecision.Deny)) },
-            ).map { ui.spaced(it, top = 6) }
+            CardRowKind.Permission -> buildList {
+                add(button(R.string.chat_chat_message_view_allow_once, Ui.Tone.PRIMARY) { send(permission(id, PermissionDecision.Once)) })
+                card.alwaysLabel?.let { label ->
+                    add(ui.button(label, Ui.Tone.SECONDARY) { send(permission(id, PermissionDecision.Always)) }.also(presses::add))
+                }
+                add(button(R.string.ui_action_no) { send(permission(id, PermissionDecision.Deny)) })
+            }.map { ui.spaced(it, top = 6) }
             CardRowKind.BrowserHelp, CardRowKind.TerminalHelp -> {
                 val terminal = card.kind == CardRowKind.TerminalHelp
                 listOf(

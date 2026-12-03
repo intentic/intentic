@@ -34,7 +34,7 @@ jest.mock(`../../../components/ChatDecisionButton.vue`, () => ({
 
 const { default: NeedQueuedBody } = await import("./NeedQueuedBody.vue");
 
-const DELETE: QueuedNeed = {
+const DELETE = {
     kind: `queued`,
     call: { gate: `device-command`, device: `ada-air`, program: `rm -rf ~/Library/Caches/ms-playwright`, how: `command` },
     useCase: `devices.commands`,
@@ -43,7 +43,7 @@ const DELETE: QueuedNeed = {
     because: `this turn took in outside content (a fetched web page)`,
     explain: `Deletes the browsers Playwright downloaded on ada-air.`,
     key: `q-3f9a1c7e`,
-};
+} satisfies QueuedNeed;
 const PAYMENT: QueuedNeed = {
     kind: `queued`,
     call: { gate: `payment`, amountUsd: `12.50`, payTo: `0x8f3cA2b19e`, host: `api.datafeed.dev`, network: `base`, method: `GET`, url: `https://api.datafeed.dev/v1/fx` },
@@ -93,7 +93,7 @@ it("quotes the queued command whole, says why it waited and which guardrail held
 });
 
 it("says which environment and folder a command would run in, since its yes is kept for exactly those", () => {
-    const { el, done } = mount({ ...DELETE, call: { ...DELETE.call, gate: `device-command`, program: `rm -rf build`, cwd: `/home/me/project`, in: `wsl:archlinux` } });
+    const { el, done } = mount({ ...DELETE, call: { ...DELETE.call, program: `rm -rf build`, cwd: `/home/me/project`, in: `wsl:archlinux` } });
     expect(el.querySelector(`[data-queued-environment]`)?.textContent).toBe(`In the WSL distro archlinux`);
     expect(el.querySelector(`[data-queued-folder]`)?.textContent?.trim()).toBe(`In the folder /home/me/project`);
     expect(el.querySelector(`[data-queued-folder] code`)?.textContent).toBe(`/home/me/project`);

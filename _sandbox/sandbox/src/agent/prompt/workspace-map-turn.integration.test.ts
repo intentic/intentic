@@ -12,6 +12,7 @@ import { unstubbed } from "@intentic/testing";
 import type { Services } from "../../composition.js";
 import { conversationAfter } from "../../conversations/registry/agents-store.testing.js";
 import { testConfig } from "../../env.config.testing.js";
+import { guardrailsAt } from "../../guardrails/guardrails.testing.js";
 import { memoryFleet } from "../../conversations/registry/agents-registry.testing.js";
 import { brokerSliceFake } from "../../capabilities/broker/broker-slice.testing.js";
 import { testTurnMounts } from "../tools/turn-mounts.testing.js";
@@ -72,6 +73,7 @@ const servicesIn = (root: string, settings: Partial<Record<string, unknown>>, ov
     unstubbed<Services>("services", {
         // Off, as a fresh sandbox has it: every turn plans as it would without a shield.
         privacyShield: privacySliceFake().privacyShield,
+        guardrails: guardrailsAt({ posture: "secure" }),
         translatorGateway: translatorGatewayFake(),
         tools: [],
         // The real table: which arm a (provider, harness) pair reaches is part of what a plan is.

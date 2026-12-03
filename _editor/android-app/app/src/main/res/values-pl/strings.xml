@@ -50,7 +50,6 @@
     <string name="ui_action_approve">Zatwierdź</string>
     <string name="sandbox_environment_card_reject">Odrzuć</string>
     <string name="chat_chat_message_view_allow_once">Zezwól raz</string>
-    <string name="sandbox_spawn_posture_always_allow">Zawsze zezwalaj</string>
     <string name="ui_action_no">Nie</string>
     <string name="chat_chat_question_card_type_answer">Wpisz swoją odpowiedź…</string>
     <string name="chat_chat_question_card_submit">Wyślij</string>

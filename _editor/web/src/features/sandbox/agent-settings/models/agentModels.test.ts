@@ -71,8 +71,9 @@ const CATALOGS: Record<string, readonly { value: string; label: string }[]> = {
     gemini: [{ value: `gemini-3-flash-lite`, label: `Gemini 3 Flash Lite` }],
 };
 const connected = ref<readonly string[]>([`codex`, `claude`]);
+const accessKnown = ref(true);
 
-jest.mock(`../../../../models/providers/access`, () => ({ providerReady: (provider: string) => connected.value.includes(provider) }));
+jest.mock(`../../../../models/providers/access`, () => ({ accessKnown, providerReady: (provider: string) => connected.value.includes(provider) }));
 // Empty `providerModels` unless a test fills it: puts every model on the static effort scale, the state every fixture
 // here assumes, and leaves the presets nothing to suggest from.
 const providerModels = ref<Record<string, readonly { value: string; label: string; helperOnly?: string }[]>>({});
@@ -190,6 +191,7 @@ afterEach(() => {
     commands.value = `allow`;
     served.value = MODEL_ROLES;
     connected.value = [`codex`, `claude`];
+    accessKnown.value = true;
     providerModels.value = {};
     opened = undefined;
     answer = undefined;
@@ -391,10 +393,15 @@ test("reordering a setup writes that setup's list and touches no job", async () 
 
 test("keeps a pin whose account went away on screen, and greys it", async () => {
     settings.value = { ...settings.value, modelSetups: [{ id: `low`, pins: [entry(`gemini`, `gemini-3-flash-lite`), haiku] }] };
+    accessKnown.value = false;
     const host = await mountPage();
+    const low = card(host, `Low`);
 
-    expect(orderOn(card(host, `Low`))).toEqual([`GEMINI · Gemini 3 Flash Lite`, `CLAUDE · Haiku 4.5`]);
-    expect(card(host, `Low`).querySelector(`ol li`)?.className).toMatch(/subtle/);
+    expect(low.querySelector(`ol li`)?.classList.contains(`text-content`)).toBe(true);
+    accessKnown.value = true;
+    await nextTick();
+    expect(orderOn(low)).toEqual([`GEMINI · Gemini 3 Flash Lite`, `CLAUDE · Haiku 4.5`]);
+    expect(low.querySelector(`ol li`)?.classList.contains(`text-subtle`)).toBe(true);
 });
 
 test("an entry names the tier it will run at, and one left at the provider's default names nothing", async () => {

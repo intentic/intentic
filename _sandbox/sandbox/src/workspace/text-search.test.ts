@@ -2,7 +2,7 @@ import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { WorkspaceSearchFrame, WorkspaceSearchGroup } from "@intentic/sandbox-contract/schemas/workspace/workspace-search";
 import { streamText, type TextAnswer, type TextQuery, type TextSearch } from "./text-search.js";
 
-// How a text search streams, against a search that finds files on a clock of its own: what is sent ahead of the answer,
+// How a text search streams, against a search that reports files before it answers: what is sent ahead of the answer,
 // how much of it, and that leaving the stream stops the search.
 
 const QUERY: TextQuery = {
@@ -39,36 +39,28 @@ const ANSWER: TextAnswer = {
     timing: { kept: false, scanMs: 5, firstMs: 1, ceiling: false },
 };
 
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Finds `paths` one at a time, `gapMs` apart, then answers; records whether it was told to stop.
-const slowSearch = (paths: readonly string[], gapMs: number) => {
-    const seen = { aborted: false };
-    const search: TextSearch = {
-        find: async (_query, signal, onGroup) => {
-            for (const path of paths) {
-                await sleep(gapMs);
-                if (signal?.aborted === true) {
-                    seen.aborted = true;
-                    throw new Error("stopped");
-                }
-                onGroup?.(groupOf(path));
-            }
-            return ANSWER;
-        },
-        files: async () => {
-            throw new Error("a stream never asks for file names");
-        },
-    };
-    return { search, seen };
-};
+const searchWith = (find: TextSearch["find"]): TextSearch => ({
+    find,
+    files: async () => {
+        throw new Error("a stream never asks for file names");
+    },
+});
 
 test("files found are sent ahead of the answer, at most a page of them, and the answer comes last", async () => {
-    const { search } = slowSearch(["c", "a", "b"], 60);
+    const finish = Promise.withResolvers<TextAnswer>();
+    const search = searchWith((_query, _signal, onGroup) => {
+        for (const path of ["c", "a", "b"]) {
+            onGroup?.(groupOf(path));
+        }
+        return finish.promise;
+    });
     const frames: WorkspaceSearchFrame[] = [];
     let answered: TextAnswer | undefined;
     for await (const frame of streamText(search, QUERY, undefined, (answer) => (answered = answer))) {
         frames.push(frame);
+        if (frame.kind === "groups") {
+            finish.resolve(ANSWER);
+        }
     }
     const provisional = frames.flatMap((frame) => (frame.kind === "groups" ? frame.groups.map((group) => group.path) : []));
     expect(provisional).toEqual(["c", "a"]);
@@ -77,7 +69,10 @@ test("files found are sent ahead of the answer, at most a page of them, and the 
 });
 
 test("a search that answers before its first batch is due sends its answer alone", async () => {
-    const { search } = slowSearch(["a", "b"], 0);
+    const search = searchWith(async (_query, _signal, onGroup) => {
+        onGroup?.(groupOf("a"));
+        return ANSWER;
+    });
     const frames: WorkspaceSearchFrame[] = [];
     for await (const frame of streamText(search, QUERY, undefined, () => {})) {
         frames.push(frame);
@@ -86,24 +81,25 @@ test("a search that answers before its first batch is due sends its answer alone
 });
 
 test("leaving the stream stops the search behind it", async () => {
-    const { search, seen } = slowSearch(["a", "b", "c", "d"], 60);
+    const finish = Promise.withResolvers<TextAnswer>();
+    let scanSignal: AbortSignal | undefined;
+    const search = searchWith((_query, signal, onGroup) => {
+        scanSignal = signal;
+        onGroup?.(groupOf("a"));
+        return finish.promise;
+    });
     for await (const frame of streamText(search, { ...QUERY, page: { hits: 1_000, files: 10 } }, undefined, () => {})) {
         expect(frame.kind).toBe("groups");
         break;
     }
-    await sleep(150);
-    expect(seen.aborted).toBe(true);
+    finish.resolve(ANSWER);
+    expect(scanSignal?.aborted).toBe(true);
 });
 
 test("a search that fails ends the stream with its error", async () => {
-    const search: TextSearch = {
-        find: async () => {
-            throw new Error("ripgrep: something broke");
-        },
-        files: async () => {
-            throw new Error("a stream never asks for file names");
-        },
-    };
+    const search = searchWith(async () => {
+        throw new Error("ripgrep: something broke");
+    });
     const sent: WorkspaceSearchFrame[] = [];
     const frames = (async () => {
         for await (const frame of streamText(search, QUERY, undefined, () => {})) {

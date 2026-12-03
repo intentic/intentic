@@ -116,12 +116,16 @@ it(`lists the sandbox with the words written, previewing the card, and draws the
     await nextTick();
 
     // The preview is the card as a search will show it: the identity's name and address over the words being written.
-    const preview = field(`[data-listing-preview]`).textContent ?? ``;
-    expect(preview).toContain(`Ada's translations`);
-    expect(preview).toContain(`ada.intentic.app`);
-    expect(preview).toContain(`Translations between English and Polish.`);
-    expect([...document.body.querySelectorAll(`[data-listing-preview] [data-card-keyword]`)].map((each) => each.textContent)).toEqual([`translation`, `polish`]);
-    expect(preview).toContain(`Offers: message, hand tasks`);
+    const preview = field(`[data-listing-preview]`);
+    expect(preview.textContent).toContain(`Ada's translations`);
+    expect(preview.textContent).toContain(`ada.intentic.app`);
+    expect(preview.textContent).toContain(`Translations between English and Polish.`);
+    expect([...preview.querySelectorAll(`[data-card-keyword]`)].map((each) => each.textContent)).toEqual([`translation`, `polish`]);
+    expect(preview.querySelector(`[data-card-offers]`)?.firstElementChild?.textContent).toBe(`Offers`);
+    expect([...preview.querySelectorAll(`[data-card-offer]`)].map((each) => [each.getAttribute(`data-card-offer`), each.textContent])).toEqual([
+        [`message`, `message`],
+        [`task`, `hand tasks`],
+    ]);
 
     field<HTMLButtonElement>(`[data-listing-save-button]`).click();
     await waitFor(() => expect(saved).toHaveLength(1));
