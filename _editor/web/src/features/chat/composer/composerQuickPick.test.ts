@@ -3,7 +3,7 @@
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import type { Role } from "@intentic/sandbox-contract/schemas/roles";
 import type { PickerEntry } from "../../../models/conversations/accounts/modelPickerState";
-import { DRILLED_ROWS, FLAT_MODEL_ROWS, kindMeta, type QuickPickSources, quickRows } from "./composerQuickPick";
+import { DRILLED_ROWS, FLAT_MODEL_ROWS, kindMeta, type QuickPickSources, quickRowGroups, quickRows } from "./composerQuickPick";
 import { QUICK_KINDS } from "./useMentions";
 
 // modelPickerState imports conversation.ts for the live catalogs; stub its side-effects so the import is inert.
@@ -106,11 +106,53 @@ it(`offers a kind in neither the summary nor a search once its source is withhel
     expect(quickRows({ role: undefined, sandbox: undefined, model: undefined, effort: undefined }, { kind: undefined, query: `` })).toEqual([]);
 });
 
-it(`matches a typed word against every kind at once, kinds in order, with the current row ticked`, () => {
-    // "hi" is in "Where this runs", "This sandbox" and "High"; in no role and no model.
-    const rows = quickRows(ALL, { kind: undefined, query: `hi` });
-    expect(rows.map((row) => `${row.kind}:${row.label}`)).toEqual([`drill:Where this runs`, `sandbox:This sandbox`, `effort:High`]);
-    expect(rows.map((row) => (row.kind === `drill` ? undefined : row.current))).toEqual([undefined, true, true]);
+it(`ranks a typed word's matches across every kind by how well each matched, the weak ones last`, () => {
+    // "hi" opens "High" but sits inside "this" in "Where this runs" and "This sandbox": the effort leads, and the two
+    // coincidences go to `trail`, under the files.
+    const groups = quickRowGroups(ALL, { kind: undefined, query: `hi` });
+    expect(groups.lead.map((row) => `${row.kind}:${row.label}`)).toEqual([`effort:High`]);
+    expect(groups.trail.map((row) => `${row.kind}:${row.label}`)).toEqual([`drill:Where this runs`, `sandbox:This sandbox`]);
+    expect(quickRows(ALL, { kind: undefined, query: `hi` }).map((row) => (row.kind === `drill` ? undefined : row.current))).toEqual([
+        true,
+        undefined,
+        true,
+    ]);
+});
+
+// The case that was reported: models whose names hold "high" listed above the effort named exactly High.
+it(`puts an exact name above models that hold the word, a whole word above a word start, and ties to the short lists`, () => {
+    const sources: QuickPickSources = {
+        ...ALL,
+        model: {
+            entries: [
+                entry(`kimi`, `kimi-k2.7-code-highspeed`, `Kimi K2.7 Code HighSpeed`),
+                entry(`gemini`, `gemini-4-hydrogen-high`, `Gemini 4 Hydrogen (High)`),
+            ],
+            provider: `claude`,
+            model: `claude-opus-5`,
+            label: `Claude Opus 5`,
+            isReady: () => true,
+        },
+        effort: {
+            options: [
+                { label: `High`, value: `high` },
+                { label: `X-High`, value: `xhigh` },
+            ],
+            picked: `high`,
+        },
+    };
+    expect(labels(sources, { kind: undefined, query: `high` })).toEqual([`High`, `X-High`, `Gemini 4 Hydrogen (High)`, `Kimi K2.7 Code HighSpeed`]);
+});
+
+it(`sinks a model its provider cannot run under the files, whatever it matched`, () => {
+    const sources: QuickPickSources = { ...ALL, model: { ...ALL.model!, isReady: (provider) => provider !== `codex` } };
+    expect(quickRowGroups(sources, { kind: undefined, query: `gpt` })).toMatchObject({ lead: [], trail: [{ label: `GPT 5.1` }] });
+});
+
+it(`orders a drilled list best match first, the list's own order breaking ties`, () => {
+    expect(labels(ALL, { kind: `effort`, query: `h` })).toEqual([`High`]);
+    expect(labels(ALL, { kind: `role`, query: `ac` })).toEqual([`All accounts`, `No accounts`]);
+    expect(labels(ALL, { kind: `role`, query: `no` })).toEqual([`No accounts`]);
 });
 
 it(`matches names and ids the way the model list does (separators ignored), never a detail line`, () => {

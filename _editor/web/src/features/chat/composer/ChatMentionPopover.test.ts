@@ -1,4 +1,4 @@
-// The `@` picker as one list: settings above files, one highlight the parent drives, a header that names the mode,
+// The `@` picker as one list: the settings a word names above files, one highlight the parent drives, a header that names the mode,
 // and the files put away while a kind is drilled.
 import "@intentic/testing/dom";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
@@ -96,24 +96,27 @@ it(`opens on an empty token with one summary row per setting, the files still to
     expect(seen.query.value).toBe(``);
 });
 
-it(`lists setting matches above files under one highlight the parent moves and picks`, async () => {
+// "hi" is the whole start of "High" but only letters inside "this" and "This sandbox": the effort leads, the files
+// follow, and the coincidences wait under them rather than pushing the meant rows down.
+it(`lists the settings a word names above files, the ones that only hide its letters below, under one highlight`, async () => {
     files.value = [`src/high.ts`, `docs/highlights.md`];
     query.value = `hi`;
     const element = mount(SOURCES);
     await nextTick();
-    expect(rowTexts(element)).toEqual([`Where this runs Here`, `Where This sandbox Here`, `Effort High`, `high.ts src`, `highlights.md docs`]);
-    expect(highlighted(element)).toBe(`Where this runs Here`);
-    expect(seen.query.value).toBe(`hi`);
-
-    popover().move(2);
-    await nextTick();
+    expect(rowTexts(element)).toEqual([`Effort High`, `high.ts src`, `highlights.md docs`, `Where this runs Here`, `Where This sandbox Here`]);
     expect(highlighted(element)).toBe(`Effort High`);
+    expect(seen.query.value).toBe(`hi`);
     expect(popover().pickActive()).toBe(true);
     expect(picks).toEqual([{ kind: `effort`, key: `effort:high`, value: `high`, label: `High`, detail: undefined, current: true }]);
 
     popover().move(1);
+    await nextTick();
     expect(popover().pickActive()).toBe(true);
     expect(picks[1]).toEqual({ kind: `file`, key: `file:src/high.ts`, path: `src/high.ts` });
+
+    popover().move(2);
+    await nextTick();
+    expect(highlighted(element)).toBe(`Where this runs Here`);
 });
 
 it(`drills into one kind: its header, its rows alone, and the file search switched off`, async () => {

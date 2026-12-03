@@ -5,13 +5,14 @@ import { computed, onUnmounted } from "vue";
 import { useFuzzyFiles } from "../../../models/workspace/search/useFuzzyFiles";
 import { basename, parentDir } from "@intentic/ui/path";
 import { subscribe as watchOtherBoxes } from "../../../models/sandbox/live/fleetAcross";
-import { kindMeta, type QuickPick, type QuickPickSources, quickRows } from "./composerQuickPick";
+import { kindMeta, type QuickPick, type QuickPickSources, quickRowGroups } from "./composerQuickPick";
 import { parseMentionToken } from "./useMentions";
 import { useT } from "@intentic/ui/i18n";
 
-// The `@` picker: the four turn settings (composerQuickPick) above the workspace files, one list, one highlight.
-// An empty token shows each setting's current value; a word searches both; a `kind:` prefix drills into one setting
-// and puts the files away. The parent owns the keyboard via move/pickActive and decides what a pick does.
+// The `@` picker: the turn settings (composerQuickPick) and the workspace files, one list, one highlight.
+// An empty token shows each setting's current value; a word searches both, the settings it plainly names above the
+// files and the ones that only hide its letters below them; a `kind:` prefix drills into one setting and puts the
+// files away. The parent owns the keyboard via move/pickActive and decides what a pick does.
 
 const t = useT();
 
@@ -28,7 +29,7 @@ const emit = defineEmits<{ pick: [pick: QuickPick] }>();
 onUnmounted(watchOtherBoxes());
 
 const token = computed(() => parseMentionToken(props.query));
-const settingRows = computed(() => quickRows(props.sources, token.value));
+const settingRows = computed(() => quickRowGroups(props.sources, token.value));
 const settingsOffered = computed(() => Object.values(props.sources).some((source) => source !== undefined));
 
 // Files ride only an undrilled token; a drill is one setting's list and nothing else.
@@ -40,7 +41,7 @@ const MAX_FILES = 8;
 const fileRows = computed<readonly QuickPick[]>(() =>
     filesActive.value ? paths.value.slice(0, MAX_FILES).map((path) => ({ kind: `file`, key: `file:${path}`, path })) : [],
 );
-const rows = computed<readonly QuickPick[]>(() => [...settingRows.value, ...fileRows.value]);
+const rows = computed<readonly QuickPick[]>(() => [...settingRows.value.lead, ...fileRows.value, ...settingRows.value.trail]);
 
 const { activeIndex, activeRow, move, setRowEl } = useListNavigation(rows, (row) => row.key);
 

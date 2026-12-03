@@ -3,7 +3,8 @@ import { type CatalogOption, providerLabel } from "@intentic/sandbox-contract/mo
 import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE, type Role } from "@intentic/sandbox-contract/schemas/roles";
 import { builtInRoleView, roleLabel } from "../../../models/sandbox/roles/builtInRoles";
 import type { IconName } from "@intentic/ui";
-import { filterEntries, normalize, type PickerEntry } from "../../../models/conversations/accounts/modelPickerState";
+import { entryMatch, filterEntries, type PickerEntry } from "../../../models/conversations/accounts/modelPickerState";
+import { MATCH, MEANT, bestMatch } from "../../../models/conversations/accounts/matchLevel";
 import type { SendLater, TimeChoice } from "../../../models/conversations/drafts/sendLater";
 import { QUICK_KINDS, type QuickKind } from "./useMentions";
 import { t } from "@intentic/ui/i18n";
@@ -89,13 +90,23 @@ export type QuickPick = QuickRow | { readonly kind: `file`; readonly key: string
 export const FLAT_MODEL_ROWS = 4;
 export const DRILLED_ROWS = 12;
 
-// Names and ids only, never a detail line: prose under a row would match on almost any letter.
-const matches = (query: string, ...texts: (string | undefined)[]): boolean => {
-    const needle = normalize(query);
-    return needle === `` || texts.some((text) => text !== undefined && normalize(text).includes(needle));
-};
+// A row with how well the typed word matched it (matchLevel.ts); an empty word matches every row alike.
+interface Scored<Row> {
+    readonly row: Row;
+    readonly level: number;
+}
 
-const roleRows = (source: NonNullable<QuickPickSources[`role`]>, query: string): RoleRow[] => {
+// Names and ids only, never a detail line: prose under a row would match on almost any letter.
+const levelOf = (query: string, ...texts: (string | undefined)[]): number => (query.trim() === `` ? MATCH.exact : bestMatch(query, texts));
+
+// Score a kind's rows, drop the misses, and put the best matches first; equal ones keep the list's own order.
+const ranked = <Row>(rows: readonly Row[], query: string, names: (row: Row) => (string | undefined)[]): Scored<Row>[] =>
+    rows
+        .map((row) => ({ row, level: levelOf(query, ...names(row)) }))
+        .filter((scored) => scored.level > MATCH.none)
+        .toSorted((left, right) => right.level - left.level);
+
+const roleRows = (source: NonNullable<QuickPickSources[`role`]>, query: string): Scored<RoleRow>[] => {
     // The built-ins first, as in the role menu: Full access is what no pick means, so it sends none.
     const rows: RoleRow[] = [
         {
@@ -123,10 +134,10 @@ const roleRows = (source: NonNullable<QuickPickSources[`role`]>, query: string):
             current: source.picked === role.id,
         })),
     ];
-    return rows.filter((row) => matches(query, row.label, row.id));
+    return ranked(rows, query, (row) => [row.label, row.id]);
 };
 
-const sandboxRows = (source: NonNullable<QuickPickSources[`sandbox`]>, query: string): SandboxRow[] => {
+const sandboxRows = (source: NonNullable<QuickPickSources[`sandbox`]>, query: string): Scored<SandboxRow>[] => {
     const here = source.box === undefined && source.runner === undefined;
     const rows: SandboxRow[] = [
         {
@@ -157,7 +168,7 @@ const sandboxRows = (source: NonNullable<QuickPickSources[`sandbox`]>, query: st
             current: source.box === box.id,
         })),
     ];
-    return rows.filter((row) => matches(query, row.label));
+    return ranked(rows, query, (row) => [row.label]);
 };
 
 const modelRow = (source: NonNullable<QuickPickSources[`model`]>, entry: PickerEntry): ModelRow => ({
@@ -169,31 +180,38 @@ const modelRow = (source: NonNullable<QuickPickSources[`model`]>, entry: PickerE
     current: entry.provider === source.provider && entry.value === source.model,
 });
 
-// The model list's own ranking (filterEntries); the current pair leads an unfiltered list so its tick is in view.
-const modelRows = (source: NonNullable<QuickPickSources[`model`]>, query: string): ModelRow[] => {
-    const ranked = filterEntries(source.entries, query, undefined, source.isReady, source.older);
-    const rows = ranked.map((entry) => modelRow(source, entry));
+// The model list's own ranking (filterEntries: runnable first, then match, then newer); the current pair leads an
+// unfiltered list so its tick is in view. A model whose provider cannot run it now scores no better than an infix hit,
+// so beside the other kinds it never outranks a row that can be picked and used.
+const modelRows = (source: NonNullable<QuickPickSources[`model`]>, query: string): Scored<ModelRow>[] => {
+    const entries = filterEntries(source.entries, query, undefined, source.isReady, source.older);
     if (query.trim() !== ``) {
-        return rows;
+        return entries.map((entry) => ({
+            row: modelRow(source, entry),
+            level: source.isReady(entry.provider) ? entryMatch(entry, query) : Math.min(entryMatch(entry, query), MATCH.infix),
+        }));
     }
-    const current = rows.findIndex((row) => row.current);
+    const rows = entries.map((entry) => ({ row: modelRow(source, entry), level: MATCH.exact }));
+    const current = rows.findIndex((scored) => scored.row.current);
     return current <= 0 ? rows : [rows[current]!, ...rows.slice(0, current), ...rows.slice(current + 1)];
 };
 
-const effortRows = (source: NonNullable<QuickPickSources[`effort`]>, query: string): EffortRow[] =>
-    source.options
-        .map((option): EffortRow => ({
+const effortRows = (source: NonNullable<QuickPickSources[`effort`]>, query: string): Scored<EffortRow>[] =>
+    ranked(
+        source.options.map((option): EffortRow => ({
             kind: `effort`,
             key: `effort:${option.value}`,
             value: option.value,
             label: option.label,
             detail: undefined,
             current: source.picked === option.value,
-        }))
-        .filter((row) => matches(query, row.label, row.value));
+        })),
+        query,
+        (row) => [row.label, row.value],
+    );
 
 // Now first, then the quick times, the reader's own, and the agents to wait for, newest work first.
-const sendRows = (source: NonNullable<QuickPickSources[`send`]>, query: string): SendRow[] => {
+const sendRows = (source: NonNullable<QuickPickSources[`send`]>, query: string): Scored<SendRow>[] => {
     const { picked } = source;
     const rows: SendRow[] = [
         { kind: `send`, key: `send:now`, to: `now`, label: t(`chat.composerQuickPick.now`), detail: undefined, current: picked === undefined },
@@ -219,12 +237,12 @@ const sendRows = (source: NonNullable<QuickPickSources[`send`]>, query: string):
             }),
         ),
     ];
-    return rows.filter((row) => matches(query, row.label));
+    return ranked(rows, query, (row) => [row.label]);
 };
 
-const landRows = (source: NonNullable<QuickPickSources[`land`]>, query: string): LandRow[] =>
-    [true, false]
-        .map(
+const landRows = (source: NonNullable<QuickPickSources[`land`]>, query: string): Scored<LandRow>[] =>
+    ranked(
+        [true, false].map(
             (on): LandRow => ({
                 kind: `land`,
                 key: `land:${on ? `on` : `off`}`,
@@ -233,10 +251,12 @@ const landRows = (source: NonNullable<QuickPickSources[`land`]>, query: string):
                 detail: undefined,
                 current: source.lands === on,
             }),
-        )
-        .filter((row) => matches(query, row.label));
+        ),
+        query,
+        (row) => [row.label],
+    );
 
-const rowsOf = (sources: QuickPickSources, kind: QuickKind, query: string): QuickRow[] => {
+const rowsOf = (sources: QuickPickSources, kind: QuickKind, query: string): Scored<QuickRow>[] => {
     switch (kind) {
         case `role`:
             return sources.role === undefined ? [] : roleRows(sources.role, query);
@@ -292,36 +312,61 @@ const currentValue = (sources: QuickPickSources, kind: QuickKind): string | unde
     }
 };
 
-const summaryRows = (sources: QuickPickSources, query: string): DrillRow[] =>
-    QUICK_KINDS.flatMap((kind): DrillRow[] => {
+const summaryRows = (sources: QuickPickSources, query: string): Scored<DrillRow>[] =>
+    QUICK_KINDS.flatMap((kind): Scored<DrillRow>[] => {
         const value = currentValue(sources, kind);
         if (value === undefined) {
             return [];
         }
         const meta = kindMeta()[kind];
-        return matches(query, kind, meta.label, meta.badge)
-            ? [{ kind: `drill`, key: `drill:${kind}`, into: kind, label: meta.label, detail: value }]
-            : [];
+        const level = levelOf(query, kind, meta.label, meta.badge);
+        return level > MATCH.none ? [{ row: { kind: `drill`, key: `drill:${kind}`, into: kind, label: meta.label, detail: value }, level }] : [];
     });
 
+// Who wins a tie in a flat search: a kind's summary row (Enter drills in), then the short fixed lists, and models last.
+// Hundreds of model names hold almost any word ("high" is in "HighSpeed" and "Gemini (High)"), so at an equal match
+// the setting with a handful of values is the likelier meaning.
+const TIE_ORDER: readonly (QuickRow[`kind`])[] = [`drill`, `role`, `sandbox`, `effort`, `send`, `land`, `model`];
+
+export interface QuickRowGroups {
+    // Rows the word plainly names: listed above the files.
+    readonly lead: readonly QuickRow[];
+    // Rows that only hide the word inside another ("igh" in "High"): listed under the files, so a file the word names
+    // is not pushed down by a coincidence of letters.
+    readonly trail: readonly QuickRow[];
+}
+
 // The setting rows for one token. Empty: one summary row per offered kind. Drilled (`model:son`): that kind alone,
-// its list capped for scrolling. Typing (`son`): the summary rows the word names, then each kind's matches in kind
-// order, models capped so files below stay within reach.
-export const quickRows = (
+// best match first, its list capped for scrolling. Typing (`son`): every kind's matches as one list ranked by how well
+// each matched (an exact name above a word inside a longer one), ties broken by TIE_ORDER, models capped so files stay
+// within reach; the weak matches go in `trail`.
+export const quickRowGroups = (
     sources: QuickPickSources,
     token: { readonly kind: QuickKind | undefined; readonly query: string },
-): readonly QuickRow[] => {
+): QuickRowGroups => {
     if (token.kind !== undefined) {
-        return rowsOf(sources, token.kind, token.query).slice(0, DRILLED_ROWS);
+        return { lead: rowsOf(sources, token.kind, token.query).slice(0, DRILLED_ROWS).map((scored) => scored.row), trail: [] };
     }
     if (token.query === ``) {
-        return summaryRows(sources, ``);
+        return { lead: summaryRows(sources, ``).map((scored) => scored.row), trail: [] };
     }
-    return [
+    const scored: Scored<QuickRow>[] = [
         ...summaryRows(sources, token.query),
         ...QUICK_KINDS.flatMap((kind) => {
             const rows = rowsOf(sources, kind, token.query);
             return kind === `model` ? rows.slice(0, FLAT_MODEL_ROWS) : rows;
         }),
     ];
+    // Each kind's rows already arrive best first, so a stable sort on (level, kind) keeps every list's own order.
+    const rows = scored.toSorted((left, right) => right.level - left.level || TIE_ORDER.indexOf(left.row.kind) - TIE_ORDER.indexOf(right.row.kind));
+    return {
+        lead: rows.filter((entry) => entry.level >= MEANT).map((entry) => entry.row),
+        trail: rows.filter((entry) => entry.level < MEANT).map((entry) => entry.row),
+    };
+};
+
+// The same rows as one list, the weak matches last: what the picker shows when no files sit between them.
+export const quickRows = (sources: QuickPickSources, token: { readonly kind: QuickKind | undefined; readonly query: string }): readonly QuickRow[] => {
+    const { lead, trail } = quickRowGroups(sources, token);
+    return [...lead, ...trail];
 };

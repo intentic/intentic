@@ -18,6 +18,7 @@ import {
 } from "../../providers/providerCatalog";
 import type { TurnPick } from "../run/turnDefaults";
 import { t } from "@intentic/ui/i18n";
+import { bestMatch, normalize } from "./matchLevel";
 import { providerReady } from "../../providers/access";
 import { browsingCatalog } from "../../providers/loadBrowsingCatalog";
 
@@ -90,25 +91,24 @@ export const newerThanEntry = (entry: PickerEntry): ModelOption | undefined => {
 };
 export const isOlderEntry = (entry: PickerEntry): boolean => newerThanEntry(entry) !== undefined;
 
-// Lowercase and strip separators, so "gpt5" matches "GPT-5" and "45" matches "4.5". Shared with the composer's `@`
-// picker so a role or runner matches the way a model does.
-export const normalize = (text: string): string => text.toLowerCase().replace(/[\s.\-_]/g, ``);
+// Separators stripped and lowercased (matchLevel.ts), shared with the composer's `@` picker so a role or runner
+// matches the way a model does.
+export { normalize };
 
 const haystackFor = (entry: PickerEntry): string =>
     normalize(`${entry.label} ${entry.value} ${providerLabel(entry.provider)} ${(entry.badges ?? []).join(` `)}`);
 
-// Label-prefix hits outrank label-infix hits, which outrank id/provider/badge-only hits; ties keep stable provider
-// order.
-const rankFor = (entry: PickerEntry, tokens: readonly string[]): number => {
-    const label = normalize(entry.label);
-    if (tokens.some((token) => label.startsWith(token))) {
-        return 0;
-    }
-    if (tokens.some((token) => label.includes(token))) {
-        return 1;
-    }
-    return 2;
-};
+// How well a row answers the typed words, summed over them (matchLevel.ts): the name or id opening with a word, then
+// holding it whole, then a word starting with it, beat a word that only hides it ("high" in "HighSpeed" is a word
+// start; in "Gemini (High)" a whole word); a provider or badge alone ranks under any of the row's own names.
+export const entryMatch = (entry: PickerEntry, query: string): number =>
+    query
+        .split(/\s+/)
+        .filter((token) => token.length > 0)
+        .reduce(
+            (sum, token) => sum + bestMatch(token, [entry.label, entry.value], [providerLabel(entry.provider), ...(entry.badges ?? [])]),
+            0,
+        );
 
 // One lane per provider, except every local-model provider shares one folded lane, and a vendor's API key draws in the
 // lane of the sign-in it is the alternative to (an Anthropic key under Claude): a row still routes via its own provider.
@@ -160,7 +160,7 @@ export const filterEntries = (
     const matched = scoped.filter((entry) => tokens.every((token) => haystackFor(entry).includes(token)));
     // Runnable first, then match quality; equal hits keep catalog order (stable sort), as in browse.
     return matched.toSorted(
-        (a, b) => Number(isReady(b.provider)) - Number(isReady(a.provider)) || rankFor(a, tokens) - rankFor(b, tokens) || Number(older(a)) - Number(older(b)),
+        (a, b) => Number(isReady(b.provider)) - Number(isReady(a.provider)) || entryMatch(b, query) - entryMatch(a, query) || Number(older(a)) - Number(older(b)),
     );
 };
 
