@@ -21,8 +21,8 @@ import { messageOr } from "@intentic/ui/async";
 import { useCopied } from "@intentic/ui/clipboard";
 import type { SandboxSummary } from "@intentic/api-contract";
 import { SANDBOX_NAME_MAX } from "@intentic/constants";
-import { computed, ref } from "vue";
-import { fileToSquareDataUrl, fileToSvgDataUrl } from "../../../lib/imageDataUrl";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { fileToSvgDataUrl } from "../../../lib/imageDataUrl";
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { sandboxAvailabilityVisual } from "./availability";
@@ -46,7 +46,9 @@ import { diskPressing } from "./storage/diskPressureView";
 import { useDiskPressure } from "./storage/useDiskPressure";
 import SandboxUpdateCard from "./version/SandboxUpdateCard.vue";
 import SandboxColorValue from "./logo/SandboxColorValue.vue";
+import SandboxLogoCropDialog from "./logo/SandboxLogoCropDialog.vue";
 import SandboxLogoStyleDialog from "./logo/SandboxLogoStyleDialog.vue";
+import { loadPicture, type Picture } from "./logo/logoCrop";
 import { sandboxColor } from "./logo/sandboxColor";
 import { useT } from "@intentic/ui/i18n";
 import { askRemoveSandbox } from "../../../models/sandbox/removeSandbox";
@@ -126,8 +128,8 @@ const saveResize = async (shape: ResourcesForm | undefined): Promise<void> => {
     await selfResources.save(shape);
 };
 
-// The name renames itself in place (<InlineRename>, owner and Full access). The logo is separate and live at all times;
-// picking a file saves immediately (`pickFile`), no commit step needed.
+// The name renames itself in place (<InlineRename>, owner and Full access). The logo is separate and live at all times:
+// an SVG saves as soon as it is picked, and any other picture opens the cropper first (`pickFile`), whose Save writes it.
 const fileInput = ref<HTMLInputElement | null>(null);
 const logoError = ref<string | undefined>(undefined);
 
@@ -137,6 +139,21 @@ const logoMenuOpen = ref(false);
 const logoBusy = ref(false);
 const logo = computed(() => sandbox.active.value?.image ?? undefined);
 const stylingSandbox = ref<SandboxSummary>();
+const croppingPicture = ref<Picture>();
+const closeCropper = (): void => {
+    if (croppingPicture.value !== undefined) {
+        URL.revokeObjectURL(croppingPicture.value.url);
+    }
+    croppingPicture.value = undefined;
+};
+onBeforeUnmount(closeCropper);
+// The cropper's Save: an error is thrown back for the dialog to show, since it stays open to try again.
+const saveCroppedLogo = async (image: string): Promise<void> => {
+    const id = sandbox.active.value?.id;
+    if (id !== undefined) {
+        await sandbox.update(id, { image });
+    }
+};
 
 // One line under the title, for the logo's own report and the sandbox's standing. The rename says nothing here:
 // it carries its own state inside its own box, so entering and leaving edit mode cannot move this card.
@@ -196,16 +213,18 @@ const pickFile = async (event: Event): Promise<void> => {
         return;
     }
     logoError.value = undefined;
-    // SVGs stay as vector data URLs; everything else is downscaled to a WebP square. Contained, not cropped, since a
-    // centre slice of a wordmark loses it; a failed read is a file error, not a save error.
-    let square: string;
+    // SVGs stay as vector data URLs, already framed by their viewBox; everything else opens the cropper, framed on its
+    // content (logo/logoCrop.ts). A failed read is a file error, not a save error.
     try {
-        square = file.type === `image/svg+xml` ? await fileToSvgDataUrl(file) : await fileToSquareDataUrl(file, `contain`);
+        if (file.type === `image/svg+xml`) {
+            await writeLogo(await fileToSvgDataUrl(file));
+            return;
+        }
+        closeCropper();
+        croppingPicture.value = await loadPicture(file);
     } catch {
         logoError.value = t(`sandbox.sandboxOverview.couldntReadImage`);
-        return;
     }
-    await writeLogo(square);
 };
 
 // Each action dismisses the menu before opening its next control.
@@ -317,6 +336,13 @@ const saveStyledLogo = async ({ image, color }: { image: string; color: string }
                         </div>
                     </AnchoredOverlay>
 
+                    <SandboxLogoCropDialog
+                        v-if="croppingPicture"
+                        :picture="croppingPicture"
+                        :name="sandbox.active.value?.name ?? ``"
+                        :write="saveCroppedLogo"
+                        @close="closeCropper"
+                    />
                     <SandboxLogoStyleDialog
                         v-if="stylingSandbox"
                         :name="stylingSandbox.name"

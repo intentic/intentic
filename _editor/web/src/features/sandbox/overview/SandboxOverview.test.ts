@@ -7,7 +7,7 @@ import { type DeviceSandboxRow, SWATCHES, swatchHex } from "@intentic/ui";
 import { waitFor } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { type App, computed, createApp, defineComponent, h, nextTick, ref } from "vue";
+import { type App, computed, createApp, defineComponent, h, nextTick, type PropType, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import { hostedLane, hostedMachine, hostedPlanState, spentHours } from "../../../testing/hostedPlan";
 import { logoStyleImage, readLogoStyle } from "./logo/presets";
@@ -65,10 +65,30 @@ jest.mock(`./manifest/SandboxManifestCard.vue`, () => ({ default: defineComponen
 // Reads the daemon's settings; pinned in SandboxSleepRow.test.ts.
 jest.mock(`./SandboxSleepRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
 jest.mock(`./SandboxGpuRow.vue`, () => ({ default: defineComponent({ render: () => null }) }));
-// jsdom has no 2d canvas context; stubs the resize and asserts only which fit (`contain`) was requested.
-const fileToSquareDataUrl = jest.fn<(file: File, fit: `cover` | `contain`) => Promise<string>>().mockResolvedValue(`data:image/webp;base64,NEW`);
 const fileToSvgDataUrl = jest.fn<(file: File) => Promise<string>>().mockResolvedValue(`data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E`);
-jest.mock(`../../../lib/imageDataUrl`, () => ({ fileToSquareDataUrl, fileToSvgDataUrl }));
+jest.mock(`../../../lib/imageDataUrl`, () => ({ fileToSvgDataUrl }));
+// jsdom decodes no pictures; the cropper's own behaviour is pinned in SandboxLogoCropDialog.test.ts, so here it is a
+// stand-in whose one button saves what a crop would.
+const loadPicture = jest.fn<(file: Blob) => Promise<{ url: string; image: object; width: number; height: number }>>().mockResolvedValue({ url: `blob:picked`, image: {}, width: 10, height: 10 });
+jest.mock(`./logo/logoCrop`, () => ({ loadPicture }));
+jest.mock(`./logo/SandboxLogoCropDialog.vue`, () => ({
+    default: defineComponent({
+        props: { write: { type: Function as PropType<(image: string) => Promise<void>>, required: true } },
+        emits: [`close`],
+        setup: (props, { emit }) => () =>
+            h(
+                `button`,
+                {
+                    "data-crop-save": ``,
+                    onClick: async () => {
+                        await props.write(`data:image/webp;base64,NEW`);
+                        emit(`close`);
+                    },
+                },
+                `Save crop`,
+            ),
+    }),
+}));
 
 const { default: SandboxOverview } = await import("./SandboxOverview.vue");
 
@@ -118,6 +138,12 @@ const pickFile = async (el: HTMLElement): Promise<void> => {
     const field = fileField(el);
     Object.defineProperty(field, `files`, { value: [new File([`x`], `logo.png`, { type: `image/png` })], configurable: true });
     field.dispatchEvent(new Event(`change`));
+    const save = await waitFor(() => {
+        const button = document.querySelector<HTMLButtonElement>(`[data-crop-save]`);
+        expect(button).not.toBeNull();
+        return button!;
+    });
+    save.click();
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
 };
 
@@ -128,7 +154,7 @@ beforeEach(() => {
     latestVersion.value = undefined;
     updateAvailable.value = false;
     update.mockClear();
-    fileToSquareDataUrl.mockClear();
+    loadPicture.mockClear();
     fileToSvgDataUrl.mockClear();
 });
 
@@ -294,11 +320,12 @@ it(`shows a member the colour they see on the rail, with nothing to press`, () =
     expect(colorValue(el)!.querySelector(`button`)).toBeNull();
 });
 
-it(`saves the picked file on its own, fitted rather than cropped`, async () => {
+it(`opens a picked picture in the cropper and saves what it frames`, async () => {
     const el = mount(sandboxRow());
     await pickFile(el);
-    expect(fileToSquareDataUrl).toHaveBeenCalledWith(expect.any(File), `contain`);
+    expect(loadPicture).toHaveBeenCalledWith(expect.any(File));
     expect(update).toHaveBeenCalledWith(`s1`, { image: `data:image/webp;base64,NEW` });
+    await waitFor(() => expect(document.querySelector(`[data-crop-save]`)).toBeNull());
 });
 
 it(`keeps an SVG as a vector data URL instead of rasterising it`, async () => {
@@ -308,7 +335,7 @@ it(`keeps an SVG as a vector data URL instead of rasterising it`, async () => {
     field.dispatchEvent(new Event(`change`));
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(fileToSvgDataUrl).toHaveBeenCalledWith(expect.any(File));
-    expect(fileToSquareDataUrl).not.toHaveBeenCalled();
+    expect(loadPicture).not.toHaveBeenCalled();
 });
 
 it(`sends the logo without the name`, async () => {
@@ -340,7 +367,7 @@ it(`takes a logo back off with an explicit null`, async () => {
 });
 
 it(`reports an unreadable file without writing anything`, async () => {
-    fileToSquareDataUrl.mockRejectedValueOnce(new Error(`nope`));
+    loadPicture.mockRejectedValueOnce(new Error(`nope`));
     const el = mount(sandboxRow());
     const field = fileField(el);
     Object.defineProperty(field, `files`, { value: [new File([`x`], `logo.png`, { type: `image/png` })], configurable: true });

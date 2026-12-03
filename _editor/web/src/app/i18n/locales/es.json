@@ -9578,6 +9578,16 @@
             "title": "Este sandbox ejecuta una versión anterior",
             "update": "Actualizar el sandbox"
         },
+        "logoCrop": {
+            "title": "Recortar logo",
+            "stage": "Arrastra para mover la imagen; desplaza o pellizca para hacer zoom. Las flechas la mueven, + y − hacen zoom, 0 restablece.",
+            "stageRole": "área de recorte",
+            "zoom": "Zoom",
+            "trim": "Recortar márgenes",
+            "whole": "Imagen completa",
+            "fill": "Llenar el cuadrado",
+            "preview": "Logo en los tamaños en que se muestra"
+        },
         "logoStyle": {
             "menu": "Personalizar logo…",
             "title": "Personalizar logo",

@@ -8946,6 +8946,16 @@
             "title": "Ten sandbox działa na starszej wersji",
             "update": "Zaktualizuj sandbox"
         },
+        "logoCrop": {
+            "title": "Przytnij logo",
+            "stage": "Przeciągnij, aby przesunąć obraz; przewiń lub uszczypnij, aby powiększyć. Strzałki przesuwają, + i − powiększają, 0 przywraca.",
+            "stageRole": "obszar kadrowania",
+            "zoom": "Powiększenie",
+            "trim": "Przytnij marginesy",
+            "whole": "Cały obraz",
+            "fill": "Wypełnij kwadrat",
+            "preview": "Logo w rozmiarach, w jakich jest wyświetlane"
+        },
         "logoStyle": {
             "menu": "Stylizuj logo…",
             "title": "Stylizuj logo",

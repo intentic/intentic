@@ -9578,6 +9578,16 @@
             "title": "Diese Sandbox läuft mit einer älteren Version",
             "update": "Sandbox aktualisieren"
         },
+        "logoCrop": {
+            "title": "Logo zuschneiden",
+            "stage": "Ziehen, um das Bild zu verschieben; scrollen oder zusammenziehen zum Zoomen. Pfeiltasten verschieben, + und − zoomen, 0 setzt zurück.",
+            "stageRole": "Zuschnittbereich",
+            "zoom": "Zoom",
+            "trim": "Ränder entfernen",
+            "whole": "Ganzes Bild",
+            "fill": "Quadrat füllen",
+            "preview": "Logo in den Größen, in denen es erscheint"
+        },
         "logoStyle": {
             "menu": "Logo gestalten…",
             "title": "Logo gestalten",

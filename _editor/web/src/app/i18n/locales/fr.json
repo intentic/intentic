@@ -9578,6 +9578,16 @@
             "title": "Cette sandbox exécute une version plus ancienne",
             "update": "Mettre à jour la sandbox"
         },
+        "logoCrop": {
+            "title": "Recadrer le logo",
+            "stage": "Faites glisser pour déplacer l’image, faites défiler ou pincez pour zoomer. Les flèches la déplacent, + et − zooment, 0 réinitialise.",
+            "stageRole": "zone de recadrage",
+            "zoom": "Zoom",
+            "trim": "Rogner les marges",
+            "whole": "Image entière",
+            "fill": "Remplir le carré",
+            "preview": "Logo aux tailles où il s’affiche"
+        },
         "logoStyle": {
             "menu": "Personnaliser le logo…",
             "title": "Personnaliser le logo",

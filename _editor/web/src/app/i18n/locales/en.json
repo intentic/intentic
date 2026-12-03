@@ -9578,6 +9578,16 @@
             "title": "This sandbox runs an older version",
             "update": "Update the sandbox"
         },
+        "logoCrop": {
+            "title": "Crop logo",
+            "stage": "Drag to move the picture, scroll or pinch to zoom. Arrow keys move it, + and − zoom, 0 resets.",
+            "stageRole": "crop area",
+            "zoom": "Zoom",
+            "trim": "Trim margins",
+            "whole": "Whole image",
+            "fill": "Fill square",
+            "preview": "Logo at the sizes it is shown"
+        },
         "logoStyle": {
             "menu": "Stylize logo…",
             "title": "Stylize logo",
