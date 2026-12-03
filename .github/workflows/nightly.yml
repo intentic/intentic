@@ -523,7 +523,9 @@ jobs:
   # ci.yml runs dispatch smoke; release.yml verifies the real-version installer before publishing.
   desktop-windows:
     needs: [desktop-windows-build]
-    if: ${{ !cancelled() && needs.desktop-windows-build.result == 'success' && ((inputs.only || 'all') == 'all' || inputs.only == 'desktop-windows' || inputs.only == 'desktop-engine' || inputs.only == 'desktop-engine-move') }}
+    # Not while WINDOWS_UNIT_LANE=off says the one windows-desktop runner is away: queued for it, this job only waits
+    # until GitHub drops it a day later.
+    if: ${{ !cancelled() && needs.desktop-windows-build.result == 'success' && vars.WINDOWS_UNIT_LANE != 'off' && ((inputs.only || 'all') == 'all' || inputs.only == 'desktop-windows' || inputs.only == 'desktop-engine' || inputs.only == 'desktop-engine-move') }}
     uses: ./.github/workflows/windows-smoke.yml
     with:
       artifact-name: windows-desktop-artifacts-nightly
