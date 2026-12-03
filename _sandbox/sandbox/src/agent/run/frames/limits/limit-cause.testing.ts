@@ -13,6 +13,9 @@ export const SPENT_WORDS = {
     claude: "You've hit your session limit · resets 11:50pm (UTC)",
     // Devin's, as its ACP loop says it (error-frames.test.ts, 2026-10-28).
     devin: "Your weekly usage quota has been exhausted. Visit https://app.devin.ai/settings/usage to purchase on-demand usage or turn on auto-reload.",
+    // Hand-written: Google's Antigravity and Gemini CLI endpoint with a pool hours from reopening, in the words other
+    // clients of it parse (happy's Gemini runner: "Your quota will reset after 3h20m35s."), since no turn here has met one.
+    googleCountdown: "You have exhausted your capacity on this model. Your quota will reset after 3h20m35s.",
 } as const;
 
 /** Words that say only that requests were turned away: throttles, unless something else shows an allowance spent. */
@@ -28,4 +31,8 @@ export const THROTTLE_WORDS = {
     // since no turn here has met one to copy.
     anthropic:
         'API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the rate limit for your organization of 450,000 input tokens per minute."}}',
+    // Hand-written: the same Google endpoint slowing requests down, the countdown seconds long; other clients of it wait
+    // that out and retry (pi's Gemini CLI provider: "Your quota will reset after 39s", 9router's antigravity executor),
+    // since no turn here has met one to copy.
+    googleCountdown: "You have exhausted your capacity on this model. Your quota will reset after 3s.",
 } as const;

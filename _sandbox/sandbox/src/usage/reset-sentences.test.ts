@@ -18,6 +18,13 @@ test("reads Google's countdown, whatever OpenCode's capped retry said", () => {
     expect(namedReset(said, NOW)).toBe(at(166 * 3_600 + 40 * 60 + 39));
 });
 
+// Google's Antigravity and Gemini CLI endpoint counts down with "will reset after", which only "resets in" was read for:
+// a pool hours from reopening was filed with no reset, and a throttle's seconds were never seen to be seconds.
+test("reads Google's countdown written as when the quota will reset after", () => {
+    expect(namedReset(`You have exhausted your capacity on this model. Your quota will reset after 3h20m35s.`, NOW)).toBe(at(3 * 3_600 + 20 * 60 + 35));
+    expect(namedReset(`You have exhausted your capacity on this model. Your quota will reset after 3s.`, NOW)).toBe(at(3));
+});
+
 test("reads a countdown written in words", () => {
     expect(namedReset(`Your limit resets in 2 hours 5 minutes.`, NOW)).toBe(at(2 * 3_600 + 5 * 60));
     expect(namedReset(`Weekly limit reached · resets in 3d`, NOW)).toBe(at(3 * 86_400));
@@ -83,6 +90,15 @@ test("reads an instant written out whole, and a body's own seconds", () => {
 
 test("names nothing where the sentence names no instant, or one that cannot be meant", () => {
     expect(namedReset(`You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends.`, NOW)).toBeUndefined();
+    // Kimi's parenthetical countdown is not its window's reset, which its own sentence says is the window's end: this one
+    // said 52 s while the reading had the window reopening two and a half hours later (this sandbox's daemon log,
+    // 2026-11-28), so the window is booked by its length and the reading, not 52 s out.
+    expect(
+        namedReset(
+            `You've reached your 5-hour usage limit. Your quota will reset when the current 5-hour window ends. To continue now, purchase extra usage or upgrade your plan: https://www.kimi.com/settings/subscription?tab=quota (reset after 52s)`,
+            NOW,
+        ),
+    ).toBeUndefined();
     expect(namedReset(`Please try again at 9.`, NOW)).toBeUndefined();
     expect(namedReset(`Resets in 900h.`, NOW)).toBeUndefined();
     expect(namedReset(`Quota resets at 2020-01-01T00:00:00Z.`, NOW)).toBeUndefined();

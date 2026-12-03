@@ -171,13 +171,23 @@ const refusedIn = (usage: AccountUsage | undefined, refusal: ProviderRefusal, mo
     return binding === undefined || refusedInstant(refusal, polled) === "unpublished" ? "own" : binding;
 };
 
+// A reading whose contradiction (a turn answered on a model while every pool it spends read empty) a refusal filed after
+// it has outlived, on a pool that model spends: the provider refusing since is the newer word on that pool, which the
+// refusal proves empty (pinnedFull). Before 2026-12-03 the contradiction held every such pool at the line whatever was
+// laid on it later, so an account refused after a turn went through read ready to try until a new reading landed.
+const outlivedBy = (judged: AccountUsage, refusal: ProviderRefusal, pinned: UsageWindow): AccountUsage => {
+    const { contradicted, ...rest } = judged;
+    return contradicted !== undefined && refusal.at > contradicted.at && gatesModel(pinned.gates, { id: contradicted.model }) ? rest : judged;
+};
+
 // One limit refusal laid on a reading: the pool it was refused in (refusedIn) read full, since a polled reading freezes
 // the moment a pool actually empties, and reopening when the provider said to try again, where it said, over whatever
 // the polled pool last said. Never another model's allowance.
 const pinRefusal = (usage: AccountUsage | undefined, refusal: ProviderRefusal, model: ModelRef | undefined, polled: AccountUsage | undefined): AccountUsage => {
     const refused = refusedIn(usage, refusal, model, polled);
     if (usage === undefined || refused === "own") {
-        return { ...(usage ?? { measuredAt: refusal.at }), windows: [...(usage?.windows ?? []), refusedPool(refusal)] };
+        const own = refusedPool(refusal);
+        return outlivedBy({ ...(usage ?? { measuredAt: refusal.at }), windows: [...(usage?.windows ?? []), own] }, refusal, own);
     }
     const pinned = pinnedFull(refused);
     // Reopening when the refusal ends (refusalVerdict), so the "back at" every surface draws is when it flips.
@@ -185,7 +195,7 @@ const pinRefusal = (usage: AccountUsage | undefined, refusal: ProviderRefusal, m
     if (over !== undefined) {
         pinned.resetsAt = over;
     }
-    return { ...usage, windows: usage.windows.map((window) => (window === refused ? pinned : window)) };
+    return outlivedBy({ ...usage, windows: usage.windows.map((window) => (window === refused ? pinned : window)) }, refusal, pinned);
 };
 
 /**

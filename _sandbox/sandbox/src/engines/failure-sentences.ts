@@ -161,10 +161,14 @@ export const isToolCallStandIn = (text: string): boolean => text.trim() !== "" &
 // A quota counts only spent ("quota exceeded", "exceeded your current quota", "Individual quota reached", OpenAI's
 // `insufficient_quota`): a bare "quota" read Google's "requires a quota project" sign-in error and EDQUOT's "Disk quota
 // exceeded" as a spent plan, and so as a refusal filed against a healthy account.
+// A quota's reset counts only where it names no countdown ("Your quota will reset when the current 5-hour window ends").
+// One that does is as spent as its countdown is long, which limit-cause.ts reads against a retry's horizon: counted
+// here, Google's "Your quota will reset after 3s", the endpoint slowing requests down, was a spent allowance whatever
+// the seconds, each account that gave it filed spent and re-read, as a throttle was before 2026-11-14.
 // allow(dependency-text): each vendor's spent-allowance prose; an unmatched wording stays an uncoded failure.
 const SPENT_ALLOWANCE_PHRASES = ["usage limit", "billing cycle", "out of usage"];
 const SPENT_QUOTA =
-    /(?<!disk )\bquota\b[^.\n]{0,40}?\b(?:exceeded|exhausted|reached|spent|used up|refreshed|resets?)\b|\b(?:exceeded|exhausted|reached|out of)\b[^.\n]{0,40}?(?<!disk )\bquota\b|\binsufficient_quota\b/i;
+    /(?<!disk )\bquota\b[^.\n]{0,40}?\b(?:exceeded|exhausted|reached|spent|used up|refreshed|resets?\b(?!\s+(?:in|after)\s+\d))\b|\b(?:exceeded|exhausted|reached|out of)\b[^.\n]{0,40}?(?<!disk )\bquota\b|\binsufficient_quota\b/i;
 
 export const mentionsSpentAllowance = (text: string): boolean =>
     isUsageLimitText(text) || SPENT_ALLOWANCE_PHRASES.some((phrase) => text.toLowerCase().includes(phrase)) || SPENT_QUOTA.test(text);
@@ -174,8 +178,9 @@ export const mentionsSpentAllowance = (text: string): boolean =>
 // model … are cooling down"): the Claude loop read it as the rate limit it is, every other loop as a dead turn.
 // A 429 counts where it is the status: opening the words, after "status", "HTTP", "code" or "error", or bracketed on its
 // own. Anywhere, it read a stack frame's line number (`cli.js:429:17`) as a spent plan (2026-10-21).
+// A quota counting down to its reset is one too, spent or a throttle by how long the countdown is (SPENT_QUOTA).
 const RATE_LIMITED =
-    /rate.?limit|resource.?(?:has been )?exhausted|too many requests|(?:^|\n)\s*429\b|\b(?:status(?:[ _]?code)?|http(?:\/[\d.]+)?|code|error)\W{0,3}429\b|[([]429[)\]]|\bcredentials for model .+ are cooling down\b/i;
+    /rate.?limit|resource.?(?:has been )?exhausted|too many requests|(?:^|\n)\s*429\b|\b(?:status(?:[ _]?code)?|http(?:\/[\d.]+)?|code|error)\W{0,3}429\b|[([]429[)\]]|\bcredentials for model .+ are cooling down\b|\bquota\b[^.\n]{0,40}?\bresets?\s+(?:in|after)\s+\d/i;
 
 // A refusal driven by a rate limit, not a real failure: a spent allowance or a provider slowing requests down, which the
 // words alone rarely tell apart. Which one it is, is decided in one place, on evidence (agent/run/frames/limits/limit-cause.ts):
@@ -206,10 +211,14 @@ export const withoutStderrTail = (message: string): string => {
    ChatGPT team plan words its ordinary windows running out. Each time it was read as an admin's credit, the window it
    named was one the reading measured, full: its 5-hour pool, reopening at 00:54:50, 17:46:56 and 13:53:35, the very
    minutes it said (2026-10-15, -17, -19). Read as one no reading answers, the last of them, booked a day out, held
-   every Codex account spent for that day, the two free ones reading 0% used included. */
-// allow(dependency-text): Cursor's "ask your admin to increase your limit"; an unseen wording is a plain spent
-// allowance, as before.
-const ADMIN_GRANTED = /\bask your (?:admin|administrator|workspace owner)\b/i;
+   every Codex account spent for that day, the two free ones reading 0% used included.
+   Codex's words for a workspace's own cap ARE one: its spend cap ("Ask an owner to increase your spend cap", or to its
+   owner "Increase your spend cap to continue") and its credits ("Your workspace is out of credits"). Its usage reading
+   shows the 5-hour and weekly windows only, so read as a window, the first reading with room answered the refusal and
+   the account was handed the next turn, refused the same way. */
+// allow(dependency-text): Cursor's "ask your admin to increase your limit", the Codex CLI's workspace caps (0.172);
+// an unseen wording is a plain spent allowance, as before.
+const ADMIN_GRANTED = /\bask (?:your|an) (?:admin|administrator|owner|workspace owner)\b|\bspend cap\b|\bworkspace is out of credits\b/i;
 
 export const isAdminGrantedAllowanceText = (text: string): boolean => ADMIN_GRANTED.test(text);
 

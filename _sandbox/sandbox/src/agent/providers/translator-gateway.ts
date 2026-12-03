@@ -10,6 +10,7 @@ import { z } from "zod";
 import type { AppEnv } from "../../app-env.js";
 import type { CompositionCore } from "../../composition.js";
 import { tokenEquals } from "../../auth/token-equals.js";
+import { isAdminGrantedAllowanceText } from "../../engines/failure-sentences.js";
 import { readableProviderText } from "../../engines/provider-error-text.js";
 import { REQUEST_REFRAMED, RESPONSE_REFRAMED, forwardHeaders } from "../../http/forward-headers.js";
 import { TRANSLATOR_GATEWAY_PATH } from "../../http/translator-gateway-url.js";
@@ -19,8 +20,9 @@ import { namedReset } from "../../usage/reset-sentences.js";
 import type { ServiceabilityDeps } from "../../usage/serviceability/serviceability.js";
 import { opt } from "../../opt.js";
 import { saysSpent } from "../run/frames/limits/limit-cause.js";
-import { pinOrder } from "./accounts/placement.js";
+import { pinGroups } from "./accounts/placement.js";
 import { withoutGoogleBlockedPhrases } from "./google-blocked-phrases.js";
+import { planLacksModel } from "./routed-refusal.js";
 import { usageKey } from "./translator.js";
 import { logPins, PINNED_MODEL_ID } from "./translator-prefixes.js";
 import { type TranslatorGatewaySessions, translatorGatewaySessions } from "./translator-gateway-session.js";
@@ -38,14 +40,14 @@ import { type TranslatorGatewaySessions, translatorGatewaySessions } from "./tra
    an address signed for one provider under the gateway's own key (translator-gateway-session.ts): this door sits on the
    daemon's HTTP server, which the sandbox's public address reaches, and the bearer is a constant every image bakes in,
    so an unsigned address is answered as no address at all, before the bearer is even read. One whose JSON body names a
-   model is placed by the sandbox's one placement (accounts/placement.ts pinOrder): the provider's accounts that can
+   model is placed by the sandbox's one placement (accounts/placement.ts pinGroups): the provider's accounts that can
    serve that model, best first, then a spent one or two as probes, each asked for by its own prefix (`<prefix>/<model>`,
    translator-prefixes.ts), which the translator serves on that credential alone. A spent allowance comes back from a
    known account: it is filed under that account with the provider's own words and reset, the account is re-read, and
    the next one is tried, each at most once per request. An answer streams through untouched and, once it has come
    whole, settles what that account had refused of the model before the request went out. When every account refused,
-   the loop gets the last refusal as it came. A request naming no model, or one with no account to pin, goes through
-   unpinned, as it always did. */
+   the loop gets one of their refusals as it came, a throttle first (roundEnd). A request naming no model, or one with no
+   account to pin, goes through unpinned, as it always did. */
 
 // How much of a refusal's sentence is filed: enough for any provider's, short enough to stay readable in the ledger.
 const MESSAGE_CHARS = 400;
@@ -57,10 +59,12 @@ const PIN_MAX_AGE_MS = 10 * 60_000;
 // Where the gateway's signing key is kept, under the auth root beside the privacy gateway's (privacy-gateway.key).
 const SESSION_KEY_FILE = "translator-gateway.key";
 
-/** One account a request may be pinned to: its auth file's name and the prefix the translator knows it by. */
+/** One account a request may be pinned to: its auth file's name, the prefix the translator knows it by, and whether it is
+ * a spent account asked only as a probe, after every account that can serve (placement.ts pinGroups). */
 export interface PinCandidate {
     readonly account: string;
     readonly prefix: string;
+    readonly probe?: boolean;
 }
 
 export interface TranslatorGateway {
@@ -72,9 +76,14 @@ export interface TranslatorGateway {
     // When this gateway last filed a refusal naming its account for one provider's model, in ms; undefined when it has
     // filed none since the daemon started. What a turn's own failure is read against (failure-queries.ts).
     readonly attributedAt: (provider: string, model: string) => number | undefined;
-    // When it last handed a loop a throttle on one provider's model (`throttled`, causeOf), in ms; undefined when none
+    // When it last handed a loop a throttle on one provider's model (`throttled`, roundEnd), in ms; undefined when none
     // since the daemon started. What tells a turn refused on a 429 that no account's allowance was in question.
     readonly throttledAt: (provider: string, model: string) => number | undefined;
+    // When it last handed a loop the translator's own bench of one provider's model, every account it asked resting there
+    // (`benched`), in ms; undefined when none since the daemon started. A bench that outlasts a retry is on each account's
+    // row already (TranslatorAccount.cooldowns) and a shorter one passes, so a turn that ends on it files no refusal of its
+    // own over every account.
+    readonly benchedAt: (provider: string, model: string) => number | undefined;
 }
 
 export interface TranslatorGatewayDeps {
@@ -110,11 +119,14 @@ export interface TranslatorGatewayDeps {
  * pinOrder: those that can serve it best first, then a spent one or two as probes), each with the prefix the translator
  * knows it by; one it knows by none is left out.
  */
-export const pinnedCandidates = async (deps: ServiceabilityDeps, provider: KeyedProvider, model: string): Promise<readonly PinCandidate[]> =>
-    (await pinOrder(deps, provider, model, (account) => deps.cliProxy.accountPrefix(account) !== undefined)).flatMap((account) => {
+export const pinnedCandidates = async (deps: ServiceabilityDeps, provider: KeyedProvider, model: string): Promise<readonly PinCandidate[]> => {
+    const { serving, probes } = await pinGroups(deps, provider, model, (account) => deps.cliProxy.accountPrefix(account) !== undefined);
+    const candidate = (account: string, probe: boolean): PinCandidate[] => {
         const prefix = deps.cliProxy.accountPrefix(account);
-        return prefix === undefined ? [] : [{ account, prefix }];
-    });
+        return prefix === undefined ? [] : [probe ? { account, prefix, probe } : { account, prefix }];
+    };
+    return [...serving.flatMap((account) => candidate(account, false)), ...probes.flatMap((account) => candidate(account, true))];
+};
 
 // The token a request presents, in any of the places the translator itself reads one from.
 const presented = (headers: Headers): string => {
@@ -179,23 +191,58 @@ const readRefusal = async (response: Response): Promise<ReadRefusal> => {
 const handedOn = (refusal: ReadRefusal): Response =>
     new Response(refusal.bytes, { status: refusal.status, statusText: refusal.statusText, headers: refusal.headers });
 
-/* A 429 IS NOT A SPENT ALLOWANCE UNTIL THE PROVIDER SAYS SO. Google answers RESOURCE_EXHAUSTED for both: "Individual
-   quota reached … Resets in 163h13m58s" when an account's allowance is spent, and the bare "Resource has been exhausted
-   (e.g. check quota)." when it is slowing requests down. Every 429 used to be filed as the first, so on 2026-11-14 a
-   throttle on Gemini 3.8 Flash was filed against each of 31 accounts in turn, each was re-read, each reading showed most
-   of its Gemini pool left and answered the refusal, and the loop's next retry did it all again: about four hundred
-   ready → spent → ready flips in an afternoon, Google's row dropping out of the chat's "Usage left" and coming back with
-   them, and 31 requests to Google per request the loop made, each throttled in turn. So a refusal is read for what it is:
-   - `spent`: the provider's words say the allowance is spent, or it names a reset further out than a retry
-     (RETRY_HORIZON_S). Filed under the account that gave it, which is re-read, and the next account is asked.
+/* WHAT ONE ACCOUNT'S REFUSAL IS, read in one place and in one order, since each word below is read only once the ones
+   before it have not matched. Each grew from a day a refusal was read as the wrong thing:
+   - `unrouted`: the translator's own 400 naming the account's prefix: it does not route the model to that credential (its
+     plan, or a prefix it has not registered yet). Not the account's refusal; its model list is re-read.
+   - `offPlan`: the provider's own word that this account's plan lacks the model, on a request the translator routed to it
+     because its table says the plan has it: ChatGPT's 400 `model_not_found` ("The 'gpt-6.1-terra' model is not supported
+     when using Codex with a ChatGPT account.", both Free sign-ins, 2026-11-20), Kimi's 401 "Your current subscription
+     does not have access to …", or the translator's 503 `auth_unavailable` relaying either once it has rested the
+     credential on that model (routed-refusal.ts planLacksModel). Read as ChatGPT's words alone, Kimi's was handed to the
+     loop and failed the turn while another account's plan had the model. The model leaves that account's list.
+   - `unverified`: Google's 403 VALIDATION_REQUIRED, which is the account's, not the request's: Google stopped serving it
+     until its owner verifies it, and would serve the request on any other. Handed to the loop as it came, a turn failed
+     with "Verify your account to continue." while thirty accounts had room, each time the translator's bench of it lapsed
+     (2026-11-28, radarsuspam14, seven times). The ask is kept (verificationWanted), which takes the account out of every
+     placement until Google says it is done.
    - `benched`: the translator's own answer for a credential it is resting on this model (`model_cooldown`). Nothing
-     reached the provider, and the bench is on the translator's listing of the account already (modelCooldowns): the
-     next account is asked, nothing filed.
-   - `throttled`: any other 429, or RESOURCE_EXHAUSTED under another status. No allowance is in question, so nothing is
-     filed and nothing re-read; another account may not be throttled, so a few are asked (THROTTLED_ASKS), and then the
-     loop gets the throttle as it came, to retry on its own backoff. A turn that ends on it is an outage, not a spent
-     allowance (limit-cause.ts throttleAsOutage, which reads throttledAt). */
-type RefusalCause = "spent" | "benched" | "throttled";
+     reached the provider, and the bench is on the translator's listing of the account already (modelCooldowns).
+   - `spent`: the provider's words say the allowance is spent, or name a reset further out than a retry
+     (RETRY_HORIZON_S). Filed under the account that gave it, which is re-read.
+   - `throttled`: any other 429, or RESOURCE_EXHAUSTED under another status. A 429 is not a spent allowance until the
+     provider says so: Google answers RESOURCE_EXHAUSTED both for "Individual quota reached … Resets in 163h13m58s" and,
+     when it is slowing requests down, for the bare "Resource has been exhausted (e.g. check quota).". Every 429 used to
+     be filed as the first, so on 2026-11-14 a throttle on Gemini 3.8 Flash was filed against each of 31 accounts in turn,
+     each re-read and answered by its own reading: about four hundred ready → spent → ready flips in an afternoon. No
+     allowance is in question, so nothing is filed and nothing re-read.
+   - `final`: anything else, handed to the loop as it came.
+   Every one but `final` asks the next account. */
+type Outcome = "unrouted" | "offPlan" | "unverified" | "benched" | "spent" | "throttled" | "final";
+
+// The translator's own word for a credential it is resting (CLIProxyAPI's `model_cooldown` error code).
+const TRANSLATOR_BENCH = /"model_cooldown"/u;
+
+const outcomeOf = (refusal: ReadRefusal, prefix: string, now: number): Outcome => {
+    const { status, text } = refusal;
+    if (status === 400 && text.includes("model_not_found") && text.includes(`${prefix}/`)) {
+        return "unrouted";
+    }
+    if ((status === 400 || status === 401 || status === 403 || status === 503) && planLacksModel(text)) {
+        return "offPlan";
+    }
+    if (status === 403 && text.includes("VALIDATION_REQUIRED")) {
+        return "unverified";
+    }
+    if (status === 429 && TRANSLATOR_BENCH.test(text)) {
+        return "benched";
+    }
+    // The words every runtime's rate limit is read by (limit-cause.ts): an allowance's, or a reset past a retry's.
+    if (saysSpent(text, now)) {
+        return "spent";
+    }
+    return status === 429 || /RESOURCE_EXHAUSTED/u.test(text) ? "throttled" : "final";
+};
 
 // How many accounts a throttled request is tried on before the loop gets the throttle back: asking all 31 at once only
 // adds 31 requests to what is being throttled when the throttle is the model's. The loop's next retry starts past them
@@ -209,38 +256,10 @@ const THROTTLED_ASKS = 3;
    once. With THROTTLED_ASKS at three and nothing remembering a throttle, each retry asked those three again and the turns
    ended as outages. So a throttle (or the translator's bench, which follows one) is remembered per account and model,
    and for THROTTLE_REST_MS the account goes behind every one that has not throttled, the one throttled longest ago first;
-   an answer from it clears it. Nothing is filed: the verdict and Usage left still read the account's own allowance. */
+   an answer from it clears it. Nothing is filed: the verdict and Usage left still read the account's own allowance.
+   It still goes ahead of every spent probe: it has room, and a probe asked first refused again, was filed again and
+   forced a re-read of its quota, on every retry of the throttled loop. */
 const THROTTLE_REST_MS = 10 * 60_000;
-
-// The translator's own word for a credential it is resting (CLIProxyAPI's `model_cooldown` error code).
-const TRANSLATOR_BENCH = /"model_cooldown"/u;
-
-const causeOf = (refusal: ReadRefusal, now: number): RefusalCause | undefined => {
-    if (refusal.status < 400) {
-        return undefined;
-    }
-    if (refusal.status === 429 && TRANSLATOR_BENCH.test(refusal.text)) {
-        return "benched";
-    }
-    // The words every runtime's rate limit is read by (limit-cause.ts): an allowance's, or a reset past a retry's.
-    if (saysSpent(refusal.text, now)) {
-        return "spent";
-    }
-    return refusal.status === 429 || /RESOURCE_EXHAUSTED/u.test(refusal.text) ? "throttled" : undefined;
-};
-
-// The translator does not route this prefixed model to that credential: the plan does not cover the model, or the
-// translator has not registered the prefix yet. Not the account's refusal; the next one is asked.
-const unroutable = (refusal: ReadRefusal, prefix: string): boolean =>
-    refusal.status === 400 && refusal.text.includes("model_not_found") && refusal.text.includes(`${prefix}/`);
-
-/* The provider's own word that this account's plan does not include the model, on a request the translator routed to it
-   because its table says the plan does: ChatGPT's 400 `model_not_found` ("The 'gpt-6.1-terra' model is not supported when
-   using Codex with a ChatGPT account.", for both Free sign-ins on 2026-11-20), or the translator's 503 `auth_unavailable`
-   relaying it as the last upstream error once it has rested the credential on that model. Not the account's allowance,
-   so nothing is filed against it; the next account is asked, since another plan may include the model. Read after
-   `unroutable`, which is the translator's own 400 naming the prefix. */
-const offPlan = (refusal: ReadRefusal): boolean => (refusal.status === 400 || refusal.status === 503) && refusal.text.includes("model_not_found");
 
 // Shaped like each wire's own error, so the loop shows the sentence instead of a parse failure.
 const failure = (status: number, type: string, message: string): Response => Response.json({ type: "error", error: { type, message } }, { status });
@@ -278,21 +297,24 @@ const outgoingOf = async (c: Context<AppEnv>, translatorUrl: string, session: st
     };
 };
 
-// The gateway's deps with its defaults filled, and what it remembers: when it last filed a refusal for each model, and
-// when it last handed a loop a throttle on it.
+// The gateway's deps with its defaults filled, and what it remembers of each provider's model: when it last filed a
+// refusal for it, and when it last handed a loop a throttle on it or the translator's bench of it.
 interface Gateway extends TranslatorGatewayDeps {
     readonly send: typeof fetch;
     readonly clock: () => number;
     readonly attributed: Map<string, number>;
     readonly throttled: Map<string, number>;
+    readonly benched: Map<string, number>;
     // When each account last throttled (or was benched on) each model, keyed `provider:model:account` (THROTTLE_REST_MS).
     readonly resting: Map<string, number>;
 }
 
-const restingKey = (asked: Pinnable, account: string): string => `${asked.provider}:${asked.model}:${account}`;
+const modelKey = (asked: Pinnable): string => `${asked.provider}:${asked.model}`;
+const restingKey = (asked: Pinnable, account: string): string => `${modelKey(asked)}:${account}`;
 
-// The candidates with every account resting on this model moved behind the rest, the one throttled longest ago first; the
-// order among the others is the ranking's. A rest that has run out is forgotten here.
+// The candidates with every account resting on this model moved behind the others of its part, the one throttled longest
+// ago first: an account that can serve stays ahead of every spent probe (THROTTLE_REST_MS). The order among the others is
+// the ranking's. A rest that has run out is forgotten here.
 const restedOrder = (g: Gateway, asked: Pinnable, candidates: readonly PinCandidate[]): readonly PinCandidate[] => {
     const now = g.clock();
     const restingSince = (candidate: PinCandidate): number | undefined => {
@@ -304,15 +326,12 @@ const restedOrder = (g: Gateway, asked: Pinnable, candidates: readonly PinCandid
         }
         return at;
     };
-    const fresh = candidates.filter((candidate) => restingSince(candidate) === undefined);
-    const resting = candidates
-        .flatMap((candidate) => {
-            const at = restingSince(candidate);
-            return at === undefined ? [] : [{ candidate, at }];
-        })
-        .toSorted((one, other) => one.at - other.at)
-        .map(({ candidate }) => candidate);
-    return [...fresh, ...resting];
+    const rested = (part: readonly PinCandidate[]): PinCandidate[] => {
+        const since = part.map((candidate) => ({ candidate, at: restingSince(candidate) }));
+        const resting = since.flatMap(({ candidate, at }) => (at === undefined ? [] : [{ candidate, at }])).toSorted((one, other) => one.at - other.at);
+        return [...since.flatMap(({ candidate, at }) => (at === undefined ? [candidate] : [])), ...resting.map(({ candidate }) => candidate)];
+    };
+    return [...rested(candidates.filter((candidate) => candidate.probe !== true)), ...rested(candidates.filter((candidate) => candidate.probe === true))];
 };
 
 // The line a filed refusal leaves in the log.
@@ -324,12 +343,18 @@ interface RefusalLine {
     resetsAt?: string;
 }
 
-// A spent allowance filed under the account that gave it, with the provider's own reset, and that account re-read.
+// A spent allowance filed under the account that gave it, with the provider's own reset, and that account re-read. One
+// a workspace's owner grants is filed as no reading measures (`unmetered`), as the turn's own path files it
+// (classify-failure.ts refusalWrites): filed as an ordinary window, a Codex spend cap was answered by the account's next
+// reading with room, and the next request on it was refused the same way.
 const fileRefusal = async (g: Gateway, asked: Pinnable, candidate: PinCandidate, refusal: ReadRefusal): Promise<void> => {
     const at = g.clock();
     const message = readableProviderText(refusal.text).slice(0, MESSAGE_CHARS);
     const resetsAt = namedReset(message, at) ?? namedReset(refusal.text, at);
     const filed: ProviderRefusal = { at, kind: "limit", message, account: candidate.account, model: asked.model };
+    if (isAdminGrantedAllowanceText(message) || isAdminGrantedAllowanceText(refusal.text)) {
+        filed.unmetered = true;
+    }
     const line: RefusalLine = { provider: asked.provider, account: candidate.account, model: asked.model, status: refusal.status };
     if (resetsAt !== undefined) {
         filed.resetsAt = resetsAt;
@@ -337,7 +362,7 @@ const fileRefusal = async (g: Gateway, asked: Pinnable, candidate: PinCandidate,
     }
     try {
         await g.refusals.record(asked.provider, filed);
-        g.attributed.set(`${asked.provider}:${asked.model}`, at);
+        g.attributed.set(modelKey(asked), at);
     } catch (error) {
         g.logger.warn({ err: error, provider: asked.provider, account: candidate.account }, "translator gateway: a refusal could not be filed");
     }
@@ -366,106 +391,110 @@ const settleOn = (g: Gateway, asked: Pinnable, candidate: PinCandidate, askedAt:
         .catch((error: Error) => g.logger.warn({ err: error, provider: asked.provider, account: candidate.account }, "translator gateway: an answer could not settle"));
 };
 
-// A throttle handed back to the loop, remembered for the turn that may end on it (throttledAt).
-const handedThrottle = (g: Gateway, asked: Pinnable, refusal: ReadRefusal, tried: number): Response => {
-    g.throttled.set(`${asked.provider}:${asked.model}`, g.clock());
-    g.logger.info(
-        { provider: asked.provider, model: asked.model, status: refusal.status, accounts: tried },
-        "translator gateway: the provider is throttling this model, not refusing an allowance; the loop retries on its own backoff",
-    );
-    return handedOn(refusal);
+// The outcomes that pass an account over for the next, each with the accounts that gave it and the last refusal of it.
+type PassedOver = Exclude<Outcome, "final">;
+
+// What one request's round of asking has met so far, by outcome.
+type Round = Map<PassedOver, { readonly accounts: string[]; last: ReadRefusal }>;
+
+const met = (round: Round, outcome: PassedOver): readonly string[] => round.get(outcome)?.accounts ?? [];
+
+// What an account's refusal does besides passing it over: each outcome's own record (outcomeOf).
+const recorded = async (g: Gateway, asked: Pinnable, candidate: PinCandidate, outcome: PassedOver, refusal: ReadRefusal): Promise<void> => {
+    const { provider, model } = asked;
+    const { account } = candidate;
+    switch (outcome) {
+        case "unrouted":
+            g.unrouted?.(provider, account);
+            return;
+        case "offPlan":
+            g.offPlan?.(provider, account, model);
+            g.logger.warn({ provider, account, model, status: refusal.status }, "translator gateway: the provider said this account's plan does not include the model, trying the next");
+            return;
+        case "unverified":
+            await g.verificationWanted?.(provider, account, refusal.text).catch((error: Error) => {
+                g.logger.warn({ err: error, provider, account }, "translator gateway: an account's verification ask could not be kept");
+                return false;
+            });
+            g.logger.warn({ provider, account, model, status: refusal.status }, "translator gateway: the provider wants this account's owner to verify it, trying the next");
+            return;
+        case "spent":
+            await fileRefusal(g, asked, candidate, refusal);
+            return;
+        case "benched":
+        case "throttled":
+            g.resting.set(restingKey(asked, account), g.clock());
+            return;
+    }
 };
 
-// What one request's round of asking has met so far, account by account.
-interface Round {
-    last?: { readonly refusal: ReadRefusal; readonly cause: RefusalCause };
-    throttles: number;
-    readonly benched: string[];
-    readonly unrouted: string[];
-    readonly offPlanned: string[];
-    lastOffPlan?: ReadRefusal;
-    readonly unverified: string[];
-    lastUnverified?: ReadRefusal;
-}
+// A throttle handed back to the loop, remembered for the turn that may end on it (throttledAt).
+const handedThrottle = (g: Gateway, asked: Pinnable, round: Round): Response | undefined => {
+    const throttle = round.get("throttled");
+    if (throttle === undefined) {
+        return undefined;
+    }
+    g.throttled.set(modelKey(asked), g.clock());
+    g.logger.info(
+        { provider: asked.provider, model: asked.model, status: throttle.last.status, accounts: throttle.accounts.length },
+        "translator gateway: the provider is throttling this model, not refusing an allowance; the loop retries on its own backoff",
+    );
+    return handedOn(throttle.last);
+};
 
 // The line a request no account would take leaves: which accounts the translator is resting, which do not run the model,
-// and which the provider said do not have it on their plan. All are skipped without a word of their own, so without it a
-// turn refused that way named nobody (2026-11-19).
+// which the provider said do not have it on their plan, and which wait on their owner. All are skipped without a word of
+// their own, so without it a turn refused that way named nobody (2026-11-19).
 const nobodyTook = (g: Gateway, asked: Pinnable, round: Round): void => {
     g.logger.info(
-        { provider: asked.provider, model: asked.model, benched: round.benched, unrouted: round.unrouted, offPlan: round.offPlanned, unverified: round.unverified },
+        {
+            provider: asked.provider,
+            model: asked.model,
+            benched: met(round, "benched"),
+            unrouted: met(round, "unrouted"),
+            offPlan: met(round, "offPlan"),
+            unverified: met(round, "unverified"),
+        },
         "translator gateway: no account would take the request (benched: the translator is resting it; unrouted: it does not run this model; offPlan: the provider said its plan does not include it; unverified: the provider is waiting on its owner)",
     );
 };
 
-// A refusal that says nothing of the account's allowance: the translator does not route the model to it, or the provider
-// said its plan lacks the model, which then leaves that account's list. Noted, and the next account is asked.
-const passedOver = (g: Gateway, asked: Pinnable, candidate: PinCandidate, refusal: ReadRefusal, round: Round): boolean => {
-    if (unroutable(refusal, candidate.prefix)) {
-        round.unrouted.push(candidate.account);
-        g.unrouted?.(asked.provider, candidate.account);
-        return true;
-    }
-    if (!offPlan(refusal)) {
-        return false;
-    }
-    round.offPlanned.push(candidate.account);
-    round.lastOffPlan = refusal;
-    g.offPlan?.(asked.provider, candidate.account, asked.model);
-    g.logger.warn(
-        { provider: asked.provider, account: candidate.account, model: asked.model, status: refusal.status },
-        "translator gateway: the provider said this account's plan does not include the model, trying the next",
-    );
-    return true;
-};
-
-/* GOOGLE'S 403 VALIDATION_REQUIRED IS THE ACCOUNT'S, NOT THE REQUEST'S. Google stopped serving that one account until its
-   owner verifies it, and would serve the request on any other. It used to be handed to the loop as it came, so a turn
-   failed with "Verify your account to continue." while thirty accounts had room, every time the translator's bench of
-   that account lapsed and the gateway placed a request there again (2026-11-28, radarsuspam14, seven times). Now the
-   ask is kept (verificationWanted), which takes the account out of every placement until Google says it is done, and
-   the next account is asked. Read after `passedOver`, before the allowance causes. */
-const ownerWanted = async (g: Gateway, asked: Pinnable, candidate: PinCandidate, refusal: ReadRefusal, round: Round): Promise<boolean> => {
-    if (refusal.status !== 403 || !refusal.text.includes("VALIDATION_REQUIRED")) {
-        return false;
-    }
-    round.unverified.push(candidate.account);
-    round.lastUnverified = refusal;
-    await g.verificationWanted?.(asked.provider, candidate.account, refusal.text).catch((error: Error) => {
-        g.logger.warn({ err: error, provider: asked.provider, account: candidate.account }, "translator gateway: an account's verification ask could not be kept");
-        return false;
-    });
-    g.logger.warn(
-        { provider: asked.provider, account: candidate.account, model: asked.model, status: refusal.status },
-        "translator gateway: the provider wants this account's owner to verify it, trying the next",
-    );
-    return true;
-};
-
-// What the loop gets once every account was asked and none answered: the last refusal as it came (a throttle as one);
-// where every account that answered was waiting on its owner, or said its plan lacks the model, the provider's own words
-// (the first, since a person can act on it); where none routed the prefix at all, undefined, and the caller sends
-// unpinned.
+/* WHAT THE LOOP GETS ONCE EVERY ACCOUNT WAS ASKED AND NONE ANSWERED, by what the round met, the first of:
+   - a throttle (the last): an account that can serve is only slowing requests down, whatever another said after it, so
+     the loop retries on its own backoff (throttledAt). Handed the spent probe or the translator's bench that followed
+     it, the loop called the turn a spent allowance: the bench's `reset_seconds` is the translator's backoff, read as the
+     provider's reset (limit-cause.ts saysSpent), and the turn filed a refusal under no account, over every account.
+   - a spent allowance (the last refusal): each filed under the account that gave it already (attributedAt).
+   - the translator's bench (the last): every other account asked is resting there. Remembered (benchedAt), so the turn
+     that ends on it files nothing of its own: a bench that outlasts a retry is on each account's row already
+     (translator-usage.ts modelCooldowns), and a shorter one passes.
+   - the provider's ask for an owner, else its word that the plan lacks the model (the last): a person can act on either.
+   - nothing but prefixes the translator does not route yet: undefined, and the caller sends the request unpinned. */
 const roundEnd = (g: Gateway, asked: Pinnable, round: Round): Response | undefined => {
-    const { last, lastOffPlan, lastUnverified } = round;
-    if (last === undefined) {
-        const said = lastUnverified ?? lastOffPlan;
-        if (round.unrouted.length > 0 || said !== undefined) {
-            nobodyTook(g, asked, round);
-        }
-        return said === undefined ? undefined : handedOn(said);
+    const throttle = handedThrottle(g, asked, round);
+    if (throttle !== undefined) {
+        return throttle;
     }
-    if (last.cause === "benched") {
+    const spent = round.get("spent");
+    if (spent !== undefined) {
+        return handedOn(spent.last);
+    }
+    if (round.size > 0) {
         nobodyTook(g, asked, round);
     }
-    return last.cause === "throttled" ? handedThrottle(g, asked, last.refusal, round.throttles) : handedOn(last.refusal);
+    const bench = round.get("benched");
+    if (bench !== undefined) {
+        g.benched.set(modelKey(asked), g.clock());
+        return handedOn(bench.last);
+    }
+    const said = round.get("unverified") ?? round.get("offPlan");
+    return said === undefined ? undefined : handedOn(said.last);
 };
 
-// Asks each candidate in turn, at most once, until one answers or refuses for something other than a spent allowance, a
-// translator's bench, a throttle (causeOf) or a plan that lacks the model. Past THROTTLED_ASKS throttles, the last one as
-// it came; otherwise how the round ended (roundEnd).
+// Asks each candidate in turn, at most once, until one answers or refuses for something no other account could change
+// (`final`, handed on as it came). Past THROTTLED_ASKS throttles, the throttle; otherwise how the round ended (roundEnd).
 const placed = async (g: Gateway, outgoing: Outgoing, asked: Pinnable, candidates: readonly PinCandidate[]): Promise<Response | undefined> => {
-    const round: Round = { throttles: 0, benched: [], unrouted: [], offPlanned: [], unverified: [] };
+    const round: Round = new Map();
     for (const candidate of candidates) {
         const askedAt = g.clock();
         const { url, method, headers, signal } = outgoing;
@@ -475,24 +504,20 @@ const placed = async (g: Gateway, outgoing: Outgoing, asked: Pinnable, candidate
             return answered(response, settleOn(g, asked, candidate, askedAt, signal));
         }
         const refusal = await readRefusal(response);
-        if (passedOver(g, asked, candidate, refusal, round) || (await ownerWanted(g, asked, candidate, refusal, round))) {
-            continue;
-        }
-        const cause = causeOf(refusal, g.clock());
-        if (cause === undefined) {
+        const outcome = outcomeOf(refusal, candidate.prefix, g.clock());
+        if (outcome === "final") {
             return handedOn(refusal);
         }
-        round.last = { refusal, cause };
-        if (cause === "benched") {
-            round.benched.push(candidate.account);
+        const seen = round.get(outcome);
+        if (seen === undefined) {
+            round.set(outcome, { accounts: [candidate.account], last: refusal });
+        } else {
+            seen.accounts.push(candidate.account);
+            seen.last = refusal;
         }
-        if (cause !== "spent") {
-            g.resting.set(restingKey(asked, candidate.account), g.clock());
-        }
-        if (cause === "spent") {
-            await fileRefusal(g, asked, candidate, refusal);
-        } else if (cause === "throttled" && ++round.throttles >= THROTTLED_ASKS) {
-            return handedThrottle(g, asked, refusal, round.throttles);
+        await recorded(g, asked, candidate, outcome, refusal);
+        if (met(round, "throttled").length >= THROTTLED_ASKS) {
+            return handedThrottle(g, asked, round);
         }
     }
     return roundEnd(g, asked, round);
@@ -547,12 +572,13 @@ const routeOf =
     };
 
 export const createTranslatorGateway = (deps: TranslatorGatewayDeps): TranslatorGateway => {
-    const g: Gateway = { ...deps, send: deps.fetch ?? fetch, clock: deps.now ?? Date.now, attributed: new Map(), throttled: new Map(), resting: new Map() };
+    const g: Gateway = { ...deps, send: deps.fetch ?? fetch, clock: deps.now ?? Date.now, attributed: new Map(), throttled: new Map(), benched: new Map(), resting: new Map() };
     return {
         route: routeOf(g),
         baseUrlFor: async (provider) => `${deps.loopbackBase}${TRANSLATOR_GATEWAY_PATH}/${await deps.sessions.sign(provider)}`,
         attributedAt: (provider, model) => g.attributed.get(`${provider}:${model}`),
         throttledAt: (provider, model) => g.throttled.get(`${provider}:${model}`),
+        benchedAt: (provider, model) => g.benched.get(`${provider}:${model}`),
     };
 };
 

@@ -324,6 +324,24 @@ test("an allowance no reading measures stands against its own account's reading,
     expect(refusalVerdict({ ...credit, resetsAt: undefined }, [{ account: "a", usage: room }], Date.now())).toBe("standing");
 });
 
+// 2026-12-03: the early-renewal rule (renewedSince) answered such an allowance too, off the refused account's own windows,
+// which say nothing about an admin's credit: one weekly window opening after the refusal read it as renewed.
+test("an allowance no reading measures is not answered by its account's own pools renewing early", () => {
+    const filed = Date.parse("2026-11-12T20:59:22Z");
+    const instant = Date.parse("2026-11-18T14:21:08Z") / 1000;
+    const now = Date.parse("2026-11-14T09:00:00Z");
+    const renewed = at(
+        now - 60_000,
+        window({ kind: "five_hour", utilization: 36, resetsAt: now / 1000 + 3_600 }),
+        window({ kind: "seven_day", utilization: 30, resetsAt: Math.floor(now / 1000) + 6 * 86_400 }),
+    );
+    const credit = refusal({ kind: "limit", account: "a", unmetered: true, at: filed, resetsAt: instant });
+    expect(refusalVerdict(credit, [{ account: "a", usage: renewed }], now)).toBe("standing");
+    expect(serviceStates([{ account: "a", usage: renewed }], [credit], undefined, now).get("a")).toMatchObject({ kind: "spent", reopensAt: instant });
+    // The same refusal of an allowance the windows do measure is over: they renewed.
+    expect(refusalVerdict({ ...credit, unmetered: undefined }, [{ account: "a", usage: renewed }], now)).toBe("answered");
+});
+
 // 2026-10-19: one routed refusal ("try again at 1:53 PM", filed a day out, as an admin's credit) named no account and
 // held all three Codex accounts spent for that day, two free ones reading 0% of their month used among them.
 test("a nameless refusal over several accounts is answered on each by its own reading of room since, whatever it named", () => {
@@ -423,6 +441,34 @@ test("a stamped reset ends a refusal only where no reading since it says the poo
     expect(serviceStates([{ account: "a", usage: refusedIn }], [stamped], undefined, now).get("a")).toEqual({ kind: "ready", room: 3, renewsAt: weeklyReset });
     const roomSince = at((fiveHourReset + 600) * 1000, window({ kind: "five_hour", utilization: 4, resetsAt: fiveHourReset + 18_000 }), window({ kind: "seven_day", utilization: 60, resetsAt: weeklyReset }));
     expect(refusalVerdict(stamped, [{ account: "a", usage: roomSince }], now)).toBe("answered");
+});
+
+// 2026-12-03: a reading since the stamp outranked it even where it names no pool the refused model spends, so it could
+// say nothing of the one the refusal came in. A provider that stops reporting a pool (Google's summary stopped naming
+// its Gemini pool, 2026-10-19) brought a Gemini refusal its stamp had ended back with the next reading, spent with no
+// reopening, for as long as the ledger believes it.
+test("a stamped reset is outranked only by a reading since that measures the pool the refused model spends", () => {
+    const reset = 1_800_000_000;
+    const thirdParty = window({
+        kind: "google:3p-weekly",
+        label: "Claude and GPT models",
+        utilization: 20,
+        resetsAt: reset + 3 * 86_400,
+        gates: { models: ["claude", "gpt"] },
+    });
+    const gemini = (utilization: number, resetsAt: number) =>
+        window({ kind: "google:gemini-weekly", label: "Gemini models", utilization, resetsAt, gates: { models: ["gemini"] } });
+    const flash = { id: "gemini-3.8-flash-high" };
+    const spent = refusal({ kind: "limit", account: "a", model: flash.id, at: (reset - 3_600) * 1000 });
+    expect(refusedPoolReset(spent, [{ account: "a", usage: at((reset - 7_200) * 1000, thirdParty, gemini(96, reset)) }])).toBe(reset);
+    const stamped = { ...spent, poolResetsAt: reset };
+    const now = (reset + 1_800) * 1000;
+    const geminiUnnamed: AccountUsage = { ...at((reset + 600) * 1000, thirdParty), uncovered: [flash.id] };
+    expect(refusalVerdict(stamped, [{ account: "a", usage: geminiUnnamed }], now)).toBe("answered");
+    expect(serviceStates([{ account: "a", usage: geminiUnnamed }], [stamped], flash, now).get("a")).toEqual({ kind: "unknown" });
+    // A reading since that does measure it still outranks the stamp, as on 2026-10-21.
+    const geminiFull = at((reset + 600) * 1000, thirdParty, gemini(100, reset + 7 * 86_400));
+    expect(refusalVerdict(stamped, [{ account: "a", usage: geminiFull }], now)).toBe("standing");
 });
 
 test("the stamp is the refused account's pool, or the soonest of any where the refusal named none", () => {
@@ -671,6 +717,33 @@ test("a reading contradicted by an answered turn holds that model's full pools a
     // Another family's pool is not what the turn proved anything about.
     const other: AccountUsage = { ...full, contradicted: { at: 1, model: "claude-opus-4-6-thinking" } };
     expect(readingHeadroom(other, { id: "gemini-3.8-flash-high" })).toEqual({ kind: "spent", reopensAt: 9_000 });
+});
+
+// 2026-12-03: the contradiction outranked every refusal laid on the reading, a newer one too, so an account refused after
+// a turn went through on it read at the line, ready to be tried, until a new reading landed: each turn placed on it was
+// refused again. The provider's refusal since is its newer word on the pool, and proves it empty (pinnedFull).
+test("a limit refusal filed after a reading's contradiction holds the pool it pins spent, over the contradiction", () => {
+    const flash = { id: "gemini-3.8-flash-high" };
+    const contradicted: AccountUsage = {
+        ...at(
+            1_000,
+            window({ kind: "google:gemini-weekly", utilization: 100, resetsAt: 9_000, gates: { models: ["gemini"] } }),
+            window({ kind: "google:3p-weekly", utilization: 30, resetsAt: 9_000, gates: { models: ["claude", "gpt"] } }),
+        ),
+        contradicted: { at: 2_000, model: flash.id },
+    };
+    const accounts = [{ account: "a", usage: contradicted }];
+    const refusedSince = refusal({ kind: "limit", account: "a", model: flash.id, at: 3_000 });
+    expect(serviceStates(accounts, [refusedSince], flash, SOON).get("a")).toEqual({ kind: "spent", reopensAt: 9_000 });
+    // A refusal resolved to a pool of its own is the same newer word.
+    const ownPool = { ...refusedSince, resetsAt: 9_500, poolUnpublished: true as const };
+    expect(serviceStates(accounts, [ownPool], flash, SOON).get("a")).toMatchObject({ kind: "spent", reopensAt: 9_500 });
+    // One filed before the turn went through is the older word, and the contradiction holds the pool at the line.
+    const refusedBefore = refusal({ kind: "limit", account: "a", model: flash.id, at: 1_500 });
+    expect(serviceStates(accounts, [refusedBefore], flash, SOON).get("a")).toEqual({ kind: "ready", room: 0, renewsAt: 9_000 });
+    // A newer refusal of another family's pool says nothing of Gemini's, and the contradiction still holds it at the line.
+    const claudeSince = refusal({ kind: "limit", account: "a", model: "claude-opus-4-6-thinking", at: 3_000 });
+    expect(serviceStates(accounts, [claudeSince], flash, SOON).get("a")).toEqual({ kind: "ready", room: 0, renewsAt: 9_000 });
 });
 
 test("a pool the provider stopped reporting is dropped once its window closes, not kept at a floor", () => {

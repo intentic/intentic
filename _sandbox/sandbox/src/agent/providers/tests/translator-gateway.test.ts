@@ -292,6 +292,18 @@ test("the translator's own bench is moved past, filed nowhere", async () => {
     expect(gateway.throttledAt("gemini", MODEL)).toBeUndefined();
 });
 
+// An allowance a workspace's owner grants is one no usage reading measures (failure-sentences.ts
+// isAdminGrantedAllowanceText): filed as an ordinary window, the account's next reading with room answered it, and the
+// next request on the account was refused the same way. Filed as the turn's own path files it, `unmetered`.
+test("a workspace's spend cap is filed as an allowance no reading measures", async () => {
+    const cap = { error: { type: "usage_limit_reached", message: "You hit your spend cap set by the owner of your workspace. Ask an owner to increase your spend cap to continue." } };
+    const { ledger, send } = harness((model) => (model === `${accountPrefix(A)}/${MODEL}` ? Response.json(cap, { status: 429 }) : sse()));
+
+    await (await send("/v1/chat/completions", { body: chat })).text();
+
+    expect(await filed(ledger)).toMatchObject([{ kind: "limit", account: A, model: MODEL, unmetered: true }]);
+});
+
 // A provider that names a reset hours out has spent the allowance, whatever words it used.
 test("a 429 naming a reset past a retry's is a spent allowance, filed with that reset", async () => {
     const spent = { error: { code: 429, message: "Too many requests.", reset_seconds: 3 * 3600 } };
@@ -422,6 +434,58 @@ test("every account's plan lacks the model: the loop gets the provider's own wor
     expect(said.filter((line) => line.startsWith("translator gateway: no account would take the request"))).toHaveLength(1);
 });
 
+// Kimi words a plan that lacks a model its own way, and the translator relays it in its envelope once it has rested the
+// credential, or as the upstream's 401 before then (both verbatim from this sandbox's translator, routed-refusal.test.ts).
+// Read as anything but the plan, the loop got it as it came and the turn failed while another account's plan had the model.
+const kimiPlanLacks = (model: string | undefined): Response =>
+    Response.json(
+        {
+            type: "error",
+            error: {
+                type: "api_error",
+                message: `auth_unavailable: no auth available (providers=kimi, model=${model ?? ""}; last upstream error: authentication_error: Your current subscription does not have access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.)`,
+            },
+        },
+        { status: 503 },
+    );
+const kimiUpstream401 = (): Response =>
+    Response.json(
+        { type: "error", error: { type: "authentication_error", message: "Your current subscription does not have access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans." } },
+        { status: 401 },
+    );
+
+test("a plan that lacks the model in the provider's other words is passed for the next too, and noted off its list", async () => {
+    for (const refusal of [kimiPlanLacks, kimiUpstream401]) {
+        const { upstream, send, offPlan, ledger } = harness((model) => (model === `${accountPrefix(A)}/${MODEL}` ? refusal(model) : sse()));
+
+        const response = await send("/v1/chat/completions", { body: chat });
+
+        expect(response.status).toBe(200);
+        expect(upstream.seen.map(({ model }) => model)).toStrictEqual([`${accountPrefix(A)}/${MODEL}`, `${accountPrefix(B)}/${MODEL}`]);
+        expect(offPlan).toStrictEqual([[A, MODEL]]);
+        expect(await filed(ledger)).toStrictEqual([]);
+    }
+});
+
+// The same envelope wraps a failure that never reached the model; that is this minute's, not the plan's.
+test("the translator's envelope around a stalled dial is no plan's refusal", async () => {
+    const stalled = (): Response =>
+        Response.json(
+            {
+                error: {
+                    message:
+                        'auth_unavailable: no auth available (providers=kimi, model=k; last upstream error: Post "https://api.kimi.com/coding/v1/messages": dial tcp: lookup api.kimi.com: i/o timeout)',
+                },
+            },
+            { status: 503 },
+        );
+    const { upstream, send, offPlan } = harness(() => stalled());
+
+    expect((await send("/v1/chat/completions", { body: chat })).status).toBe(503);
+    expect(upstream.seen).toHaveLength(1);
+    expect(offPlan).toStrictEqual([]);
+});
+
 // Google's own body for an account it stopped serving until its owner verifies it, as the translator hands it on.
 const VERIFY = {
     error: {
@@ -550,4 +614,75 @@ test("a Google request reaches the translator with the phrase Google refuses req
     const sent = JSON.parse(upstream.seen[0]?.body ?? "{}");
     expect(sent.messages[0].content).toBe("consider using `execute` to call `tools.opencode['session_move']` and make the worktree the session's working directory.");
     expect(upstream.seen[0]?.body).not.toContain("tools.opencode.session_move");
+});
+
+/* WHAT A ROUND HANDS BACK IS THE PROVIDER'S WORD, NOT THE TRANSLATOR'S. The translator benches a credential after a
+   throttle as well as after a spent allowance, for a backoff that grows to half an hour, and its `model_cooldown` body
+   names that backoff as `reset_seconds`, which every runtime reads as the provider's reset (limit-cause.ts saysSpent).
+   Handed a bench after a throttle, the loop called the turn a spent allowance, and the turn filed one under no account,
+   over every account of the provider, until each was re-read. */
+const benchFor = (seconds: number): Response =>
+    Response.json({ error: { code: "model_cooldown", message: `All credentials for model ${MODEL} are cooling down`, reset_seconds: seconds } }, { status: 429 });
+
+test("a round that met a throttle and ended on the translator's bench hands back the throttle, as one", async () => {
+    const { gateway, send } = harness((model) => (model === `${accountPrefix(A)}/${MODEL}` ? throttle() : benchFor(1_800)));
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    expect(response.status).toBe(429);
+    expect(await response.json()).toStrictEqual(THROTTLE);
+    expect(gateway.throttledAt("gemini", MODEL)).toBeTypeOf("number");
+});
+
+test("a round that met a throttle and ended on a spent probe hands back the throttle: an account with room is only slowing down", async () => {
+    const now = Date.now();
+    const { gateway, ledger, send } = harness((model) => (model === `${accountPrefix(A)}/${MODEL}` ? throttle() : quota()), { seed: [spentOn(B, now - 60_000)] });
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    expect(response.status).toBe(429);
+    expect(await response.json()).toStrictEqual(THROTTLE);
+    // The probe's own refusal is still filed under it.
+    expect((await filed(ledger)).map((refusal) => [refusal.account, refusal.at >= now])).toStrictEqual([[B, true]]);
+    const throttledAt = gateway.throttledAt("gemini", MODEL) ?? 0;
+    expect(throttledAt).toBeGreaterThanOrEqual(gateway.attributedAt("gemini", MODEL) ?? Number.POSITIVE_INFINITY);
+});
+
+test("a round every account of which the translator is resting is remembered as benched, nothing filed", async () => {
+    const { gateway, ledger, send } = harness(() => benchFor(1_800));
+
+    const response = await send("/v1/chat/completions", { body: chat });
+
+    expect(response.status).toBe(429);
+    expect(await filed(ledger)).toStrictEqual([]);
+    expect(gateway.benchedAt("gemini", MODEL)).toBeTypeOf("number");
+    expect(gateway.throttledAt("gemini", MODEL)).toBeUndefined();
+    expect(gateway.attributedAt("gemini", MODEL)).toBeUndefined();
+});
+
+// The spent probes come after every account with room, the ones resting from a throttle included: asked first, each
+// probe refused again, was filed again and forced a re-read of its quota, on every retry of a throttled loop.
+test("an account resting from a throttle is still asked before a spent probe", async () => {
+    const C = "c.json";
+    let clock = Date.now();
+    const throttling = new Set([`${accountPrefix(A)}/${MODEL}`]);
+    const { upstream, reread, send } = harness((model) => (throttling.has(model ?? "") ? throttle() : model === `${accountPrefix(C)}/${MODEL}` ? quota() : sse()), {
+        accounts: [A, B, C],
+        seed: [spentOn(C, clock - 60_000)],
+        now: () => clock,
+    });
+
+    // A throttles and B answers: A rests.
+    await (await send("/v1/chat/completions", { body: chat })).text();
+    // Now B throttles too, and A has stopped: the next request asks B, then A, resting, before the spent C.
+    throttling.add(`${accountPrefix(B)}/${MODEL}`);
+    throttling.delete(`${accountPrefix(A)}/${MODEL}`);
+    clock += 1_000;
+    upstream.seen.length = 0;
+
+    const response = await send("/v1/chat/completions", { body: chat });
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(upstream.seen.map(({ model }) => model)).toStrictEqual([`${accountPrefix(B)}/${MODEL}`, `${accountPrefix(A)}/${MODEL}`]);
+    expect(reread).toStrictEqual([]);
 });

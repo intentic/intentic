@@ -188,9 +188,14 @@ export const stampedRefusal = (refusal: ProviderRefusal, accounts: readonly Serv
 // Whether a reading since shows the allowance a refusal named its instant for renewed early, so it is over before then.
 // Resolved as it was filed: the very pool it was refused in opened since with room (a pool the reading no longer names,
 // or one with no reset or length, says nothing, and the instant stands). Resolved to no published pool, or filed before
-// refusals were resolved: every pool long enough to have held it did (refusedInstant `renewed`).
+// refusals were resolved: every pool long enough to have held it did (refusedInstant `renewed`). Never one no reading
+// measures (`unmetered`): the windows renewing say nothing of an admin's credit, and before 2026-12-03 one weekly window
+// opening after such a refusal ended it days ahead of the provider's instant.
 const renewedSince = (refusal: ProviderRefusal, usage: AccountUsage | undefined): boolean => {
     const { resetsAt } = refusal;
+    if (refusal.unmetered === true) {
+        return false;
+    }
     if (refusal.pool === undefined && refusal.poolUnpublished !== true) {
         return refusedInstant(refusal, usage) === "renewed";
     }
@@ -211,17 +216,19 @@ const renewedSince = (refusal: ProviderRefusal, usage: AccountUsage | undefined)
  * answers it there (2026-11-08: one Google account reading room answered every nameless refusal for all 31, within
  * seconds of each, so a refused model read 0% and then 100% again while every turn on it was refused). Over once the
  * instant it named has passed (or, where it named none, the reset of the pool it was refused in, stamped as it was filed:
- * refusedPoolReset, unless this account was read since and a reading outranks a stamp: 2026-10-21). Where it is known to
- * be this account's (it named it, or the provider has no other), the provider's own instant outranks a usage endpoint
- * that kept showing room while it refused, so it stands until then, unless a reading since shows that pool renewed
- * early (renewedSince); else this account's reading of the refused pool
+ * refusedPoolReset, unless this account was read since and a reading outranks a stamp: 2026-10-21, though only one that
+ * measures the pool the refused model spends, since one naming no such pool says nothing of it: 2026-12-03). Where it
+ * is known to be this account's (it named it, or the provider has no other), the provider's own instant outranks a
+ * usage endpoint that kept showing room while it refused, so it stands until then, unless a reading since shows that
+ * pool renewed early (renewedSince); else this account's reading of the refused pool
  * since it answers it. A nameless one is one account saying no and nothing saying which, so on each account it is only
  * that account's own reading that answers it, whatever kind of allowance or instant it named: held to its instant, one
  * team account's refusal held every Codex account spent for a day, the free ones reading 0% used (2026-10-19).
  */
 const verdictOn = (refusal: ProviderRefusal, facts: ServiceFacts, accounts: number, now: number): "standing" | "answered" => {
     const over = refusal.resetsAt ?? refusal.poolResetsAt;
-    const readSince = over !== undefined && (facts.usage?.measuredAt ?? 0) > over * 1000;
+    const measures = bindingWindow(facts.usage, refusal.model === undefined ? undefined : { id: refusal.model }) !== undefined;
+    const readSince = over !== undefined && measures && (facts.usage?.measuredAt ?? 0) > over * 1000;
     if (refusal.kind === "limit" && over !== undefined && over * 1000 <= now && (refusal.resetsAt !== undefined || !readSince)) {
         return "answered";
     }

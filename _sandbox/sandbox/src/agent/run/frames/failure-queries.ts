@@ -26,16 +26,24 @@ export const recordQueries = (services: Services, openedAt?: number): RecordQuer
         return (await services.cliProxy.accounts())[keyed.data].flatMap((account) => (account.cooling?.verify === undefined ? [] : [account.label]));
     },
     memoryDeath: (conversationId, turn, now) => memoryDeathOf(services, conversationId, turn, now),
-    // The latest of the two since the request began is what the loop was handed last: a request that met one spent account
-    // and then three throttling ones ended on the throttle, and one whose last account was spent ended on that.
+    // The latest of the three since the request began is what the loop was handed last (translator-gateway.ts roundEnd):
+    // a refusal filed under its account, a throttle handed back, or the translator's bench handed back. A tie goes to the
+    // throttle, then the filing: a round that filed a spent probe and then handed back a throttle did both at once.
     gatewayRefused: (provider, model) => {
-        const since = (at: number | undefined): at is number => at !== undefined && openedAt !== undefined && at >= openedAt;
-        const spent = services.translatorGateway.attributedAt(provider, model);
-        const throttled = services.translatorGateway.throttledAt(provider, model);
-        if (since(throttled) && (!since(spent) || throttled >= spent)) {
-            return "throttled";
+        const { translatorGateway } = services;
+        const seen = [
+            ["throttled", translatorGateway.throttledAt(provider, model)],
+            ["spent", translatorGateway.attributedAt(provider, model)],
+            ["benched", translatorGateway.benchedAt(provider, model)],
+        ] as const;
+        let latest: (typeof seen)[number] | undefined;
+        for (const entry of seen) {
+            const at = entry[1];
+            if (at !== undefined && openedAt !== undefined && at >= openedAt && (latest?.[1] === undefined || at > latest[1])) {
+                latest = entry;
+            }
         }
-        return since(spent) ? "spent" : undefined;
+        return latest?.[0];
     },
 });
 

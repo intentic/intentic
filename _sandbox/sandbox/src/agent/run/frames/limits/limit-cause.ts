@@ -20,7 +20,8 @@ import { withClause } from "../frame-clause.js";
      usage-limit prefixes, "usage limit", "quota exceeded"), an admin's credit or a key out of credit (each its own case
      besides), or a reset it names further out than a retry (RETRY_HORIZON_S): these outrank everything below;
    - the translator gateway's verdict on a routed turn, which read every account's own answer (translator-gateway.ts
-     causeOf): a throttle it handed back is a throttle, whatever the loop guessed;
+     outcomeOf): a throttle it handed back is a throttle, whatever the loop guessed; the translator's bench it handed back
+     decides nothing here, whatever else does;
    - a structured signal that the allowance ran out (Codex's `usageLimitExceeded`, OpenCode's `provider.quota`, Cursor's
      `usage_limit`, Muse's typed quota, the sandbox's own records calling every account spent), the gateway's `spent`, or
      an instant to ask again the provider named past the retry horizon (a Retry-After, the Claude CLI's delay on a
@@ -72,7 +73,7 @@ const pastRetryHorizon = (at: number | undefined, now: number): boolean => at !=
 /**
  * Whether a provider's own words say an allowance is spent: the phrasebook's words for it, an admin's credit, or a reset
  * named further out than a retry (read in a JSON body's message too). The gateway reads a routed refusal by the same
- * words (translator-gateway.ts causeOf).
+ * words (translator-gateway.ts outcomeOf).
  */
 export const saysSpent = (said: string, now: number = Date.now()): boolean =>
     mentionsSpentAllowance(said) || isAdminGrantedAllowanceText(said) || pastRetryHorizon(namedReset(readableProviderText(said), now) ?? namedReset(said, now), now);

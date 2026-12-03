@@ -408,11 +408,11 @@ describe("a spent allowance", () => {
     describe("after the translator gateway filed the refusal under its account", () => {
         const quota: ErrorFrame = { ...limit, message: "Individual quota reached. Please upgrade your subscription to increase your limits." };
         const routed = context({ provider: "gemini", model: "gemini-3.8-flash-high", account: undefined, attribution: {}, limitReset: 1_900_000_000 });
-        const filedByGateway = (filed: boolean | "throttled", asked: unknown[][] = []): FailureQueries => ({
+        const filedByGateway = (filed: boolean | "throttled" | "benched", asked: unknown[][] = []): FailureQueries => ({
             ...answering({ way }),
             gatewayRefused: (provider, model) => {
                 asked.push([provider, model]);
-                return filed === "throttled" ? filed : filed ? "spent" : undefined;
+                return filed === "throttled" || filed === "benched" ? filed : filed ? "spent" : undefined;
             },
         });
 
@@ -422,6 +422,16 @@ describe("a spent allowance", () => {
             expect(asked).toStrictEqual([["gemini", "gemini-3.8-flash-high"]]);
             expect(plan.writes).toStrictEqual([{ kind: "headroom-refresh", options: { scope: { providers: ["gemini"] }, maxAgeMs: 0 } }]);
             expect(plan.held).toMatchObject({ reason: "limit", reopensAt: 1_900_000_000 });
+        });
+
+        // The loop was handed the translator's bench, every account asked resting there: the bench is on each account's
+        // row already (TranslatorAccount.cooldowns), so a copy under no account would only hold every other one with it.
+        test("one that ended on the translator's bench files nothing under no account, only the re-read, and still holds", async () => {
+            const bench: ErrorFrame = { ...limit, message: 'API Error: 429 {"error":{"code":"model_cooldown","message":"All credentials are cooling down","reset_seconds":1800}}' };
+            const plan = await classifyFailure(bench, routed, filedByGateway("benched"));
+            expect(plan.writes).toStrictEqual([{ kind: "headroom-refresh", options: { scope: { providers: ["gemini"] }, maxAgeMs: 0 } }]);
+            expect(plan.frame.code).toBe("rate_limit");
+            expect(plan.held).toMatchObject({ reason: "limit" });
         });
 
         test("one the gateway did not file is filed under no account, as before", async () => {

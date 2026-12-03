@@ -1,10 +1,12 @@
 import {
+    isAdminGrantedAllowanceText,
     isAuthFailureText,
     isContextOverflowText,
     isDeclinedAnswer,
     isEntitlementRefusalText,
     isFailureSentence,
     isModelRefusalText,
+    isRateLimited,
     isSelfIdentityAnswer,
     isToolCallStandIn,
     isRequestParameterRefusalText,
@@ -58,6 +60,16 @@ test("reads a spent quota in its vendors' shapes, and no other mention of a quot
     }
 });
 
+// A quota that says when it resets says how long it is out, and a few seconds is a throttle's retry, not a spent plan
+// (limit-cause.ts reads the instant): Google's countdown to its next request read as spent by the word "quota" alone.
+test("leaves a quota's countdown to its instant, still a rate limit, and reads a quota's reset with none as spent", () => {
+    const countdown = "You have exhausted your capacity on this model. Your quota will reset after 3s.";
+    expect(mentionsSpentAllowance(countdown)).toBe(false);
+    expect(mentionsSpentAllowance("Your quota resets in 30s.")).toBe(false);
+    expect(isRateLimited(countdown)).toBe(true);
+    expect(mentionsSpentAllowance("Your quota will reset when the current 5-hour window ends.")).toBe(true);
+});
+
 // A dead credential says nothing about an allowance; it must still read as a reconnect.
 test("does not read a revoked token as a spent allowance", () => {
     expect(mentionsSpentAllowance("Failed to authenticate. API Error: 401 OAuth access token has been revoked")).toBe(false);
@@ -86,6 +98,21 @@ test("does not read a spent plan or a revoked token as a revoked seat", () => {
     expect(isEntitlementRefusalText(KIMI_403)).toBe(false);
     expect(isEntitlementRefusalText("Failed to authenticate. API Error: 401 OAuth access token has been revoked")).toBe(false);
     expect(isEntitlementRefusalText("Sure — I've updated the config and the tests pass.")).toBe(false);
+});
+
+// The Codex CLI's words for a workspace's own cap (0.172, the RateLimitReachedType copy of protocol/src/error.rs): a
+// spend cap or credits only the workspace's owner raises, which none of the windows a Codex reading shows measures.
+// Read as a window, the next reading with room answered the refusal and the account was handed the next turn.
+test("reads a Codex workspace's spend cap and credits as an allowance an admin grants, and its team window as none", () => {
+    for (const capped of [
+        "You hit your spend cap set by the owner of your workspace. Ask an owner to increase your spend cap to continue.",
+        "You hit your spend cap set in your workspace. Increase your spend cap to continue.",
+        "Your workspace is out of credits. Add credits to continue.",
+        "Your workspace is out of credits. Ask your workspace owner to refill in order to continue.",
+    ]) {
+        expect(isAdminGrantedAllowanceText(capped), capped).toBe(true);
+    }
+    expect(isAdminGrantedAllowanceText("You’ve hit your usage limit. To get more access now, send a request to your admin or try again at 5:46 PM.")).toBe(false);
 });
 
 // A healthy model asking for more context passed every predicate above, so it got written down as the session's name

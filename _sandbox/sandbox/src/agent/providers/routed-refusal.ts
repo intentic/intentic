@@ -5,6 +5,13 @@ import { parseJsonOr } from "@intentic/base/json";
 // forever) from a real outage; the harness sees both as a bare 5xx and retries either way. Reads the response body as
 // text, since the SDK's own classification discards it, and probes the endpoint for the vendor's actual sentence.
 
+// The plan doesn't include this model, in the vendors' own wording: ChatGPT's `model_not_found` ("The 'gpt-6.1-terra'
+// model is not supported when using Codex with a ChatGPT account."), Kimi's "Your current subscription does not have
+// access to kimi-for-coding-highspeed. Upgrade to higher-tier Kimi Code plans.". Read in lower case. The translator
+// gateway reads the same words as one account's plan, and asks the next (translator-gateway.ts outcomeOf).
+// allow(dependency-text): ChatGPT's and Kimi's own refusals as the translator relays them; an unseen wording is handed on.
+const PLAN_LACKS_MODEL = ["model_not_found", "does not have access", "upgrade to higher-tier"] as const;
+
 // Markers for refusals that won't clear on retry; each names the credential or model, not the moment.
 const TERMINAL_REFUSALS = [
     // The proxy disabled the only credential that could serve this model; the upstream's words follow.
@@ -13,14 +20,20 @@ const TERMINAL_REFUSALS = [
     // The upstream's own refusal, seen on the first call before the proxy files the credential away.
     "authentication_error",
     "authentication_failed",
-    // The plan doesn't include this model, in the vendors' own wording.
-    "does not have access",
+    ...PLAN_LACKS_MODEL,
     "not have access to",
-    "upgrade to higher-tier",
     // The route exists but the model behind it doesn't; no retry fixes that.
     "unknown provider for model",
-    "model_not_found",
 ] as const;
+
+/**
+ * Whether a refusal says the plan of the credential that gave it lacks the model, in any vendor's words for it, and not
+ * a transport or capacity failure the proxy wrapped in the same envelope (transientUpstream).
+ */
+export const planLacksModel = (body: string): boolean => {
+    const haystack = body.toLowerCase();
+    return PLAN_LACKS_MODEL.some((marker) => haystack.includes(marker)) && !transientUpstream(body);
+};
 
 // The sentence to show the user, or undefined if a retry might still outlast this. Reads the body as text, not a fixed
 // shape, since the wrapping around the vendor's sentence changes across releases.

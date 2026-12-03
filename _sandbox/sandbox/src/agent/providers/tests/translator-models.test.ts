@@ -53,6 +53,29 @@ test("an old list is still handed out while the next is read, and the next read 
     expect(asked).toEqual(["team", "team"]);
 });
 
+// The translator restarts under the daemon (a version swap, a crash the supervisor answers), and a list read while it is
+// down reads as nothing. Taken for the credential's list, it dropped every plan's limits for the next ten minutes: a
+// Free sign-in read as running Sol again, and every Sol request was placed on it first to be turned away.
+test("a re-read that fails keeps the list already held, and the next read tries again", async () => {
+    let clock = 0;
+    const lists = new Map<string, readonly string[] | Error>([["free", ["gpt-6-luna"]]]);
+    const { asked, read } = reader(lists);
+    const models = createCredentialModels({ read, now: () => clock });
+    await models.of(["free"]);
+
+    lists.set("free", new Error("translator restarting"));
+    models.recheck("free");
+    await settled();
+    expect(await models.of(["free"])).toEqual(new Map([["free", ["gpt-6-luna"]]]));
+
+    lists.set("free", ["gpt-6-luna", "gpt-6.2-sol"]);
+    clock = 11 * MINUTE;
+    await models.of(["free"]);
+    await settled();
+    expect(await models.of(["free"])).toEqual(new Map([["free", ["gpt-6-luna", "gpt-6.2-sol"]]]));
+    expect(asked).toEqual(["free", "free", "free"]);
+});
+
 test("a recheck reads the credential again at once", async () => {
     const lists = new Map<string, readonly string[]>([["free", ["gpt-6-luna"]]]);
     const { asked, read } = reader(lists);

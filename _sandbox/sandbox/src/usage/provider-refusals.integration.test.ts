@@ -193,6 +193,19 @@ test("forgets a refusal no reading can answer after two hours where it named no 
     expect(Object.keys(await store.onFile()).sort()).toEqual(["claude", "cursor"]);
 });
 
+// A month is the longest cycle a plan sells (reset-sentences.ts), and a billing cycle's refusal names its reset weeks
+// out: Cursor's "for this billing cycle", a Codex monthly credit. Forgotten after a week, the account read ready again
+// with weeks of its cycle left, and the next turn placed on it was refused to learn it again; on a plan that publishes no
+// reading, the refusal is the only thing that knows.
+test("keeps a spent allowance until the reset it named, when that is further out than a week", async () => {
+    const { store } = tempStore();
+    const at = Date.now() - 8 * DAY;
+    const resetsAt = Math.ceil((at + 20 * DAY) / 1000);
+    await store.record("cursor", refusal({ account: "a", model: "claude-opus-5-5", resetsAt, at }));
+    await store.record("codex", refusal({ account: "b", resetsAt: Math.ceil((at + 2 * DAY) / 1000), at }));
+    expect(Object.keys(await store.onFile())).toEqual(["cursor"]);
+});
+
 // Which account a picker skips changes with each write: each recorded and settled refusal is a line somebody can read.
 test("logs each refusal recorded, and a settle only when one was on file", async () => {
     const path = join(mkdtempSync(join(tmpdir(), "provider-refusals-")), "history", "provider-refusals.json");

@@ -232,6 +232,12 @@ export const coldTarget = async <R extends JudgedAccount>(services: PlaceDeps, p
    revoked sign-in or a lost seat is never asked: no window reopening lifts those. */
 const SPENT_PROBES = 2;
 
+/** A routed request's pin order in its two parts: the accounts that can serve, best first, and the spent ones probed after them. */
+export interface PinGroups {
+    readonly serving: readonly string[];
+    readonly probes: readonly string[];
+}
+
 /**
  * The accounts of a routed provider a request for `model` may be pinned to, in the order they are asked: those the
  * verdict says can serve it (ready, or nothing known against them) best first by the one rule every pick follows, then at
@@ -244,6 +250,20 @@ export const pinOrder = async (
     model: string | undefined,
     pinnable: (account: string) => boolean = () => true,
 ): Promise<readonly string[]> => {
+    const { serving, probes } = await pinGroups(services, provider, model, pinnable);
+    return [...serving, ...probes];
+};
+
+/**
+ * The same order as its two parts (pinOrder), for the gateway, which reorders within each part (an account resting from
+ * a throttle goes behind the others there) and never moves a spent probe ahead of an account that can serve.
+ */
+export const pinGroups = async (
+    services: ServiceabilityDeps,
+    provider: AgentProvider,
+    model: string | undefined,
+    pinnable: (account: string) => boolean = () => true,
+): Promise<PinGroups> => {
     const [rows, onFile] = await Promise.all([serviceabilities(services, provider, modelRef(model)), services.providerRefusals.onFile()]);
     const left = rows.filter((row) => (row.state.kind === "ready" || row.state.kind === "unknown") && pinnable(row.id));
     const ranked: string[] = [];
@@ -258,5 +278,5 @@ export const pinOrder = async (
         .filter((row) => row.state.kind === "spent" && pinnable(row.id))
         .toSorted((one, other) => refusedAt(one.id) - refusedAt(other.id))
         .map((row) => row.id);
-    return [...ranked, ...probes.slice(0, SPENT_PROBES)];
+    return { serving: ranked, probes: probes.slice(0, SPENT_PROBES) };
 };

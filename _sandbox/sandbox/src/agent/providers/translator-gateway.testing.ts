@@ -11,5 +11,6 @@ export const translatorGatewayFake = (): TranslatorGateway =>
     unstubbed<TranslatorGateway>("translatorGateway", {
         attributedAt: () => undefined,
         throttledAt: () => undefined,
+        benchedAt: () => undefined,
         baseUrlFor: async (provider) => testGatewayBase(provider),
     });

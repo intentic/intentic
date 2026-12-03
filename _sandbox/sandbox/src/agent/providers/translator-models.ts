@@ -7,7 +7,7 @@
 
    A list changes only with the plan or the translator's catalog, while the rows are read on every pick, so each list is
    kept and handed out as held, and re-read in the background once it is older than MAX_AGE_MS. Only a credential never
-   read waits on the translator. An empty or failed read is no list: it judges nothing.
+   read waits on the translator. An empty or failed read is no list: it judges nothing, and replaces no list held.
 
    THE TRANSLATOR'S LISTS ARE ITS OWN TABLE OF WHAT EACH PLAN INCLUDES, NOT THE PROVIDER'S, and the two disagree. On
    2026-11-20 CLIProxyAPI 8.0.79 listed GPT-6.1-Terra and GPT-6 Chat Thinking for both ChatGPT Free sign-ins, ChatGPT
@@ -95,6 +95,8 @@ export const createCredentialModels = (params: {
         );
 
     // The bare ids only: every model is listed a second time under the credential's own prefix, which names nothing new.
+    // A read that finds nothing keeps the list already held: the translator answers nothing while it restarts, and taken
+    // as the list, that dropped every plan's limits until the next read ten minutes on.
     const load = (name: string): Promise<Held> => {
         const running = reading.get(name);
         if (running !== undefined) {
@@ -106,7 +108,7 @@ export const createCredentialModels = (params: {
             .catch(() => [])
             .then((ids) => {
                 const bare = ids.filter((id) => !PINNED_MODEL_ID.test(id));
-                const entry: Held = { at: now(), models: bare.length === 0 ? undefined : bare };
+                const entry: Held = { at: now(), models: bare.length === 0 ? held.get(name)?.models : bare };
                 held.set(name, entry);
                 return entry;
             })

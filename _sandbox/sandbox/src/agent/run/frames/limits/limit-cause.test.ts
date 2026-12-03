@@ -32,6 +32,18 @@ describe("the provider's own words", () => {
         expect(saysSpent("Rate limited. Resets in 30s.", NOW)).toBe(false);
     });
 
+    // A quota's reset was read as spent by the word "quota" alone, whatever instant it named: Google's countdown of a few
+    // seconds to its next request filed each account that gave it spent, the 2026-11-14 flip again.
+    test("naming a quota's reset are judged by the instant, like any reset, in the gateway's raw body too", () => {
+        const body = (countdown: string) =>
+            `{"error":{"code":429,"message":"You have exhausted your capacity on this model. Your quota will reset after ${countdown}.","status":"RESOURCE_EXHAUSTED"}}`;
+        expect(saysSpent(body("0s"), NOW)).toBe(false);
+        expect(saysSpent(body("3h20m35s"), NOW)).toBe(true);
+        expect(saysSpent("Your quota resets in 30s.", NOW)).toBe(false);
+        // With no instant, a quota's reset still says the allowance ran out (Kimi's, besides its "usage limit").
+        expect(saysSpent("Your quota will reset when the current 5-hour window ends.", NOW)).toBe(true);
+    });
+
     test("for a key out of credit are no throttle either: a wall of their own, which no wait lifts", () => {
         expect(limitCause({ said: "402 Insufficient Balance", now: NOW })).toBe("spent");
     });

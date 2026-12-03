@@ -114,9 +114,10 @@ export interface FailureQueries {
     // Whether memory killed a runtime that died under a conversation's turn (memory-death.ts); absent, every death is a stop.
     readonly memoryDeath?: (conversationId: string, turn: RoutedTurn, now: number) => Promise<MemoryDeath | undefined>;
     // What the daemon's translator gateway made of this routed model's refusals since the request began
-    // (translator-gateway.ts causeOf): `spent`, filed under the account that gave it; `throttled`, handed back with nothing
-    // filed, since no account's allowance was in question; undefined, it saw neither.
-    readonly gatewayRefused?: (provider: AgentProvider, model: string) => "spent" | "throttled" | undefined;
+    // (translator-gateway.ts roundEnd): `spent`, filed under the account that gave it; `throttled`, handed back with nothing
+    // filed, since no account's allowance was in question; `benched`, the translator's own bench handed back, every account
+    // asked resting there, which each account's row carries already; undefined, it saw none of them.
+    readonly gatewayRefused?: (provider: AgentProvider, model: string) => "spent" | "throttled" | "benched" | undefined;
 }
 
 // A record a classification files; the turn performs each fire-and-forget, with its own named failure line.
@@ -204,9 +205,12 @@ const refusalWrites = (event: ErrorFrame, context: FailureContext, reopening: Re
         ...opt("unmetered", kind === "limit" && isAdminGrantedAllowanceText(event.message) ? true : undefined),
     };
     const reread: FailureWrite = { kind: "headroom-refresh", options: { scope: { providers: [provider], ...opt("account", account) }, maxAgeMs: 0 } };
-    // The gateway filed this spent allowance already, under the account that gave it: the re-read is all that is owed. A
-    // throttle it handed back never gets here: it is an outage by then (throttleAsOutage).
-    if (kind === "limit" && model !== undefined && routedTurn(provider, context.turn.harness) && gateway?.(provider, model) === "spent") {
+    // The gateway filed this spent allowance already, under the account that gave it, or handed back the translator's
+    // bench, which each benched account's row carries (TranslatorAccount.cooldowns): the re-read is all that is owed. A
+    // copy under no account would stand over every account of the provider, the ones with room included, until each was
+    // re-read. A throttle it handed back never gets here: it is an outage by then (throttleAsOutage).
+    const verdict = kind === "limit" && model !== undefined && routedTurn(provider, context.turn.harness) ? gateway?.(provider, model) : undefined;
+    if (verdict === "spent" || verdict === "benched") {
         return [reread];
     }
     return [{ kind: "provider-refusal", provider, refusal }, reread];

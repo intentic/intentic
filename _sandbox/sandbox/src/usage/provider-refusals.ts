@@ -67,8 +67,11 @@ export interface ProviderRefusalStore {
 }
 
 const HOUR_MS = 60 * 60_000;
-// A week, the longest pool cycle any provider sells: past it a refusal's window has certainly reopened or its credential
-// churned, so a stale one is worse than nothing.
+// A week, the longest pool cycle a usage reading measures: past it a refusal naming no later reset has certainly
+// reopened or its credential churned, so a stale one is worse than nothing. One that named its reset further out (a
+// billing cycle's, Cursor's "for this billing cycle", a Codex monthly credit) is believed until then: forgotten after a
+// week, the account read ready with weeks of its cycle left, and the next turn on it was refused to learn it again. The
+// reset itself is never believed past a month (reset-sentences.ts LONGEST_SECONDS).
 const WEEK_MS = 7 * 24 * HOUR_MS;
 // An account refused outright, or a plan marked spent by hand: a role or a seat is switched back on by a person, not by
 // a window reopening, and two hours of belief let a whole fan-out be placed on the refused account again (2026-10-17).
@@ -87,7 +90,11 @@ const horizon = (provider: string, refusal: ProviderRefusal): number => {
     }
     // SAFETY: a provider id is a string on the wire and in this file; reportsPlanLimits only tests membership.
     const unread = refusal.unmetered === true || !reportsPlanLimits(provider as AgentProvider);
-    return refusal.kind === "limit" && refusal.resetsAt === undefined && unread ? OBSERVED_FOR_MS : WEEK_MS;
+    if (refusal.kind === "limit" && refusal.resetsAt === undefined) {
+        return unread ? OBSERVED_FOR_MS : WEEK_MS;
+    }
+    const named = refusal.kind === "limit" && refusal.resetsAt !== undefined ? refusal.resetsAt * 1000 - refusal.at : 0;
+    return Math.max(WEEK_MS, named);
 };
 
 // The scope a refusal is the latest of: its provider, kind, account and model. A provider's name never holds a colon,

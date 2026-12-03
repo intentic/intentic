@@ -26,11 +26,16 @@ const UNIT_SECONDS = new Map([
     ["s", 1],
 ]);
 
-// "166h40m39s", "2h 5m", "3 days", "45 minutes", "1d 2h": a run of counted units after "reset(s) in". A unit ends where
-// its word does: unbounded, "resets in 1 month" read as one minute and booked a re-run sixty seconds out.
-// allow(dependency-text): the vendors' own wording (Google's "Resets in 166h40m39s.", Anthropic's "resets in 3h").
+// "166h40m39s", "2h 5m", "3 days", "45 minutes", "1d 2h": a run of counted units after "reset(s) in", or "will reset
+// after". A unit ends where its word does: unbounded, "resets in 1 month" read as one minute and booked a re-run sixty
+// seconds out. Unread, Google's "will reset after" filed a pool hours from reopening with no reset, and left a throttle's
+// few seconds to the word "quota", which read them as spent (failure-sentences.ts SPENT_QUOTA). A bare "reset after" is
+// not read: Kimi's "(reset after 52s)" rides beside its own "Your quota will reset when the current 5-hour window ends",
+// and the one met here came with that window two and a half hours from reopening (2026-11-28).
+// allow(dependency-text): the vendors' own wording (Google's "Resets in 166h40m39s." and "Your quota will reset after
+// 3h20m35s.", Anthropic's "resets in 3h"); an unread countdown names no reset, as before.
 const RESETS_IN =
-    /\bresets?\s+in\s+((?:\d+(?:\.\d+)?\s*(?:d(?:ays?)?|h(?:(?:ou)?rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)(?![a-z])[\s,]*(?:and\s+)?)+)/i;
+    /\b(?:resets?\s+in|will\s+reset\s+after)\s+((?:\d+(?:\.\d+)?\s*(?:d(?:ays?)?|h(?:(?:ou)?rs?)?|m(?:in(?:ute)?s?)?|s(?:ec(?:ond)?s?)?)(?![a-z])[\s,]*(?:and\s+)?)+)/i;
 const COUNTED = /(\d+(?:\.\d+)?)\s*([dhms])/gi;
 
 /* "try again at 5:46 PM", "try again at 17:46", "resets at 9am": a time of day, on the wall clock of the machine the
