@@ -36,13 +36,14 @@
         },
         {
             "name": "os",
-            "description": "Intentic OS built from this checkout in a VM on the computer: the desktop app's .rpm and ic are built here, both editions on the computer, then it boots; a changed build starts the VM afresh. The app's page is still app.intentic.dev. Needs /dev/kvm and Docker.",
+            "description": "Intentic OS built from this checkout in a VM on the computer: the app's .rpm, ic and the editor are built here, both editions on the computer; the app opens the checkout's editor (served as app.intentic.dev, real API). A changed build starts the VM afresh. Needs /dev/kvm and Docker.",
             "device": "z440",
-            "build": "bash _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only",
+            "build": "bash _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only && pnpm turbo run build --filter=@intentic/web",
             "artifact": {
                 "view-run.sh": "_hosts/os-image/view-run.sh",
                 "view.sh": "_hosts/os-image/view.sh",
                 "view-qmp.py": "_hosts/os-image/view-qmp.py",
+                "view-web.py": "_hosts/os-image/view-web.py",
                 "disk.sh": "_hosts/os-image/disk.sh",
                 "build.sh": "_hosts/os-image/build.sh",
                 "Containerfile": "_hosts/os-image/Containerfile",
@@ -50,7 +51,8 @@
                 "rootfs": "_hosts/os-image/rootfs",
                 "desktop/rootfs": "_hosts/os-image/desktop/rootfs",
                 "ic": "_editor/desktop-app/src-tauri/binaries/intentic-ic-x86_64-unknown-linux-gnu",
-                "app.rpm": "_editor/desktop-app/dist-bin/Intentic-0.0.0-x86_64.rpm"
+                "app.rpm": "_editor/desktop-app/dist-bin/Intentic-0.0.0-x86_64.rpm",
+                "web": "_editor/web/dist"
             },
             "program": "view-run.sh",
             "stopGraceSeconds": 120

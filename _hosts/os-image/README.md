@@ -183,9 +183,13 @@ bash _hosts/os-image/view.sh down
   (`build-desktop.sh 0.0.0 --linux-only`), carries them to a computer (z440 unless another is picked) with
   [view-run.sh](view-run.sh), view.sh, build.sh, disk.sh and the image's own files, and there build.sh makes both
   editions under local tags (`localhost/intentic-os-view/os-desktop:checkout`, channel `checkout`, never pushed) and
-  `view.sh up --image` boots them. So the session, the app and `ic` are the checkout's; the page the app opens is still
-  app.intentic.dev, which only a release moves. A build that changed the image makes the disk again, so the VM starts
-  afresh and asks to be paired again. `os-stable` carries the scripts alone and boots the published `:stable`. Either
+  `view.sh up --image` boots them. So the session, the app and `ic` are the checkout's, and so is the editor the app
+  opens: the build also carries `_editor/web/dist`, which `view.sh up --web` serves from the runner as
+  `https://app.intentic.dev` ([view-web.py](view-web.py), under a certificate from a CA of its own kept in
+  `web-tls/` beside the disk), and `view.sh pin-web` makes the guest resolve that name to the runner (`10.0.2.2`) and
+  trust that CA, then restarts the app. The page's origin is the one the platform's API admits, and every call still
+  goes to the real `api.intentic.dev`, so signing in works as it does on the released editor. A build that changed the
+  image makes the disk again, so the VM starts afresh and asks to be paired again. `os-stable` carries the scripts alone and boots the published `:stable`. Either
   way the run's log follows the VM's serial console, and Stop powers it off with `view.sh down`. The boot ends on the serial
   getty's `login:` prompt, which takes no login (the image has no passwords, and the log takes no typing), so the run
   adds a line after it pointing to Devices. Its disk and overlay stay in

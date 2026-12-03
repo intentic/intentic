@@ -6,8 +6,10 @@
 # FROM THE CHECKOUT (`os`): the target's build made the desktop app's .rpm and `ic` in the sandbox from the checkout,
 # and the run carried them here beside the image's own files (the Containerfiles, rootfs, build.sh, disk.sh). This
 # builds both editions from them with build.sh on this computer's engine, under local tags no registry holds, and boots
-# that: the session, the app and `ic` are the checkout's. The page the app opens is still app.intentic.dev, which only
-# a release moves. Without those files (`os-stable`) it boots view.sh's default, the published :stable.
+# that: the session, the app and `ic` are the checkout's. The editor the app opens is the checkout's too: its build,
+# carried as `web`, is served to the VM as https://app.intentic.dev (view.sh --web, view-web.py), the one origin the
+# platform's API admits, while every call still goes to the real api.intentic.dev. Without those files (`os-stable`) it
+# boots view.sh's default, the published :stable, on the released editor.
 #
 # The VM's disk and overlay stay in OS_VIEW_OUT (default ~/.local/state/intentic-os-view), outside the run's own folder,
 # which each new build replaces: a fresh folder would make the disk again (minutes) and lose what was done in the VM.
@@ -47,6 +49,9 @@ if [ -f "$HERE/app.rpm" ] && [ -f "$HERE/ic" ] && [ -f "$HERE/Containerfile.desk
     done
     set -- --image "$CHECKOUT_DESKTOP" "$@"
 fi
+# The checkout's editor (`_editor/web/dist`), carried as `web`: served to the VM as app.intentic.dev, so the app opens it
+# rather than the released one (view.sh --web, pin-web).
+[ -s "$HERE/web/index.html" ] && set -- --web "$HERE/web" "$@"
 
 # A Stop is a SIGTERM (forced once the target's stopGraceSeconds pass): power the VM off, so its overlay is consistent.
 stopping=0
@@ -61,6 +66,10 @@ shut_down() {
 trap shut_down TERM INT HUP
 
 view up "$@" || exit 1
+if [ -s "$HERE/web/index.html" ]; then
+    echo "view-run: pointing the VM's app.intentic.dev at the checkout's editor once it answers SSH"
+    view pin-web || echo "view-run: the VM's app opens the released editor (app.intentic.dev) instead"
+fi
 echo "view-run: its screen is this computer's screen in the editor (Devices); this log follows its serial console"
 tail -n +1 -F "$OUT/serial.log" 2>/dev/null &
 # Polled with an interruptible sleep, so a Stop's trap runs at once rather than after the sleep.
