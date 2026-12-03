@@ -65,6 +65,35 @@ const readyHealth = async (url: string): Promise<HealthReading> => {
     throw new Error(`the sandbox daemon (${COMPAT_IMAGE}) at ${url} never finished booting in ${READY_MS / 1000}s`);
 };
 
+// The extension backend host starts after boot reports ready, and until it is up the daemon answers every /x/<id> call
+// 503 "extension backends are <state>", its retry cue. On a two-core runner that took past the first pages (run
+// 47147175404: product-health's snapshot answered 503 on three of four), so it is waited for here as boot is. Probed
+// at an id nothing installs: the proxy answers the host's state before it looks at the id, and anything but that 503
+// means the host took the call. A host that never comes up is left for the spec to report on the pages that call it.
+const BACKEND_DOWN = /"error":"(extension backends are [^"]*)"/u;
+// The host's state while it is down, or undefined once it took the call. An unreachable daemon reads as down.
+const backendDown = async (url: string): Promise<string | undefined> => {
+    try {
+        const response = await fetch(`${url}/x/compat.probe/health`, { signal: AbortSignal.timeout(3_000) });
+        return response.status === 503 ? BACKEND_DOWN.exec(await response.text())?.[1] : undefined;
+    } catch (error) {
+        return `unreachable: ${String(error)}`;
+    }
+};
+const backendsUp = async (url: string): Promise<void> => {
+    const deadline = Date.now() + READY_MS;
+    let state = `unknown`;
+    while (Date.now() < deadline) {
+        const down = await backendDown(url);
+        if (down === undefined) {
+            return;
+        }
+        state = down;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    process.stdout.write(`compatibility tier: extension backends still not up after ${READY_MS / 1000}s (${state}); the pages go ahead\n`);
+};
+
 export default async function globalSetup(): Promise<() => Promise<void>> {
     const stopStack = await bootSignInStack();
     let container: StartedTestContainer | undefined;
@@ -111,6 +140,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         }
         const url = `http://${container.getHost()}:${container.getMappedPort(8787)}`;
         const health = await readyHealth(url);
+        await backendsUp(url);
         // A daemon from before /health named its build is called by its image instead.
         const daemon: DaemonUnderTest = { url, connectToken, version: health.build?.version ?? COMPAT_IMAGE };
         announceDaemon(daemon);

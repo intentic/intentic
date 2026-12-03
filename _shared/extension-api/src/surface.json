@@ -30570,7 +30570,7 @@
                     "WorkspaceModulesSchema",
                     "isScratch"
                 ],
-                "schemas": "f92c3314c94de871408cad65830fb65a8f3f9c63f835fae8a77a615803f7903b"
+                "schemas": "6225675747ee2252874554c9678f19ea08d08026b442810653f4e5598ee3b5d6"
             },
             "@intentic/sandbox-contract/schemas/git/git-history": {
                 "exports": [

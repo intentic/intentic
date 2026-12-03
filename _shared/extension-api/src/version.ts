@@ -204,4 +204,7 @@
 // which now decide it sandbox-wide: `.../schemas/agent` changes a field's description and nothing else. No name, field
 // or type moves. The recorded surface's agent schemas digest moves. Its guardrail outcomes' description moves it again
 // (2026-12-03): `queue` now says the call waits as a need, and the owner's yes lets the same call run once.
+// 2.61.0 also says when a land's generated files are still being written (2026-12-03): `.../schemas/git/git` grows an
+// optional `deriving` on `GitChangesSchema`, beside `committing` and `discarding`. Additive: an optional field only. The
+// recorded surface's git schemas digest moves.
 export const extensionApiVersion = "2.61.0";
