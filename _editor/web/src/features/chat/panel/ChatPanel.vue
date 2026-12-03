@@ -40,7 +40,7 @@ import { useT } from "@intentic/ui/i18n";
 // docked/floating panels need their own strip regardless of device.
 // `bar` is the quick bar's presentation (ChatQuickBar): the focused chat's composer and nothing else, floating over the
 // page while the chat is tucked away. It implies no header and no transcript: the bar is a scratch pad, and the chat
-// out of its strip is where the turns are read.
+// out of its bookmark is where the turns are read.
 // `only` draws that one conversation and nothing else, whatever the shell's own chat holds or focuses: the master view's
 // one chat with a sandbox (models/home/homeChat.ts), which is not among the shell's tabs at all.
 const { tabs = true, bar = false, only } = defineProps<{ tabs?: boolean; bar?: boolean; only?: Conversation | undefined }>();

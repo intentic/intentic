@@ -27,7 +27,7 @@ import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { railBands, railRank, railPolicy, onRailOnlyByVisit } from "../workbench/views/registry";
 import ViewBadgeChip from "../workbench/views/ViewBadgeChip.vue";
 import { useVocabulary } from "../workbench/views/vocabulary";
-import { chatInSidePanel, chatTucked } from "../models/conversations/panel/chatPanelLayout";
+import { chatTucked } from "../models/conversations/panel/chatPanelLayout";
 import { useShellCommands } from "./commands/useShellCommands";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { useLayout } from "../workbench/window/useLayout";
@@ -49,7 +49,7 @@ import SidePanel from "./side/SidePanel.vue";
 import ChatQuickBar from "../features/chat/panel/ChatQuickBar.vue";
 import { registerCoreSideViews } from "./side/coreSideViews";
 import { setSplit, sideDocked } from "../workbench/side/sideTabs";
-import { besideChat, besideFills, sideColumnShown, sideShown, sideTucked, TUCKED_STRIP_PX } from "./side/sideLayout";
+import { besideChat, besideFills, sideColumnShown, sideShown, sideTucked, sideTuckedStrip, TUCKED_STRIP_PX } from "./side/sideLayout";
 import { type RailTile, useRailMemory } from "./rail/railMemory";
 import { type SectionTile, tileLabel, tileParts, useSectionTiles } from "./rail/sectionTiles";
 import { useRailSplit } from "./rail/railSplit";
@@ -252,10 +252,11 @@ const railStyle = railFrame();
 const shellEl = ref<HTMLElement>();
 // Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue).
 const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatWidth.value)));
-// Tucked, what was opened is only its strip: beside the chat, or the whole column while the chat lives elsewhere.
+// Tucked, what was opened is only its strip beside the open chat; at the window's edge it rides in the bookmark and takes
+// no width at all (sideLayout.ts `sideTuckedStrip`).
 const sideWidth = computed(() => {
     if (sideTucked.value) {
-        return chatInSidePanel.value ? chatColumn.value + TUCKED_STRIP_PX : TUCKED_STRIP_PX;
+        return sideTuckedStrip.value ? chatColumn.value + TUCKED_STRIP_PX : 0;
     }
     return besideChat.value && !besideFills.value ? chatColumn.value + layout.besideWidth.value : chatColumn.value;
 });

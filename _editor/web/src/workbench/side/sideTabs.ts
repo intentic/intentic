@@ -30,8 +30,9 @@ interface SideState {
     // Beside a side-docked chat, what was opened takes the whole middle; split, the section the rail picked stands beside
     // it again. Set by going to a section and by the reader; cleared with the last tab, so the next thing opened fills.
     readonly split: boolean;
-    // Tucked away by the reader into a strip of icons at the column's edge (SideTucked.vue), every body still mounted.
-    // Cleared by opening something beside, by a press on the strip, and with the last tab.
+    // Tucked away by the reader into its tabs' icons (SideTucked.vue): a strip beside the open chat, else in the bookmark on
+    // the window's edge (SideBookmark.vue), every body still mounted. Cleared by opening something beside, by a press on
+    // one of the icons, and with the last tab.
     readonly tucked: boolean;
 }
 
@@ -283,7 +284,7 @@ export const setSplit = (split: boolean): void => {
     }
 };
 
-// Tucks the tabs into the strip at the column's edge, or brings the column back. Nothing to tuck with no tab open.
+// Tucks the tabs into their icons, or brings the column back. Nothing to tuck with no tab open.
 export const setTucked = (tucked: boolean): void => {
     if (!tucked) {
         // Asked once a frame by a drag of the column's edge: only a change is written.
@@ -300,7 +301,7 @@ export const forgetInsistence = (): void => {
     insisted.value = false;
 };
 
-// A press on the tucked strip: that tab, with its column back.
+// A press on a tucked tab's icon: that tab, with its column back.
 export const revealTab = (id: string): void => {
     if (state.value.tabs.some((tab) => tab.id === id)) {
         reveal({ active: id });

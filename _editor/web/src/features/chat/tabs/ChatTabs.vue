@@ -62,7 +62,7 @@ const floatHint = computed(() => shortcutTip(floats.value ? t(`chat.words.dockCh
 const floatLabel = computed(() =>
     withShortcut(floats.value ? t(`chat.words.dockChatBack`) : t(`chat.words.moveChatIntoNewWindow`), `chat.toggleFloating`),
 );
-// Folds the chat into the strip at the window's edge (shell/side/ChatTucked.vue), as dragging its edge past half a pane does.
+// Folds the chat into the bookmark on the window's edge (shell/side/ChatTucked.vue), as dragging its edge past half a pane does.
 const tuckHint = computed((): Tip => ({ ...shortcutTip(t(`chat.chatTabs.tuckAway`), `chat.toggleTucked`), note: t(`chat.chatTabs.tuckAwayNote`) }));
 const tuckLabel = computed(() => withShortcut(t(`chat.chatTabs.tuckAway`), `chat.toggleTucked`));
 
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
     <!-- THE TITLE AND NOTHING ELSE, CENTRED, with the presses in the corner. Three columns: two equal sides keep the title on
          the bar's middle (a long one takes what the sides leave, and truncates), the left one bare background that drags
          the window on desktop (windowGesture.ts) and opens the bar's own menu on right-click. What other chats are doing
-         is the board's to say and the tucked strip's (ChatTucked.vue), not a count beside this one's name. -->
+         is the board's to say and the tucked chat's bookmark (ChatTucked.vue), not a count beside this one's name. -->
     <!-- `--chat-bar-side` is the corner's width, held by BOTH sides as their floor: a title too long for the middle then
          truncates between two equal sides instead of the empty one giving way and pushing it off centre. -->
     <!-- EXCEPT UNDER THE DESKTOP WINDOW'S BUTTONS (`data-window-corner`, WindowControls.vue), where the bar has given up
@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
             <Icon name="chevron-down" class="chat-tab-chevron shrink-0 text-2xs text-subtle" :class="{ 'rotate-180': listOpen }" />
         </button>
         <!-- The corner: who else is in this chat (only when someone is), a new chat, then the two ways out of the way
-             (folded into the strip, its own window). Past chats live in the switcher's sheet, not here. -->
+             (folded into the bookmark, its own window). Past chats live in the switcher's sheet, not here. -->
         <div class="flex items-center justify-end gap-1">
             <PresenceAvatars
                 v-if="active.session.value !== undefined"

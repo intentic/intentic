@@ -4,15 +4,22 @@ import { useT } from "@intentic/ui/i18n";
 import { type ComponentPublicInstance, useTemplateRef } from "vue";
 import type { SideStripItem } from "./SideStrip.vue";
 
-// WHAT WAS OPENED BESIDE, TUCKED AWAY: one icon per tab in a column at the side panel's edge, where the tabs stood
-// (sideLayout.ts). A press brings the column back on that tab; the bodies never left, so it comes back as it was. A column
-// of picks, so the tab on screen wears the skin's picked-row mark at its leading edge, as an index column's row does.
-// Presentational, like SideStrip: the panel owns the list and answers every gesture. Under the desktop window's own
-// buttons it keeps their band clear (`--window-band`, workbench/window/controlsReserve.ts).
+// WHAT WAS OPENED BESIDE, TUCKED AWAY: one icon per tab, in a strip where the tabs stood between the page and the open
+// chat, or, at the window's edge (`edge`), in the bookmark halfway down it (sideLayout.ts `sideTuckedStrip`). A press brings
+// the column back on that tab; the bodies never left, so it comes back as it was. A column of picks, so the tab on screen
+// wears the skin's picked-row mark at its leading edge, as an index column's row does. Presentational, like SideStrip: the
+// panel owns the list and answers every gesture. As a strip it keeps the band of the desktop window's own buttons clear
+// should it ever reach their corner (`--window-band`, workbench/window/controlsReserve.ts); the bookmark never does.
 
-const { tabs, active } = defineProps<{
+const {
+    tabs,
+    active,
+    edge = false,
+} = defineProps<{
     tabs: readonly SideStripItem[];
     active: string | undefined;
+    // Riding in the bookmark on the window's edge (SideBookmark.vue), which draws the chrome, rather than standing as a strip.
+    edge?: boolean;
 }>();
 const emit = defineEmits<{
     reveal: [id: string];
@@ -56,8 +63,9 @@ defineExpose({ focusActive });
 <template>
     <div
         ref="root"
-        data-window-band
-        class="side-tucked scrollbar-none flex w-8 shrink-0 flex-col items-center gap-1 overflow-y-auto bg-card pt-[calc(var(--window-band)+0.375rem)] pb-1.5"
+        :data-window-band="edge ? undefined : ``"
+        class="side-tucked scrollbar-none flex flex-col items-center gap-1 overflow-y-auto"
+        :class="edge ? `min-h-0 w-full py-1.5` : `w-8 shrink-0 bg-card pt-[calc(var(--window-band)+0.375rem)] pb-1.5`"
         role="toolbar"
         aria-orientation="vertical"
         :aria-label="t(`shell.sidePanel.tuckedTabs`)"
@@ -71,8 +79,8 @@ defineExpose({ focusActive });
             :tabindex="tab.id === active ? 0 : -1"
             :aria-label="t(`shell.sidePanel.showTab`, { title: tab.label.title })"
             :aria-current="tab.id === active ? `true` : undefined"
-            class="touch-target ui-row-select flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:text-content"
-            :class="tab.id === active ? `ui-row-select-on text-content` : `text-muted`"
+            class="touch-target ui-row-select flex shrink-0 items-center justify-center rounded-md hover:text-content"
+            :class="[edge ? `size-6` : `size-7`, tab.id === active ? `ui-row-select-on text-content` : `text-muted`]"
             v-tooltip.left="tab.label.tip ?? tab.label.title"
             v-middleclick="() => emit('close', tab.id)"
             @click="emit('reveal', tab.id)"

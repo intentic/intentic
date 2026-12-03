@@ -78,8 +78,8 @@ describe(`cornerHolders`, () => {
         expect(cornerHolders([], [{ ...chat, right: 1100 }], edgesOf, CORNER)).toEqual([]);
     });
 
-    /* THE CHAT TUCKED INTO ITS STRIP (and the opened tabs into theirs beside it): two 32px columns at the window's edge,
-       and the pane to their left whose bar meets the corner. The ✕ floats over the strips, which are not under that bar. */
+    /* TWO 32px STRIPS AT THE WINDOW'S EDGE, and the pane to their left whose bar meets the corner: the ✕ floats over the
+       strips, which are not under that bar. The tucked chat and tabs stood so until 2026-12-03 (now SideBookmark.vue). */
     it(`hands the band to every strip reaching past the bar, as the bar gives up width`, () => {
         const pane = { name: `editor tabs`, top: 0, bottom: 36, right: 1376 };
         const tabs = { name: `tucked tabs`, top: 0, bottom: 900, right: 1408 };

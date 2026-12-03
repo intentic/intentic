@@ -4326,7 +4326,7 @@
             "switch": "Przełącz…",
             "switchChatOpen": "Przełącz czat (otwarte: {count})",
             "tuckAway": "Zwiń",
-            "tuckAwayNote": "Do paska przy krawędzi"
+            "tuckAwayNote": "Do zakładki przy krawędzi"
         },
         "chatTodoList": {
             "added": "dodano: {count}",

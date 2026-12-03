@@ -4326,7 +4326,7 @@
             "switch": "Changer…",
             "switchChatOpen": "Changer de chat : {count} ouverts",
             "tuckAway": "Replier",
-            "tuckAwayNote": "Dans une bande au bord"
+            "tuckAwayNote": "Dans un signet au bord"
         },
         "chatTodoList": {
             "added": "{count} ajoutée(s)",

@@ -113,7 +113,7 @@ const measure = (): void => {
     // One box per bar, read once: `getBoundingClientRect` is a layout flush, and this runs on resize frames.
     const boxes = new Map<HTMLElement, DOMRect>(occupants.map((bar) => [bar, bar.getBoundingClientRect()]));
     watchBars(occupants);
-    // Out of sight holds nothing: a column kept laid out but hidden (the opened tabs tucked into their strip), or parked
+    // Out of sight holds nothing: a column kept laid out but hidden (the opened tabs tucked away), or parked
     // past the window's edge (the chat folded behind it, its bookmark halfway down the edge), both SidePanel.vue. Either would otherwise take the corner from
     // the bar on screen beside it, leaving that bar's controls under the buttons.
     const visible = (list: readonly HTMLElement[]): HTMLElement[] =>

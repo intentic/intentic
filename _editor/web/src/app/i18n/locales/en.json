@@ -4326,7 +4326,7 @@
             "switch": "Switch…",
             "switchChatOpen": "Switch chat: {count} open",
             "tuckAway": "Tuck away",
-            "tuckAwayNote": "Into a strip at the edge"
+            "tuckAwayNote": "Into a bookmark at the edge"
         },
         "chatTodoList": {
             "added": "{count} added",

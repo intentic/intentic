@@ -183,7 +183,7 @@ it.each([
 });
 
 // Asking for the caret (New agent, a shortcut) wants a composer on screen: the quick bar's while it holds one, which
-// keeps the page its width, and otherwise the chat's own, out of its strip.
+// keeps the page its width, and otherwise the chat's own, out of its bookmark.
 it(`brings the tucked chat back for the caret, unless the quick bar holds its composer`, async () => {
     await mount();
     chatTucked.value = true;
@@ -365,14 +365,56 @@ describe(`tucked away`, () => {
         expect(host.querySelector(`.side-chat > [role="separator"]`)).not.toBeNull();
     });
 
-    it(`stands the strip at the window's edge while the chat lives elsewhere`, async () => {
+    // Nothing folds into a strip on the window's edge, where the desktop app's ✕ sat half over it: with no open chat
+    // between them and the edge, the icons ride in the bookmark halfway down it, and the column goes with them.
+    const bookmark = (host: HTMLElement): HTMLElement | null => host.querySelector<HTMLElement>(`.side-bookmark`);
+    const edgeLine = (host: HTMLElement): boolean | undefined => host.querySelector(`.side-panel`)?.classList.contains(`border-l`);
+
+    it(`rides in the bookmark on the window's edge while the chat lives elsewhere`, async () => {
         chatInSidePanel.value = false;
         openBeside(`stub`, { n: 1 });
         setTucked(true);
         const host = await mount();
 
         expect(stripLabels(host)).toEqual([`Show Thing 1`]);
+        expect(strip(host)?.parentElement).toBe(bookmark(host));
+        expect(strip(host)?.hasAttribute(`data-window-band`)).toBe(false);
+        expect(edgeLine(host)).toBe(false);
         expect(host.querySelector(`.side-chat`)).toBeNull();
+        expect(host.querySelector(`.side-chat-tucked`)).toBeNull();
+    });
+
+    it(`shares one bookmark with the folded chat, the tabs first, and stands as a strip again once the chat is back`, async () => {
+        openBeside(`stub`, { n: 1 }, { keep: true });
+        openBeside(`stub`, { n: 2 }, { keep: true });
+        setTucked(true);
+        chatTucked.value = true;
+        const host = await mount();
+
+        expect(host.querySelectorAll(`.side-bookmark`)).toHaveLength(1);
+        expect(host.querySelectorAll(`.side-tucked`)).toHaveLength(1);
+        const parts = [...(bookmark(host)?.children ?? [])];
+        expect([parts[0]?.classList.contains(`side-tucked`), parts.at(-1)?.classList.contains(`side-chat-tucked`)]).toEqual([true, true]);
+        expect(stripLabels(host)).toEqual([`Show Thing 1`, `Show Thing 2`]);
+        expect(edgeLine(host)).toBe(false);
+
+        chatTucked.value = false;
+        await settle();
+        expect(bookmark(host)).toBeNull();
+        expect(strip(host)?.nextElementSibling?.classList.contains(`side-chat`)).toBe(true);
+        expect(strip(host)?.hasAttribute(`data-window-band`)).toBe(true);
+    });
+
+    it(`hands the keyboard to the bookmark's icons when tucked from a press inside the column`, async () => {
+        chatTucked.value = true;
+        openBeside(`stub`, { n: 1 });
+        const host = await mount();
+
+        const tuck = button(host, `Tuck away`);
+        tuck?.focus();
+        tuck?.click();
+        await settle();
+        expect(document.activeElement).toBe(host.querySelector(`.side-bookmark button[aria-label="Show Thing 1"]`));
     });
 
     it(`never tucks in a popped-out chat's window`, async () => {

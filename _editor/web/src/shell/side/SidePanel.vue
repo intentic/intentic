@@ -23,7 +23,7 @@ import {
     roomBesideChat,
     useLayout,
 } from "../../workbench/window/useLayout";
-import { besideChat, besideFills, sideTucked, TUCK_BELOW_PX, TUCKED_STRIP_PX } from "./sideLayout";
+import { besideChat, besideFills, sideTucked, sideTuckedStrip, TUCK_BELOW_PX, TUCKED_STRIP_PX } from "./sideLayout";
 import { FILE_SIDE_VIEW, FileSideInputSchema } from "../../workbench/side/sideFileInput";
 import {
     activateTab,
@@ -42,7 +42,7 @@ import {
     useSidePanel,
 } from "../../workbench/side/sideTabs";
 import { describeTab, homeOf, shownSideActive, shownSideTabs, type SideViewEntry, type SideViewLabel, sideViewOf } from "../../workbench/side/sideViews";
-import ChatTucked from "./ChatTucked.vue";
+import SideBookmark from "./SideBookmark.vue";
 import SideStrip, { type SideStripItem } from "./SideStrip.vue";
 import SideTucked from "./SideTucked.vue";
 import SideUnavailable from "./SideUnavailable.vue";
@@ -68,15 +68,15 @@ const tabsOnScreen = computed(() => shownSideTabs.value.length > 0);
 // whole panel.
 const beside = computed(() => !floating && besideChat.value);
 const fills = computed(() => !floating && besideFills.value);
-// Folded into a strip of icons at the panel's edge (sideLayout.ts). Never in a popped-out chat's window, which sizes the
-// panel beside its chat by itself.
+// Folded into their icons (sideLayout.ts): a strip beside the open chat, else in the bookmark on the window's edge
+// (SideBookmark.vue), which takes no width. Never in a popped-out chat's window, which sizes its panel by itself.
 const tucked = computed(() => !floating && tabsOnScreen.value && sideTucked.value);
+const tabsBookmarked = computed(() => tucked.value && !sideTuckedStrip.value);
 // The tabs with the panel to themselves, the chat living elsewhere: the column's width is the chat's preference.
 const tabsAlone = computed(() => !floating && !beside.value && tabsOnScreen.value && !chatInSidePanel.value);
-// The chat folded into its bookmark on the window's edge (ChatTucked.vue), mounted behind the panel's edge at its own
-// width, as tucked tabs are. It takes no width: with nothing opened beside it, the panel's column is empty (`columnless`).
+// The chat folded into that bookmark (ChatTucked.vue), mounted behind the panel's edge at its own width, as tucked tabs are.
 const chatFolded = computed(() => !floating && chatInSidePanel.value && chatTucked.value);
-const columnless = computed(() => chatFolded.value && !tabsOnScreen.value);
+const columnless = computed(() => (chatFolded.value && !tabsOnScreen.value) || tabsBookmarked.value);
 // The chat with the panel to itself: the panel's edge is the chat's, and folds it the way the tabs' edge folds them.
 const chatAlone = computed(() => !floating && !beside.value && !tabsAlone.value && chatInSidePanel.value);
 // Anything asking for the caret (New agent, a shortcut) wants the chat's composer on screen: tucked, the quick bar opens
@@ -118,7 +118,7 @@ const aloneEdge = (px: number): void => {
     layout.setChatWidth(px);
 };
 // So does the chat alone, into its bookmark, the column going with it; drawn back out within the same drag, it comes back
-// at the width the pointer let go at. Folded, the seam stands past the window's edge, out of reach, until the chat is back.
+// at the width the pointer let go at. Columnless, the seam stands on the window's edge, out of reach, till a column is back.
 const chatEdge = (px: number): void => {
     if (px < TUCK_BELOW_PX) {
         setChatTucked(true);
@@ -130,16 +130,16 @@ const chatEdge = (px: number): void => {
 const edgeSeam = computed<number>({
     get: () =>
         toScreenPx(
-            tucked.value
-                ? TUCKED_STRIP_PX
-                : beside.value
-                  ? fills.value
-                      ? roomBesideChat()
-                      : layout.besideWidth.value
-                  : floating
-                    ? layout.floatingSideWidth.value
-                    : chatFolded.value
-                      ? 0
+            columnless.value
+                ? 0
+                : tucked.value
+                  ? TUCKED_STRIP_PX
+                  : beside.value
+                    ? fills.value
+                        ? roomBesideChat()
+                        : layout.besideWidth.value
+                    : floating
+                      ? layout.floatingSideWidth.value
                       : layout.chatWidth.value,
         ),
     set: (px) =>
@@ -314,14 +314,15 @@ const toRightOf = (id: string): ReadonlySet<string> => {
 // The panel's root, so Copy Path writes to the clipboard of the window it is drawn in (a popped-out chat's, too).
 const rootEl = ref<HTMLElement>();
 
-// Tucking from a press inside the column hands the keyboard to the strip, and a press on the strip hands it to the tab
-// it brought back, so the keyboard never lands on what just went out of sight.
-const tuckedEl = ref<InstanceType<typeof SideTucked>>();
+// Tucking from a press inside the column hands the keyboard to the icons (the strip's or the bookmark's), and a press on
+// one hands it to the tab it brought back, so the keyboard never lands on what just went out of sight.
+const stripEl = ref<InstanceType<typeof SideTucked>>();
+const bookmarkEl = ref<InstanceType<typeof SideBookmark>>();
 const tuckAway = (): void => {
     const hadFocus = rootEl.value?.querySelector(`.side-tabs`)?.contains(document.activeElement) === true;
     setTucked(true);
     if (hadFocus) {
-        void nextTick(() => tuckedEl.value?.focusActive());
+        void nextTick(() => stripEl.value?.focusActive() ?? bookmarkEl.value?.focusTabs());
     }
 };
 const revealFromStrip = (id: string): void => {
@@ -335,10 +336,9 @@ const toggleTucked = (): void => (tucked.value ? setTucked(false) : tuckAway());
 
 // The chat's own fold hands the keyboard over the same way: to the bookmark when it goes from under the caret, and back
 // to the composer when the bookmark brings it back.
-const chatTuckedEl = ref<InstanceType<typeof ChatTucked>>();
 watch(chatFolded, (folded) => {
     if (folded && rootEl.value?.querySelector(`.side-chat`)?.contains(document.activeElement) === true) {
-        void nextTick(() => chatTuckedEl.value?.focus());
+        void nextTick(() => bookmarkEl.value?.focusChat());
     }
 });
 const revealChat = (): void => {
@@ -535,10 +535,10 @@ onBeforeUnmount(() => {
             </div>
         </section>
 
-        <!-- What was opened, tucked away: its tabs as icons where the column stood, beside the chat or at the window's edge. -->
+        <!-- What was opened, tucked away beside the open chat: its tabs as icons in a strip where the column stood. -->
         <SideTucked
-            v-if="tucked"
-            ref="tuckedEl"
+            v-if="tucked && !tabsBookmarked"
+            ref="stripEl"
             :tabs="items"
             :active="shownSideActive"
             @reveal="revealFromStrip"
@@ -546,8 +546,18 @@ onBeforeUnmount(() => {
             @contextmenu="onTabMenu"
         />
 
-        <!-- The chat, tucked away: a bookmark on the window's edge, wherever what was opened beside it now ends. -->
-        <ChatTucked v-if="chatFolded" ref="chatTuckedEl" @reveal="revealChat" />
+        <!-- Whatever is folded onto the window's edge, in one bookmark halfway down it: the tabs tucked there, then the chat. -->
+        <SideBookmark
+            v-if="tabsBookmarked || chatFolded"
+            ref="bookmarkEl"
+            :tabs="tabsBookmarked ? items : []"
+            :active="shownSideActive"
+            :chat="chatFolded"
+            @reveal="revealFromStrip"
+            @reveal-chat="revealChat"
+            @close="closeTab"
+            @contextmenu="onTabMenu"
+        />
 
         <!-- The chat's slot, the same element for as long as the chat lives here: tabs coming and going beside it never
              move the chat, so its transcript keeps its place. -->
