@@ -626,6 +626,18 @@ const grab = (event: PointerEvent): void => {
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
                     <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
                     <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
+                    <!-- A push it made itself put its work somewhere on purpose: a fact read on demand, so a glyph whose hover names
+                         every place, as on its rail row, rather than a line that wrapped to two under a long path. -->
+                    <span
+                        v-if="reach?.tone === `neutral`"
+                        role="img"
+                        class="flex shrink-0 items-center text-sm text-muted"
+                        :aria-label="reach.text"
+                        data-reach
+                        v-tooltip.bottom.lines="reach.detail"
+                    >
+                        <Icon name="cloud-upload" />
+                    </span>
                     <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
                     <CardStanding :chip="chip" :status="statusShown ? statusMeta : undefined" />
                 </span>
@@ -637,16 +649,16 @@ const grab = (event: PointerEvent): void => {
                 <CardEvidence :id-match="idMatch" :match="match" :needle="needle" :match-case="matchCase === true" :dense="dense" />
                 <CardFailure v-if="failure !== undefined" :failure="failure" :dense="dense" />
 
-                <!-- Where its last turn's work went besides its branch: the worst of it in one line, every place in the hover. -->
+                <!-- Where its last turn's work went besides its branch, when it is work nobody will review or land: the worst of it
+                     in one line cut short, every place in the hover. A push is the corner's glyph instead (above). -->
                 <p
-                    v-if="reach !== undefined"
-                    class="flex min-w-0 items-start gap-2 text-2xs"
-                    :class="reach.tone === `warning` ? 'text-warning' : 'text-muted'"
+                    v-if="reach?.tone === `warning`"
+                    class="flex min-w-0 items-center gap-2 text-2xs text-warning"
                     data-reach
                     v-tooltip.top.lines="reach.detail"
                 >
-                    <Icon :name="reach.tone === `warning` ? `exclamation-triangle` : `cloud-upload`" class="shrink-0 text-2xs" />
-                    <span class="line-clamp-2 min-w-0 flex-1 leading-4">{{ reach.text }}</span>
+                    <Icon name="exclamation-triangle" class="shrink-0 text-2xs" />
+                    <span class="min-w-0 flex-1 truncate">{{ reach.text }}</span>
                 </p>
                 <!-- A clone of its own the reach names: folded into its repository, or made a workspace repo (CardStrandedClones). -->
                 <CardStrandedClones v-if="reach !== undefined" :agent="agent" />

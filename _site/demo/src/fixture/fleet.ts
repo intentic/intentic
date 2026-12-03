@@ -619,6 +619,12 @@ export const fleetRoster = (now: number): AgentSummary[] => [
         diff: { files: 1, insertions: 22, deletions: 3 },
         // It reworded the changelog page's headings and never ran or opened it: pushed, it is what made `web`'s main CI fail.
         proof: { at: now - minutes(34), verification: `unproven`, unviewed: 1 },
+        // It pushed the notes' branch itself from a clone outside the workspace: a push, so the card's corner glyph rather
+        // than a line, the long path whole in its hover.
+        reach: {
+            at: now - minutes(34),
+            published: [{ remote: `origin`, branch: `listing/release-notes-2.4`, dir: `/tmp/release-notes`, command: `git push origin` }],
+        },
     },
     {
         id: DEP_AUDIT_AGENT_ID,

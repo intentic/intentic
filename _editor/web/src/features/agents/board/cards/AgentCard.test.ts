@@ -155,7 +155,7 @@ it(`wears that same glyph when nothing was left open`, () => {
     expect(glyph.children).toHaveLength(0);
 });
 
-/* WHERE ITS LAST TURN'S WORK WENT BESIDES ITS BRANCH is one line of its own, warning for work nobody will review or land. */
+/* WHERE ITS LAST TURN'S WORK WENT BESIDES ITS BRANCH is one line of its own when it is work nobody will review or land. */
 it(`says where its last turn put work outside its branch, and nothing when it put none there`, () => {
     const el = mount({
         ...ready(`idle`),
@@ -171,6 +171,18 @@ it(`says where its last turn put work outside its branch, and nothing when it pu
     );
     expect(line?.className).toContain(`text-warning`);
     expect(mount(ready(`idle`)).querySelector(`[data-reach]`)).toBeNull();
+});
+
+// A push alone is the corner's glyph, its words in the label and the hover, so a long remote path never wraps the card.
+it(`wears a push alone as a glyph in its corner, not a line`, () => {
+    const el = mount({
+        ...ready(`idle`),
+        reach: { at: 1, published: [{ remote: `origin`, branch: `main`, dir: `extensions/maintenance`, command: `git push origin main` }] },
+    });
+    const glyph = el.querySelector(`[data-reach]`);
+    expect(glyph?.tagName).toBe(`SPAN`);
+    expect(glyph?.getAttribute(`aria-label`)).toBe(`Pushed to origin/main from extensions/maintenance`);
+    expect(glyph?.textContent?.trim()).toBe(``);
 });
 
 // "A clone of its own: they won't land" offers the way out on the card itself: fold it into the repository it sits in,
