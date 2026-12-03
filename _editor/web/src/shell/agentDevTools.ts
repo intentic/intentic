@@ -130,9 +130,9 @@ const lookTool = (): WebMcpTool => {
     return {
         name: `editor_look`,
         description:
-            `Read or set the editor's look, as the Appearance setting does: system, light, dark, sanctum or silver. Applies live, ` +
-            `no reload. Answers the look worn and the attributes and canvas colour it resolved to, which are the truth to ` +
-            `check a screenshot against. Omit look to only read it.`,
+            `Read or set the editor's look, as the Appearance setting does: system, light, dark, sanctum, sanctum-slick or ` +
+            `silver. Applies live, no reload. Answers the look worn and the attributes and canvas colour it resolved to, ` +
+            `which are the truth to check a screenshot against. Omit look to only read it.`,
         inputSchema: { type: `object`, properties: { look: { type: `string`, enum: THEME_ROW } } },
         execute: async (input) => {
             const look = stringArg(input, `look`);

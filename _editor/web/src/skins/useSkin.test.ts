@@ -114,6 +114,18 @@ describe(`useSkin`, () => {
         expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
     });
 
+    it(`pins sanctum-slick the same way, and restores it from storage`, async () => {
+        systemIs(`dark`);
+        const { useSkin } = await load();
+
+        useSkin().setSkin(`sanctum-slick`);
+
+        expect(useSkin().skin.value).toBe(`sanctum-slick`);
+        expect(root().getAttribute(`data-skin`)).toBe(`sanctum-slick`);
+        expect(localStorage.getItem(`ui-skin`)).toBe(`sanctum-slick`);
+        expect(localStorage.getItem(`ui-color-scheme`)).toBe(`dark`);
+    });
+
     it(`restores a stored silver, which the system never picks on its own`, async () => {
         systemIs(`dark`);
         localStorage.setItem(`ui-skin`, `silver`);

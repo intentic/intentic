@@ -45,7 +45,7 @@
                     var dark = uiScheme === "dark" || (uiScheme !== "light" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
                     if (dark) document.documentElement.setAttribute("data-mode", "dark");
                     var uiSkin = setting("ui-skin");
-                    var wornSkin = uiSkin === "sanctum" || uiSkin === "silver" ? uiSkin : uiSkin !== "none" && dark ? "sanctum" : null;
+                    var wornSkin = uiSkin === "sanctum" || uiSkin === "sanctum-slick" || uiSkin === "silver" ? uiSkin : uiSkin !== "none" && dark ? "sanctum" : null;
                     if (wornSkin) document.documentElement.setAttribute("data-skin", wornSkin);
                     var themeMeta = document.querySelector('meta[name="theme-color"]');
                     if (themeMeta) themeMeta.setAttribute("content", dark ? "#141210" : "#f4f1ec");

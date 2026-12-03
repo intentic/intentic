@@ -12469,6 +12469,8 @@
                 "light": "Jasny",
                 "sanctum": "Sanctum",
                 "sanctumHint": "Wygląd intentic.dev: popielaty kamień, złota linia wokół każdego panelu, ryte i odlewane tablice oraz własny krój pisma strony.",
+                "sanctumSlick": "Sanctum Slick",
+                "sanctumSlickHint": "Sanctum w miękkim wydaniu: ten sam popielaty kamień i złoto, wygładzone, na pływających zaokrąglonych panelach z cichymi cieniami i jednym podświetlonym wyborem.",
                 "silver": "Srebro",
                 "silverHint": "Chłodny łupek i matowe szkło nad zamgloną doliną, ze srebrem w każdym wyróżnieniu.",
                 "system": "Systemowy",

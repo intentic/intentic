@@ -13177,6 +13177,8 @@
                 "light": "Claro",
                 "sanctum": "Sanctum",
                 "sanctumHint": "El aspecto de intentic.dev: piedra ceniza, una regla dorada alrededor de cada panel, placas talladas y fundidas, y la tipografía del propio sitio.",
+                "sanctumSlick": "Sanctum Slick",
+                "sanctumSlickHint": "Sanctum suavizado: la misma piedra de ceniza y el mismo oro, pulidos, en paneles redondeados flotantes con sombras discretas y una selección iluminada.",
                 "silver": "Plata",
                 "silverHint": "Pizarra fría y cristal esmerilado sobre un valle con niebla, con plata en cada resalte.",
                 "system": "Sistema",

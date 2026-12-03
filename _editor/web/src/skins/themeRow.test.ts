@@ -32,6 +32,7 @@ describe(`what the row shows`, () => {
         expect(rowFor(`light`, `none`)).toBe(`light`);
         expect(rowFor(`dark`, `none`)).toBe(`dark`);
         expect(rowFor(`dark`, `sanctum`)).toBe(`sanctum`);
+        expect(rowFor(`dark`, `sanctum-slick`)).toBe(`sanctum-slick`);
         expect(rowFor(`dark`, `silver`)).toBe(`silver`);
     });
 });
@@ -50,6 +51,10 @@ describe(`what a press stores`, () => {
 
     it(`takes silver's scheme with it, for the same reason`, () => {
         expect(themeRowLook(`silver`)).toEqual({ scheme: `dark`, skin: `silver` });
+    });
+
+    it(`takes Sanctum Slick's scheme with it, being Sanctum's stone`, () => {
+        expect(themeRowLook(`sanctum-slick`)).toEqual({ scheme: `dark`, skin: `sanctum-slick` });
     });
 
     it(`hands both halves back to the OS for System`, () => {

@@ -174,10 +174,10 @@
     }
 
 /* THE GILDED LOUD TIER — `ui-button-loud ui-button-gilded`: the loud button cast in the house gold (house.css, the site's
-   own download plaque), for the one moment the workspace itself moves up a version. Sanctum already casts every loud
-   button in that metal with its cut corners, so this rule stands down there and the pair reads as loud; the other
+   own download plaque), for the one moment the workspace itself moves up a version. Sanctum (and Sanctum Slick) already
+   casts every loud button in that metal with its cut corners, so this rule stands down there and the pair reads as loud; the other
    looks keep their own radius and get the same bronze body, bevel and a sheen that crosses it under the pointer. */
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:where(:not(:disabled), .p-button-loading) {
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:where(:not(:disabled), .p-button-loading) {
         position: relative;
         isolation: isolate;
         overflow: hidden;
@@ -199,7 +199,7 @@
     }
     /* The sheen: one layer between the metal and the label (the button is its own stacking context), parked off the
        right edge and drawn across on hover or focus. */
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded::after {
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -212,8 +212,8 @@
             background-position 0.65s ease,
             opacity 0.2s ease;
     }
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:hover,
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:focus-visible {
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:hover,
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:focus-visible {
         color: var(--house-bronze-ink);
         background-color: var(--house-bronze-fill);
         background-image: var(--house-bronze-sweep), var(--house-bronze-grain), var(--house-bronze-body);
@@ -223,21 +223,21 @@
             0 0 0 3px rgb(206 156 80 / 0.16),
             0 6px 18px -6px rgb(206 156 80 / 0.6);
     }
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:hover::after,
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:focus-visible::after {
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:hover::after,
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:focus-visible::after {
         background-position: 0% 0;
     }
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:active {
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:active {
         color: var(--house-bronze-ink);
         background-color: var(--house-bronze-fill);
         background-image: var(--house-bronze-grain), var(--house-bronze-body);
         box-shadow: var(--house-bronze-bevel-pressed);
     }
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:enabled:active::after {
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:enabled:active::after {
         opacity: 0;
     }
     /* Inside the metal, where no outer ring can be clipped by a card's `overflow: hidden`. */
-    :root:not([data-skin="sanctum"]) .p-button.ui-button-gilded:focus-visible {
+    :root:not([data-skin="sanctum"], [data-skin="sanctum-slick"]) .p-button.ui-button-gilded:focus-visible {
         outline: 2px solid var(--house-bronze-ink);
         outline-offset: -4px;
     }

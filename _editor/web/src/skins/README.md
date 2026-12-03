@@ -4,20 +4,20 @@ A skin is the editor's whole look, worn as one `data-skin` attribute on `<html>`
 
 ```mermaid
 flowchart LR
-    choice["ui-skin<br/>system · none · sanctum · silver"] --> skin(["useSkin"])
+    choice["ui-skin<br/>system · none · sanctum · sanctum-slick · silver"] --> skin(["useSkin"])
     scheme["colour scheme<br/>light · dark"] --> skin
-    skin -->|"sanctum · silver"| attr["html data-skin"]
+    skin -->|"sanctum · sanctum-slick · silver"| attr["html data-skin"]
     skin -->|"none"| plain["no attribute<br/>plain look"]
 ```
 
-- `sanctum.css` and `silver.css` scope every rule to their own `[data-skin=...]` and are imported by
-  `src/styles.css`, so the skin `none` needs no stylesheet: it writes no attribute and the app shows its plain look.
-- The setting is stored under `ui-skin` and holds `system`, `none`, `sanctum` or `silver`. `system` is the default
-  and follows the colour scheme: dark wears `sanctum`, light wears `none`, and an OS that flips at dusk carries the
-  look with it. Silver is worn only when picked.
-- Both skins are built on a dark canvas and have no daylight dress. Pinning either with `setSkin` also sets the
-  scheme to dark. Settings offers them as two of five looks on the theme row (`themeRow.ts`) rather than as their
-  own control, since two controls could put a light scheme under a dark skin.
+- `sanctum.css`, `sanctum-slick.css` and `silver.css` scope every rule to their own `[data-skin=...]` and are imported
+  by `src/styles.css`, so the skin `none` needs no stylesheet: it writes no attribute and the app shows its plain look.
+- The setting is stored under `ui-skin` and holds `system`, `none`, `sanctum`, `sanctum-slick` or `silver`. `system` is
+  the default and follows the colour scheme: dark wears `sanctum`, light wears `none`, and an OS that flips at dusk
+  carries the look with it. Sanctum Slick and Silver are worn only when picked.
+- Every skin is built on a dark canvas and has no daylight dress. Pinning one with `setSkin` also sets the scheme to
+  dark. Settings offers them as three of six looks on the theme row (`themeRow.ts`) rather than as their own control,
+  since two controls could put a light scheme under a dark skin.
 - `index.html` runs the same rule in its pre-paint script, so the attribute is in place before the bundle loads
   and there is no flash of the plain look. Anything that needs a fixed look, such as the screenshot tooling, writes
   `ui-skin` and `ui-color-scheme` before boot. A profile link no longer does (2026-11): the look is the person's own,
@@ -27,6 +27,17 @@ flowchart LR
   300 as the bright gold, so every selection, tab, check, toggle, focus ring and the Send button share that one
   metal (the rule is "One signal colour" in [../../../ui/README.md](../../../ui/README.md)). The open sandbox's
   colour tints its rail's stone (`sandboxColor.css`), as it does the rail in every look.
+- Sanctum Slick is a copy of Sanctum dressed as a soft, calm interface, so the two can be compared on the theme row and
+  `diff sanctum.css sanctum-slick.css` shows the treatment. Same ash stone, cream ink and gold ramp. The sandbox shell's
+  rail, middle and docked chat float as rounded panes in a darker room, with an 8px gutter round and between them
+  (a leading margin on each pane rather than a grid gap, since a tucked chat leaves a 0px column). Elevation is light:
+  a raised surface is a step lighter, has a lit lip along its top and a wide shadow tinted warm, and drawn rules become a
+  hairline of light. Grain, pitting and veining are gone, and only the room keeps a faint tooth. A picked row, rail tile,
+  pill or session card is raised out of its tray with a fine gold hatch on its face, with no edge capsule. The sandbox
+  switcher is the one solid gold plate on the rail. Section and field labels are sentence case in the muted ink, and
+  headings drop their carved shadow. The bronze loud button is kept as the one ornament. Shared rules that single out
+  Sanctum (`primeng.css`'s gilded button, `dialog.css`'s rules, `styles.css`'s card paint, `sandboxColor.css`'s rail)
+  name Sanctum Slick beside it.
 - Silver is smoked glass in a misty room, in neutral greys. The room is `valley-ground.avif`, the valley blurred past
   recognition (`wallpaper:art` makes it). The canvas, the rail, the panes and the raised surfaces (composer, dialogs,
   menus) each paint that same ground, fixed to the window, under a near-opaque veil of their own tone. Only 3–5% of
@@ -46,7 +57,7 @@ flowchart LR
 ## Wallpapers
 
 A wallpaper is a picture behind the agents board (`/agents`), picked on its own row in Appearance and worn under any of
-the five looks. On Intentic OS's screen it is also the system's ground: the bar across the top is frosted glass over it
+the six looks. On Intentic OS's screen it is also the system's ground: the bar across the top is frosted glass over it
 and Home with no sandbox is the bare desktop (`.os-desktop`), the same picture pinned to the window under both, while the
 rail stays solid (the last block of `wallpapers.css`). `useWallpaper.ts` stores it under `ui-wallpaper` (`none`, `mist` or `valley`, `mist` by default) and writes it as
 `data-wallpaper` on `<html>`; `wallpapers.css` draws it as the backgrounds of `.agents-board`. All other views keep
@@ -66,6 +77,7 @@ canvas band and stop pinning, since a pinned header with nothing behind it would
 
 - [useSkin.ts](useSkin.ts) — the preference, the rule that resolves `system`, and the dark pin.
 - [sanctum.css](sanctum.css) — the carved-stone skin, as role tokens and surfaces under `[data-skin="sanctum"]`.
+- [sanctum-slick.css](sanctum-slick.css) — Sanctum's copy with soft, floating panes, under `[data-skin="sanctum-slick"]`.
 - [silver.css](silver.css) — the frosted-glass skin, under `[data-skin="silver"]`.
-- [themeRow.ts](themeRow.ts) — how the five looks map onto scheme and skin.
+- [themeRow.ts](themeRow.ts) — how the six looks map onto scheme and skin.
 - [useWallpaper.ts](useWallpaper.ts) — the wallpaper preference and the attribute it writes.

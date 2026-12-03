@@ -42,9 +42,9 @@ html[data-sandbox-color][data-mode="dark"]:not([data-skin]) .icon-rail-tile.ui-r
     background: rgb(255 255 255 / 0.1);
 }
 
-/* Sanctum's rail is stone painted in its tile ground (sanctum.css), under its grain and the gilt light that falls down
+/* Sanctum's rail (and Sanctum Slick's) is stone painted in its tile ground (sanctum.css), under its grain and the gilt light that falls down
    it: the deepest ground takes the stone's place, and the grain and the light stay on it. */
-html[data-sandbox-color][data-skin="sanctum"] :is(.icon-rail, .os-bar) {
+html[data-sandbox-color]:is([data-skin="sanctum"], [data-skin="sanctum-slick"]) :is(.icon-rail, .os-bar) {
     box-shadow: none;
     --ui-tile-ground: var(--sandbox-deep);
 }

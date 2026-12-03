@@ -4,7 +4,7 @@ import { page as pages, topPath } from "@intentic/sandbox-contract/app-routes";
 import { demoHome, demoPage } from "../fixtures/demo-pages.js";
 import { auditPage, WCAG_22_AA } from "./audit.js";
 
-const looks = [`light`, `dark`, `sanctum`, `silver`] as const;
+const looks = [`light`, `dark`, `sanctum`, `sanctum-slick`, `silver`] as const;
 
 test.describe(`composer model controls`, () => {
     for (const width of [1440, 375]) {
@@ -134,7 +134,7 @@ for (const look of looks) {
         test.beforeEach(async ({ page }) => {
             await page.addInitScript((selected) => {
                 localStorage.setItem(`ui-color-scheme`, selected === `light` ? `light` : `dark`);
-                localStorage.setItem(`ui-skin`, selected === `sanctum` || selected === `silver` ? selected : `none`);
+                localStorage.setItem(`ui-skin`, selected === `light` || selected === `dark` ? `none` : selected);
                 localStorage.setItem(`ui-locale`, `en`);
             }, look);
         });

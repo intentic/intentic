@@ -1,0 +1,796 @@
+/* Sanctum Slick: Sanctum's stone and gold, dressed the way a soft, calm interface dresses its surfaces. A copy of
+   sanctum.css, rescoped to `[data-skin="sanctum-slick"]`, so the two looks sit side by side on the theme row and a diff
+   of the two files is exactly what the slick treatment changes. What it takes from that kind of design:
+
+   1. PANES FLOAT. The rail, the middle and the docked chat are rounded trays standing in a darker room, a gutter of the
+      room between them, instead of columns butted together and parted by 1px rules.
+   2. ELEVATION IS LIGHT, NOT LINES. A raised surface is a step lighter, catches one lit lip along its top edge, and casts a
+      soft, wide, warm-tinted shadow. Drawn rules are a hairline of light at most. Gold is kept for what it signals.
+   3. SMOOTH MATERIAL. Grain, pitting and veining go; only the room keeps a whisper of tooth. Plates are gradients lit
+      from above, which read as stone at a distance and stay quiet up close.
+   4. A PICKED THING IS RAISED. The picked row, tile, pill or card is lifted out of its tray with a fine gold hatch on its
+      face, rather than flooded with a wash and marked by an edge bar.
+   5. ONE ANCHOR. The sandbox switcher at the head of the rail is the one solid, high-contrast plate on screen; every
+      other tile is a line glyph on the rail.
+   6. QUIET TYPE. Section labels are sentence case in the muted ink, not tracked gold capitals; headings are crisp, with no
+      carved shadow; field labels are not shouted.
+   7. GENEROUS RADII, nested: panes are rounder than the cards in them, cards rounder than the controls in those. */
+
+/* THE ACCENT IS GOLD, as in Sanctum (sanctum.css says why the whole ramp is restated rather than the roles). */
+:root[data-skin="sanctum-slick"] {
+    --color-primary-0: oklch(97% 0.012 84);
+    --color-primary-50: oklch(95.5% 0.02 84);
+    --color-primary-100: oklch(92.5% 0.035 83);
+    --color-primary-200: oklch(88% 0.06 82);
+    --color-primary-300: var(--sanctum-gold-bright);
+    --color-primary-400: oklch(78% 0.094 80);
+    --color-primary-500: var(--sanctum-gold);
+    --color-primary-600: oklch(66% 0.1 77);
+    --color-primary-700: oklch(58% 0.095 75);
+    --color-primary-800: oklch(50% 0.085 73);
+    --color-primary-900: oklch(43% 0.072 71);
+    --color-primary-950: oklch(33% 0.055 69);
+
+    --color-selection-edge: var(--sanctum-gold);
+}
+
+/* TIER 0 · THE STONE, smoothed. */
+[data-skin="sanctum-slick"] {
+    color-scheme: dark;
+
+    --sanctum-gold: #c9a05c;
+    --sanctum-gold-bright: #e5c489;
+
+    /* Rules are rarer here and softer where they remain: gold at a lower alpha than Sanctum's. */
+    --sanctum-rule: rgba(201, 160, 92, 0.1);
+    --sanctum-rule-strong: rgba(201, 160, 92, 0.2);
+
+    /* THE LIGHT. One warm source above and to the left. Every raised surface catches it as a lit lip along its top edge,
+       and every shadow is the room's warm black rather than pure black, so a drop reads as depth and not as a hole. */
+    --slick-lip: inset 0 1px 0 rgb(255 246 228 / 0.06);
+    --slick-lip-bright: inset 0 1px 0 rgb(255 246 228 / 0.1);
+    /* The hairline of light that stands in for a drawn border: it separates by catching light, not by being a line. */
+    --slick-ring: 0 0 0 1px rgb(255 240 210 / 0.045);
+    --slick-drop-sm: 0 1px 2px rgb(6 4 2 / 0.4), 0 3px 8px -4px rgb(6 4 2 / 0.5);
+    --slick-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 12px 28px -14px rgb(6 4 2 / 0.7);
+    --slick-drop-lg: 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
+
+    /* THE PICKED FACE: a fine diagonal hatch in the gold, laid over a raised fill. Texture marks the one picked thing,
+       where Sanctum put texture on everything. */
+    --slick-hatch: repeating-linear-gradient(135deg, rgb(201 160 92 / 0.08) 0 1px, transparent 1px 6px);
+    /* The raised fill a picked row or tile is lifted to: light from above, over whatever tray it sits in. */
+    --slick-raised: linear-gradient(180deg, rgb(255 246 228 / 0.075), rgb(255 246 228 / 0.04));
+    --slick-raised-shadow: var(--slick-lip-bright), 0 0 0 1px rgb(201 160 92 / 0.14), var(--slick-drop-sm);
+
+    /* THE ROOM the panes stand in, a step below the canvas, and the gutter between them. */
+    --slick-room: color-mix(in oklab, var(--color-surface-950) 58%, black);
+    --slick-gap: 0.5rem;
+    --slick-pane-radius: 0.875rem;
+    --slick-pane-shadow: var(--slick-ring), var(--slick-drop);
+
+    /* The room's tooth: Sanctum's grain at a third of its strength, and on the room alone. */
+    --sanctum-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='480'%3E%3Cdefs%3E%3Cfilter id='f' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.006' numOctaves='3' seed='37' stitchTiles='stitch' result='macro'/%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.95' numOctaves='2' seed='19' stitchTiles='stitch' result='fine'/%3E%3CfeComposite in='fine' in2='macro' operator='arithmetic' k1='0.35' k2='0.65' k3='0' k4='-0.06' result='grain'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0.55 0 0 0 0 0.52 0 0 0 0 0.48 0.04 0 0 0 -0.012'/%3E%3C/filter%3E%3C/defs%3E%3Crect width='480' height='480' filter='url(%23f)'/%3E%3C/svg%3E");
+
+    --sanctum-shadow: color-mix(in oklab, var(--color-surface-950) 90%, black);
+
+    /* AN OVERLAY IS A SLAB HELD UP TO THE LIGHT, a step above the cards it covers (sanctum.css says why). */
+    --sanctum-overlay: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-800));
+    --ui-anchored-fill: var(--sanctum-overlay);
+
+    --ui-scrim: rgb(9 8 7 / 0.55);
+    --ui-dialog-fill: var(--sanctum-overlay);
+    /* Its edge is the hairline of light, not the strong gold rule. */
+    --ui-dialog-line: rgb(255 240 210 / 0.07);
+
+    --sanctum-lotus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -1.3 32 32' fill='%23c9a05c' fill-opacity='0.22'%3E%3Cpath d='M8.4 25.6c-3.2 0-5.6-1-7.2-3 3.6-1.2 6.6-.7 9 1.4z' opacity='.42'/%3E%3Cpath d='M23.6 25.6c3.2 0 5.6-1 7.2-3-3.6-1.2-6.6-.7-9 1.4z' opacity='.42'/%3E%3Cpath d='M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z' transform='rotate(-74 16 22.6)' opacity='.55'/%3E%3Cpath d='M16 9.5c2.1 3 3.2 5.7 3.2 8.1 0 2.2-1.1 4.1-3.2 5.6-2.1-1.5-3.2-3.4-3.2-5.6 0-2.4 1.1-5.1 3.2-8.1z' transform='rotate(74 16 22.6)' opacity='.55'/%3E%3Cpath d='M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z' transform='rotate(-39 16 21.7)' opacity='.78'/%3E%3Cpath d='M16 6.4c2.4 3.4 3.6 6.4 3.6 9.1 0 2.5-1.2 4.6-3.6 6.3-2.4-1.7-3.6-3.8-3.6-6.3 0-2.7 1.2-5.7 3.6-9.1z' transform='rotate(39 16 21.7)' opacity='.78'/%3E%3Cpath d='M16 3.4c2.8 4 4.2 7.5 4.2 10.6 0 2.9-1.4 5.4-4.2 7.3-2.8-1.9-4.2-4.4-4.2-7.3 0-3.1 1.4-6.6 4.2-10.6z'/%3E%3C/svg%3E");
+
+    /* TIER 1 · THE ROLES. The canvas is one step up from Sanctum's, since the room now lies under it. */
+    --role-canvas: var(--color-surface-950);
+    --role-card: var(--color-surface-900);
+    --role-overlay: color-mix(in oklab, var(--color-surface-800) 93%, var(--color-surface-900));
+    --role-line: var(--sanctum-rule);
+    --role-line-strong: var(--sanctum-rule-strong);
+
+    --role-content: #efe3cd;
+    --role-muted: #b7a68d;
+    --role-subtle: #9c8b73;
+    --sanctum-stone-ink: var(--color-surface-50);
+
+    --role-link: var(--sanctum-gold-bright);
+
+    --role-success: oklch(68% 0.062 148);
+    --role-warning: oklch(78% 0.075 82);
+    --role-danger: oklch(66% 0.095 30);
+    --role-info: oklch(70% 0.05 235);
+
+    --color-danger-800: oklch(43% 0.09 27);
+
+    --role-primary-fill: var(--color-primary-500);
+    --role-primary-fill-hover: var(--color-primary-400);
+    --role-success-fill: var(--role-success);
+    --role-warning-fill: var(--role-warning);
+    --role-danger-fill: var(--role-danger);
+    --role-fill-content: var(--color-surface-950);
+
+    --role-terminal: #100f0d;
+
+    /* The cut: the shared fill for every sunk surface, a touch lighter than Sanctum's so a field reads as a soft well
+       rather than a slot. */
+    --sanctum-cut: color-mix(in oklab, var(--color-surface-950) 78%, black);
+
+    /* TIER 2 · THE GEOMETRY. Rounder than Sanctum at every step, and nested: a pane (--slick-pane-radius) is rounder than
+       a card in it, and a card rounder than a control in that. */
+    --radius-xs: 0.1875rem;
+    --radius-sm: 0.3125rem;
+    --radius-md: 0.5rem;
+    --radius-lg: 0.75rem;
+    --radius-xl: 1rem;
+    --radius-2xl: 1.25rem;
+    --ui-radius: 0.875rem;
+}
+
+@layer components {
+    /* THE ROOM. What shows round the floating panes: the darkest value, smooth but for a whisper of tooth, with the one
+       light falling from the top left. */
+    [data-skin="sanctum-slick"] body {
+        background-color: var(--slick-room);
+        background-image:
+            radial-gradient(90% 70% at 0% 0%, rgb(229 196 137 / 0.07), transparent 62%),
+            var(--sanctum-grain);
+        background-repeat: no-repeat, repeat;
+        background-size: auto, 480px 480px;
+        background-attachment: fixed;
+    }
+
+    /* A canvas is smooth: the tooth is the room's alone. */
+    [data-skin="sanctum-slick"] .bg-canvas {
+        background-image: none;
+    }
+
+    /* Cards and grouped lists are raised plates: smooth, lit along the top, set off by a soft drop and a hairline of
+       light, never by a drawn rule. */
+    [data-skin="sanctum-slick"] .ui-card,
+    [data-skin="sanctum-slick"] section > .bg-card.divide-y {
+        background-color: var(--color-card);
+        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.025), transparent 40%);
+        box-shadow: var(--slick-lip), var(--slick-ring), var(--slick-drop);
+    }
+
+    /* A dashed card is a PLACE for something rather than a thing: no lift, no shadow. */
+    [data-skin="sanctum-slick"] .ui-card-dashed {
+        box-shadow: none;
+        border-color: var(--sanctum-rule-strong);
+        background-image: var(--sanctum-lotus);
+        background-repeat: no-repeat;
+        background-position: right 0.85rem bottom 0.6rem;
+        background-size: 2.6rem 2.6rem;
+    }
+
+    /* THE SESSION CARD: smooth, lit along its top, a hairline of light round it and a soft drop under it. */
+    [data-skin="sanctum-slick"] .session-card {
+        --card-ring: inset 0 0 0 1px rgb(255 240 210 / 0.035);
+        --card-ledge: var(--slick-lip);
+        --card-drop: 0 1px 2px rgb(6 4 2 / 0.35), 0 10px 24px -12px rgb(6 4 2 / 0.6);
+    }
+
+    /* The step above a card is smooth too. */
+    [data-skin="sanctum-slick"] .bg-overlay {
+        background-image: none;
+    }
+
+    /* OVERLAYS: opaque and lifted, as in Sanctum, but smooth, rounder, ringed in light rather than gold, and floating on a
+       wide soft drop. */
+    [data-skin="sanctum-slick"] .p-popover,
+    [data-skin="sanctum-slick"] .p-menu,
+    [data-skin="sanctum-slick"] .p-contextmenu,
+    [data-skin="sanctum-slick"] .p-tieredmenu,
+    [data-skin="sanctum-slick"] .p-select-overlay,
+    [data-skin="sanctum-slick"] .p-multiselect-overlay,
+    [data-skin="sanctum-slick"] .p-autocomplete-overlay,
+    [data-skin="sanctum-slick"] .ui-anchored-surface {
+        background-color: var(--sanctum-overlay);
+        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent 30%);
+        border: 1px solid rgb(255 240 210 / 0.06);
+        box-shadow: var(--slick-lip), var(--slick-drop-lg);
+    }
+
+    [data-skin="sanctum-slick"] :is(.p-dialog, .ui-dialog-surface) {
+        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent 30%);
+        box-shadow: var(--slick-lip), var(--slick-drop-lg);
+    }
+
+    /* Crisp, not carved. */
+    [data-skin="sanctum-slick"] .p-dialog-title {
+        color: var(--sanctum-stone-ink);
+    }
+
+    [data-skin="sanctum-slick"] .ui-tooltip {
+        --ui-tooltip-fill: var(--sanctum-overlay);
+        --ui-tooltip-border: rgb(255 240 210 / 0.08);
+    }
+
+    /* Controls are soft wells: a gentle inner shadow and a faint rim. */
+    [data-skin="sanctum-slick"] .ui-field-box,
+    [data-skin="sanctum-slick"] .p-inputtext {
+        background-color: var(--sanctum-cut);
+        box-shadow: inset 0 1px 2px rgb(6 4 2 / 0.35);
+    }
+
+    /* THE RIM IS A SEPARATE RULE FROM THE MATERIAL, and the two exclusions are why (sanctum.css). */
+    [data-skin="sanctum-slick"] .ui-field-box:not(.ui-field-inline, .ui-field-error-box),
+    [data-skin="sanctum-slick"] .p-inputtext {
+        border-color: rgb(255 240 210 / 0.07);
+    }
+
+    [data-skin="sanctum-slick"] .p-inputtext:enabled:hover {
+        border-color: rgb(255 240 210 / 0.12);
+    }
+
+    /* THE RIM IS THE TOKEN, NOT THE COLOUR, which is how the invalid state survives this skin. */
+    [data-skin="sanctum-slick"] {
+        --ui-field-focus-line: var(--sanctum-gold);
+    }
+
+    /* Focus is the rim catching the gold and a soft halo outside it, rather than rings cut inward. */
+    [data-skin="sanctum-slick"] .ui-field-box:focus,
+    [data-skin="sanctum-slick"] .p-inputtext:focus,
+    [data-skin="sanctum-slick"] .p-inputtext:focus-visible {
+        outline: none;
+        border-color: color-mix(in oklab, var(--ui-field-focus-line) 80%, transparent);
+        box-shadow:
+            inset 0 1px 2px rgb(6 4 2 / 0.35),
+            0 0 0 3px color-mix(in oklab, var(--ui-field-focus-line) 16%, transparent);
+    }
+
+    [data-skin="sanctum-slick"] button:not(.ui-field-box):focus-visible,
+    [data-skin="sanctum-slick"] a:focus-visible,
+    [data-skin="sanctum-slick"] [tabindex]:not([data-quiet-focus]):focus-visible {
+        outline: 2px solid var(--sanctum-gold);
+        outline-offset: -2px;
+        box-shadow: 0 0 0 3px rgb(201 160 92 / 0.16);
+    }
+
+    /* A search FIELD is a soft well, round enough to read as a field and not a slot. */
+    [data-skin="sanctum-slick"] .ui-search {
+        --ui-search-fill: var(--sanctum-cut);
+        --ui-search-fill-hover: color-mix(in oklab, var(--color-content) 3%, var(--sanctum-cut));
+        --ui-search-fill-focus: color-mix(in oklab, var(--sanctum-gold) 5%, var(--sanctum-cut));
+        border-color: rgb(255 240 210 / 0.06);
+        border-radius: var(--radius-lg);
+        box-shadow: inset 0 1px 2px rgb(6 4 2 / 0.35);
+    }
+
+    [data-skin="sanctum-slick"] .ui-search:hover {
+        border-color: rgb(255 240 210 / 0.1);
+    }
+
+    [data-skin="sanctum-slick"] .ui-search-band {
+        border-bottom-color: rgb(255 240 210 / 0.06);
+    }
+
+    [data-skin="sanctum-slick"] .ui-search:focus-within {
+        border-color: color-mix(in oklab, var(--sanctum-gold) 60%, transparent);
+        box-shadow:
+            inset 0 1px 2px rgb(6 4 2 / 0.35),
+            0 0 0 3px rgb(201 160 92 / 0.12);
+    }
+
+    [data-skin="sanctum-slick"] .ui-search:focus-within .ui-search-icon,
+    [data-skin="sanctum-slick"] .ui-search-band:focus-within .ui-search-icon {
+        color: var(--sanctum-gold);
+    }
+
+    /* A keycap is a soft raised chip: a fill a step above its ground, a lit lip and a shadow lip, and no drawn rim. */
+    [data-skin="sanctum-slick"] .ui-keycap {
+        border-color: transparent;
+        border-bottom-width: 1px;
+        background-color: color-mix(in oklab, var(--color-content) 9%, var(--color-card));
+        color: var(--color-muted);
+        box-shadow:
+            inset 0 1px 0 rgb(255 246 228 / 0.08),
+            0 1px 0 rgb(6 4 2 / 0.5);
+    }
+
+    /* A BUTTON IS A SMOOTH PLATE, lit from above. */
+    [data-skin="sanctum-slick"] .p-button {
+        transition:
+            box-shadow var(--motion-hover),
+            background-color var(--motion-hover),
+            border-color var(--motion-hover);
+    }
+
+    [data-skin="sanctum-slick"] .p-button:where(:not(.p-button-text, .p-button-link)) {
+        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.05), transparent 60%);
+        border-color: color-mix(in oklab, var(--ui-button-tone, var(--sanctum-gold)) 20%, transparent);
+        box-shadow: var(--slick-lip), var(--slick-drop-sm);
+    }
+
+    /* Committing actions are a smooth limestone plate: the same stone as Sanctum's, without the pitting. */
+    [data-skin="sanctum-slick"]
+        .p-button:where(
+            :not(
+                    .p-button-secondary,
+                    .p-button-info,
+                    .p-button-contrast,
+                    .p-button-text,
+                    .p-button-outlined,
+                    .p-button-link,
+                    .p-button-danger,
+                    .p-button-warn,
+                    .p-button-success,
+                    .ui-button-loud
+                )
+        ) {
+        color: #1d160e;
+        font-weight: var(--font-weight-semibold);
+        text-shadow: none;
+        background-color: #bfb39f;
+        background-image: linear-gradient(180deg, rgb(255 252 244 / 0.2), rgb(255 252 244 / 0) 55%, rgb(0 0 0 / 0.05));
+        border-color: rgb(30 24 16 / 0.5);
+        box-shadow:
+            inset 0 1px 0 rgb(255 252 244 / 0.42),
+            0 1px 2px rgb(6 4 2 / 0.45),
+            0 4px 12px -6px rgb(6 4 2 / 0.6);
+    }
+
+    [data-skin="sanctum-slick"] .p-button:where(:not(.p-button-text, .p-button-link)):enabled:hover {
+        border-color: color-mix(in oklab, var(--ui-button-tone, var(--sanctum-gold)) 34%, transparent);
+        box-shadow: var(--slick-lip-bright), var(--slick-drop-sm);
+    }
+
+    /* THE QUIET TIERS ARE BASALT, smooth: the limestone's darker sibling, lit the same way, so the two read as one family
+       and only the weight differs. Severity tints the stone. */
+    [data-skin="sanctum-slick"] .p-button-secondary:where(:not(.p-button-text, .p-button-link)) {
+        --ui-button-tone: var(--color-content);
+    }
+
+    [data-skin="sanctum-slick"]
+        .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(
+            :not(.p-button-text, .p-button-outlined, .p-button-link)
+        ) {
+        background-color: color-mix(in oklab, var(--ui-button-tone) 8%, #37312a);
+        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent 60%);
+        background-position: 0 0;
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        border-color: rgb(6 4 2 / 0.55);
+        box-shadow: inset 0 1px 0 rgb(255 246 228 / 0.08), var(--slick-drop-sm);
+        text-shadow: none;
+    }
+    [data-skin="sanctum-slick"]
+        .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(
+            :not(.p-button-text, .p-button-outlined, .p-button-link)
+        ):enabled:hover {
+        background-color: color-mix(in oklab, var(--ui-button-tone) 11%, #423b33);
+        border-color: rgb(6 4 2 / 0.55);
+        box-shadow: inset 0 1px 0 rgb(255 246 228 / 0.12), var(--slick-drop-sm);
+    }
+    /* Pressed sinks the plate: the lip goes and the shadow moves inside. */
+    [data-skin="sanctum-slick"]
+        .p-button:where(.p-button-secondary, .p-button-danger, .p-button-warn):where(
+            :not(.p-button-text, .p-button-outlined, .p-button-link)
+        ):enabled:active {
+        background-color: color-mix(in oklab, var(--ui-button-tone) 6%, #2c2721);
+        box-shadow:
+            inset 0 1px 2px rgb(6 4 2 / 0.45),
+            0 1px 0 rgb(255 250 238 / 0.03);
+    }
+
+    [data-skin="sanctum-slick"]
+        .p-button:where(
+            :not(
+                    .p-button-secondary,
+                    .p-button-info,
+                    .p-button-contrast,
+                    .p-button-text,
+                    .p-button-outlined,
+                    .p-button-link,
+                    .p-button-danger,
+                    .p-button-warn,
+                    .p-button-success,
+                    .ui-button-loud
+                )
+        ):enabled:hover {
+        color: #1d160e;
+        background-color: #cbc0ac;
+        background-image: linear-gradient(180deg, rgb(255 252 244 / 0.24), rgb(255 252 244 / 0) 55%, rgb(0 0 0 / 0.04));
+        border-color: rgb(30 24 16 / 0.55);
+        box-shadow:
+            inset 0 1px 0 rgb(255 252 244 / 0.5),
+            0 1px 2px rgb(6 4 2 / 0.45),
+            0 6px 16px -6px rgb(6 4 2 / 0.6);
+    }
+
+    /* Committing severity is a smooth verdigris plate. */
+    [data-skin="sanctum-slick"] .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link)) {
+        color: #142118;
+        font-weight: var(--font-weight-semibold);
+        text-shadow: none;
+        background-color: #a4b89e;
+        background-image: linear-gradient(180deg, rgb(255 252 244 / 0.18), rgb(255 252 244 / 0) 55%, rgb(0 0 0 / 0.05));
+        border-color: rgb(26 40 28 / 0.5);
+        box-shadow:
+            inset 0 1px 0 rgb(255 252 244 / 0.38),
+            0 1px 2px rgb(6 4 2 / 0.45),
+            0 4px 12px -6px rgb(6 4 2 / 0.6);
+    }
+
+    [data-skin="sanctum-slick"]
+        .p-button.p-button-success:where(:not(.p-button-text, .p-button-outlined, .p-button-link)):enabled:hover {
+        color: #142118;
+        background-color: #b3c5ac;
+        border-color: rgb(26 40 28 / 0.55);
+        box-shadow:
+            inset 0 1px 0 rgb(255 252 244 / 0.46),
+            0 1px 2px rgb(6 4 2 / 0.45),
+            0 6px 16px -6px rgb(6 4 2 / 0.6);
+    }
+
+    /* Disabled buttons are flat and blank: no lip, no drop, nothing to press. */
+    [data-skin="sanctum-slick"] .p-button:where(:not(.p-button-text, .p-button-link)):disabled:not(.p-button-loading) {
+        --ui-button-off-fill: #2e2a25;
+        --ui-button-off-line: rgb(18 13 9 / 0.5);
+        --ui-button-off-content: #968c7d;
+        background-color: var(--ui-button-off-fill);
+        background-image: none;
+        border-color: var(--ui-button-off-line);
+        color: var(--ui-button-off-content);
+        text-shadow: none;
+        box-shadow: none;
+    }
+
+    [data-skin="sanctum-slick"] .p-button:where(.p-button-text, .p-button-link):disabled:not(.p-button-loading) {
+        --ui-button-off-content: #9c9182;
+    }
+
+    /* THE LOUD BUTTON KEEPS SANCTUM'S CAST BRONZE CARTOUCHE: the one ornament left, for the one action that moves things.
+       Copied from sanctum.css unchanged. */
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud {
+        --cut: 5.6px;
+        position: relative;
+        z-index: 0;
+        border-radius: 0;
+        border-image-slice: 13;
+        border-image-width: 10px;
+        border-image-repeat: stretch;
+        clip-path: polygon(
+            var(--cut) 0, calc(100% - var(--cut)) 0,
+            100% var(--cut), 100% calc(100% - var(--cut)),
+            calc(100% - var(--cut)) 100%, var(--cut) 100%,
+            0 calc(100% - var(--cut)), 0 var(--cut)
+        );
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud.p-button-sm {
+        --cut: 4.5px;
+        border-image-width: 8px;
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:where(:not(:disabled), .p-button-loading),
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:not(:disabled):hover,
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:not(:disabled):active {
+        color: var(--house-bronze-ink);
+        font-weight: var(--font-weight-semibold);
+        letter-spacing: 0.015em;
+        text-shadow: var(--house-bronze-ink-lip);
+        background-color: var(--house-bronze-fill);
+        background-image: var(--house-bronze-sweep), var(--house-bronze-grain), var(--house-bronze-body);
+        background-size: 100% 100%;
+        background-repeat: no-repeat;
+        border-color: transparent;
+        border-image-source: var(--house-cartouche-bronze);
+        box-shadow: var(--house-bronze-bevel);
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud::before,
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud::after {
+        content: "";
+        position: absolute;
+        pointer-events: none;
+        opacity: 0;
+        z-index: -1;
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud::before {
+        inset: -1px;
+        border: 1px solid transparent;
+        border-image-source: var(--house-cartouche-bronze-lit);
+        border-image-slice: inherit;
+        border-image-width: inherit;
+        border-image-repeat: stretch;
+        clip-path: inherit;
+        transition: opacity 0.2s ease;
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud::after {
+        inset: 0;
+        background: var(--house-bronze-sheen);
+        background-size: 220% 100%;
+        background-position: 100% 0;
+        transition: background-position 0.65s ease, opacity 0.2s ease;
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:not(:disabled):hover,
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:focus-visible {
+        box-shadow: var(--house-bronze-bevel-lit);
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:not(:disabled):hover::before,
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:focus-visible::before,
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:not(:disabled):hover::after,
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:focus-visible::after {
+        opacity: 1;
+        background-position: 0% 0;
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:focus-visible {
+        outline: 2px solid var(--house-bronze-ink);
+        outline-offset: -3px;
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:not(:disabled):active {
+        box-shadow: var(--house-bronze-bevel-pressed);
+    }
+    [data-skin="sanctum-slick"] .p-button.ui-button-loud:not(:disabled):active::after {
+        opacity: 0;
+    }
+    [data-motion="reduced"][data-skin="sanctum-slick"] .p-button.ui-button-loud,
+    [data-motion="reduced"][data-skin="sanctum-slick"] .p-button.ui-button-loud::before,
+    [data-motion="reduced"][data-skin="sanctum-slick"] .p-button.ui-button-loud::after {
+        transition: none;
+    }
+
+    /* The unticked box is a soft well, like a field. */
+    [data-skin="sanctum-slick"] .p-checkbox:not(.p-checkbox-checked) .p-checkbox-box,
+    [data-skin="sanctum-slick"] .p-radiobutton:not(.p-radiobutton-checked) .p-radiobutton-box {
+        background-color: var(--sanctum-cut);
+        box-shadow: inset 0 1px 2px rgb(6 4 2 / 0.4);
+    }
+
+    /* A PICKED ROW IS RAISED: lifted out of its column, lit along its top, the gold hatch on its face and a hairline of
+       gold round it. No edge bar and no flood: the lift alone says which one. */
+    [data-skin="sanctum-slick"] .ui-row-select-on,
+    [data-skin="sanctum-slick"] .ui-row-select-on:hover:not(:disabled),
+    [data-skin="sanctum-slick"] .ui-row-select-horizontal.ui-row-select-on,
+    [data-skin="sanctum-slick"] .ui-row-select-horizontal.ui-row-select-on:hover:not(:disabled) {
+        background: var(--slick-hatch), var(--slick-raised);
+        box-shadow: var(--slick-raised-shadow);
+    }
+
+    /* Hover is a breath of light, not a colour: gold is for what is picked. */
+    @media (hover: hover) {
+        [data-skin="sanctum-slick"] .ui-row-select:where(:not(.ui-row-select-on)):hover:not(:disabled) {
+            background: rgb(255 246 228 / 0.045);
+        }
+    }
+
+    [data-skin="sanctum-slick"] .ui-row-select:where(:not(.ui-row-select-on)):active:not(:disabled) {
+        background: rgb(255 246 228 / 0.045);
+    }
+
+    /* A PICKED PILL IS RAISED TOO, so a segmented row reads as a switch with its knob up. */
+    [data-skin="sanctum-slick"] .ui-pill-on {
+        background-color: color-mix(in oklab, var(--color-content) 10%, var(--color-card));
+        background-image: linear-gradient(180deg, rgb(255 246 228 / 0.06), transparent);
+        box-shadow: var(--slick-lip-bright), 0 1px 2px rgb(6 4 2 / 0.45), 0 2px 6px -2px rgb(6 4 2 / 0.5);
+    }
+
+    [data-skin="sanctum-slick"] .p-progressbar {
+        background-color: var(--sanctum-cut);
+        box-shadow: inset 0 1px 2px rgb(6 4 2 / 0.45);
+    }
+
+    /* Chrome headings take the stone's paler ink, crisp: a soft interface prints its type, it does not carve it. */
+    [data-skin="sanctum-slick"] h1,
+    [data-skin="sanctum-slick"] h2,
+    [data-skin="sanctum-slick"] h3,
+    [data-skin="sanctum-slick"] h4 {
+        color: var(--sanctum-stone-ink);
+        letter-spacing: -0.005em;
+    }
+
+    [data-skin="sanctum-slick"] .md-prose :is(h1, h2, h3, h4) {
+        color: inherit;
+        letter-spacing: normal;
+    }
+
+    /* A field's label is a quiet name over its field, in the case it was written in. */
+    [data-skin="sanctum-slick"] .ui-field-label {
+        text-transform: none;
+        letter-spacing: normal;
+    }
+
+    /* EDGES OF THE WINDOW. The scrollbar is a soft, round runner in the stone's own ink rather than brass. */
+    [data-skin="sanctum-slick"],
+    [data-skin="sanctum-slick"] * {
+        scrollbar-color: rgb(239 227 205 / 0.16) transparent;
+    }
+    [data-skin="sanctum-slick"]::-webkit-scrollbar-thumb,
+    [data-skin="sanctum-slick"] ::-webkit-scrollbar-thumb {
+        background: rgb(239 227 205 / 0.16);
+        border-radius: 999px;
+    }
+    [data-skin="sanctum-slick"]::-webkit-scrollbar-thumb:hover,
+    [data-skin="sanctum-slick"] ::-webkit-scrollbar-thumb:hover {
+        background: rgb(239 227 205 / 0.3);
+    }
+    [data-skin="sanctum-slick"] .ui-softscroll {
+        scrollbar-color: rgb(239 227 205 / 0.07) transparent;
+    }
+    [data-skin="sanctum-slick"] .ui-softscroll:hover {
+        scrollbar-color: rgb(239 227 205 / 0.16) transparent;
+    }
+    [data-skin="sanctum-slick"] .ui-softscroll::-webkit-scrollbar-thumb {
+        background: rgb(239 227 205 / 0.07);
+    }
+    [data-skin="sanctum-slick"] .ui-softscroll:hover::-webkit-scrollbar-thumb {
+        background: rgb(239 227 205 / 0.16);
+    }
+
+    [data-skin="sanctum-slick"] ::selection {
+        background: color-mix(in oklab, var(--color-primary-500) 30%, transparent);
+        color: oklch(97% 0.01 80);
+    }
+
+    :root[data-skin="sanctum-slick"][data-mode="dark"] {
+        --ui-skeleton-ink: color-mix(in oklab, color-mix(in oklab, var(--color-content) 55%, var(--sanctum-gold)) 18%, transparent);
+    }
+}
+
+/* THE PANES FLOAT. The sandbox shell's grid (ShellDesktop.vue) stands its three columns in the room with a gutter round and
+   between them, and each column is a rounded tray: the rail, the middle, the docked chat. Named by the rail it holds, so
+   the sign-in pages' own `.shell` and Intentic OS's screen (its bar runs edge to edge) keep their layout. */
+[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) {
+    padding: var(--slick-gap);
+    background-color: transparent;
+}
+
+[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > :is(.icon-rail, main, .side-panel) {
+    border-radius: var(--slick-pane-radius);
+    border-width: 0;
+    box-shadow: var(--slick-pane-shadow);
+}
+
+/* The gutter between panes is each pane's own leading margin, not the grid's gap: a tucked chat leaves its column 0px
+   wide (ShellDesktop.vue `--side-width`), and a gap beside it doubled the room on the right. */
+[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > :is(main, .side-panel) {
+    margin-inline-start: var(--slick-gap);
+}
+
+/* The middle is the canvas, a step above the room. It already clips its view, so the view's corners follow its own. */
+[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > main {
+    background-color: var(--color-canvas);
+}
+
+/* The chat's tray clips what it holds, so its bar and its composer's well round off with it. Its edge seam lies inside
+   it (ResizeSeam `edge`), and its menus are teleported to the body, so nothing it needs is cut. */
+[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > .side-panel {
+    overflow: hidden;
+}
+
+/* THE RAIL IS A TRAY OF THE SAME STONE AS THE COLUMN BESIDE IT, ONE SHADE DOWN, smooth, with the gilt light falling down
+   it (sanctum.css says why it is mixed from the surface ramp). Its lit lip and drop are the panes'. */
+[data-skin="sanctum-slick"] .icon-rail {
+    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 70%, var(--color-surface-950));
+    background-color: var(--ui-tile-ground);
+    background-image: linear-gradient(
+        180deg,
+        color-mix(in oklab, var(--sanctum-gold-bright) 6%, transparent),
+        transparent 40%,
+        rgb(6 4 2 / 0.12)
+    );
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+}
+
+[data-skin="sanctum-slick"] .shell:has(> .icon-rail):not(.shell-os) > .icon-rail {
+    box-shadow: var(--slick-lip), var(--slick-pane-shadow);
+}
+
+/* INTENTIC OS'S BAR IS THE SAME STONE, smooth. */
+[data-skin="sanctum-slick"] .os-bar {
+    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 70%, var(--color-surface-950));
+    background-color: var(--ui-tile-ground);
+    background-image: linear-gradient(color-mix(in oklab, var(--sanctum-gold-bright) 6%, transparent), color-mix(in oklab, var(--sanctum-gold-bright) 6%, transparent));
+    background-size: 100% 100%;
+    background-repeat: no-repeat;
+    box-shadow: none;
+}
+
+/* Icons on the rail are printed, not carved: a crisp line glyph. */
+[data-skin="sanctum-slick"] .icon-rail-tile > .icon-rail-glyph {
+    filter: none;
+}
+
+/* HOVER IS A BREATH OF LIGHT. */
+[data-skin="sanctum-slick"] .icon-rail-tile:hover {
+    background: rgb(255 246 228 / 0.06) !important;
+}
+[data-skin="sanctum-slick"] .icon-rail-tile:active {
+    background: rgb(255 246 228 / 0.09) !important;
+}
+/* The tile of the page the reader is on is RAISED out of the rail, its glyph in the gold. */
+[data-skin="sanctum-slick"] .icon-rail-tile.ui-row-select-on {
+    background: var(--slick-hatch), var(--slick-raised) !important;
+    box-shadow: var(--slick-raised-shadow) !important;
+}
+[data-skin="sanctum-slick"] .icon-rail-tile:focus-visible {
+    outline: 2px solid var(--sanctum-gold);
+    outline-offset: -2px;
+}
+
+/* THE ONE ANCHOR: the sandbox switcher at the head of the rail is a solid plate of the gold, its glyph or monogram in the
+   dark ink, so the eye finds where it is before anything else. Every other tile stays a line glyph on the stone. */
+[data-skin="sanctum-slick"] .icon-rail .sandbox-switcher.icon-rail-tile,
+[data-skin="sanctum-slick"] .icon-rail .sandbox-switcher.icon-rail-tile.ui-row-select-on {
+    color: #1d160e !important;
+    background: linear-gradient(180deg, #e2c58f, #b99251) !important;
+    box-shadow:
+        inset 0 1px 0 rgb(255 248 230 / 0.5),
+        0 0 0 1px rgb(30 22 10 / 0.45),
+        0 2px 4px rgb(6 4 2 / 0.4),
+        0 6px 14px -6px rgb(6 4 2 / 0.6) !important;
+}
+[data-skin="sanctum-slick"] .icon-rail .sandbox-switcher.icon-rail-tile:hover {
+    background: linear-gradient(180deg, #ebd09c, #c49c5a) !important;
+}
+
+/* THE COMPOSER IS A RAISED WELL: a tray a step above the chat, lit along its top, floating on a soft drop, ringed in light.
+   Focus warms the rim and lays a soft gold halo round it rather than drawing a hard gold frame. */
+[data-skin="sanctum-slick"] .composer-frame {
+    border-color: rgb(255 240 210 / 0.07);
+    background-image: linear-gradient(180deg, rgb(255 246 228 / 0.035), transparent 50%);
+    box-shadow: var(--slick-lip), var(--slick-drop);
+}
+[data-skin="sanctum-slick"] .composer-frame:focus-within {
+    border-color: color-mix(in oklab, var(--sanctum-gold) 55%, transparent);
+    box-shadow:
+        var(--slick-lip),
+        0 0 0 3px rgb(201 160 92 / 0.12),
+        var(--slick-drop);
+}
+
+/* Decision cards carve only their marks, and only while they wait on the reader (sanctum.css says why). */
+[data-skin="sanctum-slick"] .chat-card-live > .chat-card-header > :first-child {
+    color: var(--sanctum-gold);
+}
+[data-skin="sanctum-slick"] .chat-card-live .chat-card-title,
+[data-skin="sanctum-slick"] .chat-card-live .chat-question-title {
+    color: var(--sanctum-gold-bright);
+}
+/* THE READER'S OWN WORDS are a smooth plate of the card's stone, lit along its top. */
+[data-skin="sanctum-slick"] .chat-surface {
+    --chat-prompt-fill: color-mix(in oklab, var(--color-content) 7%, var(--color-card));
+    --chat-prompt-face: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent);
+    --chat-prompt-lift: inset 0 1px 0 rgb(255 246 228 / 0.06);
+}
+[data-skin="sanctum-slick"] .chat-option-picked {
+    background: var(--slick-hatch), var(--slick-raised);
+}
+
+/* THE SESSION CARDS ON THEIR GROUNDS. A picked card is raised a step out of its lane: a lighter face, the lit lip
+   brighter, a hairline of gold round it and the gold hatch on its face (::after, under its words). The leading capsule
+   goes, as on every picked row here. Unlayered and naming the grounds, to outrank styles.css's own ground rules. */
+[data-skin="sanctum-slick"] :is(.agents-board, .ground-card, .ground-canvas) .session-card.session-card-on {
+    --card-mark: linear-gradient(#0000, #0000), linear-gradient(#0000, #0000), linear-gradient(#0000, #0000);
+    --card-tint: rgb(255 246 228 / 0.035);
+    --card-ring: inset 0 0 0 1px rgb(201 160 92 / 0.2);
+    --card-ledge: var(--slick-lip-bright);
+}
+[data-skin="sanctum-slick"] .session-card.session-card-on::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--slick-hatch);
+}
+/* A session card as a menu row (the docked switcher's sheet) is a row, not a card: no hatch plate there. */
+[data-skin="sanctum-slick"] .ground-menu .session-card.session-card-on::after {
+    content: none;
+}
+
+/* SECTION LABELS ARE QUIET: sentence case, in the muted ink, at a size that reads without tracking. A group that IS a
+   state keeps its state's ink (`ui.sectionLabel`'s tone); only the neutral one is re-inked. */
+[data-skin="sanctum-slick"] .font-semibold.uppercase.tracking-wide {
+    text-transform: none;
+    letter-spacing: 0;
+}
+[data-skin="sanctum-slick"] .font-semibold.uppercase.tracking-wide.text-xs {
+    font-size: 0.8125rem;
+}
+[data-skin="sanctum-slick"] .font-semibold.uppercase.tracking-wide.text-subtle {
+    color: var(--color-muted);
+}

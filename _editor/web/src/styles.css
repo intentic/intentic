@@ -24,6 +24,8 @@
 
 /* SKINS — whole-interface looks, each scoped to a `data-skin` attribute on <html> and therefore inert until one is selected in Appearance. */
 @import "./skins/sanctum.css";
+/* Sanctum Slick: a copy of Sanctum with soft, floating panes (skins/README.md). */
+@import "./skins/sanctum-slick.css";
 @import "./skins/silver.css";
 /* WALLPAPERS — a picture behind the agents board and supported extension pages, scoped to `data-wallpaper` on <html>; inert until one is picked. */
 @import "./skins/wallpapers.css";
@@ -323,7 +325,7 @@ html[data-os-bar] .window-controls {
     background-image: var(--session-card-paint);
     background-color: transparent;
 }
-[data-skin="sanctum"] :is(.agents-board, .ground-card, .ground-canvas) .session-card {
+:is([data-skin="sanctum"], [data-skin="sanctum-slick"]) :is(.agents-board, .ground-card, .ground-canvas) .session-card {
     background-image: var(--session-card-paint);
 }
 /* SESSION CARDS AS MENU ROWS (`ground-menu`, the docked switcher's sheet): no paint, ledge or drop at rest, a row's radius
