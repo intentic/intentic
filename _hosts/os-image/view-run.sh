@@ -28,7 +28,15 @@ view up "$@" || exit 1
 echo "view-run: its screen is this computer's screen in the editor (Devices); this log follows its serial console"
 tail -n +1 -F "$OUT/serial.log" 2>/dev/null &
 # Polled with an interruptible sleep, so a Stop's trap runs at once rather than after the sleep.
+noted=0
 while view display >/dev/null 2>&1; do
+    # The boot ends on the serial getty's login prompt, which nobody can answer (the image has no passwords, and this
+    # log takes no input), and the line above has long scrolled away by then: say where the VM is used, once.
+    if [ "$noted" = 0 ] && grep -aq 'login: ' "$OUT/serial.log" 2>/dev/null; then
+        noted=1
+        printf '\nview-run: that login prompt is the serial console, which takes no login (no passwords in the image, and this log takes no typing).\n'
+        printf "view-run: use the VM as this computer's screen in the editor (Devices); a root shell in it: bash %s ssh --out %s\n" "$HERE/view.sh" "$OUT"
+    fi
     sleep 5 &
     wait $! 2>/dev/null
 done

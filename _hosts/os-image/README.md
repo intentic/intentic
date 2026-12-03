@@ -180,7 +180,9 @@ bash _hosts/os-image/view.sh down
 
 - **The editor's Run view starts it too.** The `os` target in the repository's `.intentic/run.json` carries
   [view-run.sh](view-run.sh) and view.sh to a computer (z440 unless another is picked) and runs `view.sh up` there; the
-  run's log follows the VM's serial console, and Stop powers it off with `view.sh down`. Its disk and overlay stay in
+  run's log follows the VM's serial console, and Stop powers it off with `view.sh down`. The boot ends on the serial
+  getty's `login:` prompt, which takes no login (the image has no passwords, and the log takes no typing), so the run
+  adds a line after it pointing to Devices. Its disk and overlay stay in
   `~/.local/state/intentic-os-view` on that computer (`OS_VIEW_OUT`), since each run's own folder is new, so to drive
   that VM from a shell there, pass `--out ~/.local/state/intentic-os-view` to view.sh.
 - **The screen is streamed by remoted, not served by view.sh.** QEMU's window fills an Xvfb of its own in the runner
