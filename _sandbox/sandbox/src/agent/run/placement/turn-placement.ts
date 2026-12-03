@@ -267,7 +267,7 @@ async function* landIntoParent(
     }
     const landed = await underLeases(deps.conversations, conversationId, into, () =>
         deps.perf.track("agent.land", { id: conversationId, mode: "check", span: "outstanding" }, () =>
-            landAgent(deps.agentWorktrees, entry, "check", "outstanding", into),
+            landAgent(deps.agentWorktrees, entry, "check", "outstanding", into, undefined, undefined, deps.perf),
         ),
     ).catch(async (cause: unknown) => {
         await keepLandFailure(deps, conversationId, cause);

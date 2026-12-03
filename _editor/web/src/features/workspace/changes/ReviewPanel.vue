@@ -976,7 +976,7 @@ const heldNotice = computed<NoticeModel | undefined>(() => {
     };
 });
 // The bar's one reading line, picked by commitBar.ts from every source that wants it.
-const runLine = useRunLine();
+const runLine = useRunLine(changes.deriving);
 const bar = computed(() =>
     barLine({
         changes: changes.count.value,
@@ -1479,9 +1479,10 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
                     @dismiss="changes.dismissFailure(group.repo)"
                 />
 
-                <!-- A discard waits on its restore point and shows nothing for minutes otherwise; the daemon reports it too, so a reload keeps this line. -->
-                <p v-if="discardingIn(group.repo)" class="mx-1 mb-1.5 mt-0.5 flex items-center gap-1.5 text-2xs text-muted" aria-live="polite">
-                    <span :class="LEAD"><Icon name="spinner" spin class="text-2xs" /></span>{{ t(`workspace.words.discarding`) }}
+                <!-- What runs here that the rows can't show, both reported by the daemon so a reload keeps the line: a discard waiting
+                     minutes on its restore point, or a land's generated files being written, which a Stage or Commit here waits for. -->
+                <p v-if="discardingIn(group.repo) || changes.deriving.value.includes(group.repo)" class="mx-1 mb-1.5 mt-0.5 flex items-center gap-1.5 text-2xs text-muted" aria-live="polite">
+                    <span :class="LEAD"><Icon name="spinner" spin class="text-2xs" /></span>{{ discardingIn(group.repo) ? t(`workspace.words.discarding`) : t(`workspace.reviewPanel.deriving`) }}
                 </p>
 
                 <!-- Conflicts come from operations left by an external terminal. -->

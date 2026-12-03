@@ -1240,7 +1240,9 @@ flowchart LR
   contract source) reads it and records each document's shape in `store/generated/state-shapes.json` by the release
   that first shipped it. These writers run in the background after landing. Staging landed work and committing wait
   for them before taking the repository lock, so generated outputs join the source changes in the same commit.
-  Attribution caches source claims only and reads generated paths afresh, including release-stamp updates with the
+  While they run or wait, `GET /git/changes` names the repository in `deriving`, and their start and end go out on the
+  `landings` push, so the Changes panel says what a Stage or Commit is waiting on, and the read after the end lists what
+  they wrote (`git/review/coalesced-scan.ts`). Attribution caches source claims only and reads generated paths afresh, including release-stamp updates with the
   latest landed work. Explicit file selections and existing unrelated staging keep their normal Git behavior.
   `--checks` (this package's `pretypecheck`) derives the uncommitted `state-shapes.ts` from it: every released shape
   must still fit today's schema after its conversions and lose no key without a `drop` or `rename`

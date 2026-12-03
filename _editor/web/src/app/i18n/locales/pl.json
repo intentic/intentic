@@ -14424,6 +14424,7 @@
             "commitAll": "Zacommituj wszystko",
             "blockedByConflicts": "Najpierw rozwiąż konflikty: git nie zrobi commita, dopóki któraś ścieżka jest niescalona.",
             "stillCommitting": "Commit w {repos} wciąż trwa. Skończy się sam.",
+            "deriving": "Zapisywanie wygenerowanych plików dla wprowadzonej pracy… Stage i Commit na nie czekają.",
             "nothingToCommit": "Nie ma czego commitować.",
             "writeMessageFirst": "Najpierw napisz wiadomość commita.",
             "anotherGitAction": "Inna operacja git wciąż trwa.",
@@ -14493,7 +14494,8 @@
             "describeVersion": "Opisz tę wersję (opcjonalnie)",
             "versionName": "Nazwa tej wersji",
             "savedAs": "Zapisane jako",
-            "changesFrom": "{count} zmianę od: {who} | {count} zmiany od: {who} | {count} zmian od: {who}"
+            "changesFrom": "{count} zmianę od: {who} | {count} zmiany od: {who} | {count} zmian od: {who}",
+            "deriving": "Zapisywanie wygenerowanych plików dla wprowadzonej pracy… Zapisywanie na nie czeka."
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -14972,7 +14974,8 @@
             "staging": "Dodawanie do indeksu w {repo}…",
             "stagingFiles": "Dodawanie {count} pliku do indeksu w {repo}… | Dodawanie {count} plików do indeksu w {repo}… | Dodawanie {count} plików do indeksu w {repo}…",
             "stop": "Zatrzymaj",
-            "waiting": "Czekanie, aż {repo} będzie wolne…"
+            "waiting": "Czekanie, aż {repo} będzie wolne…",
+            "waitingDerived": "Czekam na wygenerowane pliki w {repo}…"
         },
         "moveConflict": {
             "oneTaken": "„{name}” już jest w {folder}",

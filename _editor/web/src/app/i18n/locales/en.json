@@ -15150,6 +15150,7 @@
             "commitAll": "Commit all",
             "blockedByConflicts": "Resolve the conflicts first: git cannot commit while a path is unmerged.",
             "stillCommitting": "Still committing {repos}. This finishes on its own.",
+            "deriving": "Writing generated files for the landed work… Stage and Commit wait for them.",
             "nothingToCommit": "Nothing to commit.",
             "writeMessageFirst": "Write a commit message first.",
             "anotherGitAction": "Another git action is still running.",
@@ -15219,7 +15220,8 @@
             "describeVersion": "Describe this version (optional)",
             "versionName": "Name of this version",
             "savedAs": "Saved as",
-            "changesFrom": "the {count} change from {who} | the {count} changes from {who}"
+            "changesFrom": "the {count} change from {who} | the {count} changes from {who}",
+            "deriving": "Writing generated files for the landed work… Saving waits for them."
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -15680,7 +15682,8 @@
             "staging": "Staging in {repo}…",
             "stagingFiles": "Staging {count} file in {repo}… | Staging {count} files in {repo}…",
             "stop": "Stop",
-            "waiting": "Waiting for {repo} to be free…"
+            "waiting": "Waiting for {repo} to be free…",
+            "waitingDerived": "Waiting for generated files in {repo}…"
         },
         "moveConflict": {
             "oneTaken": "“{name}” is already in {folder}",

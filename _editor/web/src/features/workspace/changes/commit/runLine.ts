@@ -3,7 +3,7 @@ import type { IndexRun } from "@intentic/sandbox-contract/schemas/git/index-run"
 import { formatCount } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { t } from "@intentic/ui/i18n";
-import { computed, type ComputedRef } from "vue";
+import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from "vue";
 import { cancelIndexRun, followedRuns } from "../../../../models/changes/indexRuns";
 
 // THE ONE LINE A STAGE OR COMMIT RUN GETS (models/changes/indexRuns.ts), in whichever Changes panel's press bar is open:
@@ -36,12 +36,15 @@ export interface RunLine {
     readonly stop: () => void;
 }
 
-/** What a run in `repo` is doing; a commit, or a run not read yet, is committing. */
-export const phaseWords = (repo: string, run: IndexRun | undefined): string => {
+/**
+ * What a run in `repo` is doing; a commit, or a run not read yet, is committing. A run waiting in a repo `deriving` names
+ * waits on the files a land's derived writers are writing there (GitChanges.deriving), not on a lock it cannot name.
+ */
+export const phaseWords = (repo: string, run: IndexRun | undefined, deriving: readonly string[] = []): string => {
     const total = run?.files?.total;
     switch (run?.phase) {
         case `waiting`:
-            return t(`workspace.indexRunPrompt.waiting`, { repo });
+            return deriving.includes(repo) ? t(`workspace.indexRunPrompt.waitingDerived`, { repo }) : t(`workspace.indexRunPrompt.waiting`, { repo });
         case `counting`:
             return t(`workspace.indexRunPrompt.counting`, { repo });
         case `staging`:
@@ -54,7 +57,7 @@ export const phaseWords = (repo: string, run: IndexRun | undefined): string => {
 };
 
 /** The runs this tab follows, as the one line a bar draws for them; undefined while none runs. */
-export const useRunLine = (): ComputedRef<RunLine | undefined> => {
+export const useRunLine = (deriving: MaybeRefOrGetter<readonly string[]> = []): ComputedRef<RunLine | undefined> => {
     const following = computed(() => [...followedRuns.value.values()].filter((followed) => followed.run.status === `running` && sameScope(followed.view ?? SHARED_SCOPE, workspaceView.value)));
     const now = useNow(() => following.value.length > 0, 250);
     return computed(() => {
@@ -66,9 +69,9 @@ export const useRunLine = (): ComputedRef<RunLine | undefined> => {
             return undefined;
         }
         return {
-            words: phaseWords(lead.run.repo, lead.run),
+            words: phaseWords(lead.run.repo, lead.run, toValue(deriving)),
             others: runs.length - 1,
-            tip: runs.length > 1 ? runs.map((followed) => phaseWords(followed.run.repo, followed.run)).join(`\n`) : undefined,
+            tip: runs.length > 1 ? runs.map((followed) => phaseWords(followed.run.repo, followed.run, toValue(deriving))).join(`\n`) : undefined,
             lostContact: runs.some((followed) => followed.lostContact),
             slow,
             stuck: ran(STUCK_RUN_MS),

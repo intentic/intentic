@@ -57,7 +57,7 @@ const RUNTIME_DOMAINS = [
     // Watched because rows act on their own while nobody's watching (coming due, a turn writing back).
     { domain: "approvals", invalidates: [["approvals"]] },
 
-    // Commit subject drafted after landing; arrives too late for the turn-end refresh, needs its own push.
+    // Landed commit subjects and tracked writers' start and finish can follow the roster change.
     { domain: "landings", invalidates: [["git", "changes"]] },
 
     // A pipeline run or one of its jobs moved: every webhook delivery, in flight or ended (2026-10-20), or the REST poll

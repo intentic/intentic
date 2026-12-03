@@ -365,9 +365,7 @@ export type OriginAgent = z.infer<typeof OriginAgentSchema>;
 // Sandbox-wide and read at response time, not from the memoized scan: a discard waits on its restore point, and a
 // press that showed nothing for minutes was pressed again after a reload (2026-11-21).
 const runningIn = (what: string, doing: string) =>
-    z.array(z.string()).optional().describe(
-        `Repositories with ${what} running right now. The sandbox's answer rather than any one tab's, so a reload, a second window and another device all know. Absent means nothing is ${doing}.`,
-    );
+    z.array(z.string()).optional().describe(`Repositories with ${what} running right now. The sandbox's answer rather than any one tab's, so a reload, a second window and another device all know. Absent means nothing is ${doing}.`);
 // Aggregated review set across every repo (root + every discovered repo).
 export const GitChangesSchema = z.object({
     repos: z
@@ -383,6 +381,7 @@ export const GitChangesSchema = z.object({
         .describe(
             "Who each conversation named above is, keyed by id, so a caller need not look them up. Absent when nothing in the review can be attributed.",
         ),
+    deriving: runningIn("the writers of a land's generated files (queued ones too; Stage and Commit wait for them)", "writing generated files"),
     committing: runningIn("a commit", "committing"),
     discarding: runningIn("a discard (its restore point being taken, or the files going)", "being discarded"),
 });

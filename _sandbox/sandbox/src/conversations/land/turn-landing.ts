@@ -184,7 +184,7 @@ const landUnderLease = async (
     const resynced = deps.agents.entry(id);
     const landing = resynced !== undefined && isIsolated(resynced) ? resynced : finished;
     const outcome = await deps.perf.track("agent.land", { id, mode, span: "outstanding" }, async () =>
-        landAgent(deps.agentWorktrees, landing, mode, "outstanding", intoOf(target), await branchLinesOf(deps, landing.placement)),
+        landAgent(deps.agentWorktrees, landing, mode, "outstanding", intoOf(target), await branchLinesOf(deps, landing.placement), undefined, deps.perf),
     );
     afterLand(deps, id, outcome);
     return outcome;
@@ -386,7 +386,7 @@ export const settleLandBooks = async (
         const into = intoOf(await landTargetOf(deps, entry));
         const measured = await deps.conversations.withLandLease(conversationId, () =>
             deps.perf.track("agent.land", { id: conversationId, mode: "measure", span: "outstanding" }, async () =>
-                landAgent(deps.agentWorktrees, entry, "measure", "outstanding", into, await branchLinesOf(deps, entry.placement)),
+                landAgent(deps.agentWorktrees, entry, "measure", "outstanding", into, await branchLinesOf(deps, entry.placement), undefined, deps.perf),
             ),
         );
         afterLand(deps, conversationId, measured);

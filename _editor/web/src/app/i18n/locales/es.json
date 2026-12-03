@@ -15150,6 +15150,7 @@
             "commitAll": "Commit de todo",
             "blockedByConflicts": "Resuelve antes los conflictos: git no puede hacer commit mientras haya una ruta sin fusionar.",
             "stillCommitting": "Todavía haciendo commit en {repos}. Termina solo.",
+            "deriving": "Escribiendo los archivos generados del trabajo integrado… Preparar y Confirmar esperan a que terminen.",
             "nothingToCommit": "No hay nada de lo que hacer commit.",
             "writeMessageFirst": "Escribe antes un mensaje de commit.",
             "anotherGitAction": "Todavía se está ejecutando otra acción de git.",
@@ -15219,7 +15220,8 @@
             "describeVersion": "Describe esta versión (opcional)",
             "versionName": "Nombre de esta versión",
             "savedAs": "Guardado como",
-            "changesFrom": "el {count} cambio de {who} | los {count} cambios de {who}"
+            "changesFrom": "el {count} cambio de {who} | los {count} cambios de {who}",
+            "deriving": "Escribiendo los archivos generados del trabajo integrado… Guardar espera a que terminen."
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -15680,7 +15682,8 @@
             "staging": "Preparando en {repo}…",
             "stagingFiles": "Preparando {count} archivo en {repo}… | Preparando {count} archivos en {repo}…",
             "stop": "Detener",
-            "waiting": "Esperando a que {repo} esté libre…"
+            "waiting": "Esperando a que {repo} esté libre…",
+            "waitingDerived": "Esperando los archivos generados en {repo}…"
         },
         "moveConflict": {
             "oneTaken": "«{name}» ya está en {folder}",

@@ -1,3 +1,4 @@
+import { derivingRepos } from "../conversations/land/rederive.js";
 import { mapBounded } from "./review/scan-repos.js";
 import { gitRoutesInViews } from "./review/git-view.routes.js";
 import { writeFile } from "node:fs/promises";
@@ -17,6 +18,7 @@ import { isControlPlanePath, isReviewableStatePath, resolveWithin } from "../wor
 import type { ActionResult } from "./changes/changes-commits.js";
 import { MAX_REPO_CHANGES } from "./changes/changes.js";
 import { createChipStaging } from "./changes/chip-staging.js";
+import { createCoalescedScan } from "./review/coalesced-scan.js";
 import { conflictedSides, stagedSides, unstagedSides, withCodeCounts } from "./changes/code-counts.js";
 import { createIndexTargets, ownWork } from "./changes/index-targets.js";
 import { createDiscardRuns } from "./ops/discard-runs.js";
@@ -31,9 +33,6 @@ import { opt } from "../opt.js";
 import { branchLandings } from "./review/branch-landings.js";
 import { callerFence } from "../areas/area-scope.js";
 import { refuseFenced } from "../workspace/layout/workspace-fence.js";
-
-// How long a scan result is reused: absorbs a refetch burst, short enough a save still shows live.
-const COALESCE_MS = 500;
 
 export { MAX_REPO_CHANGES };
 
@@ -145,7 +144,15 @@ export const routesInView = (services: Services, view?: GitView) => {
     // Repos mid-commit or mid-discard; held here (not per-tab) so a reload or second tab agrees; empty again on restart.
     const committing = new Set<string>();
     const discards = createDiscardRuns();
-    const runningNow = () => ({ ...opt("committing", committing.size > 0 ? [...committing] : undefined), ...opt("discarding", discards.repos().length > 0 ? discards.repos() : undefined) });
+    const runningNow = () => {
+        const deriving = view === undefined ? derivingRepos(services.workspace.root) : [];
+        const discarding = discards.repos();
+        return {
+            ...opt("deriving", deriving.length > 0 ? deriving : undefined),
+            ...opt("committing", committing.size > 0 ? [...committing] : undefined),
+            ...opt("discarding", discarding.length > 0 ? discarding : undefined),
+        };
+    };
     const whileCommitting = async <T>(repo: string, run: () => Promise<T>): Promise<T> => {
         committing.add(repo);
         try {
@@ -155,13 +162,9 @@ export const routesInView = (services: Services, view?: GitView) => {
         }
     };
 
-    // Memoized scan (see coalescedScan); every mutation drops it so a refetch isn't answered by a stale one.
-    let scan: Promise<GitChanges> | undefined;
-    let reusableUntil = 0;
-    const invalidateScan = (): void => {
-        scan = undefined;
-        reusableUntil = 0;
-    };
+    // Memoized scan (coalesced-scan.ts); every mutation drops it so a refetch isn't answered by a stale one.
+    const scans = createCoalescedScan(services, view === undefined, () => scanAll(), () => scannedRepos);
+    const invalidateScan = scans.invalidate;
     // The main tree's pushes are the daemon's own set, shared with the back-up rule (land/settle/push-landed.ts); a view keeps its own.
     const pushRuns = view === undefined ? services.pushRuns : createPushRuns(services, invalidateScan);
     if (view === undefined) {
@@ -304,35 +307,7 @@ export const routesInView = (services: Services, view?: GitView) => {
         return { repos, ...(Object.keys(originAgents).length > 0 ? { originAgents } : {}) };
     };
 
-    // Refetches arrive in bursts across browsers; callers mid-scan share the in-flight promise, and the result is
-    // reused for COALESCE_MS after — `reusableUntil` at 0 is what marks a scan still in flight.
-    // Callers sharing this in-flight scan, timed by hand (not `perf.track`, which evaluates fields up front and would
-    // freeze this at 1); the ratio distinguishes a shared slow scan from a lone one.
-    let shared = 0;
-    const coalescedScan = (): Promise<GitChanges> => {
-        if (scan !== undefined && (reusableUntil === 0 || Date.now() < reusableUntil)) {
-            shared += 1;
-            return scan;
-        }
-        reusableUntil = 0;
-        shared = 1;
-        const from = process.hrtime.bigint();
-        const elapsed = (): number => Number(process.hrtime.bigint() - from) / 1e6;
-        scan = scanAll().then(
-            (result) => {
-                services.perf.record("git.scan", elapsed(), { repos: scannedRepos, changed: result.repos.length, coalesced: shared });
-                reusableUntil = Date.now() + (view === undefined ? COALESCE_MS : 0);
-                return result;
-            },
-            (error: unknown) => {
-                services.perf.record("git.scan", elapsed(), { repos: scannedRepos, coalesced: shared }, true);
-                // A failed scan is dropped, not cached, so the next caller retries fresh.
-                scan = undefined;
-                throw error;
-            },
-        );
-        return scan;
-    };
+    const changesNow = async (): Promise<GitChanges> => ({ ...(await scans.read()), ...runningNow() });
 
     return {
         branchLandings: i.branchLandings.handler(async ({ input, context }) => {
@@ -343,8 +318,8 @@ export const routesInView = (services: Services, view?: GitView) => {
         }),
         // Review set plus what is running, read after the scan settles (not merged into the memoized result), so a commit or
         // discard that starts or ends during the coalesce window still shows.
-        changes: i.changes.handler(async () => ({ ...(await coalescedScan()), ...runningNow() })),
-        viewChanges: i.viewChanges.handler(async () => ({ ...(await coalescedScan()), ...runningNow() })),
+        changes: i.changes.handler(changesNow),
+        viewChanges: i.viewChanges.handler(changesNow),
         // `side` is the clicked row's own comparison, not a convenience: for a partially staged file, HEAD↔worktree
         // matches neither list. Agent reviews use their own ref-vs-worktree route (no index to split).
         fileDiff: i.fileDiff.handler(async ({ input }) => {

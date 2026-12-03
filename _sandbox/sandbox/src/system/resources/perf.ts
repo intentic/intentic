@@ -43,9 +43,13 @@ const SLOW_MS: Readonly<Record<string, number>> = {
     "mcp.call": 60_000,
     // A conversation's rebase onto main; replaying a real branch costs seconds, so only a stall is worth a line.
     "agent.sync": 2_000,
-    // One land end to end (rebase, preflight, patch); a monorepo's takes seconds. Past this, the classify step is where
-    // to look.
+    // Capture, plan, preflight and apply under the conversation lease.
     "agent.land": 5_000,
+    // Steps within a land, grouped by phase. A step is also the subject in the rollups.
+    "agent.land.prepare": 300,
+    "agent.land.plan": 500,
+    "agent.land.write": 300,
+    "agent.land.finish": 150,
     // One WebSocket round trip to a device; floor is high because the honest cost is a network hop, not tolerance.
     "devices.pull": 4_000,
     // Pushing one frame to one connected browser's /events stream.

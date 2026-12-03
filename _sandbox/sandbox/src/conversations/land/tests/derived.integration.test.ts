@@ -20,6 +20,8 @@ import { ensureRootRepo } from "../../../git/remote/root-repo.js";
 import { createLogger } from "../../../logger.js";
 import { createPerfTracker } from "../../../system/resources/perf.js";
 import { workspacePaths } from "../../../workspace/workspace.js";
+import { runtimeGeneration } from "../../../seams/runtime-feed.js";
+import type { GitChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { presenceOf } from "../agent-changes.js";
 import { landAgent } from "../land.js";
 import { createAgentOrigins } from "../origins.js";
@@ -325,6 +327,68 @@ test("staging releases the lock and waits again when a land queues generation wh
     });
     expect(attempts).toBe(2);
     expect(result).toBe("a1\nb\n");
+});
+
+// What the Changes panel lists in the root repository.
+const unstagedPaths = (changes: GitChanges): string[] => changes.repos.flatMap((repo) => repo.unstaged.map((change) => change.path)).toSorted();
+
+test("Changes names a repository while its tracked writers are queued or running, and the read after they end lists what they wrote", async () => {
+    const { work, worktrees } = await setup();
+    const conversation = await worktrees.ensure("c1", []);
+    await write(conversation.cwd, { "src/a.txt": "a1\n" });
+    const landed = await landAgent(worktrees, isolatedAgent(conversation.repos));
+    const origins = originsOf([isolatedAgent(landed.repos)]);
+    const client = clientFor(createApp(services({ workspace: workspacePaths(work), git: realGit, agentWorktrees: worktrees, agentOrigins: origins })));
+    expect((await client.git.changes()).deriving).toBeUndefined();
+
+    const held = Promise.withResolvers<void>();
+    const run: FixersRunner = async (dir, _pathsFile, pass) => {
+        if (pass === "tracked") {
+            await held.promise;
+            await writeFile(join(dir, "derived.txt"), "a1\nb\n");
+        }
+        return JSON.stringify({ ran: [], wrote: [] });
+    };
+    const announced = runtimeGeneration("landings");
+    scheduleRederive({ agentWorktrees: worktrees, logger }, "c1", landed.rederive ?? [], defaultGit, run);
+    // Open editors hear the start on the feed that refreshes their Changes list, with no poll.
+    expect(runtimeGeneration("landings")).toBe(announced + 1);
+    const during = await client.git.changes();
+    expect(during.deriving).toEqual(["root"]);
+    expect(unstagedPaths(during)).toEqual(["src/a.txt"]);
+
+    held.resolve();
+    await rederiveSettled([work]);
+    expect(runtimeGeneration("landings")).toBe(announced + 2);
+    // Read well inside the window a scan is reused for: the one taken while the writers ran must not answer it.
+    const after = await client.git.changes();
+    expect(after.deriving).toBeUndefined();
+    expect(unstagedPaths(after)).toEqual(["derived.txt", "src/a.txt"]);
+});
+
+test("a land announced to a recently read Changes list starts its scan at once, and the read that follows joins it", async () => {
+    const { work, worktrees } = await setup();
+    const scans: number[] = [];
+    const watched = { ...perf, record: (...args: Parameters<typeof perf.record>) => {
+        if (args[0] === "git.scan") {
+            scans.push(Number(args[2]["coalesced"]));
+        }
+        perf.record(...args);
+    } };
+    const routed = services({ workspace: workspacePaths(work), git: realGit, agentWorktrees: worktrees, agentOrigins: originsOf([]), perf: watched });
+    const client = clientFor(createApp(routed));
+    const announce = (): void => routed.events.publish("workspace", { event: "agent.landed", agentId: "c1", branch: "agent/c1", outcome: "landed", repos: [] });
+    // Nobody has read the list yet: a land starts no speculative scan.
+    announce();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(scans).toEqual([]);
+
+    await client.git.changes();
+    expect(scans).toEqual([1]);
+    announce();
+    await client.git.changes();
+    // One scan for the land, shared by the read that followed it, not a second scan of its own.
+    expect(scans).toEqual([1, 2]);
 });
 
 test.each(["chip", "scope", "commit", "stage-run", "commit-run"] as const)("%s includes background outputs with landed work and preserves unrelated staging", async (mode) => {

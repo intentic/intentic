@@ -8,7 +8,7 @@ import { opt } from "../../opt.js";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { agentBranchTips } from "../../git/agent-refs.js";
 import { type IsolatedAgent, isIsolated, type RepoRecord } from "../registry/agents-store.js";
-import { landAgent, type LandOutcome } from "./land.js";
+import { landAgent, landTimings, type LandOutcome } from "./land.js";
 import { afterLand } from "./rederive.js";
 import { intoOf, type LandTarget, landTargetOf, recordedTargetOf, upstreamOf, underLeases } from "./land-target.js";
 import { keepLandFailure, settleParentBooks } from "./turn-landing.js";
@@ -70,21 +70,22 @@ export const landByHand = async (
     target: LandTarget,
     press: LandPress = "person",
 ): Promise<LandResult> => {
+    const time = landTimings(services.perf, entry.id);
     const into = intoOf(target);
     // As an automatic land does (turn-landing.ts): another land's version commit first, so its work is history here.
     if (into === undefined) {
         const repos = mainTreeRepos(entry.placement).map(({ repo }) => repo);
         // A run's build compiling one of these repositories first (hosts/runs/run-builds.ts): it reads one version.
         if (mode !== "measure") {
-            await waitForRunBuilds(services, entry.id, repos);
+            await time("prepare", "builds", () => waitForRunBuilds(services, entry.id, repos));
         }
-        await versionCommitsSettled(services, repos);
+        await time("prepare", "versionWait", () => versionCommitsSettled(services, repos));
         // What file sync delivered since the turn ended, committed so the rebase below reaches it (version-landed.ts).
-        await versionProjectFolders(services, repos);
+        await time("prepare", "projectFolders", () => versionProjectFolders(services, repos));
     }
     // A repo started from a branch syncs onto and lands into that branch's checkout instead (branch-land.ts).
-    const lines = await branchLinesOf(services, entry.placement);
-    const composition = await syncedComposition(services, entry, target, lines);
+    const lines = await time("prepare", "branchLines", () => branchLinesOf(services, entry.placement));
+    const composition = await time("prepare", "sync", () => syncedComposition(services, entry, target, lines));
     // Snapshotted after the sync: a rebase orphans the sha a stale span would name.
     const span = composition.map(({ repo, base, landedTip }) => ({
         repo,
@@ -94,16 +95,16 @@ export const landByHand = async (
     // A land that breaks stays on the card until one goes through (recordLandFailure); the press still hears the error.
     const result = await services.perf
         .track("agent.land", { id: entry.id, mode, span: rung }, () =>
-            landAgent(services.agentWorktrees, { ...entry, placement: { ...entry.placement, repos: composition } }, mode, rung, into, lines),
+            landAgent(services.agentWorktrees, { ...entry, placement: { ...entry.placement, repos: composition } }, mode, rung, into, lines, undefined, services.perf),
         )
         .catch(async (cause: unknown) => {
             await keepLandFailure(services, entry.id, cause);
             throw cause;
         });
-    afterLand(services, entry.id, result);
+    await time("finish", "afterLand", async () => afterLand(services, entry.id, result));
     // Stores the tips and conflict report and re-derives standing; the settle below clears the prior ending without a turn,
     // unless a parent's merge keeps it.
-    await services.agents.recordLanded(entry.id, result);
+    await time("finish", "record", () => services.agents.recordLanded(entry.id, result));
     // A spawned child's parent, still supervising, is told its press met a conflict and nothing reached the tree. A
     // press into the parent's own checkout is the parent's to answer, and its door (`merge`) answers it in the reply.
     if (into === undefined && !result.landed && result.held !== true && (result.conflicts?.length ?? 0) > 0) {
@@ -115,11 +116,11 @@ export const landByHand = async (
     }
     // Only on a resting agent: a running turn would have its mutex freed and its ending overwritten.
     if (!services.conversations.running(entry.id)) {
-        await services.conversations.send(entry.id, press === "parent-merge" ? { kind: "settle", keepsEnding: true } : { kind: "settle" }).settled;
+        await time("finish", "settle", () => services.conversations.send(entry.id, press === "parent-merge" ? { kind: "settle", keepsEnding: true } : { kind: "settle" }).settled);
     }
 
     if (into === undefined && result.landed && result.changed) {
-        announceLanded(services, entry, span);
+        await time("finish", "announce", async () => announceLanded(services, entry, span));
         // The install a moved manifest owes, the same one an auto-land reconciles.
         void services.dependencies
             .reconcileLand({

@@ -180,7 +180,7 @@ const namePlaceholder = computed(() => {
 const blockedByConflicts = computed(() => scannable.value.some((repo: RepoChanges) => repo.conflicted.length > 0));
 const savingNow = computed(() => changes.committing.value.length > 0);
 // A run's own line (runLine.ts) has the bar's reading room, and says more than "Saving…" does.
-const runLine = useRunLine();
+const runLine = useRunLine(changes.deriving);
 // A discard running (this tab's, or another's the daemon reports) holds Save too: the rows it is removing are still listed.
 const discarding = actions.discarding;
 const saveReady = computed(() => pending.value > 0 && !blockedByConflicts.value && !changes.actionBusy.value && !savingNow.value && !discarding.value);
@@ -334,6 +334,10 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
             <!-- A discard waits on its restore point and shows nothing for minutes otherwise; the daemon reports it too, so a reload keeps this line. -->
             <p v-if="discarding" class="flex items-center gap-1.5 px-3 py-2 text-2xs text-muted" aria-live="polite">
                 <span :class="LEAD"><Icon name="spinner" spin class="text-2xs" /></span>{{ t(`workspace.words.discarding`) }}
+            </p>
+            <!-- A land's generated files still being written: a Save waits for them, and says so before anyone presses. -->
+            <p v-if="changes.deriving.value.length > 0" class="flex items-center gap-1.5 px-3 py-2 text-2xs text-muted" aria-live="polite">
+                <span :class="LEAD"><Icon name="spinner" spin class="text-2xs" /></span>{{ t(`workspace.savePanel.deriving`) }}
             </p>
             <p v-if="!changes.loaded.value && !changes.error.value" class="px-3 py-2 text-2xs text-subtle">{{ t(`workspace.savePanel.looking`) }}</p>
             <p

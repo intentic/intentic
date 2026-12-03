@@ -12,7 +12,7 @@ import type {
     RepoTarget,
 } from "@intentic/sandbox-contract/schemas/git/git";
 import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
-import { computed, shallowRef, watch, toValue, type MaybeRefOrGetter } from "vue";
+import { computed, watch, toValue, type MaybeRefOrGetter } from "vue";
 import { isShared, scopeKey, SHARED_SCOPE, type ViewScope } from "../../app/workspaceScope";
 import { withinScope } from "../../app/projectScope";
 import { useChat } from "../conversations/run/useChat";
@@ -24,6 +24,7 @@ import { useTier } from "../../client/sandbox/useTier";
 import { refusalSummary } from "../workspace/push/refusalSummary";
 import { outgoingWork } from "../workspace/push/outgoingWork";
 import { landingAgents, landingLineOf, landingNow, type LandingAgent } from "./landing";
+import { landEnded } from "./landEnded";
 import { spliceRepoChanges } from "../workspace/changes/spliceRepoChanges";
 import { recordableTotal } from "../workspace/changes/scratchFolders";
 import { dropEditBuffers } from "../workspace/files/useEditBuffers";
@@ -225,22 +226,6 @@ export const fetchChanges = (view: ViewScope = SHARED_SCOPE): Promise<GitChanges
 // reads though no ref moved. Fired directly, not left to the throttled file-watcher pass.
 const invalidateChanges = (): Promise<void> =>
     Promise.all([...workingReviewKeys, ...agentReviewPrefixes].map((queryKey) => queryClient.invalidateQueries({ queryKey }))).then(() => undefined);
-
-// The last land to end, and what it carried. The roster drops `landing` once the patch is in the tree, but the review
-// still holds its answer from before the land until the rescan that drop releases comes back, so a view goes on saying
-// the land until it has answered past this moment. Otherwise a clean tree's "No uncommitted changes." flashes between
-// the arriving chip and the landed files.
-const landEnded = shallowRef<{ readonly at: number; readonly agents: readonly LandingAgent[] } | undefined>(undefined);
-
-// A land applying to the tree is the one moment a rescan is both wrong and expensive: the patch is half in, and the
-// scan it would run fights the land for git subprocesses. Both refresh paths park on `landingNow`, and this is what
-// ends the pause — for a land nobody in this browser asked for as much as for one somebody pressed.
-watch(landingAgents, (now, was) => {
-    if (was.length > 0 && now.length === 0) {
-        landEnded.value = { at: Date.now(), agents: was };
-        void Promise.all([...workingReviewKeys, ...agentReviewPrefixes].map((queryKey) => invalidatePushedQueries(queryClient, { queryKey })));
-    }
-});
 
 // Two target shapes: `paths` are rows the user picked (limited to what's rendered); `scope` is a description
 // the daemon resolves itself. Bulk verbs send a scope, so a truncated review can still act on all of it.
@@ -539,6 +524,9 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
     // The same union for a discard: this tab's own press, and the daemon's word that one is running (a reload, a second tab).
     // Rows stay listed meanwhile; the panels say it and hold their presses rather than let a second one through.
     const discarding = computed<readonly string[]>(() => discardingRepos(query.data.value, actionState(toValue(view)).discarding));
+    // Repos whose landed work is still having its generated files written: a Stage or Commit there waits for them. The
+    // daemon's word alone, kept current by the `landings` push it sends as the writers start and end, so nothing polls.
+    const deriving = computed<readonly string[]>(() => (query.data.value?.deriving ?? []).filter((repo) => withinScope(repo)));
     // What is being carried into this tree as this view reads it: the roster's lands, then the last one to end until this
     // view's review has answered (or failed) since, the read that shows its files.
     const arriving = computed<readonly LandingAgent[]>(() => {
@@ -556,6 +544,7 @@ export function useChanges(view: MaybeRefOrGetter<ViewScope> = SHARED_SCOPE) {
         count,
         committing,
         discarding,
+        deriving,
         // This tab's commit while it runs, the press as pressed included.
         press,
         stagedCount,

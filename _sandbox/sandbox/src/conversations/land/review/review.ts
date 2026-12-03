@@ -21,7 +21,8 @@ import { strayStandings } from "../../worktrees/stray-work.js";
 import { NO_IGNORED_OUTPUTS, type IgnoredOutputs } from "../../../git/changes/ignored-outputs.js";
 import { agentIgnoredOutputs, agentRepoChanges, agentRepoModules, agentRepoReview, anchorOf, presentInMain } from "../agent-changes.js";
 import { intoOf, landTargetOf } from "../land-target.js";
-import { dirtyPaths, outstandingConflicts } from "../land.js";
+import { outstandingConflicts } from "../land.js";
+import { dirtyPaths } from "../patch/classify-delta.js";
 import { commitsCarrying, historySpanStart } from "../landed-history.js";
 import { landingExtensionsOf } from "./review-extensions.js";
 

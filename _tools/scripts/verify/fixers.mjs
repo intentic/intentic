@@ -13,12 +13,13 @@
 // tree tens of seconds, so they stay commands a person or CI runs. The sandbox runs them in two halves:
 // `--only derived:tracked`, the writers of files git tracks, under the repo lock, since a commit of the landed work has
 // to carry what they write; then `--only derived:untracked`, the writers of what git ignores (the dist), with the lock
-// already released, so a person's Stage or Commit never waits on a build it does not carry.
+// already released, so a person's Stage or Commit never waits on a build it does not carry. Writers with disjoint
+// declared outputs run together. State shapes waits for daemon indexes. Writers measured against every dirty path run alone.
 //
 // Every fixer is scoped to the change and idempotent: a second run writes nothing. It prints one JSON line on stdout,
 // `{"ran":[…],"wrote":[…]}`, the fixers that ran and the repo-relative paths whose content moved, and exits 0; a bad
 // argument exits 2. It touches nothing outside the tree it is pointed at.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { extname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -86,8 +87,7 @@ export const tightenBaselines = (root, changed) => {
 // `writes` names is `merge=derived` in .gitattributes, so no land carries it and a rebase keeps the side it lands on;
 // after a land the sandbox runs these (and only these) in the tree it wrote into instead. The layer tables and the translations are the exception: a
 // generated region inside a hand-written README, and what a machine may decide about a hand-written catalog (dropping
-// what English no longer has), both merged like the rest of the file. In this order: the shapes freeze reads the registry the daemon's
-// indexes write.
+// what English no longer has), both merged like the rest of the file. A dependency names an earlier writer whose output this writer reads.
 //
 // From source, never from a build: `bun` with the `@intentic/src` condition reads every workspace package's own src/,
 // so a writer answers for the tree as it stands in any checkout with an install. The lock and the shapes used to read
@@ -127,6 +127,7 @@ export const DERIVED = [
     },
     {
         id: "state shapes",
+        after: "daemon indexes",
         wants: under(DAEMON_SOURCES, CONTRACT_SOURCES),
         cwd: "_sandbox/sandbox",
         argv: [...FROM_SOURCE, "src/store/shapes/write-state-shapes.ts", "--freeze"],
@@ -217,22 +218,35 @@ const dirtyContents = (root) => contentsOf(root, dirtyPaths(root));
 // hand-written files (the layer tables, the translations), which declares none, and for a formatter (no writer).
 const snapshot = (root, writer = undefined) => JSON.stringify([...contentsOf(root, (writer?.writes.length ?? 0) > 0 ? writer.writes : dirtyPaths(root))]);
 
-// Runs, in `root`, every writer whose inputs `changed` touches; answers the ids of those that moved a file. A writer
-// whose directory the tree lacks has nothing to write. `ids` narrows it to those writers. One writing nothing git tracks
-// is run without a look before and after: it never moves a file this answers for.
-export const writeDerived = (root, changed, ids = undefined) =>
-    DERIVED.filter((writer) => (ids === undefined || ids.has(writer.id)) && changed.some((path) => writer.wants(root, path)) && existsSync(join(root, writer.cwd)))
-        .filter((writer) => {
-            const run = () => spawnSync(writer.argv[0], writer.argv.slice(1), { cwd: join(root, writer.cwd), stdio: "ignore" });
-            if (writer.tracked === false) {
-                run();
-                return false;
-            }
-            const before = snapshot(root, writer);
-            run();
-            return snapshot(root, writer) !== before;
-        })
-        .map((writer) => writer.id);
+// A failed writer leaves its files for CI to check. Count any file it did move, as with a successful exit.
+const runWriter = async (root, writer) => {
+    const before = writer.tracked === false ? undefined : snapshot(root, writer);
+    await new Promise((done) => {
+        const child = spawn(writer.argv[0], writer.argv.slice(1), { cwd: join(root, writer.cwd), stdio: "ignore" });
+        child.once("error", done);
+        child.once("close", done);
+    });
+    return before !== undefined && before !== snapshot(root, writer);
+};
+
+// Each declared writer observes only its own outputs and can overlap other declared writers once its input is ready.
+// The others take a whole-tree snapshot or build the dist from generated source. Give each the tree to itself.
+export const writeDerived = async (root, changed, ids = undefined) => {
+    const jobs = new Map();
+    for (const writer of DERIVED) {
+        if ((ids && !ids.has(writer.id)) || !changed.some((path) => writer.wants(root, path)) || !existsSync(join(root, writer.cwd))) {
+            continue;
+        }
+        if (writer.writes.length === 0) {
+            await Promise.all(jobs.values());
+            jobs.set(writer.id, await runWriter(root, writer));
+        } else {
+            jobs.set(writer.id, Promise.resolve(jobs.get(writer.after)).then(() => runWriter(root, writer)));
+        }
+    }
+    const moved = await Promise.all(jobs.values());
+    return [...jobs.keys()].filter((_id, index) => moved[index]);
+};
 
 // The derived writers `--only format` runs: checkout-only node scripts, which a job with an install but no bun can run.
 const FORMAT_DERIVED = new Set(["layer tables", "translations"]);
@@ -259,10 +273,10 @@ const ONLY = ["derived", "derived:tracked", "derived:untracked", "format"];
  * the last, and with "derived:tracked" or "derived:untracked" just that half of it; with "format", the formatters
  * (rustfmt, oxlint --fix, FORMAT_DERIVED). Answers which ran and which paths they wrote.
  */
-export const fixChange = (root, changed, only = undefined) => {
+export const fixChange = async (root, changed, only = undefined) => {
     // Nothing git tracks can move, so there is nothing to look at before or after.
     if (only === "derived:untracked") {
-        writeDerived(root, changed, UNTRACKED_DERIVED);
+        await writeDerived(root, changed, UNTRACKED_DERIVED);
         return { ran: [], wrote: [] };
     }
     const before = dirtyContents(root);
@@ -274,7 +288,7 @@ export const fixChange = (root, changed, only = undefined) => {
         if (lintFix(root, changed)) {
             ran.push("oxlint --fix");
         }
-        ran.push(...writeDerived(root, changed, FORMAT_DERIVED));
+        ran.push(...await writeDerived(root, changed, FORMAT_DERIVED));
     } else if (only === undefined) {
         if (rustfmtAvailable(root) && formatCrates(root, touchedCrates(root, changed)).length > 0) {
             ran.push("rustfmt");
@@ -282,7 +296,7 @@ export const fixChange = (root, changed, only = undefined) => {
         ran.push(...tightenBaselines(root, changed));
     }
     if (only !== "format") {
-        ran.push(...writeDerived(root, changed, only === "derived:tracked" ? TRACKED_DERIVED : undefined));
+        ran.push(...await writeDerived(root, changed, only === "derived:tracked" ? TRACKED_DERIVED : undefined));
     }
     const after = dirtyContents(root);
     const wrote = [...new Set([...before.keys(), ...after.keys()])].filter((path) => before.get(path) !== after.get(path)).toSorted();
@@ -322,5 +336,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
         process.stderr.write(`fixers: git could not list what changed since ${since}\n`);
         process.exit(2);
     }
-    process.stdout.write(`${JSON.stringify(fixChange(root, changed, only))}\n`);
+    process.stdout.write(`${JSON.stringify(await fixChange(root, changed, only))}\n`);
 }

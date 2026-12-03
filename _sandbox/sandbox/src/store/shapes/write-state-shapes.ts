@@ -1,11 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { packageRoot, repoRoot } from "@intentic/constants/node";
 import { z } from "zod";
 import { type DocumentSpec, documentKey } from "../evolution/documents.js";
+import { FREEZE_STAMP, freezeStamp } from "./freeze-inputs.js";
 import { ANYTHING, typeFromSchema } from "./json-schema-type.js";
 import { beforeHorizon, freeze, type FrozenShape, isRelease, type Release, type Shapes } from "./shape-releases.js";
 import { type Definition, CONVERSION_CHECKS_STAMP, conversionChecksInputs, stateModules } from "./state-modules.js";
@@ -33,14 +34,16 @@ const CHECKS_FILE = join(GENERATED, "state-shapes.ts");
 const REGISTRY_FILE = join(SOURCE, "bootstrap", "state-registry.ts");
 const REPO = repoRoot(import.meta.url);
 
-const git = (...args: string[]): string | undefined => {
+const gitWithInput = (args: string[], input?: string): string | undefined => {
     try {
-        return execFileSync("git", ["-C", REPO, ...args], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+        return execFileSync("git", ["-C", REPO, ...args], { input, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["pipe", "pipe", "ignore"] });
     } catch {
         // allow(silent-catch): a path absent at a tag, or no git at all, is simply nothing to seed from
         return undefined;
     }
 };
+
+const git = (...args: string[]): string | undefined => gitWithInput(args);
 
 // Every path the contract lock has had, asked of git rather than spelled here: its package keeps its own directory name
 // while the directory above it moved (the overhaul of 2026-09-06), so one glob finds it at any release.
@@ -169,31 +172,72 @@ const checksSource = (shapes: Shapes, located: readonly Located[]): string => {
     ].join("\n");
 };
 
-const readShapes = async (): Promise<Shapes> => {
-    const text = await readTextIfExists(SHAPES_FILE);
-    // The first run starts from nothing.
-    return text === undefined ? {} : (parseJsonOr(text, {}) as Shapes);
-};
-
-// The record as a release tag holds it, undefined for a tag from before the record existed.
 const SHAPES_PATH = relative(REPO, SHAPES_FILE).split("\\").join("/");
-const releasedRecords = new Map<string, Shapes | undefined>();
-const recordAt = (tag: string): Shapes | undefined => {
-    if (!releasedRecords.has(tag)) {
-        const text = git("show", `${tag}:${SHAPES_PATH}`);
-        releasedRecords.set(tag, text === undefined ? undefined : (JSON.parse(text) as Shapes));
+
+// A type that never shipped needs an answer from every release. Resolve the paths in one git process; adjacent
+// releases often contain exactly the same blob, and releases from before the record existed need no read at all.
+type ReleaseBlob = Release & { readonly blob?: string };
+const withBlobs = (tags: readonly Release[]): ReleaseBlob[] | undefined => {
+    const paths = tags.map(({ tag }) => `refs/tags/${tag}:${SHAPES_PATH}`);
+    const answer = gitWithInput(["cat-file", "--batch-check=%(objectname)"], paths.join("\n") + (paths.length ? "\n" : ""));
+    const lines = answer?.trimEnd().split("\n");
+    if (lines === undefined || (tags.length > 0 && lines.length !== tags.length)) {
+        return undefined;
     }
-    return releasedRecords.get(tag);
+    const records: ReleaseBlob[] = [];
+    for (const [index, tag] of tags.entries()) {
+        const blob = lines[index] ?? "";
+        if (blob === `${paths[index]} missing`) {
+            records.push(tag);
+        } else if (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(blob)) {
+            records.push({ ...tag, blob });
+        } else {
+            return undefined;
+        }
+    }
+    return records;
 };
 
-// Release tags, oldest release first, with the UTC day each was cut.
-const releases = (): Release[] =>
-    (git("for-each-ref", "--sort=creatordate", "--format=%(refname:short) %(creatordate:iso-strict)", "refs/tags") ?? "")
-        .split("\n")
+// The UTC cut day and order both influence the stamp of a shape frozen before release stamps existed.
+const releases = (): Release[] | undefined =>
+    git("for-each-ref", "--sort=creatordate", "--format=%(refname:strip=2) %(creatordate:iso-strict)", "refs/tags")
+        ?.split("\n")
         .map((line) => line.split(" "))
         .filter((parts): parts is [string, string] => parts.length === 2 && isRelease(parts[0] ?? ""))
         // A UTC day, the calendar a shape frozen before stamping by release is dated in (shape-releases.ts).
         .map(([tag, date]) => ({ tag, day: new Date(date).toISOString().slice(0, 10) }));
+
+const freezeRecord = async (record: string, shapes: Shapes, current: ReadonlyMap<string, string>, previous?: string) => {
+    const tags = releases();
+    const records = tags === undefined ? undefined : withBlobs(tags);
+    // Conversion to a type runs before this comparison. The only code acting on the resulting strings is freeze (with
+    // the contract's release ordering, `isNewer`, it imports) and this writer. An unreadable stamp is a miss. Never
+    // certify a run whose git reads failed.
+    const sources = await Promise.all(
+        [
+            ...["write-state-shapes.ts", "shape-releases.ts", "freeze-inputs.ts"].map((file) => join(SOURCE, "store/shapes", file)),
+            fileURLToPath(import.meta.resolve("@intentic/sandbox-contract/state/versions")),
+        ].map((file) => readFile(file, "utf8")),
+    );
+    const stamp = records === undefined ? undefined : freezeStamp(record, current, records, sources);
+    if (stamp !== undefined && previous === stamp) {
+        return { shapes, stamp };
+    }
+    const byTag = new Map(records?.map(({ tag, blob }) => [tag, blob]));
+    const blobs = new Map<string, Shapes | undefined>();
+    let complete = true;
+    const recordAt = (tag: string): Shapes | undefined => {
+        const ref = records === undefined ? `refs/tags/${tag}:${SHAPES_PATH}` : byTag.get(tag);
+        if (ref !== undefined && !blobs.has(ref)) {
+            const text = git("show", ref);
+            complete &&= text !== undefined;
+            blobs.set(ref, text === undefined ? undefined : (JSON.parse(text) as Shapes));
+        }
+        return ref === undefined ? undefined : blobs.get(ref);
+    };
+    const next = freeze(shapes, current, tags ?? [], recordAt);
+    return { shapes: next, stamp: complete ? stamp : undefined };
+};
 
 const { values } = parseArgs({
     options: { seed: { type: "boolean", default: false }, freeze: { type: "boolean", default: false }, checks: { type: "boolean", default: false } },
@@ -203,26 +247,33 @@ const freezing = values.freeze || !values.checks;
 
 const modules = await stateModules(SOURCE);
 const located = await locate(modules.documents);
-let shapes = await readShapes();
+const record = (await readTextIfExists(SHAPES_FILE)) ?? "";
+const priorChecks = await readTextIfExists(CHECKS_FILE);
+const priorStamp = priorChecks?.split("\n", 2)[1];
+let shapes = parseJsonOr(record, {}) as Shapes;
+// A `--checks` run reads none of the freeze's inputs, so it keeps the stamp the last freeze left (freeze-inputs.ts).
+let certified = priorStamp?.startsWith(FREEZE_STAMP) === true ? priorStamp : undefined;
 if (freezing) {
     if (values.seed) {
         await seed(shapes, located);
     }
-    shapes = freeze(shapes, new Map(located.map(({ spec }) => [documentKey(spec), shapeOf(spec.schema)])), releases(), recordAt);
+    const current = new Map(located.map(({ spec }) => [documentKey(spec), shapeOf(spec.schema)]));
+    const result = await freezeRecord(record, shapes, current, values.seed ? undefined : priorStamp);
+    shapes = result.shapes;
+    certified = values.seed ? undefined : result.stamp;
 }
 const sorted: Shapes = Object.fromEntries(Object.entries(shapes).toSorted(([a], [b]) => a.localeCompare(b)));
 await mkdir(dirname(SHAPES_FILE), { recursive: true });
-if (freezing) {
-    await writeFile(SHAPES_FILE, `${JSON.stringify(sorted, undefined, 2)}\n`);
+const frozenText = `${JSON.stringify(sorted, undefined, 2)}\n`;
+if (freezing && frozenText !== record) {
+    await writeFile(SHAPES_FILE, frozenText);
+    certified = undefined;
 }
-// Stamped with what it was written from, so the next typecheck can see it is current without loading a module
-// (scripts/conversion-checks-fresh.mjs). Read back rather than reused: the record on disk is what that check digests.
-const recordText = await readFile(SHAPES_FILE, "utf8").catch(
-    // allow(silent-catch): no record yet is the first run's empty one, which readShapes read the same way
-    () => "",
-);
-const stamp = `${CONVERSION_CHECKS_STAMP}${await conversionChecksInputs(SOURCE, modules.documents, recordText)}`;
-await writeFile(CHECKS_FILE, `${stamp}\n${checksSource(sorted, located)}`);
+const stamp = `${CONVERSION_CHECKS_STAMP}${await conversionChecksInputs(SOURCE, modules.documents, freezing ? frozenText : record)}`;
+const checks = [stamp, ...(certified === undefined ? [] : [certified]), checksSource(sorted, located)].join("\n");
+if (checks !== priorChecks) {
+    await writeFile(CHECKS_FILE, checks);
+}
 process.stdout.write(
     `${Object.values(sorted).reduce((sum, list) => sum + list.length, 0)} shapes across ${Object.keys(sorted).length} documents${ 
         freezing ? `; ${modules.documents.length} documents and ${modules.steps.length} steps in the registry\n` : "\n"}`,

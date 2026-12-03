@@ -71,7 +71,7 @@ export const spanSubject = (fields: PerfFields): string | undefined => {
     if (isText(git)) {
         return cachedSubcommand(git);
     }
-    const named = fields["tool"] ?? fields["role"] ?? fields["rule"] ?? fields["frame"];
+    const named = fields["tool"] ?? fields["role"] ?? fields["rule"] ?? fields["frame"] ?? fields["step"];
     return isText(named) ? named : undefined;
 };
 

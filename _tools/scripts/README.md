@@ -20,6 +20,8 @@ flowchart LR
   writes is `merge=derived` in `.gitattributes`, so no land carries it and no rebase stops on it. After a land the
   sandbox runs `--only derived:tracked` under the repo lock and then `--only derived:untracked` (the writers marked
   `tracked: false`, the dist) once the lock is released, so a Stage or Commit waits only for files it will carry.
+  Writers of disjoint files run at once (`after` names the one whose output a writer reads), and the stored shapes skip
+  their freeze when its inputs match the last clean one (`src/store/shapes/freeze-inputs.ts`).
 - Three verify scripts, and none of them holds back a turn, a land, a commit or a push. `verify` measures the whole
   repository the way CI's verify groups do, when someone runs it by hand, and applies no fixer. `verify:push` is the
   push check: CI's `quick` job runs it on every push (`--base <sha>`, the commit the push is measured against), and by

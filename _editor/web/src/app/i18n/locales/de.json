@@ -15150,6 +15150,7 @@
             "commitAll": "Alles committen",
             "blockedByConflicts": "Lösen Sie zuerst die Konflikte: git kann nicht committen, solange ein Pfad nicht gemergt ist.",
             "stillCommitting": "{repos} wird noch committet. Das schließt von selbst ab.",
+            "deriving": "Generierte Dateien für die übernommene Arbeit werden geschrieben… Stagen und Committen warten darauf.",
             "nothingToCommit": "Nichts zu committen.",
             "writeMessageFirst": "Schreiben Sie zuerst eine Commit-Nachricht.",
             "anotherGitAction": "Eine andere git-Aktion läuft noch.",
@@ -15219,7 +15220,8 @@
             "describeVersion": "Diese Version beschreiben (optional)",
             "versionName": "Name dieser Version",
             "savedAs": "Gespeichert als",
-            "changesFrom": "die {count} Änderung von {who} | die {count} Änderungen von {who}"
+            "changesFrom": "die {count} Änderung von {who} | die {count} Änderungen von {who}",
+            "deriving": "Generierte Dateien für die übernommene Arbeit werden geschrieben… Speichern wartet darauf."
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",
@@ -15680,7 +15682,8 @@
             "staging": "Stagen in {repo}…",
             "stagingFiles": "{count} Datei wird in {repo} gestaged… | {count} Dateien werden in {repo} gestaged…",
             "stop": "Stoppen",
-            "waiting": "Warte, bis {repo} frei ist…"
+            "waiting": "Warte, bis {repo} frei ist…",
+            "waitingDerived": "Warte auf generierte Dateien in {repo}…"
         },
         "moveConflict": {
             "oneTaken": "„{name}“ gibt es in {folder} schon",

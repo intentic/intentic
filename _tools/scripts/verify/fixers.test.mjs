@@ -29,7 +29,7 @@ test("a crate is touched only by a path inside it, and build output is never wal
     }
 });
 
-test("a layers table is regenerated only for a layers.json or a README beside one", () => {
+test("a layers table is regenerated only for a layers.json or a README beside one", async () => {
     const root = mkdtempSync(join(tmpdir(), "layers-"));
     try {
         mkdirSync(join(root, "pkg/src"), { recursive: true });
@@ -40,29 +40,29 @@ test("a layers table is regenerated only for a layers.json or a README beside on
         assert.equal(touchesTables(root, "plain/README.md"), false);
         assert.equal(touchesTables(root, "pkg/src/a.ts"), false);
         // Nothing in scope runs nothing; in scope, a tree without the check has nothing to write.
-        assert.deepEqual(writeDerived(root, ["plain/README.md"]), []);
-        assert.deepEqual(writeDerived(root, ["pkg/layers.json"]), []);
+        assert.deepEqual(await writeDerived(root, ["plain/README.md"]), []);
+        assert.deepEqual(await writeDerived(root, ["pkg/layers.json"]), []);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
 });
 
-test("a derived file is written again only for its own sources, and counts only when its writer moved it", () => {
+test("a derived file is written again only for its own sources, and counts only when its writer moved it", async () => {
     const root = mkdtempSync(join(tmpdir(), "derived-"));
     const out = join(root, "_sandbox/sandbox/src/app-raw-routes.ts");
     try {
         spawnSync("git", ["init", "-q"], { cwd: root });
         // No writer in the tree: nothing to run, whatever changed.
-        assert.deepEqual(writeDerived(root, ["_sandbox/sandbox/src/app.ts"]), []);
+        assert.deepEqual(await writeDerived(root, ["_sandbox/sandbox/src/app.ts"]), []);
         mkdirSync(join(root, "_sandbox/sandbox/scripts"), { recursive: true });
         mkdirSync(dirname(out), { recursive: true });
         writeFileSync(join(root, "_sandbox/sandbox/scripts/write-indexes.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(out)}, "routes\\n");\n`);
-        assert.deepEqual(writeDerived(root, ["_sandbox/sandbox/README.md", "docs/a.md"]), []);
+        assert.deepEqual(await writeDerived(root, ["_sandbox/sandbox/README.md", "docs/a.md"]), []);
         assert.throws(() => readFileSync(out), { code: "ENOENT" });
-        assert.deepEqual(writeDerived(root, ["_sandbox/sandbox/src/app.ts"]), ["daemon indexes"]);
+        assert.deepEqual(await writeDerived(root, ["_sandbox/sandbox/src/app.ts"]), ["daemon indexes"]);
         assert.equal(readFileSync(out, "utf8"), "routes\n");
         // Idempotent: the same sources write the same file, which is no move.
-        assert.deepEqual(writeDerived(root, ["_sandbox/sandbox/src/app.ts"]), []);
+        assert.deepEqual(await writeDerived(root, ["_sandbox/sandbox/src/app.ts"]), []);
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
@@ -70,7 +70,7 @@ test("a derived file is written again only for its own sources, and counts only 
 
 // After a land the sandbox runs the tracked half under the repo lock and the rest once it is released (rederive.ts), so
 // a commit waits only for what it carries. A writer of tracked files misfiled as untracked would race that commit.
-test("only a writer that declares no tracked file is untracked, and each half of `derived` runs only its own writers", () => {
+test("only a writer that declares no tracked file is untracked, and each half of `derived` runs only its own writers", async () => {
     for (const writer of DERIVED.filter((candidate) => candidate.tracked === false)) {
         assert.deepEqual(writer.writes, [], writer.id);
     }
@@ -87,17 +87,57 @@ test("only a writer that declares no tracked file is untracked, and each half of
         writeFileSync(join(root, "_sandbox/sandbox/scripts/write-indexes.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(routes)}, "routes\\n");\n`);
         writeFileSync(join(root, "_tools/scripts/build/dist-rebuild.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(built)}, "dist\\n");\n`);
         const changed = ["_sandbox/sandbox/src/app.ts"];
-        assert.deepEqual(fixChange(root, changed, "derived:tracked"), { ran: ["daemon indexes"], wrote: ["_sandbox/sandbox/src/app-raw-routes.ts"] });
+        assert.deepEqual(await fixChange(root, changed, "derived:tracked"), { ran: ["daemon indexes"], wrote: ["_sandbox/sandbox/src/app-raw-routes.ts"] });
         assert.throws(() => readFileSync(built), { code: "ENOENT" });
         // The build half reports nothing: what it writes is nothing git tracks.
-        assert.deepEqual(fixChange(root, changed, "derived:untracked"), { ran: [], wrote: [] });
+        assert.deepEqual(await fixChange(root, changed, "derived:untracked"), { ran: [], wrote: [] });
         assert.equal(readFileSync(built, "utf8"), "dist\n");
     } finally {
         rmSync(root, { recursive: true, force: true });
     }
 });
 
-test("extension schemas, SDK snapshots and generator changes refresh the wire lock", () => {
+// A person's Commit after a land waits for these, so writers of disjoint files run at once; the shapes freeze reads the
+// registry the daemon's indexes write, so it starts only once they are done. The two first meet: each waits a while
+// for the other to show up, which run one after the other would never do.
+test("writers of disjoint files run together, and one reading another's output runs after it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "derived-together-"));
+    const met = join(root, "met");
+    const lock = join(root, "_shared/sandbox-contract/contract.lock.json");
+    const routes = join(root, "_sandbox/sandbox/src/app-raw-routes.ts");
+    const frozen = join(root, "_sandbox/sandbox/src/store/generated/state-shapes.json");
+    const meeting = (me, other, out) =>
+        [
+            `import { existsSync, mkdirSync, writeFileSync } from "node:fs";`,
+            `mkdirSync(${JSON.stringify(met)}, { recursive: true });`,
+            `writeFileSync(${JSON.stringify(join(met, me))}, "");`,
+            `const until = Date.now() + 5000;`,
+            `while (!existsSync(${JSON.stringify(join(met, other))}) && Date.now() < until) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);`,
+            `writeFileSync(${JSON.stringify(out)}, existsSync(${JSON.stringify(join(met, other))}) ? "together\\n" : "alone\\n");`,
+        ].join("\n");
+    try {
+        spawnSync("git", ["init", "-q"], { cwd: root });
+        for (const dir of ["_shared/sandbox-contract/scripts", "_sandbox/sandbox/scripts", "_sandbox/sandbox/src/store/shapes", "_sandbox/sandbox/src/store/generated"]) {
+            mkdirSync(join(root, dir), { recursive: true });
+        }
+        writeFileSync(join(root, "_shared/sandbox-contract/scripts/write-lock.mjs"), meeting("lock", "indexes", lock));
+        writeFileSync(join(root, "_sandbox/sandbox/scripts/write-indexes.mjs"), meeting("indexes", "lock", routes));
+        // What the freeze found of the registry when it started.
+        writeFileSync(
+            join(root, "_sandbox/sandbox/src/store/shapes/write-state-shapes.ts"),
+            `import { existsSync, readFileSync, writeFileSync } from "node:fs";\nwriteFileSync(${JSON.stringify(frozen)}, existsSync(${JSON.stringify(routes)}) ? readFileSync(${JSON.stringify(routes)}, "utf8") : "no registry\\n");\n`,
+        );
+        const ran = await writeDerived(root, ["_shared/sandbox-contract/src/a.ts", "_sandbox/sandbox/src/a.ts"], new Set(["contract lock", "daemon indexes", "state shapes"]));
+        assert.deepEqual(ran, ["contract lock", "daemon indexes", "state shapes"]);
+        assert.equal(readFileSync(lock, "utf8"), "together\n");
+        assert.equal(readFileSync(routes, "utf8"), "together\n");
+        assert.equal(readFileSync(frozen, "utf8"), "together\n");
+    } finally {
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test("extension schemas, SDK snapshots and generator changes refresh the wire lock", async () => {
     const root = mkdtempSync(join(tmpdir(), "derived-contract-"));
     const contract = join(root, "_shared/sandbox-contract");
     const out = join(contract, "contract.lock.json");
@@ -105,7 +145,7 @@ test("extension schemas, SDK snapshots and generator changes refresh the wire lo
         spawnSync("git", ["init", "-q"], { cwd: root });
         mkdirSync(join(contract, "scripts"), { recursive: true });
         writeFileSync(join(contract, "scripts/write-lock.mjs"), `import { writeFileSync } from "node:fs";\nwriteFileSync("contract.lock.json", "updated\\n");\n`);
-        assert.deepEqual(writeDerived(root, ["_shared/extension-manifest/README.md"]), []);
+        assert.deepEqual(await writeDerived(root, ["_shared/extension-manifest/README.md"]), []);
         for (const source of [
             "_shared/extension-manifest/src/points/settings.ts",
             "_shared/extension-api/src/surface.json",
@@ -113,7 +153,7 @@ test("extension schemas, SDK snapshots and generator changes refresh the wire lo
             "_tools/scripts/verify/fixers.mjs",
         ]) {
             rmSync(out, { force: true });
-            assert.deepEqual(writeDerived(root, [source]), ["contract lock"]);
+            assert.deepEqual(await writeDerived(root, [source]), ["contract lock"]);
             assert.equal(readFileSync(out, "utf8"), "updated\n");
         }
     } finally {
@@ -176,7 +216,7 @@ test("adoption records the stated reason on every entry it raises and nowhere el
     assert.deepEqual([undefined, 3, "r", { count: 5, why: "r" }].map(allowanceOf), [0, 3, 1, 5]);
 });
 
-test("the worktree entry refuses without a tree and one change list, and answers what ran and wrote as JSON", () => {
+test("the worktree entry refuses without a tree and one change list, and answers what ran and wrote as JSON", async () => {
     const script = join(repoRoot(import.meta.url), "_tools/scripts/verify/fixers.mjs");
     const run = (...args) => spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
     assert.equal(run("--paths", "a.ts").status, 2);
@@ -194,13 +234,13 @@ test("the worktree entry refuses without a tree and one change list, and answers
         spawnSync("git", ["init", "-q"], { cwd: root });
         writeFileSync(join(root, "README.md"), "x\n");
         // Nothing the change touched has a fixer, so nothing runs and nothing is written, however often it is asked.
-        assert.deepEqual(fixChange(root, ["README.md"]), { ran: [], wrote: [] });
-        assert.deepEqual(fixChange(root, ["README.md"]), { ran: [], wrote: [] });
+        assert.deepEqual(await fixChange(root, ["README.md"]), { ran: [], wrote: [] });
+        assert.deepEqual(await fixChange(root, ["README.md"]), { ran: [], wrote: [] });
         // What runs after a land: the derived writers alone, so a crate it touched is not formatted there.
         mkdirSync(join(root, "c/src"), { recursive: true });
         writeFileSync(join(root, "c/Cargo.toml"), '[package]\nname = "c"\nversion = "0.0.0"\nedition = "2021"\n');
         writeFileSync(join(root, "c/src/lib.rs"), "pub fn  f( ){}\n");
-        assert.deepEqual(fixChange(root, ["c/src/lib.rs"], "derived"), { ran: [], wrote: [] });
+        assert.deepEqual(await fixChange(root, ["c/src/lib.rs"], "derived"), { ran: [], wrote: [] });
         assert.equal(readFileSync(join(root, "c/src/lib.rs"), "utf8"), "pub fn  f( ){}\n");
     } finally {
         rmSync(root, { recursive: true, force: true });
@@ -220,7 +260,7 @@ test("a name joining the kit or the API writes the extension shims again", () =>
 
 // Both formatters are real here: skipped where either is missing (preflight's image has no cargo and no install).
 const formatters = spawnSync("cargo", ["fmt", "--version"]).status === 0 && oxlintIn(repoRoot(import.meta.url)) !== undefined;
-test("--only format runs the formatters on what the change touched and nothing else", { skip: !formatters && "no rustfmt or no oxlint here" }, () => {
+test("--only format runs the formatters on what the change touched and nothing else", { skip: !formatters && "no rustfmt or no oxlint here" }, async () => {
     const root = mkdtempSync(join(tmpdir(), "fix-format-"));
     try {
         spawnSync("git", ["init", "-q"], { cwd: root });
@@ -234,14 +274,14 @@ test("--only format runs the formatters on what the change touched and nothing e
         // Committed, as on main: what the fixers wrote is told from what the commit holds.
         spawnSync("git", ["add", "-A"], { cwd: root });
         spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "base"], { cwd: root });
-        const { ran, wrote } = fixChange(root, ["c/src/lib.rs", "a.mjs"], "format");
+        const { ran, wrote } = await fixChange(root, ["c/src/lib.rs", "a.mjs"], "format");
         assert.deepEqual(ran, ["rustfmt", "oxlint --fix"]);
         assert.deepEqual(wrote, ["a.mjs", "c/src/lib.rs"]);
         assert.equal(readFileSync(join(root, "c/src/lib.rs"), "utf8"), "pub fn f() {}\n");
         assert.match(readFileSync(join(root, "a.mjs"), "utf8"), /const a = 1;/);
         // Untouched by the change, so untouched by the fixers.
         assert.match(readFileSync(join(root, "b.mjs"), "utf8"), /let b = 1;/);
-        assert.deepEqual(fixChange(root, ["c/src/lib.rs", "a.mjs"], "format"), { ran: [], wrote: [] });
+        assert.deepEqual(await fixChange(root, ["c/src/lib.rs", "a.mjs"], "format"), { ran: [], wrote: [] });
     } finally {
         rmSync(root, { recursive: true, force: true });
     }

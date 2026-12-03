@@ -3,11 +3,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathExists } from "@intentic/base/fs";
-import type { AgentSpan, LandConflict, LandConflictReason, LandMode, LandResult } from "@intentic/sandbox-contract/schemas/agents";
+import type { AgentSpan, LandConflict, LandMode, LandResult } from "@intentic/sandbox-contract/schemas/agents";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { headSha } from "../../git/changes/changes.js";
 import { pruneEmptiedDirs } from "../../git/changes/changes-index.js";
-import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "../../git/changes/changes-porcelain.js";
+import { classifyDelta, type DeltaReport } from "./patch/classify-delta.js";
 import { commitWorktreeRemainder } from "../../git/remote/root-repo.js";
 import { agentRepoChanges, agentRepoModules, anchorOf } from "./agent-changes.js";
 import { type DiffStat, diffStatOf, sumDiffStats } from "./change-modules.js";
@@ -15,13 +15,14 @@ import { branchSha, mainBranchOf } from "../../git/agent-refs.js";
 import { withConversationTrailer } from "../../git-identity.js";
 import { writeChangesPatch, writePatch } from "./patch/land-patch.js";
 import { reconcileLockfile } from "./lockfile-reconcile.js";
-import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChangeOf, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
+import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChanges, gitSaid, refusal } from "./patch/apply-refusal.js";
 import { type RederiveWrite, rederiveWrites, UNDERIVED, withoutBuilds } from "./rederive.js";
 import { planThreeWay, type ThreeWay, unwrittenThreeWay, writeThreeWay } from "./patch/three-way.js";
 import { hiddenBeforeWrites, settleWrites, type Unhidden } from "./unhidden/unhidden.js";
 import { opt } from "../../opt.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
+import type { PerfTracker } from "../../system/resources/perf.js";
 import { assertLandable } from "./landable.js";
 import { type BranchLines, type BranchOnto, assertBranchDestination, branchOnto, lineDirOf, NO_BRANCH_LINES } from "./branch/branch-land.js";
 
@@ -60,118 +61,6 @@ export interface LockfileFailure {
     readonly repo: string;
     readonly reason: string;
 }
-
-// Beyond this, a refusal is a workspace-sized decision. Thousands of per-file git probes would hold the repo lock
-// for minutes; keep the paths (and therefore their count) in the existing conflict contract for the user to clear.
-const MAX_REFUSED_FILES = 3_000;
-
-// A delta's changes split by what main makes of each: `clean` is what a land would carry, `blocked` is a genuine
-// conflict. Already-in-main changes are in neither.
-interface DeltaReport {
-    readonly blocked: { path: string; reason: LandConflictReason }[];
-    readonly clean: DeltaChange[];
-}
-
-// Every path main's own tree has something uncommitted on, a rename's source leg included: a staged copy is as much at
-// risk as an unstaged one. One status read; no line counts, which changedFiles would spend a read per untracked file on.
-// `--no-optional-locks`: the standings probe calls this outside the repo lock, where writing index.lock would race a land.
-export const dirtyPaths = async (main: string, git: GitRunner): Promise<ReadonlySet<string>> => {
-    const { stdout } = await git(main, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "-uall", "--find-renames"]);
-    const status = parseStatusV2(stdout);
-    const dirty = new Set<string>(status.untracked);
-    for (const change of [...status.conflicted, ...status.staged, ...status.unstaged]) {
-        dirty.add(change.path);
-        if (change.from !== undefined) {
-            dirty.add(change.from);
-        }
-    }
-    return dirty;
-};
-
-// The refusal names every file patch that failed, so the blocked set costs one read rather than a probe per change; a
-// second, reversed check over that set alone drops content that reached main by another road. Two git runs for a delta
-// of any size, where probing each change cost three per change.
-const classifyDelta = async (
-    main: string,
-    from: string,
-    tip: string,
-    patchDir: string,
-    repo: string,
-    // What the whole patch's forward check said.
-    refused: string,
-    git: GitRunner,
-): Promise<DeltaReport> => {
-    const rows = parseNameStatusZ((await git(main, ["diff", "--name-status", "-z", "-M", from, tip, ...UNDERIVED])).stdout);
-    const changes = rows.map(deltaChangeOf);
-    // Numstat, not a patch string search: a binary file has both counts omitted, keyed on the destination path.
-    const stats = parseNumstatZ((await git(main, ["diff", "--numstat", "-z", "-M", from, tip, ...UNDERIVED])).stdout);
-    const isBinary = (path: string): boolean => {
-        const counts = stats.get(path);
-        return counts !== undefined && counts.additions === undefined && counts.deletions === undefined;
-    };
-    const mainDirty = await dirtyPaths(main, git);
-    // Binary checked first: it outranks the other reasons, since no three-way merge of it exists.
-    const reasonOf = (change: DeltaChange): LandConflictReason =>
-        isBinary(change.path) ? "binary" : change.paths.some((path) => mainDirty.has(path)) ? "workspace" : "diverged";
-    const named = changesNamedIn(refused, changesByPath(changes));
-    const refusedChanges = named.size === 0 ? changes : [...named];
-    if (refusedChanges.length > MAX_REFUSED_FILES) {
-        const blocked = refusedChanges.map((change) => ({ path: change.path, reason: reasonOf(change) }));
-        return { blocked, clean: named.size === 0 ? [] : changes.filter((change) => !named.has(change)) };
-    }
-    // A wording this reader could not place: each change probed alone, the road the named set otherwise makes unnecessary.
-    if (named.size === 0) {
-        return probeEach(main, from, tip, patchDir, repo, changes, reasonOf, git);
-    }
-    const probePath = join(patchDir, `${repo.replaceAll("/", "_")}.refused.patch`);
-    const still =
-        (await writeChangesPatch(main, probePath, from, tip, [...named], git)) === 0
-            ? new Set<DeltaChange>()
-            : await stillRefused(main, probePath, named, git);
-    return {
-        blocked: changes.filter((change) => still.has(change)).map((change) => ({ path: change.path, reason: reasonOf(change) })),
-        clean: changes.filter((change) => !named.has(change)),
-    };
-};
-
-// Of the refused changes, those main does not already hold: the reversed check names what would not un-apply. A refusal
-// it cannot place keeps every one, since a change dropped here would land as clean and fail the write.
-const stillRefused = async (main: string, probePath: string, named: ReadonlySet<DeltaChange>, git: GitRunner): Promise<ReadonlySet<DeltaChange>> => {
-    const reversed = await refusal(main, probePath, "reverse", git);
-    if (reversed === undefined) {
-        return new Set();
-    }
-    const placed = changesNamedIn(reversed, changesByPath([...named]));
-    return placed.size === 0 ? named : placed;
-};
-
-// Each change re-probed alone, over its whole path set so rename pairing stays correct; up to three git runs per change.
-const probeEach = async (
-    main: string,
-    from: string,
-    tip: string,
-    patchDir: string,
-    repo: string,
-    changes: readonly DeltaChange[],
-    reasonOf: (change: DeltaChange) => LandConflictReason,
-    git: GitRunner,
-): Promise<DeltaReport> => {
-    const blocked: { path: string; reason: LandConflictReason }[] = [];
-    const clean: DeltaChange[] = [];
-    for (const [index, change] of changes.entries()) {
-        const probePath = join(patchDir, `${repo.replaceAll("/", "_")}.probe.${index}.patch`);
-        if ((await writeChangesPatch(main, probePath, from, tip, [change], git)) === 0 || (await applies(main, probePath, "forward", git))) {
-            clean.push(change);
-            continue;
-        }
-        if (await applies(main, probePath, "reverse", git)) {
-            // Already in the main tree: not clean, not a conflict, simply drops out with nothing to report.
-            continue;
-        }
-        blocked.push({ path: change.path, reason: reasonOf(change) });
-    }
-    return { blocked, clean };
-};
 
 // Re-diffed over the changes' own paths so rename pairing stays coherent; an empty set must return early since a bare
 // `--` means no pathspec, not an empty one. Explicit `rm`s finish removals a pathspec diff can silently under-express.
@@ -356,8 +245,16 @@ const refusedWrite = async (write: RepoLandWrite, error: unknown, git: GitRunner
     };
 };
 
+// A land's steps, timed: the phase is the perf op, and each step has its own rollup within it, across conversations and
+// repositories (perf-rollup.ts spanSubject).
+export const landTimings = (perf: Pick<PerfTracker, "track"> | undefined, id: string) =>
+    <T>(phase: "prepare" | "plan" | "write" | "finish", step: string, run: () => Promise<T>, repo?: string): Promise<T> =>
+        perf === undefined ? run() : perf.track(`agent.land.${phase}`, { id, step, repo }, run);
+type LandTimings = ReturnType<typeof landTimings>;
+
 // Everything one land holds constant across its repos; phase one reads it, phase two only the patch dir and runner.
 interface LandRun {
+    readonly time: LandTimings;
     readonly worktrees: AgentWorktrees;
     readonly entry: IsolatedAgent;
     // The parent whose checkout takes the work instead of the main tree (land-target.ts).
@@ -483,8 +380,8 @@ const judgeRepo = async (
 
 // Phase one for one repo: read-only, decides what phase two writes.
 const planRepo = async (run: LandRun, composed: RepoRecord): Promise<RepoPlanning> => {
-    const { worktrees, git } = run;
-    const { repo, base } = composed;
+    const { worktrees } = run;
+    const { repo } = composed;
     // Where the main line is read, and the tree the patch is written into: the same checkout unless a child lands into
     // its parent's.
     const mainLine = lineDirOf(worktrees, run.lines, repo);
@@ -494,47 +391,62 @@ const planRepo = async (run: LandRun, composed: RepoRecord): Promise<RepoPlannin
         // Vanished main checkout: surfaced as a conflict, not silently skipped.
         return { plan: { next: composed }, conflict: { repo, paths: [], clean: 0 }, changed: true, diff: none };
     }
-    const found = await tipOf(run, repo, mainLine);
+    const found = await run.time("plan", "tip", () => tipOf(run, repo, mainLine), repo);
     if (found === undefined) {
         return { plan: { next: composed }, changed: false, diff: none };
     }
-    const { tip, refDir } = found;
-    const diff = await cumulativeDiff(run, composed);
-    const from = await anchorOf(run.entry.placement, refDir, mainLine, tip, run.span === "cumulative" ? undefined : composed.landedTip, base, git);
+    // The card's count reads only the conversation's side, which tipOf has just committed, so it runs beside the main
+    // line's reads and the gate rather than ahead of them with every repo lock held.
+    const [diff, planned] = await Promise.all([
+        run.time("plan", "diff", () => cumulativeDiff(run, composed), repo),
+        planAgainstMain(run, composed, main, mainLine, found),
+    ]);
+    return { ...planned, diff };
+};
+
+// What main makes of the conversation's delta past its tip: nothing to land, an advance of the books, or the gate's verdict.
+const planAgainstMain = async (
+    run: LandRun,
+    composed: RepoRecord,
+    main: string,
+    mainLine: string,
+    { tip, refDir }: { readonly tip: string; readonly refDir: string },
+): Promise<Omit<RepoPlanning, "diff">> => {
+    const { git } = run;
+    const { repo, base } = composed;
+    const from = await run.time("plan", "anchor", () => anchorOf(run.entry.placement, refDir, mainLine, tip, run.span === "cumulative" ? undefined : composed.landedTip, base, git), repo);
     if (tip === from) {
         // Ancestry alone can mean landed; still persisted, or the review re-offers this delta forever. Nothing is written
         // by this land, so it is an advance of the books and never `changed`: a door that reads `changed` as "it is in
         // the tree now" would say so of a land that wrote nothing (a parent's second `merge`, 2026-10-20).
         const moved = (composed.landedTip ?? base) !== tip;
-        return moved
-            ? { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true, diff }
-            : { plan: { next: composed }, changed: false, diff };
+        return moved ? { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true } : { plan: { next: composed }, changed: false };
     }
     const target = { main, repo, base, tip, from, onto: branchOnto(run.lines.get(repo)) } satisfies RepoLandTarget;
     const patchPath = join(run.patchDir, `${repo.replaceAll("/", "_")}.patch`);
-    if ((await writePatch(main, patchPath, [from, tip, ...UNDERIVED], git)) === 0) {
+    if ((await run.time("plan", "patch", () => writePatch(main, patchPath, [from, tip, ...UNDERIVED], git), repo)) === 0) {
         // Net-zero delta: nothing to apply, but the tip must advance or a future land re-reports it.
-        return { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true, diff };
+        return { plan: { next: { repo, base, landedTip: tip } }, changed: false, advanced: true };
     }
     assertBranchDestination(run.entry.placement, target.onto, repo);
-    const judged = run.mode === "measure" ? await measureRepo(run, composed, target, patchPath) : await judgeRepo(run, composed, target, patchPath);
-    return { ...judged, changed: true, diff };
+    const judge = run.mode === "measure" ? measureRepo : judgeRepo;
+    const judged = await run.time("plan", "judge", () => judge(run, composed, target, patchPath), repo);
+    return { ...judged, changed: true };
 };
 
 // One planned write, then the proof it is there: the only place a repo's landed tip moves for something written. A
 // write the tree refused, or took and does not hold, is that repo's conflict instead, its tip unmoved.
 const landWrite = async (
     write: RepoLandWrite,
-    patchDir: string,
-    git: GitRunner,
+    { patchDir, git, time }: LandRun,
 ): Promise<{ readonly landed: RepoRecord; readonly resolving?: string[] } | { readonly conflict: LandConflict }> => {
     let applied: string | undefined;
     try {
-        applied = await applyRepoWrite(write, patchDir, git);
+        applied = await time("write", "apply", () => applyRepoWrite(write, patchDir, git), write.repo);
     } catch (error) {
         return { conflict: await refusedWrite(write, error, git) };
     }
-    const unwritten = await unwrittenPaths(write, applied, patchDir, git);
+    const unwritten = await time("write", "proof", () => unwrittenPaths(write, applied, patchDir, git), write.repo);
     if (unwritten.length > 0) {
         const blocked = unwritten.map((path) => ({ path, reason: "workspace" as const }));
         return { conflict: await conflictOf(write.main, write.repo, { blocked, clean: [] }, git) };
@@ -548,8 +460,7 @@ const landWrite = async (
 // rather than as a throw that names nothing.
 const writePlans = async (
     plans: readonly RepoLandPlan[],
-    patchDir: string,
-    git: GitRunner,
+    run: LandRun,
 ): Promise<{ repos: RepoRecord[]; conflicts: LandConflict[]; resolving: { repo: string; paths: string[] }[] }> => {
     const conflicts: LandConflict[] = [];
     // Filled only by a `merge` land.
@@ -558,7 +469,7 @@ const writePlans = async (
         if (plan.write === undefined) {
             continue;
         }
-        const written = await landWrite(plan.write, patchDir, git);
+        const written = await landWrite(plan.write, run);
         if ("conflict" in written) {
             conflicts.push(written.conflict);
             break;
@@ -582,10 +493,13 @@ export const landAgent = async (
     // The checkouts of the branches a repo lands onto instead (branch-land.ts branchLinesOf), each refreshed already.
     lines: BranchLines = NO_BRANCH_LINES,
     git: GitRunner = defaultGit,
+    perf?: Pick<PerfTracker, "track">,
 ): Promise<LandOutcome> => {
     // Before anything is read: a checkout that cannot be landed from or into stops here with a plain reason.
-    await assertLandable(worktrees, entry, into, git);
+    const time = landTimings(perf, entry.id);
+    await time("prepare", "landable", () => assertLandable(worktrees, entry, into, git));
     const run: LandRun = {
+        time,
         worktrees,
         entry,
         into,
@@ -597,14 +511,14 @@ export const landAgent = async (
         git,
     };
     try {
-        const lockfileFailures = await reconcileLockfiles(run);
+        const lockfileFailures = await time("prepare", "lockfiles", () => reconcileLockfiles(run));
         const outcome = await withRepoLocks<LandOutcome>(
             run,
             async () => {
                 // Phase one: read-only, computes every repo's plan; nothing is written if any repo conflicts.
                 const plannings: RepoPlanning[] = [];
                 for (const composed of entry.placement.repos) {
-                    plannings.push(await planRepo(run, composed));
+                    plannings.push(await time("plan", "repo", () => planRepo(run, composed), composed.repo));
                 }
                 const diff = sumDiffStats(plannings.map((planning) => planning.diff));
                 const changed = plannings.some((planning) => planning.changed);
@@ -617,10 +531,10 @@ export const landAgent = async (
                 if (conflicts.length > 0) {
                     return { landed: false, changed, repos: [...entry.placement.repos], diff, conflicts, ...target };
                 }
-                const hidden = into === undefined ? await hiddenBeforeWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined)), git) : [];
-                const written = await writePlans(plannings.map(({ plan }) => plan), run.patchDir, git);
+                const hidden = into === undefined ? await time("write", "hidden", () => hiddenBeforeWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined)), git)) : [];
+                const written = await writePlans(plannings.map(({ plan }) => plan), run);
                 const resolving = written.resolving.length > 0 ? { resolving: written.resolving } : {};
-                const unhidden = opt("unhidden", await settleWrites(hidden, new Set(written.conflicts.map(({ repo }) => repo)), git));
+                const unhidden = opt("unhidden", await time("write", "settle", () => settleWrites(hidden, new Set(written.conflicts.map(({ repo }) => repo)), git)));
                 if (written.conflicts.length > 0) {
                     return { landed: false, changed, repos: written.repos, diff, conflicts: written.conflicts, ...resolving, ...unhidden, ...target };
                 }

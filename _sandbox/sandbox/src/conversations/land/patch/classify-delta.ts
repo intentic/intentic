@@ -1,0 +1,119 @@
+import { join } from "node:path";
+import type { GitRunner } from "@intentic/base/git";
+import type { LandConflictReason } from "@intentic/sandbox-contract/schemas/agents";
+import { parseNameStatusZ, parseNumstatZ, parseStatusV2 } from "../../../git/changes/changes-porcelain.js";
+import { UNDERIVED } from "../rederive.js";
+import { applies, changesByPath, changesNamedIn, type DeltaChange, deltaChangeOf, refusal } from "./apply-refusal.js";
+import { writeChangesPatch } from "./land-patch.js";
+
+// Beyond this, a refusal is a workspace-sized decision. Thousands of per-file git probes would hold the repo lock
+// for minutes; keep the paths (and therefore their count) in the existing conflict contract for the user to clear.
+const MAX_REFUSED_FILES = 3_000;
+
+// A delta's changes split by what main makes of each: `clean` is what a land would carry, `blocked` is a genuine
+// conflict. Already-in-main changes are in neither.
+export interface DeltaReport {
+    readonly blocked: { path: string; reason: LandConflictReason }[];
+    readonly clean: DeltaChange[];
+}
+
+// Every path main's own tree has something uncommitted on, a rename's source leg included: a staged copy is as much at
+// risk as an unstaged one. One status read; no line counts, which changedFiles would spend a read per untracked file on.
+// `--no-optional-locks`: the standings probe calls this outside the repo lock, where writing index.lock would race a land.
+export const dirtyPaths = async (main: string, git: GitRunner): Promise<ReadonlySet<string>> => {
+    const { stdout } = await git(main, ["--no-optional-locks", "status", "--porcelain=v2", "-z", "--branch", "-uall", "--find-renames"]);
+    const status = parseStatusV2(stdout);
+    const dirty = new Set<string>(status.untracked);
+    for (const change of [...status.conflicted, ...status.staged, ...status.unstaged]) {
+        dirty.add(change.path);
+        if (change.from !== undefined) {
+            dirty.add(change.from);
+        }
+    }
+    return dirty;
+};
+
+// The refusal names every file patch that failed, so the blocked set costs one read rather than a probe per change; a
+// second, reversed check over that set alone drops content that reached main by another road. Two git runs for a delta
+// of any size, where probing each change cost three per change.
+export const classifyDelta = async (
+    main: string,
+    from: string,
+    tip: string,
+    patchDir: string,
+    repo: string,
+    // What the whole patch's forward check said.
+    refused: string,
+    git: GitRunner,
+): Promise<DeltaReport> => {
+    const rows = parseNameStatusZ((await git(main, ["diff", "--name-status", "-z", "-M", from, tip, ...UNDERIVED])).stdout);
+    const changes = rows.map(deltaChangeOf);
+    // Numstat, not a patch string search: a binary file has both counts omitted, keyed on the destination path.
+    const stats = parseNumstatZ((await git(main, ["diff", "--numstat", "-z", "-M", from, tip, ...UNDERIVED])).stdout);
+    const isBinary = (path: string): boolean => {
+        const counts = stats.get(path);
+        return counts !== undefined && counts.additions === undefined && counts.deletions === undefined;
+    };
+    const mainDirty = await dirtyPaths(main, git);
+    // Binary checked first: it outranks the other reasons, since no three-way merge of it exists.
+    const reasonOf = (change: DeltaChange): LandConflictReason =>
+        isBinary(change.path) ? "binary" : change.paths.some((path) => mainDirty.has(path)) ? "workspace" : "diverged";
+    const named = changesNamedIn(refused, changesByPath(changes));
+    const refusedChanges = named.size === 0 ? changes : [...named];
+    if (refusedChanges.length > MAX_REFUSED_FILES) {
+        const blocked = refusedChanges.map((change) => ({ path: change.path, reason: reasonOf(change) }));
+        return { blocked, clean: named.size === 0 ? [] : changes.filter((change) => !named.has(change)) };
+    }
+    // A wording this reader could not place: each change probed alone, the road the named set otherwise makes unnecessary.
+    if (named.size === 0) {
+        return probeEach(main, from, tip, patchDir, repo, changes, reasonOf, git);
+    }
+    const probePath = join(patchDir, `${repo.replaceAll("/", "_")}.refused.patch`);
+    const still =
+        (await writeChangesPatch(main, probePath, from, tip, [...named], git)) === 0
+            ? new Set<DeltaChange>()
+            : await stillRefused(main, probePath, named, git);
+    return {
+        blocked: changes.filter((change) => still.has(change)).map((change) => ({ path: change.path, reason: reasonOf(change) })),
+        clean: changes.filter((change) => !named.has(change)),
+    };
+};
+
+// Of the refused changes, those main does not already hold: the reversed check names what would not un-apply. A refusal
+// it cannot place keeps every one, since a change dropped here would land as clean and fail the write.
+const stillRefused = async (main: string, probePath: string, named: ReadonlySet<DeltaChange>, git: GitRunner): Promise<ReadonlySet<DeltaChange>> => {
+    const reversed = await refusal(main, probePath, "reverse", git);
+    if (reversed === undefined) {
+        return new Set();
+    }
+    const placed = changesNamedIn(reversed, changesByPath([...named]));
+    return placed.size === 0 ? named : placed;
+};
+
+// Each change re-probed alone, over its whole path set so rename pairing stays correct; up to three git runs per change.
+const probeEach = async (
+    main: string,
+    from: string,
+    tip: string,
+    patchDir: string,
+    repo: string,
+    changes: readonly DeltaChange[],
+    reasonOf: (change: DeltaChange) => LandConflictReason,
+    git: GitRunner,
+): Promise<DeltaReport> => {
+    const blocked: { path: string; reason: LandConflictReason }[] = [];
+    const clean: DeltaChange[] = [];
+    for (const [index, change] of changes.entries()) {
+        const probePath = join(patchDir, `${repo.replaceAll("/", "_")}.probe.${index}.patch`);
+        if ((await writeChangesPatch(main, probePath, from, tip, [change], git)) === 0 || (await applies(main, probePath, "forward", git))) {
+            clean.push(change);
+            continue;
+        }
+        if (await applies(main, probePath, "reverse", git)) {
+            // Already in the main tree: not clean, not a conflict, simply drops out with nothing to report.
+            continue;
+        }
+        blocked.push({ path: change.path, reason: reasonOf(change) });
+    }
+    return { blocked, clean };
+};

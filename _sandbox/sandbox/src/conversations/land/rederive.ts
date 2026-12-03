@@ -13,6 +13,7 @@ import type { ActivityStore } from "../../activity/activity-store.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { LandOutcome } from "./land.js";
 import { unhiddenSentences } from "./unhidden/unhidden.js";
+import { publishRuntimeChange } from "../../seams/runtime-feed.js";
 import { opt } from "../../opt.js";
 
 // Exclude merge=derived files from land/rebase deltas; regenerate them from landed sources in the destination tree with its dependencies.
@@ -144,6 +145,11 @@ interface TreeQueue {
     building: Promise<void> | undefined;
 }
 const queues = new Map<string, TreeQueue>();
+
+/** Main-tree repositories whose tracked hand-offs a Stage or Commit would wait for right now. */
+export const derivingRepos = (root: string): string[] => [...queues].flatMap(([main, { repo, handed }]) =>
+    handed.size > 0 && main === (repo === "root" ? root : join(root, repo)) ? [repo] : [],
+);
 
 const queueOf = (main: string, repo: string): TreeQueue => {
     const known = queues.get(main);
@@ -297,7 +303,15 @@ export const scheduleRederive = (
         const queue = queueOf(write.main, write.repo);
         const handed = handOver(deps, id, write, queue, git, run);
         queue.handed.add(handed);
-        void handed.finally(() => queue.handed.delete(handed));
+        if (queue.handed.size === 1) {
+            publishRuntimeChange("landings");
+        }
+        void handed.finally(() => {
+            queue.handed.delete(handed);
+            if (queue.handed.size === 0) {
+                publishRuntimeChange("landings");
+            }
+        });
     }
 };
 
