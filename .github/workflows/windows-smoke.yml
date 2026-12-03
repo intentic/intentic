@@ -329,6 +329,40 @@ jobs:
       - run: node _tools/desktop-smoke-windows/dist/main.js teardown
         if: ${{ always() && steps.build.outcome == 'success' }}
 
+      # THE DISK, AFTER EVERY RUN. Teardown removes the app, the sandbox and its network, never an image, and nothing else
+      # on this box prunes: each deep night pulls the sandbox image (6-12 GB) and leaves the previous night's behind, and
+      # the engine's WSL disk keeps the high-water mark of all of it. So the job that fills the disk empties it: images no
+      # container is made from and build cache, both older than two days, then the pnpm store's unreferenced packages.
+      # A person's sandbox keeps its image (its container is made from it) and no volume is touched, so the agent auth
+      # volume stays. A docker that does not answer here (no engine, a shallow run that never pointed docker at it) has
+      # nothing this step can reach. It never fails the job: a full disk is a warning to read, not a broken build.
+      - name: Free the disk this run and earlier ones filled
+        if: ${{ always() }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # The work drive (D: on jurek) and the system drive, where the engine's WSL disk lives.
+          $drives = @((Get-Item $env:RUNNER_TEMP).PSDrive.Name, $env:SystemDrive.TrimEnd(':')) | Select-Object -Unique
+          function Show-Free([string]$when) {
+            foreach ($name in $drives) {
+              $free = (Get-PSDrive $name).Free / 1GB
+              Write-Output ("{0}: {1:N1} GB free on {2}:" -f $when, $free, $name)
+              if ($when -eq 'after' -and $free -lt 30) { Write-Output ("::warning title=windows runner disk::{0:N1} GB free on {1}: after pruning" -f $free, $name) }
+            }
+          }
+          Show-Free 'before'
+          if (Get-Command docker -ErrorAction SilentlyContinue) {
+            docker info --format '{{.OSType}}' *> $null
+            if ($LASTEXITCODE -eq 0) {
+              docker image prune --all --force --filter "until=48h"
+              docker builder prune --force --filter "until=48h"
+            } else { Write-Output "no docker daemon answers: no images to prune" }
+          }
+          if (Get-Command pnpm -ErrorAction SilentlyContinue) {
+            pnpm store prune --store-dir "$env:RUNNER_TOOL_CACHE/pnpm-store"
+          }
+          Show-Free 'after'
+
       # The fleet back, WHATEVER HAPPENED ABOVE: a failed tier, a failed teardown, a cancelled run. `always()` and nothing
       # else, so it runs even when the build never did; resume is a no-op on a fleet that was never paused, and the timer
       # the pause armed covers the one case this step cannot, a runner that is gone before it runs.
