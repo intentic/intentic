@@ -202,5 +202,6 @@
 // optional field. The recorded surface's s2s schemas digest moves.
 // 2.61.0 also words the agent settings' `proceedWithoutAsking` override after the guardrails (docs/architecture/guardrails.md),
 // which now decide it sandbox-wide: `.../schemas/agent` changes a field's description and nothing else. No name, field
-// or type moves. The recorded surface's agent schemas digest moves.
+// or type moves. The recorded surface's agent schemas digest moves. Its guardrail outcomes' description moves it again
+// (2026-12-03): `queue` now says the call waits as a need, and the owner's yes lets the same call run once.
 export const extensionApiVersion = "2.61.0";
