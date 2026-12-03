@@ -53,9 +53,9 @@ export type CornerHolder<Box> = { readonly box: Box; readonly gives: `width` | `
 
 /* A bar meeting the corner holds it, and a surface that stops at that bar's right end (the one the bar tops) has nothing
    more to clear. A surface reaching PAST the bar is not under it: a strip standing at the window's edge beside the pane
-   whose bar meets the corner, the chat or the opened tabs tucked away (ChatTucked.vue, SideTucked.vue). The buttons
-   float over both, so the bar gives up width and every such strip keeps the band clear at its top. With no bar there,
-   every surface that meets the corner keeps the band. */
+   whose bar meets the corner, the opened tabs tucked away (SideTucked.vue). The buttons float over both, so the bar
+   gives up width and every such strip keeps the band clear at its top. With no bar there, every surface that meets the
+   corner keeps the band. The tucked chat is no strip: its bookmark sits halfway down the edge (ChatTucked.vue). */
 export const cornerHolders = <Box>(
     bars: readonly Box[],
     surfaces: readonly Box[],

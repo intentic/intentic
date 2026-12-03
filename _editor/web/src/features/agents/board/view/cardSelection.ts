@@ -23,7 +23,7 @@ import { here, page } from "../../../../lib/routes/links";
 // Which card the board points at and what a press on one does: the ring follows the chat's own selection unless a link
 // just focused a card, a click opens the chat as a look rather than navigating, a modified click composes panes, and a
 // link uncovers its card. Every gesture is a summons, since the panel it composes may be another window's.
-// A click must put the chat's turns on screen: a chat folded into its strip at the window's edge comes back out of it
+// A click must put the chat's turns on screen: a chat folded into its bookmark on the window's edge comes back out of it
 // (showChat).
 // A double-click on a card opens its page where that page has something to read (AgentCard.openPage), on every lane alike,
 // and otherwise goes into its chat for real (enterAgent): it never does nothing.

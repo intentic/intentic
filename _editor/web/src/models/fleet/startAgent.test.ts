@@ -67,7 +67,7 @@ it(`opens, focuses and hands the composer a tab from the fleet board and from th
     const focusRequests = composerFocus.value;
 
     // The board's header button: the surface that used to open a conversation the chat never showed. The board offers it
-    // only while the chat is not open beside it (chatOnScreen), so fold the chat into its strip first.
+    // only while the chat is not open beside it (chatOnScreen), so fold the chat into its bookmark first.
     setChatTucked(true);
     await nextTick();
     newAgentButton(board).click();

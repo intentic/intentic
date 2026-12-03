@@ -252,7 +252,7 @@ const { stoppingRuns, stopRun, archiveRun, restoreRun, openRun, openRunGraph, re
         // Where ChatPanel draws a run's diagram: a wide panel, on a desktop.
         diagram: computed(() => chatWide.value && !mobile.value),
         mobile,
-        // As an agent card's press does (cardSelection.focusAgent): a chat folded into its strip comes back to show what moved.
+        // As an agent card's press does (cardSelection.focusAgent): a chat folded into its bookmark comes back to show what moved.
         follow: (run) => {
             void openRunInChat(run);
             showChat();
@@ -393,7 +393,7 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
                      lit with the morning while it is night (BoardNight.vue). On a phone it holds this corner alone. -->
                 <BoardNight v-if="!sliver" />
                 <!-- A phone floats it over the board instead (below), where the thumb is and the filters get the row. Beside an
-                     open chat it is the chat header's + instead, the same press a column away; folded into its strip or
+                     open chat it is the chat header's + instead, the same press a column away; folded into its bookmark or
                      in a window of its own, the chat has no + on this page, and this one comes back. -->
                 <Button tier="boring" v-if="!mobile && starts && !chatOnScreen" size="small" thumb class="shrink-0" @click="startAgent()">
                     <Icon name="plus" />{{ words.newAgent }}

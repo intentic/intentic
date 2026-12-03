@@ -222,8 +222,8 @@ describe(`a press on a card`, () => {
         ]);
     });
 
-    // A plain click must put the chat's turns on screen: folded into its strip, the chat comes back out of it.
-    it(`brings a chat folded into its strip back on a plain click`, () => {
+    // A plain click must put the chat's turns on screen: folded into its bookmark, the chat comes back out of it.
+    it(`brings a chat folded into its bookmark back on a plain click`, () => {
         const board = boardOf([a1]);
         setChatTucked(true);
         board.focus.focusAgent(a1, new MouseEvent(`click`));

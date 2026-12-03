@@ -140,8 +140,8 @@ it(`hands the band to a surface at the corner, and takes it back when a bar arri
     expect(barOf(view).style.getPropertyValue(RESERVE)).toBe(`var(--window-controls-width)`);
 });
 
-/* THE CHAT TUCKED INTO ITS STRIP at the window's edge: the pane's bar stops 32px short of it. The strip keeps the band
-   clear so its icons start under the ✕, and the bar gives up only what the buttons still cover of it. */
+/* WHAT WAS OPENED, TUCKED INTO ITS STRIP at the window's edge: the pane's bar stops 32px short of it. The strip keeps the
+   band clear so its icons start under the ✕, and the bar gives up only what the buttons still cover of it. */
 it(`clears the band on a strip beside the corner's bar, and narrows that bar's reserve to what the buttons cover`, async () => {
     jest.spyOn(HTMLElement.prototype, `getBoundingClientRect`).mockImplementation(function (this: HTMLElement) {
         if (this.classList.contains(`window-controls`)) {
@@ -153,7 +153,7 @@ it(`clears the band on a strip beside the corner's bar, and narrows that bar's r
     frame();
 
     const view = mountView();
-    view.insertAdjacentHTML(`beforeend`, `<button class="side-chat-tucked" data-window-band></button>`);
+    view.insertAdjacentHTML(`beforeend`, `<div class="side-tucked" data-window-band></div>`);
     await settle();
     expect(view.querySelector<HTMLElement>(`[data-window-band]`)?.style.getPropertyValue(`--window-band`)).toBe(`var(--bar-height)`);
     expect(barOf(view).style.getPropertyValue(RESERVE)).toBe(`max(0px, calc(var(--window-controls-width) - 32px))`);

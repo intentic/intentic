@@ -12,10 +12,10 @@ import { contextPct } from "../../../models/agent-status/agentStatus-meta";
 import { lastWords } from "./lastWords";
 
 // The tucked chat's scratch pad (chatPanelLayout.ts `chatParked`): a pill over the bottom of the area that opens into
-// the focused chat's own composer (the panel teleports into `slot`). Tucking the chat into its strip gives the page the
+// the focused chat's own composer (the panel teleports into `slot`). Tucking the chat into its bookmark gives the page the
 // window's width; this keeps the agent a sentence away without taking it back. Open, it says who it writes to and where
 // the conversation stands, in one header above the box: the chat's face and title, and the last thing said in it.
-// Reading the conversation is the chat's own job, and the header brings it out of its strip; no transcript is drawn here.
+// Reading the conversation is the chat's own job, and the header brings it out of its bookmark; no transcript is drawn here.
 // The box is open while the reader is in it: a press or the caret landing anywhere else closes it, and so does Escape.
 // A draft is the conversation's own, so closing loses nothing: the pill shows the draft until it is sent.
 
@@ -115,7 +115,7 @@ const onEscape = (event: KeyboardEvent): void => {
     void nextTick(() => pill.value?.focus({ preventScroll: true }));
 };
 
-// The header's press: the conversation itself, out of its strip, with the caret still in its composer.
+// The header's press: the conversation itself, out of its bookmark, with the caret still in its composer.
 const openChat = (): void => {
     collapse();
     showChat();

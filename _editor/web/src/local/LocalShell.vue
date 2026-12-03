@@ -29,7 +29,6 @@ import ProcessTiles from "../parts/processes/ProcessTiles.vue";
 import { registerBuiltin } from "../workbench/commands/builtinCommands";
 import { useKeybindings } from "../workbench/commands/useKeybindings";
 import { chatTucked } from "../models/conversations/panel/chatPanelLayout";
-import { TUCKED_STRIP_PX } from "../shell/side/sideLayout";
 import { useLayout } from "../workbench/window/useLayout";
 import { uiLength } from "../workbench/window/uiScale";
 import { useHeldAgentDraft } from "./agents/appHeldDraft";
@@ -137,7 +136,7 @@ const agentsTile = computed<Tile | undefined>(() => {
 // THE CHAT, AT THE RIGHT OF EVERY PAGE, as a sandbox's shell stands it (local/agents/LocalChat.vue): once this computer
 // runs agents and the reader has turned them on, never before, since the yes is what lets the sidecar start a turn. The
 // column's width is written onto the grid as the sandbox shell writes it (ShellDesktop.vue `--side-width`), the chat's
-// own stored width, or its strip's while it is tucked away, so a drag of its edge restyles the grid alone.
+// own stored width, or none while it is tucked away into its bookmark, so a drag of its edge restyles the grid alone.
 // Its code arrives with the first yes: a window whose computer runs no agents, or before the reader has said yes, holds
 // none of the chat in memory.
 const loadLocalChat = () => import(`./agents/LocalChat.vue`);
@@ -180,7 +179,7 @@ if (agentsHost !== undefined) {
 }
 const layout = useLayout();
 const shellEl = ref<HTMLElement>();
-const chatColumn = computed(() => (chatTucked.value ? TUCKED_STRIP_PX : (layout.liveChatWidth.value ?? layout.chatWidth.value)));
+const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatWidth.value)));
 watchPostEffect(() => {
     shellEl.value?.style.setProperty(`--side-width`, chatBeside.value ? uiLength(chatColumn.value) : `0px`);
 });

@@ -248,8 +248,8 @@ const railStyle = railFrame();
 // `--side-width` is registered non-inherited (below): an inherited custom property changed on this root restyled every
 // element in the app on every move, most of what a drag cost.
 const shellEl = ref<HTMLElement>();
-// Folded into its strip, the chat is the strip's width (shell/side/ChatTucked.vue).
-const chatColumn = computed(() => (chatTucked.value ? TUCKED_STRIP_PX : (layout.liveChatWidth.value ?? layout.chatWidth.value)));
+// Folded, the chat takes no width: its bookmark floats on the window's edge (shell/side/ChatTucked.vue).
+const chatColumn = computed(() => (chatTucked.value ? 0 : (layout.liveChatWidth.value ?? layout.chatWidth.value)));
 // Tucked, what was opened is only its strip: beside the chat, or the whole column while the chat lives elsewhere.
 const sideWidth = computed(() => {
     if (sideTucked.value) {

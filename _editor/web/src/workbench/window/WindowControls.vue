@@ -114,7 +114,7 @@ const measure = (): void => {
     const boxes = new Map<HTMLElement, DOMRect>(occupants.map((bar) => [bar, bar.getBoundingClientRect()]));
     watchBars(occupants);
     // Out of sight holds nothing: a column kept laid out but hidden (the opened tabs tucked into their strip), or parked
-    // past the window's edge (the chat folded behind it), both SidePanel.vue. Either would otherwise take the corner from
+    // past the window's edge (the chat folded behind it, its bookmark halfway down the edge), both SidePanel.vue. Either would otherwise take the corner from
     // the bar on screen beside it, leaving that bar's controls under the buttons.
     const visible = (list: readonly HTMLElement[]): HTMLElement[] =>
         list.filter((box) => (boxes.get(box)?.left ?? 0) < corner.right && box.checkVisibility?.({ visibilityProperty: true }) !== false);

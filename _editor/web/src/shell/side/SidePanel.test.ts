@@ -123,31 +123,48 @@ it(`stands what was opened beside the chat in its own column, and never moves th
     expect(chatSlot.value).toBe(slot);
 });
 
-// The chat folds into a strip at the window's edge (ChatTucked.vue), staying mounted behind it, so its transcript keeps
-// its place; the strip's press brings it back.
-it(`folds the chat into its strip and back, never moving the chat to do it`, async () => {
+// The chat folds into a bookmark on the window's edge (ChatTucked.vue), staying mounted behind it, so its transcript
+// keeps its place; the bookmark's press brings it back.
+it(`folds the chat into its bookmark and back, never moving the chat to do it`, async () => {
     const host = await mount();
     const slot = chatSlot.value;
-    const strip = (): HTMLButtonElement | null => host.querySelector(`.side-chat-tucked`);
-    expect(strip()).toBeNull();
+    const bookmark = (): HTMLButtonElement | null => host.querySelector(`.side-chat-tucked`);
+    expect(bookmark()).toBeNull();
 
     chatTucked.value = true;
     await settle();
-    expect(strip()).not.toBeNull();
+    expect(bookmark()).not.toBeNull();
     const chat = host.querySelector(`.side-chat`);
     expect([chat?.classList.contains(`invisible`), chat?.hasAttribute(`inert`)]).toEqual([true, true]);
     expect(chatSlot.value).toBe(slot);
 
-    strip()?.click();
+    bookmark()?.click();
     await settle();
     expect(chatTucked.value).toBe(false);
-    expect(strip()).toBeNull();
+    expect(bookmark()).toBeNull();
     expect(host.querySelector(`.side-chat`)?.classList.contains(`invisible`)).toBe(false);
     expect(chatSlot.value).toBe(slot);
 });
 
-// Folded, the chat is out of the row, so the strip alone stands at the edge. `relative` beside `absolute` on one element
-// wins (Tailwind writes it later), which left the folded chat's whole width in the row as an empty bar past its strip.
+// The bookmark floats on the window's edge rather than standing in a column: folded with nothing opened beside it, the
+// panel is an empty column, with no edge line of its own to draw, and the bookmark never holds the window buttons' band.
+it(`leaves the column empty while the chat is folded alone`, async () => {
+    const host = await mount();
+    const edgeLine = (): boolean | undefined => host.querySelector(`.side-panel`)?.classList.contains(`border-l`);
+    expect(edgeLine()).toBe(true);
+
+    chatTucked.value = true;
+    await settle();
+    expect(edgeLine()).toBe(false);
+    expect(host.querySelector(`.side-chat-tucked`)?.hasAttribute(`data-window-band`)).toBe(false);
+
+    openBeside(`stub`, { n: 1 });
+    await settle();
+    expect(edgeLine()).toBe(true);
+});
+
+// Folded, the chat is out of the row, so only what was opened beside it stands there. `relative` beside `absolute` on
+// one element wins (Tailwind writes it later), which left the folded chat's whole width in the row as an empty bar.
 const positions = (el: Element | null): string[] => [`absolute`, `relative`].filter((name) => el?.classList.contains(name) === true);
 
 it.each([

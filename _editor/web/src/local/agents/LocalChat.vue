@@ -13,7 +13,7 @@ import { useFollowComputerRuns } from "./followRuns";
 
 /* THE CHAT OF A FOLDER WINDOW, WHERE THIS COMPUTER RUNS AGENTS (2026-11-25): the sandbox shell's own right-hand column
    (shell/side/SidePanel.vue), at the right of every page of the window as it stands at the right of every page of a
-   sandbox, the same width, the same edge to drag and the same strip to tuck it into, with the same quick bar over the
+   sandbox, the same width, the same edge to drag and the same bookmark to tuck it into, with the same quick bar over the
    page while it is tucked (ChatQuickBar.vue). Mounted by the shell only once the reader has turned agents on for this
    computer (LocalShell.vue): before that the Agents page is the one screen saying what that means, and no chat stands
    anywhere. Until 2026-11-25 the chat was the Agents page's own right side, beside a list of its own, and nothing about
@@ -29,7 +29,7 @@ park.style.cssText = `position:fixed;left:-20000px;top:0;width:900px;height:700p
 document.body.append(park);
 onUnmounted(() => park.remove());
 
-// Tucked into its strip, the quick bar holds the composer alone over the page; otherwise the column; parked until either
+// Tucked into its bookmark, the quick bar holds the composer alone over the page; otherwise the column; parked until either
 // is published, so the panel is moved, never built again.
 const chatTarget = computed(() => (chatParked.value ? chatBarSlot.value : null) ?? chatSlot.value ?? park);
 const inBar = computed(() => chatBarSlot.value !== null && chatTarget.value === chatBarSlot.value);
@@ -60,7 +60,7 @@ onMounted(() => void readComputerHarnesses());
 </script>
 
 <template>
-    <!-- The right-hand column, in the shell's `side` area: the chat, its edge and its strip. -->
+    <!-- The right-hand column, in the shell's `side` area: the chat, its edge and its bookmark. -->
     <SidePanel />
     <!-- The tucked chat's scratch pad, floating in the page's own cell, as in a sandbox's shell. -->
     <ChatQuickBar />

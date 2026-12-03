@@ -8,7 +8,7 @@ import type { SideStripItem } from "./SideStrip.vue";
 // (sideLayout.ts). A press brings the column back on that tab; the bodies never left, so it comes back as it was. A column
 // of picks, so the tab on screen wears the skin's picked-row mark at its leading edge, as an index column's row does.
 // Presentational, like SideStrip: the panel owns the list and answers every gesture. Under the desktop window's own
-// buttons it keeps their band clear (`--window-band`, workbench/window/controlsReserve.ts), as ChatTucked does.
+// buttons it keeps their band clear (`--window-band`, workbench/window/controlsReserve.ts).
 
 const { tabs, active } = defineProps<{
     tabs: readonly SideStripItem[];
