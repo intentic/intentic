@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Notice, Picker, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { useCardInView } from "./cardInView";
 import { pickSoundOutput, setMuted, setVolume, sound, soundError, soundOutputs } from "./settings";
 import { currentOutputOf, outputOptionsOf, volumeIconOf } from "./soundCard";
 
@@ -10,6 +11,9 @@ import { currentOutputOf, outputOptionsOf, volumeIconOf } from "./soundCard";
 // rests, and shows where it was left meanwhile.
 
 const t = useT();
+// Brought into view by the system bar's sound sign (cardInView.ts).
+const root = ref<HTMLElement | null>(null);
+useCardInView(`sound`, root);
 
 const options = computed(() => (soundOutputs.value === undefined ? [] : outputOptionsOf(soundOutputs.value)));
 const current = computed(() => (soundOutputs.value === undefined ? undefined : currentOutputOf(soundOutputs.value)));
@@ -26,7 +30,7 @@ const slid = (event: Event): void => {
 </script>
 
 <template>
-    <section v-if="sound" class="flex flex-col gap-3 rounded-xl border border-line p-4">
+    <section v-if="sound" ref="root" class="flex flex-col gap-3 rounded-xl border border-line p-4">
         <header class="flex items-start gap-2.5 text-sm">
             <Icon :name="volumeIconOf(sound)" class="shrink-0 text-link" />
             <div class="min-w-0 flex-1">

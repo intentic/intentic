@@ -687,13 +687,46 @@ impl Rail {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellTarget {
-    Device,
+    /// This computer's This device, brought to one of its cards when `card` names it (`card=sound`): the system
+    /// bar's sign for it, pressed.
+    Device {
+        card: Option<DeviceCard>,
+    },
     Sandbox {
         id: String,
         at: SandboxAt,
     },
     /// The web's Space, as Super+B opens it: kiosk mode only (shell/spaces.rs), nothing anywhere else.
     Web,
+}
+
+/// One of This device's cards on Intentic OS, as a shell link names it (`card=…`) and the local shell's route carries
+/// it on (`/device?card=…`, the desktop app's device/intenticOs/cardInView.ts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceCard {
+    /// This system: its version and the update waiting.
+    System,
+    Network,
+    Sound,
+}
+
+impl DeviceCard {
+    fn of(word: &str) -> Option<DeviceCard> {
+        match word {
+            "system" => Some(DeviceCard::System),
+            "network" => Some(DeviceCard::Network),
+            "sound" => Some(DeviceCard::Sound),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            DeviceCard::System => "system",
+            DeviceCard::Network => "network",
+            DeviceCard::Sound => "sound",
+        }
+    }
 }
 
 /// Where in a sandbox a shell link goes (shell.rs `sandbox_path` makes the editor's path of it).
@@ -742,7 +775,7 @@ fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
     if pairs.iter().enumerate().any(|(i, (key, _))| {
         !matches!(
             key.as_str(),
-            "open" | "id" | "at" | "app" | "view" | "status"
+            "open" | "id" | "at" | "app" | "view" | "status" | "card"
         ) || pairs[..i].iter().any(|(seen, _)| seen == key)
     }) {
         return None;
@@ -767,9 +800,15 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             .map(|(_, value)| value.as_str())
     };
     match get("open") {
-        Some("device") if pairs.len() == 1 => Some(ShellTarget::Device),
+        Some("device") => match (pairs.len(), get("card")) {
+            (1, None) => Some(ShellTarget::Device { card: None }),
+            (2, Some(card)) => Some(ShellTarget::Device {
+                card: Some(DeviceCard::of(card)?),
+            }),
+            _ => None,
+        },
         Some("web") if pairs.len() == 1 => Some(ShellTarget::Web),
-        Some("sandbox") if get("status").is_none() => {
+        Some("sandbox") if get("status").is_none() && get("card").is_none() => {
             let id = get("id").filter(|id| is_sandbox_id(id))?.to_string();
             let at = match (get("at"), get("app"), get("view")) {
                 (None, None, None) => SandboxAt::Home,
@@ -970,10 +1009,13 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
     };
     let host = parsed.host_str()?;
     // A local window is heard on its own bar and its own folder, and on nothing else (see [`Source::Files`]), but for
-    // the system bar's hello, which changes nothing.
+    // the system bar: its hello, which changes nothing, from any of them, and from This computer's own window, which
+    // draws that bar on Intentic OS, its presses, which only move the screen (`shell_target`). (2026-12-03: refused
+    // there, every press on the bar in This computer did nothing, its sound and network signs and its sandboxes.)
     if matches!(source, Source::Files { .. })
         && !matches!(host, "window" | "local")
         && !(host == "shell" && is_status_hello(&parsed))
+        && !(host == "shell" && source.window() == Some(crate::windows::HOME))
     {
         return None;
     }
@@ -1297,7 +1339,13 @@ mod tests {
     fn external_shell_links_only_navigate() {
         assert_eq!(
             parse_link("intentic://shell?open=device", Source::External),
-            Some(Link::Shell(ShellTarget::Device))
+            Some(Link::Shell(ShellTarget::Device { card: None }))
+        );
+        assert_eq!(
+            parse_link("intentic://shell?open=device&card=sound", Source::External),
+            Some(Link::Shell(ShellTarget::Device {
+                card: Some(DeviceCard::Sound)
+            }))
         );
         assert_eq!(
             parse_link(
@@ -1348,6 +1396,10 @@ mod tests {
         for link in [
             "intentic://shell?open=reboot",
             "intentic://shell?open=device&command=reboot",
+            "intentic://shell?open=device&card=reboot",
+            "intentic://shell?open=device&card=sound&card=network",
+            "intentic://shell?open=sandbox&id=box&card=sound",
+            "intentic://shell?open=web&card=sound",
             "intentic://shell?open=sandbox&id=box&at=terminal",
             "intentic://shell?open=sandbox&id=../box",
             "intentic://shell?open=sandbox&id=box&id=other",
@@ -1401,6 +1453,41 @@ mod tests {
             )),
             None
         );
+    }
+
+    /// This computer's own window draws the system bar on Intentic OS, so its presses are heard from it: they only move
+    /// the screen. A folder's window draws no such bar, and is still heard on nothing but its own bar and folder.
+    #[test]
+    fn this_computers_window_presses_the_system_bar() {
+        let home = Source::Files {
+            window: crate::windows::HOME,
+        };
+        assert_eq!(
+            parse_link("intentic://shell?open=device&card=sound", home),
+            Some(Link::Shell(ShellTarget::Device {
+                card: Some(DeviceCard::Sound)
+            }))
+        );
+        assert_eq!(
+            parse_link("intentic://shell?open=sandbox&id=box", home),
+            Some(Link::Shell(ShellTarget::Sandbox {
+                id: "box".into(),
+                at: SandboxAt::Home
+            }))
+        );
+        for link in [
+            "intentic://shell?open=device",
+            "intentic://shell?open=device&card=sound",
+            "intentic://shell?open=sandbox&id=box",
+        ] {
+            assert_eq!(
+                parse_link(link, Source::Files { window: "files-1" }),
+                None,
+                "{link}"
+            );
+        }
+        // Still nothing but the shell's own: a setup or a sign-in is not heard from it for being This computer.
+        assert_eq!(parse_link("intentic://signin", home), None);
     }
 
     /// The system bar's hello, from the app's own pages: the workspace's and every local window's, which are otherwise

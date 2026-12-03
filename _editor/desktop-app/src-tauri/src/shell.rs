@@ -78,9 +78,10 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
         return;
     }
     match target {
-        ShellTarget::Device => crate::windows::show_device(
+        ShellTarget::Device { card } => crate::windows::show_device_card(
             app,
             crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
+            card,
         ),
         ShellTarget::Sandbox { id, at } => {
             // A stale bar cannot take the account somewhere it no longer lists.

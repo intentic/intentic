@@ -16,8 +16,10 @@
      rail draws no
      logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
      In the middle the day and the time. On the right, quiet, what this computer is doing (an update ready, the network,
-     the sound, the battery): one press target, which opens This computer, where each of them is changed; then the
-     account. -->
+     the sound, the battery), each a press of its own that opens This computer at the card where it is changed (the
+     sound at Sound, the network at Network, the update at This system); then the account. (2026-12-03, the owner: as
+     one press target, the pointer on the network lit the sound beside it too, and a press on the sound seemed to do
+     nothing, This device opening at its top with the Sound card far below.) -->
 <script setup lang="ts">
 import type { TooltipValue } from "@intentic/ui";
 import { SandboxLogo, ui } from "@intentic/ui";
@@ -37,7 +39,7 @@ import { useHomeAttention } from "../../models/home/useHomeAttention";
 import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import AccountPanel from "../AccountPanel.vue";
-import { openSandboxSpace, openThisComputerSpace, type OsSignWords, osSignsOf, useMinuteClock, useOsStatus } from "./osShell";
+import { OS_SIGN_CARD, openSandboxSpace, openThisComputerSpace, type OsSignWords, osSignsOf, useMinuteClock, useOsStatus } from "./osShell";
 
 const t = useT();
 const router = useRouter();
@@ -119,11 +121,6 @@ const words = computed<OsSignWords>(() => ({
     charging: (percent) => t(`shell.os.charging`, { percent }),
 }));
 const signs = computed(() => osSignsOf(status.value, words.value));
-const systemTip = computed<TooltipValue>(() => {
-    const note = signs.value.map((sign) => sign.label).join(` · `);
-    return note === `` ? t(`sandbox.sandboxSwitcher.thisComputer`) : { title: t(`sandbox.sandboxSwitcher.thisComputer`), note };
-});
-const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), ...signs.value.map((sign) => sign.label)].join(` · `));
 </script>
 
 <template>
@@ -174,24 +171,39 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
             <span class="font-medium tabular-nums">{{ time }}</span>
         </time>
         <div class="flex items-center gap-1 justify-self-end">
-            <!-- One press target for this computer's whole state: each sign is changed in This computer's cards, not here.
-                 Its glyph alone until the app has said anything, so the way there is never an empty button. -->
-            <button
-                type="button"
-                :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 rounded-md px-1.5`, !local && `hover:bg-overlay`)"
-                :aria-label="systemLabel"
-                :aria-current="local ? `page` : undefined"
-                v-tooltip.bottom="systemTip"
-                @click="openThisComputerSpace"
-            >
-                <span class="flex items-center gap-2.5" aria-hidden="true">
-                    <span v-for="sign in signs" :key="sign.id" class="flex items-center gap-1" :class="{ 'text-warning': sign.warn }">
-                        <Icon :name="sign.icon" class="text-sm" />
-                        <span v-if="sign.text !== undefined" class="tabular-nums">{{ sign.text }}</span>
-                    </span>
-                    <Icon v-if="signs.length === 0" name="desktop" class="text-sm" />
-                </span>
-            </button>
+            <!-- This computer's state, a press for each sign, which opens This computer at the card where it is changed: it
+                 is changed there, not here. This computer's glyph alone until the app has said anything, so the way there
+                 is never missing. -->
+            <div class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
+                <button
+                    v-for="sign in signs"
+                    :key="sign.id"
+                    type="button"
+                    :class="
+                        ui.textButton(
+                            { tone: `quiet`, flush: true },
+                            `os-bar-system shrink-0 rounded-md px-1.5 hover:bg-overlay`,
+                            sign.warn === true && `text-warning`,
+                        )
+                    "
+                    :aria-label="sign.label"
+                    v-tooltip.bottom="sign.label"
+                    @click="openThisComputerSpace(OS_SIGN_CARD[sign.id])"
+                >
+                    <Icon :name="sign.icon" class="text-sm" aria-hidden="true" />
+                    <span v-if="sign.text !== undefined" class="tabular-nums" aria-hidden="true">{{ sign.text }}</span>
+                </button>
+                <button
+                    v-if="signs.length === 0"
+                    type="button"
+                    :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 rounded-md px-1.5 hover:bg-overlay`)"
+                    :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
+                    v-tooltip.bottom="t(`sandbox.sandboxSwitcher.thisComputer`)"
+                    @click="openThisComputerSpace()"
+                >
+                    <Icon name="desktop" class="text-sm" aria-hidden="true" />
+                </button>
+            </div>
             <!-- Signed out, the shell puts its own sign-in here, at whatever size it needs: This computer's window its account
                  tile (local/LocalShell.vue), a sandbox's shell a Sign in button (ShellDesktop.vue), the one way on from an
                  empty desktop. -->

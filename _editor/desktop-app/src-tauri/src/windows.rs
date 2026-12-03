@@ -362,6 +362,23 @@ pub fn show_device(app: &AppHandle, press: Press) {
     show_home_at(app, press, Some(DEVICE_ROUTE));
 }
 
+/// Devices, brought to one of its cards when `card` names it: Intentic OS's system bar, whose sound sign opens the
+/// Sound card (`/device?card=sound`, which the desktop app's device/intenticOs/cardInView.ts scrolls to).
+pub fn show_device_card(
+    app: &AppHandle,
+    press: Press,
+    card: Option<crate::setup_link::DeviceCard>,
+) {
+    match card {
+        None => show_device(app, press),
+        Some(card) => show_home_at(
+            app,
+            press,
+            Some(&format!("{DEVICE_ROUTE}?card={}", card.word())),
+        ),
+    }
+}
+
 /// The route of This device in the local shell (the web's router, from the app's host view `device`).
 pub const DEVICE_ROUTE: &str = "/device";
 

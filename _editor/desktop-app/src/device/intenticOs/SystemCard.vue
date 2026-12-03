@@ -2,7 +2,8 @@
 import type { IntenticOsChannel, IntenticOsStatus, IntenticOsUpdateCheck } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { Button, DeviceRunLog, Notice, SegmentedControl, StatusBadge, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
-import { computed } from "vue";
+import { computed, ref } from "vue";
+import { useCardInView } from "./cardInView";
 import type { OsRunEnd } from "../../desktopOs";
 import {
     CHANNELS,
@@ -27,6 +28,9 @@ import {
 // back to the previous version, the other channel. While a change runs, its lines; after, how it ended.
 
 const t = useT();
+// Brought into view by the system bar's update sign (cardInView.ts).
+const root = ref<HTMLElement | null>(null);
+useCardInView(`system`, root);
 
 const props = defineProps<{
     status: IntenticOsStatus;
@@ -109,7 +113,7 @@ const pickChannel = (value: string): void => {
 </script>
 
 <template>
-    <section class="flex flex-col gap-3 rounded-xl p-4" :class="prominent ? `bg-card shadow-sm` : `border border-line`" :aria-busy="running">
+    <section ref="root" class="flex flex-col gap-3 rounded-xl p-4" :class="prominent ? `bg-card shadow-sm` : `border border-line`" :aria-busy="running">
         <header class="flex items-start gap-2.5 text-sm">
             <Icon v-if="running" name="spinner" spin class="shrink-0 text-link" />
             <Icon v-else name="linux" class="shrink-0 text-subtle" />

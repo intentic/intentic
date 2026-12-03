@@ -143,5 +143,15 @@ export function useMinuteClock(): Readonly<ShallowRef<number>> {
 /** A sandbox's Space, the sandbox open in it, as Super+1–9 does. */
 export const openSandboxSpace = (id: string): void => openDesktopLink(`intentic://shell?${new URLSearchParams({ open: `sandbox`, id }).toString()}`);
 
-/** This computer: its settings, its sandboxes, its drives. */
-export const openThisComputerSpace = (): void => openDesktopLink(`intentic://shell?open=device`);
+/** One of This device's cards a sign opens, by the word the app's link names it with (setup_link.rs `DeviceCard`). */
+export type OsCard = `system` | `network` | `sound`;
+
+/** The card each sign opens: the update This system, where it is restarted into; the battery has no card of its own. */
+export const OS_SIGN_CARD: Readonly<Record<OsSign[`id`], OsCard | undefined>> = { update: `system`, network: `network`, sound: `sound`, power: undefined };
+
+/** The link to This computer, at `card` when given and the app opens one (`osCards`); bare for an app from before. Pure. */
+export const thisComputerLink = (card: OsCard | undefined, opensCards: boolean): string =>
+    card === undefined || !opensCards ? `intentic://shell?open=device` : `intentic://shell?${new URLSearchParams({ open: `device`, card }).toString()}`;
+
+/** This computer: its settings, its sandboxes, its drives; at the card for `card` (the sound sign's Sound) when given. */
+export const openThisComputerSpace = (card?: OsCard): void => openDesktopLink(thisComputerLink(card, desktopApp()?.osCards === true));

@@ -525,7 +525,8 @@ flowchart LR
   `shell/os/osShell.ts`), `ShellDesktop.vue` and `local/LocalShell.vue` take a top row for one thin system bar
   (`shell/os/OsBar.vue`) across the whole screen, the rail and the columns under it. The bar holds what is the
   screen's: on its left every sandbox in the reader's order, which is Super+1–9's, and the add tile; in the middle the
-  day; on the right this computer's state as the app pushes it (`intentic-os-status`) and the account control
+  day; on the right this computer's state as the app pushes it (`intentic-os-status`), each sign a press that opens This
+  computer at its card (the sound at Sound), and the account control
   (`shell/AccountPanel.vue`, `place="bar"`), or signed out a Sign in button. The rail holds what is the open sandbox's: its apps, with no logo and no
   others' cluster, and it never unrolls. The wallpaper (`skins/wallpapers.css`) is the system's ground: the bar is
   frosted glass over it, and Home before there is a sandbox is the desktop, the picture alone with no first-run page

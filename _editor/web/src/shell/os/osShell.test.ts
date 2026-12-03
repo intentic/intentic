@@ -1,4 +1,4 @@
-import { type OsSignWords, type OsStatus, osSignsOf, osStatusOf } from "./osShell";
+import { OS_SIGN_CARD, type OsSignWords, type OsStatus, osSignsOf, osStatusOf, thisComputerLink } from "./osShell";
 
 const words: OsSignWords = {
     update: `Update ready`,
@@ -72,5 +72,18 @@ describe(`osSignsOf`, () => {
             words,
         );
         expect(signs.map((sign) => sign.label)).toEqual([`Wi-Fi Office`, `Muted`]);
+    });
+});
+
+describe(`a press on a sign`, () => {
+    it(`opens This computer at the card where the sign is changed`, () => {
+        expect(thisComputerLink(OS_SIGN_CARD.sound, true)).toBe(`intentic://shell?open=device&card=sound`);
+        expect(thisComputerLink(OS_SIGN_CARD.network, true)).toBe(`intentic://shell?open=device&card=network`);
+        expect(thisComputerLink(OS_SIGN_CARD.update, true)).toBe(`intentic://shell?open=device&card=system`);
+    });
+
+    it(`opens This computer bare for the battery, and for an app that refuses a card`, () => {
+        expect(thisComputerLink(OS_SIGN_CARD.power, true)).toBe(`intentic://shell?open=device`);
+        expect(thisComputerLink(OS_SIGN_CARD.sound, false)).toBe(`intentic://shell?open=device`);
     });
 });

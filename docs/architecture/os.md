@@ -106,9 +106,11 @@ flowchart TB
   and the open sandbox's tell apart at a glance. With the wallpaper set to None, the bar is cut from the rail's own
   material, one shade deeper, lying behind the rail and the page. On its left every sandbox's logo in
   the owner's order, which is the order Super+1–9 counts, logos only and no ground behind any, the open one's at full
-  strength and the others' dimmed, each with what needs the owner there as a small count in its tile's lower right corner, then the way to add one; in the middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, one press
-  that opens This computer, and the owner's account. A press on another sandbox is a navigation-only `intentic://shell`
-  link (`open=sandbox&id=…`, and `open=device` for the corner): the app moves its one window to that sandbox's Space.
+  strength and the others' dimmed, each with what needs the owner there as a small count in its tile's lower right corner, then the way to add one; in the middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, each its own
+  press that opens This computer at the card where it is changed (the sound at Sound), and the owner's account. A press
+  on another sandbox is a navigation-only `intentic://shell` link (`open=sandbox&id=…`, and `open=device[&card=sound]`
+  for a sign): the app moves its one window to that sandbox's Space. This computer's own window, which draws the same
+  bar, is heard on these links too.
   A press on the open one opens its settings, as its logo at the rail's top does off this screen; the bar also keeps
   what that logo does besides (Alt+1–9, the roster the app is told: `features/sandbox/gates/switching/switcherDuties.ts`).
   (2026-11-29: the bar first lay over the top of the view with no ground of its own, the owner's own sandbox's apps in

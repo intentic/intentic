@@ -6,7 +6,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Manager, Window};
 
 use super::ipc;
-use crate::setup_link::{Roster, RosterEntry, SandboxAt, ShellTarget};
+use crate::setup_link::{DeviceCard, Roster, RosterEntry, SandboxAt, ShellTarget};
 use crate::state::AppState;
 
 /// The destination survives the face swap: the newly mapped home/workspace window must follow it too.
@@ -136,7 +136,22 @@ pub(super) fn face_shown(window: &Window) {
     });
 }
 
+/// This computer's Space, at the card of This device the system bar's sign named.
+fn activate_device(app: &AppHandle, card: Option<DeviceCard>) {
+    activate_with(app, 0, SandboxAt::Home, false, card);
+}
+
 fn activate(app: &AppHandle, number: usize, at: SandboxAt, chat: bool) {
+    activate_with(app, number, at, chat, None);
+}
+
+fn activate_with(
+    app: &AppHandle,
+    number: usize,
+    at: SandboxAt,
+    chat: bool,
+    card: Option<DeviceCard>,
+) {
     let roster = app.state::<AppState>().roster();
     let Some(space) = named_space(&roster, number) else {
         return;
@@ -156,9 +171,10 @@ fn activate(app: &AppHandle, number: usize, at: SandboxAt, chat: bool) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if number == 0 {
-            crate::windows::show_device(
+            crate::windows::show_device_card(
                 &handle,
                 crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
+                card,
             );
         } else if let Some(sandbox) = roster.sandboxes.get(number - 1) {
             let path = if chat {
@@ -181,7 +197,7 @@ fn activate(app: &AppHandle, number: usize, at: SandboxAt, chat: bool) {
 
 pub(super) fn open(app: &AppHandle, target: ShellTarget) {
     match target {
-        ShellTarget::Device => activate(app, 0, SandboxAt::Home, false),
+        ShellTarget::Device { card } => activate_device(app, card),
         ShellTarget::Sandbox { id, at } => {
             let roster = app.state::<AppState>().roster();
             if let Some(index) = roster.sandboxes.iter().position(|entry| entry.id == id) {

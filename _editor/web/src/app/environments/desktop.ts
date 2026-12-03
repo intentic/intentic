@@ -48,6 +48,9 @@ interface DesktopWebview {
     /* THIS APP IS THE WHOLE SCREEN OF AN INTENTIC OS MACHINE (the app's os.rs `kiosk`): the page draws the system bar
      * itself (shell/os/), and the app hides sway's own bar while it is up. */
     osShell?: boolean;
+    /* THIS BUILD OPENS THIS DEVICE AT ONE OF ITS CARDS FROM THE SYSTEM BAR (`intentic://shell?open=device&card=sound`, the
+     * app's setup_link.rs `DeviceCard`). An older one refuses the link whole, so the bar then opens This device bare. */
+    osCards?: boolean;
 }
 
 declare global {

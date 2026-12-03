@@ -4,6 +4,7 @@ import { Button, Notice, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, onMounted, ref } from "vue";
+import { useCardInView } from "./cardInView";
 import { asksPassword, networksShown, onlineOf, strengthOf, type Strength } from "./networkCard";
 import { asking, forgetWifi, joining, joinWifi, network, scanWifi, setWifiRadio, stopAsking, wifi, wifiChanging, wifiError, wifiScanning } from "./settings";
 
@@ -14,6 +15,9 @@ import { asking, forgetWifi, joining, joinWifi, network, scanWifi, setWifiRadio,
 // the reader's word, never on a timer: a look takes the adapter seconds.
 
 const t = useT();
+// Brought into view by the system bar's network sign (cardInView.ts).
+const root = ref<HTMLElement | null>(null);
+useCardInView(`network`, root);
 
 onMounted(() => void scanWifi());
 
@@ -71,7 +75,7 @@ const radio = (on: boolean): void => {
 </script>
 
 <template>
-    <section class="flex flex-col gap-3 rounded-xl border border-line p-4" :aria-busy="busy || wifiScanning">
+    <section ref="root" class="flex flex-col gap-3 rounded-xl border border-line p-4" :aria-busy="busy || wifiScanning">
         <header class="flex items-start gap-2.5 text-sm">
             <Icon :name="online?.kind === `wired` ? `link` : `wifi`" class="shrink-0" :class="online?.kind === `offline` ? `text-subtle` : `text-link`" />
             <div class="min-w-0 flex-1">

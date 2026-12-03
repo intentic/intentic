@@ -185,9 +185,11 @@ flowchart LR
   hands out the sockets; This computer’s Sandbox windows card (`device/intenticOs/screen/SandboxWindowsCard.vue`,
   `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Roster handovers also emit `desktop://roster` to the windows and rename occupied
   Spaces. Super+Space uses `/chat?sandbox=<id>&shellChat=<nonce>` to reveal an empty draft and focus its message box;
-  the query is consumed once and sends no message. External `intentic://shell?open=device`, `?open=web` and
+  the query is consumed once and sends no message. External `intentic://shell?open=device[&card=system|network|sound]`, `?open=web` and
   `?open=sandbox&id=<id>[&at=agents | &app=<extension>[&view=<key>]]` links only navigate, and a sandbox must still
-  belong to the stored roster. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
+  belong to the stored roster. This computer's own window, which draws the system bar too, is heard on them; a folder's
+  window is not. A `card` opens This device at that card (`/device?card=sound`, `src/device/intenticOs/cardInView.ts`),
+  which the bar asks for only when the app says `osCards`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
   app tells it so (`osShell` on `__INTENTIC_DESKTOP__`), pushes the machine's network, sound, battery and staged update
   into every face as the `intentic-os-status` event (`shell/status.rs`), and on the page's first
   `intentic://shell?status=hello` pushes it again and hides swaybar, which `kiosk-app` docks again when the app exits.
