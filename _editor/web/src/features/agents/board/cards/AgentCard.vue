@@ -623,15 +623,18 @@ const grab = (event: PointerEvent): void => {
                          the card's right edge on every card. At the standing's own size: a badge's cut-out symbol needs the room. -->
                     <!-- Words waiting in the composer: a pencil in the stamp list, whether or not anything was ever sent. A card that never
                          started draws no standing (cornerStandingShown), so there the pencil is the corner's only mark. -->
+                    <!-- ONE SIZE FOR EVERY CORNER GLYPH: the pencil, the bolt and the push cloud at the stamps' and the standing's
+                         text-base. At text-sm beside them they read as a smaller, stray set in one row. -->
                     <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
-                    <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
-                    <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
+                    <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-base" />
+                    <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-base" />
                     <!-- A push it made itself put its work somewhere on purpose: a fact read on demand, so a glyph whose hover names
-                         every place, as on its rail row, rather than a line that wrapped to two under a long path. -->
+                         every place, as on its rail row, rather than a line that wrapped to two under a long path. Lifted a pixel: the
+                         cloud's arrow hangs to the glyph box's floor, so its ink centres a pixel under its neighbours'. -->
                     <span
                         v-if="reach?.tone === `neutral`"
                         role="img"
-                        class="flex shrink-0 items-center text-sm text-muted"
+                        class="flex shrink-0 -translate-y-px items-center text-base text-muted"
                         :aria-label="reach.text"
                         data-reach
                         v-tooltip.bottom.lines="reach.detail"
@@ -830,8 +833,8 @@ const grab = (event: PointerEvent): void => {
             <p v-if="edit.error !== undefined" class="text-2xs text-danger">{{ edit.error }}</p>
             <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 empty:hidden">
                 <AgentCardWhen :agent="agent" :clock="clock" :activity-text="activityText" />
-                <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-sm" />
-                <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-sm" />
+                <UnsentMark v-if="agent.unsent" :preview="unsentWords" :at="agent.draftAt" below class="text-base" />
+                <AutoApproveMark v-if="agent.autoApprove" :mark="agent.autoApprove" class="text-base" />
                 <CardStamps :stamps="stamps" :agent="agent" :quiet="receipt" below class="text-base" />
                 <span class="ml-auto flex min-w-0 items-center gap-1.5 empty:hidden">
                     <button
