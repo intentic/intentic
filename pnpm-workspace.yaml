@@ -130,7 +130,7 @@ overrides:
   # tree resolves, so without these it carries a second copy of each, one of them a native image library. Same
   # majors; drop them once miniflare's own pins catch up with the catalog.
   "miniflare>sharp": 0.35.5
-  "miniflare>ws": 8.22.0
+  "miniflare>ws": 8.23.1
   # Oxlint's JS plugin ABI is explicitly NOT semver-stable — the docs say so — so every copy of
   # @oxlint/plugins in the tree has to be the one `oxlint` itself was built against, or the config fails to
   # load before a single file is linted. oxlint-plugin-complexity asks for ^1.73.0, which floats to 1.80 on its
@@ -146,12 +146,15 @@ overrides:
   "satori>fflate": 0.7.5
   # archiver-utils (testcontainers > archiver) asks for glob ^10, and the AbortSignal bypass covers every
   # release from 9.0.0 to 14.0.1 (GHSA-3g3m-2fjr-6pw4) with no 10.x backport. Its only call is `glob.sync`,
-  # which glob 14 still exports from its CommonJS entry.
-  "archiver-utils>glob": 14.0.3
+  # which glob 14 still exports from its CommonJS entry. 14.0.6 is the floor: below it `ignore` patterns skip
+  # the braceExpandMax limit `pattern` gets (GHSA-qxr8-q827-836c).
+  "archiver-utils>glob": 14.0.7
   # @stryker-mutator/core pins minimatch ~10.2.4, and the globParts amplification in firstPhasePreProcess covers
   # every release below 11.0.1 (GHSA-g3hv-75wg-m249) with no 10.x backport. Core imports only the named
-  # `minimatch` and `Minimatch` exports, which 11 keeps; 11.0.4 is the copy the tree already resolves elsewhere.
-  "@stryker-mutator/core>minimatch": 11.0.4
+  # `minimatch` and `Minimatch` exports, which 11 keeps. 11.0.8 is the floor: 11.0.0-11.0.6 compile long
+  # wildcard patterns in quadratic time and everything through 11.0.7 has an escape() that does not round-trip
+  # (GHSA-cf2h-pxjq-68xw, GHSA-c859-jr93-m5j4). glob 14.0.7's ^11.0.5 dedupes onto this copy.
+  "@stryker-mutator/core>minimatch": 11.0.10
 
 # 1440 IS ALSO PNPM'S OWN DEFAULT, and stating it is not redundant: `minimumReleaseAgeStrict` defaults to true
 # only when the age is set explicitly, false when it is inherited. So the pair below is today's behaviour
@@ -451,7 +454,7 @@ catalog:
   vue-tsc: 3.3.13
   web-push: 3.6.7
   wrangler: 4.154.0
-  ws: 8.22.0
+  ws: 8.23.1
   yaml: 2.9.1
   zod: 4.6.7
   '@axe-core/playwright': 4.13.0
