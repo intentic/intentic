@@ -7,8 +7,12 @@ import { computed, type ComputedRef, hasInjectionContext, inject, type Injection
 // came from. <Await> (components/feedback/Await.vue) is the one place a `Loaded` becomes pixels.
 
 export type Loaded<T> =
-    /** Nothing to show yet, and an answer is coming: asked for, or held until the sandbox answers again. */
-    | { readonly state: `waiting`; readonly since: number; readonly retry: (() => void) | undefined }
+    /**
+     * Nothing to show yet, and an answer is coming: asked for, or held until the sandbox answers again. `held` says it is
+     * the second: nobody is asking yet, so the wait is the sandbox's (the shell already says so), not this read's to time
+     * or to ask again for.
+     */
+    | { readonly state: `waiting`; readonly since: number; readonly retry: (() => void) | undefined; readonly held?: true }
     /** Nothing to show, and the read gave up; `error` is already words a person can read. */
     | { readonly state: `failed`; readonly error: string; readonly retry: (() => void) | undefined }
     /** Something to show: the last answer, and whether a newer one is on its way or the last try at one failed. */
@@ -25,12 +29,15 @@ export interface ReadFacts<T> {
     readonly fetching: boolean;
     /** The view wants an answer: its own gate is open. Being held until the sandbox answers is still wanting one. */
     readonly wanted: boolean;
+    /** Wanted, but not asked for until the sandbox answers again (useSandboxQuery's reachability gate). */
+    readonly held?: boolean | undefined;
     readonly retry?: (() => void) | undefined;
 }
 
 /**
  * What the facts mean. An answer in hand wins; then a try in flight (a retry after a failure is a wait again, not the
- * failure); then the failure; then a read that is wanted but not yet asked (held, or about to be) is a wait too.
+ * failure); then the failure; then a read that is wanted but not yet asked (held, or about to be) is a wait too, marked
+ * `held` when it is held for the sandbox.
  */
 export const loadedFrom = <T>(facts: ReadFacts<T>, since: number): Loaded<T> => {
     const retry = facts.retry;
@@ -43,7 +50,10 @@ export const loadedFrom = <T>(facts: ReadFacts<T>, since: number): Loaded<T> => 
     if (facts.error !== undefined) {
         return { state: `failed`, error: facts.error, retry };
     }
-    return facts.wanted ? { state: `waiting`, since, retry } : { state: `idle` };
+    if (!facts.wanted) {
+        return { state: `idle` };
+    }
+    return facts.held === true ? { state: `waiting`, since, retry, held: true } : { state: `waiting`, since, retry };
 };
 
 /**
@@ -58,6 +68,9 @@ export const loadedFrom = <T>(facts: ReadFacts<T>, since: number): Loaded<T> => 
 export const useLoaded = <T>(facts: () => ReadFacts<T>, options: { readonly join?: boolean } = {}): ComputedRef<Loaded<T>> => {
     let since = Date.now();
     let waiting = false;
+    // Whether the wait so far was held for the sandbox: once the read is really asked for, its own wait starts then, so a
+    // sandbox that took twenty seconds to wake does not leave its reads saying they have been loading for twenty.
+    let held = false;
     // A retry the person asked for is in flight; cleared once the read stops fetching, however it ended.
     const asked = ref(false);
     watch(
@@ -82,12 +95,14 @@ export const useLoaded = <T>(facts: () => ReadFacts<T>, options: { readonly join
                   };
         const quiet = read.data === undefined && read.error !== undefined && read.fetching && !asked.value;
         const next = loadedFrom({ ...read, fetching: quiet ? false : read.fetching, retry }, since);
-        if (next.state === `waiting` && !waiting) {
+        if (next.state === `waiting` && (!waiting || (held && next.held !== true))) {
             since = Date.now();
             waiting = true;
+            held = next.held === true;
             return { ...next, since };
         }
         waiting = next.state === `waiting`;
+        held = next.state === `waiting` && next.held === true;
         return next;
     });
     if (options.join !== false) {

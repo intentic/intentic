@@ -15,9 +15,10 @@ import {
     vAction,
 } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
-import { computed, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import { sandboxRaw } from "../../../client/sandbox/sandboxRaw";
+import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { bundleDownloadUrl, useBundleExports } from "./useBundleExports";
 import ExportBundleDialog from "./ExportBundleDialog.vue";
 import { workspaceRepoOf } from "../overview/workspaceRepo";
@@ -63,9 +64,18 @@ const loadWorkspace = async (): Promise<void> => {
     }
 };
 
-onMounted(() => {
-    void loadWorkspace();
-});
+// Read once the sandbox answers, not on opening: opened while it woke, the read went to a sandbox not yet up, said
+// "Could not read the workspace repo" and never asked again, though the sandbox answered seconds later (2026-12-03).
+const { reachable } = useSandbox();
+watch(
+    reachable,
+    (answering) => {
+        if (answering && workspace.value === undefined) {
+            void loadWorkspace();
+        }
+    },
+    { immediate: true },
+);
 
 // A publish that lands is the repo as it now stands, whichever mount of the panel is up when it does.
 watch(

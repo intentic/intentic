@@ -190,9 +190,13 @@ flowchart LR
   sandbox (its `#fallback` until it has been seen once), then the answer. It takes that look only from the answer on
   screen once the reads inside it have answered, and remembers an answer that shows nothing as nothing. It holds the
   look while reads made inside the region as it first draws are still out (for 2.5 s at most); a region with no look
-  remembered yet holds nothing, so the regions inside draw their own placeholders. It says a wait that has run past
-  five seconds with a way to ask
-  again, and says a failure in words. A region that has drawn waits again only when it is about something else: a new
+  remembered yet holds nothing, so the regions inside draw their own placeholders, and a look that comes in from disk
+  after the region has drawn does not cover it again. It says a wait that has run past five seconds with a way to ask
+  again, except a read held until the sandbox answers (`held`), whose wait the shell already names and times: there it
+  keeps its place and says nothing, and its own wait starts when it is asked. It says a failure in words.
+  _2026-12-03: every section of Settings opened on a sleeping sandbox ticked "Still loading · Try again" beside the
+  shell's "Starting…", and a section whose look arrived a moment after its code drew, went under its skeleton, then
+  drew again._ A region that has drawn waits again only when it is about something else: a new
   `imprint` with a new answer. A new name alone (a hub's route view, remembered per path, moving to another section)
   only changes what its look is remembered under, so the hub's rail and title stay while the section waits in its own
   body. _2026-10-20: re-holding there drew the whole hub outline over the mounted hub on every move to a section not yet

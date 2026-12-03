@@ -362,7 +362,7 @@ const saveStyledLogo = async ({ image, color }: { image: string; color: string }
                      press; the version is the number alone, and turns to the update's tone when a newer one has shipped.
                      Never cut: a tag is read to its last character, so a long one wraps inside its chip. -->
                 <div
-                    v-if="sandbox.reachable.value && (imageParts || installed)"
+                    v-if="imageParts || installed"
                     data-overview="image"
                     class="col-start-2 flex min-w-0 flex-wrap items-center gap-1.5 @2xl:col-start-3 @2xl:row-start-1 @2xl:justify-end"
                 >
@@ -402,9 +402,12 @@ const saveStyledLogo = async ({ image, color }: { image: string; color: string }
             <!-- What the sandbox reports about itself, relayed via /info and never stored by the platform. Its one wait, the
                  first read, is the hub section's own (lazySection), which holds this page's last look until /info answers.
                  Two lists, told apart by what a reader does with them: what can be changed, where each value is itself
-                 the press that changes it, and what is only read. Side by side with room, stacked against a narrow pane. -->
+                 the press that changes it, and what is only read. Side by side with room, stacked against a narrow pane.
+                 Drawn from the last answer while the sandbox is away too (the pane's frame says how old it is): hidden
+                 until it answered again, the whole block left the page while a sandbox woke and came back with it,
+                 pushing everything under it down (2026-12-03). -->
             <div
-                v-if="sandbox.reachable.value && (info?.image || installed || agentUrl)"
+                v-if="info?.image || installed || agentUrl"
                 class="grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4 @xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
             >
                 <section class="flex min-w-0 flex-col gap-2">

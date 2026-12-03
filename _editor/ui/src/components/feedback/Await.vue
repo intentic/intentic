@@ -24,7 +24,9 @@ import SkeletonSnapshot from "./SkeletonSnapshot.vue";
 //   its insides half-read. A region inside another joins it too, so a page settles once, not in pieces. A region with
 //   no remembered look covers nothing: its insides draw at once, each with its own placeholder, and its look is taken
 //   only once they have answered;
-// - a wait that outlasts a blip says how long it has run, and offers to ask again;
+// - a wait that outlasts a blip says how long it has run, and offers to ask again, unless the read is held until the
+//   sandbox answers (`held`): that wait is the sandbox's, which the shell already names and times, and a retry would
+//   only be sent to a sandbox still waking, so the region just keeps its place;
 // - a read that gave up is said, with a way to try again (`#failed` for a view's own words).
 
 // Past this, the region draws with whatever has answered, and the reads still out are its own to draw: one slow read
@@ -61,6 +63,11 @@ const inside = computed(() => [...joined].map((read) => read()).filter((read) =>
 // Whether the region has been shown since its answer came: latched, so a read started later (a dialog, a poll) never
 // takes the region back, and reset only when the region is about something else or its own answer goes.
 const released = ref(false);
+// Whether this answer's insides have been on screen uncovered: its remembered look had not come in from disk yet (the
+// store reads it asynchronously), so nothing covered them. A look landing after that does not take them back. It did:
+// a settings section opened on a waking sandbox drew itself, was covered by its own skeleton a tenth of a second later
+// when the look arrived, and drew itself again once the hold ran out (2026-12-03).
+const drawnBare = ref(false);
 let budget: ReturnType<typeof setTimeout> | undefined;
 const release = (): void => {
     clearTimeout(budget);
@@ -81,6 +88,7 @@ const rearm = (): void => {
     clearTimeout(budget);
     budget = undefined;
     released.value = false;
+    drawnBare.value = false;
 };
 // "About something else" is a new name AND a new answer. A region whose answer stays the one it drew (a route's view,
 // whose sections are different pages remembered apart) has insides that own their waits, so a new name alone only
@@ -106,16 +114,27 @@ const holding = computed(() => of.state === `ready` && !released.value);
 // draws its own placeholder (a view's hand-drawn shape, or its own remembered look) while its reads are out: covering
 // them all with this region's fallback drew a generic page over every view whose look this sandbox had not taken yet.
 const remembered = computed(() => imprint !== undefined && imprintOf(imprint) !== undefined);
-const covering = computed(() => holding.value && remembered.value);
+const covering = computed(() => holding.value && remembered.value && !drawnBare.value);
 const waiting = computed(() => of.state === `waiting` || covering.value);
 const subject = computed(() => imprint ?? ``);
 const revealed = useLoadingReveal(waiting, subject);
+watch(
+    () => holding.value && !covering.value && !revealed.value,
+    (bare) => {
+        if (bare) {
+            drawnBare.value = true;
+        }
+    },
+    { flush: `sync`, immediate: true },
+);
 
 // The region's own wait, joined to the region it sits in, which holds until this one has settled too, covered or not.
 const since = computed(() =>
     of.state === `waiting` ? of.since : Math.min(Date.now(), ...inside.value.map((read) => (read.state === `waiting` ? read.since : Date.now()))),
 );
-const retry = computed(() => (of.state === `waiting` || of.state === `failed` ? of.retry : undefined));
+// A held wait has no retry of its own to offer: nothing was asked yet, and asking now would only reach a sandbox still waking.
+const held = computed(() => of.state === `waiting` && of.held === true);
+const retry = computed(() => (held.value ? undefined : of.state === `waiting` || of.state === `failed` ? of.retry : undefined));
 joinAwait(() => (of.state === `waiting` || holding.value ? { state: `waiting`, since: since.value, retry: retry.value } : { state: `idle` }));
 provide(AWAIT_SCOPE, { join: (read) => joined.add(read), leave: (read) => joined.delete(read) });
 
@@ -126,9 +145,9 @@ const hidden = computed(() => covering.value || revealed.value);
 // and a half-read one as its insides' placeholders, and neither is what the region looks like.
 const source = computed(() => (hidden.value || holding.value ? undefined : imprint));
 
-const now = useNow(() => revealed.value && of.state === `waiting`);
+const now = useNow(() => revealed.value && of.state === `waiting` && !held.value);
 const elapsed = computed(() =>
-    of.state === `waiting` && now.value - of.since >= SAY_ELAPSED_AFTER_MS ? formatElapsed((now.value - of.since) / 1000) : undefined,
+    of.state === `waiting` && !held.value && now.value - of.since >= SAY_ELAPSED_AFTER_MS ? formatElapsed((now.value - of.since) / 1000) : undefined,
 );
 const spoken = computed(() => label ?? t(`ui.status.loading`));
 </script>

@@ -1,5 +1,5 @@
 import type { ModelChoice } from "@intentic/sandbox-contract/models/model-pins";
-import { providerReady } from "./access";
+import { accessKnown, providerReady } from "./access";
 import { modelLabelFor, providerDisplayLabel } from "./providerCatalog";
 import { shortModelLabel } from "./shortModelLabel";
 
@@ -18,8 +18,10 @@ export interface DescribedPin {
 }
 
 // One entry of a stored list: the parsed pair when the list's own shape yielded one, raw text otherwise (two lists
-// store `provider:model` keys, one stores full pins). A key that fails to parse still gets a row.
+// store `provider:model` keys, one stores full pins). A key that fails to parse still gets a row. Ready until the
+// sandbox's accounts have been read (access.ts `accessKnown`): an account nobody has looked at yet is no evidence of a
+// missing one, and every pin said "Not connected" in warning ink while the sandbox woke, then dropped it (2026-12-03).
 export const describePin = (choice: ModelChoice | undefined, raw: string): DescribedPin =>
     choice === undefined
         ? { choice: undefined, label: raw, ready: false }
-        : { choice, label: modelChoiceLabel(choice), ready: providerReady(choice.provider) };
+        : { choice, label: modelChoiceLabel(choice), ready: !accessKnown.value || providerReady(choice.provider) };

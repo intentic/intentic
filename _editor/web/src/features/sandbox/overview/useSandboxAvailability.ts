@@ -2,6 +2,7 @@ import { useNow } from "@intentic/ui/async";
 import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from "vue";
 import { isBlocked } from "../../../client/sandbox/connection";
 import { sandboxAvailability, type SandboxAvailability } from "./availability";
+import { sandboxWaking } from "../../../client/sandbox/wake/sandboxWaking";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { daemonReady } from "../../../client/sandbox/useDaemonBoot";
 import { useVisibleOutage } from "../gates/useVisibleOutage";
@@ -9,7 +10,7 @@ import { sandboxSeemsAlive } from "../diagnosis/useDiagnosis";
 
 /* Component-scoped because useNow registers disposal with the caller's Vue scope. */
 export const useSandboxAvailability = (established?: MaybeRefOrGetter<boolean>): ComputedRef<SandboxAvailability> => {
-    const { active, connection } = useSandbox();
+    const { active, connection, activeWakeRefused } = useSandbox();
     const hasEstablishedView = computed(() => connection.value.everOnline || (established !== undefined && toValue(established)));
     // The clock also runs for a first connect that hasn't established: `detached` is a state a sandbox reaches by
     // elapsing, and a box that never painted is exactly the one that used to spin forever.
@@ -21,7 +22,17 @@ export const useSandboxAvailability = (established?: MaybeRefOrGetter<boolean>):
     const removed = computed(() => (active.value?.removedAt ?? null) !== null);
     // A page woken from sleep spent none of its hidden time waiting, so that time never reads as "busy".
     const { hidden } = useVisibleOutage();
+    const waking = computed(() => sandboxWaking(active.value, connection.value, now.value, activeWakeRefused.value !== undefined));
     return computed(() =>
-        sandboxAvailability(connection.value, daemonReady.value, hasEstablishedView.value, now.value, removed.value, hidden.value, sandboxSeemsAlive(now.value)),
+        sandboxAvailability(
+            connection.value,
+            daemonReady.value,
+            hasEstablishedView.value,
+            now.value,
+            removed.value,
+            hidden.value,
+            sandboxSeemsAlive(now.value),
+            waking.value,
+        ),
     );
 };

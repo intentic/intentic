@@ -5,12 +5,14 @@ import type { KeyedProvider } from "@intentic/sandbox-contract/schemas/providers
 import { type NativeProvider, providerSpec } from "@intentic/sandbox-contract/models/provider-specs";
 import { Button, Icon, InfoHint, Notice, type NoticeModel, Section } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
+import { useNow } from "@intentic/ui/async";
 import { lessMotion } from "@intentic/ui/motion";
 import { computed, inject, nextTick, onMounted, onUnmounted, provide, ref, useId, useTemplateRef, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useAccess } from "../../../client/sandbox/access/useAccess";
 import { useTier } from "../../../client/sandbox/useTier";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
+import { sandboxWaking } from "../../../client/sandbox/wake/sandboxWaking";
 import { foundToOffer } from "../../../lib/foundOnComputer";
 import { SANDBOX_SELF_ACCESS } from "../../../lib/queryKeys";
 import { queryClient } from "../../../lib/queryPersistence";
@@ -71,7 +73,17 @@ const {
     connectTranslator,
     loadUsage,
 } = useChat();
-const { reachable, active: activeSandbox } = useSandbox();
+const { reachable, active: activeSandbox, connection, activeWakeRefused } = useSandbox();
+// Said only once a dial has failed and no wake explains it (client/sandbox/wake/sandboxWaking.ts): while the sandbox wakes
+// or warms up, the shell's own notice says it is starting, and this page calling it offline in warning ink, then dropping
+// that the moment it answered, was one more thing on the page that came and went with an ordinary wake (2026-12-03).
+const clock = useNow(() => !reachable.value);
+const offline = computed(
+    () =>
+        !reachable.value &&
+        connection.value.failure !== undefined &&
+        !sandboxWaking(activeSandbox.value, connection.value, clock.value, activeWakeRefused.value !== undefined),
+);
 // What the reader may do here. Full access runs the whole page; someone given AI accounts of their own (sandbox-contract
 // members.ts `ownAccounts`) reaches it too, to sign in with accounts of theirs, so every press below that would only be
 // refused them is left out rather than drawn: a translator's subscription, the found keys, the other sandboxes' accounts,
@@ -442,7 +454,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
     <!-- `@container`: the docked chat can leave this pane a third of the window, and the grid reflows against it. -->
     <div class="@container flex flex-col gap-6">
         <Notice
-            v-if="!accessKnown && !reachable"
+            v-if="!accessKnown && offline"
             :of="{
                 tone: `warning`,
                 title: t(`sandbox.aiAccountSection.connectionsUnavailable`),
@@ -451,7 +463,7 @@ watch([accessKnown, () => route.query[`provider`]], settleArrival);
         />
         <!-- Reachable, but its list of what can run was refused: the panels wait on that list, so say why they are missing. -->
         <Notice
-            v-else-if="!accessKnown && runnableReadFailure !== undefined"
+            v-else-if="!accessKnown && reachable && runnableReadFailure !== undefined"
             :of="{ tone: `danger`, title: t(`sandbox.aiAccountSection.couldntListProviders`), detail: runnableReadFailure }"
         />
 

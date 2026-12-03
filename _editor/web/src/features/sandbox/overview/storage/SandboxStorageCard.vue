@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { Button, Modal, Notice, RowGroup, RowNote, useDevice } from "@intentic/ui";
+import type { Loaded } from "@intentic/extension-api";
+import { Await, Button, Modal, Notice, RowGroup, RowNote, useDevice } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatBytes, formatDateTime, timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -28,6 +29,15 @@ import { useSandboxStorage } from "./useSandboxStorage";
 const t = useT();
 const storage = useSandboxStorage();
 const { mobile } = useDevice();
+
+// WHAT THE CARD HAS TO DRAW, as its own region (2026-12-03). The report is memory-only, so a page opened on a sandbox
+// still asleep has none: the card said "Scan to see what fills this disk" (a disk nobody had measured) for as long as
+// the sandbox took to wake, then swapped to the map it had all along. Until the report has answered once, the card's
+// remembered look stands instead; from then on it draws itself, a failed read included, which its lead notice words.
+const card = computed<Loaded<true>>(() => {
+    const read = storage.loaded.value;
+    return read.state === `waiting` || read.state === `idle` ? read : { state: `ready`, data: true, refreshing: false, refreshError: undefined };
+});
 const scan = computed(() => storage.report.value?.scan);
 const scanning = storage.scanning;
 const historyDisk = computed(() => storage.report.value?.historyDisk);
@@ -77,128 +87,129 @@ const openTile = (tile: DiskTile): void => open(pageKeyOf(tile));
 </script>
 
 <template>
-    <RowGroup
-        v-if="storage.available.value"
-        :id="STORAGE_ANCHOR"
-        tabindex="-1"
-        data-setting="overview-disk"
-        class="@container/storage outline-none"
-        :label="t(`sandbox.sandboxStorageCard.heading`)"
-    >
-        <template #info>
-            <span v-if="scanning" class="truncate text-2xs text-subtle">{{ t(`sandbox.sandboxStorageCard.measuring`) }}</span>
-            <span
-                v-else-if="scan"
-                class="truncate text-2xs"
-                :class="stale ? `text-warning` : `text-subtle`"
-                v-tooltip.top="
-                    stale ? { title: formatDateTime(scan.finishedAt), note: t(`sandbox.sandboxStorageCard.staleNote`) } : formatDateTime(scan.finishedAt)
-                "
-            >
-                {{ t(`sandbox.sandboxStorageCard.measured`, { when: timeAgo(scan.finishedAt, { now, days: true }) }) }}
-            </span>
-        </template>
-        <template #actions>
-            <!-- Both faces share one grid cell, so the button is as wide as the wider of them and swapping them moves
-                 nothing on the row; they cross-fade, the leaving one shrinking a touch as the arriving one settles. -->
-            <Button
-                size="small"
-                tier="boring"
-                :aria-label="scanning ? t(`sandbox.sandboxStorageCard.stop`) : scanLabel"
-                :disabled="!scanning && storage.cleaningCategory.value !== undefined"
-                @click="pressScan"
-            >
-                <span class="grid">
-                    <span
-                        class="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 transition duration-200 ease-out motion-reduce:transition-none"
-                        :class="scanning ? `scale-90 opacity-0` : `scale-100 opacity-100`"
-                        aria-hidden="true"
-                    >
-                        <Icon name="refresh" />{{ scanLabel }}
-                    </span>
-                    <span
-                        class="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 transition duration-200 ease-out motion-reduce:transition-none"
-                        :class="scanning ? `scale-100 opacity-100` : `scale-90 opacity-0`"
-                        aria-hidden="true"
-                    >
-                        <!-- A stop square inside the turning ring: what it is doing and what pressing it does, in one glyph. -->
-                        <span class="relative inline-flex size-[1em] items-center justify-center">
-                            <Icon v-if="scanning" name="spinner" spin class="absolute inset-0" />
-                            <!-- allow(tailwind): softens the corners of the scan button's stop square
-                                 (size-[0.3em], about 4px at text-sm) inside its spinner, as UpdateWhatsNew's
-                                 lozenge does: --radius-2xs is 2px, half the side, which turns the square into a
-                                 dot and the stop glyph into a record one. -->
-                            <span class="size-[0.3em] rounded-[1px] bg-current" />
-                        </span>
-                        {{ t(`sandbox.sandboxStorageCard.stop`) }}
-                    </span>
-                </span>
-            </Button>
-        </template>
-
-        <!-- What is wrong, or what just happened, about the disk as a whole: above its rows, never read as one of them. -->
-        <template
-            v-if="
-                storage.readError.value ||
-                storage.scanNotice.value ||
-                storage.cleanNotice.value ||
-                storage.pressNotice.value ||
-                storage.cleanedNotice.value ||
-                historyDisk?.low ||
-                largeCheckouts.length > 0
-            "
-            #lead
+    <Await v-if="storage.available.value" :of="card" imprint="sandbox.storageCard">
+        <RowGroup
+            :id="STORAGE_ANCHOR"
+            tabindex="-1"
+            data-setting="overview-disk"
+            class="@container/storage outline-none"
+            :label="t(`sandbox.sandboxStorageCard.heading`)"
         >
-            <Notice
-                v-if="storage.readError.value"
-                :of="{ tone: `danger`, title: t(`sandbox.sandboxStorageCard.couldntRead`), detail: storage.readError.value }"
-            />
-            <Notice v-if="storage.scanNotice.value" :of="storage.scanNotice.value" />
-            <Notice v-if="storage.cleanNotice.value" :of="storage.cleanNotice.value" />
-            <Notice v-if="storage.pressNotice.value" :of="storage.pressNotice.value" />
-            <Notice v-if="storage.cleanedNotice.value" :of="storage.cleanedNotice.value" />
-            <Notice
-                v-if="historyDisk?.low"
-                :of="{
-                    tone: `warning`,
-                    title: `${t(`sandbox.sandboxStorageCard.historyLow`, {
-                        free: formatBytes(historyDisk.freeBytes),
-                        floor: formatBytes(historyDisk.floorBytes),
-                    })}${historyDisk.limitedBy === undefined ? `` : ` ${t(`sandbox.sandboxAttention.diskHostLimit`, { drive: historyDisk.limitedBy.drive, free: formatBytes(historyDisk.limitedBy.driveFreeBytes) })}.`}`,
-                }"
-            />
-            <div v-for="repo in largeCheckouts" :key="repo.repo" class="flex flex-col gap-1">
+            <template #info>
+                <span v-if="scanning" class="truncate text-2xs text-subtle">{{ t(`sandbox.sandboxStorageCard.measuring`) }}</span>
+                <span
+                    v-else-if="scan"
+                    class="truncate text-2xs"
+                    :class="stale ? `text-warning` : `text-subtle`"
+                    v-tooltip.top="
+                        stale ? { title: formatDateTime(scan.finishedAt), note: t(`sandbox.sandboxStorageCard.staleNote`) } : formatDateTime(scan.finishedAt)
+                    "
+                >
+                    {{ t(`sandbox.sandboxStorageCard.measured`, { when: timeAgo(scan.finishedAt, { now, days: true }) }) }}
+                </span>
+            </template>
+            <template #actions>
+                <!-- Both faces share one grid cell, so the button is as wide as the wider of them and swapping them moves
+                     nothing on the row; they cross-fade, the leaving one shrinking a touch as the arriving one settles. -->
+                <Button
+                    size="small"
+                    tier="boring"
+                    :aria-label="scanning ? t(`sandbox.sandboxStorageCard.stop`) : scanLabel"
+                    :disabled="!scanning && storage.cleaningCategory.value !== undefined"
+                    @click="pressScan"
+                >
+                    <span class="grid">
+                        <span
+                            class="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 transition duration-200 ease-out motion-reduce:transition-none"
+                            :class="scanning ? `scale-90 opacity-0` : `scale-100 opacity-100`"
+                            aria-hidden="true"
+                        >
+                            <Icon name="refresh" />{{ scanLabel }}
+                        </span>
+                        <span
+                            class="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 transition duration-200 ease-out motion-reduce:transition-none"
+                            :class="scanning ? `scale-100 opacity-100` : `scale-90 opacity-0`"
+                            aria-hidden="true"
+                        >
+                            <!-- A stop square inside the turning ring: what it is doing and what pressing it does, in one glyph. -->
+                            <span class="relative inline-flex size-[1em] items-center justify-center">
+                                <Icon v-if="scanning" name="spinner" spin class="absolute inset-0" />
+                                <!-- allow(tailwind): softens the corners of the scan button's stop square
+                                     (size-[0.3em], about 4px at text-sm) inside its spinner, as UpdateWhatsNew's
+                                     lozenge does: --radius-2xs is 2px, half the side, which turns the square into a
+                                     dot and the stop glyph into a record one. -->
+                                <span class="size-[0.3em] rounded-[1px] bg-current" />
+                            </span>
+                            {{ t(`sandbox.sandboxStorageCard.stop`) }}
+                        </span>
+                    </span>
+                </Button>
+            </template>
+
+            <!-- What is wrong, or what just happened, about the disk as a whole: above its rows, never read as one of them. -->
+            <template
+                v-if="
+                    storage.readError.value ||
+                    storage.scanNotice.value ||
+                    storage.cleanNotice.value ||
+                    storage.pressNotice.value ||
+                    storage.cleanedNotice.value ||
+                    historyDisk?.low ||
+                    largeCheckouts.length > 0
+                "
+                #lead
+            >
                 <Notice
-                    :of="{ tone: `warning`, title: t(`sandbox.sandboxStorageCard.largeCheckout`, { repo: repo.repo, bytes: formatBytes(repo.bytes) }) }"
+                    v-if="storage.readError.value"
+                    :of="{ tone: `danger`, title: t(`sandbox.sandboxStorageCard.couldntRead`), detail: storage.readError.value }"
                 />
-                <RouterLink :to="here(page.sandboxSettings(`roles`, { query: { repositories: `true` } }))" class="text-xs text-link hover:underline">{{
-                    t(`sandbox.sandboxStorageCard.chooseRepositories`)
-                }}</RouterLink>
-            </div>
-        </template>
-
-        <RowNote v-if="!scan">
-            {{ scanning ? t(`sandbox.sandboxStorageCard.firstScan`) : t(`sandbox.sandboxStorageCard.intro`) }}
-        </RowNote>
-
-        <!-- The previous measurement stays readable while the next one runs, dimmed so nobody acts on it as current. -->
-        <template v-else>
-            <RowNote variant="block">
-                <div class="flex flex-col gap-2 transition-opacity" :class="scanning ? `opacity-60` : ``">
-                    <DiskMap :scan="scan" @open="openTile" />
-                    <p v-if="scan.outcome === `partial`" class="text-2xs text-warning">{{ t(`sandbox.sandboxStorageCard.partial`) }}</p>
-                    <p v-if="scan.unreadable > 0" class="text-2xs text-subtle">
-                        {{ t(`sandbox.sandboxStorageCard.unreadable`, { count: scan.unreadable }, scan.unreadable) }}
-                    </p>
+                <Notice v-if="storage.scanNotice.value" :of="storage.scanNotice.value" />
+                <Notice v-if="storage.cleanNotice.value" :of="storage.cleanNotice.value" />
+                <Notice v-if="storage.pressNotice.value" :of="storage.pressNotice.value" />
+                <Notice v-if="storage.cleanedNotice.value" :of="storage.cleanedNotice.value" />
+                <Notice
+                    v-if="historyDisk?.low"
+                    :of="{
+                        tone: `warning`,
+                        title: `${t(`sandbox.sandboxStorageCard.historyLow`, {
+                            free: formatBytes(historyDisk.freeBytes),
+                            floor: formatBytes(historyDisk.floorBytes),
+                        })}${historyDisk.limitedBy === undefined ? `` : ` ${t(`sandbox.sandboxAttention.diskHostLimit`, { drive: historyDisk.limitedBy.drive, free: formatBytes(historyDisk.limitedBy.driveFreeBytes) })}.`}`,
+                    }"
+                />
+                <div v-for="repo in largeCheckouts" :key="repo.repo" class="flex flex-col gap-1">
+                    <Notice
+                        :of="{ tone: `warning`, title: t(`sandbox.sandboxStorageCard.largeCheckout`, { repo: repo.repo, bytes: formatBytes(repo.bytes) }) }"
+                    />
+                    <RouterLink :to="here(page.sandboxSettings(`roles`, { query: { repositories: `true` } }))" class="text-xs text-link hover:underline">{{
+                        t(`sandbox.sandboxStorageCard.chooseRepositories`)
+                    }}</RouterLink>
                 </div>
+            </template>
+
+            <RowNote v-if="!scan">
+                {{ scanning ? t(`sandbox.sandboxStorageCard.firstScan`) : t(`sandbox.sandboxStorageCard.intro`) }}
             </RowNote>
-            <DiskReclaim :scan="scan" :busy="scanning || cleaning" :loading="cleaning" @clean="storage.clean" />
-        </template>
 
-        <DiskRules />
+            <!-- The previous measurement stays readable while the next one runs, dimmed so nobody acts on it as current. -->
+            <template v-else>
+                <RowNote variant="block">
+                    <div class="flex flex-col gap-2 transition-opacity" :class="scanning ? `opacity-60` : ``">
+                        <DiskMap :scan="scan" @open="openTile" />
+                        <p v-if="scan.outcome === `partial`" class="text-2xs text-warning">{{ t(`sandbox.sandboxStorageCard.partial`) }}</p>
+                        <p v-if="scan.unreadable > 0" class="text-2xs text-subtle">
+                            {{ t(`sandbox.sandboxStorageCard.unreadable`, { count: scan.unreadable }, scan.unreadable) }}
+                        </p>
+                    </div>
+                </RowNote>
+                <DiskReclaim :scan="scan" :busy="scanning || cleaning" :loading="cleaning" @clean="storage.clean" />
+            </template>
 
-        <Modal :open="sheet !== undefined" size="full" :header="sheetTitle" @update:open="(value: boolean) => !value && (sheet = undefined)">
-            <StoragePage v-if="sheet !== undefined" :key="sheet" :category="sheet" host="sheet" @open="open" />
-        </Modal>
-    </RowGroup>
+            <DiskRules />
+
+            <Modal :open="sheet !== undefined" size="full" :header="sheetTitle" @update:open="(value: boolean) => !value && (sheet = undefined)">
+                <StoragePage v-if="sheet !== undefined" :key="sheet" :category="sheet" host="sheet" @open="open" />
+            </Modal>
+        </RowGroup>
+    </Await>
 </template>

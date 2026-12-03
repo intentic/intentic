@@ -264,6 +264,23 @@ describe(`<Await>`, () => {
         expect(imprintOf(`outer`)).toBeUndefined();
     });
 
+    // The store reads remembered looks from disk asynchronously. A section whose code landed first drew itself, was covered
+    // by its own skeleton a tenth of a second later when its look arrived, and drew itself again once the hold ran out.
+    it(`never covers insides already drawn with a remembered look that arrives after them`, async () => {
+        const inner = shallowRef(waiting());
+        const host = mount(() =>
+            h(Await, { of: ready(`page`), imprint: `outer` }, { default: () => h(Await, { of: inner.value }, { default: answer, ...FALLBACK }) }),
+        );
+        await advance(REVEAL_DELAY_MS);
+        expect(host.querySelector(`.hidden`)).toBeNull();
+
+        rememberImprint(`default`, `outer`, remembered);
+        await flush();
+        await advance(100);
+        expect(host.querySelector(`.hidden`)).toBeNull();
+        expect(host.querySelector(`[data-skeleton-snapshot] + .hidden, .hidden [data-fallback]`)).toBeNull();
+    });
+
     // A hub's route view is remembered per path (asyncView.ts), so a move between its sections renames the region while
     // its answer, the hub's code, stays the one on screen. Re-holding it there drew the whole hub outline, rail and
     // title, over the mounted hub until the new section's reads answered; the section's own wait is the section's.
@@ -324,6 +341,17 @@ describe(`<Await>`, () => {
         expect(host.textContent).toContain(`Still loading`);
         [...host.querySelectorAll(`button`)].find((button) => button.textContent?.includes(`Try again`))?.click();
         expect(retry).toHaveBeenCalledTimes(1);
+    });
+
+    // Environment, Secrets and Usage each ticked "Still loading · 16s · Try again" beside the shell's "Starting… 16s"
+    // while the sandbox woke, and the press would only have sent a read to a sandbox still waking.
+    it(`keeps its place quietly over a read held for the sandbox, with no clock and no retry of its own`, async () => {
+        const retry = jest.fn();
+        const host = mount(() => h(Await, { of: { state: `waiting`, since: Date.now(), retry, held: true } }, FALLBACK));
+        await advance(30_000);
+        expect(host.querySelector(`[data-fallback]`)).not.toBeNull();
+        expect(host.textContent).not.toContain(`Still loading`);
+        expect(host.querySelector(`button`)).toBeNull();
     });
 
     it(`says a read that gave up, with a way to try again`, async () => {

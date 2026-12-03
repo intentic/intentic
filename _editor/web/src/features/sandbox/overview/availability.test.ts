@@ -91,6 +91,31 @@ describe(`sandboxAvailability`, () => {
     });
 });
 
+// One ordinary wake used to walk the badge through every word the projection has as its clocks aged ("Not connected" at
+// 20 s, nothing again, "Not responding" at 30 s, "Starting"): while a wake is known to be under way, it is one word.
+describe(`a sandbox on its way up`, () => {
+    it(`reads starting through every wait a wake explains, at any age, until it answers`, () => {
+        const established = drive({ kind: "frame", at: 0 }, detached(1_000));
+        expect(sandboxAvailability(established, true, true, 1_000, false, 0, false, true)).toBe("starting");
+        expect(sandboxAvailability(established, true, true, 1_000 + DETACHED_AFTER_MS, false, 0, false, true)).toBe("starting");
+        const booting = drive({ kind: "frame", at: 0 }, detached(1_000), failed(2_000));
+        expect(sandboxAvailability(booting, true, true, 1_000 + SANDBOX_BUSY_AFTER_MS, false, 0, true, true)).toBe("starting");
+        // Nothing failed yet: the first dial of a page opened on a sleeping sandbox.
+        expect(sandboxAvailability(drive({ kind: "connect" }), true, true, 0, false, 0, false, true)).toBe("starting");
+        const answered = applyConnectionSignal(booting, { kind: "frame", at: 3_000 });
+        expect(sandboxAvailability(answered, false, true, 3_000, false, 0, false, true)).toBe("warming");
+        expect(sandboxAvailability(answered, true, true, 3_000, false, 0, false, true)).toBe("live");
+    });
+
+    it(`leaves the causes no wake explains to their own words`, () => {
+        const blocked = drive({ kind: "failed", failure: classifyFailure({ unaddressed: true, message: "no address" }), at: 1_000 });
+        expect(sandboxAvailability(blocked, true, true, 1_000, false, 0, false, true)).toBe("blocked");
+        expect(sandboxAvailability(drive({ kind: "connect" }, failed(1_000)), true, true, 2_000, true, 0, false, true)).toBe("removed");
+        const signedOut = drive({ kind: "frame", at: 0 }, { kind: "failed", failure: classifyFailure({ status: 401, message: "who?" }), at: 1_000 });
+        expect(sandboxAvailability(signedOut, true, true, 1_000 + SANDBOX_BUSY_AFTER_MS, false, 0, false, true)).toBe("unreachable");
+    });
+});
+
 describe(`sandboxRequiresGate`, () => {
     it(`keeps an established workspace mounted through stale, busy, and warming states`, () => {
         expect(sandboxRequiresGate(false, true, "stale")).toBe(false);

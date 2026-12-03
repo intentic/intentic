@@ -52,6 +52,11 @@ export const sandboxAvailabilityVisual = (availability: SandboxAvailability): Sa
     }
 };
 
+// What a sandbox on its way up answers: silence, a clean close, the edge holding no tunnel yet, or nothing failed so far.
+// A refused sign-in is not a wake's to explain, whatever else is true.
+const WAKING_CAUSES = new Set<string>([`network`, `timeout`, `closed`, `detached`]);
+const stillWaking = (state: ConnectionState): boolean => state.failure === undefined || WAKING_CAUSES.has(state.failure.kind);
+
 // How long the current run of failures has lasted; 0 whenever nothing has failed.
 const outageMs = (state: ConnectionState, now: number): number => (state.unavailableSince === undefined ? 0 : now - state.unavailableSince);
 
@@ -66,7 +71,15 @@ const settledAvailability = (state: ConnectionState, removed: boolean): SandboxA
 
 // `hiddenMs` is the part of the outage the page spent hidden or asleep: a page woken after a night has waited none of it,
 // so it does not read as a long wait (useVisibleOutage in gates/useVisibleOutage.ts). `alive` is whether the diagnosis of
-// this outage saw the sandbox alive (diagnosis/useDiagnosis.ts `sandboxSeemsAlive`).
+// this outage saw the sandbox alive (diagnosis/useDiagnosis.ts `sandboxSeemsAlive`). `waking` is whether the sandbox is
+// known to be on its way up (client/sandbox/wake/sandboxWaking.ts).
+//
+// A WAKE IS ONE WORD (2026-12-03). Read off the clocks below alone, one ordinary wake could pass through every word this
+// projection has: none while `stale`, "Not connected" once the edge's verdict was DETACHED_AFTER_MS old (a hosted wake
+// takes about that long), none again when its netd's 503 replaced that verdict, "Not responding" past
+// SANDBOX_BUSY_AFTER_MS, "Starting" once the stream opened, each repainting the badge, the subline and the switcher's dot.
+// While a wake is known to be under way, every wait it explains is that wake, so it reads `starting` until the sandbox
+// answers; the diagnosis takes over once the wake stops being expected (wake/wakeWindow.ts WAKE_FAST_RETRY_MS).
 export const sandboxAvailability = (
     state: ConnectionState,
     ready: boolean,
@@ -75,6 +88,7 @@ export const sandboxAvailability = (
     removed = false,
     hiddenMs = 0,
     alive = false,
+    waking = false,
 ): SandboxAvailability => {
     const settled = settledAvailability(state, removed);
     if (settled !== undefined) {
@@ -82,6 +96,9 @@ export const sandboxAvailability = (
     }
     if (state.phase === `online`) {
         return ready ? `live` : `warming`;
+    }
+    if (waking && stillWaking(state)) {
+        return `starting`;
     }
     // Ahead of `starting`: a sandbox that never painted and is not dialled in is not starting, and saying so was the
     // difference between a dot that resolves and one that spins for as long as the tab is open.

@@ -96,13 +96,19 @@ export function useSandboxQuery<T, Selected = T>(options: UseQueryOptions<T, Err
     // read in, which keeps that region's remembered look until it has answered.
     // A locked read draws nothing it held from before the person lost access to it, and no wait for a try it makes
     // again by itself (an interval, a push), which the access check answers at once.
-    const loaded = useLoaded<Selected>(() => ({
-        data: locked.value === undefined ? query.data.value : undefined,
-        error: standingFailure.value,
-        fetching: query.isFetching.value && locked.value === undefined,
-        wanted: (resolved.enabled === undefined || toValue(resolved.enabled) !== false) && locked.value === undefined,
-        retry: () => void query.refetch(),
-    }));
+    // Held is that gate open and the reachability one shut: nobody asks until the sandbox answers, so <Await> times no wait
+    // of its own and offers no retry over it (a refetch would only be sent to a sandbox still waking).
+    const loaded = useLoaded<Selected>(() => {
+        const wanted = (resolved.enabled === undefined || toValue(resolved.enabled) !== false) && locked.value === undefined;
+        return {
+            data: locked.value === undefined ? query.data.value : undefined,
+            error: standingFailure.value,
+            fetching: query.isFetching.value && locked.value === undefined,
+            wanted,
+            held: wanted && toValue(aimedAt) === undefined && !reachable.value,
+            retry: () => void query.refetch(),
+        };
+    });
     // The pane it is read in says when the answer drawn may be out of date (a slow refresh, one that failed).
     reportQueryFreshness(query, () => standingFailure.value);
     // `error` is the standing failure too, so a view that says the failure from it agrees with `loaded` and does not go

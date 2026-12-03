@@ -54,7 +54,7 @@ export function useSandboxStorage() {
     // compat(daemon<1.309.0): the system.storage route is absent from older daemons; maintainer-floored at the daemon too.
     const available = computed(() => canShip.value && supportsRoute(`system.storage`));
     const read = rpcQuery(`system.storage`, undefined, { unpersisted: true });
-    const { query, error } = useSandboxQuery({ ...read, enabled: available, staleTime: 0 });
+    const { query, error, loaded } = useSandboxQuery({ ...read, enabled: available, staleTime: 0 });
     const scanning = useOperation(`sandbox/storage/scan`);
     const cleaning = useOperation<readonly StorageCleanResult[]>(`sandbox/storage/clean`);
     // Which category is being cleaned, by the run's own tag; PRESSING_MANY while a ticked list goes one after another.
@@ -133,7 +133,7 @@ export function useSandboxStorage() {
     return {
         available,
         report: computed(() => query.data.value),
-        loading: computed(() => query.isLoading.value),
+        loaded,
         readError: error,
         scanning: computed(() => scanning.busy.value || query.data.value?.scanning === true),
         scanNotice: scanning.failure,

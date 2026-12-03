@@ -335,9 +335,19 @@ flowchart LR
   progress), so a second press while one runs is refused rather than clearing the first one's record, and the press bar's one
   line is picked from every source that wants it by one function (`changes/commit/commitBar.ts`), so a panel opened
   again mid-commit draws the press as it was pressed and says it once.
+- **A sandbox waking is one change on screen.** Opened on a sandbox that is asleep, a page draws what it knows at once
+  from the mirrored cache (the pane's frame says how old it is), holds the place of what it does not with that
+  region's remembered look, and changes once, when the sandbox answers. Nothing it drew is taken away while it waits:
+  a cached answer is not hidden behind `reachable`, a read with no answer yet is a wait and not "nothing there", and
+  while a wake is known to be under way every wait it explains reads `starting` (`client/sandbox/wake/sandboxWaking.ts`,
+  read by `overview/availability.ts`), not the stale, not-connected and not-responding words its clocks would otherwise pass through. The
+  shell's notice is the one place the wait is named and timed. _2026-12-03: Settings opened on a sleeping sandbox drew
+  its remembered look, then took half of it away (the overview's facts, the disk map), called the sandbox offline and
+  its models not connected, then put it all back when it woke._
 - **Data that is not here yet is drawn by `<Await>`.** A region draws a read's `Loaded` (`@intentic/extension-api`)
   through `<Await :of imprint>` (`@intentic/ui`), never from `isLoading`/`isPending`: a read held while the sandbox
-  wakes is a wait, never an empty answer, and one its view has not asked for is never a wait.
+  wakes is a wait (`held`, which no region times or retries), never an empty answer, and one its view has not asked
+  for is never a wait.
   `useSandboxQuery` returns `loaded` beside the query, and every such read joins the region it is read in, whose host
   (a route, a hub section, an extension view) is an `<Await>` too. A view hands its read to that region rather than
   wiring its own wait from `SkeletonSnapshot`, `v-skeleton-source` or `useLoadingReveal`.
