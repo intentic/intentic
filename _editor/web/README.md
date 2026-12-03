@@ -526,9 +526,11 @@ flowchart LR
   (`shell/os/OsBar.vue`) across the whole screen, the rail and the columns under it. The bar holds what is the
   screen's: on its left every sandbox in the reader's order, which is Super+1–9's, and the add tile; in the middle the
   day; on the right this computer's state as the app pushes it (`intentic-os-status`) and the account control
-  (`shell/AccountPanel.vue`, `place="bar"`). The rail holds what is the open sandbox's: its apps, with no logo and no
-  others' cluster, and it never unrolls. The bar wears the rail's ground (`shell/rail/iconRail.css`, the skins, the
-  sandbox's colour) one shade deeper, lying behind the rail and the pages. Its sandboxes are logos only with no ground
+  (`shell/AccountPanel.vue`, `place="bar"`), or signed out a Sign in button. The rail holds what is the open sandbox's: its apps, with no logo and no
+  others' cluster, and it never unrolls. The wallpaper (`skins/wallpapers.css`) is the system's ground: the bar is
+  frosted glass over it, and Home before there is a sandbox is the desktop, the picture alone with no first-run page
+  (`features/home/HomeNoSandbox.vue`), while the rail stays its own solid material, so system and sandbox read as two
+  layers. With the wallpaper set to None the bar wears the rail's ground one shade deeper, as before. Its sandboxes are logos only with no ground
   behind them, the open one's at full strength and the others' dimmed, each count small in its tile's lower right corner. Since the rail draws no logo there, the bar keeps what the logo does
   besides drawing (`features/sandbox/gates/switching/switcherDuties.ts`), and a press on the open sandbox opens its settings. A
   press on another is an `intentic://shell` link, so the app moves its window to that sandbox's Space

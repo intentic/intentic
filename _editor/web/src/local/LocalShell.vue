@@ -364,7 +364,9 @@ onUnmounted(() => stopTaking?.());
         </nav>
 
         <OsBar v-if="os">
-            <template #signIn><LocalAccountTile /></template>
+            <template #signIn>
+                <span class="icon-rail-tile flex shrink-0 items-center justify-center"><LocalAccountTile /></span>
+            </template>
         </OsBar>
 
         <main id="main-content" tabindex="-1" class="relative flex min-w-0 flex-col overflow-hidden" style="grid-area: workspace">

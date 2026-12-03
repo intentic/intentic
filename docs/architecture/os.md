@@ -99,9 +99,12 @@ flowchart TB
 
 - **The app draws the bar.** One thin system bar takes the whole top of the screen, and the editor's own rail stands
   under its left end, holding the open sandbox's own apps and nothing else: no logo, no other sandboxes, and it never
-  unrolls. The bar is the screen's, what is the sandbox's is the rail's. It is cut from the rail's own material (its
-  ground, the open sandbox's colour, each look's stone or glass), one shade deeper, so it lies behind: the rail and the
-  page are the layer in front, casting a soft shadow up onto it along their edge. On its left every sandbox's logo in
+  unrolls. The bar is the screen's, what is the sandbox's is the rail's. The screen's own ground is the wallpaper
+  (`skins/wallpapers.css`): the bar is frosted glass over it, and Home before there is any sandbox is the desktop, the
+  picture alone, with no page explaining sandboxes, since the bar already holds the add tile and the sign-in
+  (2026-12-03, the owner: "it's not an app, it's an OS"). The rail stays its own solid material, so the system's layer
+  and the open sandbox's tell apart at a glance. With the wallpaper set to None, the bar is cut from the rail's own
+  material, one shade deeper, lying behind the rail and the page. On its left every sandbox's logo in
   the owner's order, which is the order Super+1–9 counts, logos only and no ground behind any, the open one's at full
   strength and the others' dimmed, each with what needs the owner there as a small count in its tile's lower right corner, then the way to add one; in the middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, one press
   that opens This computer, and the owner's account. A press on another sandbox is a navigation-only `intentic://shell`

@@ -1,7 +1,9 @@
 <!-- INTENTIC OS'S BAR (osShell.ts): one thin strip across the whole top of the screen, the rail standing under its left end.
      It is the screen's, not a sandbox's: the sandboxes, the day, this computer. What belongs to the sandbox open is the
-     rail's under it. Cut from the rail's own material (shell/rail/iconRail.css and the skins), one shade deeper, and
-     lying BEHIND: the rail and the page are the layer in front, which casts its shadow up onto the bar along its edge.
+     rail's under it. Over a wallpaper it is frosted glass on the picture, the system's ground it shares with the desktop
+     (skins/wallpapers.css), so the rail's solid material stands apart from both. With none it is cut from the rail's own
+     material (shell/rail/iconRail.css and the skins), one shade deeper, and lying BEHIND: the rail and the page are the
+     layer in front, which casts its shadow up onto the bar along its edge.
      On the left the reader's sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the
      roster the app keeps is this order: desktopRoster.ts), then the way to add one. Logos only, never a name, and NO
      GROUND behind any of them: the one open now is its logo at full strength, the others' are dimmed and brighten under
@@ -190,10 +192,12 @@ const systemLabel = computed(() => [t(`sandbox.sandboxSwitcher.thisComputer`), .
                     <Icon v-if="signs.length === 0" name="desktop" class="text-sm" />
                 </span>
             </button>
-            <span class="icon-rail-tile flex shrink-0 items-center justify-center">
-                <!-- Signed out, This computer's window puts its sign-in here, as its rail's foot does (local/LocalShell.vue). -->
-                <slot v-if="user === null" name="signIn"></slot>
-                <AccountPanel v-else place="bar" />
+            <!-- Signed out, the shell puts its own sign-in here, at whatever size it needs: This computer's window its account
+                 tile (local/LocalShell.vue), a sandbox's shell a Sign in button (ShellDesktop.vue), the one way on from an
+                 empty desktop. -->
+            <slot v-if="user === null" name="signIn"></slot>
+            <span v-else class="icon-rail-tile flex shrink-0 items-center justify-center">
+                <AccountPanel place="bar" />
             </span>
         </div>
     </header>
