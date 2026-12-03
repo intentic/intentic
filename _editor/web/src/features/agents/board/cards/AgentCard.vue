@@ -337,8 +337,10 @@ const cardRoot = useTemplateRef<HTMLElement>(`cardRoot`);
 // No "Completed" here: the word was the drill-in's stand-in from when this row carried the drill-in on every lane, so
 // once that moved to the header it said itself only where the drill-in was missing (any phone, a card with no branch),
 // a coin toss of a label on forty receipts in a lane already named Finished, whose corner glyph says how each settled.
-// A draft is undated and idle, so marks are what opens the row for it: an unmarked draft keeps no empty row.
-const summary = computed(() => rowDrill.value || resendable.value || clock.row.value || (reactable.value && ((props.agent.reactions?.length ?? 0) > 0 || !draftMarks.value)));
+// Marks open the row only when there are some: an unmarked card's strip draws no box, so the row would be empty, and on a
+// card whose model line fills its width that empty row wrapped onto a line of its own and padded the card's foot. The
+// strip still mounts below the row (the v-else-if) so the header's picker has it to hang off.
+const summary = computed(() => rowDrill.value || resendable.value || clock.row.value || (reactable.value && (props.agent.reactions?.length ?? 0) > 0));
 const loopLine = computed(() => (props.agent.loop === undefined ? undefined : loopMeta(props.agent.loop)));
 // What vouches for its work, as stamps in its corner (useCardStamps.ts): its own last check, then each kind of check a
 // fresh session ran on it.
@@ -785,7 +787,7 @@ const grab = (event: PointerEvent): void => {
                             />
                         </span>
                     </div>
-                    <!-- An unmarked draft opens no summary row, but its bar's picker still hangs off this: a dense strip with no marks draws no box. -->
+                    <!-- An unmarked card opens no summary row, but its bar's picker still hangs off this: a dense strip with no marks draws no box. -->
                     <AgentReactions
                         v-else-if="reactable"
                         ref="reactionsStrip"
