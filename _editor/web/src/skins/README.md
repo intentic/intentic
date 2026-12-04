@@ -64,7 +64,7 @@ flowchart LR
 
 A wallpaper is a picture behind the agents board (`/agents`), picked on its own row in Appearance and worn under any of
 the four looks. On Intentic OS's screen it is also the system's ground: the bar across the top is frosted glass over it
-and Home with no sandbox is the bare desktop (`.os-desktop`), the same picture pinned to the window under both, while the
+and the desktop is the bare picture (`.os-desktop`, `features/home/OsDesktop.vue`), the same picture pinned to the window under both, while the
 rail stays solid (the last block of `wallpapers.css`). `useWallpaper.ts` stores it under `ui-wallpaper` (`none`, `mist` or `valley`, `mist` by default) and writes it as
 `data-wallpaper` on `<html>`; `wallpapers.css` draws it as the backgrounds of `.agents-board`. All other views keep
 their normal canvas background. The scheme picks each picture's dark or light version and its scrims, and every picture is toned the

@@ -32,6 +32,8 @@ pub(super) const BROWSER_ARGS: &str = concat!(
 /// from the status the app pushes (shell/status.rs, `intentic-os-status`), and swaybar's text bar is put away at its first
 /// `intentic://shell?status=hello`. osCards says a press on one of the bar's signs may name This device's card for it
 /// (`intentic://shell?open=device&card=sound`, setup_link.rs `DeviceCard`), which a build from before refuses whole.
+/// osDesktop says the bar may show the desktop (`intentic://shell?open=desktop`, shell/spaces.rs): a build from before
+/// refuses that link, so the bar draws no such press for it.
 pub(super) fn workspace_init_script(
     install_id: &str,
     update: Option<&str>,
@@ -43,7 +45,7 @@ pub(super) fn workspace_init_script(
         None => "null".to_string(),
     };
     format!(
-        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, internal: {} }}); }} }})();",
+        "{}(function () {{ if (!window.__INTENTIC_DESKTOP__) {{ window.__INTENTIC_DESKTOP__ = Object.freeze({{ version: \"{}\", installId: \"{install_id}\", update: {update}, loopbackUngated: true, frameless: true, projectSync: true, notices: true, nativeCopy: {}, wake: {wake}, sandboxWakes: true, processes: true, devicePair: true, machineFace: {machine_face}, osShell: {}, osCards: true, osDesktop: true, internal: {} }}); }} }})();",
         launch_id_script(),
         crate::commands::VERSION,
         // Only where the page's message reaches drop_copy.rs: WebView2 is what says where a dropped file is.
@@ -209,6 +211,12 @@ mod tests {
     #[test]
     fn the_page_is_told_this_build_opens_this_devices_cards() {
         assert!(workspace_init_script("install-1", None, false, false).contains("osCards: true"));
+    }
+
+    /// The system bar draws its Desktop press only on this word (the web's shell/os/osShell.ts `desktopShown`).
+    #[test]
+    fn the_page_is_told_this_build_shows_the_desktop() {
+        assert!(workspace_init_script("install-1", None, false, false).contains("osDesktop: true"));
     }
 
     /// The page offers the app's notifications in its settings, and sends them, only on this word (desktop.ts

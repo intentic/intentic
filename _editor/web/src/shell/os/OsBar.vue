@@ -4,12 +4,17 @@
      (skins/wallpapers.css), so the rail's solid material stands apart from both. With none it is cut from the rail's own
      material (shell/rail/iconRail.css and the skins), one shade deeper, and lying BEHIND: the rail and the page are the
      layer in front, which casts its shadow up onto the bar along its edge.
-     On the left the reader's sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the
-     roster the app keeps is this order: desktopRoster.ts), then the way to add one. Logos only, never a name, and NO
-     GROUND behind any of them: the one open now is its logo at full strength, the others' are dimmed and brighten under
-     the pointer. (2026-11-29, the owner: a line under it ran into the bar's foot, a lifted plate with its name and then
-     the rail's picked-tile wash were all a background too many.) A press on it opens its settings, as its logo at the
-     rail's top does where there is one; a press on another moves the screen to that sandbox's Space, as Super+N does.
+     On the left, the places the screen can be: the desktop first (the lotus, Super+D), the bar over the wallpaper and
+     nothing else, not even the rail (features/home/osDesktop.ts); then This computer (Super+0); then the reader's
+     sandboxes, one logo each, in their own order, which is the order Super+1–9 counts (the roster the app keeps is this
+     order: desktopRoster.ts), then the way to add one. The rail stands under the bar only once one of them is gone into
+     (2026-12-04, the owner: from This computer there was no way back to the wallpaper, and the rail had no business on
+     it). Marks only, never a name, and NO GROUND behind any of them: the place the screen is in now is its mark at full
+     strength, the others' are dimmed and brighten under the pointer, and on the desktop no sandbox is lit. (2026-11-29,
+     the owner: a line under it ran into the bar's foot, a lifted plate with its name and then the rail's picked-tile
+     wash were all a background too many.) A press on the sandbox open opens its settings, as its logo at the rail's top
+     does where there is one, and a press on This computer while there opens its own page; a press on another moves the
+     screen to its Space, as Super+N does.
      Each carries what waits for its reader there as a small count in its tile's lower right corner, never dimmed, and
      inside the tile: the strip scrolls, so it clips whatever stands out of a tile, above or below. One whose machine does
      not answer is drawn faded further and grey, as the phone's sandbox bar does (rail/phone/PhoneSandboxBar.vue). The
@@ -17,12 +22,13 @@
      logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
      In the middle the day and the time. On the right, quiet, what this computer is doing (an update ready, the network,
      the sound, the battery), each a press of its own that opens This computer at the card where it is changed (the
-     sound at Sound, the network at Network, the update at This system); then the account. (2026-12-03, the owner: as
+     sound at Sound, the network at Network, the update at This system), and nothing until the app has said any; then
+     the account. (2026-12-03, the owner: as
      one press target, the pointer on the network lit the sound beside it too, and a press on the sound seemed to do
      nothing, This device opening at its top with the Sound card far below.) -->
 <script setup lang="ts">
 import type { TooltipValue } from "@intentic/ui";
-import { SandboxLogo, ui } from "@intentic/ui";
+import { AppBrand, SandboxLogo, ui } from "@intentic/ui";
 import { formatClock, formatWeekdayDayMonth } from "@intentic/ui/format";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
@@ -36,10 +42,21 @@ import { openSandboxSettings, useSwitcherDuties } from "../../features/sandbox/g
 import { useSandboxAttention } from "../../features/sandbox/overview/sandboxAttention";
 import { arrangedSandboxes } from "../../models/home/sandboxOrder";
 import { useHomeAttention } from "../../models/home/useHomeAttention";
-import { useRequestAddSandbox, warmAddSandbox } from "../../models/sandbox/addSandbox";
+import { onDesktop, useOsDesktop } from "../../features/home/osDesktop";
+import { ADD_SANDBOX_HOME_PATH, requestAddSandbox, useAddsOnHome, warmAddSandbox } from "../../models/sandbox/addSandbox";
 import ViewBadgeChip from "../../workbench/views/ViewBadgeChip.vue";
 import AccountPanel from "../AccountPanel.vue";
-import { OS_SIGN_CARD, openSandboxSpace, openThisComputerSpace, type OsSignWords, osSignsOf, useMinuteClock, useOsStatus } from "./osShell";
+import {
+    OS_SIGN_CARD,
+    openDesktopSpace,
+    opensDesktop,
+    openSandboxSpace,
+    openThisComputerSpace,
+    type OsSignWords,
+    osSignsOf,
+    useMinuteClock,
+    useOsStatus,
+} from "./osShell";
 
 const t = useT();
 const router = useRouter();
@@ -69,14 +86,25 @@ const boxes = computed<readonly BarBox[]>(() => {
     }
     return arrangedSandboxes(sandbox.sandboxes.value).map((box) => ({ id: box.id, name: box.name, image: box.image ?? null }));
 });
-const current = computed(() => (local ? undefined : sandbox.activeSandboxId.value));
+// THE PLACE THE SCREEN IS IN, lit: the desktop (features/home/osDesktop.ts), This computer in its own window, or the
+// sandbox open. On the desktop the sandbox open stays the workspace's, but nothing is gone into, so none is lit.
+const desktop = local ? undefined : useOsDesktop();
+const onTheDesktop = computed(() => desktop?.value === true);
+// Only where the app takes the press: one from before refuses it (osShell.ts `opensDesktop`).
+const desktopPress = opensDesktop();
+const open = computed(() => (local ? undefined : sandbox.activeSandboxId.value));
+const current = computed(() => (onTheDesktop.value ? undefined : open.value));
 
-// The others' counts at the across-sandboxes store's ambient pace; the open one's own, as its rail's logo wears it.
+// The others' counts at the across-sandboxes store's ambient pace; the open one's own, as its rail's logo wears it, on
+// the desktop as well.
 const readings = local ? undefined : useHomeAttention({ everyMs: 45_000, skip: () => sandbox.activeSandboxId.value });
 const own = local ? undefined : useSandboxAttention().badge;
-const waitingFor = (id: string): number => readings?.value.get(id)?.needsYou ?? 0;
-const badgeOf = (id: string) => (id === current.value ? own?.value : waitingFor(id) > 0 ? { count: waitingFor(id) } : undefined);
+const waitingFor = (id: string): number => (id === open.value ? (own?.value?.count ?? 0) : (readings?.value.get(id)?.needsYou ?? 0));
+const badgeOf = (id: string) => (id === open.value ? own?.value : waitingFor(id) > 0 ? { count: waitingFor(id) } : undefined);
 const unreachable = (id: string): boolean => readings?.value.get(id)?.unreachable === true;
+
+const desktopTip = computed<TooltipValue>(() => ({ title: t(`shell.os.desktop`), note: t(`shell.os.desktopShortcut`) }));
+const thisComputerTip = computed<TooltipValue>(() => ({ title: t(`sandbox.sandboxSwitcher.thisComputer`), note: t(`shell.os.shortcut`, { number: 0 }) }));
 
 const tipOf = (box: BarBox, index: number): TooltipValue => {
     const count = waitingFor(box.id);
@@ -102,7 +130,10 @@ const press = (box: BarBox): void => {
     openSandboxSpace(box.id);
 };
 
-const add = useRequestAddSandbox();
+// Made from the desktop, its dialog stands over the desktop, and putting it away leaves the reader there.
+const addsOnHome = useAddsOnHome();
+const add = (): void =>
+    requestAddSandbox(user.value !== null, addsOnHome(), (to) => void router.push(onTheDesktop.value && to === ADD_SANDBOX_HOME_PATH ? onDesktop(to) : to));
 
 const now = useMinuteClock();
 const day = computed(() => formatWeekdayDayMonth(now.value));
@@ -127,6 +158,42 @@ const signs = computed(() => osSignsOf(status.value, words.value));
     <header class="os-bar border-b border-line bg-card">
         <!-- The bar's full height, not a tile's, so the corner counts have the room under the tiles: the strip clips. -->
         <nav class="scrollbar-none flex min-w-0 items-center gap-0.5 self-stretch justify-self-start overflow-x-auto" :aria-label="t(`shared.sandboxes`)">
+            <!-- The desktop: the lotus, the system's own mark, in its colour. -->
+            <button
+                v-if="desktopPress"
+                type="button"
+                class="os-bar-tile group relative flex shrink-0 items-center justify-center rounded-md"
+                :aria-label="t(`shell.os.desktop`)"
+                :aria-current="onTheDesktop ? `true` : undefined"
+                v-tooltip.bottom="desktopTip"
+                data-os-desktop-press
+                @click="openDesktopSpace()"
+            >
+                <span
+                    class="icon-rail-picture flex items-center justify-center transition-opacity"
+                    :class="onTheDesktop ? `opacity-100` : `opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100`"
+                >
+                    <AppBrand shape="mark" class="os-bar-lotus" aria-hidden="true" />
+                </span>
+            </button>
+            <!-- This computer, its glyph in the link's ink as its logo on the rail is (SandboxSwitcher.vue), set a little apart
+                 from the sandboxes after it. In its own window a press opens its own page, Devices. -->
+            <button
+                type="button"
+                class="os-bar-tile group relative me-1 flex shrink-0 items-center justify-center rounded-md text-link"
+                :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
+                :aria-current="local ? `true` : undefined"
+                v-tooltip.bottom="thisComputerTip"
+                data-os-this-computer
+                @click="openThisComputerSpace()"
+            >
+                <span
+                    class="icon-rail-picture flex items-center justify-center transition-opacity"
+                    :class="local ? `opacity-100` : `opacity-45 group-hover:opacity-100 group-focus-visible:opacity-100`"
+                >
+                    <Icon name="desktop" class="icon-rail-glyph" aria-hidden="true" />
+                </span>
+            </button>
             <button
                 v-for="(box, index) in boxes"
                 :key="box.id"
@@ -172,9 +239,8 @@ const signs = computed(() => osSignsOf(status.value, words.value));
         </time>
         <div class="flex items-center gap-1 justify-self-end">
             <!-- This computer's state, a press for each sign, which opens This computer at the card where it is changed: it
-                 is changed there, not here. This computer's glyph alone until the app has said anything, so the way there
-                 is never missing. -->
-            <div class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
+                 is changed there, not here. Nothing until the app has said anything: This computer's own way is on the left. -->
+            <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
                 <button
                     v-for="sign in signs"
                     :key="sign.id"
@@ -192,16 +258,6 @@ const signs = computed(() => osSignsOf(status.value, words.value));
                 >
                     <Icon :name="sign.icon" class="text-sm" aria-hidden="true" />
                     <span v-if="sign.text !== undefined" class="tabular-nums" aria-hidden="true">{{ sign.text }}</span>
-                </button>
-                <button
-                    v-if="signs.length === 0"
-                    type="button"
-                    :class="ui.textButton({ tone: `quiet`, flush: true }, `os-bar-system shrink-0 rounded-md px-1.5 hover:bg-overlay`)"
-                    :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)"
-                    v-tooltip.bottom="t(`sandbox.sandboxSwitcher.thisComputer`)"
-                    @click="openThisComputerSpace()"
-                >
-                    <Icon name="desktop" class="text-sm" aria-hidden="true" />
                 </button>
             </div>
             <!-- Signed out, the shell puts its own sign-in here, at whatever size it needs: This computer's window its account
@@ -271,8 +327,14 @@ const signs = computed(() => osSignsOf(status.value, words.value));
     height: var(--icon-rail-tile-size);
 }
 
-/* A sandbox's tile: the rail's measure, but not `.icon-rail-tile`, whose hover and pick the skins paint a ground on
-   (sanctum.css, silver.css, with !important). Here the logo's strength is the only state. */
+/* The lotus at the picture's size: its drawing is 1.15em square (AppBrand.vue). */
+.os-bar-lotus {
+    font-size: calc(var(--icon-rail-picture-size) / 1.15);
+}
+
+/* A place's tile (the desktop, This computer, a sandbox): the rail's measure, but not `.icon-rail-tile`, whose hover and
+   pick the skins paint a ground on (sanctum.css, silver.css, with !important). Here the mark's strength is the only
+   state. */
 .os-bar-tile {
     width: var(--icon-rail-tile-size);
     height: var(--icon-rail-tile-size);

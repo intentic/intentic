@@ -66,6 +66,7 @@ import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
 import { useT } from "@intentic/ui/i18n";
 import OsBar from "./os/OsBar.vue";
 import { osShell } from "./os/osShell";
+import { useOsDesktop } from "../features/home/osDesktop";
 import { useAuth } from "../client/auth/useAuth";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 
@@ -86,6 +87,9 @@ if (!os) {
 // way, this device's signals).
 const { user } = useAuth();
 const sandboxApps = computed(() => !os || (user.value !== null && activeSandboxId.value !== undefined));
+// THE DESKTOP (features/home/osDesktop.ts): the bar over the wallpaper and nothing else. No rail, no chat, no column for
+// what was opened beside: those stand only once a sandbox is gone into (2026-12-04, the owner).
+const desktop = useOsDesktop();
 
 // The hover: the name alone, or the name as a card's headline over what the tile is carrying. A warning or danger badge
 // lends the headline its dot, since that tone marks a standing state rather than a count.
@@ -310,10 +314,17 @@ useGettingStarted();
 </script>
 
 <template>
-    <div ref="shellEl" class="shell grid h-screen overflow-hidden bg-canvas text-content" :class="{ 'shell-os': os }" :style="railStyle">
+    <div
+        ref="shellEl"
+        class="shell grid h-screen overflow-hidden bg-canvas text-content"
+        :class="{ 'shell-os': os, 'shell-os-desktop': desktop }"
+        :style="railStyle"
+    >
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
-             folded, the template below: one sandbox's sections, the others in the cluster under its switcher. -->
+             folded, the template below: one sandbox's sections, the others in the cluster under its switcher. None on
+             Intentic OS's desktop. -->
         <nav
+            v-if="!desktop"
             ref="railNav"
             class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
             :data-rail="masterRail && !os ? `unrolled` : `folded`"
@@ -468,7 +479,7 @@ useGettingStarted();
         </OsBar>
 
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->
-        <SidePanel v-if="sideShown" v-show="sideColumnShown" />
+        <SidePanel v-if="sideShown && !desktop" v-show="sideColumnShown" />
 
         <!-- Under what was opened while it fills the middle: hidden and inert, but mounted at its own size, so the section
              comes back as it was left, scrolled where it was. -->
@@ -492,7 +503,7 @@ useGettingStarted();
 
         <!-- The tucked chat's scratch pad, floating in the section's own cell: opening it must not reflow the page the reader
              opened it to talk about. Outside the gate, like the chat column: a stalled sandbox is a thing to ask about. -->
-        <ChatQuickBar v-if="sandboxBeside" />
+        <ChatQuickBar v-if="sandboxBeside && !desktop" />
 
         <!-- Portals to body, so it overlays the whole shell regardless of where it sits in the grid. -->
         <QuickOpen />
@@ -528,6 +539,14 @@ useGettingStarted();
     grid-template-areas:
         "bar bar bar"
         "rail workspace side";
+}
+
+/* Its desktop: the bar over the page alone, which is the wallpaper (features/home/OsDesktop.vue). */
+.shell-os-desktop {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+        "bar"
+        "workspace";
 }
 
 /* The rail's own rules (tiles, glyphs, marks, bands) are the shared stylesheet's, shell/rail/iconRail.css. */

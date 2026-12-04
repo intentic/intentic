@@ -14405,6 +14405,8 @@
         },
         "os": {
             "shortcut": "Super+{number}",
+            "desktop": "Desktop",
+            "desktopShortcut": "Super+D",
             "update": "An update is ready",
             "offline": "Offline",
             "wired": "Wired network",

@@ -687,6 +687,9 @@ impl Rail {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ShellTarget {
+    /// The desktop: the system bar over the wallpaper and nothing else, on a Space of its own (shell/spaces.rs), as
+    /// Super+D opens it. The system bar's first press.
+    Desktop,
     /// This computer's This device, brought to one of its cards when `card` names it (`card=sound`): the system
     /// bar's sign for it, pressed.
     Device {
@@ -800,6 +803,7 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             .map(|(_, value)| value.as_str())
     };
     match get("open") {
+        Some("desktop") if pairs.len() == 1 => Some(ShellTarget::Desktop),
         Some("device") => match (pairs.len(), get("card")) {
             (1, None) => Some(ShellTarget::Device { card: None }),
             (2, Some(card)) => Some(ShellTarget::Device {
@@ -1393,8 +1397,16 @@ mod tests {
         );
         assert_eq!(opens("intentic://shell?open=web"), Some(ShellTarget::Web));
         assert_eq!(opens("intentic://shell/?open=web"), Some(ShellTarget::Web));
+        assert_eq!(
+            opens("intentic://shell?open=desktop"),
+            Some(ShellTarget::Desktop)
+        );
         for link in [
             "intentic://shell?open=reboot",
+            // The desktop is the desktop: no card, no sandbox, nothing else to say.
+            "intentic://shell?open=desktop&card=sound",
+            "intentic://shell?open=desktop&id=box",
+            "intentic://shell?open=desktop&open=device",
             "intentic://shell?open=device&command=reboot",
             "intentic://shell?open=device&card=reboot",
             "intentic://shell?open=device&card=sound&card=network",
@@ -1475,7 +1487,12 @@ mod tests {
                 at: SandboxAt::Home
             }))
         );
+        assert_eq!(
+            parse_link("intentic://shell?open=desktop", home),
+            Some(Link::Shell(ShellTarget::Desktop))
+        );
         for link in [
+            "intentic://shell?open=desktop",
             "intentic://shell?open=device",
             "intentic://shell?open=device&card=sound",
             "intentic://shell?open=sandbox&id=box",

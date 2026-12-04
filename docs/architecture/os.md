@@ -84,10 +84,10 @@ everybody, not only developers, so nothing on screen says sway, bootc or polkit:
 ```mermaid
 flowchart TB
     subgraph app["The app's one editor window, drawn by the page (_editor/web shell/os/)"]
-        bar["System bar, the whole top: every sandbox (Super+1–9) · the day,<br/>update · network · sound · battery · the account"]
-        rail["Rail, under it: the open sandbox's own apps"]
+        bar["System bar, the whole top: the desktop (Super+D) · This computer (Super+0) · every sandbox (Super+1–9)<br/>the day · update · network · sound · battery · the account"]
+        rail["Rail, under it: the own apps of the place gone into, none on the desktop"]
     end
-    subgraph spaces["Spaces: one sandbox each (Super+1–9), This computer (Super+0), Web (Super+B)"]
+    subgraph spaces["Spaces: the desktop (Super+D), one sandbox each (Super+1–9), This computer (Super+0), Web (Super+B)"]
         windows["The sandbox's own windows<br/>tagged by the compositor, amber frame, its name in the title"]
     end
     status["shell/status.rs<br/>ic os network · sound · power · status"]
@@ -97,20 +97,27 @@ flowchart TB
     bar -->|"system corner"| settings["This computer: System, Network, Sound, Display, Keyboard, Drives, Security"]
 ```
 
-- **The app draws the bar.** One thin system bar takes the whole top of the screen, and the editor's own rail stands
-  under its left end, holding the open sandbox's own apps and nothing else: no logo, no other sandboxes, and it never
-  unrolls. The bar is the screen's, what is the sandbox's is the rail's. The screen's own ground is the wallpaper
-  (`skins/wallpapers.css`): the bar is frosted glass over it, and Home before there is any sandbox is the desktop, the
-  picture alone, with no page explaining sandboxes, since the bar already holds the add tile and the sign-in
-  (2026-12-03, the owner: "it's not an app, it's an OS"). The rail stays its own solid material, so the system's layer
-  and the open sandbox's tell apart at a glance. With the wallpaper set to None, the bar is cut from the rail's own
-  material, one shade deeper, lying behind the rail and the page. On its left every sandbox's logo in
-  the owner's order, which is the order Super+1–9 counts, logos only and no ground behind any, the open one's at full
-  strength and the others' dimmed, each with what needs the owner there as a small count in its tile's lower right corner, then the way to add one; in the middle the day and the time; on the right, quiet, a staged update, the network, the sound and the battery, each its own
-  press that opens This computer at the card where it is changed (the sound at Sound), and the owner's account. A press
-  on another sandbox is a navigation-only `intentic://shell` link (`open=sandbox&id=…`, and `open=device[&card=sound]`
-  for a sign): the app moves its one window to that sandbox's Space. This computer's own window, which draws the same
-  bar, is heard on these links too.
+- **The app draws the bar.** One thin system bar takes the whole top of the screen. Under its left end the editor's
+  own rail stands once something has been gone into, holding the own apps of that place and nothing else: a sandbox's
+  apps (no logo, no other sandboxes) or This computer's sections, and it never unrolls. The bar is the screen's, what is
+  the place's is the rail's. The screen's own ground is the wallpaper (`skins/wallpapers.css`): the bar is frosted
+  glass over it, and the **desktop** is the picture alone under the bar, with no rail, no page and no chat
+  (`features/home/osDesktop.ts`). Home before there is any sandbox is the desktop, with no page explaining sandboxes,
+  since the bar already holds the add tile and the sign-in (2026-12-03, the owner: "it's not an app, it's an OS"); after,
+  the desktop is a Space of its own (`Desktop`), where the app shows Home marked as the desktop (`/home?desktop=1`), so
+  no sandbox's own windows stand on it (2026-12-04, the owner: from This computer there was no way back to the
+  wallpaper, and the rail belongs only to a place gone into). The rail stays its own solid material, so the system's
+  layer and the open place's tell apart at a glance. With the wallpaper set to None, the bar is cut from the rail's own
+  material, one shade deeper, lying behind the rail and the page. On its left the places the screen can be, marks
+  only and no ground behind any: the desktop first (the lotus, Super+D), then This computer (Super+0), then every
+  sandbox's logo in the owner's order, which is the order Super+1–9 counts, then the way to add one. The place the
+  screen is in is at full strength and the others dimmed, and on the desktop no sandbox is lit; each sandbox carries what
+  needs the owner there as a small count in its tile's lower right corner. In the middle the day and the time; on the
+  right, quiet, a staged update, the network, the sound and the battery, each its own press that opens This computer at
+  the card where it is changed (the sound at Sound), and the owner's account. A press on another place is a
+  navigation-only `intentic://shell` link (`open=desktop`, `open=device[&card=sound]`, `open=sandbox&id=…`): the app
+  moves its one window to that place's Space. This computer's own window, which draws the same bar, is heard on these
+  links too. The lotus is drawn only when the app says it takes `open=desktop` (`osDesktop`).
   A press on the open one opens its settings, as its logo at the rail's top does off this screen; the bar also keeps
   what that logo does besides (Alt+1–9, the roster the app is told: `features/sandbox/gates/switching/switcherDuties.ts`).
   (2026-11-29: the bar first lay over the top of the view with no ground of its own, the owner's own sandbox's apps in
@@ -127,7 +134,8 @@ flowchart TB
   an empty top. mako shows the app's notifications.
 - **A Space is a sandbox.** The app follows sway's binding and window events (`src-tauri/src/shell/`): Super+N moves
   its one editor window to that sandbox's workspace and switches the sandbox in place, the way Alt+N does inside the
-  editor. A sandbox's own windows join its Space. Super+Space starts a new chat on the sandbox in front.
+  editor. Super+D moves it to the desktop's own workspace, named rather than numbered, and Super+Tab back onto it
+  brings the window with it, since an empty workspace has no bar. A sandbox's own windows join its Space. Super+Space starts a new chat on the sandbox in front.
 - **Sandboxes may draw windows on the physical screen, once the owner lets each one.** Every sandbox is off until
   the owner turns it on in This computer's Sandbox windows card (or `ic os screen allow <slug>`). `ic os screen serve`
   then gives that sandbox its own Wayland socket through security-context-v1, the mechanism Flatpak uses. The

@@ -14405,6 +14405,8 @@
         },
         "os": {
             "shortcut": "Super+{number}",
+            "desktop": "Bureau",
+            "desktopShortcut": "Super+D",
             "update": "Une mise à jour est prête",
             "offline": "Hors ligne",
             "wired": "Réseau filaire",

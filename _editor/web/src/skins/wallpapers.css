@@ -114,7 +114,7 @@
 }
 
 /* INTENTIC OS'S SCREEN (shell/os/): the wallpaper is the system's ground, under the bar across the top and the desktop
-   (features/home/HomeNoSandbox.vue `.os-desktop`, what Home is before there is a sandbox), and never under the rail,
+   (features/home/OsDesktop.vue `.os-desktop`, the bar over the picture alone), and never under the rail,
    which stays its own solid material. So the screen reads as two layers at a glance: the system's, the picture and the
    bar on it, and the open sandbox's, the rail standing in front (2026-12-03, the owner). Both paint the same picture
    pinned to the window, so it runs on unbroken from the bar into the desktop; the bar lays a frosted veil of the

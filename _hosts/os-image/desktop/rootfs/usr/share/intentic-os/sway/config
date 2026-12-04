@@ -1,7 +1,8 @@
 # Intentic OS Spaces. The app fills a tiled workspace and draws the system bar and the dock itself; the bar below is the
 # fallback, which the app puts away once its page drawing the bar is up (`bar mode invisible`) and kiosk-app docks again
 # when the app exits.
-# Super+1–9 opens the account's sandboxes, Super+0 this computer, Super+B or Super+W the web, Super+Space a new chat.
+# Super+D shows the desktop, Super+1–9 opens the account's sandboxes, Super+0 this computer, Super+B or Super+W the web,
+# Super+Space a new chat.
 # Nothing starts a terminal.
 
 output * bg #0b0b0f solid_color
@@ -45,6 +46,7 @@ assign [app_id="^chromium"] workspace "Web"
 bindsym --to-code Mod4+b exec chromium-browser --ozone-platform=wayland --no-first-run; workspace "Web"
 bindsym --to-code Mod4+w exec chromium-browser --ozone-platform=wayland --no-first-run; workspace "Web"
 bindsym --to-code Mod4+Tab workspace back_and_forth
+bindsym --to-code Mod4+d nop intentic-desktop
 bindsym --to-code Mod4+0 nop intentic-space 0
 bindsym --to-code Mod4+1 nop intentic-space 1
 bindsym --to-code Mod4+2 nop intentic-space 2

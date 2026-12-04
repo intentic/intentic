@@ -16,10 +16,9 @@
        needed): the one way off this page for someone who opened the app for their computer, not for a sandbox. Raw text,
        never a tile on the rail or a button beside Create, so the page still asks for one press (2026-10-27). With a
        sandbox, the account menu's row and Alt+0 are the way there.
-     - ON INTENTIC OS'S SCREEN NONE OF THIS IS DRAWN (2026-12-03, the owner: "it's not an app, it's an OS"). The page is the
-       desktop: the wallpaper alone (skins/wallpapers.css `.os-desktop`), since the system bar over it already holds every
-       way on, the + that makes a sandbox, the sign-in at its right end (ShellDesktop.vue) and This computer. A setup left
-       unfinished is the one thing still said here, its Finish button alone, since no sandbox in the bar is its door. -->
+     - ON INTENTIC OS'S SCREEN NONE OF THIS IS DRAWN (2026-12-03, the owner: "it's not an app, it's an OS"). Home there is
+       the desktop (OsDesktop.vue, which MasterHomeView.vue draws in this page's place), since the system bar over it
+       already holds every way on. -->
 <script setup lang="ts">
 import { Button } from "@intentic/ui";
 import Icon from "@intentic/ui/icon";
@@ -50,15 +49,10 @@ const finish = computed(() => (unfinished.value === undefined ? undefined : fini
 const add = useRequestAddSandbox();
 // Read once: the app says it is there before the page loads.
 const inDesktopApp = desktopApp() !== undefined;
-// Intentic OS's screen, as shell/os/osShell.ts reads it (features sit below the shell, so read here from the app's word).
-const os = desktopApp()?.osShell === true;
 </script>
 
 <template>
-    <div v-if="os" class="os-desktop flex min-h-0 min-w-0 flex-1 items-end justify-center p-8" data-home-no-sandbox data-os-desktop>
-        <Button v-if="unfinished && finish" tier="accent" :as="RouterLink" :to="finish" :label="t(`home.firstRun.finish`, { name: unfinished.name })" data-home-finish />
-    </div>
-    <section v-else class="ground-card flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card" data-home-no-sandbox>
+    <section class="ground-card flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto bg-card" data-home-no-sandbox>
         <div class="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center gap-8 px-6 py-8 sm:gap-10 sm:py-10">
             <div class="flex max-w-md flex-col items-center gap-2 text-center">
                 <component :is="nested ? `h2` : `h1`" class="text-2xl font-semibold text-content">{{ t(`home.firstRun.title`) }}</component>

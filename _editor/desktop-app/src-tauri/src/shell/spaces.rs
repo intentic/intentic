@@ -40,6 +40,14 @@ fn space_name(index: usize, sandbox: &RosterEntry) -> String {
     )
 }
 
+/// The desktop's Space: the system bar over the wallpaper, with no sandbox's windows on it (Super+D, the bar's first
+/// press). Named, not numbered: Super+0–9 count This computer and the sandboxes.
+const DESKTOP_SPACE: &str = "Desktop";
+
+/// The desktop as the editor routes it (the web's features/home/osDesktop.ts `OS_DESKTOP_PATH`): Home, marked as the
+/// desktop, which on this screen draws the wallpaper under the bar and nothing else, not even the rail.
+const DESKTOP_PATH: &str = "/home?desktop=1";
+
 fn named_space(roster: &Roster, number: usize) -> Option<String> {
     if number == 0 {
         return Some("0:This computer".into());
@@ -63,6 +71,11 @@ fn binding(event: &Value) -> Option<usize> {
         .then(|| number.parse::<usize>().ok())
         .flatten()
         .filter(|number| *number <= 9)
+}
+
+/// Super+D: the session's binding for the desktop.
+fn desktop_binding(event: &Value) -> bool {
+    event["binding"]["command"] == "nop intentic-desktop"
 }
 
 fn app_node(tree: &Value, title: &str) -> Option<i64> {
@@ -141,6 +154,36 @@ fn activate_device(app: &AppHandle, card: Option<DeviceCard>) {
     activate_with(app, 0, SandboxAt::Home, false, card);
 }
 
+/// The desktop's Space, the workspace face drawing the desktop in it. The face is the workspace's, which draws the
+/// desktop before there is any sandbox as well (the web's features/home/OsDesktop.vue).
+fn activate_desktop(app: &AppHandle) {
+    select_space(app, DESKTOP_SPACE);
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        crate::windows::show_workspace_at(
+            &handle,
+            crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
+            Some(DESKTOP_PATH),
+        );
+    });
+}
+
+/// Makes `space` the one on screen, the frame moved into it first when it is up.
+fn select_space(app: &AppHandle, space: &str) {
+    *destination().lock().unwrap() = Some(space.to_string());
+    // Move the frame already on screen before asking Tauri to focus it: otherwise it could pull focus back to its
+    // previous Space while the in-page navigation is being handed over.
+    if let Some(window) =
+        crate::frame::frame(app).filter(|frame| frame.is_visible().unwrap_or(false))
+    {
+        if let Ok(title) = window.title() {
+            let _ = move_face(&title, space);
+        }
+    }
+    // Select the destination before mapping a cold face. No process is spawned for this keypress.
+    let _ = ipc::command(&format!("workspace {}", quote(space)));
+}
+
 fn activate(app: &AppHandle, number: usize, at: SandboxAt, chat: bool) {
     activate_with(app, number, at, chat, None);
 }
@@ -156,18 +199,7 @@ fn activate_with(
     let Some(space) = named_space(&roster, number) else {
         return;
     };
-    *destination().lock().unwrap() = Some(space.clone());
-    // Move the frame already on screen before asking Tauri to focus it: otherwise it could pull focus back to its
-    // previous Space while the in-page navigation is being handed over.
-    if let Some(window) =
-        crate::frame::frame(app).filter(|frame| frame.is_visible().unwrap_or(false))
-    {
-        if let Ok(title) = window.title() {
-            let _ = move_face(&title, &space);
-        }
-    }
-    // Select the destination before mapping a cold face. No process is spawned for this keypress.
-    let _ = ipc::command(&format!("workspace {}", quote(&space)));
+    select_space(app, &space);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         if number == 0 {
@@ -197,6 +229,7 @@ fn activate_with(
 
 pub(super) fn open(app: &AppHandle, target: ShellTarget) {
     match target {
+        ShellTarget::Desktop => activate_desktop(app),
         ShellTarget::Device { card } => activate_device(app, card),
         ShellTarget::Sandbox { id, at } => {
             let roster = app.state::<AppState>().roster();
@@ -383,6 +416,9 @@ pub(super) fn start(app: &AppHandle) {
                         if let Some(number) = binding(&event) {
                             current = Some(number);
                             activate(&handle, number, SandboxAt::Home, false);
+                        } else if desktop_binding(&event) {
+                            current = None;
+                            activate_desktop(&handle);
                         } else if event["binding"]["command"] == "nop intentic-chat" {
                             if let Some(number) = focused_number() {
                                 activate(&handle, number, SandboxAt::Home, number > 0);
@@ -390,8 +426,16 @@ pub(super) fn start(app: &AppHandle) {
                         }
                     }
                     ipc::EVENT_WORKSPACE if event["change"] == "focus" => {
+                        let name = event["current"]["name"].as_str();
                         let number = event["current"]["num"].as_u64().map(|n| n as usize);
-                        if current != number {
+                        if name == Some(DESKTOP_SPACE) {
+                            // Come back to by Super+Tab: the desktop is the frame's to draw, or the Space is empty.
+                            current = None;
+                            let selected = destination().lock().unwrap().clone();
+                            if selected.as_deref() != Some(DESKTOP_SPACE) {
+                                activate_desktop(&handle);
+                            }
+                        } else if current != number {
                             current = number;
                             if let Some(number) = number {
                                 // The selected Space may have come from a shell link with a more precise route
@@ -509,6 +553,30 @@ mod tests {
                 "[con_id=43] move container to workspace \"1:My work  exec bad\""
             ]
         );
+    }
+
+    #[test]
+    fn super_d_is_the_desktop_and_the_session_binds_it() {
+        assert!(desktop_binding(
+            &json!({"binding":{"command":"nop intentic-desktop"}})
+        ));
+        assert!(!desktop_binding(
+            &json!({"binding":{"command":"nop intentic-space 0"}})
+        ));
+        assert_eq!(
+            binding(&json!({"binding":{"command":"nop intentic-desktop"}})),
+            None
+        );
+        let config = include_str!(
+            "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config"
+        );
+        assert!(config.contains("bindsym --to-code Mod4+d nop intentic-desktop\n"));
+    }
+
+    /// The editor reads this address as the desktop (the web's features/home/osDesktop.test.ts holds the same string).
+    #[test]
+    fn the_desktop_is_homes_address_marked_as_the_desktop() {
+        assert_eq!(DESKTOP_PATH, "/home?desktop=1");
     }
 
     /// The shell link's web is Super+B's, to the letter: the session's binding runs the same command.

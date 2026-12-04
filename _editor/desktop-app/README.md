@@ -178,18 +178,20 @@ flowchart LR
   except those ids.
 - **The OS shell.** Linux kiosk sessions use `src-tauri/src/shell/`: sway's IPC over `$SWAYSOCK`, through the
   framing `ic`'s screen service shares (`_hosts/ic/sway-ipc`), subscribes to sway’s bindings, workspace focus and
-  windows. Super+1–9 opens the account’s roster in order, Super+0 This computer; the visible face moves
-  into that Space. Sandbox windows are matched only by sway’s `sandbox_engine=dev.intentic.sandbox` and the attested
+  windows. Super+1–9 opens the account’s roster in order, Super+0 This computer, Super+D the desktop (a Space of its
+  own, named `Desktop`, where the workspace face shows the editor's `/home?desktop=1`); the visible face moves into that
+  Space. Sandbox windows are matched only by sway’s `sandbox_engine=dev.intentic.sandbox` and the attested
   `sandbox_app_id` (the security context’s app id), then the slug’s `ic sandbox list --json` platform id. Unknown ids stay where they opened. Holding those
   windows to their rules (never fullscreen, closed once their sandbox may not draw) is `ic os screen serve`’s, which
   hands out the sockets; This computer’s Sandbox windows card (`device/intenticOs/screen/SandboxWindowsCard.vue`,
   `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Roster handovers also emit `desktop://roster` to the windows and rename occupied
   Spaces. Super+Space uses `/chat?sandbox=<id>&shellChat=<nonce>` to reveal an empty draft and focus its message box;
-  the query is consumed once and sends no message. External `intentic://shell?open=device[&card=system|network|sound]`, `?open=web` and
+  the query is consumed once and sends no message. External `intentic://shell?open=desktop`, `?open=device[&card=system|network|sound]`, `?open=web` and
   `?open=sandbox&id=<id>[&at=agents | &app=<extension>[&view=<key>]]` links only navigate, and a sandbox must still
   belong to the stored roster. This computer's own window, which draws the system bar too, is heard on them; a folder's
   window is not. A `card` opens This device at that card (`/device?card=sound`, `src/device/intenticOs/cardInView.ts`),
-  which the bar asks for only when the app says `osCards`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
+  which the bar asks for only when the app says `osCards`; the bar draws its Desktop press only when the app says
+  `osDesktop`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
   app tells it so (`osShell` on `__INTENTIC_DESKTOP__`), pushes the machine's network, sound, battery and staged update
   into every face as the `intentic-os-status` event (`shell/status.rs`), and on the page's first
   `intentic://shell?status=hello` pushes it again and hides swaybar, which `kiosk-app` docks again when the app exits.

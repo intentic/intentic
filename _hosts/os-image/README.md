@@ -56,8 +56,8 @@ flowchart LR
   only when the booted kernel has none yet.
 - **The desktop edition is the server edition plus a screen.** greetd logs `intentic` into a sway session
   (`desktop/rootfs/usr/share/intentic-os/sway/config`) that tiles the Intentic desktop app across the screen
-  (`INTENTIC_KIOSK=1`, restarted if it exits); the app draws the system bar itself. Super+1–9 opens the account’s sandboxes in roster order, Super+0
-  opens This computer, Super+B or Super+W opens Chromium in the Web Space, Super+Tab goes back and forth, and
+  (`INTENTIC_KIOSK=1`, restarted if it exits); the app draws the system bar itself. Super+D shows the desktop (the bar over the wallpaper, in a Space of its
+  own), Super+1–9 opens the account’s sandboxes in roster order, Super+0 opens This computer, Super+B or Super+W opens Chromium in the Web Space, Super+Tab goes back and forth, and
   Super+Space opens a new chat with its message box focused. Sandbox windows join their sandbox’s Space by the
   compositor’s security context; fullscreen is undone so the system bar and Space label remain visible. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.

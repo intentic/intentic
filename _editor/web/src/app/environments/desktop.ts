@@ -51,6 +51,9 @@ interface DesktopWebview {
     /* THIS BUILD OPENS THIS DEVICE AT ONE OF ITS CARDS FROM THE SYSTEM BAR (`intentic://shell?open=device&card=sound`, the
      * app's setup_link.rs `DeviceCard`). An older one refuses the link whole, so the bar then opens This device bare. */
     osCards?: boolean;
+    /* THIS BUILD SHOWS THE DESKTOP FROM THE SYSTEM BAR (`intentic://shell?open=desktop`, the app's shell/spaces.rs): the bar
+     * over the wallpaper in a Space of its own. An older one refuses the link, so the bar then draws no such press. */
+    osDesktop?: boolean;
 }
 
 declare global {

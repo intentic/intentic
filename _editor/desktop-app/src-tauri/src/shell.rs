@@ -101,6 +101,13 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
         }
         // The web's Space is the kiosk session's: anywhere else the reader has a browser of their own.
         ShellTarget::Web => {}
+        // So is the desktop: anywhere else the operating system around the app has its own, and the workspace comes
+        // forward as it stands.
+        ShellTarget::Desktop => crate::windows::show_workspace_at(
+            app,
+            crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
+            None,
+        ),
     }
 }
 

@@ -12,6 +12,8 @@ import HomeNewSandbox from "./newSandbox/HomeNewSandbox.vue";
 import NewSandboxDialog from "./newSandbox/NewSandboxDialog.vue";
 import { newSandbox, newSandboxDialogShown, newSandboxPageShown } from "./newSandbox/newSandbox";
 import { homeEntryPath } from "../../models/sandbox/sandboxScreen";
+import OsDesktop from "./OsDesktop.vue";
+import { useOsDesktop } from "./osDesktop";
 const route = useRoute();
 const router = useRouter();
 const { mobile } = useDevice();
@@ -24,6 +26,9 @@ const asking = computed(() => !mobile.value && newSandboxDialogShown(route, newS
 const making = computed(() => !mobile.value && newSandboxPageShown(route, newSandbox.value));
 // A process's page (sign-in, this PC's setup, a sandbox's) in the chat's place while its tile is selected (HomeProcess.vue).
 const following = computed(() => !mobile.value && !making.value && processAskedBy(route) !== undefined);
+// On Intentic OS's screen, Home marked as the desktop, or with no sandbox to open, is the desktop: the wallpaper under the
+// system bar, and no sandbox's chat (osDesktop.ts).
+const desktop = useOsDesktop();
 // HOME'S BARE ADDRESS NAMES A SANDBOX BEFORE IT SHOWS ONE, on a desktop: the first screen, the Home command and a dialog
 // closing back onto it (`/home`) become the sandbox open last, on the section chosen for every sandbox
 // (lib/routes/homeSection.ts) or its home conversation, so the address says what the page shows and Back returns to it.
@@ -50,9 +55,12 @@ watch(
     <div class="flex h-full min-h-0 overflow-hidden" data-home-view>
         <HomeSandboxes v-if="list" :phone="true" class="w-full" />
         <template v-else-if="sectionTarget === undefined">
-            <HomeNewSandbox v-if="making" />
-            <HomeProcess v-else-if="following" />
-            <HomeChat v-show="!making && !following" :key="sandbox.activeSandboxId.value" />
+            <OsDesktop v-if="desktop" />
+            <template v-else>
+                <HomeNewSandbox v-if="making" />
+                <HomeProcess v-else-if="following" />
+                <HomeChat v-show="!making && !following" :key="sandbox.activeSandboxId.value" />
+            </template>
             <NewSandboxDialog v-if="asking && newSandbox" :run="newSandbox" />
         </template>
     </div>
