@@ -273,8 +273,9 @@ const saveStyledLogo = async (image: string): Promise<void> => {
         <Card data-setting="overview-name" class="flex flex-col gap-4">
             <!-- WHO IT IS, as one block: the logo, the name and its colour, each the press that changes it. What it runs
                  (the image, the version) stands at the far end with room, and under the name, on the name's own edge,
-                 without, so nothing is ever stranded under the logo. -->
-            <div class="grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 @2xl:grid-cols-[3rem_minmax(12rem,1fr)_minmax(0,auto)] @2xl:gap-x-6">
+                 without, so nothing is ever stranded under the logo. `sandbox-nameplate` is the hook a look may give the
+                 sandbox's face a material by (sanctum.css). -->
+            <div class="sandbox-nameplate grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 @2xl:grid-cols-[3rem_minmax(12rem,1fr)_minmax(0,auto)] @2xl:gap-x-6">
                 <div class="relative size-12">
                     <!-- The logo tile is the control itself for the owner and Full access, in every state; anyone else sees the logo alone. -->
                     <SandboxLogo v-if="!canEditIdentity" :size="48" :image="logo ?? null" :name="sandbox.active.value?.name" class="shrink-0" />

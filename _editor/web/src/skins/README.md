@@ -42,6 +42,12 @@ flowchart LR
   A committing button is limestone, the quiet tiers basalt, and the loud button the house's bronze cartouche. Its
   canvas is the plain dark's, and the rail is the column's stone a shade down with gilt light falling down it. The
   columns stay flush: floating them as rounded trays with gutters was tried and read as too many boxes (2026-12-03).
+  A column docked beside the rail (`.ui-side-pane`: a hub's index, the workspace's files) is glass by its light alone:
+  a glow of the room's light from the top left, fixed to the window, and a lit edge over a dark one where the drawn rule
+  was. It is never translucent, since nothing stands behind it and the wallpaper belongs to the system's layer. A
+  second, specular streak lower down read as shine and went.
+  The sandbox's face on the overview (`.sandbox-nameplate`) is the one plate of another material, a warm umber veneer
+  run to the card's edges whose grain shows only up close (2026-12-04).
   Until 2026-12-03 Sanctum was carved stone with a gold rule round every panel.
 - Sanctum's accent is its gold. It restates the whole `--color-primary-*` ramp, with 500 as the house gold and
   300 as the bright gold, so every selection, tab, check, toggle, focus ring and the Send button share that one

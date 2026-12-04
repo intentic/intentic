@@ -657,7 +657,7 @@ const homeTooltip = computed((): Tip => ({
             <!-- Slides in from the left edge it opens at, as a column or as the narrow pane's drawer (motion.css). -->
             <aside
                 v-if="sidebarOpen"
-                class="ui-enter ui-enter-from-start relative flex min-h-0 flex-col border-r border-line bg-card pl-1"
+                class="ui-side-pane ui-enter ui-enter-from-start relative flex min-h-0 flex-col border-r border-line bg-card pl-1"
                 :class="narrowBody ? `absolute inset-y-0 left-0 z-20 w-[min(20rem,85%)] shadow-xl` : `shrink-0`"
                 :style="narrowBody ? undefined : { width: uiLength(layout.sidebarWidth.value) }"
             >

@@ -93,8 +93,9 @@ const hasDescription = computed(() => description !== undefined && description !
             <!-- THE INDEX IS A COLUMN OF ITS OWN, docked to the shell's rail: the same surface and edge the rail stands on, so
                  rail and index read as one piece of navigation, the area and the page within it, and the body beside them
                  as the page. Full height (the column stretches the row) however short the body is; its contents stick to
-                 the top of the scroll in `page` mode and scroll among themselves in either. -->
-            <div class="flex shrink-0 flex-col border-r border-line bg-card" :class="[RAIL, scroll === `panes` ? `min-h-0` : ``]">
+                 the top of the scroll in `page` mode and scroll among themselves in either. `ui-side-pane` is the hook a look
+                 dresses every column docked beside the rail by (sanctum.css). -->
+            <div class="ui-side-pane flex shrink-0 flex-col border-r border-line bg-card" :class="[RAIL, scroll === `panes` ? `min-h-0` : ``]">
                 <div
                     class="flex min-h-0 flex-col"
                     :class="scroll === `page` ? `sticky top-0 max-h-dvh` : `flex-1`"
