@@ -42,7 +42,7 @@ test("an empty or explicitly false variable counts as unset", () => {
     assert.ok(refusal("typecheck", { ...AGENT, [OVERRIDE]: "0" }) !== undefined);
 });
 
-const here = dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const run = (env) =>
     spawnSync(process.execPath, [join(here, "whole-run-guard.mjs"), "typecheck"], {
         encoding: "utf8",
