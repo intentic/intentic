@@ -9626,10 +9626,6 @@
                 "gift": "Cadeau"
             }
         },
-        "sandboxColor": {
-            "couldntSave": "Impossible d'enregistrer la couleur.",
-            "title": "Couleur du sandbox"
-        },
         "sandboxOverview": {
             "addLogo": "Ajouter un logo",
             "available": "Mise à jour disponible",

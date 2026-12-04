@@ -9,8 +9,8 @@ const STORAGE_KEY = `ui-color-scheme`;
 const DARK_ATTRIBUTE = `data-mode`;
 
 // The scheme is an account preference, live in every window at once. It flips `data-mode` on <html>, the selector both the
-// PrimeVue dark preset and role tokens key off. There is no personal accent colour since 2026-11-24: the colour a
-// person sees is the sandbox's own (web models/sandbox/sandboxColor.ts), the same for every member.
+// PrimeVue dark preset and role tokens key off. There is no personal accent colour since 2026-11-24, and no per-sandbox
+// colour since 2026-12-04: a sandbox is told apart by its logo.
 
 const apply = (value: ColorScheme): void => {
     if (value === `dark`) {

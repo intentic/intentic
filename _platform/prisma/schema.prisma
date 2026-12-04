@@ -212,8 +212,8 @@ model Sandbox {
     name               String
     // Small square logo for the sandbox switcher, stored inline as a data URL (no upload infrastructure).
     image              String?
-    // The sandbox's own colour, `#rrggbb`, which every member's editor paints its rail, wallpaper and composer in so one
-    // sandbox is not mistaken for another. Null until the owner picks one; the editor then derives one (sandboxColor.ts).
+    // The sandbox's own colour, `#rrggbb`, from when the editor painted a sandbox in one (2026-11-24 to 2026-12-04). The
+    // editor no longer reads or writes it; kept until a migration drops it.
     color              String?
     ownerId            String
     owner              User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)

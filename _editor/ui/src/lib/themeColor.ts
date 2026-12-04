@@ -1,10 +1,10 @@
-// THE SWATCHES: every colour the app lets a person pick (a sandbox's own colour, a preset logo's glyph). Earth pigments
+// THE SWATCHES: every colour the app lets a person pick (a preset logo's glyph). Earth pigments
 // beside the app's warm stone and paper, anchored on Ember, the brand's own orange: clay, ochre, moss, a muted teal,
 // slate, plum and a warm stone grey. Each is only as colourful as it can be while still sitting in that warm room, so
 // the further a hue is from the stone's (about 65°), the quieter it is: a blue at Ember's strength is the complement of
 // everything around it and shouts. The one chroma for every hue they shared until 2026-11-24 painted pastel pinks,
-// lilacs and cyans on warm paper. The hues are about 30° to 80° apart, warm vs green vs cool vs purple telling two
-// sandboxes apart even as the faint glow at the rail's foot, where the warm ones sit close to Sanctum's gold.
+// lilacs and cyans on warm paper. The hues are about 30° to 80° apart, warm vs green vs cool vs purple, so two logos
+// drawn in neighbouring swatches still read as different colours.
 
 import { hexToOklch, maxChroma, oklchToHex } from "./oklch.js";
 
@@ -68,20 +68,4 @@ export const nearestSwatch = (hex: string): string => {
             ? SWATCHES.find((swatch) => swatch.key === `stone`)!
             : hued.reduce((best, swatch) => (hueGap(swatch.hue, read.h) < hueGap(best.hue, read.h) ? swatch : best));
     return swatchHex(pick);
-};
-
-/** What a swatch tints, at a fixed lightness with its chroma capped, so every hue is as calm as the next. */
-export interface Tints {
-    /** A mid tone a picture takes its hue from (a `color` blend over the wallpaper). */
-    readonly haze: string;
-}
-
-/**
- * A swatch's tints. Built from its hue rather than mixed into whatever surface they land on: a swatch mixed into a warm
- * brown came out olive, and the stronger hues outshouted the weaker ones. The rail's tinted grounds that stood beside
- * the haze until 2026-12-03 are gone: the rail wears the swatch itself as a glow at its foot (web skins/sandboxColor.css).
- */
-export const tintsOf = (hex: string): Tints => {
-    const colour = hexToOklch(hex) ?? hexToOklch(DEFAULT_SWATCH)!;
-    return { haze: oklchToHex({ L: 0.6, C: Math.min(colour.C * 0.6, 0.06), h: colour.h }) };
 };

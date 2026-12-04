@@ -8994,10 +8994,6 @@
                 "gift": "Prezent"
             }
         },
-        "sandboxColor": {
-            "couldntSave": "Nie udało się zapisać koloru.",
-            "title": "Kolor sandboksa"
-        },
         "sandboxOverview": {
             "addLogo": "Dodaj logo",
             "available": "Dostępna aktualizacja",

@@ -17,11 +17,10 @@ import { type Chime, ringOnce } from "../../workbench/browser-tab/chimes";
 import { showDesktopBadge } from "./desktopBadge";
 import { readerBack, settleDesktop, tellDesktop } from "./desktopSignal";
 import { readerHere } from "../../workbench/browser-tab/readerHere";
-import { setTabLogo, setTabMark, setTabTint } from "./tabTitle";
+import { setTabLogo, setTabMark } from "./tabTitle";
 import { chimeAsks, chimeFinished, tabStatus } from "../../workbench/browser-tab/tabPreferences";
 import { newsItemsBetween, type TabFrame, tabMark, tabOffline } from "./tabSignal";
 import { justSetUp } from "../../models/sandbox/live/justSetUp";
-import { useSandboxColor } from "../../features/sandbox/overview/logo/useSandboxColor";
 import { useSkin } from "../../skins/useSkin";
 import { countPlate } from "./tabIcon";
 
@@ -160,10 +159,6 @@ export const startBrowserTab = (): void => {
     // the desktop app's icon alike.
     const logo = computed(() => active.value?.image ?? undefined);
     watch(logo, (image) => setTabLogo(image), { immediate: true });
-    // Without a logo, the lotus is drawn in the sandbox's own colour (sandboxColor.ts), so two sandboxes' tabs differ
-    // even where neither has a picture.
-    const { color } = useSandboxColor();
-    watch(color, (hex) => setTabTint(hex), { immediate: true });
     // The open sandbox owns the desktop app's taskbar button, so a pin made from it is that sandbox's (badge.rs). Its id
     // is known from storage before its row has loaded, and saying so keeps the button where it is through a page load
     // rather than moving it to the app's own and back.
@@ -174,7 +169,6 @@ export const startBrowserTab = (): void => {
     watch([shown, logo, sandbox], ([mark, image, open]) => showDesktopBadge(mark, image, open), { immediate: true });
     onScopeDispose(() => {
         setTabLogo(undefined);
-        setTabTint(undefined);
         setTabMark(undefined);
         showDesktopBadge(undefined);
     });

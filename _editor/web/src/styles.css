@@ -27,8 +27,6 @@
 @import "./skins/silver.css";
 /* WALLPAPERS — a picture behind the agents board and supported extension pages, scoped to `data-wallpaper` on <html>; inert until one is picked. */
 @import "./skins/wallpapers.css";
-/* THE OPEN SANDBOX'S COLOUR on the rail, the wallpaper and the composer, scoped to `data-sandbox-color` on <html>; after the skins and the wallpaper it tints. */
-@import "./skins/sandboxColor.css";
 
 /* THE ENTRY SKIN — the site's metals, ground, frame kit and two button plaques, worn by /login, /setup and the launcher window. */
 @import "../../../_shared/entry-css/entry.css";
@@ -235,7 +233,7 @@ html[data-os-bar] .window-controls {
 /* THE COMPOSER IS A RAISED TRAY, in every look: a step above the chat, lit along its top, ringed in a hairline and floating
    on a soft drop (@intentic/ui semantic-colors.css, "Elevation is light, not lines"). Focus moves the rim toward the accent
    and lays a soft halo of it round the tray, rather than drawing a hard frame. Unlayered, to outrank the frame's own
-   `border-line-strong shadow-*` utilities; the open sandbox's colour (skins/sandboxColor.css) outranks this in turn. */
+   `border-line-strong shadow-*` utilities. */
 .composer-frame {
     border-color: var(--ui-edge-line);
     box-shadow: var(--ui-lip), var(--ui-drop);

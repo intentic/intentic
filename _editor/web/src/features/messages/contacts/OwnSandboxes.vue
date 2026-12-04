@@ -12,11 +12,10 @@ import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { ownSandboxRows } from "../../../models/messages/newContact";
 import { useContacts } from "../../../models/messages/useMessages";
-import { sandboxHue } from "../../sandbox/overview/logo/sandboxColor";
 
 // THE READER'S OWN SANDBOXES, each a press from being a contact: the editor is signed in to both, so it carries each one's
 // document to the other and both pin each other's key with no message crossing and no accept to wait for
-// (contactPairing.ts). Each row is the sandbox's face in its own colour (sandboxColor.ts), its name and where it runs; one that already is
+// (contactPairing.ts). Each row is the sandbox's face (its logo, or its initial), its name and where it runs; one that already is
 // a contact says so and opens the conversation instead. Who the pairing is for heads the list: the two sandboxes as
 // themselves (a maintainer's, on both sides), or the reader's own route between the two, which anyone may make. Messages
 // both ways to start; each side changes what the other may do on its own Contacts.
@@ -103,7 +102,7 @@ const pair = async (far: { readonly id: string; readonly name: string }): Promis
                 <span v-if="sandbox.image" class="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-card" :style="{ width: `${mark}px`, height: `${mark}px` }">
                     <SandboxLogo :image="sandbox.image" :name="sandbox.name" />
                 </span>
-                <Avatar v-else :size="mark" :name="sandbox.name" v-bind="contact === undefined ? { hue: sandboxHue(sandbox) } : { src: sandboxFace(contact.fingerprint) }" />
+                <Avatar v-else :size="mark" :name="sandbox.name" v-bind="contact === undefined ? {} : { src: sandboxFace(contact.fingerprint) }" />
             </template>
             <template #control>
                 <Button

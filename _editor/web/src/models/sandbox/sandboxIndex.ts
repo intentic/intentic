@@ -37,7 +37,7 @@ export const sandboxPageTerms = () =>
 // to read them from. In the index's own order: the box, its configuration, who it reaches, then how it handles what
 // passes through it.
 export const SANDBOX_CARDS: readonly SettingEntry[] = [
-    // Overview: what the sandbox is called and looks like (its name, logo and colour), its share of the machine, and its disk. The rest of the page
+    // Overview: what the sandbox is called and looks like (its name and logo), its share of the machine, and its disk. The rest of the page
     // is the sandbox's own report on itself, read rather than set.
     {
         id: `overview-name`,
@@ -46,7 +46,6 @@ export const SANDBOX_CARDS: readonly SettingEntry[] = [
         terms: () => [
             t(`sandbox.sandboxOverview.renameSandbox`),
             t(`sandbox.sandboxOverview.logoChange`),
-            t(`sandbox.sandboxColor.title`),
             t(`sandbox.search.overviewName`),
         ],
     },

@@ -3,14 +3,13 @@
 import "@intentic/testing/dom";
 import type { HostedPlanState, SandboxSummary } from "@intentic/api-contract";
 import { QueryClient, VueQueryPlugin } from "@tanstack/vue-query";
-import { type DeviceSandboxRow, SWATCHES, swatchHex } from "@intentic/ui";
+import type { DeviceSandboxRow } from "@intentic/ui";
 import { waitFor } from "@intentic/testing/bun";
 import PrimeVue from "primevue/config";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { type App, computed, createApp, defineComponent, h, nextTick, type PropType, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import { hostedLane, hostedMachine, hostedPlanState, spentHours } from "../../../testing/hostedPlan";
-import { logoStyleImage, readLogoStyle } from "./logo/presets";
 
 // Stubs the sandbox's other surfaces (version, workspace tree, availability) so only the identity block mounts.
 const active = ref<SandboxSummary | undefined>(undefined);
@@ -256,68 +255,6 @@ it(`hands Full access the name and the logo, as the owner has them`, () => {
     const el = mount(sandboxRow({ tier: `maintainer` }));
     expect(titleButton(el)).not.toBeNull();
     expect(logoTile(el)).not.toBeNull();
-});
-
-// The colour is a circle beside the name, and the press that opens its swatches (logo/SandboxColorValue.vue).
-const colorValue = (el: HTMLElement): HTMLElement | null => el.querySelector<HTMLElement>(`[data-setting="sandbox-color"]`);
-const openSwatches = async (el: HTMLElement): Promise<HTMLElement> => {
-    const press = colorValue(el)!.querySelector<HTMLButtonElement>(`button`)!;
-    // jsdom lays nothing out, and the anchored panel closes off an anchor with no box (AnchoredOverlay.vue): this one
-    // is given the size it has on a page.
-    press.getBoundingClientRect = () => new DOMRect(0, 0, 80, 24);
-    press.click();
-    await waitFor(() => expect(document.querySelector(`[data-sandbox-color-editor]`)).not.toBeNull());
-    return document.querySelector<HTMLElement>(`[data-sandbox-color-editor]`)!;
-};
-const swatch = (editor: HTMLElement, label: string): HTMLButtonElement => editor.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-const unpicked = (editor: HTMLElement): HTMLButtonElement => editor.querySelector<HTMLButtonElement>(`button[aria-checked="false"]`)!;
-
-it(`shows the sandbox's colour beside its name before anyone has chosen one, and saves a swatch's press on its own`, async () => {
-    const el = mount(sandboxRow({ id: `s1` }));
-    // The circle says nothing on the page; whoever cannot see it is told what it is and which colour it wears.
-    expect(colorValue(el)!.querySelector(`button`)!.getAttribute(`aria-label`)).toMatch(/^Sandbox color: \w+$/u);
-    const editor = await openSwatches(el);
-    expect(editor.querySelectorAll(`button[aria-checked="true"]`)).toHaveLength(1);
-    unpicked(editor).click();
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    expect(update.mock.calls[0]?.[0]).toBe(`s1`);
-    // The colour alone: no logo to redraw here, and the name is not this value's.
-    expect(update.mock.calls[0]?.[1]).toEqual({ color: expect.stringMatching(/^#[0-9a-f]{6}$/u) });
-});
-
-it(`wears the colour just pressed while the platform answers, and keeps the swatches open to try another`, async () => {
-    update.mockReturnValueOnce(new Promise(() => undefined));
-    const el = mount(sandboxRow());
-    const editor = await openSwatches(el);
-    swatch(editor, `Clay`).click();
-    await waitFor(() => expect(colorValue(el)!.querySelector(`button`)!.getAttribute(`aria-label`)).toBe(`Sandbox color: Clay`));
-    expect(swatch(editor, `Clay`).getAttribute(`aria-checked`)).toBe(`true`);
-    expect(document.querySelector(`[data-sandbox-color-editor]`)).not.toBeNull();
-});
-
-it(`redraws a preset logo in the colour just picked, in the same write, so the sandbox wears one colour`, async () => {
-    const clay = swatchHex(SWATCHES.find((entry) => entry.key === `clay`)!);
-    const el = mount(sandboxRow({ image: logoStyleImage({ icon: `moon`, color: `#e07400` }) }));
-    swatch(await openSwatches(el), `Clay`).click();
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    const sent = update.mock.calls[0]![1];
-    expect(sent.color).toBe(clay);
-    expect(readLogoStyle(sent.image)).toEqual({ icon: `moon`, color: clay });
-});
-
-it(`leaves an uploaded logo as it is when the colour changes`, async () => {
-    const el = mount(sandboxRow({ image: `data:image/webp;base64,OLD` }));
-    // Any swatch but the one already worn, which is derived from the id and would save nothing.
-    unpicked(await openSwatches(el)).click();
-    await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
-    expect(update.mock.calls[0]?.[1]).not.toHaveProperty(`image`);
-});
-
-it(`shows a member the colour they see on the rail, with nothing to press`, () => {
-    const el = mount(sandboxRow({ tier: `collaborator` }));
-    expect(colorValue(el)).not.toBeNull();
-    expect(colorValue(el)!.querySelector(`[role="img"]`)!.getAttribute(`aria-label`)).toMatch(/^Sandbox color: \w+$/u);
-    expect(colorValue(el)!.querySelector(`button`)).toBeNull();
 });
 
 it(`opens a picked picture in the cropper and saves what it frames`, async () => {

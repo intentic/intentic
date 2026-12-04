@@ -323,7 +323,7 @@ export const SandboxSummarySchema = z.object({
     name: z.string(),
     image: z.string().nullable(),
     // The owner's pick of the sandbox's colour (2026-11-24), null until one is made; absent from a platform from before,
-    // which reads the same. The editor derives one when there is none (web sandboxColor.ts).
+    // which reads the same. The editor no longer reads or writes it (2026-12-04); kept until the column is dropped.
     color: z.string().nullable().optional(),
     daemonUrl: z.string().nullable(),
     lastSeenAt: z.string().nullable(),

@@ -45,11 +45,9 @@ import SandboxStorageCard from "./storage/SandboxStorageCard.vue";
 import { diskPressing } from "./storage/diskPressureView";
 import { useDiskPressure } from "./storage/useDiskPressure";
 import SandboxUpdateCard from "./version/SandboxUpdateCard.vue";
-import SandboxColorValue from "./logo/SandboxColorValue.vue";
 import SandboxLogoCropDialog from "./logo/SandboxLogoCropDialog.vue";
 import SandboxLogoStyleDialog from "./logo/SandboxLogoStyleDialog.vue";
 import { loadPicture, type Picture } from "./logo/logoCrop";
-import { sandboxColor } from "./logo/sandboxColor";
 import { useT } from "@intentic/ui/i18n";
 import { askRemoveSandbox } from "../../../models/sandbox/removeSandbox";
 
@@ -260,19 +258,18 @@ const askRemove = (): void => {
     }
 };
 
-// The dialog keeps the sandbox it opened for, even if the active sandbox changes during the edit. Its colour is the
-// sandbox's, so saving a styled logo recolours the sandbox in the same write.
-const saveStyledLogo = async ({ image, color }: { image: string; color: string }): Promise<void> => {
+// The dialog keeps the sandbox it opened for, even if the active sandbox changes during the edit.
+const saveStyledLogo = async (image: string): Promise<void> => {
     const target = stylingSandbox.value;
     if (target !== undefined) {
-        await sandbox.update(target.id, { image, color });
+        await sandbox.update(target.id, { image });
     }
 };
 </script>
 
 <template>
     <div class="@container flex flex-col gap-6">
-        <!-- Identity: logo, name and colour (owner and Full access edit them), self-reported image/version/URL. -->
+        <!-- Identity: logo and name (owner and Full access edit them), self-reported image/version/URL. -->
         <Card data-setting="overview-name" class="flex flex-col gap-4">
             <!-- WHO IT IS, as one block: the logo, the name and its colour, each the press that changes it. What it runs
                  (the image, the version) stands at the far end with room, and under the name, on the name's own edge,
@@ -347,7 +344,6 @@ const saveStyledLogo = async ({ image, color }: { image: string; color: string }
                         v-if="stylingSandbox"
                         :name="stylingSandbox.name"
                         :image="stylingSandbox.image"
-                        :color="sandboxColor(stylingSandbox)"
                         :write="saveStyledLogo"
                         @close="stylingSandbox = undefined"
                     />
@@ -371,8 +367,6 @@ const saveStyledLogo = async ({ image, color }: { image: string; color: string }
                                 failure="Couldn't save the sandbox's name."
                             />
                         </h2>
-                        <!-- Its colour, beside the name it belongs to: a circle and nothing more. -->
-                        <SandboxColorValue :editable="canEditIdentity" />
                         <StatusBadge
                             v-if="showAvailabilityBadge"
                             class="shrink-0"

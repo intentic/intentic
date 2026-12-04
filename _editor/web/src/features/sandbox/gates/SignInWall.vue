@@ -16,7 +16,6 @@ import { desktopVersion } from "../../../app/environments/desktop";
 import { useT } from "@intentic/ui/i18n";
 import { ADD_SANDBOX_HOME_PATH } from "../../../models/sandbox/addSandbox";
 import { finishOnHome } from "../../../models/sandbox/finishOnHome";
-import { sandboxColor } from "../overview/logo/sandboxColor";
 
 // The sign-in overlay, in its three states. CHOOSE: useGoogleIdentity raised `needsSignIn`, so Google's button is
 // up, and a passkey is offered beside it when the daemon has one for this origin. An account that signs in by email has
@@ -73,19 +72,6 @@ const opening = computed(() => {
 const heading = computed(() => opening.value?.name ?? t(`sandbox.signInWall.signInToReach`));
 // The heading is a name alone; a screen reader hears what the dialog asks.
 const dialogName = computed(() => (opening.value === undefined ? heading.value : t(`sandbox.signInWall.signInTo`, { name: opening.value.name })));
-// Its own colour (sandboxColor.ts), the one its rail wears once it opens; mixed toward the theme's card and ink, as the
-// rail's sandbox circles are, so it reads in light and dark alike. A picture brings its own colour and sits on the card.
-const hue = computed(() => (opening.value === undefined ? undefined : sandboxColor(opening.value)));
-const tile = computed<Record<string, string> | undefined>(() => {
-    const color = hue.value;
-    if (color === undefined || (opening.value?.image ?? null) !== null) {
-        return undefined;
-    }
-    return { backgroundColor: `color-mix(in oklab, ${color} 30%, var(--color-card))`, color: `color-mix(in oklab, ${color} 70%, var(--color-content))` };
-});
-const wash = computed(() =>
-    hue.value === undefined ? undefined : { background: `radial-gradient(100% 100% at 50% 0%, color-mix(in oklab, ${hue.value} 26%, transparent), transparent 70%)` },
-);
 
 const busy = ref(false);
 const notice = ref<NoticeModel | undefined>(undefined);
@@ -291,9 +277,6 @@ const backToSetup = async (): Promise<void> => {
             aria-modal="true"
             :aria-label="dialogName"
         >
-            <!-- The sandbox's own colour, washed down from the top edge: this card is its door. -->
-            <div v-if="wash" class="pointer-events-none absolute inset-x-0 top-0 h-36" :style="wash" aria-hidden="true"></div>
-
             <div class="relative flex flex-col items-center text-center">
                 <!-- Who is opening what, and the state between them: you, a lock (or a key, or the browser), the sandbox. -->
                 <div class="flex items-center" aria-hidden="true" data-testid="sign-in-emblem">
@@ -310,17 +293,9 @@ const backToSetup = async (): Promise<void> => {
                     <span class="w-5 border-t-2 border-dotted border-line-strong"></span>
                     <span
                         class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl"
-                        :class="opening?.image ? `border border-line bg-card` : opening ? `` : `bg-overlay`"
-                        :style="tile"
+                        :class="opening?.image ? `border border-line bg-card` : `bg-overlay`"
                     >
-                        <!-- `color: inherit` inline, over the logo's own muted ink, so a monogram wears the tile's tint. -->
-                        <SandboxLogo
-                            :size="44"
-                            :image="opening?.image ?? null"
-                            :name="opening?.name"
-                            class="[&_span]:text-inherit"
-                            :style="opening && !opening.image ? { color: `inherit` } : undefined"
-                        />
+                        <SandboxLogo :size="44" :image="opening?.image ?? null" :name="opening?.name" />
                     </span>
                 </div>
 

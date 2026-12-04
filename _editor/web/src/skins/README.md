@@ -42,8 +42,7 @@ flowchart LR
   Until 2026-12-03 Sanctum was carved stone with a gold rule round every panel.
 - Sanctum's accent is its gold. It restates the whole `--color-primary-*` ramp, with 500 as the house gold and
   300 as the bright gold, so every selection, tab, check, toggle, focus ring and the Send button share that one
-  metal (the rule is "One signal colour" in [../../../ui/README.md](../../../ui/README.md)). The open sandbox's
-  colour tints its rail's stone (`sandboxColor.css`), as it does the rail in every look.
+  metal (the rule is "One signal colour" in [../../../ui/README.md](../../../ui/README.md)).
 - Silver is smoked glass in a misty room, in neutral greys. The room is `valley-ground.avif`, the valley blurred past
   recognition (`wallpaper:art` makes it). The canvas, the rail, the panes and the raised surfaces (composer, dialogs,
   menus) each paint that same ground, fixed to the window, under a near-opaque veil of their own tone. Only 3–5% of
