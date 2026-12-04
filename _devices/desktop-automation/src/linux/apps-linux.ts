@@ -16,6 +16,28 @@ const CLIP_INSTALL_WAYLAND = "sudo apt install wl-clipboard";
 
 const swayRunning = (): boolean => environment()["SWAYSOCK"] !== undefined || environment()["I3SOCK"] !== undefined;
 
+const waylandDesktop = (): "GNOME" | "KDE" | undefined => {
+    const named = (environment()["XDG_CURRENT_DESKTOP"] ?? "").toUpperCase();
+    return named.includes("GNOME") ? "GNOME" : named.includes("KDE") ? "KDE" : undefined;
+};
+
+/* (2026-12-04) GNOME Shell answers a window list only to its own extensions (org.gnome.Shell.Eval has been closed
+   since GNOME 41), and Intentic installs none into the person's desktop; KWin answers only to a KWin script. So each
+   says which it is and what to do instead, rather than a generic refusal that reads as a fault. */
+const noWindowList = (): string => {
+    const named = waylandDesktop();
+    if (named === "GNOME") {
+        return "GNOME on Wayland gives no program a list of its windows: only a GNOME Shell extension could read one, and Intentic installs none. Take a screenshot to see what is open; to bring a window forward, click it, or press super and click it in the overview.";
+    }
+    if (named === "KDE") {
+        return "KDE Plasma on Wayland gives a window list only to KWin scripts, which this agent does not run. Take a screenshot to see what is open; to bring a window forward, click it, or its entry in the task bar.";
+    }
+    return "This Wayland session does not let a program list other windows: the compositor refuses it by design, and only sway offers an IPC this agent reads. Take a screenshot to see what is open, or sign in to an Xorg session for full window control.";
+};
+
+const noWindowFocus = (): string =>
+    `${waylandDesktop() === undefined ? "This Wayland session" : `${waylandDesktop()} on Wayland`} does not let a program focus another window. Click the window with the pointer instead, or sign in to an Xorg session.`;
+
 // A window id as each lister spells it, checked before it reaches a command (parse.ts `isWindowId`). swaymsg reads its
 // arguments as sway commands, where `;` or `,` starts another one and `exec` runs a program, so a sway container id is
 // decimal digits and nothing more; an X window id is wmctrl's hex or xdotool's decimal.
@@ -35,9 +57,7 @@ export const linuxApps = {
             if (swayRunning() && (await has("swaymsg"))) {
                 return parseSwayTree(await run("swaymsg", ["-t", "get_tree"]));
             }
-            throw new DesktopError(
-                "This Wayland session does not let a program list other windows: the compositor refuses it by design, and only sway/Hyprland offer an IPC that answers. Use a screenshot to see what is open, or log in to an X11 session for full window control.",
-            );
+            throw new DesktopError(noWindowList());
         }
         // The active window first, so `focused` can be filled in: wmctrl does not report it.
         // allow(silent-catch): no window holding the focus (an empty desktop) leaves `focused` unset, not the list unread
@@ -54,9 +74,7 @@ export const linuxApps = {
                 await run("swaymsg", [`[con_id=${checkedId(id, SWAY_CONTAINER)}]`, "focus"]);
                 return;
             }
-            throw new DesktopError(
-                "This Wayland session does not let a program focus another window. Click it with the pointer instead, or use an X11 session.",
-            );
+            throw new DesktopError(noWindowFocus());
         }
         // windowactivate, not windowfocus: it also raises the window and switches desktop, matching "bring it up".
         await run("xdotool", ["windowactivate", "--sync", checkedId(id, X_WINDOW)], XDOTOOL_INSTALL);
@@ -90,11 +108,54 @@ export const linuxApps = {
         const [command, args, install] = isWayland()
             ? (["wl-copy", [], CLIP_INSTALL_WAYLAND] as const)
             : (["xclip", ["-selection", "clipboard"], CLIP_INSTALL_X11] as const);
-        await new Promise<void>((resolvePromise, reject) => {
-            const child = spawn(command, [...args], { stdio: ["pipe", "ignore", "ignore"], env: environment() });
-            child.once("error", (error) => reject(new DesktopError(`Could not set the clipboard with "${command}": ${error.message}`, install)));
-            child.once("close", () => resolvePromise());
-            child.stdin.end(text);
-        });
+        await setClipboard(command, args, install, text);
     },
 };
+
+// How long a clipboard tool may take to read the text and hand the selection to its background copy.
+const CLIPBOARD_TIMEOUT_MS = 5_000;
+
+/* (2026-12-04) The clipboard tools read the text, then leave a copy of themselves running to serve it, and exit: their
+   exit status is the answer, which was not read, so a wl-copy that could not reach the compositor reported the
+   clipboard set. That background copy keeps stderr open, so the answer is the exit, not the streams closing; what a
+   failing tool said is waited for briefly, since it can arrive after its exit. */
+const setClipboard = (command: string, args: readonly string[], install: string, text: string): Promise<void> =>
+    new Promise<void>((resolvePromise, reject) => {
+        const child = spawn(command, [...args], { stdio: ["pipe", "ignore", "pipe"], env: environment() });
+        let said = "";
+        child.stderr.on("data", (chunk: Buffer) => {
+            said += chunk.toString();
+        });
+        const timer = setTimeout(() => {
+            child.kill();
+            reject(new DesktopError(`"${command}" did not finish setting the clipboard within ${CLIPBOARD_TIMEOUT_MS / 1_000}s, so it was stopped.`));
+        }, CLIPBOARD_TIMEOUT_MS);
+        child.once("error", (error: NodeJS.ErrnoException) => {
+            clearTimeout(timer);
+            reject(
+                error.code === "ENOENT"
+                    ? new DesktopError(`This device has no "${command}" to set the clipboard with.`, install)
+                    : new DesktopError(`Could not set the clipboard with "${command}": ${error.message}`),
+            );
+        });
+        child.once("exit", (code, signal) => {
+            clearTimeout(timer);
+            if (code === 0) {
+                child.stderr.destroy();
+                resolvePromise();
+                return;
+            }
+            const fail = (): void => {
+                const ended = code === null ? `ended by ${signal ?? "a signal"}` : `exit ${code}`;
+                reject(new DesktopError(`"${command}" could not set the clipboard: ${said.trim() === "" ? ended : said.trim()}`));
+            };
+            const late = setTimeout(fail, 200);
+            child.stderr.once("close", () => {
+                clearTimeout(late);
+                fail();
+            });
+        });
+        // A tool that died before reading answers EPIPE here; its exit says why.
+        child.stdin.on("error", () => undefined);
+        child.stdin.end(text);
+    });

@@ -21,10 +21,10 @@ import { t } from "../i18n.js";
 import ItemTile from "./ItemTile.vue";
 import PasswordPlaces from "./PasswordPlaces.vue";
 import PasswordValuePopover from "./PasswordValuePopover.vue";
-import type { AccessLevel, ActivityLine, PasswordItem, PasswordPatch, PasswordsPort, PasswordVersion, SandboxRef } from "./port.js";
+import type { AccessLevel, ActivityLine, PasswordItem, PasswordPatch, PasswordsPort, PasswordVersion, SandboxRef, VaultPlatform } from "./port.js";
 import { accessHelp, activitySentence, originLabel, savedLine } from "./words.js";
 
-const { item, port, sandboxes, now, undoable = false } = defineProps<{
+const { item, port, sandboxes, now, undoable = false, platform } = defineProps<{
     item: PasswordItem;
     port: PasswordsPort;
     /** The sandboxes linked to this computer, offered access whether or not they have it yet. */
@@ -34,6 +34,8 @@ const { item, port, sandboxes, now, undoable = false } = defineProps<{
     alone?: boolean;
     /** The vault keeps Recently deleted: Delete asks nothing, and the toast's Undo puts it back. */
     undoable?: boolean;
+    /** The computer's system (port.ts VaultPlatform), which names a program in "Works on"'s hint. */
+    platform?: VaultPlatform | undefined;
 }>();
 const emit = defineEmits<{ back: []; changed: []; removed: [name: string, title: string] }>();
 
@@ -332,7 +334,7 @@ const fieldLabel = computed(() => (item.kind === `text` ? t(`app.detail.text`) :
             </div>
             <div class="flex flex-col gap-2 px-4 py-3">
                 <span class="text-2xs text-subtle">{{ t(`app.detail.worksOn`) }}</span>
-                <PasswordPlaces :origins="item.origins" :busy="waiting === `origins`" @change="setPlaces" />
+                <PasswordPlaces :origins="item.origins" :busy="waiting === `origins`" :platform="platform" @change="setPlaces" />
                 <span v-if="item.unverified" class="text-xs text-subtle">{{ t(`app.detail.unverified`) }}</span>
                 <p v-if="waiting === `origins`" class="flex items-center gap-1.5 text-2xs text-info" role="status"><Icon name="spinner" spin />{{ t(`app.confirmHere`) }}</p>
             </div>

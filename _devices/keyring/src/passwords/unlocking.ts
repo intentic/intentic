@@ -4,7 +4,7 @@ import { unseal } from "@intentic/sandbox-contract/keyring-seal";
 import { MASTER_PASSWORD_MIN } from "../protocol.js";
 import { MASTER_PASSWORD_PURPOSE } from "../seal.js";
 import { looksLikeRecoveryKey } from "../service/recovery.js";
-import type { HelloOpener } from "../consent/consent.js";
+import type { HelloDriver, HelloOpener } from "../consent/consent.js";
 import {
     hasMasterPassword,
     helloChallenge,
@@ -32,6 +32,9 @@ import { type Answer, type KeyringDeps, NOT_SET_UP, refuse, type VaultAccess } f
 // Each asks the person by the way the vault opens now, so adding a way in takes a way in the person already has.
 
 const MASTER_PASSWORD_MAX = 1024;
+
+/** What answers before the passphrase is asked for, as a prompt says it: Windows Hello only where there is a Hello to ask. */
+const ownCheck = (hello: HelloDriver | undefined): string => (hello === undefined ? "your computer's own check" : "Windows Hello or your computer's own check");
 
 /** Why a chosen passphrase cannot be kept, or undefined when it can: what setup and set-master-password both check. */
 export const passphraseProblem = (passphrase: string): string | undefined => {
@@ -195,7 +198,7 @@ export class Unlocking {
         const had = hasMasterPassword(file.wraps);
         const opened = await this.vault.open(file, {
             title: had ? "Change your passphrase?" : "Set a passphrase for Passwords?",
-            message: "Passwords will ask for it whenever Windows Hello or your computer's own check can't answer. Your recovery key keeps working as the backup, for the day you forget it.",
+            message: `Passwords will ask for it whenever ${ownCheck(this.vault.deps.consent.hello)} can't answer. Your recovery key keeps working as the backup, for the day you forget it.`,
             person: true,
         });
         if ("ok" in opened) {
@@ -229,7 +232,7 @@ export class Unlocking {
         }
         const opened = await this.vault.open(file, {
             title: "Remove your passphrase?",
-            message: "Passwords will ask for your recovery key instead wherever Windows Hello or your computer's own check can't answer.",
+            message: `Passwords will ask for your recovery key instead wherever ${ownCheck(this.vault.deps.consent.hello)} can't answer.`,
             person: true,
         });
         if ("ok" in opened) {

@@ -1,8 +1,15 @@
 # Tauri's built-in template, with the %U field code its Exec line omits — without one the OS starts this app
 # with no arguments and the intentic:// link it was chosen for is gone (see ../README.md, "The link surface").
-# %U rather than %u: the same code carries the files and folders "Open with Intentic" hands over (src/local.rs),
-# as paths or file:// URIs. inode/directory offers the app for folders; tauri.conf.json's fileAssociations
-# supply the document types, each as an alternate to whatever the desktop already opens it with.
+# %U rather than %u: the same code carries the files and folders a person opens with Intentic (src/local.rs),
+# as paths or file:// URIs.
+# MimeType names the link scheme alone (2026-12-04). Any type listed here is a type the desktop may open with
+# Intentic by itself: where no mimeapps.list names a default, GLib takes an app listing the exact type over a
+# parent type's default (Intentic over Text Editor for .md) and, among apps listing it, the first desktop id in
+# byte order, which Intentic.desktop's capital I wins over Nautilus for folders and Text Editor for text. KDE also
+# ranks an exact type first, and its InitialPreference only orders apps that list the same type. Neither can offer
+# an app without making it a default. So tauri.conf.json's fileAssociations (Windows' "Open with") and the
+# template's mime_type value built from them stay out of this file, and Intentic is under "Other Apps" in Files'
+# "Open With…" and in KDE's application list, a default only where the person makes it one.
 # A custom template REPLACES the built-in one, so every other field here has to stay verbatim.
 [Desktop Entry]
 Categories={{categories}}
@@ -15,6 +22,4 @@ Icon={{icon}}
 Name={{name}}
 Terminal=false
 Type=Application
-{{#if mime_type}}
-MimeType={{mime_type}};inode/directory;
-{{/if}}
+MimeType=x-scheme-handler/intentic;

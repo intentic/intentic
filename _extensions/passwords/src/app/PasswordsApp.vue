@@ -2,7 +2,7 @@
 <script setup lang="ts">
 import { Button, ConfirmDialog, Icon, messageOr, Modal, Notice, SearchBar, SegmentedControl, SplitView, ui, useNarrow, useNow } from "@intentic/extension-ui";
 import { formatClock } from "@intentic/extension-ui/format";
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import { t } from "../i18n.js";
 import FirstRun from "./FirstRun.vue";
 import { filterKey, filterOf, indexCounts, recentlySaved, visibleItems } from "./model.js";
@@ -10,7 +10,7 @@ import PasswordDetail from "./PasswordDetail.vue";
 import PasswordEditor from "./PasswordEditor.vue";
 import PasswordIndex from "./PasswordIndex.vue";
 import PasswordList from "./PasswordList.vue";
-import type { PasswordsPort, SandboxRef } from "./port.js";
+import type { PasswordsPort, SandboxRef, VaultStatus } from "./port.js";
 import type { PasswordsSelection } from "./selection.js";
 import RemovedView from "./RemovedView.vue";
 import RequestsView from "./RequestsView.vue";
@@ -178,17 +178,23 @@ const startOver = async (): Promise<void> => {
     }
 };
 
-/* FIRST RUN: shown while the vault is not set up, and kept through its later steps after it is. */
+/* FIRST RUN: shown while the vault is not set up, and kept through its later steps after it is, with the status it began
+   from: once the vault is on, the status reads ready, and the recovery key's words still turn on whether this computer
+   offered Windows Hello. Without it, the recovery step on Linux said "Windows Hello is reset" (2026-12-04, Ubuntu 24.04). */
 const firstRun = ref(false);
+const firstStatus = shallowRef<Extract<VaultStatus, { kind: `not-set-up` }> | undefined>(undefined);
 watch(
     status,
     (next) => {
         if (next?.kind === `not-set-up`) {
             firstRun.value = true;
+            firstStatus.value = next;
         }
     },
     { immediate: true },
 );
+// The computer's system, which Settings and a "Works on" hint word themselves for (port.ts VaultPlatform).
+const platform = computed(() => ready.value?.platform ?? firstStatus.value?.platform);
 const finishFirstRun = async (): Promise<void> => {
     firstRun.value = false;
     await state.load();
@@ -271,7 +277,7 @@ watch(item, async (found) => {
         <FirstRun
             v-else-if="firstRun || status.kind === `not-set-up`"
             :port="port"
-            :status="status.kind === `not-set-up` ? status : undefined"
+            :status="status.kind === `not-set-up` ? status : firstStatus"
             @done="finishFirstRun()"
         />
 
@@ -353,6 +359,7 @@ watch(item, async (found) => {
                     v-if="onSettings && ready"
                     :port="port"
                     :unlock="ready.unlock"
+                    :platform="platform"
                     :hello-addable="ready.helloAddable === true"
                     :master-password="ready.masterPassword"
                     :keyring-update="ready.keyringUpdate"
@@ -375,6 +382,7 @@ watch(item, async (found) => {
                             :now="now"
                             :alone="narrow"
                             :undoable="undoable"
+                            :platform="platform"
                             @back="detailOpen = false"
                             @changed="state.load()"
                             @removed="removedOne"
@@ -386,7 +394,7 @@ watch(item, async (found) => {
         </SplitView>
 
         <Modal v-model:open="creating" size="md" :header="t(`app.edit.newTitle`)" :description="t(`app.edit.newDescription`)">
-            <PasswordEditor v-if="creating" :port="port" @saved="saved" @cancel="creating = false" />
+            <PasswordEditor v-if="creating" :port="port" :platform="platform" @saved="saved" @cancel="creating = false" />
         </Modal>
 
         <ConfirmDialog

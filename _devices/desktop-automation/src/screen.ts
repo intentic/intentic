@@ -47,7 +47,6 @@ const grabbers = (out: string, region?: Rect): Grabber[] => {
     if (process.platform === "win32") {
         return [{ command: "powershell.exe", args: () => ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_CAPTURE(out, region)], install: "" }];
     }
-    // Wayland tools first when the session is Wayland; an X11 tool captures a black or empty frame under it.
     const waylandTools: Grabber[] = [
         { command: "grim", args: (path) => [path], install: "sudo apt install grim  (or your distro's package)" },
         { command: "gnome-screenshot", args: (path) => ["-f", path], install: "sudo apt install gnome-screenshot" },
@@ -70,7 +69,9 @@ const grabbers = (out: string, region?: Rect): Grabber[] => {
         },
         { command: "gnome-screenshot", args: (path) => ["-f", path], install: "sudo apt install gnome-screenshot" },
     ];
-    return isWayland() ? [...waylandTools, ...x11Tools] : [...x11Tools, ...waylandTools];
+    // Under Wayland an X11 tool reaches only XWayland, and hands back a black frame with a clean exit (2026-12-04), so
+    // it is no fallback there.
+    return isWayland() ? waylandTools : [...x11Tools, ...waylandTools];
 };
 
 // A grabber that is not installed, as `attempt` says it; every other failure is carried as what the tool said.
@@ -90,6 +91,22 @@ const attempt = (command: string, args: readonly string[]): Promise<string | und
 
 export const hasGraphicalSession = (): boolean =>
     process.platform === "win32" || environment()["DISPLAY"] !== undefined || environment()["WAYLAND_DISPLAY"] !== undefined;
+
+/* THE SCREEN'S SIZE UNDER WAYLAND (2026-12-04), which no unprivileged program may ask the compositor for: it was read
+   off a whole screenshot every time, so every click on GNOME captured the screen once to map its point, and its
+   confirming look twice more. Every Linux capture is of the whole screen, so each one leaves its size here, and a size
+   read in the last half minute stands; past that, or for another display, the screen is captured again. */
+const SIZE_FRESH_MS = 30_000;
+let lastSize: { readonly display: string; readonly width: number; readonly height: number; readonly at: number } | undefined;
+
+const waylandDisplay = (): string => `${environment()["XDG_RUNTIME_DIR"] ?? ""}/${environment()["WAYLAND_DISPLAY"] ?? ""}`;
+
+const remember = (png: Buffer): Buffer => {
+    if (process.platform === "linux" && isWayland() && isPng(png)) {
+        lastSize = { display: waylandDisplay(), ...pngSize(png), at: Date.now() };
+    }
+    return png;
+};
 
 // Only Windows cuts `region` out while capturing; the Linux tools hand back the whole screen, which the caller cuts.
 export const capture = async (region?: Rect): Promise<Buffer> => {
@@ -120,7 +137,7 @@ export const capture = async (region?: Rect): Promise<Buffer> => {
             // allow(silent-catch): a grabber that wrote nothing is reported just below, with the others, in its own words
             const png = await readFile(out).catch(() => undefined);
             if (png !== undefined && png.length > 0) {
-                return png;
+                return remember(png);
             }
             failures.push(`${grabber.command}: exited cleanly without writing an image`);
         }
@@ -142,8 +159,10 @@ export const capture = async (region?: Rect): Promise<Buffer> => {
 
 // Reads width/height from the PNG IHDR at fixed offsets: the fallback when the OS cannot report geometry (Wayland
 // hides it from unprivileged clients).
+const isPng = (png: Buffer): boolean => png.length >= 24 && png.readUInt32BE(0) === 0x89504e47;
+
 export const pngSize = (png: Buffer): { width: number; height: number } => {
-    if (png.length < 24 || png.readUInt32BE(0) !== 0x89504e47) {
+    if (!isPng(png)) {
         throw new DesktopError("That is not a PNG, so its size cannot be read.");
     }
     return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
@@ -177,6 +196,10 @@ export const frame = async (): Promise<ScreenFrame> => {
         if (width !== undefined && height !== undefined && !Number.isNaN(width) && !Number.isNaN(height)) {
             return { width, height, origin: { x: 0, y: 0 } };
         }
+    }
+    const known = lastSize;
+    if (isWayland() && known !== undefined && known.display === waylandDisplay() && Date.now() - known.at < SIZE_FRESH_MS) {
+        return { width: known.width, height: known.height, origin: { x: 0, y: 0 } };
     }
     // Wayland, or X11 with a bad xdotool answer: the screenshot is the only honest source.
     return { ...pngSize(await capture()), origin: { x: 0, y: 0 } };

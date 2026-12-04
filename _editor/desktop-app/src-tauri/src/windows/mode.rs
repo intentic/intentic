@@ -75,7 +75,7 @@ pub fn apply_mode(app: &AppHandle, mode: Mode) {
         return;
     }
     if let Some(window) = app.get_webview_window(CONFIRM_CLOSE) {
-        let _ = window.set_background_color(Some(face_background(Some(mode))));
+        let _ = window.set_background_color(Some(super::close::card_background(Some(mode))));
         let _ = window.eval(mode_script(mode));
     }
 }

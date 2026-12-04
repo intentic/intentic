@@ -4,7 +4,6 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { errorMessage } from "@intentic/base/errors";
 import { plural } from "@intentic/base/format";
 import { autostart, claimPidFile, holdPidFile, type Log, type PidRecord, releasePidFile, stopProcess } from "@intentic/local-agent";
-import type { PeerLink } from "@intentic/sandbox-contract/peer-dial";
 import { beginTrial, type Trial } from "../agent-trial.js";
 import { MACHINE_AUTOSTART } from "../autostart/autostart.js";
 import { baseDir, memoryLogPath, runLogPath, runPidPath } from "../config.js";
@@ -12,8 +11,8 @@ import { startAutoBackup } from "../device/sandbox-rounds/auto-backup.js";
 import { startAutoPrepare } from "../device/sandbox-rounds/auto-prepare.js";
 import { startEngineDiskWatch } from "../device/sandbox-rounds/engine-disk.js";
 import { enableIcServe } from "../device/tools/ic-serve/ic-serve.js";
-import { type HostLink, LINK_STAMP_MS, type LinkReading, linkStatePath, readLinks, stampLinkStates } from "../device/config.js";
-import { connect, type MarkedLink, reachedOverLoopback } from "../device/connection.js";
+import { type HostLink, LINK_STAMP_MS, linkStatePath, readLinks, stampLinkStates } from "../device/config.js";
+import { connect, type DeviceLink, linkReading, reachedOverLoopback } from "../device/connection.js";
 import { hostedSlugs, keeperOn, startKeeper } from "../device/sandbox-rounds/keeper.js";
 import { startProbationWatch } from "../device/sandbox-rounds/probation-watch.js";
 import { startEgressFollower } from "../device/egress/follower.js";
@@ -208,7 +207,7 @@ const release = async (): Promise<void> => {
 
 interface Connection {
     readonly link: HostLink;
-    readonly peer: PeerLink;
+    readonly peer: DeviceLink;
 }
 
 // Same sandbox, same enrollment: a scope push rewrites the file without changing either, and must not redial.
@@ -218,7 +217,7 @@ const sameEnrollment = (a: HostLink, b: HostLink): boolean => a.id === b.id && a
 export const reconcileLinks = (
     connections: Map<string, Connection>,
     links: readonly HostLink[],
-    dial: (link: HostLink) => PeerLink,
+    dial: (link: HostLink) => DeviceLink,
     log: Log,
 ): void => {
     const wanted = new Map(links.map((link) => [link.sandboxUrl, link]));
@@ -248,23 +247,6 @@ export const redialSandbox = (connections: ReadonlyMap<string, Connection>, slug
             held.peer.retryNow();
         }
     }
-};
-
-// The socket's own state, and the platform's word that its sandbox is gone as device.json holds it now: the link's
-// connection writes that mark into the file (connection.ts), and only the file read this tick has it, not the link the
-// connection was dialled with.
-export const linkReading = (peer: Pick<PeerLink, "state" | "outage">, held: HostLink | undefined): LinkReading => {
-    const outage = peer.outage();
-    // SAFETY: a link device.json holds is a HostLink with, at most, the gone mark its connection wrote beside it.
-    const goneSince = (held as MarkedLink | undefined)?.goneSince;
-    let said: LinkReading = { state: peer.state() };
-    if (outage !== undefined) {
-        said = { ...said, outage };
-    }
-    if (goneSince !== undefined) {
-        said = { ...said, goneSince };
-    }
-    return said;
 };
 
 const stampLinks = async (connections: ReadonlyMap<string, Connection>, links: readonly HostLink[] | undefined): Promise<void> => {

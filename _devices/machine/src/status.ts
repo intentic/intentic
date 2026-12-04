@@ -23,7 +23,7 @@ import { readResidentPid } from "./resident/resident.js";
 import { type AgentMemory, latestMemoryReading, memoryLine } from "./resident/memory-log.js";
 import { readResident } from "./resident/supervision.js";
 import { registeredDistro } from "./environments/wsl.js";
-import { pairingKey, readState } from "./sync/config.js";
+import { pairingKey, pairingSlugs, readState } from "./sync/config.js";
 import { existingSyncSessions, runMutagen, syncSessionNames } from "./sync/mutagen.js";
 import { deviceReport, pairedMutagen } from "./sync/report.js";
 import { MACHINE_VERSION } from "./version.js";
@@ -60,34 +60,47 @@ export interface StatusLink {
     readonly id: string;
     readonly scopes: DeviceScopes;
     readonly state?: PeerLinkState;
+    // Since when the link has been waiting for its sandbox, asleep on this computer, to wake (connection.ts): no fault.
+    readonly asleepSince?: number;
 }
 
-// The device half of the summary. A count of LINKS is all this could ever say; a count of connected links is
-// what it can say once the agent stamps them, and the difference is a tray that read "2 sandboxes connected" on a
-// machine that had reached neither. An unknown count keeps the old sentence rather than inventing a worse one.
-const linksHalf = (links: number, connected: number | undefined): string | undefined => {
+const sandboxes = (count: number): string => `${count} sandbox${count === 1 ? "" : "es"}`;
+
+/* The device half of the summary. A count of LINKS is all this could ever say; a count of connected links is
+   what it can say once the agent stamps them, and the difference is a tray that read "2 sandboxes connected" on a
+   machine that had reached neither. An unknown count keeps the old sentence rather than inventing a worse one.
+   (2026-12-04) A link waiting for its sandbox to wake is counted apart, and not against the connected: a laptop whose
+   only sandbox the keeper had put to sleep read "0 of 1 sandbox connected" all night, which is the sentence of a fault. */
+const linksHalf = (links: number, connected: number | undefined, asleep = 0): string | undefined => {
     if (links === 0) {
         return undefined;
     }
-    const sandboxes = `sandbox${links === 1 ? "" : "es"}`;
-    return connected === undefined || connected === links ? `${links} ${sandboxes} connected` : `${connected} of ${links} ${sandboxes} connected`;
+    const awake = links - asleep;
+    if (connected === undefined || asleep === 0) {
+        return connected === undefined || connected === links ? `${sandboxes(links)} connected` : `${connected} of ${sandboxes(links)} connected`;
+    }
+    if (awake === 0) {
+        return `${sandboxes(asleep)} asleep`;
+    }
+    return connected === awake ? `${sandboxes(connected)} connected, ${asleep} asleep` : `${connected} of ${sandboxes(awake)} connected, ${asleep} asleep`;
 };
 
 // The sync half, counted by what each folder is doing (2026-10-25): a pairing whose file sync is held still (a swap's
 // quarter hour, an unreachable sandbox) or paused by its owner moves no files, and counting it under "syncing" put
 // "syncing 1 sandbox" on the tray of a machine that had moved nothing for as long as the hold lasted.
-const sandboxCount = (pairings: readonly DevicePairing[]): string => {
-    const count = new Set(pairings.map((pairing) => pairing.sandboxId)).size;
-    return `${count} sandbox${count === 1 ? "" : "es"}`;
-};
+const sandboxCount = (pairings: readonly DevicePairing[]): string => sandboxes(new Set(pairings.map((pairing) => pairing.sandboxId)).size);
 
-const syncHalves = (pairings: readonly DevicePairing[]): string[] => {
+// (2026-12-04) A folder of a sandbox asleep here (`asleep`, the slugs of the links waiting for one to wake) moves nothing
+// and is held by nothing a reader must act on: the links half already says the sandbox is asleep, so it is counted in
+// neither of the halves below, short of the owner's own pause, which stands whatever the sandbox is doing.
+const syncHalves = (pairings: readonly DevicePairing[], asleep: ReadonlySet<string> = new Set()): string[] => {
     const still = (pairing: DevicePairing): boolean => pairing.mode === "sync" && (pairing.paused === true || (pairing.heldBy?.length ?? 0) > 0);
     // The owner's own pause first, as holds.ts orders it; an agent older than `heldBy` only knew Mutagen's pause.
     const ownerPaused = (pairing: DevicePairing): boolean => pairing.heldBy?.[0] === "owner" || (pairing.heldBy === undefined && pairing.paused === true);
-    const moving = pairings.filter((pairing) => !still(pairing));
+    const sleeping = (pairing: DevicePairing): boolean => pairing.slug !== undefined && asleep.has(pairing.slug);
+    const moving = pairings.filter((pairing) => !still(pairing) && !sleeping(pairing));
     const paused = pairings.filter((pairing) => still(pairing) && ownerPaused(pairing));
-    const held = pairings.filter((pairing) => still(pairing) && !ownerPaused(pairing));
+    const held = pairings.filter((pairing) => still(pairing) && !ownerPaused(pairing) && !sleeping(pairing));
     return [
         ...(moving.length > 0 ? [`syncing ${sandboxCount(moving)}`] : []),
         ...(held.length > 0 ? [`file sync held for ${sandboxCount(held)}`] : []),
@@ -97,12 +110,20 @@ const syncHalves = (pairings: readonly DevicePairing[]): string[] => {
 
 // The one-line summary. Health first, since a stopped or stalled agent outranks any count, then the counts in
 // the cards' vocabulary, only for the halves in use.
-export const statusSummary = (running: number | undefined, links: number, sync: DeviceReport, now: number, connected?: number): string => {
+// `asleep` names the sandboxes whose links wait for them to wake, by every slug each is known under (config.ts `pairingSlugs`).
+export const statusSummary = (
+    running: number | undefined,
+    links: number,
+    sync: DeviceReport,
+    now: number,
+    connected?: number,
+    asleep: { readonly links: number; readonly slugs: ReadonlySet<string> } = { links: 0, slugs: new Set() },
+): string => {
     const working = links > 0 || sync.pairings.length > 0;
     if (!working) {
         return "nothing connected";
     }
-    const halves = [linksHalf(links, connected), ...syncHalves(sync.pairings)].filter((part) => part !== undefined);
+    const halves = [linksHalf(links, connected, asleep.links), ...syncHalves(sync.pairings, asleep.slugs)].filter((part) => part !== undefined);
     if (running === undefined) {
         return `NOT RUNNING · ${halves.join(" · ")}`;
     }
@@ -122,6 +143,21 @@ export const statusSummary = (running: number | undefined, links: number, sync: 
     return halves.join(" · ");
 };
 
+// One link as `status` reports it: the stamp's state and its wait for the sandbox to wake, each only when there is one.
+const statusLink = (link: Pick<StatusLink, "sandboxUrl" | "id" | "scopes">, state: PeerLinkState | undefined, asleepSince: number | undefined): StatusLink => {
+    let said: StatusLink = { sandboxUrl: link.sandboxUrl, id: link.id, scopes: link.scopes };
+    if (state !== undefined) {
+        said = { ...said, state };
+    }
+    if (asleepSince !== undefined) {
+        said = { ...said, asleepSince };
+    }
+    return said;
+};
+
+const deviceHalf = (links: readonly StatusLink[], pausedAt: Date | undefined): DeviceStatus["device"] =>
+    pausedAt === undefined ? { links } : { links, pausedAt: pausedAt.toISOString() };
+
 export const deviceStatus = async (mutagen: string | undefined): Promise<DeviceStatus> => {
     const [pid, links, sync, stamped, pausedAt, keyring, memory] = await Promise.all([
         readResidentPid(),
@@ -135,18 +171,19 @@ export const deviceStatus = async (mutagen: string | undefined): Promise<DeviceS
     /* A agent that is not running holds no sockets, so every link is closed and that needs no stamp to know;. */
     const states: readonly (PeerLinkState | undefined)[] = links.map((link) => (pid === undefined ? "closed" : stamped?.[link.sandboxUrl]?.state));
     const connected = states.every((state) => state !== undefined) ? states.filter((state) => state === "open").length : undefined;
+    // Only a running agent waits for anything, and only a link that is not open waits for its sandbox to wake.
+    const asleepSince = links.map((link, at) => (pid === undefined || states[at] === "open" ? undefined : stamped?.[link.sandboxUrl]?.asleepSince));
+    const sleeping = links.filter((_link, at) => asleepSince[at] !== undefined);
+    const asleep = { links: sleeping.length, slugs: new Set(sleeping.flatMap((link) => pairingSlugs(link.sandboxUrl))) };
     const answer: DeviceStatus = {
         version: MACHINE_VERSION,
         ...(pid === undefined ? {} : { running: pid }),
         // On the tray's one line too: it is the only place a person at this machine reads without asking.
-        summary: `${statusSummary(pid, links.length, sync, Date.now(), connected)}${pausedAt === undefined ? "" : " · mouse and keyboard paused"}`,
-        device: {
-            links: links.map((link, at) => {
-                const state = states[at];
-                return { sandboxUrl: link.sandboxUrl, id: link.id, scopes: link.scopes, ...(state === undefined ? {} : { state }) };
-            }),
-            ...(pausedAt === undefined ? {} : { pausedAt: pausedAt.toISOString() }),
-        },
+        summary: `${statusSummary(pid, links.length, sync, Date.now(), connected, asleep)}${pausedAt === undefined ? "" : " · mouse and keyboard paused"}`,
+        device: deviceHalf(
+            links.map((link, at) => statusLink(link, states[at], asleepSince[at])),
+            pausedAt,
+        ),
         sync,
         keyring: keyringStatusLine(keyring),
     };
@@ -342,6 +379,10 @@ export const placeLine = (distro: string | undefined, supervisor: string | undef
 /* ONE LINK'S ROW, and the word in it that was not earned. The grant beside it is the cached one, said as such: the
    sandbox's card is the source of truth, and saying so stops a stale row here from being read as current. */
 export const linkItem = (link: StatusLink): Item => {
+    // Waiting for its sandbox to wake is not a link that is down: nothing is wrong, and nothing is for the reader to do.
+    if (link.asleepSince !== undefined && link.state !== "open") {
+        return { tone: "skip", name: link.sandboxUrl, meta: `its sandbox is asleep on this computer; connects as ${link.id} when somebody opens it` };
+    }
     switch (link.state) {
         case "open":
             return { tone: "ok", name: link.sandboxUrl, meta: `connected as ${link.id}` };

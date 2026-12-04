@@ -6,6 +6,8 @@ import { waitFor, advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { DaemonBase } from "../daemon-base.js";
 import type { HostLink } from "./config.js";
 import {
+    ASLEEP_LOOK_MS,
+    ASLEEP_REDIAL_MS,
     connect,
     DEVICE_LONG_OUTAGE_MS,
     type Dial,
@@ -385,5 +387,87 @@ describe(`a link whose sandbox is gone`, () => {
         await connection.done;
         expect(forgotten).toEqual([PUBLIC]);
         expect(sockets).toHaveLength(0);
+    });
+});
+
+// (2026-12-04) A LINK TO A SANDBOX ASLEEP ON THIS COMPUTER WAITS FOR IT TO WAKE. The edge answers a sleeping sandbox with
+// the same 502 as one that is down, so a laptop's link dialled its sleeping sandbox all night and the tray read "0 of 1
+// sandbox connected". The keeper knows which sleep; the link reads that, dials nothing meanwhile, and dials at its wake.
+describe(`a link whose sandbox is asleep on this computer`, () => {
+    const asleepLines = (said: readonly string[]): string[] => said.filter((line) => line.includes(`is asleep on this computer`));
+
+    test(`dials nothing while it sleeps, says so once, and dials the moment the keeper says it is starting`, async () => {
+        jest.useFakeTimers();
+        const { dial, sockets } = dialing([]);
+        let asleep = true;
+        const said: string[] = [];
+        const connection = connect(link, `1.0.0`, (line) => void said.push(line), { ...dial, asleep: () => asleep, gone: async () => false });
+
+        await advanceTimersByTimeAsync(10 * 60_000);
+        expect(sockets).toHaveLength(0);
+        expect(asleepLines(said)).toEqual([`${PUBLIC}: its sandbox is asleep on this computer, so this link stops dialling it and connects again as soon as it wakes.`]);
+        expect(connection.asleepSince()).toEqual(expect.any(Number));
+
+        // The wake round reads the start: the keeper forgets the sleep, then pokes the link (resident.ts redialSandbox).
+        asleep = false;
+        connection.retryNow();
+        await waitFor(() => expect(sockets).toHaveLength(1));
+        expect(said).toContain(`${PUBLIC}: its sandbox is awake again, so this link dials it now.`);
+        expect(connection.asleepSince()).toBeUndefined();
+        sockets[0]?.opens();
+        expect(said.at(-1)).toBe(`${PUBLIC}: connected as "my-pc"`);
+
+        connection.stop();
+        await connection.done;
+    });
+
+    test(`dials within a look once the keeper no longer lists it asleep, with no poke`, async () => {
+        jest.useFakeTimers();
+        const { dial, sockets } = dialing([]);
+        let asleep = true;
+        const connection = connect(link, `1.0.0`, quiet, { ...dial, asleep: () => asleep });
+
+        await advanceTimersByTimeAsync(60_000);
+        expect(sockets).toHaveLength(0);
+        asleep = false;
+        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS + 100);
+        await waitFor(() => expect(sockets).toHaveLength(1));
+
+        connection.stop();
+        await connection.done;
+    });
+
+    // The keeper can miss a wake (switched off, or a second sleeper hiding the count's fall), so the link still dials now
+    // and then; that dial asks no edge probe first, and its failure is not news: the one line about the sleep stands.
+    test(`dials once per backstop while still taken for asleep, and writes nothing of that dial's failure`, async () => {
+        jest.useFakeTimers();
+        const { dial, sockets } = dialing([]);
+        let clock = 1_000;
+        let probes = 0;
+        const said: string[] = [];
+        const gone = async (): Promise<boolean> => {
+            probes += 1;
+            return false;
+        };
+        const connection = connect(link, `1.0.0`, (line) => void said.push(line), { ...dial, asleep: () => true, gone }, async () => undefined, undefined, undefined, () => clock);
+
+        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS * 3);
+        expect(sockets).toHaveLength(0);
+        clock += ASLEEP_REDIAL_MS;
+        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS + 100);
+        await waitFor(() => expect(sockets).toHaveLength(1));
+        sockets[0]?.drops(1002);
+        // Past the ladder's longest draw: the next attempt finds it still asleep, and waits again rather than dialling.
+        await advanceTimersByTimeAsync(PEER_LINK_BACKOFF.capMs + ASLEEP_LOOK_MS);
+        expect(sockets).toHaveLength(1);
+        expect(probes).toBe(0);
+        expect(asleepLines(said)).toHaveLength(1);
+        expect(said.filter((line) => line.includes(`disconnected`) || line.includes(`awake again`))).toEqual([]);
+
+        // Stopped while it waits (unlinked, or the agent leaving): it dials nothing, so it has no waking to say.
+        connection.stop();
+        await connection.done;
+        await advanceTimersByTimeAsync(ASLEEP_LOOK_MS);
+        expect(said.filter((line) => line.includes(`awake again`))).toEqual([]);
     });
 });

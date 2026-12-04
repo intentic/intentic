@@ -1,5 +1,19 @@
 import { existsSync } from "node:fs";
-import { askKeyring, type EntryPatch, inboxOf, KeyringSettingsPatchSchema, type KeyringClientOptions, keyringPaths, type KeyringRequest, MASTER_PASSWORD_MIN, sealForKeyring, sealMasterPassword } from "@intentic/keyring";
+import {
+    askKeyring,
+    type EntryPatch,
+    findFirefoxProfiles,
+    firefoxImportRows,
+    inboxOf,
+    KeyringSettingsPatchSchema,
+    type KeyringClientOptions,
+    keyringPaths,
+    type KeyringRequest,
+    MASTER_PASSWORD_MIN,
+    readFirefoxLogins,
+    sealForKeyring,
+    sealMasterPassword,
+} from "@intentic/keyring";
 import { seal, type SealRecipient } from "@intentic/sandbox-contract/keyring-seal";
 import { mergeRules, type OriginRules, rulesForOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { KEYRING_CAPTURE_BATCH_MAX, type KeyringCaptureItem, KeyringNeedAnswerSchema, KeyringOriginSchema, KeyringSecretNameSchema, type SealedBox } from "@intentic/sandbox-contract/schemas/keyring";
@@ -91,6 +105,8 @@ export interface SourceState {
     readonly detail?: string;
     // What `setup-source` does for it, in words, when it needs doing.
     readonly asks?: string;
+    // Set up, and still waiting on something only the person can do, in words: a fresh sign-in.
+    readonly pending?: string;
 }
 
 // Where the AT-SPI bus a Linux desktop exposes its password fields on lives, by distribution.
@@ -104,7 +120,9 @@ const sourceStates = async (remember: Record<Source, boolean>, phonesPaired: num
         browsers.browsers.length === 0
             ? { source: "browser", on: remember.browser, ready: false, available: false, why: "No Chrome, Chromium, Brave or Edge has been run here." }
             : { source: "browser", on: remember.browser, ready: browsers.ready.length > 0, available: desktop, detail: browsers.browsers.join(", "), asks: "Lets the Intentic extension reach Passwords in each browser found." };
-    const terminal: SourceState = { source: "terminal", on: remember.terminal, ready: askpass.installed && git.installed, available: true, asks: "Points ssh, sudo and git at Passwords for your user." };
+    const terminalBase: SourceState = { source: "terminal", on: remember.terminal, ready: askpass.installed && git.installed, available: true, asks: "Points ssh, sudo and git at Passwords for your user." };
+    // The desktop signed in now launches terminals with the environment it began with (askpass.ts).
+    const terminal: SourceState = askpass.nextSignIn === true ? { ...terminalBase, pending: "Sign out and back in for your terminals to use it." } : terminalBase;
     return [
         browser,
         terminal,
@@ -273,6 +291,56 @@ const importRows = verb("Import passwords from another manager's export (asks yo
     return imported;
 });
 
+// ---- Firefox, read straight from its profile (2026-12-04) ----
+
+// The profiles Firefox lists that hold saved logins: names, folders and counts, never a login.
+const firefoxProfiles = verb("Firefox profiles on this computer that hold saved passwords, and which needs its primary password", "Firefox was not looked for.", Empty, async () => {
+    return { ok: true as const, profiles: await findFirefoxProfiles() };
+});
+
+const ImportFirefoxSchema = z.object({ profile: z.string().min(1).max(4096), primaryPassword: z.string().min(1).max(1024).optional() }).strict();
+
+const FIREFOX = "Firefox";
+
+// Read here, as the person's own user, since the protected service cannot see a home folder. Each value is sealed to
+// the inbox key as soon as it is read, and the batch is taken in like a file's import: one yes for all of it. The
+// primary password, when the profile has one, came on stdin and goes no further than this process.
+const importFirefox = verb("Import the passwords saved in a Firefox profile (asks you once)", "Nothing was imported from Firefox.", ImportFirefoxSchema, async (request) => {
+    // Only a profile Firefox itself lists, so the folder the app sends back is one `firefox-profiles` named.
+    const profile = (await findFirefoxProfiles()).find((candidate) => candidate.path === request.profile);
+    if (profile === undefined) {
+        throw new KeyringCliError("unknown", "That Firefox profile is no longer on this computer, or holds no saved passwords.");
+    }
+    const read = await readFirefoxLogins(profile.path, request.primaryPassword);
+    if (!read.ok) {
+        if (read.code === "unreadable") {
+            throw new KeyringCliError("failed", read.reason);
+        }
+        throw new KeyringCliError("primary-password", read.wrong ? "That is not this Firefox profile's primary password." : "This Firefox profile is locked with a primary password. Enter it to import its passwords.");
+    }
+    const { rows, skipped } = firefoxImportRows(read.logins);
+    const taken = rows.slice(0, KEYRING_CAPTURE_BATCH_MAX);
+    const left = read.skipped + skipped + rows.length - taken.length;
+    if (taken.length === 0) {
+        return { ok: true as const, saved: 0, updated: 0, unchanged: 0, skipped: left };
+    }
+    const inbox = await inboxKey();
+    const at = Date.now();
+    const items = taken.map((row): KeyringCaptureItem => {
+        const item: KeyringCaptureItem = { origin: row.origin, sealed: seal(inbox, row.value, { kind: "capture", via: FIREFOX, at }), source: "import", via: FIREFOX, kind: "password", at };
+        if (row.username !== undefined) {
+            item.username = row.username;
+        }
+        return item;
+    });
+    const imported = await ask({ op: "capture-batch", items, from: FIREFOX });
+    if (!imported.ok) {
+        return imported;
+    }
+    await pushKeyringChanged();
+    return { ...imported, skipped: imported.skipped + left };
+});
+
 const sources = verb("Where Passwords remembers from: each source's switch and whether it is set up here", "The sources were not read.", Empty, async () => {
     const state = await ask({ op: "state" });
     const read = await ask({ op: "settings" });
@@ -345,6 +413,8 @@ export const appCommands = buildRouteMap({
         save,
         edit,
         import: importRows,
+        "firefox-profiles": firefoxProfiles,
+        "import-firefox": importFirefox,
         sources,
         "setup-source": setupSource,
         "recently-deleted": recentlyDeleted,

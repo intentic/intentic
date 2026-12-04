@@ -497,6 +497,15 @@ describe("linkLine", () => {
         expect(linkLine({ ...link, state: "closed" })).not.toContain("retrying");
     });
 
+    // (2026-12-04) A link waiting for its sandbox to wake is not down: the row says asleep, with no fault's glyph.
+    it("says asleep, not not connected, for a link waiting for its sandbox to wake", () => {
+        const asleep = linkItem({ ...link, state: "connecting", asleepSince: 1 });
+        expect(asleep.tone).toBe("skip");
+        expect(linkLine({ ...link, state: "connecting", asleepSince: 1 })).toContain("asleep on this computer; connects as radarsu-omen when somebody opens it");
+        expect(linkLine({ ...link, state: "connecting", asleepSince: 1 })).not.toContain("not connected");
+        expect(linkLine({ ...link, state: "open", asleepSince: 1 })).toContain("connected as radarsu-omen");
+    });
+
     // An agent too old to stamp its links is the case this line must not paper over: no answer is not a yes, and
     // the reader is told which they have rather than being handed the reassuring one.
     it("says it does not know when the running agent cannot say", () => {
@@ -523,6 +532,23 @@ describe("the summary's link count", () => {
         expect(statusSummary(4242, 2, quiet, NOW, 1)).toContain("1 of 2 sandboxes connected");
         expect(statusSummary(4242, 2, quiet, NOW, 0)).toContain("0 of 2 sandboxes connected");
         expect(statusSummary(4242, 2, quiet, NOW, 2)).toContain("2 sandboxes connected");
+    });
+
+    // (2026-12-04) A laptop whose only sandbox slept read "0 of 1 sandbox connected" all night, the sentence of a fault.
+    it("counts a link waiting for its sandbox to wake apart, and not against the connected", () => {
+        const asleep = (links: number, slugs: readonly string[] = []) => ({ links, slugs: new Set(slugs) });
+        expect(statusSummary(4242, 1, quiet, NOW, 0, asleep(1))).toBe("1 sandbox asleep");
+        expect(statusSummary(4242, 2, quiet, NOW, 1, asleep(1))).toBe("1 sandbox connected, 1 asleep");
+        expect(statusSummary(4242, 3, quiet, NOW, 0, asleep(2))).toBe("0 of 1 sandbox connected, 2 asleep");
+        expect(statusSummary(4242, 2, quiet, NOW, 1, asleep(0))).toBe("1 of 2 sandboxes connected");
+        // Its folder moves nothing and needs nothing of the reader, so it is neither syncing nor held; the owner's pause stands.
+        const folder = { sandboxId: "a-sbx", slug: "sandbox-a", mode: "sync", localDir: "/w/a" } as const;
+        const synced = (pairings: DeviceReport["pairings"]): DeviceReport => ({ ...quiet, pairings });
+        expect(statusSummary(4242, 1, synced([{ ...folder, heldBy: [] }]), NOW, 0, asleep(1, ["sandbox-a"]))).toBe("1 sandbox asleep");
+        expect(statusSummary(4242, 1, synced([{ ...folder, heldBy: ["unreachable"] }]), NOW, 0, asleep(1, ["sandbox-a"]))).toBe("1 sandbox asleep");
+        expect(statusSummary(4242, 1, synced([{ ...folder, paused: true, heldBy: ["owner"] }]), NOW, 0, asleep(1, ["sandbox-a"]))).toBe(
+            "1 sandbox asleep · file sync paused for 1 sandbox",
+        );
     });
 
     // An agent that cannot report its links keeps the sentence it always printed: the count is unknown, not zero.

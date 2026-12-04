@@ -37,7 +37,12 @@ export const linuxServiceRun = (uid: string, runner: Runner): ServiceRun => {
             if (subject === undefined) {
                 return false;
             }
-            const said = await askPolkit(runner, subject, { title: "Connect Passwords", message: "Passwords on this computer asks you to confirm it is you, once for this sign-in." });
+            const said = await askPolkit(runner, subject, { title: "Confirm it's you", message: "You do this once each time you sign in, so Passwords can ask you things and type for you." });
+            if (said === "cannot-ask") {
+                // No polkit agent in that session yet (a helper a moment ahead of the desktop at boot), or none at all:
+                // nobody said no, so the helper tries again shortly rather than waiting for a need (helper.ts).
+                return "unasked";
+            }
             if (said !== "yes") {
                 return false;
             }

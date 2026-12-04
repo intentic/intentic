@@ -3,6 +3,7 @@ import {
     type CaptureCandidate,
     entriesFor,
     entryNameFor,
+    entryTitle,
     findCaptureTarget,
     gitOrigin,
     mergeRules,
@@ -99,6 +100,13 @@ describe("titles and names", () => {
         expect(titleForOrigin({ kind: "git", url: "https://github.com/a/b" })).toBe("git github.com");
         expect(titleForOrigin({ kind: "prompt", text: "Password for npm: ", command: "npm login" })).toBe("npm login");
         expect(titleForOrigin({ kind: "site", host: "github.com" }, "  GitHub ")).toBe("GitHub");
+    });
+
+    test("an entry is called by its title, else the first place it works on, else its name", () => {
+        expect(entryTitle({ ...NONE, name: "TEST_EXAMPLE", title: "Example", hosts: ["example.com"] })).toBe("Example");
+        expect(entryTitle({ ...NONE, name: "TEST_EXAMPLE", hosts: ["*.example.com"], programs: ["FortiClient.exe"] })).toBe("example.com");
+        expect(entryTitle({ ...NONE, name: "BUILD_01", askpass: ["ssh:radar@build-01"] })).toBe("ssh radar@build-01");
+        expect(entryTitle({ ...NONE, name: "API_TOKEN" })).toBe("API_TOKEN");
     });
 
     test("a name takes the title, then the account, then a number", () => {

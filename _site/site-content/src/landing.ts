@@ -284,7 +284,7 @@ export const landingContent: LandingContent = {
         steps: [
             {
                 title: "Install the app",
-                body: "For Windows or Linux. Setup installs intentic's own container engine, about 1.9 GB and about 15 minutes. If Docker Desktop is already on the PC, intentic moves your existing sandboxes over and Docker Desktop keeps its copy for 7 days.",
+                body: "For Windows or Linux, about 1.9 GB and about 15 minutes. On Windows, setup installs intentic's own container engine; if Docker Desktop is already on the PC, intentic moves your existing sandboxes over and Docker Desktop keeps its copy for 7 days. On Linux, sandboxes run on your own Docker, installed if it's missing.",
             },
             {
                 title: "Sign in with Google or email",

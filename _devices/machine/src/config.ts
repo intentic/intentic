@@ -18,6 +18,10 @@ export const memoryLogPath = join(baseDir, "memory.jsonl");
 // Where a sandbox-triggered or automatic update/restart writes; kept separate so its own run is easy to find later.
 export const agentLogPath = join(baseDir, "machine-update.log");
 
+// (2026-12-04) The person's yes to the desktop's Remote Desktop portal (Linux under Wayland), as the portal's restore
+// token: a restarted agent types and points again without asking them on screen (desktop-automation's linux/portal.ts).
+export const remoteDesktopTokenPath = join(baseDir, "remote-desktop-token.json");
+
 // The computer-wide state only the root environment holds: its supervised distros and the update switches.
 export const machineConfigPath = join(baseDir, "machine.json");
 

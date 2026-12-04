@@ -1,124 +1,277 @@
+import { setTimeout as sleep } from "node:timers/promises";
+import { errorMessage } from "@intentic/base/errors";
 import { wtypeArgs, xdotoolChord } from "../keys.js";
-import { has, run, runOutput } from "../run.js";
-import { isWayland } from "../screen.js";
-import { DesktopError, type MouseButton, type Point, type ScrollDirection } from "../types.js";
+import { environment, has, run, runOutput } from "../run.js";
+import { frame, isWayland } from "../screen.js";
+import { type Desktop, DesktopError, type MouseButton, type Point, type ScrollDirection } from "../types.js";
+import { chordKeysyms, textKeysyms } from "./keysyms.js";
+import { portalTypingCaveat, ydotoolTypingCaveat } from "./layouts.js";
+import { type RemoteDesktop, remoteDesktop } from "./portal.js";
 
-// Linux input is two backends: xdotool on X11, where any client can synthesise input. Wayland blocks that, so
-// ydotool writes to /dev/uinput (needs the input group or a daemon) and wtype covers text/keys without it via the
-// virtual-keyboard protocol. A missing tool's error names it and how to install it.
+/* Linux input. On X11 any client may synthesise input, and xdotool does it all. Wayland lets no client do that on its
+   own, so there it goes, in order, through:
+   - the Remote Desktop portal (portal.ts), which GNOME and KDE implement: the person allows it once on screen, and
+     the agent remembers their answer;
+   - wtype for keys and text, on wlroots compositors (sway, Hyprland), which have the virtual-keyboard protocol that
+     Mutter and KWin lack;
+   - ydotool, which writes to /dev/uinput through its ydotoold daemon (root, or the input group). Its absolute move goes
+     to the corner and back by relative steps, so pointer acceleration and display scaling bend where it lands.
+   A person who said no, or did not answer, is not routed around: that refusal is the answer. */
 
 // Shared with apps-linux, so a missing xdotool prints the same message on both paths.
 export const XDOTOOL_INSTALL = "sudo apt install xdotool  (or your distro's package)";
-const YDOTOOL_INSTALL = "sudo apt install ydotool, then add yourself to the input group: sudo usermod -aG input $USER (log out and back in)";
 const WTYPE_INSTALL = "sudo apt install wtype";
 
-const XDOTOOL_BUTTON: Record<MouseButton, string> = { left: "1", middle: "2", right: "3" };
+const XDOTOOL_BUTTON = { left: "1", middle: "2", right: "3" } satisfies Record<MouseButton, string>;
 // ydotool bitmask: 0x40 press, 0x80 release; 0xC0/0xC1/0xC2 = full click for left/right/middle.
-const YDOTOOL_BUTTON: Record<MouseButton, string> = { left: "0xC0", right: "0xC1", middle: "0xC2" };
+const YDOTOOL_BUTTON = { left: "0xC0", right: "0xC1", middle: "0xC2" } satisfies Record<MouseButton, string>;
 
-const wayland = (): boolean => isWayland();
+const round = (at: Point): [string, string] => [String(Math.round(at.x)), String(Math.round(at.y))];
 
 const xdotool = (args: readonly string[]): Promise<string> => run("xdotool", args, XDOTOOL_INSTALL);
-const ydotool = (args: readonly string[]): Promise<string> => run("ydotool", args, YDOTOOL_INSTALL);
 
 // xdotool answers a key name it does not know on stderr ("No such key name 'X'. Ignoring it.") and exits 0, so without
 // this the press of it is reported as done.
 export const unknownKeyIn = (stderr: string): string | undefined => /No such key name '([^']*)'/.exec(stderr)?.[1];
 
-export const linuxInput = {
-    move: async (to: Point): Promise<void> => {
-        if (wayland()) {
-            await ydotool(["mousemove", "--absolute", "-x", String(Math.round(to.x)), "-y", String(Math.round(to.y))]);
-            return;
-        }
-        await xdotool(["mousemove", String(Math.round(to.x)), String(Math.round(to.y))]);
-    },
+type InputMethods = Pick<Desktop, "move" | "click" | "doubleClick" | "drag" | "type" | "key" | "scroll">;
 
-    click: async (at: Point, button: MouseButton): Promise<void> => {
-        if (wayland()) {
-            await linuxInput.move(at);
-            await ydotool(["click", YDOTOOL_BUTTON[button]]);
-            return;
-        }
-        await xdotool(["mousemove", String(Math.round(at.x)), String(Math.round(at.y)), "click", XDOTOOL_BUTTON[button]]);
-    },
-
-    doubleClick: async (at: Point): Promise<void> => {
-        if (wayland()) {
-            await linuxInput.move(at);
-            await ydotool(["click", YDOTOOL_BUTTON.left]);
-            await ydotool(["click", YDOTOOL_BUTTON.left]);
-            return;
-        }
-        // xdotool's own repeat with a delay so it registers as one double-click, not two.
-        await xdotool([
-            "mousemove",
-            String(Math.round(at.x)),
-            String(Math.round(at.y)),
-            "click",
-            "--repeat",
-            "2",
-            "--delay",
-            "40",
-            XDOTOOL_BUTTON.left,
-        ]);
-    },
-
-    drag: async (from: Point, to: Point): Promise<void> => {
-        if (wayland()) {
-            await linuxInput.move(from);
-            // 0x40 presses without releasing, 0x80 releases: the two halves of a drag.
-            await ydotool(["click", "0x40"]);
-            await linuxInput.move(to);
-            await ydotool(["click", "0x80"]);
-            return;
-        }
-        await xdotool(["mousemove", String(Math.round(from.x)), String(Math.round(from.y)), "mousedown", "1"]);
-        await xdotool(["mousemove", String(Math.round(to.x)), String(Math.round(to.y))]);
+const x11Input: InputMethods = {
+    move: async (to) => void (await xdotool(["mousemove", ...round(to)])),
+    click: async (at, button) => void (await xdotool(["mousemove", ...round(at), "click", XDOTOOL_BUTTON[button]])),
+    // xdotool's own repeat with a delay, so it registers as one double-click, not two.
+    doubleClick: async (at) => void (await xdotool(["mousemove", ...round(at), "click", "--repeat", "2", "--delay", "40", XDOTOOL_BUTTON.left])),
+    drag: async (from, to) => {
+        await xdotool(["mousemove", ...round(from), "mousedown", "1"]);
+        await xdotool(["mousemove", ...round(to)]);
         await xdotool(["mouseup", "1"]);
     },
-
-    type: async (text: string): Promise<void> => {
-        if (wayland()) {
-            if (await has("wtype")) {
-                // `--` marks the text as an argument, not a flag, even if it starts with a dash.
-                await run("wtype", ["--", text], WTYPE_INSTALL);
-                return;
-            }
-            await ydotool(["type", "--", text]);
-            return;
-        }
-        // Per-key delay: xdotool's default fires faster than some toolkits accept, dropping characters.
-        await xdotool(["type", "--delay", "12", "--", text]);
-    },
-
-    key: async (combo: string): Promise<void> => {
-        if (wayland()) {
-            if (await has("wtype")) {
-                await run("wtype", wtypeArgs(combo), WTYPE_INSTALL);
-                return;
-            }
-            // ydotool's `key` wants keycodes, not names, so this reports the gap rather than mistranslating it.
-            throw new DesktopError("Pressing key combinations on Wayland needs wtype.", WTYPE_INSTALL);
-        }
+    // Per-key delay: xdotool's default fires faster than some toolkits accept, dropping characters.
+    type: async (text) => void (await xdotool(["type", "--delay", "12", "--", text])),
+    key: async (combo) => {
         const { stderr } = await runOutput("xdotool", ["key", "--clearmodifiers", xdotoolChord(combo)], XDOTOOL_INSTALL);
         const unknown = unknownKeyIn(stderr);
         if (unknown !== undefined) {
-            throw new DesktopError(`"${unknown}" is not a key this desktop knows, so nothing was pressed. Name it as a letter, a digit, F1–F12, or an X11 key name like Return, Tab, Escape, Page_Up.`);
+            throw new DesktopError(
+                `"${unknown}" is not a key this desktop knows, so nothing was pressed. Name it as a letter, a digit, F1–F12, or an X11 key name like Return, Tab, Escape, Page_Up.`,
+            );
         }
     },
-
-    scroll: async (at: Point, direction: ScrollDirection, amount: number): Promise<void> => {
-        const clicks = Math.max(1, Math.round(amount));
-        if (wayland()) {
-            await linuxInput.move(at);
-            const axis = direction === "up" || direction === "down" ? "--wheel" : "--hwheel";
-            const sign = direction === "down" || direction === "right" ? 1 : -1;
-            await ydotool(["mousemove", axis, String(sign * clicks)]);
-            return;
-        }
+    scroll: async (at, direction, amount) => {
         // X11 has no scroll axis: the wheel is buttons 4/5 (vertical) and 6/7 (horizontal).
         const button = { up: "4", down: "5", left: "6", right: "7" }[direction];
-        await xdotool(["mousemove", String(Math.round(at.x)), String(Math.round(at.y)), "click", "--repeat", String(clicks), button]);
+        await xdotool(["mousemove", ...round(at), "click", "--repeat", String(notches(amount)), button]);
     },
+};
+
+const notches = (amount: number): number => Math.max(1, Math.round(amount));
+
+const ownDesktop = (): string => (environment()["XDG_CURRENT_DESKTOP"] ?? "").toUpperCase();
+const gnomeOrKde = (): boolean => /GNOME|KDE/.test(ownDesktop());
+
+// What the person at the computer can do when nothing here can drive their Wayland desktop, in their words.
+export const noInputMessage = (what: string, desktopName: string, why: string): string =>
+    `Nothing on this computer lets the agent ${what}: it runs ${desktopName}, and ${why}. ` +
+    `The person at this computer can: install the desktop's portal (xdg-desktop-portal-gnome on GNOME, xdg-desktop-portal-kde on KDE Plasma) and sign in again; ` +
+    `on sway or another wlroots desktop, install wtype for the keyboard, and ydotool with its ydotoold service running for the pointer; ` +
+    `or choose an Xorg session at the login screen (the gear button), where xdotool does both.`;
+
+const desktopName = (): string => {
+    const named = (environment()["XDG_CURRENT_DESKTOP"] ?? "").split(":").at(-1) ?? "";
+    return named === "" ? "a Wayland session" : `${named} on Wayland`;
+};
+
+type Route = { readonly via: "portal"; readonly portal: RemoteDesktop } | { readonly via: "wtype" } | { readonly via: "ydotool"; readonly why: string };
+
+// How this Wayland desktop takes keys: the portal, else wtype where the compositor has the protocol, else ydotool.
+const keyboardRoute = async (tokenFile: string | undefined): Promise<Route> => {
+    const portal = remoteDesktop(environment(), tokenFile);
+    const why = await portal.unavailable();
+    if (why === undefined) {
+        return { via: "portal", portal };
+    }
+    if (!gnomeOrKde() && (await has("wtype"))) {
+        return { via: "wtype" };
+    }
+    if (await has("ydotool")) {
+        return { via: "ydotool", why };
+    }
+    throw new DesktopError(noInputMessage("type", desktopName(), `${why}; neither wtype nor ydotool is installed`));
+};
+
+const pointerRoute = async (tokenFile: string | undefined): Promise<Route> => {
+    const portal = remoteDesktop(environment(), tokenFile);
+    const why = await portal.unavailable();
+    if (why === undefined) {
+        return { via: "portal", portal };
+    }
+    if (await has("ydotool")) {
+        return { via: "ydotool", why };
+    }
+    throw new DesktopError(noInputMessage("move the pointer", desktopName(), `${why}; ydotool is not installed`));
+};
+
+// ydotool as the last way in: a failure (no ydotoold, no access to /dev/uinput) is said with what to do about it.
+const ydotool = async (args: readonly string[], why: string): Promise<void> => {
+    try {
+        await run("ydotool", args);
+    } catch (error) {
+        const said = errorMessage(error);
+        throw new DesktopError(noInputMessage("use the keyboard and pointer", desktopName(), `${why}; ydotool, the fallback, failed (${said})`));
+    }
+};
+
+const tap = async (portal: RemoteDesktop, keysym: number): Promise<void> => {
+    await portal.keysym(keysym, true);
+    await portal.keysym(keysym, false);
+};
+
+// The modifiers are let go whatever happened, so a failed press never leaves Ctrl held down on the person's desktop.
+const portalChord = async (portal: RemoteDesktop, combo: string): Promise<void> => {
+    const chord = chordKeysyms(combo);
+    const held: number[] = [];
+    try {
+        for (const modifier of chord.modifiers) {
+            await portal.keysym(modifier, true);
+            held.push(modifier);
+        }
+        await tap(portal, chord.key);
+    } finally {
+        for (const modifier of held.toReversed()) {
+            // allow(silent-catch): letting go is best effort once the session itself is what failed
+            await portal.keysym(modifier, false).catch(() => undefined);
+        }
+    }
+};
+
+const portalMove = async (portal: RemoteDesktop, to: Point): Promise<void> => await portal.motion(to, await frame());
+
+const portalClick = async (portal: RemoteDesktop, at: Point, button: MouseButton, times: number): Promise<void> => {
+    await portalMove(portal, at);
+    for (let click = 0; click < times; click++) {
+        await portal.button(button, true);
+        await portal.button(button, false);
+    }
+};
+
+// A drag moves in steps while held: a toolkit starts a drag only once it sees motion with the button down.
+const DRAG_STEPS = 8;
+
+const portalDrag = async (portal: RemoteDesktop, from: Point, to: Point): Promise<void> => {
+    await portalMove(portal, from);
+    await portal.button("left", true);
+    try {
+        for (let step = 1; step <= DRAG_STEPS; step++) {
+            await sleep(15);
+            await portalMove(portal, { x: from.x + ((to.x - from.x) * step) / DRAG_STEPS, y: from.y + ((to.y - from.y) * step) / DRAG_STEPS });
+        }
+    } finally {
+        await portal.button("left", false);
+    }
+};
+
+// ydotool's wheel: `-y` is REL_WHEEL (positive scrolls up), `-x` REL_HWHEEL (positive scrolls right).
+export const ydotoolScrollArgs = (direction: ScrollDirection, amount: number): string[] => {
+    const clicks = notches(amount);
+    const vertical = direction === "up" ? clicks : direction === "down" ? -clicks : 0;
+    const horizontal = direction === "right" ? clicks : direction === "left" ? -clicks : 0;
+    return ["mousemove", "--wheel", "-x", String(horizontal), "-y", String(vertical)];
+};
+
+const ydotoolMove = async (to: Point, why: string): Promise<void> => {
+    const [x, y] = round(to);
+    await ydotool(["mousemove", "--absolute", "-x", x, "-y", y], why);
+};
+
+const waylandInput = (tokenFile: string | undefined): InputMethods => ({
+    move: async (to) => {
+        const route = await pointerRoute(tokenFile);
+        await (route.via === "portal" ? portalMove(route.portal, to) : ydotoolMove(to, route.via === "ydotool" ? route.why : ""));
+    },
+    click: async (at, button) => {
+        const route = await pointerRoute(tokenFile);
+        if (route.via === "portal") {
+            return await portalClick(route.portal, at, button, 1);
+        }
+        const why = route.via === "ydotool" ? route.why : "";
+        await ydotoolMove(at, why);
+        await ydotool(["click", YDOTOOL_BUTTON[button]], why);
+    },
+    doubleClick: async (at) => {
+        const route = await pointerRoute(tokenFile);
+        if (route.via === "portal") {
+            return await portalClick(route.portal, at, "left", 2);
+        }
+        const why = route.via === "ydotool" ? route.why : "";
+        await ydotoolMove(at, why);
+        await ydotool(["click", "--repeat", "2", "--next-delay", "40", YDOTOOL_BUTTON.left], why);
+    },
+    drag: async (from, to) => {
+        const route = await pointerRoute(tokenFile);
+        if (route.via === "portal") {
+            return await portalDrag(route.portal, from, to);
+        }
+        const why = route.via === "ydotool" ? route.why : "";
+        await ydotoolMove(from, why);
+        // 0x40 presses without releasing, 0x80 releases: the two halves of a drag.
+        await ydotool(["click", "0x40"], why);
+        await ydotoolMove(to, why);
+        await ydotool(["click", "0x80"], why);
+    },
+    // wtype hands the compositor a keymap with every character the text needs; the portal and ydotool press the keys
+    // a layout has, so what they may have skipped is said (layouts.ts).
+    type: async (text) => {
+        const route = await keyboardRoute(tokenFile);
+        if (route.via === "portal") {
+            const caveat = await portalTypingCaveat(text);
+            for (const keysym of textKeysyms(text)) {
+                await tap(route.portal, keysym);
+            }
+            return caveat;
+        }
+        // `--` marks the text as an argument, not a flag, even if it starts with a dash.
+        if (route.via === "wtype") {
+            return void (await run("wtype", ["--", text], WTYPE_INSTALL));
+        }
+        await ydotool(["type", "--", text], route.why);
+        return ydotoolTypingCaveat(text);
+    },
+    key: async (combo) => {
+        const route = await keyboardRoute(tokenFile);
+        if (route.via === "portal") {
+            return await portalChord(route.portal, combo);
+        }
+        if (route.via === "wtype") {
+            return void (await run("wtype", wtypeArgs(combo), WTYPE_INSTALL));
+        }
+        // ydotool's `key` wants evdev keycodes, not names, so this reports the gap rather than mistranslating it.
+        throw new DesktopError(noInputMessage("press key combinations", desktopName(), `${route.why}; ydotool, the only tool here, cannot press keys by name`));
+    },
+    scroll: async (at, direction, amount) => {
+        const route = await pointerRoute(tokenFile);
+        if (route.via === "portal") {
+            await portalMove(route.portal, at);
+            const steps = direction === "up" || direction === "left" ? -notches(amount) : notches(amount);
+            return await route.portal.scroll(direction === "up" || direction === "down" ? 0 : 1, steps);
+        }
+        const why = route.via === "ydotool" ? route.why : "";
+        await ydotoolMove(at, why);
+        await ydotool(ydotoolScrollArgs(direction, amount), why);
+    },
+});
+
+/* Every input method, each choosing X11 or Wayland as it is called (one process may serve both, through
+   `desktop({ env })`). `tokenFile` is where the person's yes to the Remote Desktop portal is kept between runs. */
+export const linuxInput = (tokenFile?: string): InputMethods => {
+    const wayland = waylandInput(tokenFile);
+    const pick = (): InputMethods => (isWayland() ? wayland : x11Input);
+    return {
+        move: async (to) => await pick().move(to),
+        click: async (at, button) => await pick().click(at, button),
+        doubleClick: async (at) => await pick().doubleClick(at),
+        drag: async (from, to) => await pick().drag(from, to),
+        type: async (text) => await pick().type(text),
+        key: async (combo) => await pick().key(combo),
+        scroll: async (at, direction, amount) => await pick().scroll(at, direction, amount),
+    };
 };

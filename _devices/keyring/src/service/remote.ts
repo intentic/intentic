@@ -2,12 +2,13 @@ import { randomBytes } from "node:crypto";
 import { serialLock } from "@intentic/base/async";
 import { z } from "zod";
 import type { ChoiceAnswer, ChoicePrompt, HelloDriver, HelloResult, PassphraseAsks, PassphrasePrompt, PromptAnswer, ValueAnswer, ValuePrompt } from "../consent/consent.js";
+import type { Clipboard, ClipboardWrite } from "../typing/clipboard.js";
 import type { Inspected, Typed, Typist } from "../typing/typist.js";
 import type { HelperCall } from "./door.js";
 import { helloSigned } from "./hello-verify.js";
 import type { LineSocket } from "./lines.js";
 import { asRecoveryKey } from "./recovery.js";
-import { AvailableSchema, ChosenSchema, EnrolledSchema, InspectedSchema, SignedSchema, TypedPassphraseSchema, TypedSchema, TypedValueSchema } from "./wire.js";
+import { AvailableSchema, ChosenSchema, CopiedSchema, EnrolledSchema, InspectedSchema, SignedSchema, TypedPassphraseSchema, TypedSchema, TypedValueSchema } from "./wire.js";
 
 // The protected service's way to a person and a keyboard: the session helper, connected through the door and proven by
 // a Hello signature, a polkit yes or the recovery key (door.ts). Every prompt and every typing goes to it, one call at a
@@ -20,6 +21,9 @@ const AVAILABLE_DEADLINE_MS = 20_000;
 // How long the service takes the helper's last answer as it stands, as the helper keeps its own (consent-windows.ts).
 const AVAILABLE_FRESH_MS = 5 * 60_000;
 const TYPING_DEADLINE_MS = 70_000;
+// wl-copy, xclip or PowerShell's Set-Clipboard, each given 10 s on the helper's side (clipboard.ts). A helper a release
+// behind skips a call it does not know, so this is also how long Copy waits on one before saying it did not answer.
+const CLIPBOARD_DEADLINE_MS = 20_000;
 
 type CallBody<C extends HelperCall> = C extends unknown ? Omit<C, "id"> : never;
 
@@ -243,7 +247,17 @@ export const remoteChoicePrompt =
         return reply ?? { kind: "unavailable", reason: link.ready ? "the session helper did not answer" : NO_SESSION };
     };
 
+// Copy, done by the helper in the person's session, the only place with their clipboard. The helper also keeps the
+// time and clears the value then if it is still there (clipboard.ts clearingClipboard), so the value crosses the door once.
+export const remoteClipboard = (link: HelperLink): Clipboard => ({
+    copy: async (value, clearAfterSeconds): Promise<ClipboardWrite> => {
+        const reply = await link.call({ call: "clipboard", value, clearAfterSeconds }, CopiedSchema, CLIPBOARD_DEADLINE_MS);
+        return reply ?? { ok: false, reason: link.ready ? "Passwords' session helper did not answer: signing out and in again restarts it." : "Nobody is signed in to copy for." };
+    },
+});
+
 export const remoteTypist = (link: HelperLink): Typist => ({
+    clipboard: remoteClipboard(link),
     inspect: async (place): Promise<Inspected> => {
         const reply = await link.call({ call: "inspect", place }, InspectedSchema, TYPING_DEADLINE_MS);
         return reply ?? { ok: false, reason: link.ready ? "the session helper did not answer" : "no one is signed in to type in" };

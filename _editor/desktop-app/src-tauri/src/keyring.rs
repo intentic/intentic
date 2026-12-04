@@ -1,6 +1,9 @@
 //! Proxy intentic-machine keyring --json to Passwords; never open the vault or duplicate its JSON schema in Rust.
 //! Secrets go only as JSON on child stdin, never argv/errors/logs; pure argument builders never receive them.
 //! Hold input in Secret for zeroing on drop, close stdin after writing, and allow over two minutes for Hello/polkit approval.
+//! The reads the agent only relays are asked on the keyring's own pipe first, its answer passed through raw (pipe.rs).
+
+mod pipe;
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -178,9 +181,10 @@ pub fn plain_args(verb: &str) -> Vec<String> {
 }
 
 /// The Passwords app's verbs (`keyring app <op>`), each with how long it may take: one that may wait on the person at
-/// this computer (Show, Copy, a restore, a setting, an answer to an agent, an import, a source set up, a save, putting a
-/// removed password back or deleting it for good, Windows Hello turned on, the master password) gets the consent limit,
-/// every other one is a read. Anything not on this list is refused before a process starts.
+/// this computer (Show, Copy, a restore, a setting, an answer to an agent, an import from a file or from Firefox, a
+/// source set up, a save, putting a removed password back or deleting it for good, Windows Hello turned on, the master
+/// password) gets the consent limit, every other one is a read. Anything not on this list is refused before a process
+/// starts.
 pub const APP_OPS: &[(&str, bool)] = &[
     ("reveal", true),
     ("copy", true),
@@ -196,6 +200,8 @@ pub const APP_OPS: &[(&str, bool)] = &[
     ("save", true),
     ("edit", true),
     ("import", true),
+    ("firefox-profiles", false),
+    ("import-firefox", true),
     ("sources", false),
     ("setup-source", true),
     ("recently-deleted", false),
@@ -463,10 +469,14 @@ pub async fn keyring_status() -> CommandResult<Option<String>> {
     blocking(|| run(&plain_args("status"), None, READ_LIMIT, None)).await
 }
 
-/// `keyring list --json`, raw: names, rules and shares, never a value.
+/// `keyring list --json`, raw: names, rules and shares, never a value. Asked on the keyring's pipe first (pipe.rs).
 #[tauri::command]
 pub async fn keyring_list() -> CommandResult<String> {
-    blocking(|| run_present(plain_args("list"), None, READ_LIMIT)).await
+    blocking(|| match pipe::ask(pipe::LIST) {
+        Some(answer) => Ok(answer),
+        None => run_present(plain_args("list"), None, READ_LIMIT),
+    })
+    .await
 }
 
 /// A new protected vault: one administrator prompt, Windows Hello, the passphrase the person chose (on stdin), and the
@@ -478,13 +488,21 @@ pub async fn keyring_setup(hello: bool, passphrase: Option<String>) -> CommandRe
     blocking(move || run_present(args, secret, CONSENT_LIMIT)).await
 }
 
-/// One of the Passwords app's verbs, its input as one JSON object on stdin.
+/// One of the Passwords app's verbs, its input as one JSON object on stdin. A read the agent only relays is asked on the
+/// keyring's pipe first, which costs the page's poll a socket instead of an agent's start (pipe.rs).
 #[tauri::command]
 pub async fn keyring_app(op: String, input: serde_json::Value) -> CommandResult<String> {
     let limit = app_limit(&op)?;
     let args = app_args(&op)?;
+    let relayed = pipe::app_request(&op, &input);
     let secret = Secret::from(input.to_string());
-    blocking(move || run_present(args, Some(secret), limit)).await
+    blocking(move || {
+        if let Some(answer) = relayed.as_deref().and_then(pipe::ask) {
+            return Ok(answer);
+        }
+        run_present(args, Some(secret), limit)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -524,6 +542,106 @@ pub async fn keyring_start() -> CommandResult<String> {
 #[tauri::command]
 pub async fn keyring_reset() -> CommandResult<String> {
     blocking(|| run_present(plain_args("reset"), None, UPGRADE_LIMIT)).await
+}
+
+/* THE RECOVERY KEY'S FILE (2026-12-04). The Passwords app's "Save as file" was a webview download, and WebKitGTK writes
+ * a download with the process's umask: 0664 on Ubuntu, so every account of the computer could read the key that opens
+ * the vault. It is written here instead, into the Downloads folder, created readable by its owner alone (0600 on Linux
+ * and macOS; Windows' Downloads folder is the user's own already), never widened and then narrowed, and under a new
+ * name beside a file of that name rather than over it. */
+
+/// How many "name (n).txt" it tries beside a file already there before it gives up.
+const SAVE_TRIES: u32 = 100;
+
+/// The file name the app asked for, if it is a plain `.txt` name: no folder, nothing hidden, nothing a shell would read.
+pub fn recovery_file_name(name: &str) -> Result<&str, String> {
+    let plain = !name.is_empty()
+        && name.len() <= 100
+        && !name.starts_with('.')
+        && name.ends_with(".txt")
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '));
+    if plain {
+        Ok(name)
+    } else {
+        Err("Passwords cannot save a file by that name.".to_string())
+    }
+}
+
+/// A new file at `path` for its owner alone: refused if anything is there already.
+fn create_private(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)
+}
+
+/// `text` saved in `dir` as `name`, or as "name (2).txt" and on where that is taken. Answers the name it was saved under.
+pub fn save_private(dir: &std::path::Path, name: &str, text: &[u8]) -> Result<String, String> {
+    let name = recovery_file_name(name)?;
+    std::fs::create_dir_all(dir)
+        .map_err(|error| format!("Passwords could not make {}: {error}", dir.display()))?;
+    let stem = name.trim_end_matches(".txt");
+    for n in 1..=SAVE_TRIES {
+        let candidate = if n == 1 {
+            name.to_string()
+        } else {
+            format!("{stem} ({n}).txt")
+        };
+        let path = dir.join(&candidate);
+        match create_private(&path) {
+            Ok(mut file) => {
+                let written = file.write_all(text).and_then(|()| file.sync_all());
+                return match written {
+                    Ok(()) => Ok(candidate),
+                    Err(error) => {
+                        drop(file);
+                        let _ = std::fs::remove_file(&path);
+                        Err(format!(
+                            "Passwords could not write {}: {error}",
+                            path.display()
+                        ))
+                    }
+                };
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(format!(
+                    "Passwords could not save {}: {error}",
+                    path.display()
+                ))
+            }
+        }
+    }
+    Err(format!(
+        "{} holds too many files named {name} already.",
+        dir.display()
+    ))
+}
+
+/// The recovery key's file saved into the Downloads folder, readable by this person alone. Answers the file's name.
+#[tauri::command]
+pub async fn keyring_save_recovery(
+    app: tauri::AppHandle,
+    file_name: String,
+    text: String,
+) -> CommandResult<String> {
+    use tauri::Manager;
+    let paths = app.path();
+    let dir = match paths.download_dir() {
+        Ok(dir) => dir,
+        Err(_) => paths
+            .home_dir()
+            .map_err(|error| error.to_string())?
+            .join("Downloads"),
+    };
+    let text = Secret::from(text);
+    blocking(move || save_private(&dir, &file_name, text.bytes())).await
 }
 
 /// The keyring's own update: verified download, the person's consent, then the protected service installer. Each stage
@@ -577,8 +695,42 @@ mod tests {
         }
         assert_eq!(app_limit("reveal"), Ok(CONSENT_LIMIT));
         assert_eq!(app_limit("import"), Ok(CONSENT_LIMIT));
+        assert_eq!(app_limit("import-firefox"), Ok(CONSENT_LIMIT));
+        assert_eq!(app_limit("firefox-profiles"), Ok(READ_LIMIT));
         assert_eq!(app_limit("activity"), Ok(READ_LIMIT));
         assert_eq!(app_limit("needs"), Ok(READ_LIMIT));
+    }
+
+    /// The recovery key's file is its owner's alone from the moment it exists, and never lands over another file.
+    #[test]
+    fn the_recovery_file_is_made_for_its_owner_alone_beside_one_already_there() {
+        let dir = std::env::temp_dir().join(format!("intentic-recovery-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let name = "intentic-passwords-recovery-key.txt";
+        assert_eq!(save_private(&dir, name, b"first"), Ok(name.to_string()));
+        assert_eq!(
+            save_private(&dir, name, b"second"),
+            Ok("intentic-passwords-recovery-key (2).txt".to_string())
+        );
+        assert_eq!(
+            std::fs::read(dir.join(name)).expect("the first file"),
+            b"first"
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for saved in [name, "intentic-passwords-recovery-key (2).txt"] {
+                let mode = std::fs::metadata(dir.join(saved))
+                    .expect("saved")
+                    .permissions()
+                    .mode();
+                assert_eq!(mode & 0o777, 0o600, "{saved}");
+            }
+        }
+        for bad in ["../key.txt", "key", ".key.txt", "a/b.txt", "a\\b.txt", ""] {
+            assert!(save_private(&dir, bad, b"x").is_err(), "{bad}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -41,8 +41,10 @@ WantedBy=multi-user.target
 
 // The polkit action. `auth_self` asks the signed-in person for their own password (or fingerprint) at every check:
 // never kept, so each yes is one. polkit fills `$(title)` and `$(message)` from the details the service passes, so its
-// dialog says what is asked. The owner annotation lets the service's user ask about the helper, a process of another
-// user, which polkit otherwise allows only to root.
+// dialog says what is asked, as one line: "Passwords asks: Copy GitHub's password? It goes on the clipboard for 30
+// seconds." The title brings its own end (polkitTitle), where a full stop here made "password?." (2026-12-04). The owner
+// annotation lets the service's user ask about the helper, a process of another user, which polkit otherwise allows
+// only to root.
 export const policyText = (): string =>
     `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
@@ -52,7 +54,7 @@ export const policyText = (): string =>
   <vendor_url>https://intentic.dev</vendor_url>
   <action id="${POLKIT_ACTION}">
     <description>Confirm a request to Passwords</description>
-    <message>Passwords asks: $(title). $(message)</message>
+    <message>Passwords asks: $(title) $(message)</message>
     <defaults>
       <allow_any>no</allow_any>
       <allow_inactive>no</allow_inactive>
@@ -62,6 +64,12 @@ export const policyText = (): string =>
   </action>
 </policyconfig>
 `;
+
+/** A request's title as the policy's message sets it before the message: ending as a sentence does, once. Pure. */
+export const polkitTitle = (title: string): string => {
+    const trimmed = title.trim();
+    return trimmed === "" || /[.?!:…]$/u.test(trimmed) ? trimmed : `${trimmed}.`;
+};
 
 export const addServiceUserArgs = (): readonly string[] => ["--system", "--user-group", "--no-create-home", "--home-dir", "/nonexistent", "--shell", "/usr/sbin/nologin", SERVICE_USER];
 

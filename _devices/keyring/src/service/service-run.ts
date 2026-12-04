@@ -14,7 +14,7 @@ import type { Runner } from "../run.js";
 import type { KeyringHandler } from "../server.js";
 import { readVaultFile, unwrapPassphrase, type VaultFile, writeVaultFile } from "../vault.js";
 import { KEYRING_VERSION } from "../version.js";
-import { type DoorPlace, serveDoor } from "./channel.js";
+import { type DoorPlace, type ProofVerdict, serveDoor } from "./channel.js";
 import type { Challenge, DoorFile, Proof } from "./door.js";
 import { HelperLink, remoteTypist } from "./remote.js";
 
@@ -31,8 +31,9 @@ export interface ServiceRun {
     readonly helloCredential: (files: KeyringPaths) => Promise<string>;
     // The challenge for a helper once the vault is set up.
     readonly challenge: (files: KeyringPaths) => Promise<Challenge>;
-    // Whether a Hello or polkit proof answers `challenge` (the recovery key and `unset` are checked here).
-    readonly proven: (challenge: Challenge, proof: Proof, files: KeyringPaths) => Promise<boolean>;
+    // Whether a Hello or polkit proof answers `challenge` (the recovery key and `unset` are checked here), or that it
+    // could ask nobody.
+    readonly proven: (challenge: Challenge, proof: Proof, files: KeyringPaths) => Promise<ProofVerdict>;
     // What a vault the core writes goes through first (the Linux service's own wrap); as written where absent.
     readonly beforeWrite?: (file: VaultFile) => Promise<VaultFile>;
     // A setup that went through, with the vault key its recovery key opens: the Linux service wraps it under its own, and
@@ -52,7 +53,7 @@ const recoveryOpens = async (files: KeyringPaths, passphrase: string): Promise<b
 };
 
 /** Whether `proof` answers `challenge`: the parts every platform shares, then the platform's own. */
-export const provenBy = async (run: Pick<ServiceRun, "proven">, files: KeyringPaths, challenge: Challenge, proof: Proof): Promise<boolean> => {
+export const provenBy = async (run: Pick<ServiceRun, "proven">, files: KeyringPaths, challenge: Challenge, proof: Proof): Promise<ProofVerdict> => {
     switch (proof.method) {
         case "declined":
             return false;

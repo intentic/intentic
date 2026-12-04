@@ -13,13 +13,15 @@ import type { KeyringActivityLine, KeyringAppOp, KeyringAppOps, KeyringEntry, Ke
 
    `?passwords=not-set-up` opens on the first run, `?passwords=locked` on a locked vault, `?passwords=old` on an agent
    too old to have Passwords, `?passwords=old-keyring` on a vault awaiting its separate update: the dev page's own query,
-   read once. */
+   read once. `&passwords-os=linux` makes it a Linux computer's: no Windows Hello, polkit's check, Linux words. */
 const SHOP_URL = `https://shop-574ea8038415.intentic.app`;
 const DEV_URL = `https://intentic-dev-2c8eb2c5b3a5.intentic.app`;
 const MIN = 60_000;
 const NOW = Date.now();
 
-const devMode = new URLSearchParams(globalThis.location?.search ?? ``).get(`passwords`);
+const devQuery = new URLSearchParams(globalThis.location?.search ?? ``);
+const devMode = devQuery.get(`passwords`);
+const onLinux = devQuery.get(`passwords-os`) === `linux`;
 let setUp = devMode !== `not-set-up`;
 let locked = devMode === `locked`;
 let outdated = devMode === `old-keyring`;
@@ -139,7 +141,7 @@ const statusLine = (): string => {
     const state: KeyringState = {
         version: outdated ? `1.344.0` : `1.345.0`,
         locked,
-        unlock: [`hello`, `passphrase`],
+        unlock: onLinux ? [`passphrase`] : [`hello`, `passphrase`],
         keys: { seal: `A`.repeat(43), inbox: `B`.repeat(43) },
         pendingInbox: 0,
         pendingCaptures: locked ? 2 : 0,
@@ -149,7 +151,7 @@ const statusLine = (): string => {
     if (!locked) {
         state.unlockedUntil = Date.now() + settings.autoLockMinutes * MIN;
     }
-    const support = { canSetUp: true, hello: true, platform: `windows` as const };
+    const support = onLinux ? { canSetUp: true, hello: false, platform: `linux` as const } : { canSetUp: true, hello: true, platform: `windows` as const };
     const status: KeyringStatus = setUp
         ? { installed: true, running: true, setUp: true, state, askpass: { installed: remember.terminal }, support }
         : { installed: true, running: true, setUp: false, askpass: { installed: false }, support };
@@ -162,6 +164,7 @@ interface VerbArgs {
     readonly sandbox?: string;
     readonly mode?: string;
     readonly passphrase?: string | null;
+    readonly fileName?: string;
     readonly op?: KeyringAppOp;
     readonly input?: KeyringAppOps[KeyringAppOp][`in`];
 }
@@ -186,6 +189,8 @@ const VERSIONS = [
     { version: 2, at: NOW - 9 * 86_400_000 },
     { version: 1, at: NOW - 40 * 86_400_000 },
 ];
+
+const FIREFOX_PROFILE = { name: `default-release`, path: `C:\\Users\\Ada\\AppData\\Roaming\\Mozilla\\Firefox\\Profiles\\x8k2.default-release`, default: true, install: `firefox`, logins: 37, primaryPassword: true } as const;
 
 /** Each `keyring app <op>` as the stand-in answers it: one function per op, taking that op's own input. */
 type StandInApp = { readonly [Op in KeyringAppOp]: (input: KeyringAppOps[Op][`in`]) => string | Promise<string> };
@@ -222,6 +227,12 @@ const APP: StandInApp = {
             return undefined;
         }),
     import: ({ rows }) => prompted(() => ok({ saved: rows.length, updated: 0, unchanged: 0, skipped: 0 })),
+    // One Firefox profile locked with a primary password, which is `firefox` here.
+    "firefox-profiles": () => ok({ profiles: [FIREFOX_PROFILE] }),
+    "import-firefox": ({ primaryPassword }) =>
+        primaryPassword === `firefox`
+            ? prompted(() => ok({ saved: FIREFOX_PROFILE.logins - 3, updated: 2, unchanged: 0, skipped: 1 }))
+            : refuse(`primary-password`, primaryPassword === undefined ? `This Firefox profile is locked with a primary password.` : `That is not this Firefox profile's primary password.`),
     sources: () => ok({ sources: SOURCES() }),
     "setup-source": () => prompted(() => undefined),
     "recently-deleted": () => ok({ items: removed }),
@@ -299,6 +310,8 @@ export const keyringVerb = (command: string, args: InvokeArgs | undefined): stri
             });
         case `keyring_start`:
             return prompted(() => undefined);
+        case `keyring_save_recovery`:
+            return argsOf(args).fileName ?? `intentic-passwords-recovery-key.txt`;
         case `keyring_reset`:
             return prompted(() => {
                 setUp = false;

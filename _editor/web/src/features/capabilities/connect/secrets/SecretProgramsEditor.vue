@@ -1,6 +1,6 @@
 <!-- Which windows and phone apps a secret may be typed into before anybody is asked: read as its answer, changed in a panel hanging off it. -->
 <script setup lang="ts">
-import { Button, type NoticeModel, ui } from "@intentic/ui";
+import { Button, type NoticeModel, ui, useOsPreference } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { KEYRING_PACKAGE_RE, KEYRING_PROGRAMS_MAX, KeyringProgramSchema } from "@intentic/sandbox-contract/schemas/keyring";
@@ -24,6 +24,11 @@ const { row } = defineProps<{ row: SecretRow }>();
 // Whoever runs secrets widens a list (the daemon's rule); everybody else reads it.
 const { runsSecrets } = useCredentialGates();
 const { programsFor, setPrograms } = useSecretPrograms();
+
+// A program named as the reader's own system names one, the system their command examples are in: the list is for every
+// one of their computers, and an `.exe` reads as Windows-only on Linux.
+const { cmdOs } = useOsPreference();
+const programExample = computed(() => (cmdOs.value === `windows` ? `FortiClient.exe` : `remmina`));
 
 const subject = computed(() => row.entry.key);
 const stored = computed(() => programsFor(subject.value) ?? row.entry.programs);
@@ -65,7 +70,7 @@ const full = (list: readonly string[]): boolean => list.length >= KEYRING_PROGRA
 const addProgram = (): void => {
     const program = typedProgram.value.trim();
     if (!KeyringProgramSchema.safeParse(program).success || program === ``) {
-        typedError.value = t(`capabilities.secretPrograms.notAProgram`);
+        typedError.value = t(`capabilities.secretPrograms.notAProgram`, { program: programExample.value });
         return;
     }
     typedError.value = undefined;
@@ -201,7 +206,7 @@ const save = async (): Promise<void> => {
                     type="text"
                     autocomplete="off"
                     spellcheck="false"
-                    :placeholder="t(`capabilities.secretPrograms.programPlaceholder`)"
+                    :placeholder="t(`capabilities.secretPrograms.programPlaceholder`, { program: programExample })"
                     :aria-label="t(`capabilities.secretPrograms.addProgram`)"
                     :class="ui.input({ size: `sm` }, `min-w-0 flex-1 font-mono`)"
                 />

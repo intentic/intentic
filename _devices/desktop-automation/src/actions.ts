@@ -106,16 +106,18 @@ const pointer = async (screen: Desktop, input: InputCall, pointing: Pointing): P
     }
 };
 
-// Carries one action out. `wait` is bounded; everything else reaches the desktop.
-export const perform = async (screen: Desktop, input: InputCall, pointing: Pointing): Promise<void> => {
+// Carries one action out. `wait` is bounded; everything else reaches the desktop. Answers what the agent must be told
+// besides describeInput's sentence: the desktop's caveat on a typed text, where it could not vouch for all of it.
+export const perform = async (screen: Desktop, input: InputCall, pointing: Pointing): Promise<string | undefined> => {
     if (input.action === "wait") {
         await sleep(Math.min(Math.max(0, input.ms ?? SETTLE_MS), MAX_WAIT_MS));
-        return;
+        return undefined;
     }
-    if (input.action === "type" || input.action === "key") {
-        const text = keyboardText(input.action, input.text);
-        await (input.action === "type" ? screen.type(text) : screen.key(text));
-        return;
+    if (input.action === "type") {
+        return await screen.type(keyboardText("type", input.text));
     }
-    await pointer(screen, input, pointing);
+    if (input.action === "key") {
+        return void (await screen.key(keyboardText("key", input.text)));
+    }
+    return void (await pointer(screen, input, pointing));
 };

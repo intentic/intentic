@@ -18,6 +18,12 @@ const ListeningSchema = z.object({ port: z.number().int().positive() });
 // A helper's proof may wait on a person at Windows Hello as they sign in.
 const PROOF_DEADLINE_MS = 180_000;
 
+/**
+ * The service's word on a helper's proof: `unasked` where the check had nobody to ask (no polkit agent in that session
+ * yet), which the helper tries again shortly instead of reading it as the person's no.
+ */
+export type ProofVerdict = boolean | "unasked";
+
 export interface DoorDeps {
     readonly handler: KeyringHandler;
     readonly link: HelperLink;
@@ -26,7 +32,7 @@ export interface DoorDeps {
     // before setup.
     readonly challenge: () => Promise<Challenge>;
     // Whether `proof` answers `challenge`.
-    readonly proven: (challenge: Challenge, proof: Proof) => Promise<boolean>;
+    readonly proven: (challenge: Challenge, proof: Proof) => Promise<ProofVerdict>;
     readonly log: ServerLog;
 }
 
@@ -40,7 +46,15 @@ const welcomeHelper = async (deps: DoorDeps, lines: LineSocket): Promise<void> =
     const challenge = ChallengeSchema.parse(await deps.challenge());
     lines.send(challenge);
     const proof = await lines.nextOf(ProofSchema, PROOF_DEADLINE_MS);
-    if (proof === undefined || proof.method === "declined" || !(await deps.proven(challenge, proof))) {
+    const verdict = proof === undefined || proof.method === "declined" ? false : await deps.proven(challenge, proof);
+    if (verdict === "unasked") {
+        // A helper from before reads only `ok`, and waits for a need as it did.
+        lines.send({ ok: false, unasked: true, reason: "Nobody could be asked: polkit has no agent in that session yet." });
+        lines.end();
+        deps.log("a session helper's proof could not be asked of anyone yet (no polkit agent in its session)");
+        return;
+    }
+    if (!verdict) {
         lines.send({ ok: false, reason: "That did not prove a person at this computer." });
         lines.end();
         deps.log("a session helper's proof was refused");

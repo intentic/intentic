@@ -317,7 +317,7 @@ export const cuaDesktop = (client: CuaClient): Desktop => {
         click: async (point, button: MouseButton) => await act("click", { ...at(point), button }),
         doubleClick: async (point) => await act("click", { ...at(point), count: 2 }),
         drag: async (from, to) => await act("drag", { from_x: Math.round(from.x), from_y: Math.round(from.y), to_x: Math.round(to.x), to_y: Math.round(to.y) }),
-        type: async (text) => await act("type_text", { text }),
+        type: async (text) => void (await act("type_text", { text })),
         key: async (combo) => await act("press_key", cuaKey(combo)),
         scroll: async (point, direction: ScrollDirection, amount) =>
             await act("scroll", { ...at(point), direction, by: "line", amount: Math.min(50, Math.max(1, Math.round(amount))) }),

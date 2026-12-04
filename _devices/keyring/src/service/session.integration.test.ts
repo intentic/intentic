@@ -7,13 +7,14 @@ import { keyringPaths } from "../address.js";
 import { type PassphraseNotice, WRONG_PROOF } from "../consent/consent.js";
 import { KEYRING_RESPONSES } from "../protocol.js";
 import { keyringHarness } from "../testing.js";
+import { clearingClipboard } from "../typing/clipboard.js";
 import { noTypist } from "../typing/typist.js";
-import { serveDoor } from "./channel.js";
+import { type ProofVerdict, serveDoor } from "./channel.js";
 import { type Challenge, HelperCallSchema, type Proof } from "./door.js";
-import { answerCall, type Hands, keepProving, proofFor } from "./helper.js";
+import { answerCall, type Desktop, type Hands, keepProving, proofFor } from "./helper.js";
 import { LineSocket } from "./lines.js";
 import { ProofGate } from "./proof-gate.js";
-import { HelperLink, remoteChoicePrompt, remoteHello, remotePassphrasePrompt, remoteValuePrompt } from "./remote.js";
+import { HelperLink, remoteChoicePrompt, remoteClipboard, remoteHello, remotePassphrasePrompt, remoteTypist, remoteValuePrompt } from "./remote.js";
 import { provenBy } from "./service-run.js";
 
 /* The Linux door (a unix socket), a helper let in before setup to enrol Windows Hello, and the type-once box and the
@@ -177,6 +178,84 @@ test("a cached Hello check answers at once while a prompt holds the helper's lin
     }
 });
 
+// Copy under the service (2026-12-04): the service's typist had no clipboard, so Copy always said it could not reach one.
+test("Copy goes through the door to the helper, which puts the value on its session's clipboard and clears it there", async () => {
+    const path = join(dir, "door.sock");
+    const token = randomBytes(32).toString("base64url");
+    const link = new HelperLink();
+    const session = { held: "" };
+    const waits: { readonly ms: number; readonly end: () => void }[] = [];
+    const copyingHands: Hands = {
+        ...hands,
+        typist: {
+            ...noTypist("no typing in this test"),
+            clipboard: clearingClipboard(
+                {
+                    write: (value) => {
+                        session.held = value;
+                        return Promise.resolve({ ok: true });
+                    },
+                    clearIf: (value) => {
+                        session.held = session.held === value ? "" : session.held;
+                        return Promise.resolve();
+                    },
+                },
+                (ms) => new Promise((resolve) => waits.push({ ms, end: resolve })),
+            ),
+        },
+    };
+    // Nobody signed in: Copy says so at once rather than that the computer has no clipboard.
+    expect(await remoteClipboard(link).copy("hunter2", 30)).toEqual({ ok: false, reason: "Nobody is signed in to copy for." });
+    const { server } = await serveDoor(
+        {
+            handler: keyringHarness([]).keyring,
+            link,
+            token,
+            challenge: () => Promise.resolve({ method: "unset" }),
+            proven: (challenge, proof) => Promise.resolve(challenge.method === "unset" && proof.method === "unset"),
+            log: () => undefined,
+        },
+        { kind: "unix", path },
+    );
+    try {
+        const socket = connect(path);
+        await new Promise<void>((resolve) => socket.once("connect", resolve));
+        const helper = new LineSocket(socket);
+        helper.send({ door: token, as: "helper" });
+        helper.send(await proofFor(JSON.parse((await helper.next(5000)) ?? "{}"), copyingHands));
+        expect(await helper.next(5000)).toBe(JSON.stringify({ ok: true }));
+        const calls: unknown[] = [];
+        void (async () => {
+            for (;;) {
+                const call = await helper.nextOf(HelperCallSchema, 5000);
+                if (call === undefined) {
+                    return;
+                }
+                calls.push(call);
+                helper.send({ id: call.id, reply: await answerCall(copyingHands, call) });
+            }
+        })();
+        // The service's typist (service-run.ts) is the one that copies.
+        const clipboard = remoteTypist(link).clipboard;
+        expect(await clipboard?.copy("hunter2", 30)).toEqual({ ok: true });
+        expect(calls).toEqual([{ id: expect.any(Number), call: "clipboard", value: "hunter2", clearAfterSeconds: 30 }]);
+        expect(session.held).toBe("hunter2");
+        // The helper keeps the time: nothing more crosses the door for the clear.
+        expect(waits.map((wait) => wait.ms)).toEqual([30_000]);
+        waits[0]?.end();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(session.held).toBe("");
+        expect(calls).toHaveLength(1);
+        helper.end();
+    } finally {
+        server.close();
+    }
+});
+
+test("a helper with no clipboard says so, and Copy passes that on", async () => {
+    expect(await answerCall(hands, { id: 1, call: "clipboard", value: "hunter2", clearAfterSeconds: 30 })).toEqual({ ok: false, reason: "This session has no clipboard Passwords can reach." });
+});
+
 test("once a Hello key is pinned, a helper cannot enrol another", async () => {
     const link = new HelperLink();
     const enrolled = await remoteHello(link, () => Promise.resolve({ credential: "c", publicKey: "k" })).enrol("c", "Y2hhbGxlbmdl", { title: "t", message: "m" });
@@ -213,7 +292,7 @@ const eventually = async (check: () => boolean, deadlineMs = 5000): Promise<void
 };
 
 // A service behind a unix door of its own, its door file written where the helper reads it.
-const serviceAt = async (doorFile: string, path: string, challenge: Challenge, proven: (proof: Proof) => boolean) => {
+const serviceAt = async (doorFile: string, path: string, challenge: Challenge, proven: (proof: Proof) => ProofVerdict) => {
     const token = randomBytes(32).toString("base64url");
     const link = new HelperLink();
     const { server } = await serveDoor(
@@ -252,10 +331,10 @@ const person = (typing: string[]) => {
 
 const opensWith = (proof: Proof): boolean => proof.method === "passphrase" && proof.passphrase === RECOVERY;
 
-const proving = (doorFile: string, at: Hands, lines: string[] = []) => {
+const proving = (doorFile: string, at: Hands, lines: string[] = [], desktop?: () => Promise<Desktop>) => {
     const stop = new AbortController();
     const gate = new ProofGate();
-    const done = keepProving({ doorFile, hands: at, gate, log: (line) => lines.push(line), asked: () => undefined, retryMs: 20, signal: stop.signal });
+    const done = keepProving({ doorFile, hands: at, gate, log: (line) => lines.push(line), asked: () => undefined, desktop, retryMs: 20, desktopPollMs: { away: 10, starting: 10 }, signal: stop.signal });
     return {
         gate,
         stop: async (): Promise<void> => {
@@ -342,6 +421,71 @@ test("a restarted service that wants a person is passed over without a box, unti
         }
     } finally {
         before.close();
+        await helper.stop();
+    }
+});
+
+/* AFTER A REBOOT (2026-12-04, Ubuntu 24.04): the helper started before anyone signed in, its polkit proof refused for
+   want of anyone to ask, waited for a need, and the need then asked twice. */
+
+test("a helper started before the desktop asks nothing until the person's desktop is up, then proves at once", async () => {
+    const doorFile = join(dir, "door.json");
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "passphrase" }, opensWith);
+    const at = person([RECOVERY]);
+    const desktops: Desktop[] = ["away", "away", "starting", "starting"];
+    const lines: string[] = [];
+    const helper = proving(doorFile, at.hands, lines, () => Promise.resolve(desktops.shift() ?? "ready"));
+    try {
+        await eventually(() => lines.includes("the desktop is still starting: asking once it is up"));
+        expect(helper.gate.away).toBe(true);
+        expect(at.notices).toHaveLength(0);
+        await eventually(() => helper.gate.proven);
+        expect(helper.gate.away).toBe(false);
+        expect(at.notices).toHaveLength(1);
+        expect(lines).toContain("nobody is signed in at this computer's screen: not asking until someone is");
+    } finally {
+        service.close();
+        await helper.stop();
+    }
+});
+
+test("a proof the service could ask nobody about is tried again shortly, not taken as the person's no", async () => {
+    const doorFile = join(dir, "door.json");
+    let tries = 0;
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "polkit" }, (proof) => {
+        tries += 1;
+        // polkit's agent registers a moment after the session starts.
+        return proof.method === "polkit" && (tries < 3 ? "unasked" : true);
+    });
+    const lines: string[] = [];
+    const helper = proving(doorFile, hands, lines);
+    try {
+        await eventually(() => helper.gate.proven);
+        expect(tries).toBe(3);
+        expect(lines).not.toContain("not asking again until something needs a person here");
+        expect(lines).toContain("the service could ask nobody for this session's polkit proof yet");
+    } finally {
+        service.close();
+        await helper.stop();
+    }
+});
+
+test("a desktop with nobody to ask, ever, is tried a few times, then waits for a need like a no", async () => {
+    const doorFile = join(dir, "door.json");
+    let tries = 0;
+    const service = await serviceAt(doorFile, join(dir, "a.sock"), { method: "polkit" }, () => {
+        tries += 1;
+        return "unasked";
+    });
+    const lines: string[] = [];
+    const helper = proving(doorFile, hands, lines);
+    try {
+        await eventually(() => lines.includes("not asking again until something needs a person here"));
+        expect(tries).toBe(6);
+        helper.gate.want();
+        await eventually(() => tries === 7);
+    } finally {
+        service.close();
         await helper.stop();
     }
 });

@@ -96,10 +96,20 @@ foreground window again after typing and says so if it changed. On Linux it type
 a yes at the computer. On an Android phone attached over adb it checks the foreground app and the focused node's
 `password` flag in a uiautomator dump, then types with `input text` through `adb shell` reading its commands from stdin.
 
+## Copy
+
+The Passwords app's Copy is the keyring's too: the session helper puts the value on the person's clipboard (`wl-copy` or
+`xclip` on Linux, `Set-Clipboard` on Windows, the value on stdin), never the app, and takes it off after the seconds the
+app asked for (5 to 300, 30 by default) if the clipboard still holds it, so something the person copied since stays.
+The helper keeps that time itself (`src/typing/clipboard.ts`): the value crosses the door once, the clear does not wait
+behind a prompt holding the helper's line, and copying the same value again restarts its time. A helper a release behind
+does not know the call, so Copy says it did not answer after 20 seconds.
+
 ## askpass
 
 `intentic-askpass` is the keyring binary under a second name (a hard link beside it). Pointed at by `SSH_ASKPASS`,
-`SUDO_ASKPASS` or `GIT_ASKPASS` (`intentic-machine keyring askpass install` sets them for the user), it sends the
+`SUDO_ASKPASS` or `GIT_ASKPASS` (`intentic-machine keyring askpass install` sets them for the user, on Linux for
+programs the user manager starts at once and for the desktop from its next sign-in, `_devices/machine`), it sends the
 prompt it was given to the keyring, which finds the entry whose `askpass` matcher fits (`ssh:user@host`,
 `ssh-key:/path`, `sudo`, `git:https://host`, `prompt:<text>`), asks the person, and prints the value for the program
 that asked. It asks every time unless the entry sets `askpassRememberMinutes`; a remembered answer is one any program
@@ -111,6 +121,29 @@ An entry may name where its value is read at each use instead of holding it: 1Pa
 by the 1Password app's own prompt, or a service-account token kept as another entry), Bitwarden (`bw get`, unlocked
 with a master password kept as another entry) or KeePassXC (`keepassxc-cli show`, its database password kept as
 another entry). Secrets reach those programs on standard input or in their environment, never on a command line.
+
+## Importing from Firefox
+
+The Passwords app imports Firefox's saved passwords straight from its profile ([src/import/](src/import)). The reading
+runs in `intentic-machine keyring app import-firefox`, as the person's own user, because the service's unit hides home
+folders.
+
+- **Where.** Profiles are found through each install's `profiles.ini`. On Linux that is `~/.mozilla/firefox`, the
+  snap's `~/snap/firefox/common/.mozilla/firefox` and the flatpak's `~/.var/app/org.mozilla.firefox/.mozilla/firefox`,
+  plus their XDG `mozilla/firefox` folders. On Windows it is `%APPDATA%\Mozilla\Firefox` and the Microsoft Store
+  package's copy of it.
+- **How.** `logins.json` is decrypted with the key in `key4.db`, with node:crypto and node:sqlite only. The
+  `metaData` password-check and the `nssPrivate` key (`a11`) are PBES2 (PBKDF2-HMAC-SHA256, AES-256-CBC) from Firefox
+  75 on, and NSS's SHA-1/3DES PBE before that. The logins themselves are 3DES, or AES-256-CBC from Firefox 144.
+- **Read-only.** Firefox may hold `key4.db` open, so it is copied with its `-wal` or `-journal` into a private scratch
+  folder, read there, and the copy removed. Nothing is written to the profile.
+- **A primary password** is asked for in the app, sent on the verb's stdin, and kept nowhere. A wrong one is refused
+  with `primary-password`, and the app asks again.
+- **Into the vault.** Each value is sealed to the inbox key as soon as it is read, and the batch goes in as one
+  `capture-batch` from "Firefox": one yes, `source: "import"`, `via: "Firefox"`. A login for a site and account the
+  vault has already updates that entry and keeps the old value in its history.
+- **What it skips.** A login with no site or app (a Firefox account's own, a proxy's), and one Firefox left corrupt.
+  A profile from before Firefox 58 (`key3.db`), or one this cannot read, is answered with the CSV route instead.
 
 ## Two computers, one keyring
 
@@ -185,7 +218,10 @@ Two processes share the work (`src/service/`):
   waits until a request needs a person (an unlock answered "nobody is signed in to ask"), puts its proof up then, and
   tells the requester where to look (`src/service/proof-gate.ts`). While it waits it still watches the door file, and
   when a new service is behind it (Passwords started over, or updated) it looks at the challenge without asking anyone:
-  a service with no vault lets it in, so setup finds it there to enrol Windows Hello.
+  a service with no vault lets it in, so setup finds it there to enrol Windows Hello. A proof the service could ask
+  nobody about (polkit had no agent in that session yet) is not a no: the service says `unasked`, and the helper tries
+  again every few seconds, six times, before it waits like a no. It waits for the service's verdict as long as polkit
+  waits on the person (150 s), since one that gave up at 30 s dialled again and put a second dialog up behind the first.
 - **The door** is a loopback port on Windows (a pipe the service created would refuse the user's writes) and a unix
   socket on Linux, beside a random token in a door file only that user can read. The token keeps other users out; it
   does not keep out the user's own programs, which is why every value still needs a sandbox's grant or a person's yes.
@@ -260,13 +296,27 @@ symmetric throughout, so no quantum computer opens it either. The secret goes to
   <pid>,<start time>,<uid> --allow-user-interaction` itself. polkit's agent in that session asks for the person's own
   password (`auth_self`, never kept), and the answer comes back to the service, not through the helper
   (`src/service/linux/polkit-linux.ts`). The action's `org.freedesktop.policykit.owner` annotation is what lets the service's
-  user ask about another user's process. Every later yes is the same check, its dialog naming what is asked.
+  user ask about another user's process. Every later yes is the same check, its dialog naming what is asked. GNOME's
+  dialog reads "Passwords asks: Copy example.com's password? It goes on the clipboard for 30 seconds.": the policy's
+  message with the request's title, ended once (`polkitTitle`), and its message filled in. An entry is named as the
+  Passwords app lists it, by its title or else the first place it works on (`entryTitle` in `@intentic/sandbox-contract`
+  `policy/keyring-origins.ts`). Before 2026-12-04 it was named by its reference name ("Copy TEST_EXAMPLE's password?"),
+  which read as raw text beside the list's example.com.
 - A daily unlock is that yes: the vault key is wrapped once more under a random key in `service-key.json`, which only the
   service's user reads (`src/service/service-key.ts`). A vault moved in from before has no such wrap yet: its first
   unlock asks its recovery key (or old passphrase) once and adds it. Where polkit cannot ask (no agent in the session,
   pkcheck missing, a polkit too old for the owner annotation), the recovery key is asked through the helper instead.
 - The helper starts from the login entry intentic-machine registers (a systemd user unit or an XDG autostart entry) and
   shows its dialogs with zenity or kdialog.
+- With linger the user manager starts the helper at boot, before anyone has signed in, and a proof sent then was
+  refused for want of anyone to ask and read as the person's no: the first need after a reboot asked twice, once for
+  the proof and once for itself (2026-12-04, Ubuntu 24.04 GNOME 46). The helper now asks nothing until the person's
+  desktop is there (`src/service/linux/desktop-linux.ts`): an active, local session of this user (logind's `Display`,
+  the only kind polkit asks in) whose desktop has reached `graphical-session.target`, which GNOME and Plasma reach once
+  their shell, and the polkit agent with it, is up, or which has been active 20 s on a desktop that never reaches it
+  (startx from a console, a window manager of its own). Its proof then comes up as the desktop does, once, and the
+  first need asks only for itself. Meanwhile a need is answered with the service's own "nobody is signed in to ask".
+  Where loginctl cannot say, it asks as it always did.
 
 ### Undone
 
@@ -281,7 +331,8 @@ and whatever could not go, with why, in `left`.
 
 Setup makes the recovery key, not the person: six groups of five Crockford base32 characters
 (`XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`, 150 bits, `src/service/recovery.ts`), shown once by `keyring setup` and never
-stored. The vault wraps the vault key under it exactly as it wrapped a passphrase (scrypt), and the setup op still names
+stored. The Passwords app's "Save as file" has the desktop app write it into Downloads, created readable by the person
+alone (0600 on Linux): a webview download takes the umask, which left it 0664 on Ubuntu. The vault wraps the vault key under it exactly as it wrapped a passphrase (scrypt), and the setup op still names
 the field `passphrase`. Asked for in the passphrase box ("Type your recovery key"), it is read without regard to case,
 spaces or dashes, with I, L and O read as 1, 1 and 0; anything else is tried as typed, so a passphrase from before
 still opens a vault it made.
@@ -336,12 +387,16 @@ field, "Fill with Intentic", when `candidates` has an entry for that program, an
 seconds. With nothing saved for the program no chip shows: the person already chose to have passwords remembered, so
 asking again at every sign-in only nags; a new one is added from the Passwords app. A click sends `fill-window`. On Linux the watcher is AT-SPI through python3-gi,
 and the chip is a desktop notification with one action, since a Wayland compositor does not let a program place a
-window; without python3's AT-SPI bindings the chip stays off. Nothing reads a field's value or hooks the keyboard.
+window; without python3's AT-SPI bindings the chip stays off. The Linux watcher ends with the helper that started it,
+when its standard input closes. systemd stops only the helper's own process, and before 2026-12-04 each restart of the
+helper left one more watcher running. Nothing reads a field's value or hooks the keyboard.
 
 ## Limits
 
 - A value being typed passes through the session helper, a process of the user, for that moment, and so does what the
-  person types into the type-once box. Every other value, the vault key and the vault itself stay with the service.
+  person types into the type-once box. A value Copy puts on the clipboard stays in the helper until its clear. An
+  imported value passes through intentic-machine, read from the app's file or Firefox's profile, until it is sealed.
+  Every other value, the vault key and the vault itself stay with the service.
 - The helper is proven by a person's yes at sign-in, not by what program it is: a program of the user that gets the
   person to approve it is a helper too. The service checks every later yes itself (a Hello signature, a polkit check),
   so such a helper can show prompts and receive what it is asked to type, but cannot say yes for the person.
@@ -361,4 +416,5 @@ fake of each); systemd, pkexec, polkit's dialog, its
 `$(title)`/`$(message)` substitution and the owner annotation; setfacl; UI Automation's focus events and the chip
 window; AT-SPI and notify-send's action. What is tested is what is pure (paths, the unit and policy text, argv, the
 door's messages, pkcheck's answers, the chip's decisions) and the door, helper and type-once box over real sockets with
-fake hands.
+fake hands. The Firefox import is tested against `key4.db` and `logins.json` files the test writes the way NSS does, not
+a real Firefox's.

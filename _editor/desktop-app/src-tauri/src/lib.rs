@@ -1,4 +1,5 @@
 mod account;
+mod activation;
 mod agent_install;
 mod agent_status;
 mod agents;
@@ -8,6 +9,7 @@ mod badge;
 mod bindings;
 mod cli_path;
 mod commands;
+mod desktop_entry;
 mod device_pair;
 mod drop_copy;
 mod engine;
@@ -20,6 +22,7 @@ mod frame;
 mod host_agents;
 mod keyring;
 mod launch;
+mod link_handler;
 mod local;
 mod machine_face;
 mod microphone;
@@ -32,6 +35,8 @@ mod os_settings;
 mod prefetch;
 mod processes;
 mod project;
+#[cfg(target_os = "linux")]
+mod rendering;
 mod repair;
 mod resume;
 mod sandbox_wakes;
@@ -117,9 +122,16 @@ const fn work_for_main_window(parked: bool, hosts_sandboxes: bool, engine_listen
 const TRAY: windows::present::Press = windows::present::Press::by(windows::present::Asked::Tray);
 
 pub fn run() {
+    // First of all, while this is the process's only thread: WebKit told to draw without compositing where OpenGL
+    // renders in software (rendering.rs), an environment variable read once WebKit starts.
+    #[cfg(target_os = "linux")]
+    rendering::choose();
     // Before anything else: a stuck copy is cleared before the single-instance plugin would wait on it, and this
     // launch writes down how far it gets (launch.rs).
     launch::begin();
+    // Before GTK takes it for the first window: this launch's activation token, for the running copy if this is a
+    // second launch (activation.rs).
+    activation::keep_launch_token();
     // Before any plugin: the updater installs ring as the process's TLS provider if it finds none (tls.rs).
     tls::install_provider();
     let mut builder = tauri::Builder::default()
@@ -229,6 +241,7 @@ pub fn run() {
             keyring::keyring_start,
             keyring::keyring_reset,
             keyring::keyring_app,
+            keyring::keyring_save_recovery,
             commands::workspace_open,
             machine_face::local_sandbox_open,
             commands::home_facts,
@@ -355,8 +368,12 @@ pub fn run() {
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
-                // AppImage/dev runs have no installer to register the scheme — best-effort at runtime.
+                // Windows: the HKCU key per scheme, best-effort at runtime. Linux: the package's own entry where it
+                // starts this program, a per-user one (skipped once its program is gone) where not (link_handler.rs).
+                #[cfg(windows)]
                 let _ = app.deep_link().register_all();
+                #[cfg(target_os = "linux")]
+                link_handler::settle();
                 let handle = app.handle().clone();
                 app.deep_link().on_open_url(move |event| {
                     for url in event.urls() {
@@ -688,6 +705,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
+    // A press on a row brings a minimised window back on Wayland only with the desktop's token for it (activation.rs).
+    activation::hear_tray_tokens();
     // Held so the state can retitle them without rebuilding the menu — a rebuilt tray menu flickers on Windows
     // and loses whatever the user has open.
     app.manage(update::TrayUpdate(update));

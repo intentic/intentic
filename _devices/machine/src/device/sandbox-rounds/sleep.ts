@@ -130,6 +130,17 @@ export interface Sleepers {
 
 export const newSleepers = (): Sleepers => ({ slugs: new Set(), counted: 0 });
 
+/* THIS PROCESS'S ONE SET OF SLEEPERS (2026-12-04). The keeper and its wake round write it (keeper.ts `startKeeper`), and
+   the device links (connection.ts) and file sync (mirror.ts) read it, so a sandbox the keeper knows is asleep is waited
+   for rather than dialled. Before, only the keeper read it: its link sat on the dial ladder all night, the tray read
+   "0 of 1 sandbox connected", and file sync posted a report every 15 s and followed its changes every 30 s, each
+   answered by the edge's 502 and most of them logged. It knows only the sandboxes this side of this computer keeps (ic's
+   records say which sleep); one asleep on another computer is not in it, and its links stay on the ladder. */
+export const sleepersHere: Sleepers = newSleepers();
+
+// Whether the sandbox known under any of these slugs is asleep. Pure.
+export const asleepUnder = (slugs: readonly string[], sleepers: Sleepers = sleepersHere): boolean => slugs.some((slug) => sleepers.slugs.has(slug));
+
 const sleeping = (sleepers: Sleepers): boolean => sleepers.slugs.size > 0 || sleepers.counted > 0;
 
 export interface SleepSeams {

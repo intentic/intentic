@@ -130,7 +130,16 @@ flowchart LR
   the foot of Devices (`src/passwords/PasswordsOffer.vue`) is the way in. Passwords checks that the running keyring
   understands its app requests before loading. A keyring left on an older release offers **Update Passwords**, through
   `intentic-machine keyring upgrade`: a verified download, the person's consent, and the protected service installer.
-  This update is separate from the desktop app's and the machine agent's updates. At the foot of the rail is the sandbox
+  This update is separate from the desktop app's and the machine agent's updates. The page reads the keyring through
+  `intentic-machine keyring … --json` (`src-tauri/src/keyring.rs`), except the reads the agent only relays (`list`,
+  and `activity`, `needs`, `settings`, `history` and `recently-deleted` of `keyring app`), which go to the keyring's own
+  pipe and fall back to the agent for anything but a yes (`keyring/pipe.rs`). While Passwords is open it reads the
+  record and the waiting requests every 5 s while the reader is in the window, once a minute while the window is on
+  screen behind another, and not at all while it is out of sight (`src/passwords/tauriEvents.ts`). Elsewhere, the
+  tile's counts are read once a minute while the reader is in the window, every five minutes behind another, and not
+  while it is out of sight (`src/passwords/passwordsState.ts`). _(2026-12-04) Every
+  read started the agent, about 0.65 s of CPU each, so the open page took a quarter of a core on an Ubuntu VM, and went
+  on while the window was minimised, since GNOME's Wayland leaves the document `visible`._ At the foot of the rail is the sandbox
   shell's own account control (who is signed in, Settings, Sign out), or the sign-in in the default browser until
   there is an account. The **first task** the reader writes on Devices' card
   for this PC (below) is kept in `first-task.json` under the app config dir, announced on `desktop://first-task`,
@@ -300,6 +309,18 @@ flowchart LR
   exactly the pinned release; otherwise it downloads as before, so installing `ic` does not need github.com. A build
   that pins nothing (`0.0.0`) always downloads.
 
+  On Linux the one run that needs root, a setup on a computer where Docker does not answer its person, goes through
+  pkexec (`scripts.rs` `elevate`) as `pkexec <resources>/elevated-run.sh <resources>/scripts/connect.sh`. Its settings
+  and arguments, the setup code and `CF_TOKEN` among them, are not on that command line, which pkexec writes to the
+  system journal and /proc shows to every user while the dialog is up: they are the run's stdin, read from a file of
+  the person's own cache folder that is unlinked before the run starts, and `src-tauri/linux/elevated-run.sh` exports
+  them and starts the script. The deb and the rpm install a polkit action naming those two paths
+  (`src-tauri/linux/dev.intentic.desktop.policy`), so the dialog says it is to set up Docker; an AppImage runs both
+  from copies in that cache folder, since root cannot read its FUSE mount, and gets pkexec's own wording. connect.sh
+  then does only Docker as root and runs itself again as the person. _(2026-12-04) The run was
+  `pkexec /usr/bin/env CF_TOKEN=… sh connect.sh <code> -y`: the token and the code stayed in the journal, and the
+  dialog asked to "run /usr/bin/env as the super user"._
+
   A run's child writes its two streams to two files beside its transcript (`~/.intentic/logs/desktop-<run>-<stamp>.out`
   and `.err`, `scripts.rs` `Spool`), which the app reads back as they grow for the window and the transcript
   (`desktop-<run>-<stamp>.log`, both streams, stderr lines marked `! `). A run followed to its end leaves only its
@@ -410,7 +431,14 @@ flowchart LR
   open beside it down too._ The tray's "Open Intentic"
   opens the last face, "This computer" the main window, "Open workspace" appears once an account has been seen, then
   "Open a folder…" and "Open a file…" (each in a window of its own), the wake word's two rows once there is an account
-  (below), the machine agent's row (Devices), the update row, "Start Intentic at login" and Quit. On a PC whose
+  (below), the machine agent's row (Devices), the update row, "Start Intentic at login" and Quit. On a Wayland desktop
+  an app cannot un-minimise its own window, and GNOME answers a focus asked without the desktop's token with "Intentic
+  is ready" instead of the window, so every row and press that brings a window forward goes through `activation.rs`:
+  the tray's token (the AppIndicator extension calls `ProvideXdgActivationToken` before each press, which
+  libayatana-appindicator does not implement, so a filter on the session bus answers it) or a second launch's
+  `XDG_ACTIVATION_TOKEN` (left in the runtime directory for the running copy) is handed to GTK, and mutter un-minimises,
+  raises and focuses the window; with no token, a window that is mapped and not focused is hidden first so the show maps
+  it anew. On a PC whose
   sandboxes run on Intentic's engine, the login row gives way to what runs now ("Sandboxes running"), "Stop sandboxes
   and engine" or "Start sandboxes", and "Keep running" with ic's background setting as three choices (Always, When
   Intentic is open, Off; `engine_keeper.rs`), which decides what starts at sign-in, this app included. Updates download
@@ -461,12 +489,23 @@ flowchart LR
   every push to their phone while the app sat in the tray. The same change sets WebView2's memory target for the page
   (2026-11-21): low while it is out of sight (a face stepped aside, the frame in the tray or on the taskbar, a spare),
   which collects V8's and Blink's heaps and drops caches while the page keeps running, and normal once it is back.
+  On Linux a window in the tray reads as hidden by itself, but GTK3 on Wayland is never told its window was minimised
+  and the document stays `visible`, so the app remembers a minimise its own button made until the window has the focus
+  again (`shown.rs` `MINIMIZED`); Super+H and the dock's minimise go unseen there.
 
   _(2026-10-02) Rejected as overkill: flashing the taskbar button or a dock's "urgent" state for an ask, which repeat
   what the mark already shows and do it again each time; the taskbar's progress bar while agents work; a notification
   while the reader is in the app, where the board and the mark already show it; and notify-rust, which would bring a
   second `windows` and its own toast wrapper for the two calls the app makes itself on the `windows` and `zbus` crates
   already in its graph._
+- **No GPU, no compositing** (2026-12-04, Linux, `src-tauri/src/rendering.rs`). Where OpenGL renders in software (a
+  VM with no 3D, a remote desktop, a GPU Mesa has no driver for), WebKitGTK's compositing runs on the CPU and every
+  layer's buffers are the web process's own memory. At launch, before anything else runs, a computer whose render node
+  a GPU driver holds (`i915`, `amdgpu`, `nvidia` and the rest) is left alone; any other asks Mesa through EGL which
+  driver it renders with (`EGL_MESA_query_driver` on the surfaceless platform), and `swrast`, `kms_swrast`, `llvmpipe`
+  or `softpipe` sets `WEBKIT_DISABLE_COMPOSITING_MODE=1`. A value already set is the person's and is kept (`0` keeps
+  compositing). Measured on Ubuntu 24.04 in a 4-CPU VM without 3D: the main window's web process 401 → 250 MB PSS,
+  the workspace's 416 → 259 MB, the window drawn as soon, and less CPU while idle.
 - **The wake word, with the window in the tray** (`src-tauri/src/wake.rs`, 2026-10-13). The workspace's page can listen
   on the microphone for a wake word ("Leon" unless the reader named another) and does all of it itself: the microphone,
   the audio worklet, the transcription. The app's part is to keep that page where it can go on listening, and to say in
@@ -496,7 +535,12 @@ flowchart LR
   `~/.config/autostart/dev.intentic.desktop.desktop` (under `$XDG_CONFIG_HOME` when that is set), naming the AppImage
   itself for an AppImage. Either starts the app with `--background`: the tray and no window, except for a setup parked
   across a restart, and then the hidden workspace when its page was listening. A second launch with `--background`
-  while the app runs does nothing. The row's tick is read back from the registry or the file after every press.
+  while the app runs does nothing. The row's tick is read back from the registry or the file after every press. The
+  Linux entry names the same program in `TryExec`, so once the package is removed (whose scripts keep out of home
+  folders) or the AppImage deleted, desktops skip it rather than start a program that is gone; a launch rewrites an
+  entry from before that, or one naming a copy that is gone, and leaves one switched off in the desktop's settings
+  alone (`desktop_entry.rs`). GLib 2.80 and systemd's XDG autostart generator already skip an entry whose `Exec`
+  program is missing; KDE's service cache reads `TryExec` alone.
 
   **What runs in the background, on Intentic's engine (2026-11-24).** One setting, ic's `ic engine mode` (its
   README's "When it runs"), set from This computer's "Runs in the background" or the tray's "Keep running", and carried
@@ -607,7 +651,10 @@ flowchart LR
   and shows it, and builds the next spare. A spare still loading is left for the open after. The spare goes after
   five minutes with no local window open. `INTENTIC_WARM_WINDOW=0` turns it off. A window's face is kept in its own
   session storage for its reloads, which is also how a sidecar that had to restart on another port moves every window
-  to it (each is reloaded onto its new `daemonUrl` and token).
+  to it (each is reloaded onto its new `daemonUrl` and token). The main window's page is built the same way
+  (2026-12-04, `local.rs` `HomeFace`): at once, with no face, while the sidecar starts beside it, and handed its face
+  once both its page has loaded and its grant is answered. It used to be built only after the sidecar had answered,
+  which on Ubuntu 24.04 was 1.1 s of a cold launch's 7 s to a drawn window.
 - **Unsaved changes.** A local window's page says whether it holds unsaved changes (`window?do=dirty`); a page
   starting in the window clears what the one before it said, and says it again once it mounts. A close of a dirty
   window, whoever asks for it, is held: the window comes to the front and its page hears `intentic:close-requested`,
@@ -620,7 +667,9 @@ flowchart LR
   nothing can ask.
 
   **Every question a close or a quit asks is on one card** (`src-tauri/src/windows/quit_card.rs`, drawn by
-  `src/quit/QuitCard.vue` in the `confirm-close` window, worded in every language by `src/quit/quitCard.ts`). The app
+  `src/quit/QuitCard.vue` in the `confirm-close` window, worded in every language by `src/quit/quitCard.ts`; on Linux,
+  where the desktop draws no shadow under a window without a title bar, the window is transparent with 24 px around the
+  card, which draws its own shadow, `close.rs` `CARD_GUTTER`). The app
   gathers what a quit would interrupt as facts (windows with unsaved changes, agents at work, work under way, a move
   between engines, what happens to the sandboxes here) and hands them to the page before it runs
   (`__INTENTIC_QUIT_CARD__`). The card shows each one as a row with an icon and what quitting does to it (lost, stops,
@@ -840,7 +889,9 @@ flowchart LR
   keep out of the home folder where the sandboxes, the agent and folder sync are each user's own, so the removal
   (`src-tauri/linux/after-remove.sh`, the deb's `postrm` and the rpm's `%postun`) says what stays and that
   `curl -fsSL https://intentic.dev/uninstall | sh`, run as that user, removes the rest with the same two choices. An
-  AppImage has no uninstaller: the same command removes it with the rest.
+  AppImage has no uninstaller: the same command removes it with the rest. What the app itself left in the home folder
+  (the start-at-login entry, an AppImage's link handler) names its program in `TryExec` and starts nothing once that
+  is gone; a deb or rpm install keeps no link handler there at all (the link surface, below).
 - **"Open with Intentic" in Windows 11's own menu** ([explorer-menu](explorer-menu), 2026-10-07). The installer used to
   register it as classic registry verbs only, which Windows 11 shows under "Show more options" and never in its new
   menu: that menu lists only commands declared by an app package. `intentic_explorer_menu.dll`, installed beside the
@@ -921,6 +972,24 @@ in `windows.rs`. Links from anywhere else arrive through the OS scheme handler, 
 built from [src-tauri/main.desktop](src-tauri/main.desktop). [setup_link.rs](src-tauri/src/setup_link.rs) parses
 every link and drops what an outside sender may not ask for. The editor builds them in
 `_editor/web/src/app/environments/desktop.ts`.
+
+On Linux that entry, `Intentic.desktop`, is the handler wherever a deb or rpm installed it and it starts the running
+program; a launch then takes away a per-user `~/.local/share/applications/intentic-desktop-handler.desktop` and its
+line in `~/.config/mimeapps.list`, which earlier releases wrote on every launch and which outlived the package. An
+AppImage, or a build run from its folder, writes that per-user handler and makes it the scheme's default, naming the
+AppImage file or the program in `Exec` and `TryExec`, and rewrites one naming another copy, so the copy last started is
+the one links reach ([link_handler.rs](src-tauri/src/link_handler.rs)). Windows registers the scheme under `HKCU` at
+each launch (the deep-link plugin's `register_all`).
+
+The entry's `MimeType` names the scheme and nothing else (2026-12-04). Measured on Ubuntu 24.04 (GLib 2.80): where no
+`mimeapps.list` names a default for a type, GLib opens it with an app that lists the exact type before a parent
+type's default, and among those with the first desktop id in byte order, which `Intentic.desktop`'s capital I wins.
+The deb that listed folders, plain text, Markdown, Word, Excel, PowerPoint and EPUB therefore opened `.md`, `.docx`,
+`.xlsx` and `.epub` in Intentic on a stock GNOME, and folders and text too on a desktop that names no defaults (sway,
+i3). KDE ranks an exact type first as well, and `InitialPreference` only orders apps listing the same type. Since
+neither offers an app without making it a candidate default, Intentic is offered for files and folders in "Open
+With…"'s other apps (and KDE's application list) and becomes a default only where the person picks it.
+`tauri.conf.json`'s `fileAssociations` stay for Windows' "Open with".
 
 | Link | Accepted from | Does |
 | --- | --- | --- |
@@ -1197,10 +1266,15 @@ engine card stands back (`pcCard.ts` `carriesMove`), so the move appears in one 
 > card as well, knowing only that some move was running: a full, pulsing bar labelled "Preparation". `?pc=moving` draws
 > the new state in the dev stand-in.
 
-A few seconds after the first launch, on an unmetered connection, the app prefetches what agents need: `ic engine fetch`
-then `ic image prefetch`, parsing both with the same `intentic-prefetch:` markers (`prefetch.rs`). The reader can pause
-it from Devices' card; a metered connection waits until unmetered or the reader starts it anyway. The office editor download
-(`sidecar.rs` `prefetch-office`) waits until that prefetch is `done` or `failed`.
+A few seconds after a launch, on an unmetered connection, the app prefetches what agents need: `ic engine fetch` then
+`ic image prefetch`, parsing both with the same `intentic-prefetch:` markers (`prefetch.rs`). It waits for someone to be
+signed in (the roster names an account), or for the reader's "Set up this PC", whose wait for WSL and the engine it
+overlaps (2026-12-04, `onboarding.rs` `prefetch_wanted`): it used to start on every launch, which on a first launch
+was 2.1 GB before anyone had signed in, for a computer that may only ever use the editor on its own folders. The reader
+can pause it from Devices' card; a metered connection waits until unmetered or the reader starts it anyway. Metered is
+Windows' connection cost (fixed, variable, roaming or over its limit) and, on Linux, NetworkManager's `Metered` (yes or
+guess-yes); a Linux without NetworkManager counts as unmetered. The office editor download (`sidecar.rs`
+`prefetch-office`) waits until that prefetch is `done` or `failed`, or is waiting for an account.
 
 "Set up this PC", the `/device` setup flow, and a folder's "Work on this with an agent" when Docker is not ready all
 run the same consenting setup: `ic docker prepare --yes` with `INSTALL_DOCKER=1` (`onboarding_set_up`). When the PC is

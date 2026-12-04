@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { connect, type Socket } from "node:net";
 import { sleep } from "@intentic/base/async";
-import { z } from "zod";
 import { claimPidFile } from "@intentic/local-agent";
 import { keyringPaths } from "../address.js";
 import { type ChoicePrompt, type HelloDriver, type PassphrasePrompt, type ValuePrompt, WRONG_PROOF } from "../consent/consent.js";
@@ -11,7 +10,7 @@ import { serveKeyring } from "../server.js";
 import type { Typist } from "../typing/typist.js";
 import { KEYRING_VERSION } from "../version.js";
 import { type AppsWatch, appsWatchFor } from "../watch/apps.js";
-import { type Challenge, ChallengeSchema, type DoorFile, DoorFileSchema, type HelperCall, HelperCallSchema, type HelperReply, type Proof } from "./door.js";
+import { type Challenge, ChallengeSchema, type DoorFile, DoorFileSchema, type HelperCall, HelperCallSchema, type HelperReply, type Proof, VerdictSchema } from "./door.js";
 import { LineSocket } from "./lines.js";
 import { asRecoveryKey } from "./recovery.js";
 import { neededPerson, ProofGate, proofAsked } from "./proof-gate.js";
@@ -23,10 +22,17 @@ import { asksOf, EITHER_HINT } from "./remote.js";
 // proves a person is at this session once (Windows Hello, a polkit yes, or the recovery key, asked again at once with
 // what went wrong when the key did not open the vault; after a no, asked again only when something needs a person or
 // the service restarted, proof-gate.ts), then shows the service's prompts and type-once box and does its
-// typing. It holds no vault and no key; what it carries is one prompt's answer or one value being typed at a time.
+// typing. Started before the desktop (Linux, at boot), it waits for the person's desktop before it asks anything
+// (desktop-linux.ts). It holds no vault and no key; what it carries is one prompt's answer or one value being typed at a time.
 // While the person lets Passwords remember what they type in programs, it also runs the focus watcher that offers the "Fill with Intentic" chip (watch/).
 
 const RETRY_MS = 5_000;
+// How often a helper waiting for the desktop looks again: nobody signed in yet, or their desktop still coming up.
+const AWAY_POLL_MS = 5_000;
+const STARTING_POLL_MS = 1_000;
+// How many times in a row a proof the service could ask nobody about is tried again before waiting for a need: a polkit
+// agent that registers late is there within seconds; a desktop without one never gets one.
+const UNASKED_TRIES = 6;
 // How many recovery keys the sign-in proof takes in a row before it waits for the next need, as the service's own
 // prompt does (consent.ts PASSPHRASE_TRIES).
 const PROOF_TRIES = 3;
@@ -41,7 +47,16 @@ export interface SessionPlatform {
     readonly hands: Hands;
     // Why nothing answers when there is no door yet.
     readonly noService: string;
+    // Whether the person's desktop is there to ask in yet, where the helper may start before it (desktop-linux.ts).
+    readonly desktop?: () => Promise<Desktop>;
 }
+
+/**
+ * The person's desktop, as the helper asks it before a proof that may ask them: `ready`; `starting` (signed in, the
+ * desktop and its polkit agent still coming up); `away` (nobody signed in at this computer's screen, or their session
+ * in the background).
+ */
+export type Desktop = "ready" | "starting" | "away";
 
 export interface Hands {
     // Windows Hello, where this session has it.
@@ -83,6 +98,18 @@ const throughDoor = async (door: DoorFile, request: KeyringRequest): Promise<Key
 
 const UNAVAILABLE_HELLO = { ok: false, cancelled: false, reason: "Windows Hello is not on this computer" } as const;
 
+// The typist's calls: where the focus is, typing there, and Copy.
+const answerTyping = async (typist: Typist, call: Extract<HelperCall, { call: "inspect" | "type" | "clipboard" }>): Promise<HelperReply> => {
+    switch (call.call) {
+        case "inspect":
+            return await typist.inspect(call.place);
+        case "type":
+            return await typist.type(call.place, call.seen, call.value);
+        case "clipboard":
+            return (await typist.clipboard?.copy(call.value, call.clearAfterSeconds)) ?? { ok: false, reason: "This session has no clipboard Passwords can reach." };
+    }
+};
+
 export const answerCall = async (hands: Hands, call: HelperCall): Promise<HelperReply> => {
     switch (call.call) {
         case "sign": {
@@ -103,10 +130,8 @@ export const answerCall = async (hands: Hands, call: HelperCall): Promise<Helper
                 : await hands.value({ title: call.title, message: call.message, remember: call.remember, username: call.username });
         case "choice":
             return hands.choose === undefined ? { kind: "unavailable", reason: "this session cannot show Passwords' choice" } : await hands.choose({ title: call.title, message: call.message, choices: call.choices });
-        case "inspect":
-            return await hands.typist.inspect(call.place);
-        case "type":
-            return await hands.typist.type(call.place, call.seen, call.value);
+        default:
+            return await answerTyping(hands.typist, call);
     }
 };
 
@@ -136,14 +161,15 @@ export const proofFor = async (challenge: Challenge, hands: Hands, { pid = proce
     }
 };
 
-// The service's word on a proof (channel.ts welcomeHelper): `ok` lets the helper in.
-const VerdictSchema = z.object({ ok: z.boolean() });
-const VERDICT_DEADLINE_MS = 30_000;
+// A polkit proof waits on the person at polkit's dialog, up to 125 s (polkit-linux.ts). A helper that gave up at 30 s
+// dialled again while the first dialog was still up, and the person, having answered it, got a second one.
+const VERDICT_DEADLINE_MS = 150_000;
 
-// How one connection to the service ended: lost (`gone`, tried again shortly), turned down by the person or refused
-// (`declined`), a recovery key that did not open the vault (`wrong-key`, asked again at once), or a quiet look that
-// found the service wants a person (`passed-over`). The last three wait for a need before asking again (proof-gate.ts).
-type LineOutcome = "gone" | "declined" | "wrong-key" | "passed-over";
+// How one connection to the service ended: lost (`gone`, tried again shortly), nobody there to ask (`unasked`, tried
+// again shortly a few times), turned down by the person or refused (`declined`), a recovery key that did not open the
+// vault (`wrong-key`, asked again at once), or a quiet look that found the service wants a person (`passed-over`). The
+// last three wait for a need before asking again (proof-gate.ts).
+type LineOutcome = "gone" | "unasked" | "declined" | "wrong-key" | "passed-over";
 
 // How the helper answers this connection's challenge: `quiet` (after a restart, nobody asked for it) proves only where
 // nothing needs a person, and `problem` is what went wrong with the last recovery key.
@@ -181,6 +207,10 @@ const holdTheLine = async (door: DoorFile, hands: Hands, gate: ProofGate, log: (
         if (proof.method === "declined") {
             log("the person did not prove this session");
             return "declined";
+        }
+        if (verdict.unasked === true) {
+            log(`the service could ask nobody for this session's ${proof.method} proof yet`);
+            return "unasked";
         }
         log(`the service refused this session's ${proof.method} proof`);
         return proof.method === "passphrase" ? "wrong-key" : "declined";
@@ -241,7 +271,11 @@ export interface Proving {
     readonly log: (message: string) => void;
     // What the service asked this session for, so a refusal can tell the person where to look (proofAsked).
     readonly asked: (method: Challenge["method"]) => void;
+    // Whether the person's desktop is there to ask in (SessionPlatform.desktop); absent, it always is.
+    readonly desktop?: (() => Promise<Desktop>) | undefined;
     readonly retryMs?: number;
+    // How often the desktop is looked at again while it is away, and while it is starting; for a test.
+    readonly desktopPollMs?: { readonly away: number; readonly starting: number };
     // Stops it, for a test; a session's runs until the process ends.
     readonly signal?: AbortSignal;
 }
@@ -278,22 +312,56 @@ const waitForNeed = async ({ doorFile, gate, log, retryMs = RETRY_MS, signal }: 
     return { quiet: why === "restarted" };
 };
 
+// Before a proof that may ask the person: until their desktop is there to ask in (the gate says the person is away
+// meanwhile, so a need is not told a box is up). False once `signal` stopped it.
+const untilDesktop = async ({ desktop, gate, log, signal, desktopPollMs }: Proving): Promise<boolean> => {
+    if (desktop === undefined) {
+        return true;
+    }
+    let said: Desktop | undefined;
+    for (;;) {
+        const now = await desktop();
+        gate.markAway(now !== "ready");
+        if (now === "ready") {
+            if (said !== undefined) {
+                log("the desktop is up: proving this session");
+            }
+            return true;
+        }
+        if (now !== said) {
+            log(now === "away" ? "nobody is signed in at this computer's screen: not asking until someone is" : "the desktop is still starting: asking once it is up");
+            said = now;
+        }
+        await sleep(now === "away" ? (desktopPollMs?.away ?? AWAY_POLL_MS) : (desktopPollMs?.starting ?? STARTING_POLL_MS), { signal });
+        if (signal?.aborted === true) {
+            return false;
+        }
+    }
+};
+
 /** The helper's side of the door for as long as the session lasts: proven, serving, and proven again. Exported for its test. */
 export const keepProving = async (proving: Proving): Promise<void> => {
     const stopped = (): boolean => proving.signal?.aborted === true;
     let look: Look | undefined = { quiet: false };
     let wrongKeys = 0;
+    let unasked = 0;
     while (look !== undefined && !stopped()) {
+        // A quiet look asks nobody; anything else waits for someone to ask.
+        if (!look.quiet && !(await untilDesktop(proving))) {
+            return;
+        }
         const { outcome, token } = await tryDoor(proving, look);
         wrongKeys = outcome === "wrong-key" ? wrongKeys + 1 : 0;
+        unasked = outcome === "unasked" ? unasked + 1 : 0;
         if (outcome === "wrong-key" && wrongKeys < PROOF_TRIES) {
             // A key that did not open the vault is asked for again at once, saying so, rather than the box just closing.
             look = { quiet: false, problem: WRONG_PROOF };
-        } else if (outcome === "gone") {
-            await sleep(proving.retryMs ?? RETRY_MS);
+        } else if (outcome === "gone" || (outcome === "unasked" && unasked < UNASKED_TRIES)) {
+            await sleep(proving.retryMs ?? RETRY_MS, { signal: proving.signal });
             look = { quiet: false };
         } else {
             wrongKeys = 0;
+            unasked = 0;
             proving.log(outcome === "passed-over" ? "the service wants a person: not asking until something needs one" : "not asking again until something needs a person here");
             look = await waitForNeed(proving, token);
         }
@@ -325,7 +393,9 @@ export const runSession = async (platformOf: (runner: Runner) => Promise<Session
                     return { ok: false, code: "no-keyring", refusal: platform.noService };
                 }
                 const answer = await throughDoor(door, request);
-                if (gate.proven || !neededPerson(answer)) {
+                // Nobody at the screen yet: the service's own "nobody is signed in to ask" is the truth, and the helper
+                // proves itself once someone is.
+                if (gate.proven || gate.away || !neededPerson(answer)) {
                     return answer;
                 }
                 // Nobody here to ask, because the person turned the sign-in proof down: ask for it again now, and say where.
@@ -343,6 +413,7 @@ export const runSession = async (platformOf: (runner: Runner) => Promise<Session
         hands: platform.hands,
         gate,
         log,
+        desktop: platform.desktop,
         asked: (asked) => {
             method = asked;
         },

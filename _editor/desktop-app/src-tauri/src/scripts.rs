@@ -1362,7 +1362,25 @@ pub fn bring_engine_up(limit: Duration) -> EngineOutcome {
     wait_for_engine(limit)
 }
 
-fn command_for(app: &AppHandle, run: &ScriptRun) -> Result<Command, String> {
+/// A script's command, and for a run as root the file its stdin reads ([`elevated_input`]).
+struct Prepared {
+    command: Command,
+    stdin: Option<std::fs::File>,
+}
+
+impl Prepared {
+    fn plain(command: Command) -> Self {
+        Self {
+            command,
+            stdin: None,
+        }
+    }
+}
+
+/// The program pkexec runs for an elevated run (linux/elevated-run.sh, a resource of the Linux bundles only).
+const ELEVATED_RUN: &str = "elevated-run.sh";
+
+fn command_for(app: &AppHandle, run: &ScriptRun) -> Result<Prepared, String> {
     let path = resource(app, run.file)?;
     let path = path.to_string_lossy().to_string();
 
@@ -1374,7 +1392,7 @@ fn command_for(app: &AppHandle, run: &ScriptRun) -> Result<Command, String> {
         command.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", &path]);
         command.args(&run.args);
         command.envs(run.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-        return Ok(command);
+        return Ok(Prepared::plain(command));
     }
 
     if run.elevate {
@@ -1382,61 +1400,166 @@ fn command_for(app: &AppHandle, run: &ScriptRun) -> Result<Command, String> {
             .path()
             .app_cache_dir()
             .map_err(|error| error.to_string())?;
-        let path = readable_by_root(Path::new(&path), &cache, std::env::var_os("APPDIR"))?;
-        let path = path.to_string_lossy().to_string();
-        // pkexec discards the environment, so the vars have to be re-applied INSIDE the elevated process —
-        // hence `pkexec env NAME=value … sh <script>` rather than Command::envs, which would set them on
-        // pkexec itself and lose every one of them.
+        let appdir = std::env::var_os("APPDIR");
+        let script = for_root(Path::new(&path), &cache, appdir.clone(), false)?;
+        let helper = app
+            .path()
+            .resolve(ELEVATED_RUN, BaseDirectory::Resource)
+            .map_err(|error| format!("{ELEVATED_RUN} is missing from this build: {error}"))?;
+        let helper = for_root(&helper, &cache, appdir, true)?;
+        // pkexec discards the environment and logs its command line to the journal (and /proc shows it to everyone
+        // while its dialog is up), so the vars and the arguments, the setup code among them, go to the run on its
+        // stdin and the command line names two paths (linux/elevated-run.sh says the rest).
+        let stdin = elevated_input(&cache, &run.env, &run.args)?;
         let mut command = Command::new("pkexec");
-        command.arg("env");
-        command.args(
-            run.env
-                .iter()
-                .map(|(name, value)| format!("{name}={value}")),
-        );
-        command.args(["sh", &path]);
-        command.args(&run.args);
-        return Ok(own_group(command));
+        command.arg(&helper).arg(&script);
+        return Ok(Prepared {
+            command: own_group(command),
+            stdin: Some(stdin),
+        });
     }
 
     let mut command = Command::new("sh");
     command.arg(&path);
     command.args(&run.args);
     command.envs(run.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    Ok(own_group(command))
+    Ok(Prepared::plain(own_group(command)))
 }
 
-/// The script an elevated run hands pkexec, at a path root can open. An AppImage's files are on its FUSE mount
-/// (`$APPDIR`, `/tmp/.mount_*`), which only the person who started it may read: root is refused, so the run died
-/// before its first line with `sh: 0: cannot open …/connect.sh: Permission denied` (2026-12-04). Such a script is
-/// copied into the app's own cache folder first, which only that person can write, so nobody else can swap what
-/// root runs; connect.sh then runs itself again from there as that person. Any other path is used as it is.
-fn readable_by_root(
-    script: &Path,
+/// A file an elevated run hands pkexec, at a path root can open and, for the program pkexec runs (`run`), execute.
+/// An AppImage's files are on its FUSE mount (`$APPDIR`, `/tmp/.mount_*`), which only the person who started it may
+/// read: root is refused, so the run died before its first line with `sh: 0: cannot open …/connect.sh: Permission
+/// denied` (2026-12-04). Such a file is copied into the app's own cache folder first, which only that person can
+/// write, so nobody else can swap what root runs; connect.sh then runs itself again from there as that person. So is a
+/// program that lost its executable bit on the way into a package, which pkexec could not start. Any other path is
+/// used as it is.
+fn for_root(
+    file: &Path,
     cache: &Path,
     appdir: Option<std::ffi::OsString>,
+    run: bool,
 ) -> Result<PathBuf, String> {
     let on_mount = appdir
         .filter(|dir| !dir.is_empty())
-        .is_some_and(|dir| script.starts_with(dir));
-    if !on_mount {
-        return Ok(script.to_path_buf());
+        .is_some_and(|dir| file.starts_with(dir));
+    let unrunnable = run && !executable(file);
+    if !on_mount && !unrunnable {
+        return Ok(file.to_path_buf());
     }
-    let name = script
+    let name = file
         .file_name()
-        .ok_or_else(|| format!("{} names no file", script.display()))?;
+        .ok_or_else(|| format!("{} names no file", file.display()))?;
     let dir = cache.join("elevated");
     std::fs::create_dir_all(&dir)
         .map_err(|error| format!("could not make {}: {error}", dir.display()))?;
     let copy = dir.join(name);
-    std::fs::copy(script, &copy).map_err(|error| {
+    std::fs::copy(file, &copy).map_err(|error| {
         format!(
             "could not copy {} to {}: {error}",
-            script.display(),
+            file.display(),
             copy.display()
         )
     })?;
+    #[cfg(unix)]
+    if run {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o700))
+            .map_err(|error| format!("could not make {} runnable: {error}", copy.display()))?;
+    }
     Ok(copy)
+}
+
+/// Whether a file has an executable bit, which pkexec needs of the program it starts.
+fn executable(file: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(file).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        file.is_file()
+    }
+}
+
+/// What an elevated run's stdin carries for linux/elevated-run.sh: one `NAME=value` a line, `--`, then the script's
+/// arguments one a line. A value or an argument with a line break (or a NUL, which no shell variable holds) cannot be
+/// carried that way, and the run is refused rather than handed something else. Pure.
+fn elevated_payload(env: &[(String, String)], args: &[String]) -> Result<String, String> {
+    let mut payload = String::new();
+    for (name, value) in env {
+        let named = name
+            .chars()
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+            && name
+                .chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || letter == '_');
+        if !named {
+            return Err(format!(
+                "{name:?} is not a name the run as root can be handed"
+            ));
+        }
+        if value.contains(['\n', '\0']) {
+            return Err(format!(
+                "{name} holds a line break, which the run as root cannot be handed"
+            ));
+        }
+        payload.push_str(&format!("{name}={value}\n"));
+    }
+    payload.push_str("--\n");
+    for arg in args {
+        if arg.contains(['\n', '\0']) {
+            return Err(
+                "an argument holds a line break, which the run as root cannot be handed".into(),
+            );
+        }
+        payload.push_str(arg);
+        payload.push('\n');
+    }
+    Ok(payload)
+}
+
+/// [`elevated_payload`] in a file only this person may read, unlinked before the run starts: the open file is the run's
+/// stdin and nothing of it stays on disk. In the cache folder beside the copies [`for_root`] makes; any left there by
+/// a launch that died between writing and unlinking one is taken away first.
+fn elevated_input(
+    cache: &Path,
+    env: &[(String, String)],
+    args: &[String],
+) -> Result<std::fs::File, String> {
+    use std::io::{Seek, Write};
+    let payload = elevated_payload(env, args)?;
+    let dir = cache.join("elevated");
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("could not make {}: {error}", dir.display()))?;
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with("input-") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let path = dir.join(format!("input-{}-{nanos}", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(&path)
+        .map_err(|error| format!("could not make {}: {error}", path.display()))?;
+    let written = file
+        .write_all(payload.as_bytes())
+        .and_then(|()| file.rewind());
+    let _ = std::fs::remove_file(&path);
+    written.map_err(|error| format!("could not write {}: {error}", path.display()))?;
+    Ok(file)
 }
 
 /// Give the child a process group of its own, so [`stop`] can reach everything it started with one signal
@@ -1721,7 +1844,7 @@ pub fn run_heard(
     heard: Option<Heard>,
     spawned: Option<OnSpawn>,
 ) -> Result<Ended, String> {
-    let mut command = command_for(app, &script)?;
+    let Prepared { mut command, stdin } = command_for(app, &script)?;
     let spool = Spool::open(id).map_err(|error| {
         format!(
             "could not start {}: nowhere to write what it says ({error})",
@@ -1730,7 +1853,13 @@ pub fn run_heard(
     })?;
     let child = spool
         .attach(&mut command)
-        .and_then(|()| command.spawn())
+        .and_then(|()| {
+            // A run as root reads its settings there; any other keeps the closed stdin `attach` gave it.
+            if let Some(stdin) = stdin {
+                command.stdin(stdin);
+            }
+            command.spawn()
+        })
         .map_err(|error| {
             spool.remove();
             format!("could not start {}: {error}", script.file)
@@ -1987,7 +2116,8 @@ pub fn ic_listing(app: &AppHandle, fallback: ScriptRun) -> Result<Vec<serde_json
             },
         }
     }
-    let command = command_for(app, &fallback)?;
+    // Never a run as root (recreate's `--list`), so there is no stdin to hand it.
+    let command = command_for(app, &fallback)?.command;
     let ran = capture("ic sandbox list", command, IC_FETCH_LIMIT)
         .map_err(|silence| silence.to_string())?;
     match listing_from(&ran.stdout) {
@@ -2385,27 +2515,157 @@ mod tests {
         std::fs::write(&script, "#!/bin/sh\necho hi\n").unwrap();
         let cache = root.join("cache");
 
-        let installed = super::readable_by_root(&script, &cache, None).unwrap();
+        let installed = super::for_root(&script, &cache, None, false).unwrap();
         assert_eq!(
             installed, script,
             "no AppImage: the installed path as it is"
         );
-        let elsewhere =
-            super::readable_by_root(&script, &cache, Some(root.join("other").into_os_string()))
-                .unwrap();
+        let elsewhere = super::for_root(
+            &script,
+            &cache,
+            Some(root.join("other").into_os_string()),
+            false,
+        )
+        .unwrap();
         assert_eq!(
             elsewhere, script,
             "an AppImage, but a script outside its mount"
         );
 
-        let copied =
-            super::readable_by_root(&script, &cache, Some(mount.into_os_string())).unwrap();
+        let copied = super::for_root(&script, &cache, Some(mount.into_os_string()), false).unwrap();
         assert_eq!(copied, cache.join("elevated/connect.sh"));
         assert_eq!(
             std::fs::read_to_string(&copied).unwrap(),
             "#!/bin/sh\necho hi\n"
         );
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The program pkexec runs needs an executable bit: one that lost it on the way into a package runs from a copy
+    /// that has it, and one that kept it runs where it was installed.
+    #[cfg(unix)]
+    #[test]
+    fn the_program_run_as_root_is_executable_wherever_it_runs_from() {
+        use std::os::unix::fs::PermissionsExt;
+        let root =
+            std::env::temp_dir().join(format!("intentic-elevated-run-test-{}", std::process::id()));
+        let lib = root.join("usr/lib/Intentic");
+        std::fs::create_dir_all(&lib).unwrap();
+        let helper = lib.join("elevated-run.sh");
+        std::fs::write(&helper, "#!/bin/sh\n").unwrap();
+        let cache = root.join("cache");
+
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(
+            super::for_root(&helper, &cache, None, true).unwrap(),
+            helper
+        );
+
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let copied = super::for_root(&helper, &cache, None, true).unwrap();
+        assert_eq!(copied, cache.join("elevated/elevated-run.sh"));
+        let mode = std::fs::metadata(&copied).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700);
+        // A script sh reads needs no such bit.
+        assert_eq!(
+            super::for_root(&helper, &cache, None, false).unwrap(),
+            helper
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// The polkit action's paths are where the deb and the rpm put the run as root and connect.sh: a drift between
+    /// them is a dialog back to "run … as the super user", which nothing else would notice.
+    #[test]
+    fn the_polkit_action_names_the_run_as_root_where_the_packages_put_it() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        let config: serde_json::Value = serde_json::from_str(&read("tauri.conf.json")).unwrap();
+        let linux: serde_json::Value =
+            serde_json::from_str(&read("tauri.linux.conf.json")).unwrap();
+        let product = config["productName"].as_str().unwrap();
+        let helper = linux["bundle"]["resources"]["linux/elevated-run.sh"]
+            .as_str()
+            .unwrap();
+        assert_eq!(helper, super::ELEVATED_RUN);
+        let policy = read("linux/dev.intentic.desktop.policy");
+        assert!(policy.contains(&format!(
+            r#"<annotate key="org.freedesktop.policykit.exec.path">/usr/lib/{product}/{helper}</annotate>"#
+        )));
+        assert!(policy.contains(&format!(
+            r#"<annotate key="org.freedesktop.policykit.exec.argv1">/usr/lib/{product}/scripts/connect.sh</annotate>"#
+        )));
+        assert_eq!(
+            config["bundle"]["resources"]["staged-scripts/*"],
+            "scripts/"
+        );
+        for package in ["deb", "rpm"] {
+            assert_eq!(
+                config["bundle"]["linux"][package]["files"]
+                    ["/usr/share/polkit-1/actions/dev.intentic.desktop.policy"],
+                "linux/dev.intentic.desktop.policy",
+                "{package}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("linux/elevated-run.sh"))
+                .unwrap()
+                .permissions()
+                .mode();
+            assert_ne!(mode & 0o111, 0, "pkexec runs it as a program");
+        }
+    }
+
+    /// The settings and the arguments travel on stdin, never on pkexec's command line (linux/elevated-run.sh).
+    #[test]
+    fn an_elevated_run_is_handed_its_settings_on_stdin() {
+        let env = vec![
+            ("CF_TOKEN".to_string(), "tok en=1".to_string()),
+            ("SYNC_DIR".to_string(), "/home/ann/My Work".to_string()),
+        ];
+        let args = vec!["-code-with-hyphen".to_string(), "-y".to_string()];
+        assert_eq!(
+            super::elevated_payload(&env, &args).unwrap(),
+            "CF_TOKEN=tok en=1\nSYNC_DIR=/home/ann/My Work\n--\n-code-with-hyphen\n-y\n"
+        );
+        assert!(super::elevated_payload(&[("A".into(), "two\nlines".into())], &[]).is_err());
+        assert!(super::elevated_payload(&[("1A".into(), "x".into())], &[]).is_err());
+        assert!(super::elevated_payload(&[("A-B".into(), "x".into())], &[]).is_err());
+        assert!(super::elevated_payload(&[], &["two\nlines".to_string()]).is_err());
+        assert_eq!(super::elevated_payload(&[], &[]).unwrap(), "--\n");
+    }
+
+    /// The file holding them is open for the run and gone from disk before it starts; one a dead launch left is
+    /// taken away.
+    #[test]
+    fn an_elevated_runs_settings_leave_nothing_on_disk() {
+        use std::io::Read;
+        let cache = std::env::temp_dir().join(format!(
+            "intentic-elevated-input-test-{}",
+            std::process::id()
+        ));
+        let dir = cache.join("elevated");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("input-1-2"), "SETUP_CODE=left\n").unwrap();
+        std::fs::write(dir.join("connect.sh"), "").unwrap();
+
+        let mut file = super::elevated_input(
+            &cache,
+            &[("SETUP_CODE".into(), "abc".into())],
+            &["abc".to_string(), "-y".to_string()],
+        )
+        .unwrap();
+        let mut read = String::new();
+        file.read_to_string(&mut read).unwrap();
+        assert_eq!(read, "SETUP_CODE=abc\n--\nabc\n-y\n");
+        let left: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(left, ["connect.sh"]);
+        std::fs::remove_dir_all(&cache).unwrap();
     }
 
     #[test]

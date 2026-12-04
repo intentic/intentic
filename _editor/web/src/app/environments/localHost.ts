@@ -179,7 +179,7 @@ export interface LocalPcCheck {
     readonly engine: `dockerDesktop` | `intentic` | `native` | undefined;
 }
 
-/** The download of what agents need: started at first launch on an unmetered connection, before anything is asked. */
+/** The download of what agents need: started on an unmetered connection once someone is signed in or this PC's setup is asked for; `idle` until then. */
 export interface LocalPrefetch {
     /** `yielded`: stepped aside while a sandbox's setup downloads the image itself; `skipped`: there was nothing to fetch. */
     readonly state: `idle` | `running` | `paused` | `metered` | `yielded` | `done` | `skipped` | `failed`;

@@ -9,13 +9,18 @@ import type { ChipPlace } from "./chip.js";
 // A Wayland compositor does not let a program place a window at screen coordinates, so the chip on Linux is a desktop
 // notification with one action (notify-send --action, libnotify 0.7.9 and later): it does not take focus either, and
 // clicking its action prints the action's name, which the helper reads as the click.
+//
+// The watcher ends with the helper that started it: its standard input closing, or a line it can no longer print, is the
+// helper gone. systemd stops only the helper's own process (the login entry's KillMode=process), so each restart of the
+// helper left its watcher behind, listening to every focus change for nobody, one more per restart (2026-12-04, Ubuntu
+// 24.04 GNOME 46).
 
 const LINUX_WATCH_SCRIPT = String.raw`
 import json, os, sys
 try:
     import gi
     gi.require_version("Atspi", "2.0")
-    from gi.repository import Atspi
+    from gi.repository import Atspi, GLib
 except Exception as error:
     sys.stderr.write("no AT-SPI bindings: %s\n" % error)
     sys.exit(3)
@@ -43,9 +48,20 @@ def focused(event):
         line = {"event": "focus", "password": role == Atspi.Role.PASSWORD_TEXT, "path": path_of(pid), "x": x, "y": y, "width": width, "height": height}
         sys.stdout.write("intentic-keyring>" + json.dumps(line) + "\n")
         sys.stdout.flush()
+    except BrokenPipeError:
+        os._exit(0)
     except Exception:
         pass
 
+def helper_gone(fd, condition):
+    try:
+        if condition & (GLib.IOCondition.HUP | GLib.IOCondition.ERR) or os.read(fd, 4096) == b"":
+            os._exit(0)
+    except OSError:
+        os._exit(0)
+    return True
+
+GLib.io_add_watch(sys.stdin.fileno(), GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR, helper_gone)
 listener = Atspi.EventListener.new(focused)
 listener.register("object:state-changed:focused")
 Atspi.event_main()

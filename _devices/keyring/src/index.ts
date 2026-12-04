@@ -1,6 +1,6 @@
 // intentic-keyring as a library: the pipe's protocol and a client for it, for intentic-machine and intentic-askpass,
-// and the sealing a value needs before it is sent in. The keyring's own process (serve.ts, core.ts) is not exported:
-// nothing else runs its vault.
+// the sealing a value needs before it is sent in, and Firefox's saved passwords read for an import (import/). The
+// keyring's own process (serve.ts, core.ts) is not exported: nothing else runs its vault.
 
 export { keyringAddress, keyringPaths, KEYRING_HOME, type KeyringPaths } from "./address.js";
 export { askKeyring, KeyringUnavailable, type KeyringClientOptions } from "./client.js";
@@ -15,3 +15,4 @@ export { NO_SESSION } from "./service/remote.js";
 export { atNormalPriority } from "./service/priority.js";
 export { linuxResetScript, setAsideName, windowsResetScript } from "./service/reset.js";
 export { realRunner } from "./run.js";
+export { findFirefoxProfiles, firefoxImportRows, readFirefoxLogins, type FirefoxImportRow, type FirefoxInstall, type FirefoxProfile, type FirefoxRead } from "./import/firefox.js";

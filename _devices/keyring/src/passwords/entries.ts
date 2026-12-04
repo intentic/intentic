@@ -1,4 +1,4 @@
-import { REMEMBER_NOTHING, titleForOrigin, type CaptureCandidate } from "@intentic/sandbox-contract/policy/keyring-origins";
+import { entryTitle, REMEMBER_NOTHING, titleForOrigin, type CaptureCandidate } from "@intentic/sandbox-contract/policy/keyring-origins";
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import type { EntryInfo, KeyringSettings } from "../protocol.js";
 import type { StoredEntry, VaultDocument } from "../vault.js";
@@ -45,7 +45,9 @@ export const candidateOf = (entry: EntryInfo): CaptureCandidate & { readonly nam
     title: entry.title,
 });
 
-export const titleOf = (entry: EntryInfo): string => entry.title ?? entry.name;
+// What the person knows an entry by, as the Passwords app lists it ("example.com", not "TEST_EXAMPLE"): every prompt
+// names it so, polkit's dialog included, where the reference name read as raw text (2026-12-04).
+export const titleOf = (entry: EntryInfo): string => entryTitle(entry);
 
 // A place in a prompt's words: "github.com", "ssh radar@build-01".
 export const placeWords = (origin: KeyringOrigin): string => titleForOrigin(origin);

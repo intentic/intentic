@@ -3173,11 +3173,11 @@
             "unlocked": "odblokowany"
         },
         "secretPrograms": {
-            "notAProgram": "To nie jest program. Wpisz nazwę jego pliku, na przykład FortiClient.exe, albo całą ścieżkę.",
+            "notAProgram": "To nie jest program. Wpisz nazwę jego pliku, na przykład {program}, albo całą ścieżkę.",
             "notAPackage": "To nie jest aplikacja na Androida. Wpisz nazwę jej pakietu, na przykład com.fortinet.forticlient.",
             "couldNotSave": "Nie udało się zapisać ochrony programów.",
             "remove": "Usuń {program}",
-            "programPlaceholder": "FortiClient.exe albo cała ścieżka",
+            "programPlaceholder": "{program} albo cała ścieżka",
             "addProgram": "Dodaj program",
             "packagePlaceholder": "com.fortinet.forticlient",
             "addPackage": "Dodaj aplikację na Androida",

@@ -1,7 +1,6 @@
-import type { PeerLink } from "@intentic/sandbox-contract/peer-dial";
 import type { HostLink } from "../device/config.js";
-import type { MarkedLink } from "../device/connection.js";
-import { type KeptCheck, linkReading, reconcileLinks, redialSandbox, stillKeeping } from "./resident.js";
+import { type DeviceLink, linkReading, type MarkedLink } from "../device/connection.js";
+import { type KeptCheck, reconcileLinks, redialSandbox, stillKeeping } from "./resident.js";
 import { grantWith } from "../device/device-testing.js";
 
 const link = (url: string, token = `token-for-${url}`): HostLink => ({
@@ -17,14 +16,14 @@ const dialer = () => {
     const dialled: string[] = [];
     const stopped: string[] = [];
     const retried: string[] = [];
-    const dial = (held: HostLink): PeerLink =>
+    const dial = (held: HostLink): DeviceLink =>
         ({
             done: new Promise(() => undefined),
             stop: () => void stopped.push(held.sandboxUrl),
             state: () => "open",
             outage: () => undefined,
             retryNow: () => void retried.push(held.sandboxUrl),
-        }) as unknown as PeerLink;
+        }) as unknown as DeviceLink;
     return {
         dialled,
         stopped,
@@ -51,6 +50,15 @@ describe("linkReading", () => {
         });
         // A link the file no longer lists (or a tick whose read failed) has nothing to say about it.
         expect(linkReading({ state: () => "open", outage: () => undefined }, undefined)).toEqual({ state: "open" });
+    });
+
+    it("says since when the link has waited for its sandbox to wake, and never of a link that is open", () => {
+        expect(linkReading({ ...peer, asleepSince: () => 9 }, link("https://asleep.example"))).toEqual({
+            state: "connecting",
+            outage: { failures: 30, since: 5 },
+            asleepSince: 9,
+        });
+        expect(linkReading({ state: () => "open", outage: () => undefined, asleepSince: () => 9 }, undefined)).toEqual({ state: "open" });
     });
 });
 

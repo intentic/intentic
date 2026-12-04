@@ -21,12 +21,15 @@ export const LINK_STAMP_MS = 5_000;
 export const LINK_STAMP_STALE_MS = LINK_STAMP_MS * 4;
 
 // One link as the processes that are not the agent see it: what its socket is doing, — only while something is wrong —
-// how long it has been wrong for, and since when the platform has said its sandbox no longer exists (the link's
-// `goneSince` in device.json, connection.ts). `status` renders the first; the capability card counts the last.
+// how long it has been wrong for, since when the platform has said its sandbox no longer exists (the link's
+// `goneSince` in device.json, connection.ts), and since when it has been waiting for its sandbox to wake rather than
+// dialling it (connection.ts `sleepWatch`). `status` renders the first and the last; the capability card counts
+// `goneSince`.
 export interface LinkReading {
     readonly state: PeerLinkState;
     readonly outage?: PeerOutage;
     readonly goneSince?: number;
+    readonly asleepSince?: number;
 }
 
 interface LinkStateStamp {

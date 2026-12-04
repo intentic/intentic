@@ -253,8 +253,11 @@ pub fn show(
             let _ = held.set_fullscreen(false);
         }
         // Out of the taskbar first: `show` does nothing to a window Windows already counts as visible, and `set_focus`
-        // nothing to a minimised one (2026-10-12).
+        // nothing to a minimised one (2026-10-12). On Wayland neither un-minimises: the desktop's token for the press
+        // does, handed to GTK here, or with none the frame mapped anew (activation.rs).
         let _ = held.unminimize();
+        crate::shown::restored(&held);
+        crate::activation::before_show(&held);
         let _ = held.show();
         let _ = held.set_focus();
         let _ = shown_face.set_focus();

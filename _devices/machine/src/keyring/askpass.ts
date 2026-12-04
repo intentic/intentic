@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { undefinedIfMissing } from "@intentic/base/errors";
 import { runBounded } from "@intentic/base/process";
 import { PS_UTF8_OUTPUT } from "@intentic/desktop-automation";
 import { homeDir } from "@intentic/local-agent";
@@ -13,6 +14,15 @@ import { KeyringCliError } from "./flags.js";
 // carry a path and nothing secret, so on Windows they are set through PowerShell's own argv. On Linux and macOS a
 // login session reads ~/.config/environment.d (systemd's user manager, and the desktop sessions it starts), and a shell
 // profile needs the same lines, which are printed for the person to add: this file does not edit a profile.
+//
+// THE RUNNING SESSION (2026-12-04, Ubuntu 24.04 GNOME 46). The user manager reads environment.d when it starts and at
+// each daemon-reload, and with linger (the agent's "start at boot") it outlives a sign-out, so a file written after boot
+// reached no desktop until the computer restarted. Install sets the variables in the user manager too, and uninstall
+// takes them out of it (the copy it read from environment.d by a daemon-reload, the copy GNOME uploaded at sign-in by
+// unset-environment), so programs it starts from then on (D-Bus services, `systemd-run --user`) and the next sign-in
+// get what the file says. A desktop already signed in keeps launching programs with the environment it began with
+// (GNOME's dash and Ctrl+Alt+T both did), so its terminals see the change only after the person signs out and back in:
+// status says when that is still to come (`nextSignIn`), for the Passwords app to say so.
 
 export const ASKPASS_VARIABLES = ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "SUDO_ASKPASS", "GIT_ASKPASS"] as const;
 export type AskpassVariable = (typeof ASKPASS_VARIABLES)[number];
@@ -62,12 +72,16 @@ export interface AskpassState {
     readonly path?: string;
     // What each variable holds for this user now; absent where it is unset.
     readonly variables: AskpassVariables;
+    // Linux: set after the desktop signed in now began, so its terminals have it only from the next sign-in.
+    readonly nextSignIn?: boolean;
 }
 
 export interface AskpassInstalled extends AskpassState {
     // Linux and macOS: the environment.d file written, and the lines for a shell profile.
     readonly file?: string;
     readonly profile?: readonly string[];
+    // Uninstall on Linux and macOS: the file was there, and is gone.
+    readonly removed?: boolean;
 }
 
 const installedFrom = (variables: AskpassVariables, path: string): boolean => ASKPASS_VARIABLES.every((name) => variables[name] === askpassValue(name, path));
@@ -148,18 +162,88 @@ const readEnvironmentFile = async (file: string): Promise<AskpassVariables> => {
     return variables;
 };
 
+/** Linux: the systemd user manager's environment, which the programs it starts and the next sign-in take. */
+export interface UserManager {
+    readonly set: (variables: AskpassVariables) => Promise<void>;
+    // Forgets what it read from environment.d (a daemon-reload), then those of `variables` it still holds as given.
+    readonly unset: (variables: AskpassVariables) => Promise<void>;
+}
+
+/** How `systemctl show-environment` prints a value: as it is, or $'…' where a shell would need quotes. Pure. */
+export const shownAs = (value: string): string => (/^[\w@%+=:,./-]*$/u.test(value) ? value : `$'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`);
+
+/** Those of `variables` that `shown` (show-environment's lines) holds with the same value. Pure. */
+export const heldIn = (shown: string, variables: AskpassVariables): AskpassVariable[] => {
+    const lines = new Set(shown.split("\n"));
+    return ASKPASS_VARIABLES.filter((name) => variables[name] !== undefined && lines.has(`${name}=${shownAs(variables[name])}`));
+};
+
+const userSystemctl = async (args: readonly string[]): Promise<string> => {
+    const answer = await runBounded("systemctl", ["--user", ...args], { timeoutMs: 30_000 });
+    return answer.exitCode === 0 ? answer.stdout.text : "";
+};
+
+// No systemd user manager to tell leaves the file for the next sign-in to read, as before.
+const systemdUserManager: UserManager = {
+    set: async (variables) => {
+        await userSystemctl(["set-environment", ...Object.entries(variables).map(([name, value]) => `${name}=${String(value)}`)]);
+    },
+    unset: async (variables) => {
+        await userSystemctl(["daemon-reload"]);
+        const held = heldIn(await userSystemctl(["show-environment"]), variables);
+        if (held.length > 0) {
+            await userSystemctl(["unset-environment", ...held]);
+        }
+    },
+};
+
+const loginProperty = async (path: string, iface: string, name: string): Promise<string> => {
+    const answer = await runBounded("busctl", ["get-property", "org.freedesktop.login1", path, `org.freedesktop.login1.${iface}`, name], { timeoutMs: 5_000 });
+    return answer.exitCode === 0 ? answer.stdout.text.trim() : "";
+};
+
+/** The session's object path in busctl's answer for a user's Display, `(so) "2" "/org/freedesktop/login1/session/_32"`. Pure. */
+export const displayPathIn = (said: string): string | undefined => /"(?<path>\/org\/freedesktop\/login1\/session\/[^"]+)"/u.exec(said)?.groups?.["path"];
+
+/** Milliseconds since the epoch in busctl's answer for a session's Timestamp, `t 1796366424836488`, in microseconds. Pure. */
+export const timestampIn = (said: string): number | undefined => {
+    const micros = /^t (?<us>[1-9]\d*)$/u.exec(said)?.groups?.["us"];
+    return micros === undefined ? undefined : Number(BigInt(micros) / 1000n);
+};
+
+// When this user's desktop session began, as logind says; undefined with nobody signed in at a screen.
+const desktopSignedInAt = async (): Promise<number | undefined> => {
+    const uid = process.getuid?.();
+    const display = uid === undefined ? undefined : displayPathIn(await loginProperty(`/org/freedesktop/login1/user/_${String(uid)}`, "User", "Display"));
+    return display === undefined ? undefined : timestampIn(await loginProperty(display, "Session", "Timestamp"));
+};
+
 export interface AskpassPlace {
     readonly platform: NodeJS.Platform;
     readonly home: string;
     readonly path: string;
+    // Linux: the user manager, told what the file says; nothing where absent (a test).
+    readonly manager?: UserManager;
+    // Linux: when the desktop signed in now began, in ms since the epoch; none where absent (a test).
+    readonly signedInAt?: () => Promise<number | undefined>;
 }
 
-const herePlace = (): AskpassPlace => ({ platform: process.platform, home: homeDir(), path: askpassPath });
+const herePlace = (): AskpassPlace =>
+    process.platform === "linux"
+        ? { platform: process.platform, home: homeDir(), path: askpassPath, manager: systemdUserManager, signedInAt: desktopSignedInAt }
+        : { platform: process.platform, home: homeDir(), path: askpassPath };
+
+/** Whether the file was written after the desktop signed in now began, so its terminals have it only from the next sign-in. */
+const afterSignIn = async (place: AskpassPlace, file: string): Promise<boolean> => {
+    const [signedIn, written] = await Promise.all([place.signedInAt?.(), stat(file).then((info) => info.mtimeMs, undefinedIfMissing)]);
+    return signedIn !== undefined && written !== undefined && written > signedIn;
+};
 
 /** Whether this user's ssh, sudo and git are pointed at intentic-askpass. */
 export const askpassStatus = async (place: AskpassPlace = herePlace()): Promise<AskpassState> => {
     const variables = place.platform === "win32" ? await readWindows() : await readEnvironmentFile(environmentFile(place.home));
-    const state: AskpassState = { installed: existsSync(place.path) && installedFrom(variables, place.path), variables };
+    const installed = existsSync(place.path) && installedFrom(variables, place.path);
+    const state: AskpassState = installed && place.platform !== "win32" && (await afterSignIn(place, environmentFile(place.home))) ? { installed, variables, nextSignIn: true } : { installed, variables };
     return existsSync(place.path) ? { ...state, path: place.path } : state;
 };
 
@@ -173,9 +257,15 @@ export const installAskpass = async (place: AskpassPlace = herePlace()): Promise
         return { installed: true, path: place.path, variables: askpassVariables(place.path) };
     }
     const file = environmentFile(place.home);
-    await mkdir(dirname(file), { recursive: true });
-    await writeFile(file, environmentFileText(place.path), { mode: 0o644 });
-    return { installed: true, path: place.path, variables: askpassVariables(place.path), file, profile: profileLines(place.path) };
+    const text = environmentFileText(place.path);
+    // Written again only when it changes: its time is when the variables were set, which status compares with sign-in.
+    if ((await readFile(file, "utf8").catch(undefinedIfMissing)) !== text) {
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, text, { mode: 0o644 });
+    }
+    await place.manager?.set(askpassVariables(place.path));
+    const done: AskpassInstalled = { installed: true, path: place.path, variables: askpassVariables(place.path), file, profile: profileLines(place.path) };
+    return (await afterSignIn(place, file)) ? { ...done, nextSignIn: true } : done;
 };
 
 /**
@@ -193,6 +283,12 @@ export const uninstallAskpass = async (place: AskpassPlace = herePlace()): Promi
         return left;
     }
     const file = environmentFile(place.home);
+    // Taken out of the user manager too; terminals already open keep them until they close, and a desktop signed in
+    // until its next sign-in.
+    const removed = existsSync(file);
     await rm(file, { force: true });
-    return { ...left, file, profile: profileLines(place.path) };
+    if (removed) {
+        await place.manager?.unset(askpassVariables(place.path));
+    }
+    return { ...left, file, profile: profileLines(place.path), removed };
 };

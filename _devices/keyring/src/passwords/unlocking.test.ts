@@ -213,4 +213,37 @@ describe("the passphrase (the vault's master wrap)", () => {
         expect(h.person.asked).toHaveLength(3);
         expect(hasMasterPassword(h.files.vault?.wraps ?? [])).toBe(false);
     });
+
+    // A keyring with no Hello to ask (Linux, where polkit's check comes first) says nothing of Windows Hello.
+    test("says Windows Hello in its prompt only where there is a Hello to ask", async () => {
+        const linux = keyringHarness([]);
+        await linux.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: false });
+        linux.person.asked.length = 0;
+        expect(await linux.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(await inboxKey(linux), "a new passphrase here") })).toEqual({ ok: true });
+        expect(linux.person.asked.map((asked) => asked.message)).toEqual([expect.stringContaining("whenever your computer's own check can't answer")]);
+        // Windows: the same yes, asked of Hello, which shows the message itself.
+        const hello = fakeHello();
+        const shown: string[] = [];
+        const windows = keyringHarness(
+            [],
+            undefined,
+            {
+                ...hello,
+                verify: async (notice) => {
+                    shown.push(notice.message);
+                    return await hello.verify(notice);
+                },
+                sign: async (credential, challenge, notice) => {
+                    shown.push(notice.message);
+                    return await hello.sign(credential, challenge, notice);
+                },
+            },
+            fakeDpapi(),
+        );
+        await windows.keyring.handle({ op: "setup", passphrase: TEST_PASSPHRASE, hello: true });
+        shown.length = 0;
+        windows.person.asked.length = 0;
+        expect(await windows.keyring.handle({ op: "set-master-password", sealed: sealMasterPassword(await inboxKey(windows), "a new passphrase here") })).toEqual({ ok: true });
+        expect([...shown, ...windows.person.asked.map((asked) => asked.message)]).toEqual([expect.stringContaining("whenever Windows Hello or your computer's own check can't answer")]);
+    });
 });

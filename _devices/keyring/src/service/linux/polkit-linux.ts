@@ -3,6 +3,7 @@ import type { Consent, ConsentAnswer, ConsentRequest } from "../../consent/conse
 import type { Runner } from "../../run.js";
 import { POLKIT_ACTION } from "./paths-linux.js";
 import type { ServiceKey } from "../service-key.js";
+import { polkitTitle } from "./unit-linux.js";
 
 // A YES ON LINUX IS POLKIT'S (2026-10-19). The service asks polkit itself (`pkcheck`), about the session helper's
 // process, so polkit's own agent in that session shows the dialog and checks the person's password; a process of the
@@ -72,7 +73,7 @@ export const pkcheckArgs = (subject: PolkitSubject, notice: { readonly title: st
     "--allow-user-interaction",
     "--detail",
     "title",
-    detail(notice.title),
+    detail(polkitTitle(notice.title)),
     "--detail",
     "message",
     detail(notice.message),

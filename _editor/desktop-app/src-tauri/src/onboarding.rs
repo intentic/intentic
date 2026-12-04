@@ -31,7 +31,7 @@ pub const PREFETCH_RUNS: [&str; 2] = [RUN_ENGINE, RUN_IMAGE];
 
 #[cfg_attr(not(windows), allow(dead_code))]
 const PREPARE_DEADLINE: Duration = Duration::from_secs(120);
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 const METERED_DEADLINE: Duration = Duration::from_secs(15);
 const PREFETCH_START_DELAY: Duration = Duration::from_secs(3);
 const METERED_RECHECK: Duration = Duration::from_secs(5 * 60);
@@ -106,6 +106,10 @@ static PREFETCH_ANYWAY: AtomicBool = AtomicBool::new(false);
 static PREFETCH_YIELDING: AtomicBool = AtomicBool::new(false);
 /// This run of the app's one automatic retry after a failed download has been spent.
 static PREFETCH_RETRIED: AtomicBool = AtomicBool::new(false);
+/// The download may start: someone is signed in, or the reader pressed "Set up this PC" ([`prefetch_wanted`]).
+static PREFETCH_WANTED: AtomicBool = AtomicBool::new(false);
+/// The download has not started because nobody has signed in yet: out of the office editor's way (sidecar.rs).
+static PREFETCH_AWAITS_ACCOUNT: AtomicBool = AtomicBool::new(false);
 /// When prefetch.rs last announced a setup about to start, in ms since the epoch (0: never).
 static INSTALL_ANNOUNCED_MS: AtomicU64 = AtomicU64::new(0);
 static RESTART_GENERATION: AtomicU64 = AtomicU64::new(0);
@@ -357,6 +361,12 @@ pub fn prefetch_settled() -> bool {
     lock_store(|store| settled(&store.prefetch))
 }
 
+/// Whether the first-launch prefetch is out of the way of another download: settled, or not started because nobody has
+/// signed in (the office editor is a local window's, wanted with no account).
+pub fn prefetch_out_of_the_way() -> bool {
+    PREFETCH_AWAITS_ACCOUNT.load(Ordering::SeqCst) || prefetch_settled()
+}
+
 fn settled(prefetch: &Prefetch) -> bool {
     match prefetch.state.as_str() {
         "done" | "skipped" => true,
@@ -410,6 +420,9 @@ pub fn start_pc_setup_if_needed(app: &AppHandle, consent: bool) -> bool {
 /// A setup starting now, as the page draws it from its first moment. `resumed`: the park the restart left, and when
 /// it was written (if it says), for a setup the restart was waited for. The caller holds [`SETUP_RUNNING`].
 fn mark_setup_started(app: &AppHandle, resumed: Option<Option<u64>>) {
+    // The reader asked for this PC to run sandboxes: the download overlaps the wait for WSL and the engine, signed in
+    // or not.
+    PREFETCH_WANTED.store(true, Ordering::SeqCst);
     begin_setup_rows();
     let started_at = now_secs();
     lock_store(|store| {
@@ -1251,6 +1264,8 @@ enum Next {
     Stop,
     /// Paused, a try already going, or a retry not due yet: look again in a moment.
     Wait,
+    /// Not started, and nobody has signed in or asked for this PC's setup: look again in a moment.
+    AwaitAccount,
     /// A setup is pulling the image itself: step aside until it ends.
     Yield,
     /// The setup it stepped aside for has ended: fetch again only if there is still something to fetch.
@@ -1266,6 +1281,8 @@ struct Seen<'a> {
     installing: bool,
     /// While `failed`: whether its automatic retry is due. None: no retry is coming.
     retry_due: Option<bool>,
+    /// Someone is signed in, or the reader pressed "Set up this PC" ([`prefetch_wanted`]).
+    wanted: bool,
 }
 
 /// What the loop does next, from what it sees. Pure.
@@ -1277,6 +1294,9 @@ fn prefetch_next(seen: &Seen) -> Next {
     }
     if seen.paused || seen.active {
         return Next::Wait;
+    }
+    if seen.state == "idle" && !seen.wanted {
+        return Next::AwaitAccount;
     }
     if seen.installing {
         return Next::Yield;
@@ -1306,6 +1326,29 @@ fn ensure_prefetch_loop(app: &AppHandle) {
     });
 }
 
+/* THE DOWNLOAD WAITS FOR AN ACCOUNT (2026-12-04). It used to start three seconds into every launch. On a first launch
+ * that was 2.1 GB of engine and sandbox image (measured on Ubuntu 24.04, 2026-12-04) before anyone had signed in, on a
+ * computer that may only ever use the editor on its own folders, which needs no account and none of it. A sandbox
+ * needs an account, so the download now starts once someone is signed in (the roster names an account: the workspace
+ * said so, or the platform did), or once the reader presses "Set up this PC", whose wait for WSL and the engine it
+ * exists to overlap. An install that is signed in starts it at launch as before, which is what refreshes the image
+ * after a release. */
+
+/// Whether the download may start now. Once it may, it may for the rest of this run: a sign-out mid-download leaves it
+/// to finish.
+fn prefetch_wanted(app: &AppHandle) -> bool {
+    if PREFETCH_WANTED.load(Ordering::SeqCst) {
+        return true;
+    }
+    let signed_in = app
+        .try_state::<crate::state::AppState>()
+        .is_some_and(|state| state.signed_in());
+    if signed_in {
+        PREFETCH_WANTED.store(true, Ordering::SeqCst);
+    }
+    signed_in
+}
+
 /* A COPY DOCKER HOLDS IS NOT THE NEWEST (2026-10-25). The launch used to skip the download whenever Docker held the image
  * at all, so a copy an earlier install left stayed what the next sandbox started on, releases behind the app that had
  * just been installed. The download now runs anyway: `ic image prefetch` refreshes such a copy by Docker's own pull, a
@@ -1313,6 +1356,7 @@ fn ensure_prefetch_loop(app: &AppHandle) {
 fn run_prefetch_loop(app: &AppHandle) {
     loop {
         let installing = installing();
+        let wanted = prefetch_wanted(app);
         let next = lock_store(|store| {
             let failed = store.prefetch.state == "failed";
             prefetch_next(&Seen {
@@ -1325,14 +1369,24 @@ fn run_prefetch_loop(app: &AppHandle) {
                 } else {
                     None
                 },
+                wanted,
             })
         });
+        if next != Next::AwaitAccount && PREFETCH_AWAITS_ACCOUNT.swap(false, Ordering::SeqCst) {
+            eprintln!("intentic: someone signed in, the sandbox image download starts");
+        }
         match next {
             Next::Stop => {
                 crate::sidecar::try_office_after_prefetch(app);
                 return;
             }
             Next::Wait => std::thread::sleep(PREFETCH_TICK),
+            Next::AwaitAccount => {
+                if !PREFETCH_AWAITS_ACCOUNT.swap(true, Ordering::SeqCst) {
+                    crate::sidecar::try_office_after_prefetch(app);
+                }
+                std::thread::sleep(PREFETCH_TICK);
+            }
             Next::Yield => {
                 step_aside(app);
                 std::thread::sleep(PREFETCH_TICK);
@@ -1757,7 +1811,51 @@ fn metered() -> bool {
     }
 }
 
-#[cfg(not(windows))]
+/// NetworkManager's word for the connection it routes the internet through (the `Metered` property of
+/// `/org/freedesktop/NetworkManager` on the system bus), as Windows' connection cost is read above. A desktop without
+/// NetworkManager, or a system bus that does not answer in time, is unmetered: the download is not held back on a
+/// guess.
+#[cfg(target_os = "linux")]
+fn metered() -> bool {
+    let asked = tauri::async_runtime::block_on(async {
+        tokio::time::timeout(METERED_DEADLINE, network_manager_metered()).await
+    });
+    match asked {
+        Ok(Ok(value)) => metered_by_network_manager(value),
+        Ok(Err(error)) => {
+            eprintln!(
+                "intentic: NetworkManager did not say whether the connection is metered: {error}"
+            );
+            false
+        }
+        Err(_) => false,
+    }
+}
+
+#[cfg(target_os = "linux")]
+async fn network_manager_metered() -> zbus::Result<u32> {
+    let bus = zbus::Connection::system().await?;
+    let reply = bus
+        .call_method(
+            Some("org.freedesktop.NetworkManager"),
+            "/org/freedesktop/NetworkManager",
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.freedesktop.NetworkManager", "Metered"),
+        )
+        .await?;
+    let value = reply.body().deserialize::<zbus::OwnedVariant>()?;
+    u32::try_from(value)
+}
+
+/// NetworkManager's `NMMetered`: 0 unknown, 1 yes, 2 no, 3 guess-yes (a phone's hotspot, a mobile modem), 4 guess-no.
+/// Its guess counts, as Windows' cost does whether the reader set it or Windows inferred it from the adapter. Pure.
+#[cfg(any(target_os = "linux", test))]
+pub fn metered_by_network_manager(value: u32) -> bool {
+    matches!(value, 1 | 3)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
 fn metered() -> bool {
     false
 }
@@ -2323,6 +2421,18 @@ intentic-move: {\"slug\":\"sandbox-x\",\"step\":\"volume\",\"done\":5,\"total\":
     }
 
     #[test]
+    fn network_managers_yes_and_guess_yes_are_metered() {
+        assert!(metered_by_network_manager(1), "yes");
+        assert!(metered_by_network_manager(3), "guess-yes");
+        for value in [0, 2, 4, 5] {
+            assert!(
+                !metered_by_network_manager(value),
+                "{value}: unknown, no, guess-no or a value from a newer NetworkManager"
+            );
+        }
+    }
+
+    #[test]
     fn last_summary_is_the_final_line() {
         let text = "noise\nintentic-prepare-summary: {\"state\":\"needsSetup\"}\nintentic-prepare-summary: {\"state\":\"ready\"}\n";
         assert_eq!(
@@ -2338,6 +2448,7 @@ intentic-move: {\"slug\":\"sandbox-x\",\"step\":\"volume\",\"done\":5,\"total\":
             active: false,
             installing: false,
             retry_due: None,
+            wanted: true,
         }
     }
 
@@ -2380,6 +2491,38 @@ intentic-move: {\"slug\":\"sandbox-x\",\"step\":\"volume\",\"done\":5,\"total\":
                 ..seen("done")
             }),
             Next::Stop
+        );
+    }
+
+    /// 2026-12-04, Ubuntu 24.04: 2.1 GB fetched at a first launch before anyone had signed in.
+    #[test]
+    fn the_download_waits_for_an_account_before_it_starts_and_never_after() {
+        fn unwanted(state: &str) -> Seen<'_> {
+            Seen {
+                wanted: false,
+                ..seen(state)
+            }
+        }
+        assert_eq!(prefetch_next(&unwanted("idle")), Next::AwaitAccount);
+        assert_eq!(prefetch_next(&seen("idle")), Next::Fetch);
+        // Started already (a sign-out mid-download, a pause, a retry): the account no longer decides anything.
+        assert_eq!(prefetch_next(&unwanted("yielded")), Next::Recheck);
+        assert_eq!(prefetch_next(&unwanted("metered")), Next::Fetch);
+        assert_eq!(prefetch_next(&unwanted("done")), Next::Stop);
+        assert_eq!(
+            prefetch_next(&Seen {
+                retry_due: Some(true),
+                ..unwanted("failed")
+            }),
+            Next::Fetch
+        );
+        // An update's pause before it ever started holds it as a pause does.
+        assert_eq!(
+            prefetch_next(&Seen {
+                paused: true,
+                ..unwanted("idle")
+            }),
+            Next::Wait
         );
     }
 

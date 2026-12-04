@@ -92,7 +92,9 @@ const chosenPassphrase = async (ui: Ui, flags: SetupFlags): Promise<string | und
     if (process.stdin.isTTY !== true || flags.json) {
         return undefined;
     }
-    ui.note(`Choose a passphrase for Passwords: you type it to unlock where Windows Hello or this computer's own check can't answer. At least ${String(MASTER_PASSWORD_MIN)} characters.`);
+    // Windows Hello is Windows' alone: on Linux the check before the passphrase is polkit's.
+    const before = process.platform === "win32" ? "Windows Hello or this computer's own check" : "this computer's own check";
+    ui.note(`Choose a passphrase for Passwords: you type it to unlock where ${before} can't answer. At least ${String(MASTER_PASSWORD_MIN)} characters.`);
     return await prompted(ui, async () => await readConfirmed("Passphrase"));
 };
 
@@ -459,14 +461,24 @@ const backend = buildCommand<BackendFlags, [BackendName]>({
 // ---- askpass ----
 
 const askpassDrawn = (result: AskpassInstalled, ui: Ui, installed: boolean): void => {
+    const file = result.file ?? "";
     if (result.profile !== undefined && installed) {
-        ui.note(`Written to ${result.file ?? ""}, which your next sign-in reads. A terminal's shell reads its profile instead: add these lines to it.`);
+        // The user manager has it at once (askpass.ts); a desktop signed in before keeps the environment it began with.
+        ui.note(
+            result.nextSignIn === true
+                ? `Written to ${file}. Programs your user's systemd starts have it now; your desktop's terminals once you sign out and back in.`
+                : `Written to ${file}, which your desktop reads.`,
+        );
+        ui.note("For a shell that does not come from your desktop (over ssh, on a console), or one sooner, add these lines to your shell's profile:");
         for (const line of result.profile) {
             ui.note(line);
         }
         ui.note("sudo asks askpass only as `sudo -A`.");
     }
     if (result.profile !== undefined && !installed) {
+        if (result.removed === true) {
+            ui.note(`Removed ${file}. Terminals already open, and your desktop until you sign out and back in, still point at intentic-askpass.`);
+        }
         ui.note("Remove these lines from your shell profile, where you added them:");
         for (const line of result.profile) {
             ui.note(line);

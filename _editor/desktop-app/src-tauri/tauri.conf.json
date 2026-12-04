@@ -34,13 +34,19 @@
                 "depends": ["libc6 (>= 2.39)", "curl"],
                 "recommends": ["gstreamer1.0-pipewire", "gstreamer1.0-pulseaudio", "gstreamer1.0-plugins-good"],
                 "desktopTemplate": "main.desktop",
-                "postRemoveScript": "linux/after-remove.sh"
+                "postRemoveScript": "linux/after-remove.sh",
+                "files": {
+                    "/usr/share/polkit-1/actions/dev.intentic.desktop.policy": "linux/dev.intentic.desktop.policy"
+                }
             },
             "rpm": {
                 "depends": ["libc.so.6(GLIBC_2.39)(64bit)", "curl"],
                 "recommends": ["pipewire-gstreamer", "gstreamer1-plugins-good"],
                 "desktopTemplate": "main.desktop",
-                "postRemoveScript": "linux/after-remove.sh"
+                "postRemoveScript": "linux/after-remove.sh",
+                "files": {
+                    "/usr/share/polkit-1/actions/dev.intentic.desktop.policy": "linux/dev.intentic.desktop.policy"
+                }
             }
         },
         "windows": {

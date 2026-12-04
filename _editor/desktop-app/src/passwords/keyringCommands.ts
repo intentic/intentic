@@ -97,6 +97,16 @@ export interface KeyringSourceStatus {
     readonly why?: string;
     readonly detail?: string;
     readonly asks?: string;
+    readonly pending?: string;
+}
+/** A Firefox profile with saved passwords, as `keyring app firefox-profiles` lists it: never a login. */
+export interface KeyringFirefoxProfile {
+    readonly name: string;
+    readonly path: string;
+    readonly default: boolean;
+    readonly install: `firefox` | `snap` | `flatpak` | `store`;
+    readonly logins: number;
+    readonly primaryPassword: boolean;
 }
 /**
  * Every `keyring app <op>`: what it is sent on stdin, and what its `ok` line holds. The shared interface the machine
@@ -136,6 +146,9 @@ export interface KeyringAppOps {
         };
         readonly out: { saved: number; updated: number; unchanged: number; skipped: number };
     };
+    // Firefox read straight from its profile (2026-12-04): absent from an older agent, which then refuses the verb.
+    readonly "firefox-profiles": { readonly in: Record<string, never>; readonly out: { profiles: readonly KeyringFirefoxProfile[] } };
+    readonly "import-firefox": { readonly in: { profile: string; primaryPassword?: string | undefined }; readonly out: { saved: number; updated: number; unchanged: number; skipped: number } };
     readonly sources: { readonly in: Record<string, never>; readonly out: { sources: readonly KeyringSourceStatus[] } };
     readonly "setup-source": { readonly in: { source: keyof KeyringRemember }; readonly out: object };
     // Recently deleted and the ways of unlocking (2026-11-09): absent from an older keyring, which the app then does not offer.
@@ -219,6 +232,9 @@ export const keyringUpgrade = async (onStep?: (step: UpgradeStep) => void): Prom
         unlisten?.();
     }
 };
+/** The recovery key's file saved into Downloads, readable by this person alone (keyring.rs `keyring_save_recovery`): its name. */
+export const keyringSaveRecovery = async (fileName: string, text: string): Promise<string> => await invoke<string>(`keyring_save_recovery`, { fileName, text });
+
 /** One of the Passwords app's verbs, its input on the agent's stdin (keyring.rs `keyring_app`). */
 export const keyringApp = async <Op extends KeyringAppOp>(op: Op, input: KeyringAppOps[Op][`in`]): Promise<KeyringAppOps[Op][`out`]> =>
     keyringAnswer<KeyringAppOps[Op][`out`]>(await invoke<string>(`keyring_app`, { op, input }));

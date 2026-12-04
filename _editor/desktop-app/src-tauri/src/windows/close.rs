@@ -1,4 +1,6 @@
-use super::bounds::{center_over, window_on_screen, CONFIRM_OPENING_HEIGHT, CONFIRM_WIDTH};
+use super::bounds::{
+    center_over, window_on_screen, CARD_GUTTER, CONFIRM_WINDOW_OPENING_HEIGHT, CONFIRM_WINDOW_WIDTH,
+};
 use super::mode::{face_background, face_init_script, settle_background};
 use super::scripts::{launch_id_script, BROWSER_ARGS};
 use super::unsaved::forget_unsaved;
@@ -95,7 +97,9 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             .ok()
             .zip(window.scale_factor().ok())
             .map(|(size, scale)| size.to_logical::<f64>(scale))
-            .unwrap_or_else(|| LogicalSize::new(CONFIRM_WIDTH, CONFIRM_OPENING_HEIGHT));
+            .unwrap_or_else(|| {
+                LogicalSize::new(CONFIRM_WINDOW_WIDTH, CONFIRM_WINDOW_OPENING_HEIGHT)
+            });
         center_over(&window, face.as_ref(), size);
         let _ = window.show();
         let _ = window.set_focus();
@@ -118,10 +122,11 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
     let mut builder =
         WebviewWindowBuilder::new(app, CONFIRM_CLOSE, WebviewUrl::App("index.html".into()))
             .title("Intentic")
-            .inner_size(CONFIRM_WIDTH, CONFIRM_OPENING_HEIGHT)
+            .inner_size(CONFIRM_WINDOW_WIDTH, CONFIRM_WINDOW_OPENING_HEIGHT)
             // A card, not a window: the page draws its own header and ×, and there is nothing in a two-answer
             // question for an OS title bar to add. Its shadow is what separates it from the workspace under
-            // it once the frame is gone. Resizable so `fit_to_content` can size it to its rendered content:
+            // it once the frame is gone: Windows' own, and on Linux the card's, in a transparent window with
+            // room around it (`own_shadow`). Resizable so `fit_to_content` can size it to its rendered content:
             // GTK pins a non-resizable window to its child's requisition and ignores a resize.
             .decorations(false)
             .shadow(true)
@@ -131,10 +136,17 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             // something you answer, not something you switch to.
             .skip_taskbar(true)
             // The frame between "window mapped" and "webview painted", which is white by default and reads as
-            // a flash on a dark dialog — the exact impression of malfunction this whole change is about.
-            .background_color(face_background(mode))
+            // a flash on a dark dialog — the exact impression of malfunction this whole change is about. Clear
+            // where the card draws its own shadow: nothing is drawn until the card is.
+            .background_color(card_background(mode))
+            .transparent(own_shadow())
             .initialization_script(launch_id_script())
             .initialization_script(face_init_script(mode))
+            .initialization_script(if own_shadow() {
+                "window.__INTENTIC_CARD_SHADOW__ = true;"
+            } else {
+                ""
+            })
             .initialization_script(card)
             // Nothing here reaches loopback. It carries the arguments so every window in this process agrees
             // on them, because the first one built is the one that configures the environment (BROWSER_ARGS).
@@ -156,15 +168,32 @@ pub(super) fn show_card(app: &AppHandle, card: Option<String>) -> Result<(), Str
             super::quit_card::gone();
         }
     });
-    settle_background(&window.as_ref().window(), mode);
+    if !own_shadow() {
+        settle_background(&window.as_ref().window(), mode);
+    }
     center_over(
         &window,
         parent.as_ref(),
-        LogicalSize::new(CONFIRM_WIDTH, CONFIRM_OPENING_HEIGHT),
+        LogicalSize::new(CONFIRM_WINDOW_WIDTH, CONFIRM_WINDOW_OPENING_HEIGHT),
     );
     let _ = window.show();
     let _ = window.set_focus();
     Ok(())
+}
+
+/// Whether the card draws its own shadow in a transparent window with room around it ([`CARD_GUTTER`]): on Linux.
+pub(super) fn own_shadow() -> bool {
+    CARD_GUTTER > 0.0
+}
+
+/// What the card's window shows before its page paints: the canvas the card will paint, or nothing at all where the
+/// window is transparent around a card that draws its own shadow.
+pub(super) fn card_background(mode: Option<crate::state::Mode>) -> tauri::window::Color {
+    if own_shadow() {
+        tauri::window::Color(0, 0, 0, 0)
+    } else {
+        face_background(mode)
+    }
 }
 
 /// The face a close question stands over, brought back from the taskbar first. A × reaches a minimised face from its

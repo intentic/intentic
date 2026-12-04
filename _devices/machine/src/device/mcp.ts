@@ -62,6 +62,7 @@ import { appStartInput } from "./tools/programs/launch.js";
 import { appLogsAfterWait, appStatusAfterWait, DEFAULT_APP_WAIT_MS, MAX_APP_WAIT_MS } from "./tools/programs/app-wait-tools.js";
 import { calling } from "./indicator.js";
 import { MACHINE_VERSION } from "../version.js";
+import { remoteDesktopTokenPath } from "../config.js";
 
 // The tool surface of a connected device, served by sandbox-contract's peer-mcp-server (dispatch, schema-once
 // `tool()`, "a failed tool is not a failed call"). Descriptions here carry the judgement calls the schema
@@ -130,7 +131,7 @@ const web = (): ReturnType<typeof browser> => {
 // The desktop every screen, window, clipboard and input tool works on; refused while nobody has signed in (session.ts).
 const screenOf = (): ReturnType<typeof desktop> => {
     assertDesktop();
-    return desktop();
+    return desktop({ remoteDesktopTokenFile: remoteDesktopTokenPath });
 };
 
 // The Android phones attached to this machine over adb: their frames and element refs live for the process's life,
@@ -394,8 +395,8 @@ const TOOLS: readonly McpTool<DeviceScopes>[] = [
         // that knows the screen's size.
         run: async ({ frame, ...input }, scopes) => {
             const screen = screenOf();
-            await act(screen, input, scopes, undefined, pointingFor(screen, frames, frame, elementRefs));
-            return await confirmingLook(describeAction(input), scopes);
+            const caveat = await act(screen, input, scopes, undefined, pointingFor(screen, frames, frame, elementRefs));
+            return await confirmingLook(caveat === undefined ? describeAction(input) : `${describeAction(input)} ${caveat}`, scopes);
         },
     }),
     tool({

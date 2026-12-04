@@ -7,11 +7,18 @@ import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { ref, useId } from "vue";
 import { t } from "../i18n.js";
 import { parsePlace } from "./place.js";
-import { originLabel } from "./words.js";
+import type { VaultPlatform } from "./port.js";
+import { originLabel, placeHint } from "./words.js";
 
-const { origins, busy = false } = defineProps<{
+const {
+    origins,
+    busy = false,
+    platform,
+} = defineProps<{
     origins: readonly KeyringOrigin[];
     busy?: boolean;
+    /** The computer's system, which names the program in the hint under the box. */
+    platform?: VaultPlatform | undefined;
 }>();
 const emit = defineEmits<{ change: [origins: KeyringOrigin[]] }>();
 
@@ -74,6 +81,6 @@ const remove = (origin: KeyringOrigin): void => {
             <Button tier="boring" size="small" :label="t(`app.edit.add`)" :disabled="busy || place.trim() === ``" @click="add()" />
         </div>
         <span v-if="placeError" class="text-2xs text-danger" role="alert">{{ placeError }}</span>
-        <span v-else class="text-2xs text-subtle">{{ t(`app.edit.addPlaceHint`) }}</span>
+        <span v-else class="text-2xs text-subtle">{{ placeHint(platform) }}</span>
     </div>
 </template>

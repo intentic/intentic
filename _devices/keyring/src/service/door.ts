@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { KeyringRequest } from "../protocol.js";
 import {
     type AvailableSchema,
+    type CopiedSchema,
     type EnrolledSchema,
     FocusSchema,
     type InspectedSchema,
@@ -46,6 +47,11 @@ export const ProofSchema = z.discriminatedUnion("method", [
 ]);
 export type Proof = z.infer<typeof ProofSchema>;
 
+// The service's word on a helper's proof: `ok` lets it in; `unasked`, on a refusal, says the check had nobody to ask (no
+// polkit agent in that session yet), which is not the person saying no. Not strict: a helper reads `ok` from any service.
+export const VerdictSchema = z.object({ ok: z.boolean(), unasked: z.boolean().optional(), reason: z.string().optional() });
+export type Verdict = z.infer<typeof VerdictSchema>;
+
 // What the service asks of the helper once it is in.
 export const HelperCallSchema = z.discriminatedUnion("call", [
     // Show `title`/`message` and get a Hello signature over `challenge` with `credential`.
@@ -87,6 +93,9 @@ export const HelperCallSchema = z.discriminatedUnion("call", [
             value: z.string(),
         })
         .strict(),
+    // Put `value` on the session's clipboard, and take it off after `clearAfterSeconds` if it is still there: the helper
+    // keeps the time, so the clear neither waits behind a prompt on this line nor is lost if the service restarts.
+    z.object({ id: z.number().int(), call: z.literal("clipboard"), value: z.string(), clearAfterSeconds: z.number().int().min(1).max(300) }).strict(),
 ]);
 export type HelperCall = z.infer<typeof HelperCallSchema>;
 
@@ -96,6 +105,7 @@ export type HelperReply =
     | z.infer<typeof TypedPassphraseSchema>
     | z.infer<typeof InspectedSchema>
     | z.infer<typeof TypedSchema>
+    | z.infer<typeof CopiedSchema>
     | z.infer<typeof AvailableSchema>
     | z.infer<typeof EnrolledSchema>
     | z.infer<typeof TypedValueSchema>
@@ -109,4 +119,4 @@ export type DoorMessage =
     | Proof
     | HelperCall
     | { readonly id: number; readonly reply: HelperReply }
-    | { readonly ok: boolean; readonly reason?: string };
+    | Verdict;

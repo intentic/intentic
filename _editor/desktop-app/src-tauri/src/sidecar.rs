@@ -550,9 +550,10 @@ pub fn want_office(app: &AppHandle) {
     try_office_after_prefetch(app);
 }
 
-/// The office editor waits until the first-launch prefetch finishes or fails (onboarding.rs).
+/// The office editor waits until the first-launch prefetch finishes or fails, or waits itself for someone to sign in
+/// (onboarding.rs).
 pub fn try_office_after_prefetch(app: &AppHandle) {
-    if crate::onboarding::prefetch_settled() {
+    if crate::onboarding::prefetch_out_of_the_way() {
         ask_for_office(app);
     }
 }

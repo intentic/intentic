@@ -106,8 +106,10 @@ export class AppOps {
         if (file === undefined || shown === undefined) {
             return refuse("unknown", `There is no password named ${name}.`);
         }
-        const earlier = version === undefined ? "" : " (an earlier one)";
-        const opened = await this.vault.open(file, { title: `Show ${titleOf(shown)}'s password?`, message: `The Passwords app on this computer asks to show ${titleOf(shown)}'s password${earlier}.`, person: true });
+        // Said after "Passwords asks:" in polkit's dialog, so the message says where the value goes, as Copy's does, and
+        // not again who asks for what.
+        const title = version === undefined ? `Show ${titleOf(shown)}'s password?` : `Show an earlier password for ${titleOf(shown)}?`;
+        const opened = await this.vault.open(file, { title, message: "It shows in the Passwords app on this computer.", person: true });
         if ("ok" in opened) {
             return opened;
         }
@@ -151,13 +153,13 @@ export class AppOps {
             }
             value = read.value;
         }
-        const written = await clipboard.write(value);
+        // Taken off again after `clearAfterSeconds` only if it is still what was put there: something the person copied
+        // since stays. The clipboard keeps that time (under the service, the session helper does).
+        const written = await clipboard.copy(value, clearAfterSeconds);
         if (!written.ok) {
             return refuse("unavailable", written.reason);
         }
         const clearsAt = this.vault.deps.now() + clearAfterSeconds * 1000;
-        // Taken off again only if it is still what was put there: something the person copied since stays.
-        void this.vault.deps.sleep(clearAfterSeconds * 1000).then(async () => await clipboard.clearIf(value));
         await this.vault.record({ op: "copy", outcome: "granted", secret: name, target: field, asked: field === "password" });
         return { ok: true, clearsAt };
     }

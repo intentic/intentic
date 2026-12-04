@@ -30,6 +30,14 @@ test("control does not require the screen grant", async () => {
     expect(calls).toEqual(["click left 4,5"]);
 });
 
+// A Wayland desktop that types through its portal cannot vouch for characters the keyboard layout may lack, and says so.
+test("the desktop's caveat on a typed text is answered, for the tool to report with its sentence", async () => {
+    const { desktop } = fakeDesktop();
+    const caveat = "check on screen that \"ż\" went in";
+    expect(await act({ ...desktop, type: async () => caveat }, { action: "type", text: "zażółć" }, grantWith("agent"), indicator())).toBe(caveat);
+    expect(await act(desktop, { action: "type", text: "plain" }, grantWith("agent"), indicator())).toBeUndefined();
+});
+
 test("each action reaches the matching desktop method", async () => {
     const { desktop, calls } = fakeDesktop();
     await act(desktop, { action: "mouse_move", coordinate: [1, 2] }, grantWith("agent"), indicator());

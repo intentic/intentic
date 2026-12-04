@@ -1,7 +1,8 @@
-import { chmod, mkdtemp, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { capture, pngPath } from "./screen.js";
+import { encodePng } from "./png.js";
+import { capture, frame, pngPath } from "./screen.js";
 
 /* Linux, a Wayland session, and a PATH holding only the screenshot tools a test puts there: which grabbers exist is
    the whole question, so the ambient machine's own must not answer it. */
@@ -68,4 +69,26 @@ test("each capture writes to a file of its own, even in the same millisecond", (
     } finally {
         Date.now = now;
     }
+});
+
+// An X11 tool under Wayland reaches only XWayland and exits cleanly with a black frame, which read as a screenshot.
+test("under Wayland an X11 screenshot tool is not taken for a capture", async () => {
+    process.env["PATH"] = await pathWith({ import: `printf black > "$3"`, scrot: `printf black > "$1"` });
+    await expect(capture()).rejects.toThrow("No screenshot tool on this device.");
+});
+
+// Every click mapped its point through the screen's size, which under Wayland only a screenshot says: one capture each.
+test("under Wayland the screen's size is read off the last capture rather than a new one", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "screen-count-"));
+    const png = encodePng({ width: 64, height: 48, data: new Uint8Array(64 * 48 * 3) });
+    const source = join(dir, "shot.png");
+    await writeFile(source, png);
+    // The PATH holds only the fake grim, so it copies with the cp this machine has, by its full path.
+    const cp = Bun.which("cp") ?? "/bin/cp";
+    process.env["PATH"] = await pathWith({ grim: `echo x >> "${dir}/count"; "${cp}" "${source}" "$1"` });
+    expect(await frame()).toEqual({ width: 64, height: 48, origin: { x: 0, y: 0 } });
+    await frame();
+    await capture();
+    await frame();
+    expect((await readFile(join(dir, "count"), "utf8")).trim().split("\n")).toHaveLength(2);
 });

@@ -1,11 +1,57 @@
 import type { PasswordRequest, PasswordsEvent } from "@intentic/ext-passwords/app";
+import { watch } from "vue";
+import { onScreen } from "../onScreen";
 import { keyringApp } from "./keyringCommands";
 
 /* WHAT HAPPENS WITHOUT ASKING, for the Passwords app on this computer (tauriPort.ts `subscribe`): the keyring's record and
-   its waiting requests read every 5 s while the window is on screen. A capture since the last read is a toast, a request
-   not seen before is a request, anything else a change. */
+   its waiting requests read again and again, each read two questions on the keyring's own pipe (src-tauri's
+   keyring/pipe.rs; until 2026-12-04 each was a run of the machine agent, a quarter of a CPU core at one read every 5 s).
+   A capture since the last read is a toast, a request not seen before is a request, anything else a change.
 
-const POLL_MS = 5000;
+   How often depends on whether anybody looks: every 5 s while the reader is in this window, once a minute while it is on
+   screen behind another (a password saved in the browser beside it still shows within a minute, and at once when they
+   come back), and not at all while it is out of sight, which is what the app says (onScreen.ts): in the tray, a face
+   stepped aside, or minimised with its own button. On GNOME's Wayland the document stays `visible` while minimised, since
+   GTK3 is never told, and a window minimised another way (Super+H, the dock) is read as one behind another: it has lost
+   the keyboard. */
+
+export const POLL_MS = 5000;
+export const AWAY_MS = 60_000;
+
+/** Whether anybody looks at the window, and word when that may have changed. */
+export interface Presence {
+    /** On screen, as the app and the document say (onScreen.ts). */
+    readonly onScreen: () => boolean;
+    /** The reader is in this window: it has the keyboard. */
+    readonly focused: () => boolean;
+    /** `changed` called whenever either may have moved; answers the stop. */
+    readonly follow: (changed: () => void) => () => void;
+}
+
+export const pagePresence = (): Presence => ({
+    onScreen: () => onScreen.value,
+    focused: () => document.hasFocus(),
+    follow: (changed) => {
+        const stop = watch(onScreen, changed);
+        window.addEventListener(`focus`, changed);
+        window.addEventListener(`blur`, changed);
+        document.addEventListener(`visibilitychange`, changed);
+        return () => {
+            stop();
+            window.removeEventListener(`focus`, changed);
+            window.removeEventListener(`blur`, changed);
+            document.removeEventListener(`visibilitychange`, changed);
+        };
+    },
+});
+
+/** How long after the last read the next one goes: none while nobody can see the window. Pure. */
+export const readEvery = (shown: boolean, focused: boolean): number | undefined => {
+    if (!shown) {
+        return undefined;
+    }
+    return focused ? POLL_MS : AWAY_MS;
+};
 
 export interface PollSources {
     readonly requests: () => Promise<readonly PasswordRequest[]>;
@@ -13,7 +59,7 @@ export interface PollSources {
     readonly titleOf: (name: string) => string | undefined;
 }
 
-export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { requests, titleOf }: PollSources): (() => void) => {
+export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { requests, titleOf }: PollSources, presence: Presence = pagePresence()): (() => void) => {
     let since = Date.now();
     const seenNeeds = new Set<string>();
     let first = true;
@@ -28,10 +74,7 @@ export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { 
             }
         }
     };
-    const tick = async (): Promise<void> => {
-        if (document.visibilityState !== `visible`) {
-            return;
-        }
+    const read = async (): Promise<void> => {
         try {
             const [{ lines }, waiting] = await Promise.all([keyringApp(`activity`, { limit: 50 }), requests()]);
             const fresh = lines.filter((line) => line.at > since);
@@ -47,15 +90,39 @@ export const pollPasswordEvents = (listener: (event: PasswordsEvent) => void, { 
             }
             first = false;
         } catch {
-            // allow(silent-catch): a locked or absent keyring answers nothing new; the next tick asks again
+            // allow(silent-catch): a locked or absent keyring answers nothing new; the next read asks again
         }
     };
-    const timer = setInterval(() => void tick(), POLL_MS);
-    const onVisible = (): void => void tick();
-    document.addEventListener(`visibilitychange`, onVisible);
-    void tick();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastAt = 0;
+    let reading = false;
+    let stopped = false;
+    // The next read from when the last one began, or none: called after each read and whenever the presence moves, so
+    // coming back to the window after a minute away reads at once.
+    const schedule = (): void => {
+        clearTimeout(timer);
+        timer = undefined;
+        const every = readEvery(presence.onScreen(), presence.focused());
+        if (stopped || reading || every === undefined) {
+            return;
+        }
+        timer = setTimeout(() => void run(), Math.max(0, lastAt + every - Date.now()));
+    };
+    const run = async (): Promise<void> => {
+        reading = true;
+        lastAt = Date.now();
+        try {
+            await read();
+        } finally {
+            reading = false;
+            schedule();
+        }
+    };
+    const stopFollowing = presence.follow(schedule);
+    schedule();
     return () => {
-        clearInterval(timer);
-        document.removeEventListener(`visibilitychange`, onVisible);
+        stopped = true;
+        clearTimeout(timer);
+        stopFollowing();
     };
 };

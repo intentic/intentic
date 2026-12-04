@@ -303,7 +303,7 @@ export const createTunnelPool = (log: Log, signal?: AbortSignal, onLoopbackFaile
                     running.delete(sandboxId);
                     // Listeners are released in order.
                     await held.stop();
-                    log(`  sync transport for ${sandboxId} stopped: it is no longer paired`);
+                    log(`  sync transport for ${sandboxId} stopped: it is no longer paired, or its sandbox is gone or asleep`);
                 }
             }
             for (const target of targets) {

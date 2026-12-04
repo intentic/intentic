@@ -60,6 +60,13 @@ export interface PasswordItem {
 
 export type UnlockWay = "hello" | "passphrase" | "polkit";
 
+/**
+ * The system of the computer the vault is on, which the app words itself for: Windows Hello and a program's `.exe` on
+ * Windows; polkit's check and a plain program name on Linux. Absent from an agent older than 2026-10-19, which the app
+ * words as Windows, as it did before it knew.
+ */
+export type VaultPlatform = "windows" | "linux" | "darwin";
+
 /** A password in Recently deleted: as the list showed it, and when it was removed. */
 export interface RemovedPassword {
     readonly item: PasswordItem;
@@ -95,6 +102,7 @@ export type VaultStatus =
           /** Windows Hello is here, so the daily unlock is a tap and the passphrase a recovery key. */
           readonly hello: boolean;
           readonly computer: string;
+          readonly platform?: VaultPlatform | undefined;
       }
     | {
           readonly kind: "ready";
@@ -106,6 +114,7 @@ export type VaultStatus =
           /** Whether the one-time "remember the passwords you type" has been answered, either way. */
           readonly rememberAsked: boolean;
           readonly computer: string;
+          readonly platform?: VaultPlatform | undefined;
           /** Windows Hello signs here, but the vault was set up without it, so it asks for the recovery key instead. */
           readonly helloAddable?: boolean | undefined;
           /** Whether a passphrase is set (the keyring's "master password"); absent where the keyring cannot keep one (one older than 2026-11-09). */
@@ -183,6 +192,8 @@ export interface SourceStatus {
     readonly detail?: string | undefined;
     /** What turning it on will ask, said beforehand: "Brave will ask once". */
     readonly asks?: string | undefined;
+    /** Set up, and still waiting on something only the person can do: "Sign out and back in for your terminals to use it." */
+    readonly pending?: string | undefined;
 }
 
 export interface PasswordsSettings {
@@ -208,6 +219,24 @@ export interface ImportResult {
     readonly updated: number;
     readonly unchanged: number;
     readonly skipped: number;
+}
+
+/** A Firefox profile on this computer that holds saved passwords, read straight from it: never a login. */
+export interface FirefoxProfile {
+    /** Its folder: what the import is asked for by. */
+    readonly id: string;
+    /** profiles.ini's name for it, `default-release`. */
+    readonly name: string;
+    /** The one Firefox opens. */
+    readonly default: boolean;
+    readonly logins: number;
+    /** Whether its passwords are locked with a Firefox primary password, which the import then needs. */
+    readonly primaryPassword: boolean;
+}
+
+/** The profile's primary password is needed: none was given, or the one given was not it. */
+export interface PrimaryPasswordNeeded {
+    readonly primaryPassword: "needed" | "wrong";
 }
 
 /** What the app hears without asking: the toasts' "Saved github.com", a request arriving, the lock changing. */
@@ -238,6 +267,12 @@ export interface PasswordsPort {
      * this computer (never deleted: its old key still opens it) and the computer ready to be set up again.
      */
     readonly reset?: (() => Promise<void>) | undefined;
+    /**
+     * Saves the recovery key's file (`text`) into the Downloads folder, readable by this person alone, beside a file of
+     * that name rather than over it, and answers the name it was saved under. Absent: the app downloads it, which a
+     * desktop webview writes readable by every account of the computer.
+     */
+    readonly saveRecoveryFile?: ((fileName: string, text: string) => Promise<string>) | undefined;
 
     readonly reveal: (name: string, version?: number) => Promise<{ readonly value: string; readonly username?: string | undefined }>;
     /** Put on the clipboard by the keyring itself, and cleared at `clearsAt`. */
@@ -279,6 +314,13 @@ export interface PasswordsPort {
     readonly setUpSource: (source: RememberSource) => Promise<void>;
 
     readonly importRows: (rows: readonly ImportRow[], from: string) => Promise<ImportResult>;
+    /** Firefox profiles here with saved passwords. Absent: the import offers a file alone. */
+    readonly firefoxProfiles?: (() => Promise<readonly FirefoxProfile[]>) | undefined;
+    /**
+     * One profile's passwords, read and sealed on this computer, never through the app, and taken in at one yes. Its
+     * primary password, when it has one, is used for that read and not kept.
+     */
+    readonly importFirefox?: ((profile: string, primaryPassword?: string) => Promise<ImportResult | PrimaryPasswordNeeded>) | undefined;
 
     /** Subscribe to what happens without asking; returns the unsubscribe. Absent: the app reads again on focus. */
     readonly subscribe?: ((listener: (event: PasswordsEvent) => void) => () => void) | undefined;

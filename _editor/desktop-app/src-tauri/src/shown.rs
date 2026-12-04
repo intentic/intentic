@@ -1,12 +1,13 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
 use tauri::{Manager, Webview, Window, WindowEvent};
 
 /* Report visible, non-minimized, active-face windows through intentic-desktop-shown { shown }, and seed the state at chrome_is_up.
  * WebView2's unchanged IsVisible makes document.visibilityState unreliable, otherwise hidden windows suppress phone push and loud notices.
- * Linux already follows window visibility; missing events mean shown for compatibility with older apps. The same change
- * sets how much memory WebView2 keeps for the page (`memory_target`). */
+ * Linux follows a window hidden in the tray; on Wayland a minimised one is known only when the app minimised it
+ * (`MINIMIZED`). Missing events mean shown for compatibility with older apps. The same change sets how much memory
+ * WebView2 keeps for the page (`memory_target`). */
 
 /// The DOM event the page listens on, dispatched by `eval` like every other word the app says to a page.
 const SHOWN_EVENT: &str = "intentic-desktop-shown";
@@ -14,14 +15,42 @@ const SHOWN_EVENT: &str = "intentic-desktop-shown";
 /// What each window's page was last told, by label, so a resize or a focus change that moves nothing says nothing.
 static TOLD: LazyLock<Mutex<HashMap<String, bool>>> = LazyLock::new(Mutex::default);
 
+/// The windows the app minimised itself (its pages' own minimise button, chrome.rs), by label, until they next have the
+/// focus. Linux only: GTK3 on Wayland is never told a window was minimised, so tao's `is_minimized` stays false and the
+/// page went on being told it was on screen, while GNOME stops drawing it (2026-12-04, Ubuntu 24.04: the compositor's
+/// frame callbacks stop, `document.visibilityState` stays `visible`). Nothing brings a minimised window back there but
+/// the compositor's activation, which gives it the focus, so the focus is when this is forgotten. Super+H and the
+/// dock's minimise go unseen; a page reads those as the keyboard gone (src/passwords/tauriEvents.ts).
+static MINIMIZED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+
 /// Whether `page` is on screen. A window that cannot answer counts as shown: a page told it is unseen goes quiet
 /// towards its sandbox, and the wrong way round that loses the reader's push rather than adding one. A face the frame
 /// is not drawing is out of sight, which the app knows without asking anything.
 fn on_screen(page: &Webview) -> bool {
     let window = page.window();
-    crate::frame::drawn(page)
-        && window.is_visible().unwrap_or(true)
-        && !window.is_minimized().unwrap_or(false)
+    crate::frame::drawn(page) && window.is_visible().unwrap_or(true) && !minimized(&window)
+}
+
+/// Whether `window` is minimised, as the platform says or, where it says nothing, as the app did it ([`MINIMIZED`]).
+pub fn minimized(window: &Window) -> bool {
+    window.is_minimized().unwrap_or(false) || MINIMIZED.lock().unwrap().contains(window.label())
+}
+
+/// The app has just minimised `window` at its page's word: its pages are told they are out of sight (Linux, see
+/// [`MINIMIZED`]; elsewhere the platform says so itself).
+pub fn minimized_by_app(window: &Window) {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    MINIMIZED.lock().unwrap().insert(window.label().to_string());
+    for page in window.webviews() {
+        tell(&page, false);
+    }
+}
+
+/// `window` is coming back in front at a press (frame.rs `show`, windows.rs `raise`): no longer minimised by the app.
+pub fn restored(window: &Window) {
+    MINIMIZED.lock().unwrap().remove(window.label());
 }
 
 /// Record `shown` for `label`; whether that is a change from what was told before (a first telling is one).
@@ -94,6 +123,9 @@ pub fn watch(window: &Window) {
     let label = window.label().to_string();
     window.on_window_event(move |event| match event {
         WindowEvent::Resized(_) | WindowEvent::Focused(_) => {
+            if matches!(event, WindowEvent::Focused(true)) {
+                MINIMIZED.lock().unwrap().remove(&label);
+            }
             if let Some(window) = app.get_window(&label) {
                 for page in window.webviews() {
                     tell(&page, false);
@@ -101,6 +133,7 @@ pub fn watch(window: &Window) {
             }
         }
         WindowEvent::Destroyed => {
+            MINIMIZED.lock().unwrap().remove(&label);
             let mut told = TOLD.lock().unwrap();
             // A window's own page shares its label; the frame's faces go with the frame.
             told.remove(&label);

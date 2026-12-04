@@ -109,8 +109,10 @@ export interface Desktop {
     readonly click: (at: Point, button: MouseButton) => Promise<void>;
     readonly doubleClick: (at: Point) => Promise<void>;
     readonly drag: (from: Point, to: Point) => Promise<void>;
-    // Types literal text, no key names or escapes; newlines become Enter.
-    readonly type: (text: string) => Promise<void>;
+    // Types literal text, no key names or escapes; newlines become Enter. Answers a sentence for the agent where the
+    // desktop cannot vouch that every character went in (Wayland's portal skips what the keyboard layout has no key
+    // for), undefined where it typed it all.
+    readonly type: (text: string) => Promise<string | undefined>;
     // One chord in this package's vocabulary (see keys.ts), e.g. "ctrl+c", "alt+Tab", "F5".
     readonly key: (combo: string) => Promise<void>;
     readonly scroll: (at: Point, direction: ScrollDirection, amount: number) => Promise<void>;

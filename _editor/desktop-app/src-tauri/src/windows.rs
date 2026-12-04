@@ -470,11 +470,27 @@ fn raise(press: Press, page: &Webview) {
         return;
     }
     let window = page.window();
-    let _ = window.show();
-    let _ = window.unminimize();
-    let _ = window.set_focus();
-    crate::webview_sync::shown(page);
-    crate::shown::tell(page, false);
+    crate::shown::restored(&window);
+    #[cfg(target_os = "linux")]
+    {
+        // On the main thread, where GTK takes the desktop's token for the press, and in this order (activation.rs).
+        let (held, shown_page) = (window.clone(), page.clone());
+        let _ = window.run_on_main_thread(move || {
+            let _ = held.unminimize();
+            crate::activation::before_show(&held);
+            let _ = held.show();
+            let _ = held.set_focus();
+            crate::shown::tell(&shown_page, false);
+        });
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        crate::webview_sync::shown(page);
+        crate::shown::tell(page, false);
+    }
 }
 
 #[cfg(test)]

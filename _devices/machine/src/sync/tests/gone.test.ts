@@ -1,3 +1,5 @@
+import { newSleepers, type Sleepers } from "../../device/sandbox-rounds/sleep.js";
+import { asleepSandboxes, noteSleeps } from "../asleep.js";
 import type { Pairing } from "../config.js";
 import { keyComment, labelValue, ownerLabel, syncEnvironmentFrom } from "../environment.js";
 import { answeredGone, dockerStep, GONE_RECHECK_MS, GONE_RETIRE_MS, goneStep, keptHere, localVerdict, retiresAt, trashedSlugs } from "../gone.js";
@@ -234,5 +236,50 @@ describe("siblingClash", () => {
         ).toEqual([{ environment: "wsl:Ubuntu", localDir: "/x", sandboxId: "a" }]);
         expect(siblingFoldersIn("{ torn", "wsl:Ubuntu")).toBeUndefined();
         expect(siblingFoldersIn("{}", "wsl:Ubuntu")).toBeUndefined();
+    });
+});
+
+// (2026-12-04) Which paired sandboxes a pass leaves be because this computer's keeper knows they sleep, and the one line
+// each sleep and each waking is said in: before, the watcher posted a report every 15 s to a sleeping sandbox all night.
+
+const ASLEEP_URL = "https://sandbox-0f7a99a0601e.sbx.example.dev";
+const asleepPairing = (over: Partial<Pairing> = {}): Pairing => ({ sandboxUrl: ASLEEP_URL, sandboxId: "sandbox-0f7a99a0601e-sbx-example-dev", mode: "sync", ...over });
+const sleepers = (...slugs: string[]): Sleepers => ({ ...newSleepers(), slugs: new Set(slugs) });
+
+describe("asleepSandboxes", () => {
+    it("names a sandbox asleep under the slug its address carries, or the one ic listed it under", () => {
+        expect([...asleepSandboxes([asleepPairing()], sleepers("sandbox-0f7a99a0601e"))]).toEqual(["sandbox-0f7a99a0601e-sbx-example-dev"]);
+        const listed = asleepPairing({ sandboxUrl: "https://shop.example.dev", sandboxId: "shop", icSlug: "sandbox-shop" });
+        expect([...asleepSandboxes([listed], sleepers("sandbox-shop"))]).toEqual(["shop"]);
+    });
+
+    it("names none the keeper does not know asleep", () => {
+        expect(asleepSandboxes([asleepPairing()], sleepers("sandbox-123456789abc")).size).toBe(0);
+        expect(asleepSandboxes([asleepPairing()], sleepers()).size).toBe(0);
+    });
+});
+
+describe("noteSleeps", () => {
+    const ID = "sandbox-0f7a99a0601e-sbx-example-dev";
+
+    it("says a sleep once however many passes it lasts, then the waking once, and answers the sandbox that woke", () => {
+        const known = new Set<string>();
+        const said: string[] = [];
+        const say = (line: string): void => void said.push(line);
+        expect(noteSleeps(known, new Set([ID]), [asleepPairing()], say)).toEqual([]);
+        expect(noteSleeps(known, new Set([ID]), [asleepPairing()], say)).toEqual([]);
+        expect(said).toEqual([`  ${ID}: its sandbox is asleep on this computer, so file sync and port mirroring ask it nothing until it wakes.`]);
+        expect(noteSleeps(known, new Set(), [asleepPairing()], say)).toEqual([ID]);
+        expect(said.at(-1)).toBe(`  ${ID}: its sandbox is awake again, so file sync and port mirroring ask it again now.`);
+        expect(noteSleeps(known, new Set(), [asleepPairing()], say)).toEqual([]);
+        expect(said).toHaveLength(2);
+    });
+
+    it("says no waking of a sandbox unpaired while it slept", () => {
+        const known = new Set([ID]);
+        const said: string[] = [];
+        expect(noteSleeps(known, new Set(), [], (line) => void said.push(line))).toEqual([]);
+        expect(said).toEqual([]);
+        expect(known.size).toBe(0);
     });
 });

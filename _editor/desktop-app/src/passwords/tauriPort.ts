@@ -12,7 +12,7 @@ import {
     type StatusFix,
     type VaultStatus,
 } from "@intentic/ext-passwords/app";
-import { originsOfRules, REMEMBER_NOTHING, titleForOrigin } from "@intentic/sandbox-contract/policy/keyring-origins";
+import { entryTitle, originsOfRules, REMEMBER_NOTHING } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { deviceStatus } from "../desktop";
 import { pollPasswordEvents } from "./tauriEvents";
 import {
@@ -25,6 +25,7 @@ import {
     keyringLock,
     keyringRemove,
     keyringReset,
+    keyringSaveRecovery,
     keyringSetup,
     keyringShare,
     keyringStart,
@@ -63,10 +64,9 @@ export const sandboxLabel = (url: string): string => {
 /** One entry as the app draws it. Pure. */
 export const itemOf = (entry: KeyringEntry, sandboxOf: (sandbox: string) => SandboxRef): PasswordItem => {
     const origins = originsOfRules(entry);
-    const first = origins[0];
     return {
         name: entry.name,
-        title: entry.title ?? (first === undefined ? entry.name : titleForOrigin(first)),
+        title: entryTitle(entry),
         kind: entry.kind,
         category: categoryOf(origins, entry.kind),
         username: entry.username,
@@ -132,6 +132,7 @@ export const vaultOf = (status: KeyringStatus | undefined, computer: string, rem
             remember: status.state.remember ?? REMEMBER_NOTHING,
             rememberAsked,
             computer,
+            platform: status.support?.platform,
             helloAddable: status.state.helloAddable === true,
             masterPassword: status.state.masterPassword,
             // A keyring from before the passphrase (2026-11-09) says nothing of one and cannot keep one: its update is
@@ -145,7 +146,7 @@ export const vaultOf = (status: KeyringStatus | undefined, computer: string, rem
     }
     // An agent from before the protected vault says nothing of whether one can be made here: it cannot make one.
     const support = status.support ?? { canSetUp: false, why: t(`desktop.passwords.oldAgent`), hello: false };
-    return { kind: `not-set-up`, canSetUp: support.canSetUp, why: support.why, hello: support.hello, computer };
+    return { kind: `not-set-up`, canSetUp: support.canSetUp, why: support.why, hello: support.hello, computer, platform: status.support?.platform };
 };
 
 // The vault's agents' requests, as the app's Requests view lists them.
@@ -229,6 +230,30 @@ const readStatus = async (readHere: () => Promise<Here>): Promise<VaultStatus> =
     return vaultOf(read, (await where).computer, asked);
 };
 
+// An agent from before Firefox could be read straight from its profile answers the verb with no line of JSON, and one
+// that cannot find Firefox lists none: either way the import offers a file alone.
+const readFirefoxProfiles: NonNullable<PasswordsPort[`firefoxProfiles`]> = async () => {
+    try {
+        const { profiles } = await keyringApp(`firefox-profiles`, {});
+        return profiles.map((profile) => ({ id: profile.path, name: profile.name, default: profile.default, logins: profile.logins, primaryPassword: profile.primaryPassword }));
+    } catch {
+        // allow(silent-catch): no Firefox to read is the file picker alone, which the panel shows anyway
+        return [];
+    }
+};
+
+// The keyring's `primary-password` refusal is the app's question, asked in its own words; every other is said as it is.
+const importFirefoxProfile: NonNullable<PasswordsPort[`importFirefox`]> = async (profile, primaryPassword) => {
+    try {
+        return await keyringApp(`import-firefox`, primaryPassword === undefined ? { profile } : { profile, primaryPassword });
+    } catch (failure) {
+        if (failure instanceof KeyringRefusal && failure.code === `primary-password`) {
+            return { primaryPassword: primaryPassword === undefined ? `needed` : `wrong` };
+        }
+        throw failure;
+    }
+};
+
 const revealValue: PasswordsPort[`reveal`] = (name, version) => keyringApp(`reveal`, version === undefined ? { name } : { name, version });
 
 // Only the fields the app changed go to the keyring, and a value only when one was typed.
@@ -264,6 +289,7 @@ export const tauriPasswordsPort = (): PasswordsPort => {
         reset: async () => {
             await keyringReset();
         },
+        saveRecoveryFile: (fileName, text) => keyringSaveRecovery(fileName, text),
         unlock: (minutes) => keyringUnlock(minutes),
         lock: () => keyringLock(),
         reveal: revealValue,
@@ -313,6 +339,8 @@ export const tauriPasswordsPort = (): PasswordsPort => {
             await keyringApp(`setup-source`, { source });
         },
         importRows: (rows, from) => keyringApp(`import`, { from, rows }),
+        firefoxProfiles: readFirefoxProfiles,
+        importFirefox: importFirefoxProfile,
         subscribe: (listener) => pollPasswordEvents(listener, { requests: readRequests, titleOf: (name) => titles.get(name) }),
     };
 };

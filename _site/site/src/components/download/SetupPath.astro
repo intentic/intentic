@@ -1,10 +1,13 @@
 ---
 import Corners from "../Corners.astro";
-import { BRAND, glyph, mark, type GlyphName } from "./glyphs";
+import { desktopPlatforms } from "../../lib/desktop-downloads";
+import { glyph, mark, type GlyphName } from "./glyphs";
 
 /* FROM DOWNLOAD TO WORKSPACE, as the four things that happen in order. It sits beside the download button on purpose:
    setup changes a PC more than an installer usually does, so what it costs is drawn before anybody presses.
-   Figures: _hosts/ic/src/prepare/plan.rs. */
+   Figures: _hosts/ic/src/prepare/plan.rs. The engine differs by system and both are said, each by its mark: on Windows
+   intentic's own (a WSL distro, _hosts/ic/src/engine), which Docker Desktop's sandboxes move to; on Linux the computer's
+   own Docker, with no VM between (`ic prepare` reports `engine: native` there). */
 
 interface Step {
     glyph: GlyphName;
@@ -15,7 +18,7 @@ interface Step {
 const steps: Step[] = [
     { glyph: "download", title: "Install the app", sub: "Windows or Linux, from below" },
     { glyph: "signIn", title: "Sign in", sub: "Google, or a code sent to your email" },
-    { glyph: "play", title: "Press Run on this computer", sub: "The app installs intentic's container engine" },
+    { glyph: "play", title: "Press Run on this computer", sub: "The app sets up the engine your sandbox runs on" },
 ];
 ---
 
@@ -50,10 +53,17 @@ const steps: Step[] = [
                                         </li>
                                     </ul>
                                     <p class="mt-3 flex gap-2.5 text-xs leading-relaxed text-subtle">
-                                        <span class="mark docker-blue" set:html={mark(BRAND.docker, "h-4 w-4")} />
+                                        <span class="mark text-muted" set:html={mark(desktopPlatforms.windows.icon, "h-4 w-4")} />
                                         <span>
-                                            <strong class="font-medium text-muted">Docker Desktop here?</strong> Its sandboxes move to the new engine. Each
-                                            pauses while its files copy, and Docker Desktop keeps its copy for 7 days.
+                                            <strong class="font-medium text-muted">Windows:</strong> intentic's own container engine. Docker Desktop here?
+                                            Its sandboxes move to the new engine. Each pauses while its files copy, and Docker Desktop keeps its copy for 7 days.
+                                        </span>
+                                    </p>
+                                    <p class="mt-2 flex gap-2.5 text-xs leading-relaxed text-subtle">
+                                        <span class="mark text-muted" set:html={mark(desktopPlatforms.linux.icon, "h-4 w-4")} />
+                                        <span>
+                                            <strong class="font-medium text-muted">Linux:</strong> your own Docker, installed if it's missing. Sandboxes run
+                                            as its containers, with no virtual machine in between.
                                         </span>
                                     </p>
                                 </div>
@@ -142,11 +152,4 @@ const steps: Step[] = [
         color: var(--color-primary-400);
     }
 
-    /* Docker's own blue: the whale is a brand fact, so it keeps its colour, a step deeper on paper. */
-    .docker-blue {
-        color: #1d63ed;
-    }
-    :global(html[data-variant="desk"]) .docker-blue {
-        color: #1d4fbf;
-    }
 </style>

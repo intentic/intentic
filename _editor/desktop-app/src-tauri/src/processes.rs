@@ -518,7 +518,7 @@ fn notice_key(id: &str) -> String {
 pub fn attend(app: &AppHandle, report: &ProcessReport) {
     let frame = crate::frame::frame(app);
     let on_screen = frame.as_ref().is_some_and(|frame| {
-        frame.is_visible().unwrap_or(false) && !frame.is_minimized().unwrap_or(false)
+        frame.is_visible().unwrap_or(false) && !crate::shown::minimized(frame)
     }) || crate::windows::focused_page(app).is_some();
     let focused = crate::windows::focused_page(app).is_some();
     match attention_for(on_screen, focused) {

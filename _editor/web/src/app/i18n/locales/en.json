@@ -3173,11 +3173,11 @@
             "unlocked": "unlocked"
         },
         "secretPrograms": {
-            "notAProgram": "That is not a program. Write its file name, like FortiClient.exe, or its whole path.",
+            "notAProgram": "That is not a program. Write its file name, like {program}, or its whole path.",
             "notAPackage": "That is not an Android app. Write its package name, like com.fortinet.forticlient.",
             "couldNotSave": "Could not save the program guard.",
             "remove": "Remove {program}",
-            "programPlaceholder": "FortiClient.exe or a whole path",
+            "programPlaceholder": "{program} or a whole path",
             "addProgram": "Add program",
             "packagePlaceholder": "com.fortinet.forticlient",
             "addPackage": "Add Android app",

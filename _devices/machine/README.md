@@ -130,6 +130,12 @@ flowchart LR
   with `marks` (each control numbered on the image, with a legend of refs), hold until the next listing or marked
   screenshot. The listing, acting and marking are desktop-automation's, shared with the sandbox's own desktop;
   [`tools/elements.ts`](src/device/tools/elements.ts) holds them to the device's switches.
+- (2026-12-04) On a Wayland desktop keys and the pointer go through the desktop's Remote Desktop portal
+  (desktop-automation's `linux/portal.ts`): the person approves it once on screen, and the token that lets a later
+  session skip the dialog is kept in `~/.intentic/machine/remote-desktop-token.json` (0600), so a restarted agent
+  does not ask again. Deleting that file makes the next action ask again. A text with characters the keyboard layout
+  may have no key for comes back with them named after "Typed N characters.", and where US is the only layout it is
+  refused before anything is typed.
 - (2026-11-30) **cua-driver, installed at the owner's word** ([`cua-driver/`](src/cua-driver)). On Linux and macOS
   `ui_elements` and `ui_act` read a window's controls through cua-driver (desktop-automation's `cua.ts`), and on macOS
   every screen tool but the screenshot goes through it. `intentic-machine cua-driver install` downloads the release
@@ -875,6 +881,26 @@ is stopped by the probe above, so what is left on the ladder is one that is down
 the moment it is back: with the quarter hour, sandbox `a29b15760ba3` came back at 19:25 and had rog at once while omen
 and z440 waited for their next try, each on its own clock, and its cards read "the device is offline" meanwhile.
 
+(2026-12-04) **A link to a sandbox asleep on this computer waits for it to wake** instead of dialling it. The edge
+answers a sleeping sandbox with the same `no-tunnel` 502 as one that is down, so on an Ubuntu laptop whose only sandbox
+the keeper had put to sleep at 06:02 the link was still dialling every minute and a half at 10:25, 193 attempts on, and
+the tray read "0 of 1 sandbox connected". The keeper's sleepers (below, [Sleep and wake](#sleep-and-wake)) are now this
+process's one set (`sleepersHere` in [`sleep.ts`](src/device/sandbox-rounds/sleep.ts)), which the links read: a link
+whose sandbox is in it logs `its sandbox is asleep on this computer, so this link stops dialling it…` once and dials
+nothing, asks no edge probe, and looks at that set every 5 s, which costs no request. A sleep the keeper made is in the
+set at once; one made another way (`intentic-machine sandbox sleep`, ic itself, a sandbox's `manage_sandbox`) when its
+next listing reads it, within five minutes, and until then the link is on the ladder as before. It dials at once when the keeper
+says the sandbox is starting (its wake round or its listing, peer-dial's `retryNow`) or stops listing it asleep, and
+logs `its sandbox is awake again, so this link dials it now.` A dial every 15 minutes is the backstop for a wake the
+keeper missed (switched off, or another sleeper hiding the count's fall), and its failure writes nothing. The link's
+stamp carries `asleepSince`. `status` counts such a link apart, not against the connected ones: `1 sandbox asleep`,
+`1 sandbox connected, 1 asleep`, `0 of 1 sandbox connected, 1 asleep`. Its row says `its sandbox is asleep on this
+computer; connects as <id> when somebody opens it`, and the summary drops that sandbox's folders from "syncing" and
+"file sync held" (an owner's pause is still said). File sync asks such a sandbox nothing either: see
+[`sync/asleep.ts`](src/sync/asleep.ts). Only this side's own sandboxes are known asleep (ic's records); a link to one
+asleep on another computer, or hosted, stays on the ladder above and reads as not connected, since nothing this agent
+can ask tells its sleep apart from an outage.
+
 ### What folder sync owns
 
 (2026-10-05) Several things folder sync makes are shared with somebody else: a Mutagen daemon with the owner's own
@@ -1200,7 +1226,9 @@ computer stays short of memory (below).
   which after twenty failures rested a quarter of an hour between tries (a minute since 2026-11-17): on rog a sandbox
   woken at 16:48 had its device tools back at 17:12. Each start is acted on as ic prints it, and every link naming the slug is dialled at once and put
   back on the ladder's first rung (peer-dial's `retryNow`); so is a sandbox somebody else woke, once ic counts nothing
-  asleep or the keeper's next listing shows it running.
+  asleep or the keeper's next listing shows it running. (2026-12-04) While it sleeps the link no longer sits on the
+  ladder at all: it waits for one of those signs ([Sandboxes that are gone](#sandboxes-that-are-gone), the device link's
+  paragraph of that date), and so does file sync.
 - **The setting** is this environment's `sandboxSleepMinutes` in `machine.json`: absent means 30, `0` means never. Set
   it with `intentic-machine sandbox sleep-after <minutes|off>` and read it with `sleep-after status`. A sandbox that
   nothing has run in since it started (opened and left, or restarted by an update with nobody there) sleeps after half
@@ -1574,7 +1602,7 @@ it reaches the pipe.
 | `keyring share NAME --sandbox URL\|LINK_ID --mode each-use\|while-here\|copy` | `{ "ok": true, "name", "sandbox", "machine", "mode", "fingerprint" }` |
 | `keyring unshare NAME --sandbox URL\|LINK_ID` | `{ "ok": true, "name", "sandbox" }` |
 | `keyring backend 1password\|bitwarden\|keepassxc [--cli] [--account] [--token-entry] [--password-entry] [--database] [--key-file]` | `{ "ok": true, "backend" }` |
-| `keyring askpass install\|uninstall\|status` | `{ "ok": true, "installed", "path"?, "variables", "file"?, "profile"? }` |
+| `keyring askpass install\|uninstall\|status` | `{ "ok": true, "installed", "path"?, "variables", "nextSignIn"?, "file"?, "profile"?, "removed"? }` (`nextSignIn`, Linux: set after the desktop signed in now began; `removed`, uninstall: the file was there) |
 | `keyring sync status` | `{ "ok": true, "sync": { "key", "peers", "revision" } }` |
 | `keyring upgrade` | `{ "ok": true, "upgraded", "from", "to" }`. Asks the running keyring first; where it has nobody to ask (no session helper let in), the administrator's yes stands for its own |
 | `keyring reset` | `{ "ok": true, "setAside" }`: Passwords started over for a lost recovery key, after an administrator's yes. The service's vault files move into a `set-aside-<time>` folder beside them (never deleted; the old key still opens them) and `keyring setup` makes a new vault and key |
@@ -1585,7 +1613,14 @@ on `edit` a list flag replaces the whole list, and a lone `""` empties it), `--u
 `--any-field` (`add`) or `--any-field on|off` (`edit`). `edit` with neither a rule flag nor `--stdin` asks for a new
 value. `askpass install` sets `SSH_ASKPASS`, `SSH_ASKPASS_REQUIRE=prefer`, `SUDO_ASKPASS` and `GIT_ASKPASS` for the
 user: through `[Environment]::SetEnvironmentVariable` on Windows, and on Linux and macOS in
-`~/.config/environment.d/intentic-askpass.conf`, printing the `export` lines a shell profile needs. `keyring
+`~/.config/environment.d/intentic-askpass.conf`, printing the `export` lines a shell profile needs. On Linux install and
+uninstall then have the user manager read environment.d again (`systemctl --user daemon-reload`), so its environment
+matches the file at once: programs it starts from then on have the variables, and so does the next sign-in, where
+before a user manager kept by linger read the file only when the computer restarted. A desktop already signed in keeps
+launching programs, terminals included, with the environment it began with (GNOME 46's dash and Ctrl+Alt+T both did),
+so its terminals see the change at the next sign-in: `nextSignIn` says that is still to come (the file is newer than
+the desktop session logind reports), and the Passwords app's Terminal row says "Sign out and back in for your
+terminals to use it" (`pending` on `keyring app sources`). `keyring
 uninstall` removes the service (an administrator's yes) and puts the vault back in `~/.intentic/keyring`, where it
 stays; set up again, the same recovery key opens it.
 
@@ -1782,6 +1817,7 @@ person who runs it alone, and either way it never downloads anything.
 - [src/sync/endpoint.ts](src/sync/endpoint.ts) — how a pairing reaches its sandbox: the tunnelled sshd (`tunnel.ts`), or Docker for a project on this machine.
 - [src/sync/project/project-delivery.ts](src/sync/project/project-delivery.ts) — landed work written into a project folder (`deliverProject`).
 - [src/sync/gone.ts](src/sync/gone.ts) — when a paired sandbox counts as gone; `gone-watch.ts` acts on it, `retire.ts` retires its pairings, `forget-command.ts` is `sync forget`.
+- [src/sync/asleep.ts](src/sync/asleep.ts) — which paired sandboxes are asleep on this computer, so a pass asks them nothing until they wake.
 - [src/environments/machine.ts](src/environments/machine.ts) — the Windows root and its WSL children.
 - [src/environments/wsl-cache-drop.ts](src/environments/wsl-cache-drop.ts) — the WSL VM's file cache given back to Windows when Windows runs low; the decisions in `windows-memory.ts`.
 - [src/upkeep/manifest.ts](src/upkeep/manifest.ts) — what the device upkeep finds and puts right; `reconcile.ts` runs it.

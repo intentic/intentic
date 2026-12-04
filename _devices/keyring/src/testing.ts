@@ -85,6 +85,8 @@ export interface FakeWindow {
     handle: string;
     // What was typed, and where.
     readonly typed: { readonly value: string; readonly program: string }[];
+    // What Copy put on the clipboard, and for how long.
+    readonly copied: { readonly value: string; readonly clearAfterSeconds: number }[];
 }
 
 export const fakeWindow = (focus: Focus = { program: "FortiClient.exe", path: "C:\\Program Files\\Fortinet\\FortiClient.exe", field: "password" }): FakeWindow => {
@@ -92,7 +94,14 @@ export const fakeWindow = (focus: Focus = { program: "FortiClient.exe", path: "C
         focus,
         handle: "hwnd-1",
         typed: [],
+        copied: [],
         typist: {
+            clipboard: {
+                copy: (value: string, clearAfterSeconds: number) => {
+                    window.copied.push({ value, clearAfterSeconds });
+                    return Promise.resolve({ ok: true });
+                },
+            },
             inspect: (_place: Place) => Promise.resolve({ ok: true, seen: { focus: window.focus, handle: window.handle } }),
             type: (_place: Place, seen: Seen, value: string) => {
                 window.typed.push({ value, program: seen.focus.program });

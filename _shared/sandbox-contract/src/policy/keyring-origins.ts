@@ -221,6 +221,16 @@ export const titleForOrigin = (origin: KeyringOrigin, given?: string): string =>
     }
 };
 
+/**
+ * What the Passwords app calls an entry: its title, else the first place it works on, else its reference name. The
+ * keyring's prompts name an entry by it too, so the person confirming reads `example.com`, as in the list, and not
+ * `TEST_EXAMPLE`.
+ */
+export const entryTitle = (entry: OriginRules & { readonly name: string; readonly title?: string | undefined }): string => {
+    const first = originsOfRules(entry)[0];
+    return entry.title ?? (first === undefined ? entry.name : titleForOrigin(first));
+};
+
 const NAME_MAX = 128;
 
 // Upper case, every run of anything else one underscore, never starting with a digit: the shape a reference takes.

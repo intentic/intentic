@@ -1,4 +1,4 @@
-import { createBackoff, sleep } from "@intentic/base/async";
+import { anySignal, createBackoff, sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { Log } from "@intentic/local-agent";
 import { HOST_HEARTBEAT_MS, hostConnectUrl } from "@intentic/sandbox-contract/protocol/doors/host-protocol";
@@ -6,8 +6,10 @@ import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabiliti
 import { dialPeer, PEER_LINK_BACKOFF, peerLinkSilenceMs, type PeerLink } from "@intentic/sandbox-contract/peer-dial";
 import { RPCHandler } from "@orpc/server/websocket";
 import { type DaemonBase, resolveDaemonBase } from "../daemon-base.js";
+import { pairingSlugs } from "../sync/config.js";
 import { answeredGone, GONE_RECHECK_MS, GONE_RETIRE_MS } from "../sync/gone.js";
-import { type HostLink, rememberScopes, removeLinks, updateDeviceConfig } from "./config.js";
+import { asleepUnder } from "./sandbox-rounds/sleep.js";
+import { type HostLink, type LinkReading, rememberScopes, removeLinks, updateDeviceConfig } from "./config.js";
 import { type Indicator, machineIndicator } from "./indicator.js";
 import { createHostRouter } from "./router.js";
 
@@ -24,7 +26,113 @@ export interface Dial {
     readonly socket: (url: string) => WebSocket;
     // Whether the platform's edge says this sandbox no longer exists (`probeEdge`); absent in a test that never asks.
     readonly gone?: (sandboxUrl: string) => Promise<boolean>;
+    // Whether this machine's keeper knows the sandbox is asleep (sleep.ts `sleepersHere`); absent in a test that never asks.
+    readonly asleep?: (sandboxUrl: string) => boolean;
 }
+
+/* A LINK TO A SANDBOX ASLEEP ON THIS COMPUTER WAITS FOR IT TO WAKE (2026-12-04). A sleeping sandbox holds no tunnel, so
+   every dial met the edge's 502 (`no-tunnel`, the same verdict as a sandbox that is down), and on an Ubuntu laptop whose
+   sandbox the keeper had put to sleep at 06:02 the link was still dialling it every minute and a half at 10:25, 193
+   attempts later, with a line in the log every ten minutes and "0 of 1 sandbox connected" on the tray. The keeper knows
+   which of this side's sandboxes sleep (ic's records), so a link to one of them dials nothing while it sleeps: it says so
+   once, looks at that knowledge every ASLEEP_LOOK_MS (no request), and dials the moment the keeper says the sandbox is
+   starting (`retryNow`, from its wake round or its listing) or stops listing it asleep. A dial every ASLEEP_REDIAL_MS
+   is the backstop for a wake the keeper did not see (it is switched off, or another sleeper hides the count dropping),
+   and what that dial's failure would say is not written: the line that the sandbox is asleep already said it. */
+export const ASLEEP_LOOK_MS = 5_000;
+export const ASLEEP_REDIAL_MS = 15 * 60_000;
+
+// What a link knows of its sandbox sleeping, and the wait it makes for that: since when it has been waiting, and the cut
+// a wake makes in the wait.
+const sleepWatch = (config: HostLink, dial: Dial, now: () => number, linkLog: Log) => {
+    let since: number | undefined;
+    // Made for each wait, so a wake told while none is under way cuts nothing later: the keeper had already said by then.
+    let woken: AbortController | undefined;
+    const asleep = (): boolean => dial.asleep?.(config.sandboxUrl) === true;
+    const awake = (): void => {
+        if (since !== undefined) {
+            since = undefined;
+            linkLog("its sandbox is awake again, so this link dials it now.");
+        }
+    };
+    return {
+        // Before each dial: no wait for a sandbox that is not asleep; for one that is, until it wakes or the backstop is due.
+        whileAsleep: async (signal: AbortSignal): Promise<void> => {
+            const backstop = now() + ASLEEP_REDIAL_MS;
+            while (!signal.aborted && asleep()) {
+                if (since === undefined) {
+                    since = now();
+                    linkLog("its sandbox is asleep on this computer, so this link stops dialling it and connects again as soon as it wakes.");
+                }
+                if (now() >= backstop) {
+                    // Dialled while still taken for asleep: its failure says nothing new, and an answer clears `since` (`opened`).
+                    return;
+                }
+                const cut = new AbortController();
+                woken = cut;
+                // one look at a time, by design: each costs a set lookup
+                await sleep(ASLEEP_LOOK_MS, { signal: anySignal(signal, cut.signal) });
+                woken = undefined;
+                if (cut.signal.aborted) {
+                    break;
+                }
+            }
+            // A link stopped while it waited dials nothing, so it has no waking to say.
+            if (!signal.aborted) {
+                awake();
+            }
+        },
+        // The keeper says the sandbox is starting: a wait under way ends now, and the dial after it is said. A link not
+        // waiting has its ladder cut by peer-dial's own `retryNow`, and finds the keeper's word changed at its next look.
+        woke: (): void => {
+            woken?.abort();
+        },
+        // The socket opened, so whatever was believed about its sleep is over; the "connected" line says the rest.
+        opened: (): void => {
+            since = undefined;
+        },
+        // Since when the link has been waiting for its sandbox to wake; undefined while it is not.
+        asleepSince: (): number | undefined => since,
+        // The dial loop's own words about a failed dial, not written while the sandbox is asleep: the one line saying so
+        // stands for all of them, and a dial that opens ends the sleep before its "connected" line.
+        quiet:
+            (log: Log): Log =>
+            (message) => {
+                if (since === undefined) {
+                    log(message);
+                }
+            },
+    };
+};
+
+// A machine's link: the dial loop, and whether it is waiting for its sandbox to wake rather than failing to reach it.
+export interface DeviceLink extends PeerLink {
+    readonly asleepSince: () => number | undefined;
+}
+
+// A link as the processes that are not the agent read it (config.ts `LinkReading`): the socket's own state, the
+// platform's word that its sandbox is gone as device.json holds it now (the link's connection writes that mark into the
+// file, and only the file read this tick has it, not the link the connection was dialled with), and since when the link
+// has been waiting for its sandbox to wake.
+export const linkReading = (peer: Pick<DeviceLink, "state" | "outage"> & Partial<Pick<DeviceLink, "asleepSince">>, held: HostLink | undefined): LinkReading => {
+    const outage = peer.outage();
+    // SAFETY: a link device.json holds is a HostLink with, at most, the gone mark its connection wrote beside it.
+    const goneSince = (held as MarkedLink | undefined)?.goneSince;
+    const state = peer.state();
+    // A link that is open is not waiting for anything, whatever was believed a moment ago.
+    const asleepSince = state === "open" ? undefined : peer.asleepSince?.();
+    let said: LinkReading = { state };
+    if (outage !== undefined) {
+        said = { ...said, outage };
+    }
+    if (goneSince !== undefined) {
+        said = { ...said, goneSince };
+    }
+    if (asleepSince !== undefined) {
+        said = { ...said, asleepSince };
+    }
+    return said;
+};
 
 /* A LINK TO A SANDBOX THAT NO LONGER EXISTS STOPS DIALLING IT (2026-10-05). The dial loop never gives a link up but on
    1008, which only a sandbox that is up can send; a deleted sandbox answers every dial with the edge's 502, which a
@@ -63,6 +171,7 @@ const realDial: Dial = {
     resolveBase: resolveDaemonBase,
     socket: (url) => new WebSocket(url),
     gone: async (sandboxUrl) => await probeEdge(sandboxUrl),
+    asleep: (sandboxUrl) => asleepUnder(pairingSlugs(sandboxUrl)),
 };
 
 // A link as device.json may hold it: its enrollment, and since when its sandbox has been said to be gone.
@@ -181,7 +290,7 @@ export const connect = (
     indicator: Indicator = machineIndicator(),
     goneStore: LinkGoneStore = fileGoneStore,
     now: () => number = Date.now,
-): PeerLink => {
+): DeviceLink => {
     // Every line this link writes names the sandbox it is about. One agent holds a link per sandbox and the dial
     // agent's own complaints carry no address, so a machine with five links wrote "disconnected (1002); 7172 failed
     // attempts" for two days without ever saying whose — and nothing in the log could tell the dead ones apart.
@@ -193,6 +302,7 @@ export const connect = (
     let held: WebSocket | undefined;
     let linkBase: string | undefined;
     const gone = goneWatch(config, dial, forget, goneStore, now, linkLog);
+    const sleeping = sleepWatch(config, dial, now, linkLog);
     const handler = new RPCHandler(
         createHostRouter({
             sandboxUrl: config.sandboxUrl,
@@ -212,7 +322,9 @@ export const connect = (
 
     const link = dialPeer<WebSocket>({
         open: async (signal) => {
-            if (!(await gone.beforeDial(signal))) {
+            // A sleeping sandbox first; its backstop dial asks no edge probe, since ic lists it and it is not gone.
+            await sleeping.whileAsleep(signal);
+            if (sleeping.asleepSince() === undefined && !(await gone.beforeDial(signal))) {
                 return undefined;
             }
             const { base, local } = await dial.resolveBase(config.sandboxUrl, config.token);
@@ -234,6 +346,7 @@ export const connect = (
         attach: (ws) => {
             held = ws;
             gone.forgive();
+            sleeping.opened();
             // A link that is gone drives nothing; only its latest socket speaks for it, as one abandoned may close late.
             ws.addEventListener("close", () => {
                 if (held === ws) {
@@ -246,7 +359,7 @@ export const connect = (
         longOutageMs: DEVICE_LONG_OUTAGE_MS,
         /* The deadline that makes a dead link NOTICEABLE, and on this door it is the one that matters most. */
         silenceMs: peerLinkSilenceMs(HOST_HEARTBEAT_MS),
-        log: linkLog,
+        log: sleeping.quiet(linkLog),
         // 1008 is the sandbox having read its enrollments and not found this one, so the link is dropped rather than redialled.
         revoked: () => {
             linkLog(
@@ -261,7 +374,9 @@ export const connect = (
         // it boots go straight out rather than asking the edge first, as the dials of its sleep had come to.
         retryNow: () => {
             gone.forgive();
+            sleeping.woke();
             link.retryNow();
         },
+        asleepSince: sleeping.asleepSince,
     };
 };

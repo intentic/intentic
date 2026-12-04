@@ -23,6 +23,7 @@ import {
     SLEEP_DEADLINE_MS,
     sleepArgs,
     type Sleepers,
+    sleepersHere,
     sleepMinutesOf,
     startWakeRound,
     WAKES_DEADLINE_MS,
@@ -804,7 +805,8 @@ export const machineKeeperSeams = ({ links, loopback, watching, poke }: KeeperWi
 // The keeper and its wake round, which runs whatever the switch says: a sandbox asleep when the keeper was switched off
 // must still come back when somebody opens it.
 export const startKeeper = (log: Log, wiring: KeeperWiring): Rounds => {
-    const sleepers = newSleepers();
+    // The process's own, which the links and file sync read too.
+    const sleepers = sleepersHere;
     const state = newKeeperState(Date.now(), sleepers);
     const seams = machineKeeperSeams(wiring);
     const keeper = startRounds("keeper", log, FIRST_SWEEP_MS, () => LOOK_EVERY_MS, async () => await runKeeperRound(state, seams, log));

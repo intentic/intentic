@@ -33,7 +33,9 @@ flowchart LR
 - **Settings** ([src/app/SettingsView.vue](src/app/SettingsView.vue)) holds the remember switches per source, locking, Windows Hello for a vault set up without it, the passphrase (set or changed, never removed: the keyring's `master` wrap), the recovery key as its backup, never-save places and import.
 - **Recently deleted** ([src/app/RemovedView.vue](src/app/RemovedView.vue)): Delete asks nothing where the vault keeps removed passwords, says "Moved github.com to Recently deleted · Undo", and the index lists them for 30 days, each put back or deleted for good.
 - **Windows Hello, later.** A vault set up without Hello asks for the passphrase (or, with none set, the recovery key) at every yes, so a strip offers to turn Hello on until it is.
-- **Import** ([src/app/import/](src/app/import)) parses CSV exports from Chrome, Edge, Brave, Firefox, Safari, 1Password, Bitwarden and KeePassXC in the page, recognising each by its header. The rows go to the port, which seals them.
+- **Import** ([src/app/ImportPanel.vue](src/app/ImportPanel.vue), [src/app/import/](src/app/import)) parses CSV exports from Chrome, Edge, Brave, Firefox, Safari, 1Password, Bitwarden and KeePassXC in the page, recognising each by its header. The rows go to the port, which seals them. A list under the file picker says where each one keeps its export.
+  - **Firefox, straight from its profile.** Each Firefox profile the port lists (`firefoxProfiles`) is offered beside the file picker. `importFirefox` reads and seals its passwords on the computer, so the values never reach the page.
+  - **A primary password** is asked for in the panel before anything is read. A wrong one is said there. Firefox's own CSV export (about:logins → ⋯ → Export Passwords) is the way round it, and the way round a profile that cannot be read.
 - **Toasts** ([src/app/ToastStack.vue](src/app/ToastStack.vue)): "Saved github.com · Undo · View" for what the port reports captured.
 
 ## Key files

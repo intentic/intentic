@@ -3173,11 +3173,11 @@
             "unlocked": "entsperrt"
         },
         "secretPrograms": {
-            "notAProgram": "Das ist kein Programm. Schreib seinen Dateinamen, etwa FortiClient.exe, oder seinen ganzen Pfad.",
+            "notAProgram": "Das ist kein Programm. Schreib seinen Dateinamen, etwa {program}, oder seinen ganzen Pfad.",
             "notAPackage": "Das ist keine Android-App. Schreib ihren Paketnamen, etwa com.fortinet.forticlient.",
             "couldNotSave": "Der Programmschutz konnte nicht gespeichert werden.",
             "remove": "{program} entfernen",
-            "programPlaceholder": "FortiClient.exe oder ein ganzer Pfad",
+            "programPlaceholder": "{program} oder ein ganzer Pfad",
             "addProgram": "Programm hinzufügen",
             "packagePlaceholder": "com.fortinet.forticlient",
             "addPackage": "Android-App hinzufügen",

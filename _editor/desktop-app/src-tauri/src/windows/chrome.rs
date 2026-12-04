@@ -241,6 +241,7 @@ pub(super) fn work_the_window(app: &AppHandle, label: &str, verb: WindowVerb) {
         WindowVerb::Minimize | WindowVerb::Maximize if crate::os::kiosk() && face => {}
         WindowVerb::Minimize => {
             let _ = window.minimize();
+            crate::shown::minimized_by_app(&window);
         }
         WindowVerb::Maximize => {
             let _ = if window.is_maximized().unwrap_or(false) {

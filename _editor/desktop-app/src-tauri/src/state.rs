@@ -483,6 +483,12 @@ impl AppState {
         self.roster.lock().unwrap().clone()
     }
 
+    /// Whether the roster names an account: someone is signed in, as the workspace or the platform last said. Read
+    /// without copying the roster, whose rows carry their logos (onboarding.rs asks every few seconds until it is so).
+    pub fn signed_in(&self) -> bool {
+        self.roster.lock().unwrap().account.is_some()
+    }
+
     /// Written only on a change: the workspace says it on every load and every change to either. Whose each listed
     /// sandbox is, is learned from it too ([`learn_owners`]).
     pub fn remember_roster(&self, roster: Roster) {

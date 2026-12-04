@@ -1,6 +1,6 @@
 import { linuxServicePaths, POLKIT_ACTION, SERVICE_USER } from "./paths-linux.js";
 import { pkcheckArgs, polkitAnswerOf, startTimeOf, uidOf } from "./polkit-linux.js";
-import { doorAclArgs, othersInstalledLinux, passwdEntry, policyText, unitText } from "./unit-linux.js";
+import { doorAclArgs, othersInstalledLinux, passwdEntry, policyText, polkitTitle, unitText } from "./unit-linux.js";
 
 /* The Linux service's pure parts: where it keeps things, the unit and polkit action install writes, the ACLs that open
    the door to one uid, and how pkcheck is asked and read. systemd, polkit and setfacl themselves are not run here. */
@@ -40,6 +40,16 @@ describe("the unit and the polkit action", () => {
         expect(policy).not.toContain("auth_self_keep");
         expect(policy).toContain(`<annotate key="org.freedesktop.policykit.owner">unix-user:${SERVICE_USER}</annotate>`);
     });
+
+    // "Passwords asks: Copy GitHub's password?. It goes …" was what polkit showed (2026-12-04).
+    test("say what is asked as a person would write it, the title ending once", () => {
+        expect(policyText()).toContain("<message>Passwords asks: $(title) $(message)</message>");
+        const said = (title: string, message: string): string => `Passwords asks: ${polkitTitle(title)} ${message}`;
+        expect(said("Copy GitHub's password?", "It goes on the clipboard for 30 seconds.")).toBe("Passwords asks: Copy GitHub's password? It goes on the clipboard for 30 seconds.");
+        expect(said("Confirm it's you", "You do this once each time you sign in.")).toBe("Passwords asks: Confirm it's you. You do this once each time you sign in.");
+        expect(polkitTitle("Release GITHUB_TOKEN? ")).toBe("Release GITHUB_TOKEN?");
+        expect(polkitTitle("")).toBe("");
+    });
 });
 
 test("the door opens to the one uid: its folder entered, its socket written, its token read", () => {
@@ -66,6 +76,7 @@ describe("asking polkit", () => {
         expect(args).toContain("42,123456,1000");
         expect(args).toContain("--allow-user-interaction");
         expect(args.slice(-2)).toEqual(["message", "intentic-dev asks. It goes there."]);
+        expect(pkcheckArgs({ pid: 42, start: "123456", uid: "1000" }, { title: "Confirm it's you", message: "m" })).toContain("Confirm it's you.");
     });
 
     test("reads pkcheck's exits: 0 yes, 1 and 3 no, anything else cannot ask", () => {

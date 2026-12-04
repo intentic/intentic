@@ -9,14 +9,15 @@ flowchart LR
     smoke["desktop-smoke-windows"] --> desktop
     desktop -->|"Windows"| ps["PowerShell calling user32"]
     desktop -->|"Linux X11"| x11["xdotool, wmctrl, xclip"]
-    desktop -->|"Linux Wayland"| wl["ydotool, wtype, sway IPC"]
+    desktop -->|"Linux Wayland"| wl["Remote Desktop portal over D-Bus,<br/>wtype, ydotool, sway IPC"]
     desktop -->|"macOS; Linux elements; opt-in anywhere"| cua["cua-driver over MCP stdio"]
 ```
 
 - Runs on the user's device inside [`intentic-machine`](../machine). It knows nothing about agents or permissions;
   the machine's device tools decide what is allowed before calling `desktop()`.
 - No native modules, so it works from a single-file compiled binary: every action runs an existing program
-  (`run.ts`), and a missing one fails with a `DesktopError` that says what to install.
+  (`run.ts`), and a missing one fails with a `DesktopError` that says what to install. The one exception is Wayland
+  input on GNOME and KDE, which speaks D-Bus itself (below).
 - Coordinates are pixels of the whole virtual desktop, its top-left at `(0,0)`: points, window bounds, display bounds
   and element bounds alike. On Windows each action adds the virtual desktop's origin, which is not `(0,0)` on every
   multi-monitor setup.
@@ -90,12 +91,68 @@ flowchart LR
   bus, the driver answered with another process's tree of the same program. That second one is caught here, since
   none of the controls lie inside the window asked about, and refused. The driver's own cursor overlay is turned off
   (`--no-overlay`), because it showed in every capture of the display but the driver's own. macOS is untested.
-- On Wayland, window listing works only under sway.
+- On Wayland, window listing and focus work only under sway. (2026-12-04) GNOME Shell gives a window list only to its
+  own extensions and Intentic installs none, and KWin gives one only to a KWin script, so both are refused naming the
+  desktop and what to do instead: a screenshot to see, a click to bring a window forward.
 - (2026-12-04) A Wayland screenshot tries the desktop's own tool first, and names it first when none is installed:
   gnome-screenshot under GNOME, spectacle under KDE, grim elsewhere (`grabbers` in `screen.ts`). grim needs wlroots'
   screencopy, which GNOME's and KDE's compositors lack, and Ubuntu 24.04 ships none of the three, so the hint used to
-  lead with a tool that cannot work there. Input on GNOME's Wayland still needs ydotool and access to `/dev/uinput`;
-  wtype gets nowhere there, since Mutter has no virtual-keyboard protocol.
+  lead with a tool that cannot work there. X11 tools are not tried under Wayland: they reach only XWayland and exit
+  cleanly with a black frame, which used to come back as the screenshot. Every Linux capture is of the whole screen, so
+  each leaves the screen's size behind, and `frame()` answers from one taken in the last 30 s: under Wayland nothing
+  else says the size, and every click used to capture the screen once more to map its point.
+- (2026-12-04) **Wayland input on GNOME and KDE goes through the Remote Desktop portal** (`linux/portal.ts`). Mutter and
+  KWin let no client synthesise input: wtype needs a virtual-keyboard protocol they lack, and ydotool needs root's
+  `/dev/uinput`. Both implement `org.freedesktop.portal.RemoteDesktop`, whose session lives exactly as long as the D-Bus
+  connection that opened it, so `linux/dbus.ts` (with `dbus-wire.ts`) is a small D-Bus client in TypeScript over a unix
+  socket, held for the process's life, one per session bus: SASL EXTERNAL, marshalling, calls, errors and signals,
+  nothing else. The first input opens a session: `CreateSession`, `SelectDevices` (keyboard and pointer, persist mode 2,
+  the saved restore token), `ScreenCast.SelectSources` (monitors, since an absolute pointer position is only taken
+  relative to a stream), then `Start`, which shows the person GNOME's "Remote Desktop" dialog (or KDE's) once and waits
+  up to 2 minutes for them, then takes it down. GNOME 46's dialog has "Remember This Selection" ticked and "Allow Remote
+  Interaction" off: Share alone grants no input, and the agent is told to ask for that switch. The token that comes
+  back is written to the file `desktop({ remoteDesktopTokenFile })` names (the machine's
+  `~/.intentic/machine/remote-desktop-token.json`, mode 0600), so a restarted agent starts again without the dialog. A
+  session no action used for 5 minutes is closed, which takes GNOME's sharing indicator off the top bar, and the next
+  action restores it from the token. A session the person stops from that indicator forgets the token, and for a minute
+  every action is refused telling the agent to ask in chat; after that the next one asks on screen again. A no is held
+  back the same way. GNOME also closes the session as the screen locks: that keeps the token, nothing is started while
+  the screen is locked (it would type into the lock screen), and the first action after the unlock restores it. Logging
+  out closes the bus, which ends the session and keeps the token.
+- Measured on Ubuntu 24.04, GNOME 46 (Mutter 46.2) on Wayland, xdg-desktop-portal 1.18.4 with its GNOME backend 46.2 (2026-12-04),
+  driving GNOME Text Editor: text with every ASCII symbol, chords (ctrl+End, shift+Home), a click placing the caret
+  between two given letters, a right-click whose menu opened at the point, a double-click selecting a word, a drag
+  selecting lines, and wheel notches up. A second process started from the token with no dialog, its first click done
+  in 0.8 s; the dialog was shown once. Stopping the session from the top bar's indicator, locking the screen, Cancel,
+  Share with interaction off, and no answer each came back as the sentence for it. With US the only layout, "zażółć"
+  was refused and the editor left as it was; with Greek and US set up and Greek active, "αβγ δ" went in whole (by the
+  legacy keysyms) with the caveat naming its letters, while " abc;" came out as " ;", the case the Latin-letters caveat
+  is for.
+- Keys go as X11 keysyms (`linux/keysyms.ts`), which the compositor turns into the person's own layout's keys, Shift
+  and AltGr included. Mutter matches a keysym by its number, so a character goes by the one layouts name it with: the
+  legacy keysym where keysymdef.h has one (Latin-2 to Latin-4, Cyrillic, Greek, Hebrew, Arabic, Thai, marks like — and
+  „), else the Unicode form. That table is generated from keysymdef.h and xkeyboard-config's layouts, and checked in a
+  test against the 8-bit character sets its blocks were laid out from.
+- (2026-12-04) **A character the active layout has no key for is skipped without a word** from the desktop (on a US
+  layout "zażółć" came out as "za"), and no portal or compositor interface lists a layout's keys. So `type` answers a
+  caveat (`linux/layouts.ts`): printable ASCII, Enter and Tab pass, and every other character is named, with a look at
+  the screen or a paste through the clipboard as what to do; the machine's `device` tool puts it after "Typed N
+  characters.". Where GNOME's settings (`gsettings`) show the plain US layout as the only one, with no xkb option that
+  puts a character on a key, those characters certainly have no key, and the text is refused before a key is pressed.
+  Where they list a layout that may have no Latin letters (Cyrillic, Greek, an IBus input method), plain words are
+  named as at risk too; GNOME keeps no reliable record of which layout is active, so that caveat says "may". ydotool,
+  which presses keys where a US layout has them, gets the caveat for characters outside ASCII. wtype hands the compositor a keymap
+  with every character it types, X11's xdotool maps a spare key the same way, and Windows' SendKeys types Unicode, so
+  those answer none.
+- A screenshot pixel becomes a stream position through the display scale, read as the smaller ratio of screen to
+  shared layout on either axis: GNOME takes the monitor's own pixels, KDE layout pixels.
+- Where the portal is missing (sway and other wlroots compositors have none), keys and text go through wtype, and the
+  pointer through ydotool, whose absolute move steps from the corner and so lands bent by pointer acceleration and
+  scaling. A person who said no, or did not answer, is never routed around. With no way in, the error says what the
+  person can do: install their desktop's portal, wtype and ydotool on wlroots, or pick an Xorg session.
+- (2026-12-04) A clipboard write reads the tool's exit status. wl-copy and xclip leave a copy of themselves serving the
+  text, which holds stderr open, so the answer is the exit rather than the streams closing; one that failed (no
+  compositor to reach) used to report the clipboard set.
 - (2026-11-24) A window id is one of the spellings the lists hand out (`isWindowId` in `parse.ts`: decimal for an HWND
   or a sway container, wmctrl's hex, cua-driver's `pid:window`), and each backend checks its own before the id reaches
   a command: Windows parses it to a number (`windowHandle`), since it once went into a double-quoted PowerShell string
@@ -116,3 +173,7 @@ flowchart LR
 - [src/frames.ts](src/frames.ts) — screenshots as frames: fitting, ids, and mapping points back to the desktop.
 - [src/windows/elements-windows.ts](src/windows/elements-windows.ts) — a window's controls through UI Automation.
 - [src/windows/notice-windows.ts](src/windows/notice-windows.ts) — the on-screen notice and its hotkey.
+- [src/linux/input-linux.ts](src/linux/input-linux.ts) — Linux input: xdotool on X11; the portal, wtype or ydotool on Wayland.
+- [src/linux/portal.ts](src/linux/portal.ts) — the Remote Desktop portal session: consent, restore token, its end.
+- [src/linux/layouts.ts](src/linux/layouts.ts) — the characters a typed text may lose to the keyboard layout, named to the agent.
+- [src/linux/dbus.ts](src/linux/dbus.ts) — the session D-Bus connection the portal session lives on.

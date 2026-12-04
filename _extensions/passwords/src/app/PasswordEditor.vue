@@ -8,10 +8,10 @@ import { ref, useId } from "vue";
 import { t } from "../i18n.js";
 import { generatePassword } from "./generate.js";
 import { parsePlace } from "./place.js";
-import type { PasswordsPort } from "./port.js";
-import { originLabel } from "./words.js";
+import type { PasswordsPort, VaultPlatform } from "./port.js";
+import { originLabel, placeHint } from "./words.js";
 
-const { port } = defineProps<{ port: PasswordsPort }>();
+const { port, platform } = defineProps<{ port: PasswordsPort; platform?: VaultPlatform | undefined }>();
 const emit = defineEmits<{ saved: [name: string]; cancel: [] }>();
 
 const id = useId();
@@ -119,7 +119,7 @@ const save = async (): Promise<void> => {
                 @keydown.enter.prevent="addPlace()"
             />
             <span v-if="placeError" class="text-2xs text-danger" role="alert">{{ placeError }}</span>
-            <span v-else class="text-2xs text-subtle">{{ t(`app.edit.addPlaceHint`) }}</span>
+            <span v-else class="text-2xs text-subtle">{{ placeHint(platform) }}</span>
         </div>
 
         <label class="flex flex-col gap-1">

@@ -83,7 +83,7 @@ export const windowsInput = {
             ].join(" "),
         ),
 
-    type: async (text: string): Promise<void> => await powershell(typeScript(text)),
+    type: async (text: string): Promise<undefined> => void (await powershell(typeScript(text))),
 
     key: async (combo: string): Promise<void> => {
         const chord = windowsChord(combo);

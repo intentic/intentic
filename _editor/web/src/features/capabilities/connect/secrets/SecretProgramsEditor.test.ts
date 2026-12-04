@@ -7,6 +7,7 @@ import PrimeVue from "primevue/config";
 import { createApp, h, nextTick, ref } from "vue";
 import type { SecretInventoryEntry, SecretProgramGuard } from "@intentic/sandbox-contract/schemas/secrets";
 import { type SecretRow, secretRow } from "../../../sandbox/secrets/secretRows";
+import { useOsPreference } from "@intentic/ui";
 import { IconStub } from "@intentic/ui/testing";
 import { SecretPopoverStub } from "./SecretPopover.testing";
 
@@ -114,6 +115,28 @@ it("reads as asking each time, and saves the programs, apps and any-field choice
     });
     expect(el.querySelector(`[data-popover]`)).toBeNull();
     done();
+});
+
+it("names a program as the reader's own system does: FortiClient.exe on Windows, remmina on Linux", async () => {
+    const { cmdOs } = useOsPreference();
+    const before = cmdOs.value;
+    try {
+        cmdOs.value = `windows`;
+        const windows = mount(rowWith());
+        await windows.open();
+        expect(windows.el.querySelector<HTMLInputElement>(`form[data-programs="window"] input`)?.placeholder).toBe(`FortiClient.exe or a whole path`);
+        windows.done();
+        cmdOs.value = `unix`;
+        const linux = mount(rowWith());
+        await linux.open();
+        expect(linux.el.querySelector<HTMLInputElement>(`form[data-programs="window"] input`)?.placeholder).toBe(`remmina or a whole path`);
+        await linux.type(`window`, `   `);
+        expect(linux.el.textContent).toContain(`That is not a program. Write its file name, like remmina, or its whole path.`);
+        expect(linux.el.textContent).not.toContain(`.exe`);
+        linux.done();
+    } finally {
+        cmdOs.value = before;
+    }
 });
 
 it("says so when what was typed is not a program or an app, and adds nothing", async () => {

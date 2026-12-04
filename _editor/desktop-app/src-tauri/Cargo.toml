@@ -111,6 +111,9 @@ webview2-com = "0.39.1"
 # release; keep its last compatible patch until the plugin uses ..Default::default().
 rust-ini = "=0.21.1"
 zbus = { version = "6.0.0", default-features = false, features = ["tokio"] }
+# Mesa asked through EGL whether OpenGL renders in software here (src/rendering.rs), loaded at runtime as WebKit loads
+# it. The version tray-icon's appindicator already loads its library with, so this names what is already compiled.
+libloading = "=0.7.4"
 # The stream of notification presses from zbus, polled on Tauri's runtime.
 futures-util = "0.3.34"
 # The microphone for the workspace's wake word (src/microphone.rs): WebKitGTK's media stream setting and its permission
@@ -120,6 +123,9 @@ webkit2gtk = { version = "=2.0.2", features = ["v2_40"] }
 # The resize borders of the app's frameless window, on the faces' webviews (src/frame.rs), which Tauri attaches only to
 # a window's own content webview. The version webkit2gtk and tao already build against.
 gtk = "=0.18.2"
+# The desktop's activation token handed to GTK for the next focus (src/activation.rs): GDK's Wayland calls, which the
+# gtk crate does not bind. The version tao already builds.
+gdkwayland-sys = "=0.18.2"
 # sway's IPC for Intentic OS's shell (src/shell/), the copy `ic`'s screen service uses too.
 intentic-sway-ipc = { path = "../../../_hosts/ic/sway-ipc" }
 

@@ -67,8 +67,9 @@ export const assertTypable = (text: string, scopes: DeviceScopes): void => {
         );
     }
 };
-// Perform one action. Returns nothing; the caller reports describeAction plus, when it may look, a fresh
-// screenshot. Every action but `wait` is judged, then put on the machine's own screen, and refused while its person
+// Perform one action. Answers the desktop's caveat on a typed text it could not vouch for in full (characters a
+// Wayland keyboard layout may lack), else nothing; the caller reports describeAction, that caveat, and, when it may
+// look, a fresh screenshot. Every action but `wait` is judged, then put on the machine's own screen, and refused while its person
 // pauses. `pointing` reads the agent's coordinates; without one they are desktop pixels, which is what a test means.
 export const act = async (
     screen: Desktop,
@@ -76,11 +77,11 @@ export const act = async (
     scopes: DeviceScopes,
     indicator: Indicator = machineIndicator(),
     pointing: Pointing = desktopPointing(screen),
-): Promise<void> => {
+): Promise<string | undefined> => {
     assertScope(scopes, "control");
     if (input.action === "wait") {
         await sleep(Math.min(Math.max(0, input.ms ?? SETTLE_MS), MAX_WAIT_MS));
-        return;
+        return undefined;
     }
     if (input.action === "key") {
         assertNotLockout(keyboardText("key", input.text));
@@ -89,7 +90,7 @@ export const act = async (
         assertTypable(keyboardText("type", input.text), scopes);
     }
     await indicator.control(calling.getStore());
-    await perform(screen, input, pointing);
+    return await perform(screen, input, pointing);
 };
 
 // The settle the confirming screenshot needs. Separate from `act` so a caller that does not want the frame (a

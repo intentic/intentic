@@ -22,8 +22,9 @@ import type { z } from "zod";
 // and talk to the keyring; this file only turns flags into rules.
 
 // What a `keyring` command answers with when it fails, under --json: the keyring's own refusal codes, plus `usage` for
-// flags this command cannot take and `failed` for a step here that did not work (a download, a file).
-export type KeyringCliCode = KeyringRefusalCode | "usage" | "failed";
+// flags this command cannot take, `failed` for a step here that did not work (a download, a file), and
+// `primary-password` for a Firefox profile whose primary password was not given or not right (`app import-firefox`).
+export type KeyringCliCode = KeyringRefusalCode | "usage" | "failed" | "primary-password";
 
 export class KeyringCliError extends Error {
     readonly code: KeyringCliCode;

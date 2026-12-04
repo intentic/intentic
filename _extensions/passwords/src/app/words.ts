@@ -2,11 +2,20 @@ import { titleForOrigin } from "@intentic/sandbox-contract/policy/keyring-origin
 import type { KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { timeAgo } from "@intentic/extension-ui/format";
 import { t } from "../i18n.js";
-import type { AccessLevel, ActivityLine, PasswordCategory, PasswordItem } from "./port.js";
+import type { AccessLevel, ActivityLine, PasswordCategory, PasswordItem, VaultPlatform } from "./port.js";
 
 // HOW THE APP SAYS THINGS: a place as a chip, where a password came from, a line of its record as a sentence, and the
 // tile a row leads with. Every word comes from the catalog (locales/*.json under `app`), so these are the one place a
 // fact of the port becomes a phrase.
+
+/**
+ * Whether this computer is spoken of in Windows' words (Windows Hello, a program's `.exe`): on Windows, and where an agent
+ * too old to say which system it runs on leaves it unknown, as the app spoke before it knew.
+ */
+export const inWindowsWords = (platform: VaultPlatform | undefined): boolean => platform === undefined || platform === `windows`;
+
+/** The examples under a "Works on" box, with a program named as this computer names one: `FortiClient.exe`, `remmina`. */
+export const placeHint = (platform: VaultPlatform | undefined): string => (inWindowsWords(platform) ? t(`app.edit.addPlaceHint`) : t(`app.edit.addPlaceHintLinux`));
 
 /** A place as the "Works on" chip says it: `github.com`, `FortiClient`, `ssh radar@build-01`, `git github.com`, `sudo`. */
 export const originLabel = (origin: KeyringOrigin): string => titleForOrigin(origin);

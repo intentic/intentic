@@ -1,14 +1,16 @@
 import type { PasswordsPort } from "@intentic/ext-passwords/app";
 import { computed, ref } from "vue";
 import type { LocalView } from "@intentic/web/local-host";
+import { pagePresence, type Presence } from "./tauriEvents";
 import { tauriPasswordsPort } from "./tauriPort";
 
 type ViewBadge = NonNullable<LocalView[`badge`]>[`value`];
 
 // THE PASSWORDS VIEW'S ONE PORT, and what its rail tile says while the reader is elsewhere (host.ts): the requests
 // agents are waiting on and the passwords saved since they were last looked at. The page's own reads keep the counts
-// current while it is open; elsewhere they are read once a minute while the window is on screen, since each read
-// starts the machine agent.
+// current while it is open; elsewhere they are read once a minute while the reader is in the window, every five while it
+// is on screen behind another, and not while it is out of sight (badgeEvery), since the vault's status is a run of the
+// machine agent (about 0.65 s of a core, src-tauri's keyring/pipe.rs).
 
 const fresh = ref(0);
 const requests = ref(0);
@@ -71,19 +73,30 @@ export const passwordsBadge = computed((): ViewBadge | undefined => {
 });
 
 const BADGE_MS = 60_000;
-let following = false;
+const BADGE_AWAY_MS = 5 * 60_000;
 
-/** Started once per window by its host: the counts read now, then once a minute while the window is on screen. */
-export const followPasswords = (): void => {
-    if (following) {
-        return;
+/** How long after the last read the tile's counts are read again: none while nobody can see the window. Pure. */
+export const badgeEvery = (shown: boolean, focused: boolean): number | undefined => {
+    if (!shown) {
+        return undefined;
     }
-    following = true;
+    return focused ? BADGE_MS : BADGE_AWAY_MS;
+};
+
+let stopFollowing: (() => void) | undefined;
+
+/**
+ * Started once per window by its host: the counts read as soon as the window is on screen, then again as often as
+ * {@link badgeEvery} says, and at once when the reader comes back after longer than that. Answers the stop.
+ */
+export const followPasswords = (presence: Presence = pagePresence()): (() => void) => {
+    if (stopFollowing !== undefined) {
+        return stopFollowing;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // When the tick last went, whether it read or left it to the page.
+    let tickAt = 0;
     const read = async (): Promise<void> => {
-        // Read just now, or being read: the page is open and keeps the counts current itself.
-        if (document.visibilityState !== `visible` || reading > 0 || Date.now() - readAt < BADGE_MS / 2) {
-            return;
-        }
         const own = passwordsPort();
         try {
             const status = await own.status();
@@ -94,6 +107,32 @@ export const followPasswords = (): void => {
             // allow(silent-catch): a tile with nothing to say says nothing; the page itself shows why when opened
         }
     };
-    void read();
-    setInterval(() => void read(), BADGE_MS);
+    // The next tick from the later of the last one and the page's own last status read, or none out of sight: called
+    // after each tick and whenever the presence moves.
+    const schedule = (): void => {
+        clearTimeout(timer);
+        timer = undefined;
+        const every = badgeEvery(presence.onScreen(), presence.focused());
+        if (every === undefined) {
+            return;
+        }
+        timer = setTimeout(() => void tick(), Math.max(0, Math.max(tickAt, readAt) + every - Date.now()));
+    };
+    const tick = async (): Promise<void> => {
+        tickAt = Date.now();
+        // Being read: the page is open and keeps the counts current itself.
+        if (reading === 0) {
+            await read();
+        }
+        schedule();
+    };
+    const stopPresence = presence.follow(schedule);
+    schedule();
+    const stop = (): void => {
+        clearTimeout(timer);
+        stopPresence();
+        stopFollowing = undefined;
+    };
+    stopFollowing = stop;
+    return stop;
 };

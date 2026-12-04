@@ -17,6 +17,7 @@ export { cuaDesktop, cuaDriverCandidates, cuaKey, findCuaDriver, macGrantAdvice,
 export { cuaRole, parseCuaElements } from "./cua/cua-elements.js";
 export { CUA_DRIVER_MAC_APP, CUA_DRIVER_SIGNER, CUA_DRIVER_TAG, CUA_DRIVER_VERSION, cuaDriverAsset, type CuaDriverAsset, intenticCuaDriverPath } from "./cua/cua-pin.js";
 export { parseChord, windowsChord, wtypeArgs, xdotoolChord, type Chord, type Modifier } from "./keys.js";
+export { closeRemoteDesktops } from "./linux/portal.js";
 export { focusRefusal, isWindowId, looksLikeUrl, parseSessionJson, parseSwayTree, parseWindowsJson, parseWmctrl } from "./parse.js";
 export { capture, displays, frame, hasGraphicalSession, isWayland, pngSize } from "./screen.js";
 export { crop, decodePng, downscale, encodePng, type Pixels } from "./png.js";
@@ -97,6 +98,9 @@ export interface DesktopOptions {
     // The environment the desktop's programs run in; `DISPLAY` in it picks the X display to drive. The process's
     // own when absent.
     readonly env?: NodeJS.ProcessEnv;
+    // Linux under Wayland: the file the person's yes to the Remote Desktop portal is kept in (linux/portal.ts), so a
+    // restarted process types and points again without asking. Only this process's memory when absent.
+    readonly remoteDesktopTokenFile?: string;
 }
 
 // One driver process per binary and display, for the process's life: `desktop()` is asked for per tool call.
@@ -178,11 +182,11 @@ const scopedTo = (env: NodeJS.ProcessEnv, desktop: Desktop): Desktop => {
 
 export const desktop = (options: DesktopOptions = {}): Desktop => {
     const env = options.env ?? process.env;
-    const chosen = platformDesktop(env);
+    const chosen = platformDesktop(env, options.remoteDesktopTokenFile);
     return options.env === undefined ? chosen : scopedTo(options.env, chosen);
 };
 
-const platformDesktop = (env: NodeJS.ProcessEnv): Desktop => {
+const platformDesktop = (env: NodeJS.ProcessEnv, remoteDesktopTokenFile: string | undefined): Desktop => {
     const driver = wantsCua(env) || (process.platform !== "win32" && process.platform !== "linux") ? cuaClient(env) : undefined;
     if (driver !== undefined) {
         return cuaDesktop(driver);
@@ -204,7 +208,7 @@ const platformDesktop = (env: NodeJS.ProcessEnv): Desktop => {
         };
     }
     if (process.platform === "linux") {
-        return { frame, capture, displays, ...linuxInput, ...linuxApps, ...linuxElements(env) };
+        return { frame, capture, displays, ...linuxInput(remoteDesktopTokenFile), ...linuxApps, ...linuxElements(env) };
     }
     return {
         frame,

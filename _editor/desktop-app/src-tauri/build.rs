@@ -76,6 +76,7 @@ const COMMANDS: &[&str] = &[
     "keyring_start",
     "keyring_reset",
     "keyring_app",
+    "keyring_save_recovery",
     "workspace_open",
     // Devices' Open on a sandbox of this computer: the workspace, or the face while the workspace does not answer.
     "local_sandbox_open",

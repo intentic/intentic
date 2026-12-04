@@ -1,6 +1,8 @@
 /* Opt-in sign-in launch uses --background: tray only, plus a hidden workspace if listening was wanted.
  * Windows stores Intentic in HKCU Run (kept on update, removed on uninstall); Linux uses an XDG autostart entry naming the app or APPIMAGE.
- * Linux per-user entries may outlive uninstall; missing executables are skipped. Always reread the actual registry/file state after toggling. */
+ * The Linux entry outlives the package's removal, so it carries TryExec and a desktop skips it once the program is gone
+ * (desktop_entry.rs); a launch rewrites one from before that, or one naming a removed copy. Always reread the actual
+ * registry/file state after toggling. */
 
 use std::path::{Path, PathBuf};
 
@@ -63,32 +65,15 @@ fn entry_path(config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf
     Some(config.join("autostart").join(ENTRY))
 }
 
-/// The `Exec` value for `exe`: the path as one quoted argument (escaping what the Desktop Entry spec says a quoted
-/// argument escapes, then the backslash of the value itself, and `%` as `%%` so it is no field code), then [`ARG`]. A
-/// path holding a line break or another control character cannot be written into the file at all. Pure.
+/// The `Exec` value for `exe`: the path as one quoted argument (desktop_entry.rs), then [`ARG`]. None for a path no
+/// line of the file can carry. Pure.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn exec_value(exe: &str) -> Option<String> {
-    if exe.is_empty() || exe.chars().any(char::is_control) {
-        return None;
-    }
-    let mut quoted = String::from("\"");
-    for letter in exe.chars() {
-        match letter {
-            // The quoting rule's backslash, then the string rule's for that backslash: `\\` in the file.
-            '"' | '`' | '$' => {
-                quoted.push_str("\\\\");
-                quoted.push(letter);
-            }
-            '\\' => quoted.push_str("\\\\\\\\"),
-            '%' => quoted.push_str("%%"),
-            _ => quoted.push(letter),
-        }
-    }
-    quoted.push('"');
-    Some(format!("{quoted} {ARG}"))
+    Some(format!("{} {ARG}", crate::desktop_entry::quoted_arg(exe)?))
 }
 
-/// The whole entry. Pure.
+/// The whole entry. `TryExec` names the same program, so an entry the app's removal leaves behind starts nothing
+/// (desktop_entry.rs): a package's scripts keep out of home folders, and this file is in one. Pure.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn desktop_entry(exe: &str) -> Option<String> {
     Some(format!(
@@ -96,12 +81,25 @@ fn desktop_entry(exe: &str) -> Option<String> {
          Type=Application\n\
          Name=Intentic\n\
          Comment=Intentic in the tray, started at login\n\
+         TryExec={}\n\
          Exec={}\n\
          Icon=intentic-desktop\n\
          Terminal=false\n\
          X-GNOME-Autostart-enabled=true\n",
+        crate::desktop_entry::string_value(exe)?,
         exec_value(exe)?
     ))
+}
+
+/// Whether an entry that starts the app should be written again by this launch: one from before entries carried
+/// `TryExec` (it would go on starting a removed app's path, or failing to), or one whose program is gone (an AppImage
+/// since moved or deleted). One naming another copy that is still there is left to name it. Pure but for asking
+/// whether its program is there.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn needs_repair(contents: &str, path_var: Option<&std::ffi::OsStr>) -> bool {
+    entry_starts(contents)
+        && (crate::desktop_entry::value(contents, "TryExec").is_none_or(str::is_empty)
+            || !crate::desktop_entry::program_present(contents, path_var))
 }
 
 /// Whether an entry on disk starts the app: present, and not switched off the ways a desktop's own settings switch
@@ -157,18 +155,41 @@ pub(crate) fn set_start_at_login(on: bool) -> Result<(), String> {
             _ => Ok(()),
         };
     }
-    // An AppImage's program is unpacked somewhere new at every start; the file it came from is what to start.
-    let exe = match std::env::var_os("APPIMAGE").filter(|path| !path.is_empty()) {
-        Some(image) => PathBuf::from(image),
-        None => std::env::current_exe()
-            .map_err(|error| format!("could not work out where this app lives: {error}"))?,
-    };
+    let exe = this_program()?;
     let entry = desktop_entry(&exe.to_string_lossy())
         .ok_or_else(|| format!("{} cannot be written into an entry", exe.display()))?;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     }
     std::fs::write(&path, entry).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// What an entry starts this app by. An AppImage's program is unpacked somewhere new at every start; the file it came
+/// from is what to start.
+#[cfg(target_os = "linux")]
+fn this_program() -> Result<PathBuf, String> {
+    match std::env::var_os("APPIMAGE").filter(|path| !path.is_empty()) {
+        Some(image) => Ok(PathBuf::from(image)),
+        None => std::env::current_exe()
+            .map_err(|error| format!("could not work out where this app lives: {error}")),
+    }
+}
+
+/// An entry that starts the app, written again by this launch where [`needs_repair`] says so. Entries switched off in
+/// place, and those still naming a copy that is there, are left as they are.
+#[cfg(target_os = "linux")]
+fn repair() {
+    let Some(contents) = linux_entry_path().and_then(|path| std::fs::read_to_string(path).ok())
+    else {
+        return;
+    };
+    if needs_repair(&contents, std::env::var_os("PATH").as_deref()) {
+        if let Err(error) = set_start_at_login(true) {
+            eprintln!(
+                "intentic: the start-at-login entry could not be brought up to date: {error}"
+            );
+        }
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -181,10 +202,13 @@ pub(crate) fn set_start_at_login(_on: bool) -> Result<(), String> {
     Err("starting at login is not offered here".to_string())
 }
 
-/// Tick the row as the system has it, off the calling thread (`reg.exe` on Windows).
+/// Tick the row as the system has it, off the calling thread (`reg.exe` on Windows). On Linux an entry from an older
+/// release, or naming a copy since removed, is brought up to date first ([`repair`]).
 pub fn refresh(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
+        #[cfg(target_os = "linux")]
+        repair();
         let on = starts_at_login();
         if let Some(row) = app.try_state::<TrayLogin>() {
             let _ = row.0.set_checked(on);
@@ -312,7 +336,43 @@ mod tests {
             entry.contains("\nExec=\"/usr/bin/intentic-desktop\" --background\n"),
             "{entry}"
         );
+        // Skipped by the desktop once the app is gone: the package's removal leaves this file where it is.
+        assert!(
+            entry.contains("\nTryExec=/usr/bin/intentic-desktop\n"),
+            "{entry}"
+        );
+        assert!(desktop_entry("/home/ann/Apps/Intentic 1.2.AppImage")
+            .unwrap()
+            .contains("\nTryExec=/home/ann/Apps/Intentic 1.2.AppImage\n"));
         assert!(entry_starts(&entry));
+    }
+
+    /// A launch rewrites an entry from before TryExec, or one naming a copy that is gone, and leaves the rest alone.
+    #[test]
+    fn an_entry_without_try_exec_or_its_program_is_brought_up_to_date() {
+        let dir =
+            std::env::temp_dir().join(format!("intentic-autostart-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let there = dir.join("intentic-desktop");
+        std::fs::write(&there, "").unwrap();
+        let there = there.to_string_lossy().to_string();
+        let gone = dir.join("Intentic.AppImage").to_string_lossy().to_string();
+        let path_var = std::ffi::OsString::from(dir.as_os_str());
+        let path_var = Some(path_var.as_os_str());
+
+        let current = desktop_entry(&there).unwrap();
+        assert!(!needs_repair(&current, path_var));
+        // 1.437.0's entry: no TryExec.
+        let old: String = current
+            .lines()
+            .filter(|line| !line.starts_with("TryExec="))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert!(needs_repair(&old, path_var));
+        assert!(needs_repair(&desktop_entry(&gone).unwrap(), path_var));
+        // Switched off in a desktop's own settings: theirs, whatever it names.
+        assert!(!needs_repair(&format!("{old}Hidden=true\n"), path_var));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The tick is what the file says: an entry a desktop's own settings switched off in place does not start the app.

@@ -7,18 +7,21 @@ import { computed, onMounted, ref, shallowRef } from "vue";
 import { t } from "../i18n.js";
 import ImportPanel from "./ImportPanel.vue";
 import PassphraseForm from "./PassphraseForm.vue";
-import type { PasswordsPort, PasswordsSettings, PasswordsSettingsPatch, RememberSource, SourceStatus, StatusFix, UnlockWay } from "./port.js";
-import { originLabel } from "./words.js";
+import type { PasswordsPort, PasswordsSettings, PasswordsSettingsPatch, RememberSource, SourceStatus, StatusFix, UnlockWay, VaultPlatform } from "./port.js";
+import { inWindowsWords, originLabel } from "./words.js";
 
 const {
     port,
     unlock,
+    platform,
     helloAddable = false,
     masterPassword,
     keyringUpdate,
 } = defineProps<{
     port: PasswordsPort;
     unlock: readonly UnlockWay[];
+    /** The computer's system: Windows words Hello into what unlocking and the recovery key are for; Linux, polkit's check. */
+    platform?: VaultPlatform | undefined;
     /** Windows Hello signs here and the vault was set up without it. */
     helloAddable?: boolean;
     /** Whether a passphrase is set; undefined where the keyring cannot keep one. */
@@ -98,11 +101,13 @@ const onLockMinutes = (event: Event): void => {
     }
 };
 
+// On Linux the daily unlock is polkit's check, which the keyring's `unlock` does not list (it names Hello and the
+// passphrase alone): the system says it.
 const unlockNote = computed(() => {
     if (unlock.includes(`hello`)) {
         return t(`app.settings.hello`);
     }
-    if (unlock.includes(`polkit`)) {
+    if (unlock.includes(`polkit`) || platform === `linux`) {
         return t(`app.settings.polkit`);
     }
     if (masterPassword === undefined) {
@@ -110,6 +115,8 @@ const unlockNote = computed(() => {
     }
     return masterPassword ? t(`app.settings.unlockPassphrase`) : t(`app.settings.unlockRecovery`);
 });
+
+const passphraseOn = computed(() => (inWindowsWords(platform) ? t(`app.settings.passphraseOn`) : t(`app.settings.passphraseOnNoHello`)));
 
 /* WINDOWS HELLO, turned on for a vault set up without it. */
 const addHello = (): Promise<void> => act(`hello`, async () => await port.addHello?.());
@@ -167,6 +174,7 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         </span>
                         <span class="text-2xs text-subtle">{{ t(`app.settings.sourceHelp.${source.source}`) }}</span>
                         <span class="text-2xs" :class="source.available ? `text-muted` : `text-subtle`">{{ sourceState(source) }}</span>
+                        <span v-if="source.ready && source.pending" class="text-2xs text-warning">{{ source.pending }}</span>
                     </div>
                     <Icon v-if="waiting === `source:${source.source}`" name="spinner" spin class="text-info" />
                     <Button
@@ -218,7 +226,7 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
                         <div class="flex min-w-0 flex-1 flex-col">
                             <span class="text-sm text-content">{{ t(`app.settings.passphraseTitle`) }}</span>
                             <span class="text-2xs" :class="masterPassword ? `text-subtle` : `text-warning`">
-                                {{ masterPassword ? t(`app.settings.passphraseOn`) : t(`app.settings.passphraseOff`) }}
+                                {{ masterPassword ? passphraseOn : t(`app.settings.passphraseOff`) }}
                             </span>
                         </div>
                         <Button
@@ -259,7 +267,7 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
         </Section>
 
         <Section :label="t(`app.settings.recovery`)" :heading="3">
-            <p class="text-xs text-muted">{{ t(`app.settings.recoveryHelp`) }}</p>
+            <p class="text-xs text-muted">{{ inWindowsWords(platform) ? t(`app.settings.recoveryHelp`) : t(`app.settings.recoveryHelpNoHello`) }}</p>
         </Section>
 
         <Section v-if="settings" :label="t(`app.settings.neverSave`)" :heading="3">

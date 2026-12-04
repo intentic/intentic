@@ -7,6 +7,7 @@ import { t } from "../i18n.js";
 import ImportPanel from "./ImportPanel.vue";
 import PassphraseForm from "./PassphraseForm.vue";
 import type { PasswordsPort, SourceStatus, VaultStatus } from "./port.js";
+import { inWindowsWords } from "./words.js";
 
 const { port, status } = defineProps<{ port: PasswordsPort; status: Extract<VaultStatus, { kind: `not-set-up` }> | undefined }>();
 const emit = defineEmits<{ done: [] }>();
@@ -43,13 +44,21 @@ const turnOn = (passphrase: string): Promise<void> =>
         step.value = made.recoveryKey === undefined ? `existing` : `recovery`;
     });
 
-// A download says nothing where it lands (the desktop app's webview least of all), so the page says it.
+// A download says nothing where it lands (the desktop app's webview least of all), so the page says it. The host saves
+// it where it can, readable by this person alone; a download is the fallback.
 const fileSaved = ref<string | undefined>(undefined);
 const saveFile = (): void => {
     if (recoveryKey.value === undefined) {
         return;
     }
     const text = t(`app.first.fileText`, { computer: status?.computer ?? ``, key: recoveryKey.value });
+    const save = port.saveRecoveryFile;
+    if (save !== undefined) {
+        void run(async () => {
+            fileSaved.value = t(`app.first.fileSaved`, { file: await save(t(`app.first.fileName`), text) });
+        });
+        return;
+    }
     const link = document.createElement(`a`);
     link.href = URL.createObjectURL(new Blob([text], { type: `text/plain` }));
     link.download = t(`app.first.fileName`);
@@ -69,9 +78,11 @@ const toRemember = (): Promise<void> =>
         step.value = `remember`;
     });
 
-/* 2. REMEMBERING: every source this computer can have, turned on together, then each set up in turn. */
+/* 2. REMEMBERING: every source this computer can have, turned on together, then each set up in turn. What one set up
+   still waits on (a fresh sign-in, for the terminals of a Linux desktop) is said on the next step. */
 const settingUp = ref<string | undefined>(undefined);
 const available = computed(() => sources.value.filter((source) => source.available));
+const pending = computed(() => sources.value.filter((source) => source.ready && source.pending !== undefined));
 const rememberAll = (): Promise<void> =>
     run(async () => {
         await port.updateSettings({ remember: Object.fromEntries(available.value.map((source) => [source.source, true])) });
@@ -80,6 +91,7 @@ const rememberAll = (): Promise<void> =>
             await port.setUpSource(source.source);
         }
         settingUp.value = undefined;
+        sources.value = await port.sources();
         step.value = `import`;
     }).finally(() => {
         settingUp.value = undefined;
@@ -118,7 +130,7 @@ const notNow = (): Promise<void> =>
                     :submit-label="busy ? t(`app.first.settingUp`) : t(`app.first.turnOn`)"
                     :busy="busy"
                     :disabled="status?.canSetUp === false"
-                    :help="status?.hello === false ? t(`app.first.permissionLinux`) : t(`app.first.permission`)"
+                    :help="inWindowsWords(status?.platform) ? t(`app.first.permission`) : t(`app.first.permissionLinux`)"
                     @submit="turnOn"
                 />
                 <p v-if="status?.canSetUp === false && status.why" class="max-w-md text-xs text-warning">{{ status.why }}</p>
@@ -173,6 +185,7 @@ const notNow = (): Promise<void> =>
 
             <section v-else class="flex flex-col gap-4">
                 <h2 class="text-lg font-semibold text-content">{{ t(`app.first.importTitle`) }}</h2>
+                <Notice v-for="source in pending" :key="source.source" tone="info" size="sm">{{ t(`app.settings.sources.${source.source}`) }}: {{ source.pending }}</Notice>
                 <p class="text-sm text-muted">{{ t(`app.first.importHelp`) }}</p>
                 <ImportPanel :port="port" />
                 <Button tier="accent" class="self-end" :label="t(`app.first.finish`)" @click="emit(`done`)" />

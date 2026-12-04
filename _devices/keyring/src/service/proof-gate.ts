@@ -19,11 +19,21 @@ export class ProofGate {
     #proven = false;
     #wanted = false;
     #restarted = false;
+    #away = false;
     #wake: (() => void) | undefined;
 
     /** Whether the service has let this helper in, so prompts and typing reach this session. */
     get proven(): boolean {
         return this.#proven;
+    }
+
+    /** Whether the helper is waiting for the person's desktop before it asks (helper.ts untilDesktop): nobody to tell to look. */
+    get away(): boolean {
+        return this.#away;
+    }
+
+    markAway(away: boolean): void {
+        this.#away = away;
     }
 
     /** The service's verdict on this helper's proof, or the link to it lost (false). */

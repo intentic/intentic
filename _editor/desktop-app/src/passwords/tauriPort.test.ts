@@ -32,6 +32,7 @@ describe(`vaultOf`, () => {
             why: undefined,
             hello: true,
             computer: `rog`,
+            platform: `windows`,
         });
         const ready: KeyringStatus = {
             installed: true,
@@ -213,6 +214,37 @@ describe(`tauriPasswordsPort`, () => {
         expect(app.map((call) => call.args[`op`])).toEqual([`save`, `answer-need`, `import`]);
         expect(app[0]?.args[`input`]).toMatchObject({ title: `github.com`, value: `hunter2` });
         expect(app[1]?.args[`input`]).toEqual({ id: `need-1`, answer: `once`, value: `typed-once` });
+    });
+
+    it(`lists Firefox's profiles, asks for a primary password in the app's words, and offers none from an older agent`, async () => {
+        const profile = { name: `default-release`, path: `/home/ann/snap/firefox/common/.mozilla/firefox/abcd.default-release`, default: true, install: `snap`, logins: 42, primaryPassword: true };
+        mockIPC((command, args) => {
+            // SAFETY: keyring_app is invoked with its op and input, as keyringCommands.ts sends them.
+            const { op, input } = args as { op: string; input: Record<string, unknown> };
+            if (command !== `keyring_app`) {
+                return JSON.stringify({ device: { links: [] }, sync: { hostname: `rog` } });
+            }
+            calls.push({ command: op, args: input });
+            if (op === `firefox-profiles`) {
+                return JSON.stringify({ ok: true, profiles: [profile] });
+            }
+            return input[`primaryPassword`] === `right`
+                ? JSON.stringify({ ok: true, saved: 40, updated: 1, unchanged: 0, skipped: 1 })
+                : JSON.stringify({ ok: false, code: `primary-password`, refusal: `This Firefox profile is locked with a primary password.` });
+        });
+        const port = tauriPasswordsPort();
+        expect(await port.firefoxProfiles?.()).toEqual([{ id: profile.path, name: `default-release`, default: true, logins: 42, primaryPassword: true }]);
+        expect(await port.importFirefox?.(profile.path)).toEqual({ primaryPassword: `needed` });
+        expect(await port.importFirefox?.(profile.path, `wrong`)).toEqual({ primaryPassword: `wrong` });
+        expect(await port.importFirefox?.(profile.path, `right`)).toMatchObject({ saved: 40, updated: 1, skipped: 1 });
+        expect(calls.map((call) => [call.command, call.args])).toEqual([
+            [`firefox-profiles`, {}],
+            [`import-firefox`, { profile: profile.path }],
+            [`import-firefox`, { profile: profile.path, primaryPassword: `wrong` }],
+            [`import-firefox`, { profile: profile.path, primaryPassword: `right` }],
+        ]);
+        mockIPC(() => `error: no such command`);
+        expect(await port.firefoxProfiles?.()).toEqual([]);
     });
 
     it(`gives access by sharing, and takes it away by unsharing`, async () => {

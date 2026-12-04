@@ -97,6 +97,8 @@ pub struct LocalFiles {
     spare: Mutex<Option<SpareWindow>>,
     /// The main window is being built: a second ask meanwhile (a launch and the tray at once) finds it on the way.
     home_opening: AtomicBool,
+    /// The main window's face on its way to a page built before the file server answered ([`build_home`]).
+    home_face: Mutex<HomeFace>,
     next: AtomicU32,
     next_handoff: AtomicU32,
     /// A local window has been shown this run: the first one is what wants the office editor and starts the spares.
@@ -851,6 +853,55 @@ fn open_home(
     opened
 }
 
+/* THE MAIN WINDOW'S PAGE DOES NOT WAIT FOR THE FILE SERVER (2026-12-04). The main window used to be built only once the
+ * sidecar had started and answered its grant, since the face its page is told names the sidecar's port and token. On
+ * Ubuntu 24.04 (a 4-CPU VM, 2026-12-04) that start was 1.1 s of a cold launch's 7 s to a drawn window, and 0.5 s of a
+ * warm one's 3.9 s, all of it before WebKit had even been asked for the page. The page is now built at once, as the
+ * spare is, with no face: it fetches and compiles the editor while the sidecar starts (the bundle's local/warm.ts),
+ * and is handed its face the moment both are ready ([`HomeFace`]). */
+
+/// Where the main window's face is on its way to the page built before it ([`build_home`]). A face evaluated into a page
+/// still navigating lands in the document it is leaving, so it is handed over only once the page has loaded, as a
+/// spare's is ([`take_spare`]); a reload after that finds it in the window's session storage ([`face_given`]).
+#[derive(Debug, Default, PartialEq, Eq)]
+enum HomeFace {
+    /// Nothing on its way: the main window has its face, or is not being built.
+    #[default]
+    Idle,
+    /// The page is loading, and its face is not granted yet.
+    Loading,
+    /// The page has loaded and waits for its face.
+    Loaded,
+    /// The face is granted (the script that hands it over), and the page is still loading.
+    Granted(String),
+}
+
+impl HomeFace {
+    /// The page finished loading: the script to evaluate in it now, if its face was waiting for that.
+    fn page_loaded(&mut self) -> Option<String> {
+        match std::mem::take(self) {
+            HomeFace::Granted(script) => Some(script),
+            HomeFace::Loading | HomeFace::Loaded => {
+                *self = HomeFace::Loaded;
+                None
+            }
+            HomeFace::Idle => None,
+        }
+    }
+
+    /// The face was granted (`script` hands it over): the script to evaluate now, or none while the page still loads,
+    /// whose end hands it over ([`HomeFace::page_loaded`]).
+    fn granted(&mut self, script: String) -> Option<String> {
+        match std::mem::take(self) {
+            HomeFace::Loading => {
+                *self = HomeFace::Granted(script);
+                None
+            }
+            HomeFace::Loaded | HomeFace::Idle | HomeFace::Granted(_) => Some(script),
+        }
+    }
+}
+
 fn build_home(
     app: &AppHandle,
     route: Option<&str>,
@@ -862,28 +913,64 @@ fn build_home(
     let state = app.state::<AppState>();
     let folder =
         plain(std::fs::canonicalize(home_folder(&state)?).map_err(|error| Trouble::io(&error))?);
-    let port = crate::sidecar::ensure(app)?;
+    // The file server comes up beside the page rather than before it.
+    let starting = {
+        let app = app.clone();
+        std::thread::spawn(move || crate::sidecar::ensure(&app))
+    };
     let files = app.state::<LocalFiles>();
-    let (grant, name) = granted_folder(app, port, &folder, true)?;
+    *files.home_face.lock().unwrap() = HomeFace::Loading;
+    let init = format!(
+        "{}{}",
+        face_init(None),
+        route.map(route_init).unwrap_or_default()
+    );
+    let face = match crate::windows::local_pages::show_home_face(
+        app,
+        &format!("{} · Intentic", shown_name(&folder)),
+        &init,
+        shown,
+    ) {
+        Ok(face) => face,
+        Err(error) => {
+            *files.home_face.lock().unwrap() = HomeFace::Idle;
+            let _ = starting.join();
+            return Err(Trouble::Failed(error));
+        }
+    };
+    let granted = starting
+        .join()
+        .unwrap_or_else(|_| {
+            Err(Trouble::NotStarted(
+                "the file server's start panicked".into(),
+            ))
+        })
+        .and_then(|port| granted_folder(app, port, &folder, true));
+    let (grant, name) = match granted {
+        Ok(granted) => granted,
+        Err(trouble) => {
+            // A page that will never have a face: taken down rather than left blank in the frame.
+            *files.home_face.lock().unwrap() = HomeFace::Idle;
+            if crate::frame::shown() == Some(crate::windows::HOME) {
+                crate::frame::hide(app);
+            }
+            let _ = face.close();
+            return Err(trouble);
+        }
+    };
     files
         .windows
         .lock()
         .unwrap()
         .insert(crate::windows::HOME.to_string(), grant.clone());
-    let init = format!(
-        "{}{}",
-        face_init(Some(&grant.face)),
-        route.map(route_init).unwrap_or_default()
-    );
-    if let Err(error) = crate::windows::local_pages::show_home_face(
-        app,
-        &format!("{name} · Intentic"),
-        &init,
-        shown,
-    ) {
-        files.windows.lock().unwrap().remove(crate::windows::HOME);
-        let _ = crate::sidecar::send(app, &revoke_line(&grant.token));
-        return Err(Trouble::Failed(error));
+    crate::frame::set_title(app, crate::windows::HOME, &format!("{name} · Intentic"));
+    let now = files
+        .home_face
+        .lock()
+        .unwrap()
+        .granted(face_given(&grant.face));
+    if let Some(script) = now {
+        let _ = face.eval(script);
     }
     state.remember_recent(&folder, true);
     state.remember_home_folder(&folder);
@@ -1045,8 +1132,21 @@ fn build_spare(app: &AppHandle) {
     }
 }
 
-/// A files window's page finished loading: the spare's is what makes it wearable.
+/// A files window's page finished loading: the spare's is what makes it wearable, and the main window's is what its
+/// face waits for while the file server starts ([`HomeFace`]).
 pub fn page_loaded(app: &AppHandle, label: &str) {
+    if label == crate::windows::HOME {
+        let waiting = app
+            .state::<LocalFiles>()
+            .home_face
+            .lock()
+            .unwrap()
+            .page_loaded();
+        if let (Some(script), Some(page)) = (waiting, app.get_webview(label)) {
+            let _ = page.eval(script);
+        }
+        return;
+    }
     if let Some(spare) = app
         .state::<LocalFiles>()
         .spare
@@ -1546,6 +1646,34 @@ pub fn local_roster(app: AppHandle) -> crate::setup_link::Roster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The main window's page is built before the file server answers, and its face reaches it whichever comes first.
+    #[test]
+    fn the_main_windows_face_is_handed_over_once_both_the_page_and_the_grant_are_ready() {
+        // The grant first: held until the page has loaded, then handed over once.
+        let mut face = HomeFace::Loading;
+        assert_eq!(face.granted("give".into()), None);
+        assert_eq!(face.page_loaded(), Some("give".into()));
+        assert_eq!(face, HomeFace::Idle);
+        assert_eq!(
+            face.page_loaded(),
+            None,
+            "a reload later reads its session storage"
+        );
+        // The page first: the grant is handed over the moment it comes.
+        let mut face = HomeFace::Loading;
+        assert_eq!(face.page_loaded(), None);
+        assert_eq!(
+            face.page_loaded(),
+            None,
+            "a reload while it waits still waits"
+        );
+        assert_eq!(face, HomeFace::Loaded);
+        assert_eq!(face.granted("give".into()), Some("give".into()));
+        assert_eq!(face, HomeFace::Idle);
+        // Another window's page never has anything handed to it from here.
+        assert_eq!(HomeFace::Idle.page_loaded(), None);
+    }
 
     #[test]
     fn a_launch_opens_paths_and_file_uris_but_never_a_link_or_a_flag() {

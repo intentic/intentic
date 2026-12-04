@@ -58,6 +58,7 @@ import {
 import { ensureMutagen, repairAgentBundle } from "./binary/mutagen-binary.js";
 import { moveOffSharedMutagen } from "./mutagen-move.js";
 import { quieted } from "./repeats.js";
+import { asleepSandboxes, noteSleeps } from "./asleep.js";
 import { sleepUnlessWoken } from "./wake.js";
 import { type ChangeFollow, createChangeFollow } from "./changes/change-follow.js";
 import { deviceReport, scopedReport } from "./report.js";
@@ -1053,6 +1054,16 @@ const passGone = async (context: PassContext, pairing: Pairing): Promise<"pass" 
     return "skip";
 };
 
+// What a pass does for a sandbox asleep on this computer instead of polling it: its outage clock runs as a failed poll's
+// would (the forwards' ten minutes and the hold's hour), with nothing said that its sleep has not, and no bridge runs.
+const restAsleep = async (context: PassContext, pairings: readonly Pairing[]): Promise<void> => {
+    for (const pairing of new Map(pairings.map((held) => [held.sandboxId, held])).values()) {
+        stopBridge(context.tracking, pairing.sandboxId);
+        // one sandbox at a time, as every pass here
+        await absorbUnreachablePoll(context.mutagen, pairing, context.tracking.unreachable, context.say);
+    }
+};
+
 // Every pairing's pass for one tick, one sandbox at a time.
 const runPasses = async (context: PassContext, dialed: readonly Dialed<Pairing>[], live: () => boolean): Promise<void> => {
     for (const { pairing, base } of dialed) {
@@ -1206,6 +1217,8 @@ interface Watch {
     readonly changes: ChangeFollow;
     // The ssh config fragment as last written, so a tick writes it again only when its pairings' transports changed.
     sshConfig: string;
+    // The sandboxes the last pass took for asleep on this computer (asleep.ts), so a sleep and a waking are each said once.
+    readonly asleep: Set<string>;
 }
 
 const watchLoop = async (log: Log, generation: Generation): Promise<void> => {
@@ -1305,6 +1318,7 @@ const startWatch = async (log: Log, generation: Generation): Promise<Watch | und
         holders: { dockerPorts: publishedPortsReader(say), freeSince: new Map() },
         changes: createChangeFollow(mutagen, tracking.sessionsPending, say, generation.signal),
         sshConfig,
+        asleep: new Set(),
     };
     await prepareSessions(
         mutagen,
@@ -1331,6 +1345,17 @@ const holdThenReport = async (watch: Watch, dialed: readonly Dialed<Pairing>[], 
     if (tick % REPORT_EVERY_TICKS === 0) {
         await guard(say, "posting this machine's reports", async () => await postReports(dialed, mutagen, watch.reportUnsupported, watch.gone, say, listing));
     }
+};
+
+// Where this pass dials each pairing, cached, so a tick pays for a probe only when the answer could have moved; and the
+// sandboxes asleep on this computer, which it asks nothing (asleep.ts). One that just woke is polled at once, on a fresh
+// ladder, while the outage on disk keeps holding its file sync until it answers.
+const dialThisPass = async (watch: Watch, pairings: readonly Pairing[]): Promise<{ readonly dialed: readonly Dialed<Pairing>[]; readonly asleep: ReadonlySet<string> }> => {
+    const asleep = asleepSandboxes(pairings);
+    for (const sandboxId of noteSleeps(watch.asleep, asleep, pairings, watch.say)) {
+        watch.tracking.unreachable.set(sandboxId, { since: Date.now(), lastTried: 0 });
+    }
+    return { asleep, dialed: await dialedPairings(pairings.filter((pairing) => !asleep.has(pairing.sandboxId)), watch.bases) };
 };
 
 // One tick: "stop" when nothing is paired any more (or this run was abandoned), "next" otherwise.
@@ -1361,8 +1386,8 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
         watch.sshConfig = wantedConfig;
     }
     // Where this pass dials each pairing, decided once and shared by the transport reconcile, ports poll, and report
-    // below. Cached, so a tick pays for a probe only when the answer could have moved.
-    const dialed = await dialedPairings(state.pairings, watch.bases);
+    // below, and which it leaves be, asleep on this computer.
+    const { dialed, asleep } = await dialThisPass(watch, state.pairings);
     watch.changes.update(dialed);
     // Runs before the port reconcile and git bridge, both of which ride this transport; a newly added pairing needs
     // its listener up first, and a moved base gets rebound here too.
@@ -1418,6 +1443,7 @@ const watchTick = async (watch: Watch, tick: number): Promise<"next" | "stop"> =
         say,
     };
     await runPasses(context, dialed, watch.live);
+    await restAsleep(context, state.pairings.filter((pairing) => asleep.has(pairing.sandboxId)));
     if (!watch.live()) {
         return "stop";
     }

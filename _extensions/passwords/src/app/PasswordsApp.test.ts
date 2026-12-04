@@ -67,10 +67,11 @@ interface Calls {
     sources: string[];
     answers: { id: string; answer: KeyringNeedAnswer; options?: { name?: string; value?: string } }[];
     edits: { name: string; patch: PasswordPatch }[];
+    saved: { fileName: string; text: string }[];
 }
 
-const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; requests?: PasswordRequest[]; alreadySetUp?: boolean; reset?: boolean }) => {
-    const calls: Calls = { setUp: [], resets: 0, remember: [], sources: [], answers: [], edits: [] };
+const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; requests?: PasswordRequest[]; alreadySetUp?: boolean; reset?: boolean; savesFiles?: boolean }) => {
+    const calls: Calls = { setUp: [], resets: 0, remember: [], sources: [], answers: [], edits: [], saved: [] };
     let status = options.status;
     let requests = options.requests ?? [];
     const settings = { remember: { browser: true, terminal: true, apps: false, phone: false, sandbox: false }, neverSave: [], autoLockMinutes: 15, lockOnSleep: true };
@@ -91,6 +92,14 @@ const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; reques
                 ? async () => {
                       calls.resets += 1;
                       status = { kind: `not-set-up`, canSetUp: true, hello: true, computer: `rog` };
+                  }
+                : undefined,
+        // A file of that name is in Downloads already, so the host saves beside it.
+        saveRecoveryFile:
+            options.savesFiles === true
+                ? async (fileName, text) => {
+                      calls.saved.push({ fileName, text });
+                      return fileName.replace(/\.txt$/u, ` (2).txt`);
                   }
                 : undefined,
         reveal: async () => ({ value: `hunter2` }),
@@ -118,7 +127,8 @@ const fakePort = (options: { status: VaultStatus; items?: PasswordItem[]; reques
         },
         sources: async () => [
             { source: `browser`, on: false, ready: false, available: true, detail: `Brave`, asks: `Brave will ask once` },
-            { source: `terminal`, on: false, ready: true, available: true },
+            // Set up on a Linux desktop signed in before it: its terminals have it from the next sign-in.
+            { source: `terminal`, on: false, ready: true, available: true, pending: `Sign out and back in for your terminals to use it.` },
             { source: `phone`, on: false, ready: false, available: false, why: `No phone is paired.` },
         ],
         setUpSource: async (source) => {
@@ -273,6 +283,32 @@ describe(`PasswordsApp`, () => {
         expect(button(el, `Try again`).disabled).toBe(false);
     });
 
+    // A webview download takes the umask, which left the key readable by every account on Linux (2026-12-04).
+    it(`saves the recovery key's file through the host, which keeps it to this person, rather than downloading it`, async () => {
+        const { port, calls } = fakePort({ status: { kind: `not-set-up`, canSetUp: true, hello: false, computer: `ana-laptop` }, savesFiles: true });
+        const el = mount(port);
+        await waitFor(() => expect(el.textContent).toContain(`Your passwords stay on this computer`));
+        await turnOn(el);
+        await waitFor(() => expect(el.textContent).toContain(`ABCD-EFGH-IJKL-MNOP`));
+        const createObjectURL = URL.createObjectURL;
+        const downloads: unknown[] = [];
+        URL.createObjectURL = (blob: Blob) => {
+            downloads.push(blob);
+            return `blob:recovery-key`;
+        };
+        try {
+            button(el, `Save as file`).click();
+            await waitFor(() => expect(el.querySelector(`[role="status"]`)?.textContent).toBe(`Saved to your Downloads folder as intentic-passwords-recovery-key (2).txt.`));
+        } finally {
+            URL.createObjectURL = createObjectURL;
+        }
+        expect(downloads).toHaveLength(0);
+        expect(calls.saved).toHaveLength(1);
+        expect(calls.saved[0]?.fileName).toBe(`intentic-passwords-recovery-key.txt`);
+        expect(calls.saved[0]?.text).toContain(`ABCD-EFGH-IJKL-MNOP`);
+        expect(calls.saved[0]?.text).toContain(`ana-laptop`);
+    });
+
     it(`turns Passwords on, shows the recovery key once, and asks once to remember`, async () => {
         const { port, calls } = fakePort({ status: { kind: `not-set-up`, canSetUp: true, hello: true, computer: `rog` } });
         const el = mount(port);
@@ -315,6 +351,8 @@ describe(`PasswordsApp`, () => {
         // Every source this computer can have, on together; only the one not yet in place is set up.
         expect(calls.remember).toEqual([{ browser: true, terminal: true }]);
         expect(calls.sources).toEqual([`browser`]);
+        // What one still waits on is said where the person lands next.
+        expect(el.textContent).toContain(`Terminal: Sign out and back in for your terminals to use it.`);
 
         button(el, `Done`).click();
         // The app itself: its title, and the list (empty here) where the first run was.
@@ -451,6 +489,51 @@ describe(`PasswordsApp`, () => {
         expect(reached).toEqual([`install`]);
         expect(el.textContent).not.toContain(`from before passphrases`);
         expect(el.textContent).toContain(`Set one so the recovery key stays a backup.`);
+    });
+
+    // Linux has no Windows Hello: polkit's check and the passphrase open it. Its words stay Linux's after the vault is on
+    // and the status reads ready, where the recovery step once fell back to "Windows Hello is reset" (2026-12-04).
+    it(`words a Linux computer's Passwords for Linux, through the first run and in Settings`, async () => {
+        const linuxReady: VaultStatus = { ...READY, unlock: [`passphrase`], masterPassword: true, platform: `linux` };
+        const { port } = fakePort({ status: { kind: `not-set-up`, canSetUp: true, hello: false, computer: `build-01`, platform: `linux` } });
+        let reads = 0;
+        const el = mount({
+            ...port,
+            status: async () => {
+                reads += 1;
+                return await port.status();
+            },
+            setUp: async (asked) => ({ ...(await port.setUp(asked)), hello: false }),
+        });
+        await waitFor(() => expect(el.textContent).toContain(`Your computer will ask once for permission`));
+        expect(el.textContent).not.toContain(`Windows`);
+        await turnOn(el);
+        await waitFor(() => expect(el.textContent).toContain(`ABCD-EFGH-IJKL-MNOP`));
+        // The vault is on: the next read says ready, and the first run carries on with its own words.
+        const before = reads;
+        window.dispatchEvent(new Event(`focus`));
+        await waitFor(() => expect(reads).toBeGreaterThan(before));
+        await nextTick();
+        expect(el.textContent).toContain(`If you forget your passphrase or this computer is replaced, this key opens your passwords.`);
+        expect(el.textContent).not.toContain(`Windows`);
+        unmount?.();
+
+        const settings = mount({ ...fakePort({ status: linuxReady }).port, setMasterPassword: async () => undefined }, { filter: `settings` });
+        await waitFor(() => expect(settings.textContent).toContain(`Unlocking asks for your computer's password.`));
+        expect(settings.textContent).toContain(`Typed to unlock when your computer's own check can't answer.`);
+        expect(settings.textContent).toContain(`it opens your passwords if you forget your passphrase or this computer is replaced.`);
+        expect(settings.textContent).not.toContain(`Windows`);
+        button(settings, `New password`).click();
+        await waitFor(() => expect(document.body.textContent).toContain(`github.com · remmina · ssh radar@build-01 · sudo`));
+        expect(document.body.textContent).not.toContain(`.exe`);
+    });
+
+    it(`keeps Windows' words on Windows: Windows Hello and a program's .exe`, async () => {
+        const el = mount(fakePort({ status: { ...READY, platform: `windows` } }).port, { filter: `settings` });
+        await waitFor(() => expect(el.textContent).toContain(`Unlocking asks Windows Hello`));
+        expect(el.textContent).toContain(`if you forget your passphrase, Windows Hello is reset, or this computer is replaced.`);
+        button(el, `New password`).click();
+        await waitFor(() => expect(document.body.textContent).toContain(`github.com · FortiClient.exe · ssh radar@build-01 · sudo`));
     });
 
     it(`lists a password with where it came from, and opens it`, async () => {
