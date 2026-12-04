@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <symbol id="mouth-bow" viewBox="0 0 120 120">
+    <path fill="var(--lip)" d="M57.8 74.4q4 .7 8.6-.4l10-1.3q-3 6.6-9.1 6.1-5.4-.3-9.5-4.4Z"/>
+    <path fill="var(--skin-dark)" d="M58 74.4q4.4-1 8.3-3.7l2.4 1.1 2.7-1.7q2.4.1 5 2.6l-9.6 2.1Z"/>
+    <path fill="var(--ink)" d="M57.9 74.4q4.7.5 10.2-1 4.2-.9 8.7-.9-4.4 1.4-9.2 2.4-5.5 1-9.7-.5Z"/>
+    <path fill="var(--skin-light)" d="M65.4 76.8q4 .1 7.2-1.4-2.9 2.7-6.9 2.2Z"/>
+  </symbol>
+  <symbol id="mouth-half-smile" viewBox="0 0 120 120">
+    <path fill="var(--lip)" d="M58 73.1q7.9 2.9 18.4-1.4-4.6 8.7-14.8 4.7Z"/>
+    <path fill="var(--skin-dark)" d="M58 73.1q4.3 1.4 8.4-1.3l2.2.6 2.6-1.3 5 .6q-10 5.2-18.2 1.4Z"/>
+    <path fill="var(--ink)" d="M57.1 72q3.6 4.3 13.9 1.2l6-2q-.8 1.6-5.4 3.1-11.1 3.2-14.5-2.3Z"/>
+    <path fill="var(--skin-light)" d="M64.2 76.3q4 .2 8.1-1.4-3.5 2.5-7.6 2.1Z"/>
+  </symbol>
+  <symbol id="mouth-full" viewBox="0 0 120 120">
+    <path fill="var(--lip)" d="M57 74.3q6.7.1 11.3-1.6l9.1.1q-1.9 6.4-8.4 7.2-7.2.2-12-5.7Z"/>
+    <path fill="var(--skin-dark)" d="M57 74.3q4.2-2.3 8.4-4.3l3.5 1.2 2.7-1.8q4.1.4 5.8 3.4l-10.1 2.6Z"/>
+    <path fill="var(--ink)" d="M57.1 74.4q5.6.6 10.7-1.1 4-1.1 9.5-.5-5.4.5-9.4 2.2-6.6 1.3-10.8-.6Z"/>
+    <path fill="var(--skin-light)" d="M64.5 77.3q5.5 1 10.2-2.2-3.1 4-9.4 3.3Z"/>
+  </symbol>
+  <symbol id="mouth-quiet" viewBox="0 0 120 120">
+    <path fill="var(--lip)" d="M58.7 74.8q6.7.1 16.9-2-2.2 4.3-8.8 4.6-5.4 0-8.1-2.6Z"/>
+    <path fill="var(--skin-dark)" d="M58.7 74.6l8.6-2.6 2.2.5 2.2-1 4 .9-9.3 2.8Z"/>
+    <path fill="var(--ink)" d="M58 74.5q6.4.3 12.1-1.4l6.2-.8q-2.8 1.5-6.9 2.4-6.5 1.3-11.4-.2Z"/>
+    <path fill="var(--skin-light)" d="M65.6 76.5l6.5-1.3q-1.8 1.5-5.8 1.9Z"/>
+  </symbol>
+  <symbol id="mouth-grin" viewBox="0 0 120 120">
+    <path fill="var(--lip)" d="M56.8 72.8q8.5 2.1 20.8-2-3 9-10.5 9.1-7.8-.7-10.3-7.1Z"/>
+    <path fill="var(--skin-dark)" d="M56.8 72.8q5.1.8 9.6-1.6l2.9.5 2.7-1.3 5.6.4q-14.1 6.5-20.8 2Z"/>
+    <path fill="var(--ink)" d="M56.7 72.5q8.5 2 21.3-2.2-3.8 7.7-11.3 7.2-6.3.1-10-5Z"/>
+    <path fill="var(--paper)" d="M59.6 73.8q7.3.8 15.8-2-3.3 3.4-9.1 3.9-4.1.2-6.7-1.9Z"/>
+    <path fill="var(--skin-light)" d="M65.2 78.1q4.3.7 8.5-2.4-3.3 3.7-7.9 3Z"/>
+  </symbol>
+  <symbol id="mouth-pensive" viewBox="0 0 120 120">
+    <path fill="var(--lip)" d="M59 75.4q6.3-2.5 16.6-2.2-3.4 5.6-9.1 4.8-4.8-.3-7.5-2.6Z"/>
+    <path fill="var(--skin-dark)" d="M59.1 75.3q5.8-4.1 8.4-4.1l2.2.7 1.7-.8 4.3 2.1q-9.4.1-16.6 2.1Z"/>
+    <path fill="var(--ink)" d="M58.4 76q5-4.4 17.8-3.1l-.1 1q-9.5-.9-17.7 2.1Z"/>
+    <path fill="var(--skin-light)" d="M65.1 76.6q3.8.3 7.6-1.5-2.8 2.3-7.1 2.2Z"/>
+  </symbol>
+</svg>

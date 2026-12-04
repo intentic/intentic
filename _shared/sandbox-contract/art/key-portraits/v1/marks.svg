@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <symbol id="marks-freckles" viewBox="0 0 120 120">
+    <ellipse fill="var(--skin-dark)" cx="49" cy="62" rx="0.85" ry="0.6715"/>
+    <ellipse fill="var(--skin-dark)" cx="52.2" cy="60.9" rx="0.65" ry="0.5135000000000001"/>
+    <ellipse fill="var(--skin-dark)" cx="54.3" cy="63.4" rx="1" ry="0.79"/>
+    <ellipse fill="var(--skin-dark)" cx="57.1" cy="61.7" rx="0.72" ry="0.5688"/>
+    <ellipse fill="var(--skin-dark)" cx="59.2" cy="62.2" rx="0.64" ry="0.5056"/>
+    <ellipse fill="var(--skin-dark)" cx="62.2" cy="61.2" rx="0.78" ry="0.6162000000000001"/>
+    <ellipse fill="var(--skin-dark)" cx="65.7" cy="60.8" rx="0.59" ry="0.4661"/>
+    <ellipse fill="var(--skin-dark)" cx="76.1" cy="59.9" rx="0.67" ry="0.5293000000000001"/>
+    <ellipse fill="var(--skin-dark)" cx="79" cy="59.3" rx="0.81" ry="0.6399"/>
+    <ellipse fill="var(--skin-dark)" cx="82.2" cy="60.7" rx="0.83" ry="0.6557"/>
+    <ellipse fill="var(--skin-dark)" cx="84" cy="58.8" rx="0.62" ry="0.4898"/>
+  </symbol>
+  <symbol id="marks-beauty-spot" viewBox="0 0 120 120">
+    <ellipse fill="var(--ink)" cx="53.7" cy="67.1" rx="1.05" ry="0.95"/>
+  </symbol>
+  <symbol id="marks-laugh-lines" viewBox="0 0 120 120">
+    <path fill="none" d="M46.8 55.8l-3.1 1m3.7 1-2.1 1.8m17.3 8.2q-3 .8-4.9 4.1m20-5.3q2 .6 2.7 2.3" stroke="var(--skin-dark)" stroke-width="0.92" stroke-linecap="round" stroke-linejoin="round" opacity=".88"/>
+    <path fill="none" d="M49 59.4q4.7 2 9.7.2m17.1-1.6q2.9.9 6.1-.4M56 71.8l-1.3 2.4" stroke="var(--skin-mid)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="marks-temple-lines" viewBox="0 0 120 120">
+    <path fill="none" d="M50 39.9q6.3-2.4 15.1-.7m-11.3-3.1q7.4-1.4 13.7.3m7.8 21.3q4 1.3 7.5-1.1" stroke="var(--skin-mid)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="none" d="M45.9 51.2l-2.1-.8m2.3 3.5-3.1.1m4.2 2-2.4 1.5m18 10.1q-2.6.7-4.2 3.5" stroke="var(--skin-dark)" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" opacity=".85"/>
+  </symbol>
+  <symbol id="marks-cheek-dimple" viewBox="0 0 120 120">
+    <path fill="none" d="M53.5 70.7q.5 2.4 2.4 2.9m22.5-4q1.6-.4 2.4-1.8" stroke="var(--skin-dark)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="var(--skin-light)" d="M50.8 69.8q.6 3.3 3.8 4.8-3.8.4-3.8-4.8Z"/>
+  </symbol>
+</svg>

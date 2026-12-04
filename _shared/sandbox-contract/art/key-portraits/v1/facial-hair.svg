@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <symbol id="facial-pencil" viewBox="0 0 120 120">
+    <path fill="var(--brow)" d="M57.6 72.9q4.1-3.2 10.6-4l1.2.9q-6.1 1.8-11.8 3.1Zm12.8-3.3 1.3-1.3q3.5.1 5.3 2.3-3.2-1-6.6-1Z"/>
+  </symbol>
+  <symbol id="facial-chevron" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M56.6 74q1.6-4.9 9.3-5.7l3.2 1.3 2.1-1.8q4.2-.5 7 3.8-2.5.2-4.9-.5l-3.8.7q-6.6.7-12.9 2.2Z"/>
+    <path fill="none" d="M60.5 71.5l4.4-1.7m7.9-.5 1.8.6" stroke="var(--hair-mid)" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="facial-imperial" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M53.1 70.2q.4 4.1 5.4 1.3 5.6-4.2 9-2.9l1.3 1.3 2-1.8q2.7-.7 5.2.8 3.9 1.6 5-2.4 1 4.9-3.2 6.1-3 .7-7.9-1.4-6.2 1.9-10.2 3-6.7 1.6-6.6-4Z"/>
+    <path fill="var(--hair-mid)" d="M56 73q2.6.4 6.7-2 2.3-1.5 4-1.1-6.4 3.7-10.7 3.1Z"/>
+  </symbol>
+  <symbol id="facial-chin-tuft" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M62.3 80.4q4.3 1.5 8.2-.3l-1.5 3.8-1.9 1.6-2.6-1.2Z"/>
+    <path fill="none" d="M65.9 81.9l.9 1.7" stroke="var(--hair-mid)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="beard-oval" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M35 57l5 3.5q2 6 11 11l4 4.8 4.5-3q-1 7 7.5 8.7 9-.1 11-10l2.5 1.6q6-7 6.5-20.6Q89 66 82 78C78 84 73 89 65 88 55 87 45 79 38 68Z"/>
+    <path fill="var(--hair-mid)" d="M39 64q2 6 10 11l5 5.5q-11-6.3-15-16.5Z"/>
+    <path fill="none" d="M45 73.5l3 2.8m3.5.8 1.7 1.9m6.8 2.2 1.3 1.8m12 .4 1.3-1.2" stroke="var(--hair-mid)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="beard-square" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M35 57l5 3.5q2 6 11 11l4 4.8 4.5-3q-1 7 7.5 8.7 9-.1 11-10l2.5 1.6q6-7 6.5-20.6L88 65 85 78Q84 82 80 84L70 89Q66 90 62 88L44 79Q40 77 38 69Z"/>
+    <path fill="var(--hair-mid)" d="M39 64q2 6 10 11l5 5.5q-11-6.3-15-16.5Z"/>
+    <path fill="none" d="M45 73.5l3 2.8m3.5.8 1.7 1.9m6.8 2.2 1.3 1.8m12 .4 1.3-1.2" stroke="var(--hair-mid)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="beard-heart" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M35 57l5 3.5q2 6 11 11l4 4.8 4.5-3q-1 7 7.5 8.7 9-.1 11-10l2.5 1.6q6-7 6.5-20.6Q88 62 82 70L74 82Q70 89 65 90 60 89 56 85L43 76Q39 73 37 67Z"/>
+    <path fill="var(--hair-mid)" d="M39 64q2 6 10 11l5 5.5q-11-6.3-15-16.5Z"/>
+    <path fill="none" d="M45 73.5l3 2.8m3.5.8 1.7 1.9m6.8 2.2 1.3 1.8m12 .4 1.3-1.2" stroke="var(--hair-mid)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="beard-round" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M35 57l5 3.5q2 6 11 11l4 4.8 4.5-3q-1 7 7.5 8.7 9-.1 11-10l2.5 1.6q6-7 6.5-20.6Q92 65 83 77 74 87 65 86 49 87 39 74L36 66Z"/>
+    <path fill="var(--hair-mid)" d="M39 64q2 6 10 11l5 5.5q-11-6.3-15-16.5Z"/>
+    <path fill="none" d="M45 73.5l3 2.8m3.5.8 1.7 1.9m6.8 2.2 1.3 1.8m12 .4 1.3-1.2" stroke="var(--hair-mid)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="beard-oblong" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M35 57l5 3.5q2 6 11 11l4 4.8 4.5-3q-1 7 7.5 8.7 9-.1 11-10l2.5 1.6q6-7 6.5-20.6L87 65Q86 75 78 85L72 91Q66 94 59 89L45 79Q41 76 38 68Z"/>
+    <path fill="var(--hair-mid)" d="M39 64q2 6 10 11l5 5.5q-11-6.3-15-16.5Z"/>
+    <path fill="none" d="M45 73.5l3 2.8m3.5.8 1.7 1.9m6.8 2.2 1.3 1.8m12 .4 1.3-1.2" stroke="var(--hair-mid)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="beard-diamond" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M35 57l5 3.5q2 6 11 11l4 4.8 4.5-3q-1 7 7.5 8.7 9-.1 11-10l2.5 1.6q6-7 6.5-20.6L89 60 85 68 77 79Q70 88 64 87L53 82 41 74 37 67Z"/>
+    <path fill="var(--hair-mid)" d="M39 64q2 6 10 11l5 5.5q-11-6.3-15-16.5Z"/>
+    <path fill="none" d="M45 73.5l3 2.8m3.5.8 1.7 1.9m6.8 2.2 1.3 1.8m12 .4 1.3-1.2" stroke="var(--hair-mid)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="facial-boxed" viewBox="0 0 120 120">
+    <path fill="var(--hair)" d="M57 74.4q1.8-4.8 8.9-5.8l3.3 1.1 2.3-1.8q5-.2 7.1 4.1-3.7-.6-7.8-1l-6.6 2.1Z"/>
+  </symbol>
+</svg>

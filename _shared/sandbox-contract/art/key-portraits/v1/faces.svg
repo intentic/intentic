@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <symbol id="face-oval" viewBox="0 0 120 120">
+    <path stroke="var(--skin-dark)" stroke-opacity=".62" stroke-width="1.15" stroke-linejoin="round" fill="var(--skin)" d="M35 57C30 46 31 33 37 25 43 17 58 16 69 19 82 22 87 30 87 43L87 53Q89 66 82 78C78 84 73 89 65 88 55 87 45 79 38 68Z"/>
+    <path fill="var(--skin-mid)" d="M35 53Q42 55 46 63l3 8q5 9 15 15 6 3 12-1-5 5-12 3-17-4-26-20Z"/>
+    <path fill="var(--skin-light)" d="M49 61q8-1 15-5-3 6-10 9Z"/>
+    <path fill="var(--skin-light)" d="M84 33q4 9 2 17l-2-3Z"/>
+    <path opacity=".70" fill="var(--skin-mid)" d="M65 82q6 1 11-2-4 4-9 4Z"/>
+  </symbol>
+  <symbol id="face-square" viewBox="0 0 120 120">
+    <path stroke="var(--skin-dark)" stroke-opacity=".62" stroke-width="1.15" stroke-linejoin="round" fill="var(--skin)" d="M35 57C30 46 31 33 37 25 43 17 58 16 69 19 82 22 87 30 87 43L87 53L88 65 85 78Q84 82 80 84L70 89Q66 90 62 88L44 79Q40 77 38 69Z"/>
+    <path fill="var(--skin-mid)" d="M35 53l10 8 2 8 7 11 12 7 8-1-4 3q-4 1-8-1l-18-9q-5-3-7-11Z"/>
+    <path fill="var(--skin-light)" d="M47 61l16-5-6 7-8 2Z"/>
+    <path fill="var(--skin-light)" d="M84 32q4 8 2 17l-2-4Z"/>
+    <path opacity=".70" fill="var(--skin-mid)" d="M64 82l15-3-4 4-9 1Z"/>
+  </symbol>
+  <symbol id="face-heart" viewBox="0 0 120 120">
+    <path stroke="var(--skin-dark)" stroke-opacity=".62" stroke-width="1.15" stroke-linejoin="round" fill="var(--skin)" d="M35 57C30 46 31 33 37 25 43 17 58 16 69 19 82 22 87 30 87 43L87 53Q88 62 82 70L74 82Q70 89 65 90 60 89 56 85L43 76Q39 73 37 67Z"/>
+    <path fill="var(--skin-mid)" d="M34 53q8 2 13 9l2 9 9 11 9 6 7-6q-5 8-9 8-5-1-10-6l-12-8-6-9Z"/>
+    <path fill="var(--skin-light)" d="M47 61q9 0 17-6-3 7-13 9Z"/>
+    <path fill="var(--skin-light)" d="M83 31q5 8 3 19l-2-4Z"/>
+    <path opacity=".70" fill="var(--skin-mid)" d="M63 84l10-3-4 4-4 1Z"/>
+  </symbol>
+  <symbol id="face-round" viewBox="0 0 120 120">
+    <path stroke="var(--skin-dark)" stroke-opacity=".62" stroke-width="1.15" stroke-linejoin="round" fill="var(--skin)" d="M35 57C30 46 31 33 37 25 43 17 58 16 69 19 82 22 87 30 87 43L87 53Q92 65 83 77 74 87 65 86 49 87 39 74L36 66Z"/>
+    <path fill="var(--skin-mid)" d="M35 53q9 5 13 14 2 10 15 16 7 2 16-2-8 7-18 5-13-1-22-12l-3-8Z"/>
+    <path fill="var(--skin-light)" d="M48 61q7 1 15-5-1 6-9 9Z"/>
+    <path fill="var(--skin-light)" d="M83 31q5 8 3 19l-2-4Z"/>
+    <path opacity=".70" fill="var(--skin-mid)" d="M63 80q7 2 14-1-6 5-12 4Z"/>
+  </symbol>
+  <symbol id="face-oblong" viewBox="0 0 120 120">
+    <path stroke="var(--skin-dark)" stroke-opacity=".62" stroke-width="1.15" stroke-linejoin="round" fill="var(--skin)" d="M35 57C30 46 31 33 37 25 43 17 58 16 69 19 82 22 87 30 87 43L87 53L87 65Q86 75 78 85L72 91Q66 94 59 89L45 79Q41 76 38 68Z"/>
+    <path fill="var(--skin-mid)" d="M35 53l10 8 4 11 10 12q6 7 14 5l5-4-6 6q-6 3-13-2L45 79q-4-3-7-11Z"/>
+    <path fill="var(--skin-light)" d="M48 61l16-6-5 7-9 3Z"/>
+    <path fill="var(--skin-light)" d="M83 31q5 8 3 19l-2-4Z"/>
+    <path opacity=".70" fill="var(--skin-mid)" d="M64 84q7 1 13-3l-5 5-6 1Z"/>
+  </symbol>
+  <symbol id="face-diamond" viewBox="0 0 120 120">
+    <path stroke="var(--skin-dark)" stroke-opacity=".62" stroke-width="1.15" stroke-linejoin="round" fill="var(--skin)" d="M35 57C30 46 31 33 37 25 43 17 58 16 69 19 82 22 87 30 87 43L87 53L89 60 85 68 77 79Q70 88 64 87L53 82 41 74 37 67Z"/>
+    <path fill="var(--skin-mid)" d="M35 53l13 9 2 9 11 11 7 3 8-4q-7 8-13 6l-10-5-12-8-4-7Z"/>
+    <path fill="var(--skin-light)" d="M46 61l18-6-5 7-10 3Z"/>
+    <path fill="var(--skin-light)" d="M83 31q5 8 3 19l-2-4Z"/>
+    <path opacity=".70" fill="var(--skin-mid)" d="M64 81l12-2-5 4-5 1Z"/>
+  </symbol>
+</svg>

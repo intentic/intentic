@@ -1,0 +1,284 @@
+{
+  "constants": {
+    "paper": "#FFF2D8",
+    "frame": "#293035",
+    "metal-dark": "#70513C",
+    "metal": "#EDC777",
+    "pupil": "#282427"
+  },
+  "skin": {
+    "alabaster": {
+      "skin": "#F4D6BF",
+      "skin-mid": "#DBAD9B",
+      "skin-dark": "#A26F66",
+      "skin-light": "#FCE6D0",
+      "lip": "#DF9A94",
+      "ink": "#463335",
+      "sclera": "#F8ECDC"
+    },
+    "peach": {
+      "skin": "#EDBD9B",
+      "skin-mid": "#D4997C",
+      "skin-dark": "#A06A53",
+      "skin-light": "#F9D1B2",
+      "lip": "#D38E7D",
+      "ink": "#433132",
+      "sclera": "#F8E9D7"
+    },
+    "rose": {
+      "skin": "#E0AB9D",
+      "skin-mid": "#C88A80",
+      "skin-dark": "#965E5C",
+      "skin-light": "#F3C3AE",
+      "lip": "#C37F7D",
+      "ink": "#422E36",
+      "sclera": "#F6E8DA"
+    },
+    "golden": {
+      "skin": "#DCA76E",
+      "skin-mid": "#BE875D",
+      "skin-dark": "#8B5C42",
+      "skin-light": "#EFC08D",
+      "lip": "#C28365",
+      "ink": "#3D2D2A",
+      "sclera": "#F6E6CC"
+    },
+    "olive": {
+      "skin": "#C89F7D",
+      "skin-mid": "#AF846C",
+      "skin-dark": "#835F50",
+      "skin-light": "#E0B897",
+      "lip": "#B3786C",
+      "ink": "#382D2E",
+      "sclera": "#F2E3D0"
+    },
+    "sienna": {
+      "skin": "#BD825F",
+      "skin-mid": "#A16750",
+      "skin-dark": "#7E5142",
+      "skin-light": "#D99F79",
+      "lip": "#B67565",
+      "ink": "#37292C",
+      "sclera": "#EEDDC8"
+    },
+    "umber": {
+      "skin": "#A66D52",
+      "skin-mid": "#87543F",
+      "skin-dark": "#674035",
+      "skin-light": "#C48C69",
+      "lip": "#9F645D",
+      "ink": "#30272B",
+      "sclera": "#EBDAC4"
+    },
+    "cacao": {
+      "skin": "#855743",
+      "skin-mid": "#6D4339",
+      "skin-dark": "#51332D",
+      "skin-light": "#A47156",
+      "lip": "#925F5B",
+      "ink": "#2A2025",
+      "sclera": "#E8D6C1"
+    },
+    "espresso": {
+      "skin": "#684538",
+      "skin-mid": "#57392F",
+      "skin-dark": "#412A29",
+      "skin-light": "#8F634C",
+      "lip": "#805353",
+      "ink": "#241C21",
+      "sclera": "#E3CEB5"
+    }
+  },
+  "hairColor": {
+    "carbon": {
+      "hair": "#22282B",
+      "hair-mid": "#39454A",
+      "hair-light": "#637477",
+      "brow": "#322D2C",
+      "hair-edge": "#24272A"
+    },
+    "espresso": {
+      "hair": "#302726",
+      "hair-mid": "#503A34",
+      "hair-light": "#85604C",
+      "brow": "#3F302D",
+      "hair-edge": "#322826"
+    },
+    "chestnut": {
+      "hair": "#4B322D",
+      "hair-mid": "#775047",
+      "hair-light": "#A87159",
+      "brow": "#51382E",
+      "hair-edge": "#412F31"
+    },
+    "copper": {
+      "hair": "#7A4034",
+      "hair-mid": "#A65F49",
+      "hair-light": "#D89769",
+      "brow": "#684135",
+      "hair-edge": "#6B3730"
+    },
+    "flax": {
+      "hair": "#9A744E",
+      "hair-mid": "#C5A171",
+      "hair-light": "#E4C899",
+      "brow": "#755740",
+      "hair-edge": "#7C5E42"
+    },
+    "silver": {
+      "hair": "#727779",
+      "hair-mid": "#A0A9A7",
+      "hair-light": "#D8D9CA",
+      "brow": "#5E5958",
+      "hair-edge": "#5C6263"
+    },
+    "salt": {
+      "hair": "#3E4549",
+      "hair-mid": "#717A7E",
+      "hair-light": "#ADB3AD",
+      "brow": "#4C4543",
+      "hair-edge": "#353C41"
+    },
+    "aubergine": {
+      "hair": "#40303E",
+      "hair-mid": "#624757",
+      "hair-light": "#926B79",
+      "brow": "#493740",
+      "hair-edge": "#3D2F39"
+    },
+    "russet": {
+      "hair": "#58362A",
+      "hair-mid": "#805038",
+      "hair-light": "#B78051",
+      "brow": "#593B31",
+      "hair-edge": "#4D3029"
+    }
+  },
+  "eyeColor": {
+    "umber": {
+      "iris": "#4A362E"
+    },
+    "moss": {
+      "iris": "#485446"
+    },
+    "slate": {
+      "iris": "#40535A"
+    },
+    "hazel": {
+      "iris": "#61513A"
+    },
+    "onyx": {
+      "iris": "#332C31"
+    }
+  },
+  "colorway": {
+    "verdigris": {
+      "ground": "#9CB6AB",
+      "wash": "#C5D3B7",
+      "cloth": "#263F43",
+      "lapel": "#416567",
+      "seam": "#21373C",
+      "trim": "#AECCB5",
+      "under": "#E4D2AB"
+    },
+    "madder": {
+      "ground": "#C47C6E",
+      "wash": "#DAA08A",
+      "cloth": "#472F3F",
+      "lapel": "#72505B",
+      "seam": "#322C38",
+      "trim": "#E3B899",
+      "under": "#E2C8A6"
+    },
+    "loden": {
+      "ground": "#A6AA80",
+      "wash": "#C5C497",
+      "cloth": "#40463A",
+      "lapel": "#626A50",
+      "seam": "#2C352F",
+      "trim": "#C9C49C",
+      "under": "#DED5B3"
+    },
+    "gilt": {
+      "ground": "#D5AB70",
+      "wash": "#F1C78C",
+      "cloth": "#33434E",
+      "lapel": "#516373",
+      "seam": "#293641",
+      "trim": "#C9B894",
+      "under": "#E2CEAB"
+    },
+    "dusk": {
+      "ground": "#A2A6BE",
+      "wash": "#C4C2D3",
+      "cloth": "#3F354C",
+      "lapel": "#67546E",
+      "seam": "#332E40",
+      "trim": "#CFBDCF",
+      "under": "#E9D1B2"
+    },
+    "indigo": {
+      "ground": "#8299AD",
+      "wash": "#A9BAC5",
+      "cloth": "#273A4B",
+      "lapel": "#425A70",
+      "seam": "#233141",
+      "trim": "#C0C7CA",
+      "under": "#DCC3A3"
+    },
+    "apricot": {
+      "ground": "#D9A087",
+      "wash": "#F0BDA0",
+      "cloth": "#63413C",
+      "lapel": "#966557",
+      "seam": "#4E3532",
+      "trim": "#F4CA9B",
+      "under": "#E9D5B0"
+    },
+    "glacier": {
+      "ground": "#ADC3C3",
+      "wash": "#D2DAD0",
+      "cloth": "#55514F",
+      "lapel": "#79756F",
+      "seam": "#3C4040",
+      "trim": "#E2D0AD",
+      "under": "#ECE2C6"
+    },
+    "heather": {
+      "ground": "#B99AA3",
+      "wash": "#D6B6B4",
+      "cloth": "#413B48",
+      "lapel": "#6B5A68",
+      "seam": "#302D39",
+      "trim": "#DBC2B2",
+      "under": "#DEC8AE"
+    },
+    "mineral": {
+      "ground": "#739D9C",
+      "wash": "#A2B9AE",
+      "cloth": "#293D3C",
+      "lapel": "#456260",
+      "seam": "#233431",
+      "trim": "#C4C39E",
+      "under": "#E6CD9D"
+    },
+    "clay": {
+      "ground": "#CB9A77",
+      "wash": "#E2B898",
+      "cloth": "#423B36",
+      "lapel": "#6C5B4C",
+      "seam": "#36312D",
+      "trim": "#E3BD8C",
+      "under": "#E8D1AF"
+    },
+    "lichen": {
+      "ground": "#B7B792",
+      "wash": "#D1CEAA",
+      "cloth": "#4A4D59",
+      "lapel": "#676C79",
+      "seam": "#383E49",
+      "trim": "#D8D0BA",
+      "under": "#E7D8BF"
+    }
+  }
+}

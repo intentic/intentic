@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <symbol id="wear-ribbed-roll" viewBox="0 0 120 120">
+    <path fill="var(--cloth)" d="M38 84Q50 96 69 88l4 4-1 5 22 7q16 5 23 16H3q5-13 21-19l12-5-1-7Z"/>
+    <path fill="var(--lapel)" d="M38 84q12 11 31 4l4 4q-15 9-37 1l-1-4Z"/>
+    <path fill="none" d="M36 97q19 9 36 0M15 111q13-8 20-9" stroke="var(--seam)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="none" d="M39 89l-.5 3m4-1.6-.4 3m4.2-2-.3 3m4.1-2.3-.1 2.8m4-2.6.1 2.8m3.7-2.8.4 2.8m3.4-3.3.6 2.8m3.2-3.7.7 2.7" stroke="var(--trim)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".72"/>
+  </symbol>
+  <symbol id="wear-chore-coat" viewBox="0 0 120 120">
+    <path fill="var(--cloth)" d="M37 89l8 3 10 13 14-13 4-2 6 6 22 8q11 6 16 16H3q4-14 20-20l9-4Z"/>
+    <path fill="var(--under)" d="M43 92q14 10 27-1l-9 29H49Z"/>
+    <path fill="var(--lapel)" d="M34 89l6-3 12 16-9 9-2-10-14 4Zm35 0 4-1 8 10-10 2-9 11 3-13Z"/>
+    <path fill="none" d="M43 111l7 9m11 0 7-14m12 6 12 1m-77-1 11-6" stroke="var(--seam)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse fill="var(--metal)" cx="66.5" cy="113" rx="1.55" ry="1.55"/>
+  </symbol>
+  <symbol id="wear-open-lapel" viewBox="0 0 120 120">
+    <path fill="var(--cloth)" d="M33 92l8-5q6 10 13 15l14-12 4-2 7 7 22 9q12 6 16 16H2q5-13 17-19Z"/>
+    <path fill="var(--under)" d="M41 88l13 14 16-14-12 32H48Z"/>
+    <path fill="var(--lapel)" d="M39 87l-7 5-6 11 10 1-5 5 17 11h5l-8-20Zm32 0 8 7 3 7-8-1 3 5-17 15h-4l11-25Z"/>
+    <path fill="none" d="M27 103l9 1m38-4 7 1m3 9 12-2" stroke="var(--seam)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="var(--metal)" d="M87 108l7-4 1 3Z"/>
+  </symbol>
+  <symbol id="wear-tipped-polo" viewBox="0 0 120 120">
+    <path fill="var(--cloth)" d="M38 89l5 2q10 10 26 0l6 2 4 5 20 7q12 5 18 15H3q3-12 20-20l12-4Z"/>
+    <path fill="var(--lapel)" d="M38 88q8 7 16 11l-9 7-11-10Zm31 2 6 2 4 7-12 5-11-5Z"/>
+    <path fill="none" d="M36 97l9 7 5-4m21 2 5-2" stroke="var(--trim)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="none" d="M55 100l1 14" stroke="var(--seam)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse fill="var(--metal)" cx="56" cy="106.5" rx="1.15" ry="1.15"/>
+  </symbol>
+  <symbol id="wear-boat-neck" viewBox="0 0 120 120">
+    <path fill="var(--cloth)" d="M29 97l10-6q4 12 20 12 9-1 15-10l13 7 14 6q12 6 16 14H3q6-15 26-23Z"/>
+    <path fill="var(--lapel)" d="M29 97l10-6q4 12 20 12 9-1 15-10l5 3q-6 12-21 13-17-1-26-10Z"/>
+    <path fill="none" d="M33 99q11 11 24 11 13-1 20-9" stroke="var(--trim)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="none" d="M13 111q7-6 13-7m57 0 11 5" stroke="var(--seam)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="wear-band-collar" viewBox="0 0 120 120">
+    <path fill="var(--cloth)" d="M39 85q9 9 17 10l12-7 5 2 1 6 24 9q13 5 19 15H3q5-14 18-19l15-6Z"/>
+    <path fill="var(--lapel)" d="M37 85l3-1q10 10 17 11l-2 6q-11-2-19-9Zm31 2 5 3 1 6-14 6 1-7Z"/>
+    <path fill="none" d="M57 99l2 21M20 105l14-6m41 2 13 5" stroke="var(--seam)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <ellipse fill="var(--metal)" cx="60.5" cy="105" rx="1.5" ry="1.5"/>
+    <ellipse fill="var(--metal)" cx="61.2" cy="115" rx="1.25" ry="1.25"/>
+  </symbol>
+  <symbol id="wear-shawl" viewBox="0 0 120 120">
+    <path fill="var(--cloth)" d="M36 88l7-2q3 10 13 16l13-14 6 3 7 8 18 7q10 5 17 14H2q5-13 17-19l14-7Z"/>
+    <path fill="var(--under)" d="M41 88q5 8 15 14l14-14-9 32h-9Z"/>
+    <path fill="var(--lapel)" d="M36 88l6-3q1 14 14 26l-5 9q-18-15-22-23Zm34-1 6 3 4 7q-17 10-25 23h-9l11-17Z"/>
+    <path fill="none" d="M31 96q3 7 10 14m31-19q-13 15-21 26" stroke="var(--trim)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    <path fill="none" d="M18 105l10-4m52 8 12 3" stroke="var(--seam)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+  </symbol>
+</svg>
