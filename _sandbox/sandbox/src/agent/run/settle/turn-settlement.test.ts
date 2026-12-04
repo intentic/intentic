@@ -1,6 +1,8 @@
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { unstubbed } from "@intentic/testing";
+import { CAPABILITY_FAMILIES } from "@intentic/agent-context/capability-use";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { CapabilityUseSchema } from "@intentic/sandbox-contract/schemas/providers/usage";
 import type { AgentRequest } from "../../providers/agent-request.js";
 import { createTurnFrames } from "../frames/frame-reducers.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
@@ -201,6 +203,25 @@ describe("a finished turn", () => {
     test("on a routed provider re-reads its files; on a native one it owes nothing", () => {
         expect(settleTurn(ended([], { provider: "codex" })).headroomRefresh).toStrictEqual({ scope: { providers: ["codex"] }, maxAgeMs: 10_000 });
         expect(settleTurn(ended([])).headroomRefresh).toBeUndefined();
+    });
+
+    // A devices call is spelled under the computer it went to, so only the servers planning mounted under a card's id say
+    // which of the turn's calls were the owner's computers (the on-demand guidance is read on them).
+    test("stamps the capabilities it reached for, placing a computer's calls by the peers planning named", () => {
+        const stream: AgentEvent[] = [
+            { kind: "tool_call", id: "l", name: "ToolSearch", category: "other", status: "in_progress", target: "+mcp__devices__" },
+            { kind: "tool_call", id: "d", name: "mcp__rog__run_command", category: "execute", status: "in_progress", target: "ls", server: "rog" },
+            { kind: "tool_call_update", id: "d", status: "completed" },
+            { kind: "usage", costUsd: 0.25 },
+        ];
+        const placed = settleTurn(ended(stream, { peers: { devices: ["rog"], ownBrowsers: [] } })).usage;
+        expect(placed.capabilityUse).toStrictEqual({ devices: { calls: 1, failedCalls: 0, lookups: 1 } });
+        // Unplaced, `rog` is any server; the lookup still named the devices server.
+        expect(settleTurn(ended(stream)).usage.capabilityUse).toStrictEqual({ devices: { calls: 0, failedCalls: 0, lookups: 1 } });
+    });
+
+    test("stamps every capability family the ledger row has a field for, and no other", () => {
+        expect(CapabilityUseSchema.keyof().options).toEqual([...CAPABILITY_FAMILIES]);
     });
 });
 

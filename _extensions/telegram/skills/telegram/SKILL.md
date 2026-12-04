@@ -1,6 +1,6 @@
 ---
 name: telegram
-description: Read and send messages in the connected Telegram bot's chats via the Telegram Bot API, and help the user finish bot setup. Use when the user asks to send a Telegram message, reply in a chat or group, download a file someone sent, or connect a Telegram bot.
+description: Read and send messages in the connected Telegram bot's chats, and finish the bot's setup. Use when the user asks to send or reply to a Telegram message, fetch a file sent there, or connect a bot.
 ---
 
 # Telegram (connected)

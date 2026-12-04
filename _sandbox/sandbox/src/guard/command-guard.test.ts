@@ -1132,3 +1132,38 @@ describe("command gate: the shared checkout's main line", () => {
         expect(decisionOf(await gate.run(`echo "git checkout feature"`))).not.toBe("deny");
     });
 });
+
+// A walk of a shared root or a change to the shared stash (safety/shared-sandbox-refusals.ts) is refused before anything
+// else is asked, at every setting of the owner's switch, own copy or not: it costs the other conversations here.
+describe("command gate: what costs the other conversations", () => {
+    // SAFETY: the Bash hook only ever answers PreToolUse output, whose decision field is this optional string.
+    const decisionOf = (out: SyncHookJSONOutput): string | undefined => (out.hookSpecificOutput as { permissionDecision?: string } | undefined)?.permissionDecision;
+
+    test("a walk from the root and a stash pop are refused outright, with no card and no judge, even with the judge off", async () => {
+        for (const judging of ["on", "off"] as const) {
+            const gate = harness({ judge: always("allow"), judging, ownCheckout: true });
+            const walk = await gate.run("find / -maxdepth 6 -path /proc -prune -o -name SKILL.md -print 2>/dev/null | head -5");
+            expect(decisionOf(walk)).toBe("deny");
+            expect(reasonOf(walk)).toContain("`find /` walks the whole filesystem");
+            const stash = await gate.run("git stash pop");
+            expect(decisionOf(stash)).toBe("deny");
+            expect(reasonOf(stash)).toContain("git diff HEAD > /tmp/<name>.patch");
+            expect(gate.events.some((event) => event.kind === "permission")).toBe(false);
+            expect(gate.seen).toEqual([]);
+        }
+    });
+
+    test("a relative walk is read from the shell's own cwd", async () => {
+        const gate = harness({ judge: always("allow") });
+        expect(decisionOf(await gate.runAt("find . -name SKILL.md", "/"))).toBe("deny");
+        expect(decisionOf(await gate.runAt("find . -name SKILL.md", WORKSPACE_ROOT))).not.toBe("deny");
+    });
+
+    test("a bounded look, a read of the stash, and a script naming a walk go through", async () => {
+        const gate = harness({ judge: always("allow") });
+        for (const command of ["find / -maxdepth 2 -name '*.md'", "rg --files /work", "git stash list"]) {
+            expect(decisionOf(await gate.run(command)), command).not.toBe("deny");
+        }
+        expect(decisionOf(await gate.runCode(`console.log("find / -name x")`))).not.toBe("deny");
+    });
+});

@@ -82,17 +82,14 @@ export const watchServer = (deps: WatchServerDeps): McpSdkServerConfigWithInstan
         ...loadedTools("watch", [
             sdk().tool(
                 "start",
-                "Watch an outside condition and get woken when it fires: instead of writing a polling loop. Give a cheap " +
-                    "check command that exits 0 once the condition is met and non-zero while still waiting (e.g. query a CI " +
-                    "run's status and exit 0 only on completion). The check runs once now: a broken command fails to your " +
-                    "face: then the daemon re-runs it on the interval after your turn ends, and when it passes (or the " +
-                    "timeout hits, whichever first) this conversation is woken exactly once with the check's output. Use for " +
-                    "CI runs, deploys, remote queues: anything outside this sandbox. Do NOT use it for work you started " +
-                    "here (background commands, subagents, delegated CLIs): the harness already notifies you about those, " +
-                    "and the wait tool covers parking on them mid-turn. This is the short form, for up to a day: for " +
-                    "something that may take longer (a release, a launch, a page changing), propose a durable watch with " +
-                    "the `automations propose` shell command instead, which checks without a model for weeks and wakes " +
-                    "this conversation the same way once the owner approves it.",
+                "Watch an outside condition and get woken when it fires, instead of writing a polling loop: CI runs, " +
+                    "deploys, remote queues, anything outside this sandbox. Give a cheap check command that exits 0 once the " +
+                    "condition is met and non-zero while still waiting. It runs once now, so a broken command fails to your " +
+                    "face; then the daemon re-runs it on the interval after your turn ends and wakes this conversation exactly " +
+                    "once with its output when it passes or the timeout hits. Not for work you started here (background " +
+                    "commands, subagents): those notify you already, and wait parks on them mid-turn. For up to a day; for " +
+                    "longer (a release, a page changing), propose a durable watch with `automations propose` instead, which " +
+                    "wakes this conversation the same way once the owner approves it.",
                 {
                     command: z
                         .string()

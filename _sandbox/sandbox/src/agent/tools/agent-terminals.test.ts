@@ -12,7 +12,7 @@ import type { SecretAccess } from "../../secrets/secret-access.js";
 import { queueRunEnabled } from "../../workload/heavy-commands.js";
 import { learnedSignatureOf } from "../../system/resources/queue/learned-lines.js";
 import { turnProof } from "../../seams/workload-stamp.js";
-import { bashTmuxHooks, NO_PROMPTS, PIPESTATUS_TRAP, softTimeoutOf } from "./agent-terminals.js";
+import { bashTmuxHooks, NO_PROMPTS, PIPESTATUS_TRAP, softTimeoutOf, withTerminalHandoff } from "./agent-terminals.js";
 import { backgroundJobOf, type BackgroundJob, noteJobShell, settledBackgroundJobs } from "./jobs/background-jobs.js";
 
 // One fleet's actors, and the cards a turn here parks in them.
@@ -534,7 +534,7 @@ const overrun = async (hooks: ReturnType<typeof bashTmuxHooks>, conversationId: 
 };
 
 test("a call that came back at a prompt is told to stop it and run it so it cannot ask, never to wait on it", async () => {
-    const jobs = { conversationId: "conv-at-prompt", profile: {}, conversations: actors };
+    const jobs = withTerminalHandoff({ conversationId: "conv-at-prompt", profile: {}, conversations: actors }, true, true);
     const hooks = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, jobs);
     const { id, dir, told } = await overrun(
         hooks,
@@ -543,9 +543,46 @@ test("a call that came back at a prompt is told to stop it and run it so it cann
     );
     expect(told).toContain("That command is waiting for input: npm exec eslint src/a.vue (pid 4242) is blocked reading its terminal");
     expect(told).toContain(`stop it with the \`stop\` tool (target "${id}"`);
-    expect(told).toContain("request_help");
+    // The hand-off by the name the tool list shows, with how to load it where it waits behind ToolSearch.
+    expect(told).toContain("hand them its terminal with `mcp__terminal__request_help` (load it first with ToolSearch `select:mcp__terminal__request_help`) instead");
     expect(told).not.toContain("`wait` tool");
     rmSync(dir, { recursive: true, force: true });
+});
+
+// 2026-12-04: the terminal hand-off left the system prompt for the shell's own answer, said only on a call at a prompt
+// and only where the turn holds the tool (terminal-handoff.ts).
+test("an overrun whose output ends at a password prompt names the hand-off; a plain overrun, or a turn without the tool, does not", async () => {
+    const handed = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, withTerminalHandoff({ conversationId: "conv-handoff", profile: {}, conversations: actors }, true, false));
+    const prompted = await overrun(handed, "conv-handoff", (at) => `Enter passphrase for key '/root/.ssh/id_ed25519':\n\n--- command still running in tmux window run · output so far: ${at}/out`);
+    expect(prompted.told).toContain("Its output ends at what looks like a prompt: if only a person can answer it");
+    expect(prompted.told).toContain("hand them its terminal with `mcp__terminal__request_help`:");
+    expect(prompted.told).not.toContain("ToolSearch");
+    rmSync(prompted.dir, { recursive: true, force: true });
+    const plain = await overrun(handed, "conv-handoff", (at) => `building…\n\n--- command still running in tmux window run · output so far: ${at}/out`);
+    expect(plain.told).not.toContain("request_help");
+    rmSync(plain.dir, { recursive: true, force: true });
+    const without = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, withTerminalHandoff({ conversationId: "conv-no-handoff", profile: {}, conversations: actors }, false, true));
+    for (const stdout of [
+        (at: string) => `Password:\n\n--- command still running in tmux window run · output so far: ${at}/out`,
+        (at: string) => `\n--- waiting for input: sudo ls (pid 77)\n--- command still running in tmux window run · output so far: ${at}/out`,
+    ]) {
+        const unheld = await overrun(without, "conv-no-handoff", stdout);
+        expect(unheld.told).not.toContain("request_help");
+        rmSync(unheld.dir, { recursive: true, force: true });
+    }
+});
+
+test("a call that ended at once at a one-time-password prompt is told to run it with </dev/tty and hand it over; any other is told nothing", async () => {
+    const jobs = withTerminalHandoff({ conversationId: "conv-ended-otp", profile: {}, conversations: actors }, true, false, "oc_");
+    const hooks = bashTmuxHooks([], undefined, undefined, undefined, undefined, undefined, jobs);
+    await rewritten({ command: "npm publish" }, hooks);
+    const specific = syncHookOutput(
+        await postToolUse(hooks, { stdout: "npm error code EOTP\nnpm error This operation requires a one-time password from your authenticator.\n--- [exit 1, 2s]", stderr: "" }),
+    ).hookSpecificOutput;
+    const told = specific?.hookEventName === "PostToolUse" ? (specific.additionalContext ?? "") : "";
+    expect(told).toContain("run it again with `</dev/tty` so it waits at the prompt, then hand them its terminal with `oc_terminal_request_help`");
+    await rewritten({ command: "pnpm test" }, hooks);
+    expect(await postToolUse(hooks, { stdout: "✓ rejects a wrong password\n12 pass\n", stderr: "" })).toEqual({});
 });
 
 // 2026-12-03: where the runtime takes words mid-turn, the job's progress is said into the turn by itself (job-news.ts), so

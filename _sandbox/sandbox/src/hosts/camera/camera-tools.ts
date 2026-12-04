@@ -23,7 +23,7 @@ import type { SnapshotFiles } from "./watching-store.js";
    session (watching.ts), `events` reads what it kept, `stop` ends it, `sessions` lists them. Mounted only where a
    computer this turn may reach has an agent that can lend its cameras (cameraDevicesOf, from facts already held:
    building a turn never waits on a laptop), and only over those computers. Live video is `host-camera` in the shell,
-   which the prompt names (guidance/host-camera.ts). Every result is what the owner's camera saw, so the server's
+   which `cameras` names (SHELL_VIDEO). Every result is what the owner's camera saw, so the server's
    results are outside content (reserved-servers.ts). */
 
 export interface CameraToolDeps {
@@ -50,6 +50,15 @@ const refused = (text: string) => ({ content: [{ type: "text" as const, text }],
 const SEES =
     "The camera sees the owner's REAL room, and that computer shows \"watching\" (and lights the camera) for as long as anything here " +
     "reads it. Look only when the person asked for it, and stop every session once its task is done.";
+
+// Live video is the shell's (bin/host-camera), told where a turn first reaches for a camera rather than in every turn's
+// prompt (2026-12-04, guidance/host-camera.ts): last in the listing's description, where a hint moves behaviour most.
+const SHELL_VIDEO =
+    "For video, use `host-camera` in the shell (`host-camera list`): `host-camera snap <device>:default -o shot.jpg`, " +
+    "`host-camera record <device>:default --seconds 10 -o clip.mkv`, `host-camera stream <device>:default | ffmpeg -f mjpeg -i - …`, " +
+    "and `host-camera serve <device>:default --port 8090` for a local MJPEG server OpenCV " +
+    '(`cv2.VideoCapture("http://127.0.0.1:8090/")`) or a browser reads. The camera lights for those too: only for what the ' +
+    "person asked for, and stop every stream once it is done.";
 
 // The command that asks the owner for a computer's camera switch.
 const askFor = (device: string): string =>
@@ -223,7 +232,7 @@ export const createCameraServer = (deps: CameraToolDeps): McpSdkServerConfigWith
             sdk().tool(
                 "cameras",
                 "What cameras this sandbox may see through on the owner's computers, as `<device>:<camera>` (`<device>:default` is that computer's first colour camera), with their sizes and controls while granted. " +
-                    "A camera not granted names the card switch that is off and the `capabilities request` that asks the owner for it. Opens nothing.",
+                    `A camera not granted names the card switch that is off and the \`capabilities request\` that asks the owner for it. Opens nothing. ${SHELL_VIDEO}`,
                 {},
                 async () => {
                     const listed = (await deps.broker.cameras()).filter((camera) => deps.devices.includes(camera.device));

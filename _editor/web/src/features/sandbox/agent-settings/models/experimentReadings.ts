@@ -30,7 +30,8 @@ export interface ResultRow {
     readonly tokens?: boolean;
     /**
      * The samples behind this row, which can be fewer than the table's: the calls before the edited file are read only
-     * on turns that edited something.
+     * on turns that edited something, and what a conversation did with a rarely used capability only on conversations
+     * that used one.
      */
     readonly samples?: { readonly on: number; readonly off: number };
     readonly outcome: Outcome;

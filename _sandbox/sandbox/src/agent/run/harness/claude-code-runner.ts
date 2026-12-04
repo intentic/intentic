@@ -51,7 +51,7 @@ import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import { JS_TOOL_ALIAS, JS_TOOL_NAME } from "../../../seams/js-tool-names.js";
 import { mcpServersOf } from "../../tools/agent-tools.js";
 import { devicesOnDemand, sessionHandle } from "./devices-on-demand.js";
-import { agentShellBusy, bashTmuxHooks, tmuxRunEnabled } from "../../tools/agent-terminals.js";
+import { agentShellBusy, bashTmuxHooks, tmuxRunEnabled, withTerminalHandoff } from "../../tools/agent-terminals.js";
 import { sessionOfShell, terminalHelpServer } from "../../../terminal/terminal-help.js";
 import { EventQueue } from "../event-queue.js";
 import { insideRel } from "@intentic/base/contained";
@@ -528,7 +528,8 @@ const baseOptions = (
                           request.tools.secrets,
                           request.tools.heavyCommands,
                           request.tools.offloadCommands,
-                          request.hooks.backgroundJobs, request.tools.learnedPeaks,
+                          withTerminalHandoff(request.hooks.backgroundJobs, terminalMounted(tmuxEnabled), request.policy.toolSearch === true),
+                          request.tools.learnedPeaks,
                       )
                     : request.tools.secrets !== undefined
                       ? secretCommandHooks(request.tools.secrets)
@@ -904,7 +905,7 @@ export async function* runAgent(
     const writing = new Map<string, RequestDocument>();
     const stderr = cliStderr();
     const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId);
-    const onDemand = devicesOnDemand(mcpServersOf(request.tools.remote ?? []), session, request.tools.hostDevices);
+    const onDemand = devicesOnDemand(mcpServersOf(request.tools.remote ?? []), session, request.tools.hostDevices, request.policy.toolSearch === true);
     const options: Options = {
         ...baseOptions(request, abortController, permissionMode, tmuxEnabled, subagents, push, turnQuiet(conversations, request, shell), posture.approval),
         // Either built-in base plus this harness's guidance, or the owner's own prompt alone; SDK sends an empty prompt if

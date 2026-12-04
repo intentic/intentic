@@ -113,10 +113,9 @@ const KEEP_ANSWERS = {
    about 55 stops a week failed and left the command running (170 from 10-02 to 10-26). This takes the CLI's id too, so
    one tool stops any background command whichever id the agent holds. */
 const STOP_WORDS =
-    "Stop a background command of yours: one you ran with run_in_background, or a Bash call that outlived its window and " +
-    "went on as a background job. Takes the ID `wait` and the job's notes name it by, which is the sandbox's own for a " +
-    "call that outlived its window (TaskStop does not know that one) or the one its Bash call returned. Ends the " +
-    "command and everything it started, and answers with its exit code and the tail of its output.";
+    "Stop a background command of yours (run_in_background, or a Bash call that outlived its window) by the ID `wait` " +
+    "and its notes name it by, which TaskStop does not know, or the one its Bash call returned. Ends it and everything " +
+    "it started, and answers its exit code and output tail.";
 
 const STOP_ANSWERS = {
     stopped: "Stopped: the command and what it started were ended. Nothing more to stop.",
@@ -131,13 +130,11 @@ const answer = (payload: Record<string, unknown>): { content: [{ type: "text"; t
 
 // What the send tool tells the model, kept outside the server it is mounted on.
 const SEND_WORDS =
-    "Steer or continue a subagent you spawned. A working one gets the message mid-turn (where its runtime " +
-    "takes one); a finished one runs a follow-up turn on its own conversation, continuing its session, " +
-    "so refinement costs a message rather than a fresh agent. Supervise the follow-up with wait. A message " +
-    "the owner must allow returns at once and goes when they do; you are told if it does not. Name a provider " +
-    "and model to move a finished, failed or paused one there: it carries on in its own worktree with its work so far, " +
-    "in a fresh session seeded from its own record, and a re-run booked where it was is dropped. That is the way on " +
-    "for a child refused on its provider: a fresh spawn would start over.";
+    "Steer or continue a subagent you spawned: a working one gets the message mid-turn where its runtime takes one; a " +
+    "finished one runs a follow-up turn in its own session, so refinement costs a message rather than a fresh agent. " +
+    "Supervise it with wait. A message the owner must allow returns at once and goes when they do. Name a provider and " +
+    "model to move a finished, failed or paused one there: it carries on in its own worktree from its own record, the " +
+    "way on for a child refused on its provider, where a fresh spawn would start over.";
 
 // A move with a send: the provider and model its next turn runs on, the loop and effort only where named.
 const REHOME_FIELDS = {
@@ -343,10 +340,9 @@ const commandTools = (deps: SubagentWaitDeps): ServerTool[] => [
     sdk().tool(
         "keep",
         "Leave a command you ran with run_in_background running for the person after your turn ends: a dev server " +
-            "or preview you started FOR them. This call is the only thing that keeps one: what your reply says " +
-            "decides nothing. A server you reached and did not keep is stopped when your turn ends; one you never " +
-            "reached is waited on like any command. A kept command wakes nobody when it exits and the person stops " +
-            "it from chat or Preview, so give them its address in your reply. Target it by the ID its Bash call returned.",
+            "or preview you started FOR them. Only this call keeps one, whatever your reply says: a server you reached " +
+            "and did not keep is stopped when your turn ends. A kept command wakes nobody when it exits and the person " +
+            "stops it from chat or Preview, so give them its address in your reply.",
         {
             target: z.string().min(1).describe("The background command's ID, as its Bash call returned it"),
             reason: z.string().min(1).max(200).describe('What the person gets, e.g. "dev server for you at http://localhost:5173"'),
@@ -391,19 +387,13 @@ const commandTools = (deps: SubagentWaitDeps): ServerTool[] => [
 const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
     sdk().tool(
         "providers",
-        "What a subagent could be spawned on right now: every provider this sandbox has connected, its models, " +
-            "how much allowance each still has and in which pool (a five-hour window, a weekly one), how many of " +
-            "this sandbox's agents already run on each provider, and when each last ran out, how far into its " +
-            "window and under how many agents. Call it to choose a model other than your own, or to check room before " +
-            "a large fan-out: a spawn naming no provider or model runs on your own, and needs no call. Models the records call spent are " +
-            "left out of this list, and a spawn naming one is refused before it takes a seat. What it shows is what " +
-            "is not known to be spent, which is weaker than a promise: a provider publishing no allowance reads as " +
-            "not metered, and the only thing that ever measures one of those is a turn it has already refused. Each " +
-            "figure is one account's, and subagents started together spend together, so the sandbox does the " +
-            "arithmetic: each provider with metered accounts carries a budget line saying how many more children of " +
-            "its usual model fit through their windows now. Spawn what the work needs: each child is placed on the " +
-            "account whose allowance renews first among those that can carry it, and one the accounts cannot carry waits as pending and starts " +
-            "by itself as running ones end or a window reopens.",
+        "What a subagent could be spawned on now: each connected provider, its models, the allowance each has left " +
+            "and in which pool (five-hour, weekly), how many of this sandbox's agents run on each, and when each last ran " +
+            "out. Call it to choose a model other than your own, or to check room before a large fan-out; a spawn naming " +
+            "none runs on your own and needs no call. Models known to be spent are left out, and a spawn naming one is " +
+            "refused; a provider publishing no allowance reads as not metered. Each metered provider carries a budget " +
+            "line: how many more children of its usual model fit now. Spawn what the work needs: one the accounts cannot " +
+            "carry waits as pending and starts by itself when room opens.",
         {},
         async () => {
             const children = deps.children;
@@ -440,16 +430,14 @@ const spawningTools = (deps: SubagentWaitDeps): ServerTool[] => [
 const delegateTool = (deps: SubagentWaitDeps): ServerTool =>
     sdk().tool(
         "delegate",
-        "Hand a task to another sandbox the person you work for is in, as them: no link needed. It runs there in a " +
-            "conversation of its own with that person's access to that sandbox, its repos, connections and their accounts, " +
-            "and lands there by their rules, never in your checkout; the person reads it there. Reach for it when the work " +
+        "Hand a task to another sandbox the person you work for is in, as them: no link needed. It runs there with " +
+            "their access to that sandbox and lands there by its rules, never in your checkout. Reach for it when the work " +
             "belongs in that sandbox; for more hands on this one's work, spawn instead, and for unattended work under another " +
             "sandbox's own terms, or a sandbox the person is not in, use its link's delegate. The first hand-over to a " +
-            "sandbox raises a card asking the person to allow it: the answer is `open`, nothing was sent; carry on and call " +
-            "again once they have. Returns a subagent id at once: supervise it with wait, follow up with send, answer its " +
-            "questions with answer, stop it with cancel. Give it a self-contained task: it sees none of this conversation, " +
-            "and its closing report, read as outside content, is all that comes back. A contact of this sandbox that gives it " +
-            "tasks, named by its name or address, takes it first, as a message under the grant it gave.",
+            "sandbox raises a card: the answer is `open` and nothing was sent; call again once they allow it. Returns a " +
+            "subagent id at once, which wait, send, answer and cancel take. Give it a self-contained task: its closing " +
+            "report, read as outside content, is all that comes back. A contact named by its name or address takes it " +
+            "first, as a message under the grant it gave.",
         {
             to: z.string().min(1).describe("The sandbox's name or id, as the person knows it, or a contact's name or address."),
             task: z.string().min(1).describe("The whole task, self-contained."),
@@ -491,15 +479,12 @@ const steeringTools = (children: ChildSupervisor): ServerTool[] => [
     ),
     sdk().tool(
         "cancel",
-        "Stop a subagent below you, and every subagent below it: its running turn, a start still waiting for " +
-            "memory, or a re-run the sandbox booked for it by itself after a spent allowance or a turn that " +
-            "stopped short (wait shows that as status `paused`), and the same for each subagent it started and " +
-            "theirs. Any subagent below you may be named, not only one you spawned; `all` stops every one of " +
-            "yours. A cancelled subagent stays stopped: the background jobs and watches it left are stopped too, " +
-            "and nothing wakes it until a message reaches it. Use it when you will do the work another way, so the " +
-            "original never resumes and duplicates it. What it already wrote stays on its own branch: a later send " +
-            "carries on from there, or merge brings it into your checkout. A start or message waiting on the " +
-            "owner's card is theirs to decline, not yours to withdraw.",
+        "Stop a subagent below you and every subagent below it: its running turn, a start waiting for memory, or a " +
+            "re-run the sandbox booked for it (status `paused`). Any subagent below you may be named; `all` stops every " +
+            "one of yours. It stays stopped, with the background jobs and watches it left, until a message reaches it. " +
+            "Use it when you will do the work another way, so the original never resumes and duplicates it. What it wrote " +
+            "stays on its branch, for a later send or merge. A start or message waiting on the owner's card is theirs to " +
+            "decline, not yours to withdraw.",
         { child: z.string().min(1).describe("The subagent's id (from spawn, wait or `agents list`), or `all` for every one of yours.") },
         async (args) => {
             return answer(await children.cancel(args.child));

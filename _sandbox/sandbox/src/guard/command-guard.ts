@@ -22,6 +22,7 @@ import { JS_TOOL_NAME } from "../seams/js-tool-names.js";
 import { commandRun } from "./actions.js";
 import { createCredentialOracle } from "./credential-files.js";
 import { guard } from "./guard.js";
+import { sharedSandboxOutcome } from "../safety/shared-sandbox-refusals.js";
 import { excerptProgram } from "../safety/safety-log.js";
 import type { TurnTaint } from "./turn-taint.js";
 import type { ParkedCards } from "../conversations/actor/parked-cards.js";
@@ -455,6 +456,12 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
     return {
         enforcing: true,
         async *consult(program, subject, where) {
+            // A walk of a shared root or a change to the shared stash is refused before anything else is asked: it is no
+            // policy's or person's call, since it costs the other conversations here (safety/shared-sandbox-refusals.ts).
+            const shared = subject.language === "bash" ? sharedSandboxOutcome(program, where?.cwd ?? options.cwd) : undefined;
+            if (shared !== undefined) {
+                return shared;
+            }
             const installed = (await outboundOutcome(options, program)) ?? mainLineOutcome(context, program) ?? (yield* installTier(program, subject, where));
             if (installed?.allow === false) {
                 return installed;

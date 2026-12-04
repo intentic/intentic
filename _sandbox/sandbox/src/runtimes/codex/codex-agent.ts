@@ -17,6 +17,7 @@ import { isRateLimited } from "../../engines/failure-sentences.js";
 import { transientUpstream } from "../../agent/providers/routed-refusal.js";
 import { resultContent, workspacePath } from "../../sessions/vocabulary/tool-calls.js";
 import { holdBrowserSession } from "../../browser/sessions/browser-sessions.js";
+import { doorJobSeed } from "../../agent/tools/agent-terminals.js";
 import { attachBrowserSession, type CodexBrowserContext } from "./codex-browser-sessions.js";
 import { workloadStamp } from "../../seams/workload-stamp.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
@@ -1151,7 +1152,7 @@ const codexRunGate = (request: CodexRequest, guard: { readonly gate: CommandGuar
         tools: request.tools,
         editReviewers: request.hooks.editReviewers,
         push: inbox.push,
-        jobs: request.hooks.backgroundJobs,
+        jobs: doorJobSeed(request),
     });
     const detach = relay.attach({ push: inbox.push, guard, gateHooks: session.gateHooks });
     const halted = new AbortController();

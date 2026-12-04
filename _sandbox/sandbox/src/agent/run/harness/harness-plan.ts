@@ -191,6 +191,7 @@ const surroundingsOf = (
                   runtime: claudeCodeRuntime(context.toolSearch === true),
                   unattended: context.base.policy.unattended === true,
                   spawned: (context.base.spec.spawnDepth ?? 0) > 0,
+                  onDemand: context.base.spec.guidanceOnDemand === true,
                   night: context.base.policy.night,
                   proceed: context.base.policy.proceed === true,
                   hostDevices: tools.hostDevices,

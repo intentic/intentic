@@ -1,6 +1,6 @@
 ---
 name: example-notes
-description: Leave a short note for the owner in the Example rail view, using the `intentic-example` CLI. Use when the user asks you to note, jot, remember or flag something lightweight for them to read later, and when you want to leave a breadcrumb about work you did that has no better home.
+description: Leave a short note for the owner in the Example rail view with the `intentic-example` CLI. Use when asked to note, jot or flag something for later, or to leave a breadcrumb with no better home.
 ---
 
 # Leaving a note

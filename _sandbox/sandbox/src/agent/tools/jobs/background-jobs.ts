@@ -16,6 +16,7 @@ import { endSession } from "../../../seams/session-processes.js";
 import { opt } from "../../../opt.js";
 import { outsideLogContext } from "../../../logger.js";
 import { followRun, inputWaitAt } from "./input-wait-follow.js";
+import type { TerminalHandoff } from "../../../terminal/terminal-handoff.js";
 import { readRunFile, renameRunFile, writeRunFile } from "./run-files.js";
 import { forgetKeptJob, rememberKeptJob } from "./kept-job-records.js";
 import { COMMAND_FILE, JOB_FILE, NEVER_RAN, OUTPUT_FILE, settleRunnerlessJobs, STATUS_FILE } from "./job-files.js";
@@ -67,6 +68,9 @@ export interface BackgroundJobSeed {
     // Starts telling the live turn how a foreground call it filed as a job is going (subagents/waiting/job-news.ts);
     // absent where the runtime takes no words mid-turn, so its jobs say nothing until they end.
     readonly news?: (job: BackgroundJob) => void;
+    // The terminal hand-off as this turn's tool list names it, where its `terminal` server is mounted: what a call that
+    // came back at a prompt only a person can answer is told to use (terminal/terminal-handoff.ts). Absent, it is told nothing of it.
+    readonly handoff?: TerminalHandoff;
 }
 
 // A job file is read back by a later daemon, so it is validated, never trusted. `turn` holds the opening turn's profile.

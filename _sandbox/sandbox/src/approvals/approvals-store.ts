@@ -53,7 +53,7 @@ export const fileApprovalsStore = (dir: string): ApprovalsStore => {
 // Triggered by description, so a prompt like "book the hotel" routes here without any automation change.
 const APPROVALS_SKILL = `---
 name: approvals
-description: Prepare things for owner approval instead of doing them: posts to publish, and any action you should not take unasked (a booking, a payment, a message sent as the owner, a deletion). Write one JSON file per item into ${APPROVALS_DIR}/. Use whenever asked to prepare, draft, propose or schedule a post (X, Reddit, YouTube, Discord, …), and whenever you are about to do something outward-facing or irreversible on the owner's behalf.
+description: Prepare a post, booking, payment, message as the owner or deletion for the owner's yes instead of doing it. Use when asked to draft or schedule a post, or before an outward-facing or irreversible act.
 ---
 
 # Approvals (the owner's yes)

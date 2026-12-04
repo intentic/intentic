@@ -1,6 +1,26 @@
 // Durable spend ledger: per-account token and cost totals.
 import { z } from "zod";
 import { FreshStartWhySchema } from "./handoff.js";
+// One rarely used capability's use in one turn, the turn's own agent's calls alone (agent-context capability-use.ts):
+// its calls, the ones that ended in error, and the ToolSearch queries that named its tools before the first of its calls
+// came back without error.
+const CapabilityTallySchema = z.object({ calls: z.number(), failedCalls: z.number(), lookups: z.number() });
+// By family, each present when the turn called it or looked its tools up: the sandbox's own browser, the signed-in one its
+// accounts drive, the desktop, an Electron app attached through the browser, the daemon's records, the terminal hand-off,
+// the owner's computers (their loader, their server, `devices exec|copy` and `gpu-run --on`), the owner's own browser, and
+// their computers' sound and cameras (tools, `host-audio`, `host-camera`).
+export const CapabilityUseSchema = z.object({
+    webBrowser: CapabilityTallySchema.optional(),
+    browserAccounts: CapabilityTallySchema.optional(),
+    desktop: CapabilityTallySchema.optional(),
+    appAttach: CapabilityTallySchema.optional(),
+    diagnostics: CapabilityTallySchema.optional(),
+    terminalHandoff: CapabilityTallySchema.optional(),
+    devices: CapabilityTallySchema.optional(),
+    ownBrowser: CapabilityTallySchema.optional(),
+    audio: CapabilityTallySchema.optional(),
+    camera: CapabilityTallySchema.optional(),
+});
 // One row per attributed turn, appended at turn end and never pruned, unlike the activity log which shrinks as it
 // prunes. Rollups project this on read, so a new grouping needs no new storage.
 export const UsageTurnSchema = z.object({
@@ -84,6 +104,9 @@ export const UsageTurnSchema = z.object({
     failedCalls: z.number().optional(),
     // ToolSearch calls the turn's own agent made, loading deferred tools' schemas; absent means unmeasured, not zero.
     toolLookups: z.number().optional(),
+    // The rarely used capabilities the turn's own agent reached for, and what each cost (CapabilityUseSchema): what the
+    // on-demand guidance experiment is read on. Absent when it reached for none, and on every row before 2026-12-04.
+    capabilityUse: CapabilityUseSchema.optional(),
     // Arm of the project-map experiment, stable per conversation; mapChars is the note's length when sent.
     mapArm: z.boolean().optional(),
     mapChars: z.number().optional(),
@@ -101,10 +124,15 @@ export const UsageTurnSchema = z.object({
     // Arm of the hot-set experiment, stable per conversation: true keeps only the hot daemon tools loaded and defers the
     // rest of their servers behind ToolSearch, false loads every one. Absent where the turn had no tool search.
     toolHotSetArm: z.boolean().optional(),
-    // Arm of the on-demand guidance experiment, stable per conversation: true says the rarely needed capabilities (the
-    // browsers, the desktop, an attached app, the daemon's records, the terminal hand-off) in one line each, pointing at
-    // the intentic skill's references; false tells them in full. Absent outside the Claude Code loop.
+    // Arm of the on-demand guidance experiment, stable per conversation: true says the rarely needed capabilities in one
+    // line each, pointing at the intentic skill's references; false tells them in full. Absent outside the Claude Code
+    // loop.
     guidanceOnDemandArm: z.boolean().optional(),
+    // Which revision of that treatment the arm saw (decide/experiments.ts GUIDANCE_ON_DEMAND_REVISION): absent on the
+    // first rows (2026-12-01 to 12-04), whose one-line paragraphs were the browsers, an attached app, the desktop, the
+    // daemon's records and the terminal hand-off; "capabilities-2" since, which adds the owner's computers, their own
+    // browser, their sound and their cameras, and stamps `capabilityUse`.
+    guidanceOnDemandCohort: z.string().optional(),
     // Assigned on cold-eligible follow-ups only, including controls; cleared results only when a copy was resumed.
     coldTrimArm: z.boolean().optional(),
     coldTrimmed: z.number().int().min(0).optional(),

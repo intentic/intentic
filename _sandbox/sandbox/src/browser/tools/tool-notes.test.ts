@@ -27,13 +27,21 @@ describe("the sandbox notes on the browser tools", () => {
             { name: "browser_mouse_drag_xy", description: "Drag left mouse button to a given position" },
             { name: "browser_mouse_wheel", description: "Scroll mouse wheel" },
         ]);
-        expect(screenshot?.["description"]).toMatch(/^Take a screenshot of the current page\.\n\nA point read off this picture is where browser_mouse_click_xy/u);
+        expect(screenshot?.["description"]).toMatch(/^Take a screenshot of the current page\.\n\n.*A point read off this picture is where browser_mouse_click_xy/su);
+        // Acting on the picture is said last, where a hint moves behaviour most; where it lands is said too.
+        expect(screenshot?.["description"]).toMatch(/`annotate: true` numbers every visible interactive element[^\n]*centre\.$/u);
+        expect(screenshot?.["description"]).toContain("It is saved under /work/.intentic/records/artifacts/browser/");
         expect(screenshot?.["description"]).not.toContain("can't perform actions");
         expect(screenshot?.["description"]).toContain("Act by ref");
         expect(screenshot?.["description"]).toContain("`annotate: true`");
         expect(click?.["description"]).toMatch(/^Click mouse button at a given position\.?\n\nCoordinates are the viewport's CSS pixels/u);
         expect(drag?.["description"]).toContain("Prefer browser_click on a ref");
         expect(wheel).toEqual({ name: "browser_mouse_wheel", description: "Scroll mouse wheel" });
+    });
+
+    it("say browser_evaluate waits as long as the page does, last", () => {
+        const [evaluate] = withSandboxNotes([{ name: "browser_evaluate", description: "Evaluate JavaScript expression on page or element" }]);
+        expect(evaluate?.["description"]).toMatch(/give any in-page wait \(a promise, a poll, a waitFor\) its own deadline\.$/u);
     });
 
     it("refuse a file:// navigation with the way to serve it, and nothing else", () => {

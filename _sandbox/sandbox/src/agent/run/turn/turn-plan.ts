@@ -1,3 +1,4 @@
+import type { PeerServers } from "@intentic/agent-context/capability-use";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
 import { builtInRole, RolePowersSchema } from "@intentic/sandbox-contract/schemas/roles";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
@@ -40,6 +41,7 @@ export type TurnExperimentStamps = Partial<
         | "coldTrimmed"
         | "toolHotSetArm"
         | "guidanceOnDemandArm"
+        | "guidanceOnDemandCohort"
         | "homeFresh"
     >
 >;
@@ -61,6 +63,10 @@ export type TurnPlan =
           // Held at the door for a spent allowance (spent-door.ts): its loop answers the refusal it is held on, nothing
           // went out, and so nothing is filed against the provider for it.
           readonly door?: true;
+          // The servers the turn mounted under a card's id (the owner's computers and their own browsers), which is how
+          // its calls to them are told apart from any other server's as its capability use is stamped (turn-metrics.ts).
+          // Absent on a turn held at the door, which makes no calls.
+          readonly peers?: PeerServers;
       });
 
 // The move as its row says it. A refusal carries the provider's own sentence for the row's details, and a spent allowance
@@ -105,6 +111,13 @@ const standingOf = (decision: TurnDecision, input: TurnInput): TurnStanding => {
         secrets: runtime.secrets,
     };
 };
+
+// Each computer rides the one `devices` server, but its calls are spelled under its card's id; an owner's browser is
+// mounted under its own (peers/peer-tools.ts).
+const peerServersOf = (granted: TurnDecision["granted"]): PeerServers => ({
+    devices: granted.filter((capability) => capability.kind === "device").map((capability) => capability.id),
+    ownBrowsers: granted.filter((capability) => capability.kind === "webext").map((capability) => capability.id),
+});
 
 // Facts, then a decision with no I/O, then the arm: dispatched through the adapter table composition wires rather than an
 // if/else chain, so the set of runtimes has one declaration and the picker's health probe sits beside the arm it predicts.
@@ -175,5 +188,11 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
         conversationId: decision.input.conversationId,
     });
     // Carried past the arm, so the two notes the route adds after planning face the same card and the same window.
-    return { ...guided, briefing: decision.briefing, ...opt("contextTrim", decision.contextTrim), experiments: decision.experiments };
+    return {
+        ...guided,
+        briefing: decision.briefing,
+        ...opt("contextTrim", decision.contextTrim),
+        experiments: decision.experiments,
+        peers: peerServersOf(decision.granted),
+    };
 };

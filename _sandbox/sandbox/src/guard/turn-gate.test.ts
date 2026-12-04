@@ -1,4 +1,5 @@
-import { vendorSubject } from "./command-guard.js";
+import { WORKSPACE_ROOT } from "@intentic/constants";
+import { consultWith, vendorSubject } from "./command-guard.js";
 import { createTurnGate, type TurnGateInput, turnIsGated } from "./turn-gate.js";
 import { conversationTainted } from "./turn-taint.js";
 import { parkedCards } from "../conversations/actor/parked-cards.js";
@@ -108,4 +109,19 @@ test("every rulebook value produces its own shape, from the declaration alone", 
     expect(await shapeOf("refuse-only")).toEqual({ parks: false, bornTainted: false });
     expect(await shapeOf("none")).toEqual({ parks: false, bornTainted: true });
     expect(await shapeOf(undefined)).toEqual({ parks: true, bornTainted: false });
+});
+
+test("every vendor runtime's gate refuses a walk of a shared root or a stash pop, whatever its rulebook", async () => {
+    for (const rulebook of ["hooks", "approval", "refuse-only"] as const) {
+        const { gate, release } = createTurnGate(turn({ rulebook, judging: "off" }));
+        for (const [command, said] of [
+            ["find / -maxdepth 6 -name SKILL.md", "walks the whole filesystem"],
+            ["git stash pop", "git diff HEAD > /tmp/<name>.patch"],
+        ] as const) {
+            const outcome = await consultWith(gate, command, SUBJECT, () => undefined, { cwd: WORKSPACE_ROOT });
+            expect(outcome.allow, `${rulebook}: ${command}`).toBe(false);
+            expect(outcome.allow === false ? outcome.reason : "").toContain(said);
+        }
+        release();
+    }
 });

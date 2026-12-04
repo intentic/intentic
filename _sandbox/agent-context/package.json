@@ -44,6 +44,17 @@
                 "default": "./dist/tool-calls.js"
             }
         },
+        "./capability-use": {
+            "types": "./dist/capability-use.d.ts",
+            "import": {
+                "@intentic/src": "./src/capability-use.ts",
+                "default": "./dist/capability-use.js"
+            },
+            "require": {
+                "@intentic/src": "./src/capability-use.ts",
+                "default": "./dist/capability-use.js"
+            }
+        },
         "./turn-metrics": {
             "types": "./dist/turn-metrics.d.ts",
             "import": {

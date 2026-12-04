@@ -4,6 +4,8 @@ import { sdk } from "../../../engines/claude-sdk.js";
 import { DEVICES_SERVER } from "../../../peers/peer-tools.js";
 import type { HostDeviceReach } from "../../../hosts/self-host.js";
 import { opt } from "../../../opt.js";
+import { claudeCodeRuntime } from "../../prompt/guidance/guidance-facts.js";
+import { devicesFull } from "../../prompt/guidance/guidance-reach.js";
 import { recordSdkToolSchemas } from "./sdk-tool-listing.js";
 
 // THE OWNER'S COMPUTERS, LOADED WHEN A TURN NEEDS THEM. The `devices` server (hosts/devices/devices-server.ts) lists ~46 tools,
@@ -13,6 +15,14 @@ import { recordSdkToolSchemas } from "./sdk-tool-listing.js";
 // tools are there for the rest of the turn. The Claude Agent SDK adds a server mid-session with Query.setMcpServers,
 // which is why this lives in the Claude harness only: the other runtimes (Codex, OpenCode, Cursor, ACP agents) are
 // handed their MCP servers when they start and keep mounting `devices` from the first request.
+//
+// THE ONE PLACE A CLAUDE TURN IS TOLD HOW TO WORK ON THEM (2026-12-04). The computers used to be described three times on
+// every request: the guidance paragraph, this tool's description, and each computer's own skill line in the skills list
+// (seven of them, ~2K characters, in every prompt of a sandbox with seven computers). A device tool was called in about
+// 28% of the turns that had one. So the description says only when to call it, the guidance points here, each skill line
+// names its computer, and this tool's ANSWER carries the whole paragraph (guidance-reach.ts devicesFull: each computer's
+// environments and shared paths, `devices copy`/`devices exec`/`gpu-run --on`, and that restarting THIS sandbox ends the
+// turn), paid only by the turns that reach for a computer.
 
 /** The server the loader rides on: `mcp__reach__devices`. */
 export const REACH_SERVER = "reach";
@@ -42,6 +52,14 @@ export const sessionHandle = (logsDir: string | undefined, conversationId: strin
 const sdkServersOf = (servers: Record<string, McpServerConfig>): Record<string, McpSdkServerConfigWithInstance> =>
     Object.fromEntries(Object.entries(servers).filter((entry): entry is [string, McpSdkServerConfigWithInstance] => entry[1].type === "sdk"));
 
+// What the loader answers once the tools are there: which computer is which, then the paragraph a turn needs to work on
+// them, written for this turn's runtime with the tools now loaded.
+const loadedText = (reach: HostDeviceReach | undefined, ids: readonly string[], deferredTools: boolean): string =>
+    `Connected computers:\n${reachLines(reach, ids).join("\n")}\n` +
+    `Each has a skill of its own name with its rules and OS notes: read it, and call \`describe\` once there, before your first ` +
+    `command on it. For "my machine" or "my PC" with several connected, pick by what the task needs and ask if unclear.\n\n${ 
+    devicesFull({ runtime: claudeCodeRuntime(deferredTools) }, { ids, ...reach, onDemand: false })}`;
+
 const reachLines = (reach: HostDeviceReach | undefined, ids: readonly string[]): string[] =>
     ids.map((id) => {
         const machine = reach?.machines?.find((candidate) => candidate.id === id);
@@ -58,7 +76,13 @@ export interface DevicesOnDemand {
  * Holds the `devices` server out of a Claude turn's starting servers and mounts the loader in its place; a turn with no
  * devices granted is handed back as it was.
  */
-export const devicesOnDemand = (remote: Record<string, McpServerConfig>, session: SessionHandle, reach: HostDeviceReach | undefined): DevicesOnDemand => {
+export const devicesOnDemand = (
+    remote: Record<string, McpServerConfig>,
+    session: SessionHandle,
+    reach: HostDeviceReach | undefined,
+    // Whether this turn's MCP schemas wait behind ToolSearch (TurnPolicy.toolSearch), which the answer's paragraph says.
+    deferredTools = true,
+): DevicesOnDemand => {
     const { [DEVICES_SERVER]: devices, ...rest } = remote;
     if (devices === undefined) {
         return { servers: remote };
@@ -88,9 +112,9 @@ export const devicesOnDemand = (remote: Record<string, McpServerConfig>, session
         tools: [
             sdk().tool(
                 "devices",
-                `The owner's connected computers (${ids.join(", ")}): lists them and loads their tools for the rest of this turn ` +
-                    `(run_command, read_file, write_file, screenshot, browser_*, android_*, list_sandboxes and the rest, as ` +
-                    `\`mcp__${DEVICES_SERVER}__<tool>\`, each taking \`device\`). Call it once before your first action on a computer.`,
+                `The owner's computers (${ids.join(", ")}). Call it once before your first action on one (a command, a file, its ` +
+                    `screen, a browser or phone on it, its sandboxes): it loads their \`mcp__${DEVICES_SERVER}__…\` tools for the rest ` +
+                    `of this turn and answers how to work there.`,
                 {},
                 async () => {
                     const failed = await load();
@@ -98,12 +122,7 @@ export const devicesOnDemand = (remote: Record<string, McpServerConfig>, session
                         content: [
                             {
                                 type: "text" as const,
-                                text:
-                                    failed ??
-                                    `Connected computers:\n${reachLines(reach, ids).join("\n")}\n` +
-                                        `Their tools are loaded as \`mcp__${DEVICES_SERVER}__<tool>\` with \`device\` naming the computer. Where ` +
-                                        `tools are deferred, load them with ToolSearch \`+mcp__${DEVICES_SERVER}__\`. Call describe once on a ` +
-                                        `computer before your first command there.`,
+                                text: failed ?? loadedText(reach, ids, deferredTools),
                             },
                         ],
                         ...opt("isError", failed === undefined ? undefined : true),

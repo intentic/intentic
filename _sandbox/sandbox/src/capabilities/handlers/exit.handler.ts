@@ -31,7 +31,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\
 
 const EXIT_SKILL = `---
 name: geo
-description: Make requests come out of another country. Use when a page, price, search result or API answer depends on where the request appears to come from, when the user asks to check something "as seen from" somewhere, or when a site is geo-blocked.
+description: Make requests come out of another country. Use when a page, price or API answer depends on where a request comes from, to check something "as seen from" somewhere, or past a geo-block.
 ---
 
 # Geo exits

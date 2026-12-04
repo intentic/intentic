@@ -31,9 +31,11 @@ import {
     stopBackgroundJob,
 } from "./jobs/background-jobs.js";
 import { followRun } from "./jobs/input-wait-follow.js";
+import { endedHint, endsAtPersonPrompt, stillRunningHint, type TerminalHandoff, terminalHandoff } from "../../terminal/terminal-handoff.js";
 import { writeRunFile } from "./jobs/run-files.js";
 import { opt } from "../../opt.js";
 import { turnRunOf } from "../../conversations/actor/conversation-holdings.js";
+import type { TurnHooks, TurnTools } from "../providers/agent-request.js";
 
 // Rewrites every Bash tool command through bin/tmux-run so it runs visibly in the `agent-<sdk session>` tmux session
 // the terminal panel attaches to; subagent Bash calls land in the same session as extra windows.
@@ -192,11 +194,46 @@ const WAITING_FOR_INPUT = /^--- waiting for input: (.+)$/mu;
 // type into a pane. Stopping goes through the `stop` tool (subagent-wait.ts), never TaskStop: such a job has only the
 // sandbox's id, which the CLI's TaskStop refuses before any hook can see it (taskStopHook below). The output named is the
 // job's own capture in its run dir, which lives until the job is collected, never the pane log tmux-run's own line names
-// (see tmux-run). What it printed so far is the call's own result, above the note.
-export const overrunNote = (job: BackgroundJob, waiting?: string, news = false): string =>
-    waiting === undefined
-        ? `That command is still running, now as background job ${job.id}.${news ? " Its progress (elapsed time and its new output) will be said into your turn by itself while it runs, so carry on with other work meanwhile." : ""} When you need its result, use the \`wait\` tool (target "${job.id}"), which returns when it exits with its exit code and output tail; do not poll its output with sleep, tail or cat, and do not re-run it beside the live one. To end it early, use the \`stop\` tool (target "${job.id}"); TaskStop does not know this id. Full output so far: ${jobOutputPath(job)}`
-        : `That command is waiting for input: ${waiting} is blocked reading its terminal and nothing has moved since, so it will sit there until something types into it, and nothing in your turn can. It is still running as background job ${job.id}: stop it with the \`stop\` tool (target "${job.id}"; TaskStop does not know this id), then run it so it cannot ask (a flag that answers for it such as --yes or --no-input, its answer piped in, or prompting turned off: npm_config_yes, GIT_TERMINAL_PROMPT=0). If only a person can answer (a password, a one-time code), hand them the terminal with request_help instead. A \`| tail\` or \`| head\` after it holds back the question itself until the command exits. Output so far: ${jobOutputPath(job)}`;
+// (see tmux-run). What it printed so far is the call's own result, above the note. The terminal hand-off is named only
+// where the turn holds it (`handoff`), and only for a call at a prompt: one the kernel says sits reading its terminal, or
+// one whose output ends at what reads like a person's prompt (`prompted`, terminal-handoff.ts).
+export const overrunNote = (
+    job: BackgroundJob,
+    waiting?: string,
+    news = false,
+    { handoff, prompted = false }: { readonly handoff?: TerminalHandoff | undefined; readonly prompted?: boolean } = {},
+): string => {
+    if (waiting !== undefined) {
+        const person = handoff === undefined ? "" : ` ${stillRunningHint(handoff, true)}`;
+        return `That command is waiting for input: ${waiting} is blocked reading its terminal and nothing has moved since, so it will sit there until something types into it, and nothing in your turn can. It is still running as background job ${job.id}: stop it with the \`stop\` tool (target "${job.id}"; TaskStop does not know this id), then run it so it cannot ask (a flag that answers for it such as --yes or --no-input, its answer piped in, or prompting turned off: npm_config_yes, GIT_TERMINAL_PROMPT=0).${person} A \`| tail\` or \`| head\` after it holds back the question itself until the command exits. Output so far: ${jobOutputPath(job)}`;
+    }
+    const person = handoff === undefined || !prompted ? "" : ` ${stillRunningHint(handoff, false)}`;
+    return `That command is still running, now as background job ${job.id}.${news ? " Its progress (elapsed time and its new output) will be said into your turn by itself while it runs, so carry on with other work meanwhile." : ""} When you need its result, use the \`wait\` tool (target "${job.id}"), which returns when it exits with its exit code and output tail; do not poll its output with sleep, tail or cat, and do not re-run it beside the live one. To end it early, use the \`stop\` tool (target "${job.id}"); TaskStop does not know this id.${person} Full output so far: ${jobOutputPath(job)}`;
+};
+
+/**
+ * A turn's job seed told how its tool list names the terminal hand-off, where its `terminal` server is mounted
+ * (terminal-help.ts): the Claude Code loop's own, or the door's for every other loop. `toolPrefix` is OpenCode's spelling.
+ * The seed as it came where the server is not mounted or there is no seed.
+ */
+export const withTerminalHandoff = (
+    jobs: BackgroundJobSeed | undefined,
+    mounted: boolean,
+    deferred: boolean,
+    toolPrefix?: string,
+): BackgroundJobSeed | undefined => (jobs === undefined || !mounted ? jobs : { ...jobs, handoff: terminalHandoff(toolPrefix, deferred) });
+
+// The name the door mounts its terminal hand-off under (runtimes/daemon-tools/daemon-servers.ts terminalServer).
+const DOOR_TERMINAL_SERVER = "terminal";
+
+/** A door loop's job seed (Codex, Pi, OpenCode): told of the hand-off where the door mounted it, as that loop spells it. */
+export const doorJobSeed = (request: { readonly hooks: Pick<TurnHooks, "backgroundJobs">; readonly tools: Pick<TurnTools, "remote" | "mcpToolPrefix"> }): BackgroundJobSeed | undefined =>
+    withTerminalHandoff(
+        request.hooks.backgroundJobs,
+        (request.tools.remote ?? []).some((tool) => tool.name === DOOR_TERMINAL_SERVER),
+        false,
+        request.tools.mcpToolPrefix,
+    );
 
 // A foreground call on its way to the pane, kept until its result shows whether it came back early.
 export interface ForegroundCall {
@@ -258,7 +295,8 @@ const waitingOf = (call: ForegroundCall, result: string | undefined): string | u
 
 /**
  * A foreground call that came back, settled: one that came back early becomes a job the agent waits on
- * (fileOverrunCommand), with its card row and the note the agent reads; every other one is let go and answers undefined.
+ * (fileOverrunCommand), with its card row and the note the agent reads; every other one is let go and answers undefined,
+ * but for one that ended at a prompt only a person can answer, which is told how to hand it over (terminal-handoff.ts).
  * `result` is what the call returned, where the caller saw it; undefined reads the run's own dir alone, which tmux-run
  * removes once the command finished, so a dir with a started command and no status is one still running. Every runtime
  * whose shell goes through the pane settles its calls here: the Claude loop's hook below, a judged shell's line
@@ -270,7 +308,9 @@ export const settleForeground = (jobs: BackgroundJobSeed, call: ForegroundCall, 
     const waiting = job === undefined ? undefined : waitingOf(call, result);
     call.unfollow();
     if (job === undefined) {
-        return undefined;
+        // A call that ended at once at a prompt only a person can answer: its stdin was empty (agentScript), so it read
+        // nothing and gave up. Read only where its result passed here; a finished run's dir is gone with it.
+        return jobs.handoff !== undefined && result !== undefined && endsAtPersonPrompt(result) ? endedHint(jobs.handoff) : undefined;
     }
     turnRunOf(jobs.conversations, job.conversationId)?.note({
         role: "notice",
@@ -280,7 +320,10 @@ export const settleForeground = (jobs: BackgroundJobSeed, call: ForegroundCall, 
     // A job at a prompt only waits to be stopped: nothing new would ever be said of it.
     const news = waiting === undefined ? jobs.news : undefined;
     news?.(job);
-    return overrunNote(job, waiting, news !== undefined);
+    // Read off the result the call returned; where none passed here (OpenCode's shell), only the kernel's word that it
+    // sits reading its terminal names the hand-off.
+    const prompted = waiting === undefined && result !== undefined && endsAtPersonPrompt(result);
+    return overrunNote(job, waiting, news !== undefined, { handoff: jobs.handoff, prompted });
 };
 
 // Every string a runtime's own result object carries, in order.

@@ -55,9 +55,8 @@ const ASK_DESCRIPTION =
     "sliders, fill a short form, select or rank rows of a table, mark up a layout. The page is drawn as a card and this call " +
     "waits; the page calls `window.intentic.submit(value)` with any JSON when the user is done (from a button they press), and " +
     "that value is what you get back. Make the submit control obvious and the value self-describing (names, not indexes). " +
-    "The page is written exactly as for show_page (its rules, theme variables and `check` apply here too), and a button press " +
-    "is the only thing that sends. The user may dismiss the card instead, and then you get no value: carry on with sensible " +
-    "defaults and say what you assumed. For plain multiple choice, AskUserQuestion is cheaper.";
+    "The page is written exactly as for show_page, its rules, theme variables and `check` included. A dismissed card " +
+    "answers no value: carry on with sensible defaults and say what you assumed. For plain multiple choice, AskUserQuestion is cheaper.";
 
 const pageShape = {
     title: z.string().min(1).max(PAGE_TITLE_MAX).describe("A short name for the page."),

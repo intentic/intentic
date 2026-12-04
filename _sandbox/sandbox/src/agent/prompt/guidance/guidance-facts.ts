@@ -123,6 +123,15 @@ export interface GuidanceFacts {
 // references/ beside it that the guidance points a turn at.
 export const PRODUCT_GUIDE_DIR = "/root/.claude/skills/intentic";
 
+// One of the guide's references, in backticks, as a pointer under the on-demand arm names it.
+export const productReference = (file: string): string => `\`${PRODUCT_GUIDE_DIR}/references/${file}\``;
+
+// The reference every capability's pointer sends a turn to, but the daemon's records (diagnostics.md).
+export const SANDBOX_TOOLS_REFERENCE = productReference("sandbox-tools.md");
+
+// Where a server's tools wait behind ToolSearch, the query that loads them, inside a parenthesis the line already opens.
+export const hint = ({ runtime }: Pick<GuidanceFacts, "runtime">, query: string): string => (runtime.deferredTools ? `; ToolSearch \`${query}\`` : "");
+
 // One MCP tool as this turn's tool list spells it, in backticks.
 export const toolName = ({ runtime }: Pick<GuidanceFacts, "runtime">, server: string, name: string): string =>
     runtime.toolPrefix === undefined ? `\`mcp__${server}__${name}\`` : `\`${runtime.toolPrefix}${server}_${name}\``;
@@ -132,9 +141,9 @@ export const serverPrefix = ({ runtime }: Pick<GuidanceFacts, "runtime">, server
     runtime.toolPrefix === undefined ? `\`mcp__${server}__\`` : `\`${runtime.toolPrefix}${server}_\``;
 
 // How a server's tools are reached before the first call: loaded with ToolSearch where schemas are deferred, already in
-// the tool list everywhere else. `hint` is the ToolSearch query; the sentence opens with a space.
-export const loadedWith = ({ runtime }: Pick<GuidanceFacts, "runtime">, what: string, hint: string): string =>
-    runtime.deferredTools ? ` Load ${what} with ToolSearch (\`${hint}\`).` : ``;
+// the tool list everywhere else. `query` is the ToolSearch query; the sentence opens with a space.
+export const loadedWith = ({ runtime }: Pick<GuidanceFacts, "runtime">, what: string, query: string): string =>
+    runtime.deferredTools ? ` Load ${what} with ToolSearch (\`${query}\`).` : ``;
 
 // One server's tools named as this runtime spells them, each in full: a weak model matches names, not patterns.
 export const toolsOf = (facts: Pick<GuidanceFacts, "runtime">, server: string, names: readonly string[]): string =>

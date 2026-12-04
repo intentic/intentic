@@ -30,8 +30,13 @@ const STABLE_PROMPT_DESIGN: Design<UsageTurn> = { ...MECHANISMS.stablePrompt, ar
 const COLD_TRIM_DESIGN: Design<UsageTurn> = { ...MECHANISMS.coldTrim, arm: (turn) => turn.coldTrimArm, cohort: () => undefined };
 // No revisions yet: the hot set is one table (engines/tool-loading.ts), and a change to it starts a cohort here.
 const HOT_SET_DESIGN: Design<UsageTurn> = { ...MECHANISMS.hotSet, arm: (turn) => turn.toolHotSetArm, cohort: () => undefined };
-// No revisions yet: the moved paragraphs are one list (prompt/guidance.ts), and a change to it starts a cohort here.
-const ON_DEMAND_DESIGN: Design<UsageTurn> = { ...MECHANISMS.guidanceOnDemand, arm: (turn) => turn.guidanceOnDemandArm, cohort: () => undefined };
+// Cohorted by revision of the moved paragraphs (decide/experiments.ts GUIDANCE_ON_DEMAND_REVISION): the current list is
+// read apart from the shorter one before it, whose answers stand in while it is early.
+const ON_DEMAND_DESIGN: Design<UsageTurn> = {
+    ...MECHANISMS.guidanceOnDemand,
+    arm: (turn) => turn.guidanceOnDemandArm,
+    cohort: (turn) => turn.guidanceOnDemandCohort,
+};
 
 const measurable = (turn: UsageTurn): boolean => turn.outcome !== "error" && turn.outcome !== "cancelled";
 

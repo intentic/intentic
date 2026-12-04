@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { RpcMessage } from "../../agent/tools/turn-mounts.js";
+import { WORKSPACE_ROOT } from "@intentic/constants";
 import type { McpToolSchema } from "./browser-router.js";
+import { browserOutputDir } from "../cast/browser-artifacts.js";
 
 // What the sandbox's browsers are, said in the tool descriptions a model reads before it calls them, where upstream's
 // own words describe a browser on a developer's desk. Each note answers a mistake agents kept making (2026-11-03 audit
@@ -38,6 +40,14 @@ const SCREENSHOT_NOTE =
     "`annotate: true` numbers every visible interactive element on the picture and lists each number's role, name, ref " +
     "and centre.";
 
+// Where a screenshot lands (browser-artifacts.ts places every file a browser tool writes), said where it is taken rather
+// than in every turn's prompt (2026-12-04).
+const SAVED_NOTE = `It is saved under ${browserOutputDir(WORKSPACE_ROOT)}/ (a \`filename\` outside it keeps only its name there).`;
+
+// A page function's promise is awaited as long as it takes: an in-page wait with no deadline of its own holds the call.
+// Said last in the description, where a hint moves behaviour most, and no longer in every turn's prompt (2026-12-04).
+const EVALUATE_NOTE = "It waits as long as the page's function does: give any in-page wait (a promise, a poll, a waitFor) its own deadline.";
+
 const COORDINATES_NOTE =
     "Coordinates are the viewport's CSS pixels, top-left 0,0: read them off browser_take_screenshot (default scale) or " +
     "a browser_snapshot `[box=x,y,width,height]`. Prefer browser_click on a ref when the element is in the snapshot; " +
@@ -45,8 +55,9 @@ const COORDINATES_NOTE =
 
 const NOTES = new Map<string, string>([
     ["browser_navigate", `${NAVIGATE_NOTE} ${SOFTWARE_NOTE}`],
-    ["browser_take_screenshot", `${SCREENSHOT_NOTE} ${SOFTWARE_NOTE}`],
-    ["browser_evaluate", SOFTWARE_NOTE],
+    // Acting on the picture last: it is the hint that changes what a model does next.
+    ["browser_take_screenshot", `${SOFTWARE_NOTE} ${SAVED_NOTE} ${SCREENSHOT_NOTE}`],
+    ["browser_evaluate", `${SOFTWARE_NOTE} ${EVALUATE_NOTE}`],
     ["browser_run_code_unsafe", RUN_CODE_NOTE],
     ["browser_mouse_click_xy", COORDINATES_NOTE],
     ["browser_mouse_move_xy", COORDINATES_NOTE],

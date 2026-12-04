@@ -28,7 +28,7 @@ import { openCodeBackendLabel, type OpenCodeLease, type OpenCodeService } from "
 import { OPENCODE_AGENTS } from "./opencode-config.js";
 import { sessionRulesOf } from "./allowlist/opencode-session-rules.js";
 import { type ShellRoute, shellPaneOf, shellRouteOf } from "./shell/opencode-shell.js";
-import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
+import { doorJobSeed, tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import type { ApprovalVerdict, PermissionAsk, SessionJudge, SessionJudges } from "./opencode-permissions.js";
 import { isToolEvent, sessionNotice, sessionOf, stepTokens, tokensOf, toolCards, type TurnView, unreportedTokens } from "./opencode-frames.js";
 import { errorDetail, executionErrorFrame, type FailureTarget, isModelInvalid } from "./opencode-failures.js";
@@ -1047,7 +1047,7 @@ const shellOf = (request: AgentRequest, env: Readonly<Record<string, string>> | 
             ...opt("secrets", request.tools.secrets),
             ...opt("pane", pane),
             // A command the pane returned still running becomes a job the agent waits on, as a Claude Code turn's does.
-            jobs: request.hooks.backgroundJobs,
+            jobs: doorJobSeed(request),
             surfaced: () => {
                 if (pane !== undefined && !shown.has(pane.session)) {
                     shown.add(pane.session);

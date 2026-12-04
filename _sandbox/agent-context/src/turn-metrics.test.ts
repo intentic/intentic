@@ -113,3 +113,86 @@ test("each ToolSearch call of the turn's own agent counts as one lookup", () => 
     metrics.call(call("Bash", { target: "rg ToolSearch" }));
     expect(metrics.reading([]).toolLookups).toBe(2);
 });
+
+// The on-demand guidance is judged on what a turn did with a rarely used capability, so each family's calls, failures
+// and the lookups it took before one worked are read off the same calls, in order.
+describe("capability use", () => {
+    const own = (name: string, id: string, over: { target?: string; server?: string } = {}): ToolCallFacts => ({
+        name,
+        category: toolCategoryOf(name),
+        id,
+        ...over,
+    });
+    const PEERS = { devices: ["rog", "omen"], ownBrowsers: ["chrome"] };
+
+    test("lookups count until the family's first call that worked, and a failure counts once", () => {
+        const metrics = createTurnMetrics(ROOT);
+        metrics.call(own("ToolSearch", "l1", { target: "+browser" }));
+        metrics.call(own("Browser navigate", "n1", { server: "web" }));
+        metrics.failed("n1");
+        metrics.failed("n1");
+        metrics.call(own("ToolSearch", "l2", { target: "select:mcp__web__browser_navigate,mcp__web__browser_snapshot" }));
+        metrics.call(own("Browser navigate", "n2", { server: "web" }));
+        metrics.completed("n2");
+        // Past the first success: a lookup now is not what finding the browser cost.
+        metrics.call(own("ToolSearch", "l3", { target: "+mcp__web__" }));
+        metrics.call(own("Browser snapshot", "s1", { server: "web" }));
+        metrics.completed("s1");
+        // Attaching to an app goes through the same server and is its own family.
+        metrics.call(own("Browser connect", "c1", { server: "web" }));
+        metrics.completed("c1");
+
+        expect(metrics.reading([]).capabilityUse).toStrictEqual({
+            webBrowser: { calls: 3, failedCalls: 1, lookups: 2 },
+            appAttach: { calls: 1, failedCalls: 0, lookups: 0 },
+        });
+        expect(metrics.reading([]).toolLookups).toBe(3);
+    });
+
+    test("the owner's computers through the loader, the devices server, a computer's name and the commands", () => {
+        const metrics = createTurnMetrics(ROOT);
+        metrics.call(own("mcp__reach__devices", "r1"));
+        metrics.completed("r1");
+        // The loader mounted the tools; searching for them after it is still the price of finding them.
+        metrics.call(own("ToolSearch", "l1", { target: "+mcp__devices__" }));
+        // A devices call is spelled under the computer it went to (deviceSpelledName).
+        metrics.call(own("mcp__rog__run_command", "d1", { server: "rog", target: "ls" }));
+        metrics.completed("d1");
+        metrics.call(own("Bash", "b1", { target: "cd /work && devices exec omen -- pnpm test" }));
+        metrics.failed("b1");
+        metrics.call(own("Bash", "b2", { target: "gpu-run --on rog python train.py" }));
+        metrics.call(own("Bash", "b3", { target: "host-audio record rog:output -o out.wav" }));
+        metrics.call(own("Bash", "b4", { target: "host-camera snap rog:default -o shot.jpg" }));
+        // Searching the tree for a command's name is not a use of it.
+        metrics.call(own("Bash", "b5", { target: 'rg "host-audio|devices exec" src' }));
+        metrics.call(own("snapshot", "c1", { server: "camera" }));
+
+        expect(metrics.reading([], PEERS).capabilityUse).toStrictEqual({
+            devices: { calls: 4, failedCalls: 1, lookups: 1 },
+            audio: { calls: 1, failedCalls: 0, lookups: 0 },
+            camera: { calls: 2, failedCalls: 0, lookups: 0 },
+        });
+    });
+
+    test("a server named by a card is placed only by the turn's peers", () => {
+        const metrics = createTurnMetrics(ROOT);
+        metrics.call(own("ToolSearch", "l1", { target: "+mcp__chrome__" }));
+        metrics.call(own("mcp__chrome__open", "o1", { server: "chrome" }));
+        metrics.completed("o1");
+
+        expect(metrics.reading([], PEERS).capabilityUse).toStrictEqual({ ownBrowser: { calls: 1, failedCalls: 0, lookups: 1 } });
+        // Without them `chrome` is any server, like a connector's.
+        expect(metrics.reading([]).capabilityUse).toBeUndefined();
+    });
+
+    test("a turn that reached for no capability carries no reading, and a subagent's use is its own", () => {
+        const metrics = createTurnMetrics(ROOT);
+        metrics.call(own("ToolSearch", "l1", { target: "select:TaskCreate,TaskUpdate" }));
+        metrics.call(own("mcp__subagents__wait", "w1", { server: "subagents" }));
+        metrics.call({ ...own("Browser navigate", "sub-nav", { server: "web" }), subagent: true });
+        metrics.failed("sub-nav");
+        metrics.call(own("Bash", "b1", { target: "pnpm test" }));
+
+        expect(metrics.reading([], PEERS)).not.toHaveProperty("capabilityUse");
+    });
+});

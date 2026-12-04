@@ -74,7 +74,7 @@ import { throttleAsOutage } from "./frames/limits/limit-cause.js";
 import { createTurnFrames, type TurnFrames } from "./frames/frame-reducers.js";
 import { endedAfterStop } from "./frames/stop-grace.js";
 import { performSettlement } from "./settle/settle-turn.js";
-import { settleProvenTurn } from "./settle/turn-settlement.js";
+import { plannedOf, settleProvenTurn } from "./settle/turn-settlement.js";
 import {
     conversationIdentity,
     mainTreePlacement,
@@ -1016,7 +1016,7 @@ async function* runPreparedTurn(
             isolated: worktree !== undefined,
             spawnedChild: spawned,
             isolation,
-            experiments: plan.experiments,
+            ...plannedOf(plan),
             startedAt,
         });
         withGitCallerPart("turn.settle", () => performSettlement(services, settlement, { record, flush: sniffer.flush, ...opt("reach", reach?.framed) }));

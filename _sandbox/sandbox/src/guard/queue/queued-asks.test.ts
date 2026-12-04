@@ -146,9 +146,10 @@ test("words the agent reads: queued as a need, nothing ran, not to retry or go a
     expect(queuedWords("this turn took in outside content (a fetched web page)", words, "need-q1")).toBe(
         'Queued for the owner: this turn took in outside content (a fetched web page), so running this on "rog" waits for their yes. ' +
             "It has not run yet. It waits for them as a need (need-q1) with no time limit, and this turn may end while it does: if they " +
-            "allow it, this conversation is woken to make this exact call again, and it goes through then. Do not retry it now, and do not " +
+            "allow it, this conversation is woken to make this exact call again, and it goes through then, once. Do not retry it now, and do not " +
             "run a different command to do the same thing. Nothing is broken and nothing refused it, so do not report it as refused or " +
-            "blocked: carry on with the rest of your work or end your turn, and say in your summary what waits for the owner.",
+            "blocked: carry on with the rest of your work or end your turn, and say in your summary what waits for the owner. Only the owner " +
+            "changes what their guardrails queue, on Sandbox ▸ Guardrails; `guardrails` prints them.",
     );
     expect(queuedWake(words, { decision: "approved" })).toBe(
         'The owner allowed running this on "rog", which the owner\'s guardrails had queued for them. It has not run yet:\n\n' +

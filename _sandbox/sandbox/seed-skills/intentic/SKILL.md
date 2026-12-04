@@ -1,6 +1,6 @@
 ---
 name: intentic
-description: What Intentic is and how this sandbox works. Load it BEFORE answering any question about the product (a panel, setting or card; connecting, configuring, extending or debugging the sandbox), before saying Intentic cannot do something, and whenever the sandbox misbehaves (a failed turn, a broken editor).
+description: What Intentic is and how this sandbox works. Load it BEFORE answering about the product (a panel, setting or card), before saying it cannot do something, and when the sandbox misbehaves.
 ---
 
 # Intentic: the product you are running inside
@@ -101,7 +101,7 @@ with no restart (`references/instructions-and-settings.md`).
 | work done in ANOTHER of the owner's sandboxes, with its credentials, repos or devices | `links` skill: `mcp__<name>__delegate`, followed with `wait`; it lands over there, on that owner's terms. No link yet: `capabilities request link --why …`. In a sandbox the person you work for is in, no link is needed: `delegate(to, task)` or `agents delegate --to <sandbox>` runs it there as them |
 | a post (X, Reddit, Discord, YouTube…) or an outward-facing action prepared rather than done | `approvals` skill: one JSON file per item in `.intentic/config/approvals/` |
 | to act as one of the sandbox's signed-in accounts on a site | `mcp__accounts__roster`, then `ToolSearch` `+mcp__browser__`; the account's own skill holds the site's cheatsheet |
-| to drive the sandbox's own browsers (`web`, the accounts' `browser`), its desktop or an Electron app, or to hand a prompt only a person can answer to the owner | `references/sandbox-tools.md` |
+| to drive the sandbox's own browsers (`web`, the accounts' `browser`), its desktop or an Electron app, to hand a prompt only a person can answer to the owner, or to work on the owner's own computers, browser, sound or cameras | `references/sandbox-tools.md` |
 | a build, test or project script that waits, is slow, or was killed for memory; `-j`, `nice`, `flock` or load checks by hand; a script of a project that must run one at a time or alone; a benchmark or other timing run | the heavy-command queue already takes turns across conversations: read its `[queue-run]`, `[heavy]`, `[memory-room]` lines; a project declares its own heavy scripts in `<repo>/.intentic/heavy.json`; time with `quiet -- <command>` (`references/heavy-commands.md`) |
 | to wait on a CI run, a deploy, anything outside this sandbox | `mcp__watch__start` with a cheap check command, then end the turn. It lasts a day at most: longer is the next row |
 | to be told, or to pick this conversation back up, when something happens out in the world (a version ships, a repository releases, a page changes), or any recurring or event-triggered task | a watch the owner approves on a card: `automations propose <id> --watch <kind> --with <key>=<value>…\|--url …\|--guard '<cmd>' --prompt "…" --why "…"` (`automations kinds` lists the kinds); for something arriving through a connection (new Gmail, a Slack or Discord message, a CI run), a listener instead: `automations propose <id> --on <provider> [--event …] [--from …] --model … --prompt "…" --why "…"`, `automations sources` names them. Never write `automations.json` yourself, and never tell the owner to create one by hand. Flags and targets: `references/automations-and-extensions.md` |

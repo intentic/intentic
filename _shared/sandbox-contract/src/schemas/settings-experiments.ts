@@ -71,7 +71,7 @@ export const claudeExperimentSettings = {
         .boolean()
         .default(true)
         .describe(
-            "Say the agent's rarely needed capabilities (its browsers, the desktop, an Electron app, the sandbox's own records, handing you a terminal prompt) in one line each, and have it read the full instructions from the intentic skill when it uses one. Applies to the Claude Code loop.",
+            "Say the agent's rarely needed capabilities (its browsers, the desktop, an Electron app, the sandbox's own records, handing you a terminal prompt, your computers, your own browser, their sound and cameras) in one line each, and have it read the full instructions from the intentic skill when it uses one. Applies to the Claude Code loop.",
         ),
     guidanceOnDemandHoldout: z
         .number()

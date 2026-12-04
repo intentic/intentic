@@ -465,6 +465,8 @@ flowchart LR
   the owner's own `.intentic/config/safety.md` and then the lines a person allowed with a card's Always
   (`roles/owner-grants.ts`). Those lines live on the auth root, which a turn cannot write. They are listed under
   Sandbox-wide permissions on Access ▸ Allowed and are never shipped in a definition export.
+  Before anything is asked, the gate refuses outright a walk of `/`, `/history` or a home and a `git stash` that
+  changes the shared stash (`safety/shared-sandbox-refusals.ts`): both cost the other conversations, not the one asking.
   For a command holding a secret reference, `secrets/secret-judge-facts.ts` tells the judge what the text cannot:
   that the reference is replaced by its value before the command runs, and for each named secret whether it exists,
   its host guard and hosts, and whether it needs a named approver, never the value or who approves. A verdict is

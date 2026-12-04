@@ -5,7 +5,7 @@
 import type { BrowserConfig, IdentityConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 
 // How many roster ids show before collapsing to a count; shared with account-skills.ts's tail.
-const ROSTER_IDS_IN_DESCRIPTION = 4;
+const ROSTER_IDS_IN_DESCRIPTION = 2;
 export const rosterSummary = (ids: readonly string[]): string =>
     ids.length <= ROSTER_IDS_IN_DESCRIPTION
         ? ids.join(", ")
@@ -113,7 +113,7 @@ export const identitiesSkill = (identities: readonly { readonly id: string; read
     const anyOpen = identities.some((identity) => identity.config.openAccounts === "on");
     return `---
 name: identities
-description: The sandbox's online identities (${rosterSummary(ids)}), the e-mail addresses it acts as on the web, each with a signed-in browser its accounts share. Use to act as one of them, read its webmail, or connect platform accounts through it; the roster inside lists every id and address.
+description: The sandbox's identities (${rosterSummary(ids)}), the e-mail addresses it acts as on the web. Use to act as one in its browser, read its webmail, or connect accounts through it.
 ---
 
 # Identities: the someones this sandbox is online as

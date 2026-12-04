@@ -78,13 +78,19 @@ export const callWords = (call: QueuedCall): CallWords => {
     }
 };
 
-/** What a queued call answers, at once and each time the same call comes again while its need waits. Pure. */
+/**
+ * What a queued call answers, at once and each time the same call comes again while its need waits. Pure. It is the whole
+ * of what a turn is told about a queued call (2026-12-04): the system prompt's paragraph on it (guidance.ts QUEUED) reached
+ * every turn while a queued call came in a handful, so what it said (the yes runs it once, who changes the guardrails and
+ * where to read them) is said here, where it is read at the moment it applies.
+ */
 export const queuedWords = (because: string, words: CallWords, need: string | undefined): string =>
     `Queued for the owner: ${because}, so ${words.doing} waits for their yes. ${words.notYet}. ` +
     `It waits for them as a need${need === undefined ? "" : ` (${need})`} with no time limit, and this turn may end while it does: ` +
-    `if they allow it, this conversation is woken to make this exact call again, and it goes through then. ` +
+    `if they allow it, this conversation is woken to make this exact call again, and it goes through then, once. ` +
     `Do not retry it now, and do not ${words.another}. Nothing is broken and nothing refused it, so do not report it as refused or blocked: ` +
-    `carry on with the rest of your work or end your turn, and say in your summary what waits for the owner.`;
+    `carry on with the rest of your work or end your turn, and say in your summary what waits for the owner. ` +
+    `Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; \`guardrails\` prints them.`;
 
 /** What the same call answers once the owner declined its need: their note, where they gave one, and what a no forbids. Pure. */
 export const declinedWords = (words: CallWords, note: string | undefined): string =>

@@ -1,6 +1,6 @@
 ---
 name: webq
-description: Web pages as token-budgeted markdown via the `webq` CLI: one call fetches and renders a URL, prunes the chrome, prints what fits your budget and saves the whole page. Use for docs pages, crawling a docs site into files, query-focused extraction, and any page WebFetch returns empty. Not for pages behind a sign-in.
+description: Fetch a web page as token-budgeted markdown with the `webq` CLI, saving the whole page. Use for docs pages, crawling a docs site, query-focused extraction, or a page WebFetch returns empty.
 ---
 
 # webq: the web as markdown, sized for context

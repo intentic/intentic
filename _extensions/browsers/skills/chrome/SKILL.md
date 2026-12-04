@@ -1,6 +1,6 @@
 ---
 name: chrome
-description: Use "${id}", the user's OWN signed-in browser, on the sites they allow: for what needs THEIR session and no sandbox account covers (work SSO, a passkey, a bank, a datacentre-blocked site, their own ChatGPT), or when they say "my browser". Not for a site with its own skill (X, Reddit…), not unattended.
+description: The user's OWN signed-in browser "${id}", on sites they allow. Use when a task needs THEIR session (work SSO, a passkey, a bank, a blocked site) or they say "my browser"; not unattended.
 ---
 
 ${tools}

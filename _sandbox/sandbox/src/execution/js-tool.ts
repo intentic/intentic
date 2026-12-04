@@ -42,8 +42,7 @@ export const formatJsResult = (result: JsRunResult, timeoutSeconds: number): str
 // Exported for the tests that pin its honesty: what a scoped plan promises must be what js-runtime enforces.
 export const jsToolDescription = (plan: JsExecutionPlan): string =>
     `Run a JavaScript program in the workspace: the code execution mode, a peer of the shell. ` +
-    `The script is an ES module (top-level \`await\` works) run on Node 24: \`fetch\` and every \`node:\` builtin are there, ` +
-    `and imports resolve against the workspace's own node_modules where they exist. ` +
+    `An ES module (top-level \`await\`) on Node 24, with \`fetch\`, every \`node:\` builtin and the workspace's own node_modules. ` +
     `Prefer it over shell one-liners for logic: reading and transforming files, calling HTTP APIs, anything you would ` +
     `otherwise assemble from grep/curl/jq pipes. ${
         plan.readRoots.length === 0
@@ -56,9 +55,8 @@ export const jsToolDescription = (plan: JsExecutionPlan): string =>
         plan.allowSpawn
             ? "Starting other programs (child_process) works. "
             : "Starting other programs is refused by the runtime, this session has no shell, and a script is not a way around that; if the task needs one, say so. "
-    }A \`{{secret:name}}\` reference in the script is resolved to the stored value on the way into the process, so carry ` +
-    `credentials as references, never pasted values. ` +
-    `stdout and stderr come back tail-capped with the exit status; the process is killed at the timeout.`;
+    }A \`{{secret:name}}\` reference in the script resolves on the way in, so carry credentials as references, never pasted ` +
+    `values. Answers stdout and stderr, tail-capped, with the exit status.`;
 
 // `loading` says which tools ride every request (engines/tool-loading.ts); `run` does under either.
 export const jsExecutionServer = (deps: JsToolDeps, loading?: ToolLoading): McpSdkServerConfigWithInstance =>

@@ -1,6 +1,6 @@
 ---
 name: npm
-description: Publish and manage packages on the npm registry (npmjs.com), publish, dist-tags, deprecate, owners, download stats, private installs. Use when the user asks to publish, release or manage an npm package, or to inspect the registry.
+description: Publish and manage npm packages: dist-tags, deprecations, owners, download stats, private installs. Use when the user asks to publish, release or manage an npm package, or to inspect the registry.
 ---
 
 # npm (connected)

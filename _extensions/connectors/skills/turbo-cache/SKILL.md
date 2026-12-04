@@ -1,6 +1,6 @@
 ---
 name: turbo-cache
-description: Run turbo against the connected Turborepo remote cache, so a typecheck, build or test replays what CI already computed and hands CI what this sandbox checked. Use when running turbo tasks in a repository whose CI shares this cache, or when the user asks about the shared turbo cache.
+description: Run turbo against the connected Turborepo remote cache, replaying what CI computed. Use when running turbo tasks in a repo whose CI shares this cache, or when asked about that cache.
 ---
 
 # Turbo cache (connected)

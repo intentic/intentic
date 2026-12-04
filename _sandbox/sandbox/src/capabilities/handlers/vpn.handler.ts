@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\
 // Agent drives VPNs through the `vpn` CLI, never the clients directly, so agent and UI state can't drift apart.
 const VPN_SKILL = `---
 name: vpn
-description: Inspect, connect and disconnect this sandbox's VPN tunnels. Use when the user asks about VPN status, asks to connect or disconnect a VPN, or when a private/internal host, git remote or API is only reachable through a VPN.
+description: Inspect, connect and disconnect this sandbox's VPN tunnels. Use when asked about a VPN, or when a private host, git remote or API is only reachable through one.
 ---
 
 # VPN tunnels

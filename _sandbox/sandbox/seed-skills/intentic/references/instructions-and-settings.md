@@ -111,11 +111,12 @@ does. `toolHotSetHoldout` (half by default) loads every Intentic tool up front f
 Tools page compares prompt size per request, ToolSearch lookups per turn and failed calls on both sides.
 
 `guidanceOnDemand` (on by default) says the capabilities most turns never touch (the browsers, an Electron app driven
-through them, the sandbox's desktop, the daemon's own records, handing the owner a terminal prompt) in one line each
-in the instructions, naming the tools and pointing at the reference of this skill that holds the rest
-(`sandbox-tools.md`, `diagnostics.md`). It applies to the Claude Code loop. `guidanceOnDemandHoldout` (half by default)
-tells them in full for that share of conversations; the Tools page compares prompt size per request, steps before the
-file a turn edited, and failed calls on both sides.
+through them, the sandbox's desktop, the daemon's own records, handing the owner a terminal prompt, and since
+2026-12-04 the owner's computers, their own browser, sound and cameras) in one line each in the instructions, naming
+the tools and pointing at the reference of this skill that holds the rest (`sandbox-tools.md`, `diagnostics.md`). It
+applies to the Claude Code loop. `guidanceOnDemandHoldout` (half by default) tells them in full for that share of
+conversations; the Tools page compares prompt size per request and, over conversations that used one of those
+capabilities, its calls, failed calls and tool lookups on both sides.
 
 A conversation another one spawned is told only what applies to a turn nobody reads along with: its questions go to
 the conversation that spawned it, and the lines about a person at the composer (the question card's, "nobody is

@@ -1,6 +1,6 @@
 ---
 name: slack
-description: Read, post, react and search in the connected Slack workspace via the Slack Web API, and help the user finish app setup. Use when the user asks to send a Slack message, list channels or users, read a thread, react to a message, or connect/install the Slack app.
+description: Read, post, react and search in the connected Slack workspace, and finish the app's setup. Use when the user asks to send a Slack message, list channels or users, read a thread, or install the app.
 ---
 
 # Slack (connected)

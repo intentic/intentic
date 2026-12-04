@@ -73,7 +73,7 @@ document's own path, kept current as files change:
 
 export const fileqSkill = ({ host }: FileqSkillHost): string => `---
 name: fileq
-description: Read binary files (docx, xlsx, pptx, pdf, odt, epub, ipynb, images, audio, archives, V8 profiles) as budgeted markdown with \`fileq\`, search documents' text cited by page, size up csv, json or logs too big to cat, and check and render a docx, pptx, xlsx or pdf you made. Use instead of guessing from a filename, ad-hoc converters, or delivering it unseen.
+description: Read binary files (docx, xlsx, pdf, images, audio, archives…) as markdown with \`fileq\`, and size up huge csv, json or logs. Use instead of guessing from a filename, and to check a document you made.
 ---
 
 # fileq: binary files as markdown

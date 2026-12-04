@@ -1,6 +1,6 @@
 ---
 name: panels
-description: Make a repo runnable in the sandbox and on the owner's computers (`.intentic/run.json` targets, a Procfile, a dev or start script, a Cargo binary) and give it an operator panel, an `operator/` web app in the sidebar. Use whenever you scaffold or work in a repo the user should be able to start, preview or operate.
+description: Make a repo runnable here and on the owner's computers (`.intentic/run.json`, a dev script) with an operator panel. Use whenever you scaffold or work in a repo the user should start or preview.
 ---
 
 # Operator panels (per-repository)

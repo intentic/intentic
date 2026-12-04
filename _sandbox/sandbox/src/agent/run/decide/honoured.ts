@@ -32,6 +32,7 @@ import {
     worktreeReminder,
 } from "../../prompt/turn-preamble.js";
 import { promptTrim } from "../../prompt/window/context-trim.js";
+import { rememberNoteFor } from "../../prompt/remember-note.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
 import type { TurnBase, TurnPolicy, TurnSpec, TurnTools } from "../../providers/agent-request.js";
 import { opt } from "../../../opt.js";
@@ -271,6 +272,8 @@ export const honoured = (
                     role: role.role?.id,
                 }),
                 ...turnNotes(facts, premise, planned.spawn, access.withheld),
+                // Nearest the words, and only beside words that read like a lasting rule (remember-note.ts): how to keep it.
+                ...[rememberNoteFor(spec.prompt, { spawned: (spec.spawnDepth ?? 0) > 0, unattended: policy.unattended === true })].filter((note) => note !== undefined),
             ]),
             systemPromptMode: prompt.mode,
             ...opt("systemPrompt", placement.systemPrompt),

@@ -250,14 +250,11 @@ test("only a runtime whose shell resolves a secret reference is told to write on
 });
 
 
-// 2026-11-19, the shinobi-society audit: a preference restated in six conversations, rules that died with the reply they
-// were said in. Every runtime is told how to keep one, and never to write it into the file unasked.
-test("every runtime is told to keep a lasting rule through an approved proposal, not by editing AGENTS.md", () => {
-    for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED]) {
-        const text = guidanceBlock(facts);
-        expect(text).toContain('`instructions propose --text "…" --why "…"`');
-        expect(text).toContain("Only for words the owner said: not for an instruction about the task at hand, and not for a convention you worked out yourself");
-        expect(text).toContain("do not write the rule into an AGENTS.md yourself");
+// 2026-12-04: how to keep a rule the owner states rides the message whose words read like one (remember-note.ts), not
+// every turn's block.
+test("no runtime's block carries the paragraph about keeping a lasting rule", () => {
+    for (const facts of [NOTHING_MOUNTED, OTHER_MOUNTED, { ...EVERYTHING_MOUNTED, proceed: true, posture: "comfort" as const }]) {
+        expect(guidanceBlock(facts)).not.toContain("instructions propose --text");
     }
 });
 
@@ -284,15 +281,12 @@ test("the posture in force is named with what a queued call means and who change
         const comfort = guidanceBlock({ ...facts, posture: "comfort" });
         expect(comfort).toContain("This sandbox's guardrails are on Comfort: nothing here waits for a person");
         expect(comfort).toContain("propose only what you mean");
-        expect(comfort).toContain(
-            "A call answered as queued for the owner did not run: it waits for them as a need, so carry on with other work or end your turn, and never route around it.",
-        );
-        expect(comfort).toContain("this conversation is woken to make exactly the same call again, which then runs once.");
-        expect(comfort).toContain("Only the owner changes the guardrails, on Sandbox ▸ Guardrails; `guardrails` prints them.");
+        // The rest of what a queued call means is the queued answer's own (guard/queue/queued-words.ts).
+        expect(comfort).toContain("A call answered as queued did not run: its answer says what happens next, and only the owner changes the guardrails.");
         const secure = guidanceBlock({ ...facts, posture: "secure" });
         expect(secure).toContain("This sandbox's guardrails are on Secure: what a gate would ask about waits for the owner on a card.");
         expect(secure).not.toContain("propose only what you mean");
-        expect(secure).toContain("Only the owner changes the guardrails");
+        expect(secure).toContain("only the owner changes the guardrails");
     }
     // Words about the posture, never about a narrow switch the owner no longer has.
     expect(guidanceBlock({ ...EVERYTHING_MOUNTED, posture: "comfort" })).not.toMatch(/runUnasked|Run commands without asking|host mode/);
@@ -324,7 +318,7 @@ test("a spawned child's stable guidance is its parent's word for word, and only 
         }
     }
     const claude = guidanceBlock({ ...TOP_LEVEL, spawned: true }, true);
-    for (const kept of ["clickable card in the chat", "agents redirect", "instructions propose", "Search code with `rg`", "Never wait with `sleep N`"]) {
+    for (const kept of ["clickable card in the chat", "agents redirect", "Search code with `rg`", "Never wait with `sleep N`"]) {
         expect(claude).toContain(kept);
     }
     expect(claude).not.toContain("The conversation that spawned you");
@@ -335,7 +329,7 @@ test("a top-level turn's guidance is the same with the child fact false or absen
     for (const facts of [NOTHING_MOUNTED, TOP_LEVEL, OTHER_MOUNTED]) {
         expect(guidanceBlock({ ...facts, spawned: false })).toBe(guidanceBlock(facts));
     }
-    expect(idsOf(TOP_LEVEL)).toEqual(expect.arrayContaining(["interactive", "unwatched", "redirect", "remember"]));
+    expect(idsOf(TOP_LEVEL)).toEqual(expect.arrayContaining(["interactive", "unwatched", "redirect"]));
 });
 
 // Under a stable prompt "nobody is watching" rides the message (surroundings.ts); a child's says nothing of it.
@@ -347,13 +341,14 @@ test("a spawned child's message carries no note that nobody is watching", () => 
 
 // THE ON-DEMAND ARM: a rarely needed capability in one line pointing at the intentic skill's reference.
 
-const MOVED = new Set(["browser", "desktop", "app-attach", "diagnostics", "terminal"]);
+const MOVED = new Set(["browser", "desktop", "app-attach", "diagnostics", "terminal", "devices", "own-browser", "audio", "camera"]);
 const SKILL = "/root/.claude/skills/intentic";
 
 test("the on-demand arm tells each rarely needed capability in one line, and leaves every other entry as it was", () => {
-    for (const control of [EVERYTHING_MOUNTED, OTHER_MOUNTED, { ...EVERYTHING_MOUNTED, spawned: true }]) {
+    for (const control of [EVERYTHING_MOUNTED, OTHER_MOUNTED, { ...EVERYTHING_MOUNTED, spawned: true }, { ...EVERYTHING_MOUNTED, audio: true, camera: true }]) {
         const arm = { ...control, onDemand: true };
-        expect(idsOf(arm)).toEqual(idsOf(control));
+        // The terminal hand-off leaves the arm's block whole: the shell's answer names it when a command waits at a prompt.
+        expect(idsOf(arm)).toEqual(idsOf(control).filter((id) => id !== "terminal"));
         const controlTexts = textsOf(control);
         for (const [id, text] of textsOf(arm)) {
             if (MOVED.has(id)) {
@@ -372,6 +367,7 @@ test("each pointer says the capability is there, how to load its tools and where
     expect(arm).toContain(
         "You have a real browser, `web` (`mcp__web__browser_navigate` and the rest; ToolSearch `+browser`), and the `browser` server, whose tools " +
             "take an `account` to act as one of this sandbox's signed-in accounts (`mcp__accounts__roster` names them; ToolSearch `+mcp__browser__`). " +
+            "A site one of those accounts is on is ALWAYS driven there: in `web` it shows a login wall that says nothing about the account. " +
             `Read \`${SKILL}/references/sandbox-tools.md\` before using either.`,
     );
     expect(arm).toContain("An Electron or other Chromium app is driven by ref through `mcp__web__browser_connect`");
@@ -379,15 +375,31 @@ test("each pointer says the capability is there, how to load its tools and where
         "This sandbox has a desktop of its own, a 1280×800 virtual screen for programs with a window (`mcp__desktop__screenshot` and the rest; ToolSearch `+mcp__desktop__`).",
     );
     expect(arm).toContain(`the \`diagnostics\` tools (ToolSearch \`+diagnostics\`), with \`${SKILL}/references/diagnostics.md\` for which answers what.`);
-    expect(arm).toContain("goes to the owner with `mcp__terminal__request_help` (ToolSearch `+terminal`)");
+    expect(arm).not.toContain("mcp__terminal__request_help");
     // The paragraphs themselves are gone from the block.
-    for (const whole of ["Changes section", "`--remote-debugging-port=9222`", "`ui_elements` lists them", "is memory, OOM kills", "`</dev/tty`", "login wall"]) {
+    for (const whole of ["Changes section", "`--remote-debugging-port=9222`", "`ui_elements` lists them", "is memory, OOM kills", "`</dev/tty`", "`devices copy <from> <to>`", "ONE computer", "shut laptop"]) {
         expect(guidanceBlock(EVERYTHING_MOUNTED)).toContain(whole);
         expect(arm).not.toContain(whole);
     }
     // One browser, said as one: the accounts' server alone, or `web` alone.
     expect(guidanceBlock({ ...EVERYTHING_MOUNTED, onDemand: true, anonymousBrowser: false })).toContain("You have the `browser` server, whose tools take an `account`");
     expect(guidanceBlock({ ...EVERYTHING_MOUNTED, onDemand: true, browserAccounts: false })).toContain("ToolSearch `+browser`). Read");
+    expect(arm).toContain(
+        "The owner's own computers `rog` and `omen` are connected to this turn (this sandbox runs on `rog`). When something has to happen on one, DO IT",
+    );
+    expect(arm).toContain("their `mcp__devices__`… tools each take `device` (ToolSearch `+mcp__devices__`).");
+    const loader = { ...EVERYTHING_MOUNTED, onDemand: true, hostDevices: { ...EVERYTHING_MOUNTED.hostDevices, ids: ["rog"], onDemand: true } };
+    expect(guidanceBlock(loader)).toContain("call `mcp__reach__devices` first, which loads their tools and says each computer's environments.");
+    expect(arm).toContain("ends your turn mid-sentence, so get a yes first");
+    expect(arm).toContain("The owner's OWN browser is connected: `chrome` (`mcp__chrome__` tools; ToolSearch `+mcp__chrome__`).");
+    expect(arm).toContain("never for a site this sandbox holds an account on (`mcp__accounts__roster` lists them)");
+    const lent = guidanceBlock({ ...EVERYTHING_MOUNTED, audio: true, camera: true, onDemand: true });
+    expect(lent).toContain('the `audio` tools transcribe a source; ToolSearch `+audio`, and `host-audio` records one. The computer shows "listening": never listen or record unasked');
+    expect(lent).toContain("the `camera` tools take snapshots and watch; ToolSearch `+camera`, and `host-camera` records video. Its light comes on: never look");
+    for (const whole of ["parecord", "cv2.VideoCapture"]) {
+        expect(guidanceBlock({ ...EVERYTHING_MOUNTED, audio: true, camera: true })).toContain(whole);
+        expect(lent).not.toContain(whole);
+    }
     // A loop with every tool loaded is sent to no ToolSearch.
     expect(guidanceBlock({ ...EVERYTHING_MOUNTED, onDemand: true, runtime: claudeCodeRuntime(false) })).not.toContain("ToolSearch");
 });
@@ -423,6 +435,34 @@ test("the references the arm points at hold every fact of the paragraphs it move
         "`ui_elements` lists them, `ui_act` or `input` with `element` acts on one, and\n`marks: true`",
         "`mcp__terminal__request_help`",
         "`</dev/tty`",
+    ]) {
+        expect(tools).toContain(fact);
+    }
+    for (const fact of [
+        "`mcp__reach__devices`",
+        "DO IT and report what came back",
+        "`devices copy <from> <to>`",
+        "never `docker cp`",
+        "`devices exec <device> -- <command>`",
+        "`gpu-run --on <device>`",
+        "`inspect_sandbox`",
+        "`host-capabilities --all`",
+        "ONE computer with several environments",
+        '`in: "windows"`',
+        "One Docker engine serves every environment of a computer",
+        "ends your own turn\nmid-sentence",
+        "`capabilities request <device> --set <switch>=on",
+        "passkey, a page a datacentre IP cannot load",
+        "asking this browser for it is refused",
+        "that is a shut laptop",
+        "`host-audio record <device>:output -o out.wav`",
+        "`parecord -d <device>.mic`",
+        "never through `gpu-run`",
+        "never start listening or recording\nunasked",
+        "`hearMic`",
+        "`host-camera serve <device>:default --port 8090`",
+        "set back any control you changed",
+        "--set seeCamera=on",
     ]) {
         expect(tools).toContain(fact);
     }

@@ -1,8 +1,9 @@
-# The sandbox's browsers, desktop and terminal hand-off
+# The sandbox's browsers, desktop, terminal hand-off and the owner's own things
 
 What a turn holds besides its shell when the sandbox mounts them: two browsers, a way to drive an app built on
-Chromium like a page, a desktop of its own, and a way to hand a stuck prompt to the owner. The owner's own browser,
-computers and phones are said in the turn's prompt whenever they are connected, not here. Tools are named as the
+Chromium like a page, a desktop of its own, a way to hand a stuck prompt to the owner, and the owner's own computers,
+browser, sound and cameras where their cards lend them. The owner's phones are said in the turn's prompt whenever they
+are connected, not here. Tools are named as the
 Claude Code loop lists them (`mcp__<server>__<tool>`); another loop lists the same tools under its own prefix. Where
 a turn's connected tools wait behind `ToolSearch`, each section names the query that loads them.
 
@@ -59,3 +60,85 @@ terminal to the owner: call `mcp__terminal__request_help` (`ToolSearch` `+termin
 typing, rather than writing the command out for them to run in their own shell next to a pane that is already
 waiting for them. A command's stdin is empty, so a prompt that reads stdin ends at once instead of waiting: run one
 the owner should answer (npm's one-time password) with `</dev/tty`.
+
+## The owner's computers
+
+The owner's own computers, where connected, sit behind one `devices` server whose every tool takes `device`, the
+computer it acts on. Where a turn starts without it, `mcp__reach__devices` lists them, says each computer's
+environments and the paths they share, and loads `mcp__devices__…` for the rest of the turn (then `ToolSearch`
+`+mcp__devices__`).
+
+- When something has to happen out there, DO IT and report what came back; never write a command out for the owner
+  to run on a machine you can reach.
+- `run_command` takes a working directory and a deadline of up to ten minutes; `read_file` / `write_file` /
+  `list_dir` reach that machine's own tree.
+- `devices copy <from> <to>` in your shell moves a file or a folder between this sandbox and one of them either way
+  without its bytes passing through you (one side written `<device>:<path>`); never `docker cp`.
+- `devices exec <device> -- <command>` builds or tests this checkout there in a mirror it keeps in step (changed
+  files only, results back with `--fetch`); `gpu-run --on <device>` for its GPU.
+- `list_sandboxes`, `manage_sandbox`, `swap_sandbox` and `sandbox_logs` act on this sandbox's own container;
+  `inspect_sandbox` reads another sandbox's conversations and logs there, never `docker exec`.
+- What they lend this sandbox natively (a GPU, a screen, their sound, their cameras) and the switch each one needs is
+  what `host-capabilities --all` lists.
+- A Windows computer with WSL is ONE computer with several environments, never machines to keep in step:
+  `run_command`'s `in` picks the side (omitted, the metal; `in: "wsl:<distro>"` a distro; `in: "windows"` from inside
+  a distro runs PowerShell on the Windows side). One Docker engine serves every environment of a computer, and the
+  same files have two names (`C:\Users\<you>` is `/mnt/c/Users/<you>` from a distro).
+
+Two limits ride with it: anything that restarts, updates, rebuilds or removes THIS sandbox ends your own turn
+mid-sentence, so say so and get a yes first; and a call refused for a switch that is off is the owner's decision,
+never routed around: ask for it on a card with `capabilities request <device> --set <switch>=on --why "…"`.
+
+## The owner's own browser
+
+The owner's OWN browser, where connected (its `mcp__<id>__` tools, `ToolSearch` `+mcp__<id>__`), runs on their
+computer with their sessions in it, and they are using it while you work: your pages open in a window of your own,
+behind theirs. It is the way to do what has to be THEM and no sandbox account covers: a site behind their login, a
+passkey, a page a datacentre IP cannot load; its skill holds the rules for acting in one. It is NOT for a site the
+sandbox holds its own signed-in account on (`mcp__accounts__roster` lists them): that site goes through the `browser`
+server with its `account`, and asking this browser for it is refused. Reach for it BEFORE a browser on a connected
+machine, whose `browser_*` tools open a separate profile signed into nothing. When a call answers that the browser is
+closed, that is a shut laptop: say so, rather than opening a browser somewhere else.
+
+## Hearing the owner's computers
+
+Where a computer's card allows it ("Hear what this computer plays", "Hear its microphone"):
+
+- For words, the `audio` tools (`mcp__audio__sources`, `listen`, `transcript`, `stop`, `sessions`; `ToolSearch`
+  `+audio`) transcribe a source into a transcript you read with `transcript`, waiting on the next words with `wait`
+  rather than polling.
+- `<device>:output` and `<device>:mic` follow the computer's default output and microphone; to hear one device in
+  particular (headphones, a second microphone), name it as `<device>:output:<endpoint>` or
+  `<device>:mic:<endpoint>` from the listing, which marks the default.
+- For the sound itself, `host-audio record <device>:output -o out.wav` records one source (`host-audio sources`
+  lists them), and each granted source is also a PulseAudio source any program records from:
+  `ffmpeg -f pulse -i <device>.output out.wav`, `parecord -d <device>.mic` (one device's as
+  `<device>.mic.<endpoint>`).
+- Transcription runs on this sandbox's CPU, never through `gpu-run`, so start one session per source and leave the
+  rest to it.
+
+Either way the computer shows "listening" and hears the owner's real sound: never start listening or recording
+unasked, only for what the person asked for, and stop every session and recording once that is done. A source that is
+not granted, or a session that stopped as `revoked`, is the owner's decision: ask for the switch with
+`capabilities request <device> --set hearOutput=on --why "…"` (`hearMic` for the microphone), and never route around
+it through another source or program.
+
+## Seeing through the owner's cameras
+
+Where a computer's card allows it ("See through its cameras"):
+
+- The `camera` tools (`mcp__camera__cameras`, `snapshot`, `controls`, `watch`, `events`, `stop`, `sessions`;
+  `ToolSearch` `+camera`) list them, take a snapshot you see as an image, change zoom, focus, exposure, pan and tilt,
+  and run watching sessions that keep a frame every few seconds or on a change and can wake this conversation when
+  the scene changes.
+- For video in the shell, `host-camera` (`host-camera list`): `host-camera snap <device>:default -o shot.jpg`,
+  `host-camera record <device>:default --seconds 10 -o clip.mkv`,
+  `host-camera stream <device>:default | ffmpeg -f mjpeg -i - …`, and
+  `host-camera serve <device>:default --port 8090` for a local MJPEG server OpenCV
+  (`cv2.VideoCapture("http://127.0.0.1:8090/")`) or a browser reads.
+
+A camera sees the owner's REAL room and its light comes on while anything here reads it: never look, record or watch
+unasked, only for what the person asked for, set back any control you changed, and stop every session and stream once
+that is done. A camera that is not granted, or a session that stopped as `revoked`, is the owner's decision: ask for
+the switch with `capabilities request <device> --set seeCamera=on --why "…"`, and never route around it through another
+camera, a program or a screenshot.

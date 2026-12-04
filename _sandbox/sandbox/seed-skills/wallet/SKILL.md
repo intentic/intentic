@@ -1,6 +1,6 @@
 ---
 name: wallet
-description: Pay x402-payable endpoints in USDC from the sandbox wallet via the `wallet` CLI, under the owner's spending policy. Use when an API answers 402 Payment Required with an x402 challenge: check the price, then ask; the owner's guardrail for payments decides which go through unasked and which wait for their yes.
+description: Pay x402 endpoints in USDC from the sandbox wallet via the `wallet` CLI, under the owner's spending policy. Use when an API answers 402 Payment Required with an x402 challenge.
 ---
 
 # The sandbox wallet

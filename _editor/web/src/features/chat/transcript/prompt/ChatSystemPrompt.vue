@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import type { ConversationPrompt, PromptSection } from "@intentic/sandbox-contract/schemas/system-prompt";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
-import { CopyButton, MarkdownDocument, Modal, Notice, ui } from "@intentic/ui";
-import { formatTokens, timeAgo } from "@intentic/ui/format";
+import { CopyButton, MarkdownDocument, Modal, Notice, type Tip, ui } from "@intentic/ui";
+import { formatCount, formatTokens, timeAgo } from "@intentic/ui/format";
 import { computed, ref } from "vue";
 import { rpcQuery } from "../../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../../client/sandbox/useSandboxQuery";
@@ -55,6 +55,16 @@ interface Row {
 
 // Written as literal keys rather than a lookup table: the catalogs are checked by reading these call sites, and a key
 // reached through a variable reads there as a message nobody asks for.
+// A section's size: the characters, measured, and the tokens they come to at the 4 characters a token the daemon's own
+// estimates use (@intentic/base CHARS_PER_TOKEN), said as an estimate since the tokenizer is the provider's.
+const sizeTip = (characters: number): Tip => ({
+    title: t(`chat.chatSystemPrompt.sizeTitle`),
+    rows: [
+        { label: t(`chat.chatSystemPrompt.sizeCharacters`), value: formatCount(characters) },
+        { label: t(`chat.chatSystemPrompt.sizeTokens`), value: formatTokens(Math.ceil(characters / 4)) },
+    ],
+});
+
 const whenceOf = (source: PromptSection["source"]): string =>
     source === `role`
         ? t(`chat.chatSystemPrompt.whenceRole`)
@@ -188,13 +198,15 @@ const shown = (text: string, title: string): string => {
                         >
                             <Icon :name="opened === row.key ? `chevron-down` : `chevron-right`" class="shrink-0 text-2xs" />
                             <span class="min-w-0 flex-1 truncate font-medium">{{ row.title }}</span>
-                            <!-- Characters, not tokens: what a section costs is measurable here, what it tokenizes to is not. -->
+                            <!-- Characters, not tokens: what a section costs is measurable here, what it tokenizes to is not.
+                                 The unit is printed, since a bare "19k" read as tokens (2026-12-04); the tooltip gives the
+                                 estimate at the repo's 4 characters a token. -->
                             <span
                                 v-if="row.text !== undefined"
                                 class="shrink-0 font-mono text-2xs text-subtle tabular-nums"
-                                v-tooltip.left="t(`chat.chatSystemPrompt.characters`, { count: row.text.length })"
+                                v-tooltip.left="sizeTip(row.text.length)"
                             >
-                                {{ formatTokens(row.text.length) }}
+                                {{ t(`chat.chatSystemPrompt.charactersShort`, { size: formatTokens(row.text.length) }) }}
                             </span>
                         </button>
                         <!-- Shut until found rather than absent, so find-in-page reaches a section and opens it. -->

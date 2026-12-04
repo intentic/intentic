@@ -1,6 +1,6 @@
 ---
 name: links
-description: Hand a task to a linked sandbox (`mcp__<sandbox>__delegate`, `agents delegate`) or one the person you work for is in (`delegate(to)`), supervise it, read its records, or operate it directly. Use when the work needs what only that sandbox has (credentials, repos, devices, role), or for `agents redirect`.
+description: Hand a task to a linked sandbox or one the person you work for is in, supervise it, or operate it. Use when the work needs what only that sandbox has (credentials, repos, devices), or to redirect.
 ---
 
 # Linked sandboxes

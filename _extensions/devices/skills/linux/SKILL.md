@@ -1,6 +1,6 @@
 ---
 name: linux
-description: Operate "${id}", one of the user's own computers (Linux): run commands, read and write files, capture its screen. Use when a task names "${id}" or needs this Linux machine; for "my machine" or "my PC" with several connected, pick by what the task needs and ask if unclear.
+description: Rules for "${id}", the owner's Linux computer. Read before your first action on it.
 ---
 
 ${tools}

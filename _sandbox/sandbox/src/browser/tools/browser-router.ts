@@ -199,13 +199,28 @@ const ACCOUNT_PROPERTY = {
         "The account skills and `mcp__accounts__roster` name the ones this sandbox holds.",
 };
 
+// What a login page means in an account's own browser, said on its navigation rather than in every turn's prompt
+// (2026-12-04): the session expired, which the owner clears, and no other browser holds the account.
+const EXPIRED_NOTE = "A login page in an account's browser means its session expired: call `request_help` on the `accounts` server, never switch browsers.";
+
+const DescribedToolSchema = z.looseObject({ description: z.string() });
+
+// browser_navigate with EXPIRED_NOTE after upstream's words; every other tool as it came.
+const withExpiredNote = (tool: McpToolSchema): McpToolSchema => {
+    if (tool.name !== "browser_navigate") {
+        return tool;
+    }
+    const upstream = DescribedToolSchema.safeParse(tool).data?.description;
+    return { ...tool, description: upstream === undefined || upstream === "" ? EXPIRED_NOTE : `${upstream}\n\n${EXPIRED_NOTE}` };
+};
+
 // Required, so a call can't leave the router guessing the profile. Granted ids are not enumerated per tool, to avoid
 // re-multiplying the schemas the router exists to collapse.
 const withAccountParameter = (tools: readonly McpToolSchema[]): McpToolSchema[] =>
     tools.map((tool) => {
         const schema: NonNullable<McpToolSchema["inputSchema"]> = tool.inputSchema ?? { type: "object", properties: {} };
         return {
-            ...tool,
+            ...withExpiredNote(tool),
             inputSchema: {
                 ...schema,
                 properties: { ...schema.properties, account: ACCOUNT_PROPERTY },

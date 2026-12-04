@@ -53,8 +53,8 @@ const NOTHING_TO_WAIT_FOR =
 // task, reading logs between waits), and how `until` matches is that field's own.
 const WAIT_WORDS =
     "Wait until work you started here needs you: a subagent, or a command you ran with run_in_background. Returns when " +
-    "the target is blocked on input (a question or permission) or finishes. For an agent: its status, its last `report` " +
-    "(a long one capped, with a retrieval handle), `verification` (whether anything checked that work: `verified`, " +
+    "the target is blocked on input (a question or permission) or finishes. For an agent: its status, its last `report`, " +
+    "`verification` (whether anything checked that work: `verified`, " +
     "`unproven`, `failing` or `no-code`; read it before building on the report, which is a claim, not a result) and " +
     "`landing` (in your checkout already, or held where it clashed with your edits, for merge). An agent `paused` has not " +
     "finished: the sandbox runs it again by itself, so cancel it before giving its task to another. For a command: its " +

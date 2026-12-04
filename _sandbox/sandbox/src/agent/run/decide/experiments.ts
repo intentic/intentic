@@ -42,6 +42,12 @@ interface Experiment<Reading> {
 // pointed at `iq files` in a sandbox where half the conversations were taught iq.
 export const MAP_COMPARISON = "map-vs-none-3";
 
+// Which revision of the on-demand guidance the arm sees, stamped on both arms so a reading never pools two lists of
+// one-line paragraphs: the unstamped rows (2026-12-01 to 12-04) moved the browsers, an attached app, the desktop, the
+// daemon's records and the terminal hand-off; this one adds the owner's computers, their own browser, their sound and
+// their cameras, and is read on what a conversation did with the capabilities it used (usage/turn-experiments.ts).
+export const GUIDANCE_ON_DEMAND_REVISION = "capabilities-2";
+
 export const EXPERIMENTS: { readonly [K in keyof ExperimentReadings]: Experiment<ExperimentReadings[K]> } = {
     // The map (the arm) against none (the holdout). Its own salt and cohort, since both comparisons before it stamped
     // the same arm field.
@@ -90,7 +96,10 @@ export const EXPERIMENTS: { readonly [K in keyof ExperimentReadings]: Experiment
         salt: "guidance-on-demand",
         on: (settings) => settings.guidanceOnDemand,
         holdout: (settings) => settings.guidanceOnDemandHoldout,
-        stamps: ({ arm }) => opt("guidanceOnDemandArm", arm),
+        stamps: ({ arm }) => ({
+            ...opt("guidanceOnDemandArm", arm),
+            ...opt("guidanceOnDemandCohort", arm === undefined ? undefined : GUIDANCE_ON_DEMAND_REVISION),
+        }),
     },
 };
 

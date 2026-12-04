@@ -19,7 +19,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \\
 // Agent drives disks through the `netdisk` CLI, never mount.cifs directly, so agent and UI state can't drift apart.
 const NETDISK_SKILL = `---
 name: netdisk
-description: Find, mount and unmount this sandbox's network disks (SMB shares on a NAS or file server). Use when the user asks about files on a share, a NAS, a network drive or a file server, or when a task needs to read or write there.
+description: Find, mount and unmount this sandbox's network disks (SMB shares on a NAS or file server). Use when a task reads or writes files on a share, a NAS, a network drive or a file server.
 ---
 
 # Network disks

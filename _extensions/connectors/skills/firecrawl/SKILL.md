@@ -1,6 +1,6 @@
 ---
 name: firecrawl
-description: Scrape a page, crawl a site, map its URLs, or search the web through Firecrawl, all returned as clean markdown. Use when a page must be read as text, a whole site gathered, or the web searched for research.
+description: Scrape a page, crawl or map a site, or search the web through Firecrawl, as clean markdown. Use when a page must be read as text, a whole site gathered, or the web searched.
 ---
 
 # Firecrawl (connected)

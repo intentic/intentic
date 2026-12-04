@@ -1,6 +1,6 @@
 ---
 name: capabilities
-description: Ask the owner on a card, via the `capabilities` CLI, to connect what a task needs (a connector, an account, Docker, a server, a device, a linked sandbox), change a setting on one, replace a refused credential or remove one. Use when a task hits something this sandbox isn't connected to, instead of giving setup steps.
+description: Ask the owner on a card to connect what a task needs (a connector, account, Docker, server, device, linked sandbox) or change one. Use when a task hits something not connected, not setup steps.
 ---
 
 # Missing capabilities

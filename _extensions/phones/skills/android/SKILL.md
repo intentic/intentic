@@ -1,6 +1,6 @@
 ---
 name: android
-description: Use "${id}", the user's OWN Android phone, through the Intentic Device app: its screen, allowed apps, picked folders and shared notifications. Use when the user says "my phone", names this phone, or needs something only the phone has (an app with no web version, a texted code, a photo or file on it).
+description: The user's OWN Android phone "${id}", via the Intentic Device app. Use when they say "my phone", name it, or need what only the phone has (an app with no web version, a texted code).
 ---
 
 ${tools}

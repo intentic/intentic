@@ -409,9 +409,9 @@ test("a runtime outside the Claude Code loop is not told to use seams it has not
 
 // Which binary is installed is not a loop-specific mechanism, so unlike the seams above it travels to every runtime.
 test("the search-binary steer travels to every runtime, like the other image facts", async () => {
-    expect(otherAppend(CODEX)).toContain("`rg` (ripgrep)");
+    expect(otherAppend(CODEX)).toContain("Search code with `rg`");
     const claude = (await systemPromptOf({ ...BASE, mode: "intentic", custom: undefined, append: undefined })) as string;
-    expect(claude).toContain("`rg` (ripgrep)");
+    expect(claude).toContain("Search code with `rg`");
 });
 
 // Names the situation (orienting) rather than restating the batching rule.

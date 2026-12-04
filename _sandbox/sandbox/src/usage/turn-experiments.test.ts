@@ -1,5 +1,6 @@
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { MIN_ARM_TURNS } from "@intentic/agent-context/arm-stats";
+import { GUIDANCE_ON_DEMAND_REVISION } from "../agent/run/decide/experiments.js";
 import { readTurnExperiments } from "./turn-experiments.js";
 import type { UsageStore } from "./usage-store.js";
 
@@ -273,22 +274,64 @@ test("the hot set compares its arms on opening prompt, tool lookups and failed c
     expect(toolHotSet?.metrics[1]).toMatchObject({ on: { turns: 40, mean: 1 }, off: { turns: 40, mean: 0 } });
 });
 
-// The on-demand guidance judged on what it takes out of every request, and on what a whole-block short form once cost:
-// more calls before the file a turn went on to edit.
-test("the on-demand guidance compares its arms on opening prompt, calls before the edited file and failed calls", async () => {
+// The on-demand guidance judged on what it takes out of every request, and on what a conversation that used one of the
+// capabilities it says in a line did with it: a coding conversation that used none is no sample of that.
+const onDemandTurn = (conversationId: string, arm: boolean, over: Partial<UsageTurn> = {}): UsageTurn =>
+    turn({
+        conversationId,
+        guidanceOnDemandArm: arm,
+        guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION,
+        openingCacheReadTokens: arm ? 30_000 : 31_000,
+        openingCacheCreationTokens: 0,
+        callsBeforeTarget: 6,
+        failedCalls: 3,
+        ...over,
+    });
+
+test("the on-demand guidance compares opening prompt, and capability use over the conversations that used one", async () => {
     const rows = [
         ...Array.from({ length: 40 }, (_, i) =>
-            turn({ conversationId: `on-${i}`, guidanceOnDemandArm: true, openingCacheReadTokens: 30_000, openingCacheCreationTokens: 0, callsBeforeTarget: 6, failedCalls: 0 }),
-        ),
+            i < 10
+                ? [
+                      onDemandTurn(`on-${i}`, true, { capabilityUse: { devices: { calls: 3, failedCalls: 1, lookups: 2 } } }),
+                      // A second turn's use adds to the conversation's, across families.
+                      onDemandTurn(`on-${i}`, true, {
+                          capabilityUse: { webBrowser: { calls: 2, failedCalls: 0, lookups: 1 }, audio: { calls: 1, failedCalls: 1, lookups: 0 } },
+                      }),
+                  ]
+                : [onDemandTurn(`on-${i}`, true), onDemandTurn(`on-${i}`, true)],
+        ).flat(),
         ...Array.from({ length: 40 }, (_, i) =>
-            turn({ conversationId: `off-${i}`, guidanceOnDemandArm: false, openingCacheReadTokens: 31_000, openingCacheCreationTokens: 0, callsBeforeTarget: 5, failedCalls: 0 }),
+            onDemandTurn(`off-${i}`, false, i < 12 ? { capabilityUse: { devices: { calls: 4, failedCalls: 0, lookups: 0 } } } : {}),
         ),
         // A turn outside the experiment reads in neither arm.
-        turn({ conversationId: "out", openingCacheReadTokens: 999_999, callsBeforeTarget: 99 }),
+        turn({ conversationId: "out", openingCacheReadTokens: 999_999, capabilityUse: { desktop: { calls: 9, failedCalls: 9, lookups: 9 } } }),
     ];
     const { guidanceOnDemand } = await readTurnExperiments(storeOf(rows), {});
     expect(guidanceOnDemand?.sampleUnit).toBe("conversations");
-    expect(guidanceOnDemand?.metrics.map(({ metric }) => metric)).toEqual(["openingPrompt", "callsBeforeTarget", "failedCalls"]);
+    expect(guidanceOnDemand?.cohort).toBe(GUIDANCE_ON_DEMAND_REVISION);
+    // Not calls before the edited file, nor failed calls across the turn: these paragraphs could not move them.
+    expect(guidanceOnDemand?.metrics.map(({ metric }) => metric)).toEqual(["openingPrompt", "capabilityFailedCalls", "capabilityLookups", "capabilityCalls"]);
     expect(guidanceOnDemand?.metrics[0]).toMatchObject({ on: { turns: 40, mean: 30_000 }, off: { turns: 40, mean: 31_000 } });
-    expect(guidanceOnDemand?.metrics[1]).toMatchObject({ on: { turns: 40, mean: 6 }, off: { turns: 40, mean: 5 } });
+    expect(guidanceOnDemand?.metrics[1]).toMatchObject({ on: { turns: 10, mean: 2 }, off: { turns: 12, mean: 0 } });
+    expect(guidanceOnDemand?.metrics[2]).toMatchObject({ on: { turns: 10, mean: 3 }, off: { turns: 12, mean: 0 } });
+    expect(guidanceOnDemand?.metrics[3]).toMatchObject({ on: { turns: 10, mean: 6 }, off: { turns: 12, mean: 4 } });
+});
+
+// The paragraphs it moved grew on 2026-12-04 (the owner's computers, their own browser, sound, cameras): the rows before
+// are read apart, and their answer is carried only while the new revision is early.
+test("the on-demand guidance reads its current revision apart from the shorter one before it", async () => {
+    const unstamped = (over: Partial<UsageTurn>): Partial<UsageTurn> => ({ ...over, at: 1000, guidanceOnDemandCohort: undefined });
+    const rows = [
+        ...Array.from({ length: 40 }, (_, i) => onDemandTurn(`old-on-${i}`, true, unstamped({ openingCacheReadTokens: 20_000 }))),
+        ...Array.from({ length: 40 }, (_, i) => onDemandTurn(`old-off-${i}`, false, unstamped({ openingCacheReadTokens: 30_000 }))),
+        ...Array.from({ length: 5 }, (_, i) => onDemandTurn(`new-on-${i}`, true, { at: 5000 })),
+        ...Array.from({ length: 5 }, (_, i) => onDemandTurn(`new-off-${i}`, false, { at: 5000 })),
+    ];
+    const { guidanceOnDemand } = await readTurnExperiments(storeOf(rows), {});
+    expect(guidanceOnDemand?.cohort).toBe(GUIDANCE_ON_DEMAND_REVISION);
+    expect(guidanceOnDemand?.metrics[0]).toMatchObject({ on: { turns: 5, mean: 30_000 }, off: { turns: 5, mean: 31_000 } });
+    // The old rows carry no capability use, so only their opening prompt answered.
+    expect(guidanceOnDemand?.previous).toMatchObject({ from: 1000, to: 1000, metrics: [{ metric: "openingPrompt", on: { mean: 20_000 }, off: { mean: 30_000 } }] });
+    expect(guidanceOnDemand?.previous?.metrics).toHaveLength(1);
 });

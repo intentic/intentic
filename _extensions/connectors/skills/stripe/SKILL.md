@@ -1,6 +1,6 @@
 ---
 name: stripe
-description: Read and write customers, charges, payment intents, invoices, subscriptions and refunds in your Stripe account via the Stripe API. Use when the user asks about payments, revenue, a customer's billing, a failed charge, an invoice, or a subscription.
+description: Customers, charges, payment intents, invoices, subscriptions and refunds in the Stripe account. Use when the user asks about payments, revenue, a customer's billing, a failed charge or a subscription.
 ---
 
 # Stripe (connected)

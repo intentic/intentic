@@ -2,7 +2,7 @@ import { windowsPathOf, wslPathOf } from "@intentic/sandbox-contract/schemas/hos
 import type { EnvironmentReach, HostDeviceReach, MachineReach } from "../../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../../webext/webext-peer.js";
 import type { OwnPhoneReach } from "../../../phones/phone-peer.js";
-import { type GuidanceFacts, loadedWith, PRODUCT_GUIDE_DIR, serverPrefix, toolName, toolsOf } from "./guidance-facts.js";
+import { type GuidanceFacts, hint, loadedWith, productReference, SANDBOX_TOOLS_REFERENCE, serverPrefix, toolName, toolsOf } from "./guidance-facts.js";
 
 // The paragraphs about what a turn reached: its browsers, its desktop, the daemon's records, the owner's computers,
 // browsers and phones. Each is written once for every runtime from the turn's facts (guidance-facts.ts): the tools by
@@ -246,11 +246,8 @@ export const terminalFull = (facts: Facts): string =>
    (guidance.test.ts reads them for it), so a change to a paragraph above is a change to its reference too. A whole-block
    short form lost before (guidance.ts), which is why this one is held out and measured rather than assumed. */
 
-const reference = (file: string): string => `\`${PRODUCT_GUIDE_DIR}/references/${file}\``;
-const SANDBOX_TOOLS = reference("sandbox-tools.md");
-
-// Where a server's tools wait behind ToolSearch, the query that loads them, in the parenthesis the line already opens.
-const hint = ({ runtime }: Facts, query: string): string => (runtime.deferredTools ? `; ToolSearch \`${query}\`` : "");
+const reference = productReference;
+const SANDBOX_TOOLS = SANDBOX_TOOLS_REFERENCE;
 
 export const browserPointer = (facts: GuidanceFacts): string => {
     const web = facts.anonymousBrowser !== false;
@@ -261,7 +258,41 @@ export const browserPointer = (facts: GuidanceFacts): string => {
           `(${toolName(facts, "accounts", "roster")} names them${hint(facts, "+mcp__browser__")})`
         : "";
     const both = web && accounts;
-    return `You have ${[anonymous, signedIn].filter((part) => part !== "").join(", and ")}. Read ${SANDBOX_TOOLS} before using ${both ? "either" : "it"}.`;
+    // The routing rule stays whole where both are there (2026-12-04): 30% of turns since 11-15 drove a browser, and the
+    // one mix-up on record (2026-10-25) was reading `web`'s login wall as the account signed out.
+    const routing = both ? " A site one of those accounts is on is ALWAYS driven there: in `web` it shows a login wall that says nothing about the account." : "";
+    return `You have ${[anonymous, signedIn].filter((part) => part !== "").join(", and ")}.${routing} Read ${SANDBOX_TOOLS} before using ${both ? "either" : "it"}.`;
+};
+
+// The owner's computers in one line (2026-12-04: 2.9K characters in 56% of Claude prompts, and a device tool called in
+// about 28% of the turns that had one). What stays is that they are there, that a turn does the work rather than handing
+// the owner a command, how their tools load, and the one limit that ends the turn itself; the reach loader's answer names
+// each computer's environments and paths (agent/run/harness/devices-on-demand.ts), the reference has the rest.
+export const devicesPointer = (facts: Facts, { ids, self, onDemand }: HostDeviceReach): string => {
+    const where = self === undefined ? "" : ` (this sandbox runs on \`${self}\`)`;
+    const load =
+        onDemand === true
+            ? `call ${toolName(facts, "reach", "devices")} first, which loads their tools and says each computer's environments`
+            : `their ${serverPrefix(facts, "devices")}… tools each take \`device\`${facts.runtime.deferredTools ? " (ToolSearch `+mcp__devices__`)" : ""}`;
+    return (
+        `The owner's own computers ${named(ids)} are connected to this turn${where}. When something has to happen on one, ` +
+        `DO IT and report what came back rather than writing a command out for the owner: ${load}. Anything that ` +
+        "restarts, updates, rebuilds or removes THIS sandbox ends your turn mid-sentence, so get a yes first. " +
+        `Read ${SANDBOX_TOOLS} before copying files or building there.`
+    );
+};
+
+// The owner's own browser in one line (2026-12-04: 954 characters in 56% of Claude prompts, used in 1.2% of turns). The
+// routing rule stays: it is a "prefer this over that" a tool description cannot carry, since a turn reads it before it
+// has loaded either.
+export const ownBrowserPointer = (facts: Facts, reach: OwnBrowserReach): string => {
+    const id = reach.browsers[0]?.id ?? "browser";
+    return (
+        `The owner's OWN browser is connected: ${namedBrowsers(reach)} (${serverPrefix(facts, id)} tools${hint(facts, `+mcp__${id}__`)}). ` +
+        "It acts as THEM, for a site behind their login, a passkey or a page a datacentre IP cannot load; never for a " +
+        `site this sandbox holds an account on (${toolName(facts, "accounts", "roster")} lists them), which goes through ` +
+        `the \`browser\` server. Read ${SANDBOX_TOOLS} before using it.`
+    );
 };
 
 export const appAttachPointer = (facts: Facts): string =>
@@ -276,7 +307,3 @@ export const diagnosticsPointer = (facts: Facts): string =>
     "When something about THIS sandbox went wrong (a turn that failed or died, a crashed automation, slowness, memory), " +
     `ask the daemon's own records before re-instrumenting code or reproducing it: the \`diagnostics\` tools` +
     `${facts.runtime.deferredTools ? " (ToolSearch `+diagnostics`)" : ""}, with ${reference("diagnostics.md")} for which answers what.`;
-
-export const terminalPointer = (facts: Facts): string =>
-    `A command of yours sitting at a prompt only a person can answer goes to the owner with ${toolName(facts, "terminal", "request_help")}` +
-    `${facts.runtime.deferredTools ? " (ToolSearch `+terminal`)" : ""}: read ${SANDBOX_TOOLS} first.`;

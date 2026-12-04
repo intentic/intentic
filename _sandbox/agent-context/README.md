@@ -41,6 +41,12 @@ flowchart LR
   a Welch margin that withholds a delta until it is real. Beside the current cohort it carries the latest earlier one
   that reached an answer, so a restarted comparison does not wipe a finding off the screen while it is early.
   Cold session trimming compares opening prompt tokens and failed calls on eligible follow-ups, grouped by conversation.
+- `capability-use` says which rarely used capabilities a turn reached for (the browsers, the desktop, an attached app,
+  the daemon's records, the terminal hand-off, the owner's computers, their own browser, their sound, their cameras),
+  by MCP server, a command's head and the ToolSearch queries naming their tools, with each one's calls, failed calls and
+  lookups before its first call that worked. The on-demand guidance is read on it over the conversations that used one
+  (2026-12-04): calls before the edited file, its first reading, measured the task mix, since those paragraphs are about
+  capabilities a coding turn never touches.
 - `claude-transcript` reads a Claude Code session, subagents included, into the same turns and calls, so the
   sandbox's benches and its live readings count identically. Which user line a person wrote (a prompt, a slash
   command, or a compaction summary, an interruption, a harness line) is `transcript-lines`' `promptOf`; a turn starts
@@ -51,6 +57,7 @@ flowchart LR
 
 - [src/workspace-map.ts](src/workspace-map.ts) — the project map: area discovery, purposes, and the budgeted render.
 - [src/turn-metrics.ts](src/turn-metrics.ts) — the per-turn call ledger every reading is taken from.
+- [src/capability-use.ts](src/capability-use.ts) — which rarely used capabilities a turn reached for, and what each cost.
 - [src/arm-stats.ts](src/arm-stats.ts) — which readings judge which mechanism, and the two-arm arithmetic.
 - [src/claude-transcript.ts](src/claude-transcript.ts) — Claude Code session files as turns of tool calls.
 - [src/transcript-lines.ts](src/transcript-lines.ts) — which user line of a transcript a person wrote.

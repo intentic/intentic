@@ -13,8 +13,8 @@ import type { ListenBy, ListeningSessions } from "./listening.js";
    heard and, for what may not, the switch to ask the owner for; `listen` starts a listening session (listening.ts),
    `transcript` reads it, `stop` ends it, `sessions` lists them. Mounted only where a computer this turn may reach has an
    agent that can be heard (audioDevicesOf, from facts already held: building a turn never waits on a laptop), and only
-   over those computers. Raw sound is `host-audio` and the PulseAudio sources in the shell, which the prompt names
-   (guidance/host-audio.ts). Every result is the owner's sound as words, so the server's results are outside content
+   over those computers. Raw sound is `host-audio` and the PulseAudio sources in the shell, which `sources` names
+   (SHELL_SOUND). Every result is the owner's sound as words, so the server's results are outside content
    (reserved-servers.ts). */
 
 export interface AudioToolDeps {
@@ -37,6 +37,15 @@ const CAPTURES =
     "Listening captures the owner's REAL sound on their computer (everything it plays, or its microphone: the room), and that " +
     'computer shows "listening" for as long as anything here hears it. Start a session only for what the person asked for, ' +
     "and stop it when that is done.";
+
+// The sound itself is the shell's (bin/host-audio, and each granted source as a PulseAudio source), told where a turn
+// first reaches for the owner's sound rather than in every turn's prompt (2026-12-04, guidance/host-audio.ts): last in the
+// listing's description, where a hint moves behaviour most.
+const SHELL_SOUND =
+    "For the sound itself rather than words, record in the shell: `host-audio record <device>:output -o out.wav` " +
+    "(`host-audio sources` lists them), or any program reading a granted source's PulseAudio source " +
+    "(`ffmpeg -f pulse -i <device>.output out.wav`, `parecord -d <device>.mic`; one device's as `<device>.mic.<endpoint>`). " +
+    'The computer shows "listening" for that too: record only what the person asked for, and stop once it is done.';
 
 // The switch a source's kind is held to, and the command that asks the owner for it.
 const askFor = (ref: string): string | undefined => {
@@ -122,7 +131,7 @@ export const createAudioServer = (deps: AudioToolDeps): McpSdkServerConfigWithIn
                     "plays) and `<device>:mic` (its default microphone), each following the default; `<device>:output:<endpoint>` and " +
                     "`<device>:mic:<endpoint>` (one output or microphone by name, whichever is the default, the default marked); and " +
                     "`<device>:app:<pid>` (one program alone, listed while it plays). A source not granted names the card switch that is off " +
-                    "and the `capabilities request` that asks the owner for it. Starts nothing.",
+                    `and the \`capabilities request\` that asks the owner for it. Starts nothing. ${SHELL_SOUND}`,
                 {},
                 async () => {
                     const listed = (await deps.sources()).filter((source) => deps.devices.includes(source.device));
@@ -133,7 +142,8 @@ export const createAudioServer = (deps: AudioToolDeps): McpSdkServerConfigWithIn
             sdk().tool(
                 "listen",
                 `Start transcribing a source into a file, a final segment per phrase, with optional speaker labels and a phrase that wakes this conversation. ${CAPTURES} ` +
-                    "Answers the session's id and its transcript's path (one JSON event per line); it stops by itself at its time limit, when the owner turns the switch off, or when the computer goes away.",
+                    "Answers the session's id and its transcript's path (one JSON event per line); it stops by itself at its time limit, when the owner turns the switch off, or when the computer goes away. " +
+                    "Transcription runs on this sandbox's CPU, never through `gpu-run`: start one session per source and leave the rest to it.",
                 ListenStartArgs,
                 async (input) => listen(deps, input),
                 { annotations: toolAnnotations("write") },

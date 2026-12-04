@@ -1,6 +1,6 @@
 ---
 name: wearos
-description: Use "${id}", the user's OWN Wear OS watch, through the Intentic Device app on it: its screen, its tiles and the apps they allow. Use when the user says "my watch", names this watch, or needs something only the watch has (a watch app they are building or testing, a tile, something on their wrist).
+description: Use "${id}", the user's OWN Wear OS watch, through the Intentic Device app. Use when they say "my watch", name it, or need what only the watch has (a watch app being built or tested).
 ---
 
 ${tools}

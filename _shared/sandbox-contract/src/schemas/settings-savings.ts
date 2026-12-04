@@ -68,11 +68,26 @@ export const SavingsArmSchema = z.object({ turns: z.number(), mean: z.number() }
 // openingWrite: tokens a follow-up turn's first request wrote to the cache instead of reading them (the stable prompt).
 // toolLookups: ToolSearch calls the turn made to load a deferred tool, the price of keeping it out of the prompt (the
 // hot set).
+// capabilityFailedCalls, capabilityLookups, capabilityCalls: what a conversation that used a rarely used capability (a
+// browser, the desktop, an attached app, the daemon's records, the terminal hand-off, the owner's computers, their own
+// browser, their sound, their cameras) did with it, summed over its turns: calls that failed, ToolSearch queries before
+// the first call that worked, and calls. Read over those conversations alone, so their `turns` count only them (the
+// on-demand guidance).
 // Every reading is the main agent's own: a subagent's calls are counted toward the turn and read for nothing.
 // Never cost: each mechanism moves one small part of a turn's work, inside the noise of the rest. The prompt's size is
 // the exception that proves it: it is the part every call pays again, so it is read directly rather than through cost.
 export const TurnMetricReadingSchema = z.object({
-    metric: z.enum(["openedWithListing", "callsBeforeTarget", "failedCalls", "openingPrompt", "openingWrite", "toolLookups"]),
+    metric: z.enum([
+        "openedWithListing",
+        "callsBeforeTarget",
+        "failedCalls",
+        "openingPrompt",
+        "openingWrite",
+        "toolLookups",
+        "capabilityFailedCalls",
+        "capabilityLookups",
+        "capabilityCalls",
+    ]),
     on: SavingsArmSchema,
     off: SavingsArmSchema,
     // Additional control turns to reach a fixed target resolution, not today's delta (which inherits noise and always

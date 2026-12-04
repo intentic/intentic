@@ -1,6 +1,6 @@
 ---
 name: discord
-description: Read, post, and react in the connected Discord server via the Discord REST API, and help the user invite the bot / finish setup. Use when the user asks to send a Discord message, list channels/servers, read or react to messages, or connect/invite the bot.
+description: Read, post and react in the connected Discord server, and finish the bot's setup. Use when the user asks to send a Discord message, list channels, read or react to messages, or invite the bot.
 ---
 
 # Discord (connected)

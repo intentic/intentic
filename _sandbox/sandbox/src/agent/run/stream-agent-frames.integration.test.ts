@@ -12,6 +12,7 @@ import { notedFleet } from "../../conversations/registry/agents-registry.testing
 import { recordProviderSuccess } from "../providers/provider-health.js";
 import type { TurnInput } from "../../seams/turn-starter.js";
 import type { AgentRequest } from "../providers/agent-request.js";
+import { GUIDANCE_ON_DEMAND_REVISION } from "./decide/experiments.js";
 import { streamAgent } from "./stream-agent.js";
 
 // streamAgent's wiring with a scripted runtime: frames, settled stores, the recorded hold; the matrix is classify-failure.test.ts.
@@ -94,6 +95,7 @@ const armsOf = (conversationId: string) => ({
     stablePromptArm: experimentArm("stable-system-prompt", conversationId, 0.5),
     toolHotSetArm: experimentArm("tool-hot-set", conversationId, 0.5),
     guidanceOnDemandArm: experimentArm("guidance-on-demand", conversationId, 0.5),
+    guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION,
 });
 
 test("a clean turn streams every frame once, stamps the ones that name an account, and settles into every store", async () => {

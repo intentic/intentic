@@ -1,6 +1,6 @@
 ---
 name: microsoft365
-description: Outlook mail, calendar and OneDrive/SharePoint files of a connected Microsoft 365 (Exchange Online) account via `m365`: read, search, save attachments, send or reply and change meetings (held for approval), find, download and upload documents. Use for Outlook, office mail, Exchange, OneDrive or SharePoint.
+description: Outlook mail, calendar and OneDrive/SharePoint files of a connected Microsoft 365 account via `m365`. Use for Outlook, office mail, Exchange, meetings, OneDrive or SharePoint.
 ---
 
 # Microsoft 365 (connected)

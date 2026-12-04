@@ -50,7 +50,9 @@ export const WEBEXT_PEER: PeerDoor<WebExtHello, WebExtAnnounced, Record<never, n
         heartbeatMs: WEBEXT_HEARTBEAT_MS,
         // Past wait_for's longest wait (webext-call-deadline.ts).
         callTimeoutMs: WEBEXT_CALL_TIMEOUT_MS,
-        offline: (id) => `"${id}" is not connected right now: that browser is closed, or its computer is asleep.`,
+        // What to do about it said here, where a turn meets it, rather than in every turn's prompt (2026-12-04): the
+        // owner's browser is theirs, and no other browser stands in for it.
+        offline: (id) => `"${id}" is not connected right now: that browser is closed, or its computer is asleep. Say so rather than opening a browser somewhere else.`,
     },
     hello: { schema: WebExtHelloSchema, announced: (hello) => ({ version: hello.version }) },
     scopesKind: "webext",

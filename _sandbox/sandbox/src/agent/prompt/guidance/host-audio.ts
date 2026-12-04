@@ -1,4 +1,4 @@
-import { type GuidanceFacts, loadedWith, toolsOf } from "./guidance-facts.js";
+import { type GuidanceFacts, hint, loadedWith, SANDBOX_TOOLS_REFERENCE, toolsOf } from "./guidance-facts.js";
 
 /* THE OWNER'S COMPUTERS' SOUND, AS A TURN IS TOLD OF IT (2026-12-01; hosts/audio/). Said only where the `audio` server is
    mounted, which is where a computer this turn may reach has an agent that can be heard (harness-servers.ts
@@ -15,3 +15,12 @@ export const hostAudioGuidance = (facts: Pick<GuidanceFacts, "runtime">): string
     'Either way the computer shows "listening" and hears the owner\'s real sound: never start listening or recording unasked, only for what the person asked for, and stop every session and recording once that is done. ' +
     'A source that is not granted, or a session that stopped as `revoked`, is the owner\'s decision: ask for the switch with `capabilities request <device> --set hearOutput=on --why "…"` (`hearMic` for the microphone), and never route around it through another source or program. ' +
     "Transcription runs on this sandbox's CPU, never through `gpu-run`, so start one session per source and leave the rest to it.";
+
+// The same in one line for the on-demand arm (guidance-reach.ts says why): that the sound is there, how its tools load,
+// and the one rule a turn must hold before it reads anything else, never listening unasked. The rest is the intentic
+// skill's sandbox-tools reference and the `audio` tools' own descriptions. 2026-12-04: no turn of the 917 since 11-15
+// called an `audio` tool; 8 ran `host-audio`.
+export const hostAudioPointer = (facts: Pick<GuidanceFacts, "runtime">): string =>
+    `The owner's computers can be heard from here where their cards allow it: the \`audio\` tools transcribe a source${hint(facts, "+audio")}, ` +
+    'and `host-audio` records one. The computer shows "listening": never listen or record unasked, stop every session ' +
+    `once done, and treat a source not granted or \`revoked\` as the owner's decision. Read ${SANDBOX_TOOLS_REFERENCE} first.`;

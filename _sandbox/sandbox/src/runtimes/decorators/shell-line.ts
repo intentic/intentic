@@ -56,8 +56,9 @@ export interface ShellLineOptions {
 export interface ShellLines {
     readonly line: (command: string, at: ShellLineAt, signal: AbortSignal) => Promise<ShellLineOutcome>;
     // Once a line's call returned, by the id it ran under (`at.id`) and the text it returned (ShellResultTextSchema): what
-    // the agent must be told of it, where it came back still running and was filed as a job; undefined otherwise, and for
-    // any call `line` never sent to the panel.
+    // the agent must be told of it, where it came back still running and was filed as a job, or ended at a prompt only a
+    // person can answer (agent-terminals.ts settleForeground); undefined otherwise, and for any call `line` never sent to
+    // the panel.
     readonly settle: (id: string, result: string, signal: AbortSignal) => Promise<string | undefined>;
     readonly dispose: () => Promise<void>;
 }

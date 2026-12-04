@@ -9,6 +9,15 @@ import { opt } from "./opt.js";
 
 const FENCE = "---";
 
+/* HOW LONG A SKILL THIS REPOSITORY WRITES MAY DESCRIBE ITSELF (2026-12-04). Every skill's name and description ride every
+   request of every Claude Code turn as the skills list, read or not: about 17K characters of each opening prompt, 11K of
+   it this repository's own words, about 300 characters a skill. One line has to say what the skill does and when to
+   reach for it, and nothing more: its body says the rest once it is read. Hermes caps a description at 60 characters,
+   which leaves no room for the "use when" a skill is found by; this keeps that clause and drops the explanations.
+   skill-description-cap.test.ts holds every SKILL.md and daemon-written skill in the repository to it; the owner's
+   own skills, and the CLI's bundled ones, are not ours to cap. */
+export const SKILL_DESCRIPTION_MAX = 200;
+
 // Values that would not survive as a YAML plain scalar: `: ` or ` #` mid-string, or a leading indicator character
 // change what the line means.
 const needsQuoting = (value: string): boolean => value.includes(": ") || value.includes(" #") || /^[-?:,[\]{}#&*!|>'"%@`]/.test(value);

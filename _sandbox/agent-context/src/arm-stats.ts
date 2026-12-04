@@ -1,9 +1,11 @@
+import type { CapabilityTally, CapabilityUse } from "./capability-use.js";
+
 // Measures the context mechanisms (the project map, tool search, the stable prompt, cold trim, the hot set, the on-demand
-// guidance) off rows of turns rather
-// than asserting their value: each mechanism holds a share of conversations out as a control, and this compares the two
-// arms. A mechanism that applies every turn averages a conversation's turns into one sample; the map applies once, so
-// its sample is the opening turn alone. A delta is shown only once both arms reach MIN_ARM_TURNS and the margin excludes
-// zero; otherwise the reading reports arm sizes with no claim. The sandbox daemon reads its usage ledger through this.
+// guidance) off rows of turns rather than asserting their value: each mechanism holds a share of conversations out as a
+// control, and this compares the two arms. A mechanism that applies every turn averages a conversation's turns into one
+// sample; the map applies once, so its sample is the opening turn alone; what a conversation did with a capability it
+// used is summed over its turns. A delta is shown only once both arms reach MIN_ARM_TURNS and the margin excludes zero;
+// otherwise the reading reports arm sizes with no claim. The sandbox daemon reads its usage ledger through this.
 
 // Turns per arm before a delta is reported; where the normal approximation behind the margin starts to hold.
 export const MIN_ARM_TURNS = 30;
@@ -18,13 +20,19 @@ const Z_95 = 1.96;
 // openingPrompt: tokens the turn's first request sent, which every later call of the turn reads again (tool search).
 // openingWrite: tokens a follow-up turn's first request wrote to the cache rather than read from it (the stable prompt).
 // toolLookups: ToolSearch calls that loaded a deferred tool, the price of keeping it out of the prompt (the hot set).
+// capabilityFailedCalls, capabilityLookups, capabilityCalls: what a conversation that used a rarely used capability did
+// with it, summed over its turns and the capabilities it used: calls that failed, ToolSearch queries before the first
+// call that worked, and calls (the on-demand guidance; capability-use.ts).
 export type MetricName =
     | "openedWithListing"
     | "callsBeforeTarget"
     | "failedCalls"
     | "openingPrompt"
     | "openingWrite"
-    | "toolLookups";
+    | "toolLookups"
+    | "capabilityFailedCalls"
+    | "capabilityLookups"
+    | "capabilityCalls";
 
 // The readings whose arm mean is a share of turns, 0 to 1, rather than a count per turn; said as a percentage.
 export const isShareMetric = (metric: MetricName): boolean => metric === "openedWithListing";
@@ -42,6 +50,8 @@ export interface MeasuredTurn {
     // The first request's cache reads and writes; absent where the runtime reports no per-request usage.
     readonly openingCacheReadTokens?: number | undefined;
     readonly openingCacheCreationTokens?: number | undefined;
+    // The rarely used capabilities the turn reached for; absent when it reached for none.
+    readonly capabilityUse?: CapabilityUse | undefined;
 }
 
 export type SampleUnit = "turns" | "conversations" | "opening turns";
@@ -95,6 +105,9 @@ interface Metric {
     // A yes/no reading has no tail to cut, and capping it at the pooled 95th percentile would turn every yes into a no
     // whenever fewer than one turn in twenty says yes.
     readonly uncapped?: true;
+    // A conversation's sample is the sum over its turns rather than their mean: what it did with a capability it used is
+    // its count however many turns it took, where a mean would halve it for every turn that never touched one.
+    readonly summed?: true;
 }
 
 const round1 = (value: number): number => Math.round(value * 10) / 10;
@@ -125,6 +138,21 @@ const OPENING_PROMPT: Metric = {
             : turn.openingCacheReadTokens + turn.openingCacheCreationTokens,
     round: Math.round,
 };
+// The on-demand guidance's price: its arm tells a rarely used capability in one line, so what it could cost is paid by a
+// conversation that uses one, never by the rest. Undefined on a turn that reached for none, so a conversation that used
+// none is no sample, and summed over its turns and every capability it reached for.
+const overCapabilities =
+    (count: (tally: CapabilityTally) => number) =>
+    (turn: MeasuredTurn): number | undefined => {
+        const tallies = Object.values(turn.capabilityUse ?? {}).filter((tally) => tally !== undefined);
+        return tallies.length === 0 ? undefined : tallies.reduce((sum, tally) => sum + count(tally), 0);
+    };
+// A model told less about a capability reaching for it wrongly.
+const CAPABILITY_FAILED_CALLS: Metric = { name: "capabilityFailedCalls", of: overCapabilities((tally) => tally.failedCalls), round: round1, summed: true };
+// Searching for its tools before one worked.
+const CAPABILITY_LOOKUPS: Metric = { name: "capabilityLookups", of: overCapabilities((tally) => tally.lookups), round: round1, summed: true };
+// How much of it the conversation needed, which a model left to guess may take more of.
+const CAPABILITY_CALLS: Metric = { name: "capabilityCalls", of: overCapabilities((tally) => tally.calls), round: round1, summed: true };
 // The stable prompt's headline: a follow-up whose prefix still matched reads it back, one whose prefix moved writes all
 // of it again. Opening turns are left out, since they write their whole prompt whatever either arm does.
 const OPENING_WRITE: Metric = {
@@ -210,6 +238,15 @@ const meanOfTurns = (turns: readonly MeasuredTurn[], metric: Metric): number | u
     return measured.length === 0 ? undefined : measured.reduce((sum, value) => sum + value, 0) / measured.length;
 };
 
+// The sum over a conversation's turns with a reading, for a summed one (Metric.summed), else their mean.
+const sumOrMeanOfTurns = (turns: readonly MeasuredTurn[], metric: Metric): number | undefined => {
+    if (metric.summed !== true) {
+        return meanOfTurns(turns, metric);
+    }
+    const measured = turns.map(metric.of).filter((value) => value !== undefined);
+    return measured.length === 0 ? undefined : measured.reduce((sum, value) => sum + value, 0);
+};
+
 // The conversation's opening turn, for a treatment sent once and never again. Uses `turnIndex === 0`, not the earliest
 // row in the window, since a window can start mid-conversation; a row with no `turnIndex` is skipped, not guessed at.
 const openingTurn = (turns: readonly MeasuredTurn[], metric: Metric): number | undefined => {
@@ -231,9 +268,18 @@ export const MECHANISMS = {
     // needs one looks it up first, which the lookups count and a call made without one fails.
     hotSet: { metrics: [OPENING_PROMPT, TOOL_LOOKUPS, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
     // A rarely needed capability's guidance as one line pointing at the skill's reference: what it takes out of every
-    // request, against what a whole-block short form once cost (more calls before the file the turn edited) and a model
-    // reaching for a tool it was told less about.
-    guidanceOnDemand: { metrics: [OPENING_PROMPT, CALLS_BEFORE_TARGET, FAILED_CALLS], sampleUnit: "conversations", sample: meanOfTurns },
+    // request, against what it could cost a conversation that uses one of those capabilities (failed calls, lookups
+    // before the first call that worked, calls), read over those conversations alone. Not calls before the edited file
+    // nor failed calls across the turn, as the first revision was read: the moved paragraphs are about capabilities a
+    // coding turn never touches, so those readings could not move with them, and after four days (70-88 conversations an
+    // arm) they read the task mix instead (median calls before the file 33 one-line against 29 in full, cost $3.7 against
+    // $2.5, overlapping intervals). The lean form that once lost on calls before the file had dropped the two entries aimed at them
+    // (guidance.ts), which this arm leaves whole.
+    guidanceOnDemand: {
+        metrics: [OPENING_PROMPT, CAPABILITY_FAILED_CALLS, CAPABILITY_LOOKUPS, CAPABILITY_CALLS],
+        sampleUnit: "conversations",
+        sample: sumOrMeanOfTurns,
+    },
 } as const satisfies Record<string, Mechanism>;
 
 // One experiment: a mechanism, plus where a row says which arm it ran and which revision of the treatment it saw.

@@ -142,12 +142,13 @@ export interface TerminalHelpDeps {
 export const terminalHelpServer = (deps: TerminalHelpDeps): McpSdkServerConfigWithInstance =>
     sdk().createSdkMcpServer({
         name: "terminal",
-        // Deferred behind tool search: a model has to be told about the handover at the moment it matters via the
-        // system prompt (TERMINAL_GUIDANCE), not rely on discovering this tool by searching.
+        // Deferred behind tool search, so a turn is told of the handover at the moment it matters: the shell's own answer
+        // names this tool when a command comes back at a prompt only a person can answer (terminal-handoff.ts).
+        // The description holds the rest of what the system prompt used to say of it, the stdin fact last (2026-12-04).
         tools: [
             sdk().tool(
                 "request_help",
-                "Ask the owner to type into your terminal and clear something only a person can, a one-time password, a security-key touch, a confirmation you cannot answer. Use it when a command you started is SITTING AT A PROMPT (Bash handed the turn back saying it is still running): the command keeps waiting, the owner is shown your message over that very terminal, types, and hands back. This call waits for them and returns what the terminal says afterwards. Say precisely what you need typed.",
+                "Ask the owner to type into your terminal and clear something only a person can, a one-time password, a security-key touch, a confirmation you cannot answer. Use it when a command you started is SITTING AT A PROMPT (Bash handed the turn back saying it is still running): the command keeps waiting, the owner is shown your message over that very terminal, types, and hands back. This call waits for them and returns what the terminal says afterwards. Say precisely what you need typed, rather than writing the command out for them to run in their own shell. A command's stdin is empty, so a prompt that reads stdin ends at once instead of waiting: run one the owner should answer (npm's one-time password) with `</dev/tty`, then call this.",
                 {
                     message: z.string().min(1).describe("What you need the owner to do at the terminal, in one or two sentences"),
                 },

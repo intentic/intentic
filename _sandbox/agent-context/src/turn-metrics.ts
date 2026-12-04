@@ -1,3 +1,4 @@
+import { type CapabilityUse, createCapabilityLedger, type PeerServers, TOOL_LOOKUP } from "./capability-use.js";
 import { isFileWorkCall, isRootListing, isSearchCall, searchPrecedesFileWork, type ToolKind } from "./tool-calls.js";
 
 // What one turn did before its first edit, read off its tool calls in order. Order matters and three of the four readings
@@ -20,6 +21,8 @@ export interface ToolCallFacts {
     readonly locations?: readonly { readonly path: string }[] | undefined;
     // The call's own id, so a failure reported against a subagent's call is told apart from the main agent's.
     readonly id?: string | undefined;
+    // The MCP server the call went to, which a display name drops (`Browser navigate`); a devices call's is the computer.
+    readonly server?: string | undefined;
     // Made by a subagent the turn started rather than by the turn's own agent.
     readonly subagent?: boolean | undefined;
 }
@@ -39,10 +42,10 @@ export interface TurnMetricsReading {
     readonly failedCalls: number;
     // ToolSearch calls: each loads a deferred tool's schema before the call that needed it (arm-stats.ts, the hot set).
     readonly toolLookups: number;
+    // The rarely used capabilities the turn reached for, by family, and what each cost (capability-use.ts; arm-stats.ts,
+    // the on-demand guidance); absent when it reached for none.
+    readonly capabilityUse?: CapabilityUse;
 }
-
-// The Claude Code loop's own tool that loads a deferred tool's schema.
-const TOOL_LOOKUP = "ToolSearch";
 
 export interface TurnMetrics {
     // One call, counted as it starts, which is the only moment its place in the order is known.
@@ -50,10 +53,12 @@ export interface TurnMetrics {
     // A call that ended in error. By id, not a counter: a runtime can report one failure more than once, and a call can
     // fail only once however many reports say so.
     readonly failed: (id: string) => void;
+    // A call that came back without error, which ends its capability's lookups (capability-use.ts).
+    readonly completed: (id: string) => void;
     // Tool calls so far, subagents' included, for the silent-ending sentence ("stopped after 59 tool calls").
     readonly calls: () => number;
-    // The turn's readings, given what it turned out to have edited.
-    readonly reading: (edited: readonly string[]) => TurnMetricsReading;
+    // The turn's readings, given what it turned out to have edited and the servers it mounted under a card's id.
+    readonly reading: (edited: readonly string[], peers?: PeerServers) => TurnMetricsReading;
 }
 
 // `root` is the tree as the agent sees it (its own namespace root, not the daemon's worktree path); used only to decide
@@ -70,6 +75,7 @@ export const createTurnMetrics = (root: string): TurnMetrics => {
     const failed = new Set<string>();
     // Subagents' call ids, so a failure update (which names only the id) is not read as the main agent's.
     const delegated = new Set<string>();
+    const capabilities = createCapabilityLedger();
     // First touch per path, kept for all of them since the eventual target is known only once editing finishes; keyed
     // like the proof ledger's edit paths.
     const firstTouch = new Map<string, number>();
@@ -89,6 +95,7 @@ export const createTurnMetrics = (root: string): TurnMetrics => {
                 return;
             }
             own += 1;
+            capabilities.call(call);
             if (call.name === TOOL_LOOKUP) {
                 toolLookups += 1;
             }
@@ -115,12 +122,18 @@ export const createTurnMetrics = (root: string): TurnMetrics => {
         failed: (id) => {
             if (!delegated.has(id)) {
                 failed.add(id);
+                capabilities.failed(id);
+            }
+        },
+        completed: (id) => {
+            if (!delegated.has(id)) {
+                capabilities.completed(id);
             }
         },
         calls: () => calls,
-        reading: (edited) => {
+        reading: (edited, peers) => {
             const reached = edited.map((path) => firstTouch.get(path)).filter((at) => at !== undefined);
-            return {
+            const reading: TurnMetricsReading = {
                 searchCalls,
                 openingSearches,
                 openingListings,
@@ -128,6 +141,8 @@ export const createTurnMetrics = (root: string): TurnMetrics => {
                 toolLookups,
                 ...(reached.length > 0 ? { callsBeforeTarget: Math.min(...reached) } : {}),
             };
+            const capabilityUse = capabilities.reading(peers);
+            return capabilityUse === undefined ? reading : { ...reading, capabilityUse };
         },
     };
 };

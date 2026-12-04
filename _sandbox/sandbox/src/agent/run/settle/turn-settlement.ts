@@ -91,10 +91,19 @@ export interface TurnEnd {
     // The namespace the turn ran in, if it entered one.
     readonly isolation: TurnPlacement | undefined;
     readonly experiments: Extract<TurnPlan, { readonly ok: true }>["experiments"];
+    // The servers it mounted under a card's id, which place its calls to the owner's computers and browsers; absent
+    // where planning named none (a runner's turn, a turn held at the door).
+    readonly peers?: Extract<TurnPlan, { readonly ok: true }>["peers"];
     readonly frames: Pick<TurnFrames, "readings" | "verification" | "viewing" | "reach" | "metrics" | "commands" | "skills">;
     // When the runtime was started (epoch ms): the turn's own clock, for the duration a provider did not report.
     readonly startedAt: number;
 }
+
+// What settling reads of the plan: the stamps planning took, and the servers it mounted under a card's id.
+export const plannedOf = (plan: Extract<TurnPlan, { readonly ok: true }>): Pick<TurnEnd, "experiments" | "peers"> => ({
+    experiments: plan.experiments,
+    ...opt("peers", plan.peers),
+});
 
 // Nothing held on a conversation is the run getting somewhere, the one thing that puts the stop ladder back at its start.
 const holdOf = (end: TurnEnd): TurnHold => {
@@ -207,7 +216,7 @@ const usageOf = (end: TurnEnd, outcome: TurnOutcome, now: number): UsageRow => {
         durationMs: usage?.durationMs ?? Math.max(0, now - end.startedAt),
         // How it ended, past its cost: what changed, what proved it, what's left open.
         ...endingOf(end),
-        ...(usage === undefined ? {} : end.frames.metrics.reading(end.frames.verification.edited())),
+        ...(usage === undefined ? {} : end.frames.metrics.reading(end.frames.verification.edited(), end.peers)),
         // Every reading planning took, spread whole and already under the ledger's own field names: a stamp reaches the
         // row by existing, never by being named a second time here.
         ...end.experiments,

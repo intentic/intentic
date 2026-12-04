@@ -17,8 +17,8 @@ export const LANDING_CHECKS_NOTE: TurnNote = {
     text: [
         LANDING_CHECKS_NOTE_HEADER,
         "",
-        "Nothing holds your work back: you decide when it is done. When you finish in a checkout of your own, a repository you changed may run its own end-of-turn checks once, and what they find in your change is said back to you: fix what is yours, or say why not. Nothing else checks your work when you finish or after it lands. Run the checks that cover what you changed while you work (the tests for it, a typecheck scoped to it), never the whole repository's suite, nor a full typecheck that takes minutes and gigabytes (a Vue app's vue-tsc): this machine is shared, and CI runs those. Once the owner pushes, CI checks it, and one fix agent takes whatever fails on main.",
+        "Nothing holds your work back: you decide when it is done. When you finish in a checkout of your own, a repository you changed may run its own end-of-turn checks once and say back what they find in your change: fix what is yours, or say why not. Nothing else checks your work when you finish or after it lands. While you work, run the checks that cover what you changed (its tests, a typecheck scoped to it), never the whole suite nor a full typecheck that takes minutes and gigabytes (a Vue app's vue-tsc): this machine is shared, and CI runs those once the owner pushes, with one fix agent on whatever fails on main.",
         "",
-        "A failure in code you did not touch may be main's own rather than yours: say so, and leave it unless your task is about it. `agents ci` lists what main's CI is known to fail on now, failing tests by name: check a failure there instead of re-running main.",
+        "A failure in code you did not touch may be main's own: say so, and leave it unless your task is about it. `agents ci` lists main's known failures by test name: check one there instead of re-running main.",
     ].join("\n"),
 };

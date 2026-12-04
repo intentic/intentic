@@ -642,9 +642,10 @@ describe("the owner's guardrails", () => {
             refusal:
                 'Queued for the owner: this turn took in outside content (a fetched web page), so running this on "rog" waits for their yes. ' +
                 `It has not run yet. It waits for them as a need (${need?.id ?? ""}) with no time limit, and this turn may end while it does: ` +
-                "if they allow it, this conversation is woken to make this exact call again, and it goes through then. Do not retry it now, " +
+                "if they allow it, this conversation is woken to make this exact call again, and it goes through then, once. Do not retry it now, " +
                 "and do not run a different command to do the same thing. Nothing is broken and nothing refused it, so do not report it as " +
-                "refused or blocked: carry on with the rest of your work or end your turn, and say in your summary what waits for the owner.",
+                "refused or blocked: carry on with the rest of your work or end your turn, and say in your summary what waits for the owner. " +
+                "Only the owner changes what their guardrails queue, on Sandbox ▸ Guardrails; `guardrails` prints them.",
         });
         expect(need).toMatchObject({
             title: "Run this on rog?",

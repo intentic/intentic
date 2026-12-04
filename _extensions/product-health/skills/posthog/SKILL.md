@@ -1,6 +1,6 @@
 ---
 name: posthog
-description: Session replays, product events, error tracking, feature flags and HogQL over a connected PostHog project. Use when the user asks what a user did before a bug, for a session recording or replay, for product analytics, for who an exception hit, or about a feature flag's rollout.
+description: Session replays, events, error tracking, feature flags and HogQL over a connected PostHog project. Use for what a user did before a bug, a replay, product analytics, who an error hit, or a flag.
 ---
 
 # PostHog (connected)

@@ -5,7 +5,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { z } from "zod";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
 import { WITHHELD, redactionHooks, withheld } from "../../agent/tools/agent-redaction.js";
-import { ShellResultTextSchema } from "../../agent/tools/agent-terminals.js";
+import { doorJobSeed, ShellResultTextSchema } from "../../agent/tools/agent-terminals.js";
 import { createShellLines } from "../decorators/shell-line.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import { mcpServerOf, sealOutside } from "../../guard/outside-results.js";
@@ -172,7 +172,7 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         // The first line through the panel's session puts it in the panel, as ACP's first terminal does.
         onPanel: (session) => live?.push({ kind: "terminal", session }),
         // A line the panel returned still running is filed as a job the agent waits on (toolResult below).
-        jobs: request.hooks.backgroundJobs,
+        jobs: doorJobSeed(request),
     });
     const shellLine = async (input: ToolInput, id: string, cwd: string): Promise<{ readonly refuse: string } | { readonly input: ToolInput }> => {
         const command = CommandSchema.safeParse(input).data?.command;

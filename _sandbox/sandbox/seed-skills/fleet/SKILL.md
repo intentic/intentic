@@ -1,6 +1,6 @@
 ---
 name: fleet
-description: Create, list, move and remove sandboxes on the owner's Intentic account from inside this one, via the `sandboxes` CLI. Use when a task needs a SEPARATE sandbox (a second project, an agent with its own tools and access, a role that should not share this environment) rather than asking the owner to make one.
+description: Create, list, move and remove sandboxes on the owner's account via the `sandboxes` CLI. Use when a task needs a SEPARATE sandbox (another project, or an agent with its own tools and access).
 ---
 
 # The owner's other sandboxes

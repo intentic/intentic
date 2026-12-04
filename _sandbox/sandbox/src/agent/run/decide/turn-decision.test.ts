@@ -12,7 +12,7 @@ import { createCredentialGrants } from "../../../secrets/credential-grants.js";
 import { REACH_ALL } from "../../../secrets/credential-reach.js";
 import { GATED_CREDENTIALS_TITLE } from "../../../secrets/credential-gating.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
-import { MAP_COMPARISON } from "./experiments.js";
+import { GUIDANCE_ON_DEMAND_REVISION, MAP_COMPARISON } from "./experiments.js";
 import { opt } from "../../../opt.js";
 import type { ChildSupervisor } from "../../subagents/children.js";
 import type { TurnContext } from "../../providers/adapter.js";
@@ -23,7 +23,7 @@ import { sharedTreeNote, WORKTREE_NOTE_TITLE } from "../../prompt/turn-preamble.
 import { base, budgetOn, context, memoryReading, ROOT, turn } from "../turn/turn-plan.testing.js";
 import { decideTurn, spawnNoteFor, type TurnDecision } from "./turn-decision.js";
 import type { AdmittedTurnFacts, TurnFacts } from "./turn-facts.js";
-import { SPAWN_NOTE_HEADER, SPAWN_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE,IN_FLIGHT_NOTE_HEADER,IN_FLIGHT_NOTE_TITLE } from "../../../sessions/vocabulary/prompt-envelope.js";
+import { SPAWN_NOTE_HEADER, SPAWN_NOTE_TITLE, LANDING_CHECKS_NOTE_TITLE,IN_FLIGHT_NOTE_HEADER,IN_FLIGHT_NOTE_TITLE, REMEMBER_NOTE_TITLE } from "../../../sessions/vocabulary/prompt-envelope.js";
 
 // decideTurn over facts stated as values: no services, no disk, no clock. Which reads a turn pays for is
 // turn-facts.integration.test.ts's subject, and that planTurn joins the two up is turn-plan.test.ts's.
@@ -407,8 +407,22 @@ test.each([
 const ON_DEMAND_MEASURED = SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceOnDemandHoldout: 0.5 });
 
 test.each([
-    ["a treated Claude conversation", ON_DEMAND_MEASURED, "claude", conversationIn("guidance-on-demand", true), true, { turnIndex: 0, guidanceOnDemandArm: true }],
-    ["a control Claude conversation", ON_DEMAND_MEASURED, "claude", conversationIn("guidance-on-demand", false), false, { turnIndex: 0, guidanceOnDemandArm: false }],
+    [
+        "a treated Claude conversation",
+        ON_DEMAND_MEASURED,
+        "claude",
+        conversationIn("guidance-on-demand", true),
+        true,
+        { turnIndex: 0, guidanceOnDemandArm: true, guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION },
+    ],
+    [
+        "a control Claude conversation",
+        ON_DEMAND_MEASURED,
+        "claude",
+        conversationIn("guidance-on-demand", false),
+        false,
+        { turnIndex: 0, guidanceOnDemandArm: false, guidanceOnDemandCohort: GUIDANCE_ON_DEMAND_REVISION },
+    ],
     ["a conversation with nothing held out", SandboxSettingsSchema.parse(TOOLS_UNMEASURED), "claude", "c-on-demand", true, { turnIndex: 0 }],
     ["a conversation with the switch off", SandboxSettingsSchema.parse({ ...TOOLS_UNMEASURED, guidanceOnDemand: false, guidanceOnDemandHoldout: 0.5 }), "claude", "c-on-demand", false, { turnIndex: 0 }],
     ["native Codex, whose guidance tells every capability in full", ON_DEMAND_MEASURED, "codex", conversationIn("guidance-on-demand", true), undefined, { turnIndex: 0 }],
@@ -647,6 +661,18 @@ test.each([
         expect(decision.code).toBe("tools-unenforced");
         expect(decision.message).toContain("no Edit, Write, NotebookEdit, Bash");
     }
+});
+
+// 2026-12-04: how to keep a rule the owner states left the system block for the turn's own message (remember-note.ts),
+// said only beside words that read like one, and never to a spawned child, whose message is its parent's brief.
+test("a message stating a lasting rule carries the note to keep it on every runtime; any other, or a child's brief, does not", () => {
+    const ruled: TurnContext = { ...context, base: { ...base, spec: { ...base.spec, prompt: "From now on, always use pnpm." } } };
+    for (const agent of ["claude", "codex"] as const) {
+        expect(titles(decided(FACTS, turn({ agent }), ruled))).toContain(REMEMBER_NOTE_TITLE);
+    }
+    expect(titles(decided(FACTS))).not.toContain(REMEMBER_NOTE_TITLE);
+    const child: TurnContext = { ...ruled, base: { ...ruled.base, spec: { ...ruled.base.spec, spawnDepth: 1 } } };
+    expect(titles(decided(FACTS, turn(), child))).not.toContain(REMEMBER_NOTE_TITLE);
 });
 
 // Who else is changing the files this conversation changed (conversations/files-in-flight.ts): told to every runtime
