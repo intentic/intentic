@@ -1,4 +1,3 @@
-import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Tip } from "@intentic/ui";
 import { useNow } from "@intentic/ui/async";
 import { formatWhen } from "@intentic/ui/format";
@@ -6,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { sandboxNow } from "../../../../models/agent-status/sandboxClock";
 import { turnInFlight, watching } from "../../../../models/agent-status/agentStatus-standing";
-import { promptLine, type SelfStart, selfStart, selfStartTicks, watchLine } from "../../../../models/agent-status/agentStatus-clock";
+import { promptLine, selfStart, selfStartTicks, selfStartTip, watchLine } from "../../../../models/agent-status/agentStatus-clock";
 import { answeredAt } from "../../../../models/agent-status/answeredAt";
 import { cacheCooling, cacheWarm, warmMark } from "../../../../models/fleet/promptCache";
 import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
@@ -19,41 +18,6 @@ import type { FleetAgent } from "../../../../models/fleet/useAgents-fleet";
 // The card builds this and hands it down, and only the two seats read what moves with the clock, so a tick redraws
 // them and never the card around them. The card itself reads `row` alone, a boolean that only flips when a reading
 // comes or goes (a computed notifies only when its value changes).
-
-// Its hover from the facts the card holds (whose limit, when it reopens, when a message goes) rather than the provider's
-// refusal sentence; the slot says the wait, the hover the instant. Whatever goes by itself says so, so nothing needs
-// pressing (and the card offers no press: AgentCard's `resendable`); a limit nothing is booked for says when it is back.
-const goesTipOf = (corner: SelfStart | undefined, now: number, provider: string, t: ReturnType<typeof useT>): Tip | undefined => {
-    if (corner === undefined) {
-        return undefined;
-    }
-    const noPress = t(`agents.agentCard.noPressNeeded`);
-    if (corner.kind === `room`) {
-        return { title: t(`agents.agentStatus.heldMemory`), tone: `info`, note: noPress };
-    }
-    if (corner.kind === `send`) {
-        const clockWhen = corner.clock === undefined ? corner.text : formatWhen(corner.clock.at, now);
-        const afterWhen = (title: string): string => (corner.turn === true ? t(`chat.sendLater.afterTurn`, { title }) : t(`chat.sendLater.afterLands`, { title }));
-        const when = corner.after === undefined ? clockWhen : afterWhen(corner.after);
-        const many = corner.count > 1 ? [{ label: t(`agents.agentCard.scheduledMessages`), value: corner.count }] : [];
-        return { title: t(`chat.chatHeld.scheduled`), tone: `info`, rows: [{ label: t(`chat.composerIntent.sendsAt`), value: when }, ...many], note: noPress };
-    }
-    const providerRow = { label: t(`agents.words.provider`), value: providerLabel(provider) };
-    if (corner.kind === `back`) {
-        return {
-            title: t(`agents.agentStatus.usageLimit`),
-            tone: `warning`,
-            rows: [providerRow, { label: t(`agents.agentCard.reopens`), value: formatWhen(corner.clock.at, now) }],
-        };
-    }
-    const at = corner.kind === `resend` && corner.clock !== undefined ? [{ label: t(`agents.agentCard.resendsAt`), value: formatWhen(corner.clock.at, now) }] : [];
-    return {
-        title: corner.kind === `moving` ? t(`agents.agentStatus.movingTo`, { account: corner.account }) : t(`agents.agentCard.resendBooked`),
-        tone: `info`,
-        rows: [providerRow, ...at],
-        note: noPress,
-    };
-};
 
 export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean, titleOf?: (conversationId: string) => string | undefined) => {
     const t = useT();
@@ -92,7 +56,8 @@ export const useCardClock = (agentOf: () => FleetAgent, workingOf: () => boolean
         const armed = new Set((agent.watches ?? []).map((entry) => entry.id));
         return (agent.jobs ?? []).some((job) => job.endedAt === undefined && job.watch !== undefined && armed.has(job.watch));
     });
-    const goesTip = computed(() => goesTipOf(shown.value, now.value, agentOf().provider, t));
+    // Whatever goes by itself says so in its hover (selfStartTip), so the card offers no press (AgentCard's `resendable`).
+    const goesTip = computed(() => (shown.value === undefined ? undefined : selfStartTip(shown.value, now.value, agentOf().provider)));
     // Shares that slot, and yields it: a reset clock and a watch are each a firmer promise about the card than a cache that
     // only makes answering cheaper, so this speaks when the slot is otherwise free.
     const cooling = computed(() => (archived.value || watch.value !== undefined || holding.value ? undefined : cacheCooling(agentOf(), now.value)));

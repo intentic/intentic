@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { Button, type IconName, useDevice } from "@intentic/ui";
+import { Button, useDevice } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import type { SelfStart } from "../../../../models/agent-status/agentStatus-clock";
+import { SELF_START_GLYPHS } from "../../../../models/agent-status/agentStatus-clock";
 import type { CardClock } from "./cardClock";
 
 // An agent card's closing-row "when": a watch, when it goes again by itself (a limit's resend, a message held for memory
@@ -26,11 +26,8 @@ const t = useT();
 const { mobile } = useDevice();
 const { shown, goesTip, warm, warmTip, cooling, coolingTip, watch, prompt, stopsCommand } = clock;
 
-// The glyph says what goes, where the card has a glyph for it, so the words can be only when: a resend wears the card's
-// own Send again glyph ("⟳ in 62m", agentStatus-clock's rerunCorner), a move the arrow its "Moved to" line wears.
-// Everything else counts on a clock, its verb in its words ("back in 27m", "sends 14:05").
-const GLYPHS = { resend: `refresh`, moving: `arrow-right`, back: `clock`, room: `clock`, send: `clock` } as const satisfies Record<SelfStart[`kind`], IconName>;
-const glyph = computed(() => GLYPHS[shown.value?.kind ?? `back`]);
+// The glyph says what goes, so the words can be only when (agentStatus-clock's SELF_START_GLYPHS).
+const glyph = computed(() => SELF_START_GLYPHS[shown.value?.kind ?? `back`]);
 </script>
 
 <template>

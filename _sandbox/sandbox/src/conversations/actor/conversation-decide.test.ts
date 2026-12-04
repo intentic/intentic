@@ -477,6 +477,20 @@ const rows: readonly Row[] = [
         effects: [],
     },
     {
+        name: "an advisory is no failure: the turn went on, so nothing is recorded as its ending",
+        from: running(),
+        event: frame({ kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." }),
+        to: running({}, { lastAt: NOW }),
+        effects: [],
+    },
+    {
+        name: "an advisory after a failure leaves that failure standing",
+        from: running({}, { failure: { kind: "failed", failure: "the runtime died" } }),
+        event: frame({ kind: "error", code: "codex-advisory", message: "note" }),
+        to: running({}, { lastAt: NOW, failure: { kind: "failed", failure: "the runtime died" } }),
+        effects: [],
+    },
+    {
         name: "a later failure that schedules nothing withdraws a promised re-run",
         from: running({}, { resuming: true }),
         event: frame(FAILED),
@@ -1306,6 +1320,20 @@ describe("whether a frame is the provider answering", () => {
 
     it("nothing answers with no turn live", () => {
         expect(answers(idleConversation(), { kind: "delta", text: "late" })).toBe(false);
+    });
+});
+
+describe("a turn that answered and then got an advisory", () => {
+    it("settles clean, with no failure for the record to file", () => {
+        const frames: readonly AgentEvent[] = [
+            ...SANDBOX_FRAMES.slice(0, 4),
+            { kind: "delta", text: "Recorded 8/8." },
+            { kind: "error", code: "codex-advisory", message: "Codex couldn't save diagnostic logs to its local database." },
+            { kind: "done" },
+        ];
+        const state = frames.reduce((current, event) => decide(current, frame(event), 2_000, ENTRY).state, running());
+        const settled = decide(state, { kind: "settle" }, 3_000, ENTRY).effects.find((effect) => effect.kind === "entry-settled");
+        expect(settled).toMatchObject({ kind: "entry-settled", flush: { ending: "clean", failure: undefined } });
     });
 });
 

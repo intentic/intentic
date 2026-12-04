@@ -8,6 +8,7 @@ import type { KeepWarmEnd } from "@intentic/sandbox-contract/schemas/keep-warm";
 import { type LimitPolicy, RETRY_LADDER_TRIES } from "@intentic/sandbox-contract/schemas/turn-break";
 import { PARK_KINDS, type ParkKind, type ResumeRouting } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { TodoItem } from "@intentic/sandbox-contract/events/requests";
+import { failureCourseOf } from "@intentic/sandbox-contract/policy/failure-codes";
 import type { TurnCheckpoint } from "../../store/journals/turn-checkpoints.js";
 import type { JournalledTurn } from "../../store/journals/turn-journal.js";
 import type { HeldTurn } from "../../agent/run/turn/holds/held-turn.js";
@@ -401,10 +402,18 @@ const onTodos = (state: ConversationState, turn: TurnRuntime, frame: Extract<Age
 // A scheduled resume is not how the turn ended; it still reads as work in progress, and says so without a broadcast.
 // A later failure that schedules nothing withdraws that promise: the turn's last failure replaces its hold, so nothing
 // is left to resume it, and the card reads the failure rather than "resuming" until the next turn.
-const onError = (state: ConversationState, turn: TurnRuntime, frame: Extract<AgentEvent, { kind: "error" }>): Decision<undefined> =>
-    comingBackNow(frame)
+// An advisory (the contract's `note` course: Codex's warning channel) rides the error frame without being a failure:
+// the turn went on, and the transcript keeps it as a muted line. Recorded as the ending, it filed a turn that answered as
+// failed, reddening the card and reporting "failed" to the parent that spawned it (2026-12-04: a judge that graded 8/8,
+// then got "Codex couldn't save diagnostic logs" from its runtime).
+const onError = (state: ConversationState, turn: TurnRuntime, frame: Extract<AgentEvent, { kind: "error" }>): Decision<undefined> => {
+    if (failureCourseOf(frame.code) === "note") {
+        return unchanged({ ...state, turn }, undefined);
+    }
+    return comingBackNow(frame)
         ? unchanged({ ...state, turn: { ...turn, resuming: true } }, undefined)
         : shown(state, { ...turn, resuming: false, failure: failureOf(frame) });
+};
 
 type FrameHandler<K extends AgentEvent["kind"]> = (
     state: ConversationState,

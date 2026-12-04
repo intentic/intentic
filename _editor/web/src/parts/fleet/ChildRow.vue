@@ -10,6 +10,8 @@ import { formatElapsed, toneWash } from "@intentic/ui";
 import RunFacts from "./RunFacts.vue";
 import { useT } from "@intentic/ui/i18n";
 import { useAudience } from "../../app/useAudience";
+import { SELF_START_GLYPHS, selfStart, selfStartTicks, selfStartTip } from "../../models/agent-status/agentStatus-clock";
+import { sandboxNow } from "../../models/agent-status/sandboxClock";
 
 // One child riding under its parent's card (childFold), on one line: its title, what it runs on (RunFacts), and at its
 // end how it stands, as a session's card says it there: its clock in the working ink while it works, its ask in the
@@ -42,8 +44,21 @@ const emit = defineEmits<{ open: [event: MouseEvent]; review: []; menu: [event: 
 const t = useT();
 const { maker } = useAudience();
 const look = computed(() => childLook(props.child, props.provider));
-// Ticks each second only while it works; settled dates below follow their own minute-rate leaf.
-const now = useNow(() => look.value.working);
+// A spawned child, the only kind that can go again by itself: an in-process one ends with its parent's turn.
+const spawned = computed(() => (inProcess(props.child) ? undefined : props.child));
+// Ticks each second only while it works or counts to when it goes again; settled dates follow their own minute-rate leaf.
+const tick = useNow(() => look.value.working || (spawned.value !== undefined && selfStartTicks(spawned.value)));
+const now = computed(() => sandboxNow(tick.value));
+// WHEN IT GOES AGAIN BY ITSELF, in the date's seat, as the card's own closing row says it (agentStatus-clock.selfStart):
+// a held turn's re-run ("⟳ in 27m"), a move, a booked send, or when a spent allowance is back. Its age said "4h" beside a
+// clock under a parent sitting in Active, and the hover was the refusal's sentence from when it was refused ("renews in
+// about 5h", true five hours earlier), so a tray of children booked to re-run read as stalled (2026-12-04, mill-a9kv's
+// judges). Not while it works, whose clock speaks, nor in the archive, where nothing goes by itself.
+const goes = computed(() => {
+    const child = spawned.value;
+    return child === undefined || look.value.working || child.archivedAt !== undefined ? undefined : selfStart(child, now.value);
+});
+const goesTip = computed(() => (goes.value === undefined || spawned.value === undefined ? undefined : selfStartTip(goes.value, now.value, spawned.value.provider)));
 // Where it runs, when that is another machine: the board card's own fact, hidden from a maker as there.
 const runner = computed(() => (maker.value ? undefined : look.value.runner));
 const titleRuns = computed(() => markSegments(look.value.title, props.matchCase ? props.needle : props.needle.toLowerCase(), props.matchCase));
@@ -126,6 +141,16 @@ const menu = (event: MouseEvent): void => {
             class="min-w-12 shrink-0 text-right text-2xs font-medium tabular-nums text-link"
             >{{ formatElapsed((now - look.since) / 1000) }}</span
         >
+        <!-- When it goes again by itself, in the glyph and the date's seat: what goes, and when. -->
+        <span
+            v-else-if="look.ask === undefined && goes !== undefined"
+            class="flex min-w-12 shrink-0 items-center justify-end gap-1 text-2xs text-subtle tabular-nums"
+            v-tooltip.top="goesTip"
+            data-goes
+        >
+            <Icon :name="SELF_START_GLYPHS[goes.kind]" role="img" :aria-label="look.glyph.label" class="shrink-0 text-2xs" />
+            <span class="max-w-32 truncate">{{ goes.text }}</span>
+        </span>
         <span v-else-if="look.ask === undefined" class="flex min-w-12 shrink-0 items-center justify-end gap-1.5 text-2xs text-subtle">
             <Icon
                 :name="look.glyph.icon"

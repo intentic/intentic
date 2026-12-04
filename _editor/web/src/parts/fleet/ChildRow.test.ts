@@ -93,3 +93,28 @@ it(`switches from second-rate elapsed to minute-rate age when the subagent settl
     app = undefined;
     expect(jest.getTimerCount()).toBe(0);
 });
+
+it(`says when a child held behind a spent allowance goes again, not how long ago it last moved`, async () => {
+    const held: FleetAgent = {
+        ...child(`error`),
+        failureCode: `rate_limit`,
+        failure: `The connected account is out of allowance, renews in about 5h.`,
+        limitResetsAt: (Date.now() + 27 * 60_000) / 1_000,
+        limitHeld: true,
+        next: { kind: `rerun`, at: Date.now() + 27 * 60_000 },
+    };
+    const { root, agent } = mount(held);
+    const goes = root.querySelector(`[data-goes]`);
+    expect(goes?.textContent).toContain(`in 27m`);
+    expect(root.textContent).not.toContain(`26m`);
+
+    await advanceTimersByTimeAsync(10 * 60_000);
+    await nextTick();
+    expect(root.querySelector(`[data-goes]`)?.textContent).toContain(`in 17m`);
+
+    // Once nothing carries it on, the row goes back to its glyph and its age.
+    agent.value = { ...child(), updatedAt: Date.now() - 36 * 60_000 };
+    await nextTick();
+    expect(root.querySelector(`[data-goes]`)).toBeNull();
+    expect(root.textContent).toContain(`36m`);
+});

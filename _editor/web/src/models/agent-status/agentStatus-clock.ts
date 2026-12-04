@@ -1,5 +1,6 @@
-import type { Tip } from "@intentic/ui";
+import type { IconName, Tip } from "@intentic/ui";
 import { formatClock, formatElapsed, formatWhen } from "@intentic/ui/format";
+import { providerLabel } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { AgentNext } from "@intentic/sandbox-contract/schemas/agent-next";
 import type { AgentWatch } from "@intentic/sandbox-contract/schemas/agents";
 import { t } from "@intentic/ui/i18n";
@@ -115,6 +116,47 @@ export const selfStart = (agent: AgentStanding, now: number, titleOf?: (conversa
 // Whether a card's corner counts to an instant, so its clock must tick: a shut allowance, a re-run or a booked send.
 export const selfStartTicks = (agent: AgentStanding, now: number = Date.now()): boolean =>
     limitClosed(agent, now) || agent.next?.kind === `rerun` || agent.next?.kind === `send`;
+
+// The glyph says what goes, where the card has a glyph for it, so the words can be only when: a resend wears the card's
+// own Send again glyph ("⟳ in 62m", rerunCorner), a move the arrow its "Moved to" line wears. Everything else counts on
+// a clock, its verb in its words ("back in 27m", "sends 14:05"). The card's closing row and a tray's child row alike.
+export const SELF_START_GLYPHS = { resend: `refresh`, moving: `arrow-right`, back: `clock`, room: `clock`, send: `clock` } as const satisfies Record<
+    SelfStart[`kind`],
+    IconName
+>;
+
+// A self-start's hover, from the facts the card holds (whose limit, when it reopens, when a message goes) rather than the
+// provider's refusal sentence, which was true when the turn was refused and goes stale while it waits; the slot says the
+// wait, the hover the instant. Whatever goes by itself says so, so nothing needs pressing; a limit nothing is booked for
+// says when it is back.
+export const selfStartTip = (corner: SelfStart, now: number, provider: string): Tip => {
+    const noPress = t(`agents.agentCard.noPressNeeded`);
+    if (corner.kind === `room`) {
+        return { title: t(`agents.agentStatus.heldMemory`), tone: `info`, note: noPress };
+    }
+    if (corner.kind === `send`) {
+        const clockWhen = corner.clock === undefined ? corner.text : formatWhen(corner.clock.at, now);
+        const afterWhen = (title: string): string => (corner.turn === true ? t(`chat.sendLater.afterTurn`, { title }) : t(`chat.sendLater.afterLands`, { title }));
+        const when = corner.after === undefined ? clockWhen : afterWhen(corner.after);
+        const many = corner.count > 1 ? [{ label: t(`agents.agentCard.scheduledMessages`), value: corner.count }] : [];
+        return { title: t(`chat.chatHeld.scheduled`), tone: `info`, rows: [{ label: t(`chat.composerIntent.sendsAt`), value: when }, ...many], note: noPress };
+    }
+    const providerRow = { label: t(`agents.words.provider`), value: providerLabel(provider) };
+    if (corner.kind === `back`) {
+        return {
+            title: t(`agents.agentStatus.usageLimit`),
+            tone: `warning`,
+            rows: [providerRow, { label: t(`agents.agentCard.reopens`), value: formatWhen(corner.clock.at, now) }],
+        };
+    }
+    const at = corner.kind === `resend` && corner.clock !== undefined ? [{ label: t(`agents.agentCard.resendsAt`), value: formatWhen(corner.clock.at, now) }] : [];
+    return {
+        title: corner.kind === `moving` ? t(`agents.agentStatus.movingTo`, { account: corner.account }) : t(`agents.agentCard.resendBooked`),
+        tone: `info`,
+        rows: [providerRow, ...at],
+        note: noPress,
+    };
+};
 
 // The watch a card's clock counts to: the first deadline to arrive is the next moment the card definitely moves. One
 // definition, since the chat's own watch row asks the same question about the same conversation.
