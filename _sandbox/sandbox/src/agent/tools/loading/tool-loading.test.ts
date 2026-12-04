@@ -109,10 +109,12 @@ test("the hot arm keeps wait loaded on a turn that may not delegate", async () =
 // descriptions were cut: the control loads about 29.2K characters (37.6K before the cut), the hot arm about 9.3K, under a
 // third. 2026-12-01: `merge` and `settle` joined the hot set, their words cut to about 300 characters each, since every
 // multi-child orchestration loaded both through ToolSearch: the hot arm about 10.5K of the control's 29.0K.
-test("the hot arm's always-loaded tools cost under three eighths of the control's", async () => {
+// 2026-12-04: the control's own cold tools were cut to 26.8K while the hot arm held at 10.3K (spawn 4.6K, wait 2.5K), so the
+// ratio crossed three eighths with nothing hot growing; the bound is two fifths, and the budgets below hold each hot tool.
+test("the hot arm's always-loaded tools cost under two fifths of the control's", async () => {
     const all = loadedChars(await listed("all"));
     const hot = loadedChars(await listed("hot"));
-    expect(hot * 8).toBeLessThan(all * 3);
+    expect(hot * 5).toBeLessThan(all * 2);
 });
 
 // Each loaded tool's description is paid on every request of every turn. Budgets in characters of the tool's JSON as the

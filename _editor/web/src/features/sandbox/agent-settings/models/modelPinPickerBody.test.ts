@@ -82,12 +82,13 @@ afterEach(() => {
 
 // Every labelled row the footer drew, by its label; asserted as a whole set, since what's offered is the claim under test.
 // The toolbar under them carries no labels: its controls' own words are the label.
+// A row label is the section header's own (`ui.sectionLabel`, class `ui-section-label`).
 const knobRows = (host: HTMLElement): string[] =>
-    [...host.querySelectorAll<HTMLElement>(`span.uppercase`)].map((label) => label.textContent?.trim() ?? ``).filter((label) => label !== ``);
+    [...host.querySelectorAll<HTMLElement>(`.ui-section-label`)].map((label) => label.textContent?.trim() ?? ``).filter((label) => label !== ``);
 
 // A labelled row, by its label: the effort meter's.
 const row = (host: HTMLElement, label: string): HTMLElement | undefined =>
-    [...host.querySelectorAll<HTMLElement>(`span.uppercase`)].find((span) => span.textContent?.trim() === label)?.parentElement ?? undefined;
+    [...host.querySelectorAll<HTMLElement>(`.ui-section-label`)].find((span) => span.textContent?.trim() === label)?.parentElement ?? undefined;
 
 // The harness: one segment per offered loop, at the toolbar's left end.
 const loops = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>(`[role="tablist"] button`)];

@@ -112,8 +112,9 @@ describe(`the starter sources`, () => {
             expect(seedStarter(h.store, NOW)).toBe(0);
             expect(h.store.sources()).toMatchObject([{ id: old.id, address: `https://news.ycombinator.com/rss`, label: `Hacker News`, enabled: false, failures: 0, lastError: null, etag: null }]);
             // Once: an hnrss source the owner adds later is theirs to keep.
-            h.store.add({ kind: `rss`, address: `https://hnrss.org/frontpage` }, NOW);
-            seedStarter(h.store, NOW);
+            // Later than the starter, as it would be: sources list by when they were added, and a tie falls to a random id.
+            h.store.add({ kind: `rss`, address: `https://hnrss.org/frontpage` }, NOW + 1);
+            seedStarter(h.store, NOW + 1);
             expect(h.store.sources().map((source) => source.address)).toEqual([`https://news.ycombinator.com/rss`, `https://hnrss.org/frontpage`]);
         } finally {
             h.close();

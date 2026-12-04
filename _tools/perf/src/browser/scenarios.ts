@@ -170,7 +170,8 @@ export const SCENARIOS: readonly Scenario[] = [
         about: "switch Settings → Appearance from System to Dark: a restyle of the whole document",
         prepare: async (session) => {
             await session.open("/demo/settings/appearance", SETTLE_MS);
-            await aim(session, session.page.getByRole("tab", { name: "Dark", exact: true }));
+            // A segment's accessible name carries its hint after a middle dot ("Dark · Warm ash stone…"), so match the label.
+            await aim(session, session.page.getByRole("tab", { name: /^Dark(?: ·|$)/u }));
         },
         act: press,
         navigations: 0,

@@ -37,7 +37,7 @@ test("a pane command that came back still running is filed as a job, and the scr
 
     const id = /background job (\S+)\./u.exec(note)?.[1] ?? "";
     expect(backgroundJobOf(actors, "conv-opencode-overrun", id)?.dir).toBe(plan.dir);
-    expect(note).toContain(`Wait for it with the \`wait\` tool (target "${id}")`);
+    expect(note).toContain(`use the \`wait\` tool (target "${id}")`);
     expect(settledBackgroundJobs(actors, "conv-opencode-overrun").running.map((job) => job.id)).toEqual([id]);
     rmSync(plan.dir, { recursive: true, force: true });
 });

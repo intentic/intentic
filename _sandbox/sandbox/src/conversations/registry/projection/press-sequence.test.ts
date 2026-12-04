@@ -142,8 +142,10 @@ const leftBy = (code: string | undefined, armed: boolean): Left => {
             return { status: "error", reason: "stopped", pressOnly: true, resume: "stopped" };
         case "door":
         case "bare":
-        case "note":
             return { status: "error", reason: "none" };
+        // An advisory is not a failure (conversation-decide.ts onError, 2026-12-04): the turn ends as it would have.
+        case "note":
+            return { status: "idle", reason: "none" };
     }
 };
 

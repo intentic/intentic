@@ -45,7 +45,7 @@ test("a line the panel returned still running is filed as a job, and the agent i
 
     const id = /background job (\S+)\./u.exec(told)?.[1] ?? "";
     expect(backgroundJobOf(actors, "conv-shell-overrun", id)?.dir).toBe(dir);
-    expect(told).toContain(`Wait for it with the \`wait\` tool (target "${id}")`);
+    expect(told).toContain(`use the \`wait\` tool (target "${id}")`);
     expect(told).toContain(`the \`stop\` tool (target "${id}")`);
     expect(settledBackgroundJobs(actors, "conv-shell-overrun").running.map((job) => job.id)).toEqual([id]);
     // Each call is settled once.

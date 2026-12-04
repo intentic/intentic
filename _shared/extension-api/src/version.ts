@@ -207,6 +207,9 @@
 // 2.61.0 also says when a land's generated files are still being written (2026-12-03): `.../schemas/git/git` grows an
 // optional `deriving` on `GitChangesSchema`, beside `committing` and `discarding`. Additive: an optional field only. The
 // recorded surface's git schemas digest moves.
+// 2.61.0 also records what the wire grew by on 2026-12-04, additive names and fields only: `entryTitle` on
+// `.../policy/keyring-origins`, `CI_PUSHED_MARK` and its schemas on `.../schemas/ci`, and the digests of `.../schemas/agents`,
+// `.../schemas/automations`, `.../schemas/git/git` and `.../schemas/terminal`.
 // 2.61.0 also lets an extension draw a key as the editor does (2026-12-03): the wire grows
 // `@intentic/sandbox-contract/ids/key-face` (`identityHash`, `nameOfHash`, `faceOfHash`), the face and three-word name a
 // key's hash wears, so a sandbox in the Network feed and the same sandbox in Messages wear one face. Additive: a new

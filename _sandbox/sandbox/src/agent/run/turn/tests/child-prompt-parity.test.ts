@@ -145,8 +145,9 @@ test("a child composes its parent's system prompt byte for byte, but for the too
     expect(ofParent.get("waiting")).toContain("`mcp__watch__start`");
     expect(ofKid.get("waiting")).not.toContain("mcp__watch__");
 
-    // The paragraphs written for a person stay in both; who they mean to a child is its brief's note.
-    for (const said of ["clickable card in the chat", "agents redirect", "instructions propose"]) {
+    // The paragraphs written for a person stay in both; who they mean to a child is its brief's note. (`instructions
+    // propose` rides the turn's own message now, remember-note.ts, not the system prompt.)
+    for (const said of ["clickable card in the chat", "agents redirect"]) {
         expect(systemOf(kid)).toContain(said);
     }
     expect(systemOf(kid)).not.toContain("The conversation that spawned you");

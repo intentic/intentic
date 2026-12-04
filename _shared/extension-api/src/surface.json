@@ -30137,6 +30137,7 @@
                     "REMEMBER_NOTHING",
                     "entriesFor",
                     "entryNameFor",
+                    "entryTitle",
                     "findCaptureTarget",
                     "gitOrigin",
                     "mergeRules",
@@ -30383,7 +30384,7 @@
                     "UnfinishedWorkSchema",
                     "awaitsWake"
                 ],
-                "schemas": "21306ea980f8ed3e547e946fe5fa19ed475573191ecf34075c98d77540eebbaa"
+                "schemas": "d1b64da0f12c16bada290e9b21e7d72b0f61cd8083badae039e76f6296423ce4"
             },
             "@intentic/sandbox-contract/schemas/approvals": {
                 "exports": [
@@ -30465,12 +30466,13 @@
                     "watchSentence",
                     "watchSourceSentence"
                 ],
-                "schemas": "d5af2e837d706281d094bdf1b51f112b3676bdc0e9d5527826ab6301ae56a2c6"
+                "schemas": "2af9935798f9ddc496285eb6a3f0d0f82865fe0b07061af169e8676e2574aa3f"
             },
             "@intentic/sandbox-contract/schemas/ci": {
                 "exports": [
                     "CI_OWNER_STEP_MARK",
                     "CI_POLL_INTERVAL_MS",
+                    "CI_PUSHED_MARK",
                     "CiDeploymentAnswerSchema",
                     "CiDeploymentReportSchema",
                     "CiDeploymentStateSchema",
@@ -30521,7 +30523,7 @@
                     "isCiInfraStep",
                     "isPipelineInFlight"
                 ],
-                "schemas": "cffebb37c07de697cb10fc80224b6c4e645e9c161781fbda6b939bb430a5a8e3"
+                "schemas": "13b95371c8fbcf2e26778b437976ff64da67f3c1eeadb36f0015d6d15c163ab0"
             },
             "@intentic/sandbox-contract/schemas/git/git": {
                 "exports": [
@@ -30578,7 +30580,7 @@
                     "WorkspaceModulesSchema",
                     "isScratch"
                 ],
-                "schemas": "6225675747ee2252874554c9678f19ea08d08026b442810653f4e5598ee3b5d6"
+                "schemas": "cd8d358170ac8ac9cbc99a89287f5a1f2fed4a55a9420694d8e9d18e60decf0f"
             },
             "@intentic/sandbox-contract/schemas/git/git-history": {
                 "exports": [
@@ -31028,7 +31030,7 @@
                     "TerminalSessionSchema",
                     "TerminalsListSchema"
                 ],
-                "schemas": "d82503798bfeb98cb08b158c862cc57c6b24d70ceb88e861653ec6a9674e3c39"
+                "schemas": "b24a2b93312e9087777f120b50a564d0e904d57bc10b8ca199a09e3b05d70231"
             },
             "@intentic/sandbox-contract/schemas/workspace/workspace-graph": {
                 "exports": [

@@ -336,7 +336,7 @@ describe(`the look the app hands over`, () => {
         const { embed } = stage();
         embed.setLook(`dark`);
         expect(useTheme().scheme.value).toBe(`dark`);
-        expect(useSkin().skin.value).toBe(`none`);
+        expect(useSkin().skin.value).toBe(`sanctum`);
         expect(useTheme().choice.value).toBe(`light`);
     });
 
@@ -344,7 +344,7 @@ describe(`the look the app hands over`, () => {
         sessionStorage.setItem(`intentic.embed.look`, `dark`);
         stage();
         expect(useTheme().handed.value).toBe(`dark`);
-        expect(useSkin().handed.value).toBe(`none`);
+        expect(useSkin().handed.value).toBe(`sanctum`);
     });
 
     it(`is refused when it is not one of the four`, () => {

@@ -229,9 +229,10 @@ describe(`the light the first frame is painted in`, () => {
     });
 
     // Sanctum is the app's DARK look and has no daylight dress, so a pinned skin and a pinned scheme are one choice
-    // made twice; a pinned `none` is the way to have the dark scheme without the stone.
+    // made twice; and the plain look has no dark of its own (2026-12-03: Dark is Sanctum), so a pinned `none` under a
+    // dark scheme wears the stone too.
     it(`obeys a pinned skin over what the scheme would have asked for`, () => {
-        expect(looks(boot(`https://app.intentic.dev/login`, { stored: { [SKIN]: `none` } }, `dark`))).toEqual({ mode: `dark`, skin: undefined });
+        expect(looks(boot(`https://app.intentic.dev/login`, { stored: { [SKIN]: `none` } }, `dark`))).toEqual({ mode: `dark`, skin: `sanctum` });
         expect(looks(boot(`https://app.intentic.dev/login`, { stored: { [SKIN]: `sanctum` } }, `light`))).toEqual({ mode: undefined, skin: `sanctum` });
     });
 
@@ -328,10 +329,14 @@ describe(`the first frame of a page the desktop app built`, () => {
 
     it(`leaves a look the reader chose on this origin, whatever the app hands it later`, () => {
         // The second is a desk browser whose reader has since picked Dark over the half the link wrote.
-        for (const chosen of [{ [SCHEME]: `light`, [SKIN]: `none` }, { ...DESK_SEEDED, [SCHEME]: `dark` }]) {
+        // Worn as chosen, not as handed: the plain daylight bare, and Dark as Sanctum, which is what Dark is (2026-12-03).
+        for (const [chosen, skin] of [
+            [{ [SCHEME]: `light`, [SKIN]: `none` }, undefined],
+            [{ ...DESK_SEEDED, [SCHEME]: `dark` }, `sanctum`],
+        ] as const) {
             const result = boot(`https://app.intentic.dev/`, { stored: chosen, desktopLook: `sanctum` }, `light`);
             expect(result.stored).toEqual(chosen);
-            expect(result.attributes.get(`data-skin`)).toBeUndefined();
+            expect(result.attributes.get(`data-skin`)).toBe(skin);
         }
     });
 
