@@ -20,7 +20,12 @@ import { runCheck } from "../../workload/run-check.js";
    repo here, or what the parent's command profile measured on its last runs (RunnerCommand `diskMb`), whichever is
    more. Short of that, a line waits for a tree the repo already has, which only grows by what changed; where there is
    none, the runner refuses it and the line runs on its parent instead. A warm tree is never refused: reusing it is the
-   cheap case this pool exists for. */
+   cheap case this pool exists for.
+
+   UNTIL A TREE OF THE REPO HAS SAID ITS SIZE, ONE NEW TREE AT A TIME. With no tree measured here and no figure from the
+   parent (a runner just emptied, or one whose trees predate the measuring), a new tree can only be judged as empty. The
+   first is made that way; a second waits for it, which measures itself when its run ends. Two such trees at once, each
+   growing to 81 GB, were how /history/offload/root~2 began beside root on 2026-12-03. */
 
 // The tree's size after its last run, kept in its own git dir beside the install and prepare stamps.
 const TREE_BYTES_STAMP = "intentic-offload-bytes";
@@ -104,11 +109,15 @@ interface RepoTrees {
 
 // Why the disk cannot take a new tree of `bytes` (what the parent measured, or the biggest tree of the repo here), or
 // undefined when it can, or when it cannot be read: a pool that cannot see its disk behaves as it did before it looked.
-const shortOfRoom = async (room: TreeRoom | undefined, repo: string, bytes: number, reservedBytes: number): Promise<string | undefined> => {
+// `unsized`: nothing says what a tree of this repo grows to, and it already has one here or being made.
+const shortOfRoom = async (room: TreeRoom | undefined, repo: string, bytes: number, reservedBytes: number, unsized: boolean): Promise<string | undefined> => {
     // allow(silent-catch): an unreadable disk does not hold a line back; the checkout floor still guards its fetch
     const space = room === undefined ? undefined : await room.space().catch(() => undefined);
     if (space === undefined) {
         return undefined;
+    }
+    if (unsized) {
+        return `no tree of ${repo} here has been measured yet, and the parent knows no size for this work, so another is made only once the one it has finishes and says how big it grew`;
     }
     const left = { ...space, freeBytes: Math.max(0, space.freeBytes - reservedBytes) };
     const verdict = checkoutSpace(left, bytes);
@@ -118,6 +127,12 @@ const shortOfRoom = async (room: TreeRoom | undefined, repo: string, bytes: numb
     const drive = space.limitedBy === undefined ? "" : ` (Windows drive ${space.limitedBy.drive} under it has ${gigabytes(space.limitedBy.driveFreeBytes)} free)`;
     const size = bytes > 0 ? `about ${gigabytes(bytes)}` : "its checkout and build";
     return `this runner's disk has ${gigabytes(left.freeBytes)} free${drive}, too little for another tree of ${repo} (${size}, keeping ${gigabytes(verdict.floorBytes)} free)`;
+};
+
+// What a new tree of this work is judged by, the parent's figure or the biggest tree measured here, and whether either said one.
+const workSize = async (trees: readonly string[], needBytes: number | undefined): Promise<{ bytes: number; sized: boolean }> => {
+    const sizes = (await Promise.all(trees.map(treeBytesOf))).filter((size) => size !== undefined);
+    return { bytes: Math.max(needBytes ?? 0, ...sizes), sized: needBytes !== undefined || sizes.length > 0 };
 };
 
 type LeaseTry = { readonly kind: "lease"; readonly lease: TreeLease } | { readonly kind: "short"; readonly why: string } | { readonly kind: "busy" };
@@ -191,9 +206,9 @@ export const createTreePool = (offloadRoot: string, maxTrees: number, room?: Tre
         if (made(repo, slot)) {
             return { kind: "lease", lease: leaseOf(repo, state, slot, 0) };
         }
-        const known = await Promise.all(slots.map(async (other) => (made(repo, other) ? ((await treeBytesOf(treeSlotPath(offloadRoot, repo, other))) ?? 0) : 0)));
-        const bytes = Math.max(needBytes ?? 0, ...known);
-        const short = await shortOfRoom(room, repo, bytes, reservedBytes);
+        const { bytes, sized } = await workSize(slots.filter((other) => made(repo, other)).map((other) => treeSlotPath(offloadRoot, repo, other)), needBytes);
+        const sibling = slots.some((other) => other !== slot && (made(repo, other) || state.busy.has(other)));
+        const short = await shortOfRoom(room, repo, bytes, reservedBytes, !sized && sibling);
         if (short === undefined) {
             return { kind: "lease", lease: leaseOf(repo, state, slot, bytes) };
         }
