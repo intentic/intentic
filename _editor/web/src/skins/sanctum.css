@@ -578,15 +578,15 @@
 
 /* THE PAGE LIES ON THE RAIL, a sheet in front of it whatever it shows (a card column, the canvas, the wallpaper). A step of
    tone alone read flat (2026-12-04, the owner): it says two areas, not two layers. What says layers is occlusion, so the
-   page casts the room's warm black onto the rail, a tight contact shadow under a wide soft one, both undirected (no x
-   offset) so they agree with the one light from above and show only on the rail's side. Its edge is a lit lip rather
-   than the gold rule, which mixed darker than the card column most pages start with and read as a groove. */
+   page casts a contact shadow of the room's warm black onto the rail: undirected (no x offset), so it agrees with the
+   one light from above, and short, fading out about 9px in, before the tiles. A 36px drop the same day
+   darkened the rail's whole right half into a black stripe the tiles looked pushed against. The page's edge is a lit
+   lip rather than the gold rule, which mixed darker than the card column most pages start with and read as a groove. */
 [data-skin="sanctum"] .icon-rail-page {
     border-inline-start-color: var(--ui-edge-line);
     box-shadow:
-        0 0 2px rgb(6 4 2 / 0.55),
-        0 0 10px rgb(6 4 2 / 0.45),
-        0 0 36px -4px rgb(6 4 2 / 0.65);
+        0 0 1px rgb(6 4 2 / 0.5),
+        0 0 12px -2px rgb(6 4 2 / 0.4);
 }
 
 /* INTENTIC OS'S BAR IS THE SAME STONE, smooth. */
