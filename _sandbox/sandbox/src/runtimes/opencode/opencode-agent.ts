@@ -651,7 +651,7 @@ const healOf = (
 
 export const createOpenCodeRunner = (openCode: OpenCodeService, timeouts: TurnTimeouts = DEFAULT_TURN_TIMEOUTS): OpenCodeRunner =>
     async function* (turn) {
-        const lease = await openCode.acquire({ providerID: turn.provider ?? OPENCODE_XAI_PROVIDER, ...opt("modelID", turn.model) });
+        const lease = await openCode.acquire({ providerID: turn.provider ?? OPENCODE_XAI_PROVIDER, ...opt("modelID", turn.model) }, turn.cwd);
         try {
             yield* runOpenCodeTurn(openCode, lease, turn, timeouts);
         } finally {

@@ -9,6 +9,7 @@ import { type CodexSubagentThreads, codexSubagentThreads } from "./codex-subagen
 import { opt } from "../../opt.js";
 import { publishedCommands, reviewFrames, reviewProse, reviewTargetIn, skillInput } from "./commands/codex-commands.js";
 import { jsonLines, outputTail } from "../stdio/child-output.js";
+import { CodexRpcError, codexSteering } from "./turn/codex-steering.js";
 import { z } from "zod";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 
@@ -635,7 +636,8 @@ export const stdioConnector =
             pending.delete(id);
             if (message["error"] !== undefined) {
                 const error = object(message["error"], "JSON-RPC error");
-                waiter.reject(new Error(string(error, "message", "JSON-RPC error")));
+                const code = error["code"];
+                waiter.reject(new CodexRpcError(string(error, "message", "JSON-RPC error"), typeof code === "number" ? code : undefined, error["data"]));
             } else {
                 waiter.resolve(message["result"]);
             }
@@ -1235,10 +1237,6 @@ const ownEnding = (notification: AppServerNotification, turnId: string, usage: C
     throw new Error("Codex app-server sent invalid turn/completed params.turn.status");
 };
 
-// Turn a turn/steer landed on, normally the one already running. Read rather than assumed, since a steer that opened a
-// new turn would otherwise send later frames to a dead id.
-const steeredTurnId = (value: unknown): string => string(object(value, "turn/steer result"), "turnId", "turn/steer result");
-
 // Server requests render independently of the turn's steering and completion state.
 async function* requestEvents(
     notification: Extract<AppServerMessage, { kind: "request" }>,
@@ -1563,19 +1561,21 @@ export const createCodexAppServerRunner = (connect: CodexAppServerConnector = st
             const threads = codexSubagentThreads<AppServerNotification>(threadId);
 
             // A single consumer orders steering against notifications. Input can arrive before acknowledgement;
-            // refusals stay pending until completion, then become a follow-up on this same thread.
+            // refusals stay pending until completion, then become a follow-up on this same thread (turn/codex-steering.ts).
             const messages = new AsyncQueue<TurnMessage>();
             unwatchFrames = watchFrames(turn.frames, messages);
-            const waiting: string[] = [];
-            let active = false;
-            let refused = false;
+            const steering = codexSteering(connection, threadId, turn.signal);
+            const follow = (landed: string): void => {
+                turnIds.add(landed);
+                turnId = landed;
+            };
             let finished = false;
             const inputPump = (async () => {
                 for await (const text of turn.steering ?? []) {
                     if (finished) {
                         return;
                     }
-                    waiting.push(text);
+                    steering.hold(text);
                     messages.push({ kind: "steering" });
                 }
             })();
@@ -1590,33 +1590,6 @@ export const createCodexAppServerRunner = (connect: CodexAppServerConnector = st
                     messages.fail(error);
                 }
             })();
-            const steerWaiting = async (): Promise<void> => {
-                if (!active || refused) {
-                    return;
-                }
-                while (waiting.length > 0) {
-                    if (turn.signal.aborted) {
-                        return;
-                    }
-                    const text = waiting[0]!;
-                    try {
-                        const steered = steeredTurnId(
-                            await connection.request("turn/steer", {
-                                threadId,
-                                expectedTurnId: turnId,
-                                input: [{ type: "text", text, text_elements: [] }],
-                            }),
-                        );
-                        waiting.shift();
-                        turnIds.add(steered);
-                        turnId = steered;
-                    } catch {
-                        refused = true;
-                        return;
-                    }
-                }
-            };
-
             stopSteering = () => {
                 finished = true;
                 turn.closeSteering?.();
@@ -1624,7 +1597,7 @@ export const createCodexAppServerRunner = (connect: CodexAppServerConnector = st
             let tokens: TurnTokens | undefined;
             for await (const notification of messages) {
                 if (notification.kind === "steering") {
-                    await steerWaiting();
+                    yield* steering.steer(turnId, follow);
                     continue;
                 }
                 if (notification.kind === "frames") {
@@ -1644,9 +1617,8 @@ export const createCodexAppServerRunner = (connect: CodexAppServerConnector = st
                     const params = object(notification.params, "turn/started params");
                     const startedTurn = object(params["turn"], "turn/started params.turn");
                     if (string(startedTurn, "id", "turn/started params.turn") === turnId) {
-                        active = true;
-                        refused = false;
-                        await steerWaiting();
+                        steering.started();
+                        yield* steering.steer(turnId, follow);
                         yield { type: "turn.started" };
                     }
                     continue;
@@ -1662,20 +1634,20 @@ export const createCodexAppServerRunner = (connect: CodexAppServerConnector = st
                     if (ending === undefined) {
                         continue;
                     }
-                    active = false;
+                    steering.ended();
                     turn.closeSteering?.();
                     if (turn.closeSteering !== undefined) {
                         await inputPump;
                     }
                     yield ending;
-                    if (waiting.length > 0 && !turn.signal.aborted) {
-                        const followupInput = waiting.splice(0).map((text) => ({ type: "text", text, text_elements: [] }));
-                        turnId = turnIdFrom(await connection.request("turn/start", { ...startParams, input: followupInput }));
-                        turnIds.add(turnId);
-                        tokens = undefined;
-                        continue;
+                    const next = yield* steering.followup(async (input) => turnIdFrom(await connection.request("turn/start", { ...startParams, input })));
+                    if (next === undefined) {
+                        return;
                     }
-                    return;
+                    turnId = next;
+                    turnIds.add(turnId);
+                    tokens = undefined;
+                    continue;
                 }
                 yield* notificationEvents(notification, { threads, turnIds, threadId, startedTurnId });
             }

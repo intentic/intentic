@@ -8,6 +8,8 @@ import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import { WORKSPACE_ROOT } from "@intentic/constants";
 import { forgetNamespaceEntry, registerMountEntry } from "../../workload/namespace-entry.js";
 import { rootExecution } from "../../workload/agent-execution.testing.js";
+import { z } from "zod";
+import { CODEX_INPUT_LIMIT, CodexRpcError } from "./turn/codex-steering.js";
 import {
     requiredMcpMissing,
     type AppServerNotification,
@@ -32,11 +34,29 @@ interface FakeAppServerOptions {
     readonly skills?: readonly unknown[];
     readonly refuseBeforeStarted?: boolean;
     readonly refuseSteers?: boolean;
-    // The turn id turn/steer reports the message landed on. Defaults to the turn already running.
+    // Turns that refuse every steer as no longer running; others take them.
+    readonly refuseSteersInto?: readonly string[];
+    // The turn id turn/steer reports the message landed on. Defaults to the turn it was aimed at.
     readonly steeredTurnId?: string;
     // What mcpServerStatus/list reports for the server asked about, one answer per ask, the last repeating.
     readonly mcpStatus?: readonly string[];
 }
+
+const InputParamsSchema = z.object({ input: z.array(z.object({ text: z.string().optional() }).loose()).optional(), expectedTurnId: z.string().optional() }).loose();
+
+const tooLargeRefusal = (actual: number): CodexRpcError =>
+    new CodexRpcError(`Input exceeds the maximum length of ${CODEX_INPUT_LIMIT} characters.`, -32602, {
+        input_error_code: "input_too_large",
+        max_chars: CODEX_INPUT_LIMIT,
+        actual_chars: actual,
+    });
+
+// Codex's own check on turn/start and turn/steer (turn_processor.rs, 0.172), made before anything about the turn: the text
+// items of the request's whole input, summed, against its cap.
+const refusedAsTooLarge = (params: unknown): CodexRpcError | undefined => {
+    const actual = (InputParamsSchema.parse(params).input ?? []).reduce((sum, item) => sum + (item.text?.length ?? 0), 0);
+    return actual > CODEX_INPUT_LIMIT ? tooLargeRefusal(actual) : undefined;
+};
 
 const fakeAppServer = (incoming: readonly Incoming[], options: FakeAppServerOptions = {}) => {
     const requests: RequestCall[] = [];
@@ -62,6 +82,10 @@ const fakeAppServer = (incoming: readonly Incoming[], options: FakeAppServerOpti
                 return { data: [{ cwd: "/workspace/repo", errors: [], skills: options.skills ?? [] }] };
             }
             if (method === "turn/start" || method === "review/start") {
+                const refusal = refusedAsTooLarge(params);
+                if (refusal !== undefined) {
+                    throw refusal;
+                }
                 starts += 1;
                 return { turn: { id: `turn-${starts}` } };
             }
@@ -71,11 +95,16 @@ const fakeAppServer = (incoming: readonly Incoming[], options: FakeAppServerOpti
                 return { data: [{ name: "gate", runtimeStatus: status ?? null }] };
             }
             if (method === "turn/steer") {
-                if (options.refuseSteers || (options.refuseBeforeStarted && !active)) {
+                const refusal = refusedAsTooLarge(params);
+                if (refusal !== undefined) {
+                    throw refusal;
+                }
+                const expected = InputParamsSchema.parse(params).expectedTurnId;
+                if (options.refuseSteers || (options.refuseBeforeStarted && !active) || options.refuseSteersInto?.includes(expected ?? "")) {
                     throw new Error("no active turn to steer");
                 }
                 accepted.push(params);
-                return { turnId: options.steeredTurnId ?? "turn-1" };
+                return { turnId: options.steeredTurnId ?? expected };
             }
             throw new Error(`unstubbed app-server request ${method}`);
         },
@@ -738,6 +767,111 @@ test("a refused steer becomes the next turn's input on the same thread", async (
         }),
         expect.objectContaining({ threadId: "thr-new", input: [{ type: "text", text: "too late", text_elements: [] }] }),
     ]);
+});
+
+// What the person reads for a message of `chars` x's that Codex would not take.
+const undeliveredNotice = (chars: string): Extract<CodexEvent, { type: "warning" }> => ({
+    type: "warning",
+    message: `A message sent while this turn ran did not reach Codex: "${"x".repeat(60)}…" is ${chars} characters long, past the 1,048,576 Codex takes in one message. Send it again shorter, or save it to a file and point to the file.`,
+});
+
+// A steering channel that yields `texts` and resolves `queued` once every one of them is held by the run.
+const steeringOf = (...texts: readonly string[]) => {
+    let released = (): void => {};
+    const queued = new Promise<void>((resolve) => {
+        released = resolve;
+    });
+    const steering = (async function* () {
+        yield* texts;
+        released();
+    })();
+    return { steering, queued };
+};
+
+test("a steer over Codex's cap is dropped with a notice, and the next steer still reaches the same turn", async () => {
+    const { steering, queued } = steeringOf("x".repeat(CODEX_INPUT_LIMIT + 1), "use fetch instead");
+    const appServer = fakeAppServer([
+        { method: "turn/started", params: { threadId: "thr-new", turn: { id: "turn-1" } } },
+        { await: queued },
+        { method: "turn/completed", params: { threadId: "thr-new", turn: { id: "turn-1", status: "completed", error: null } } },
+    ]);
+    const events = await collect(createCodexAppServerRunner(appServer.connector)({ ...turn(), steering }));
+    expect(events.filter((event) => event.type === "warning")).toEqual([undeliveredNotice("1,048,577")]);
+    expect(events.at(-1)).toEqual({ type: "turn.completed" });
+    expect(appServer.accepted).toEqual([
+        { threadId: "thr-new", expectedTurnId: "turn-1", input: [{ type: "text", text: "use fetch instead", text_elements: [] }] },
+    ]);
+    // Steered into the running turn, not held for a follow-up.
+    expect(appServer.requests.filter((call) => call.method === "turn/start")).toHaveLength(1);
+});
+
+test("a message over Codex's cap is left out of the follow-up turn with a notice, and the held ones beside it still go", async () => {
+    const { steering, queued } = steeringOf("first", "x".repeat(CODEX_INPUT_LIMIT + 5), "second");
+    const appServer = fakeAppServer(
+        [
+            { method: "turn/started", params: { threadId: "thr-new", turn: { id: "turn-1" } } },
+            { await: queued },
+            { method: "turn/completed", params: { threadId: "thr-new", turn: { id: "turn-1", status: "completed" } } },
+            { method: "turn/started", params: { threadId: "thr-new", turn: { id: "turn-2" } } },
+            { method: "turn/completed", params: { threadId: "thr-new", turn: { id: "turn-2", status: "completed" } } },
+        ],
+        { refuseSteers: true },
+    );
+    const events = await collect(createCodexAppServerRunner(appServer.connector)({ ...turn(), steering }));
+    expect(events.filter((event) => event.type === "warning")).toEqual([undeliveredNotice("1,048,581")]);
+    expect(appServer.requests.filter((call) => call.method === "turn/start").map((call) => call.params)).toEqual([
+        expect.objectContaining({ input: expect.arrayContaining([{ type: "text", text: "draw a crocodile", text_elements: [] }]) }),
+        expect.objectContaining({
+            threadId: "thr-new",
+            input: [
+                { type: "text", text: "first", text_elements: [] },
+                { type: "text", text: "second", text_elements: [] },
+            ],
+        }),
+    ]);
+    // The refusal about the turn held the rest, so the oversized one never went as a steer either.
+    expect(appServer.requests.filter((call) => call.method === "turn/steer").map((call) => InputParamsSchema.parse(call.params).input)).toEqual([
+        [{ type: "text", text: "first", text_elements: [] }],
+    ]);
+});
+
+test("held messages that fit Codex's cap only apart start the follow-up with the first, and the rest steer into it", async () => {
+    const half = CODEX_INPUT_LIMIT / 2 + 1;
+    const { steering, queued } = steeringOf("a".repeat(half), "b".repeat(half));
+    const appServer = fakeAppServer(
+        [
+            { method: "turn/started", params: { threadId: "thr-new", turn: { id: "turn-1" } } },
+            { await: queued },
+            { method: "turn/completed", params: { threadId: "thr-new", turn: { id: "turn-1", status: "completed" } } },
+            { method: "turn/started", params: { threadId: "thr-new", turn: { id: "turn-2" } } },
+            { method: "turn/completed", params: { threadId: "thr-new", turn: { id: "turn-2", status: "completed" } } },
+        ],
+        { refuseSteersInto: ["turn-1"] },
+    );
+    const events = await collect(createCodexAppServerRunner(appServer.connector)({ ...turn(), steering }));
+    expect(events.filter((event) => event.type === "warning")).toEqual([]);
+    const starts = appServer.requests.filter((call) => call.method === "turn/start").map((call) => InputParamsSchema.parse(call.params).input);
+    expect(starts).toHaveLength(2);
+    expect(starts[1]).toEqual([{ type: "text", text: "a".repeat(half), text_elements: [] }]);
+    expect(appServer.accepted).toEqual([{ threadId: "thr-new", expectedTurnId: "turn-2", input: [{ type: "text", text: "b".repeat(half), text_elements: [] }] }]);
+});
+
+test("a JSON-RPC error keeps its code and data, so a refusal is read by its fields", async () => {
+    const data = { input_error_code: "input_too_large", max_chars: CODEX_INPUT_LIMIT, actual_chars: CODEX_INPUT_LIMIT + 1 };
+    const process = fakeCodexProcess((method) =>
+        method === "turn/steer" ? { error: { code: -32602, message: "Input exceeds the maximum length of 1048576 characters.", data } } : { result: {} },
+    );
+    const connection = await stdioConnector(
+        async () => "codex",
+        () => process.child,
+    )(turn());
+    try {
+        const refusal: unknown = await connection.request("turn/steer", { threadId: "thr-new" }).catch((error: unknown) => error);
+        expect(refusal).toBeInstanceOf(CodexRpcError);
+        expect(refusal).toMatchObject({ message: "Input exceeds the maximum length of 1048576 characters.", code: -32602, data });
+    } finally {
+        connection.close();
+    }
 });
 
 test("stdio entry uses the issued namespace reference and refuses stale or reconstructed descriptors before spawn", async () => {

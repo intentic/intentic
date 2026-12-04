@@ -2218,17 +2218,17 @@
         "count": 116,
         "why": "standing when the check arrived (2026-10-16)"
     },
-    "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts": 1687,
+    "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts": 1660,
     "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts#createCodexAppServerRunner#lines": {
-        "count": 138,
+        "count": 112,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts#runAppServerTurn#cognitive": {
-        "count": 40,
+        "count": 39,
         "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
     },
     "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts#runAppServerTurn#lines": {
-        "count": 137,
+        "count": 111,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts#stdioConnector.<anonymous>#cognitive": {
@@ -2236,11 +2236,11 @@
         "why": "oxlint-plugin-complexity 4 corrects nested-function cognitive scoring; recalibrated against the same source with plugin 3 and 4, retaining existing allowance deltas."
     },
     "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts#stdioConnector.<anonymous>#lines": {
-        "count": 163,
+        "count": 162,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/runtimes/codex/codex-app-server.ts#stdioConnector#lines": {
-        "count": 164,
+        "count": 163,
         "why": "standing when the check arrived (2026-10-16)"
     },
     "_sandbox/sandbox/src/runtimes/codex/codex-hooks.ts#createCodexHookSession#lines": {

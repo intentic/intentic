@@ -1083,7 +1083,10 @@ flowchart LR
   included; while it is busy, registered models keep working and a newly listed one asks for a retry. Grok turns
   never read Google's catalog. A failed, empty or stalled read keeps the working registration. The providers OpenCode
   hosts from a route (a ChatGPT plan, Kimi, each Z.ai key, each model endpoint) are written into the same config and
-  compared the same way at each hosted turn (`runtimes/opencode/opencode-routes.ts`).
+  compared the same way at each hosted turn (`runtimes/opencode/opencode-routes.ts`). Skills need no restart: OpenCode
+  reads the skill roots as it opens a turn's directory and watches them after, but its watcher lags a change by a
+  moment, so a turn whose roots changed since its directory last ran waits until OpenCode lists the change there; a
+  watcher that never delivers gets an idle server restarted (`runtimes/opencode/skills/opencode-skills.ts`).
 - Where a model is reached is separate from which loop drives it: `agent/providers/routes/model-routes.ts` answers
   (provider, account, model, loop) with the wire, the URL and bearer, the model id, whose account and allowance the
   turn spends, and which provider the privacy shield keys on. The Claude Code harness's routed credentials, Codex's

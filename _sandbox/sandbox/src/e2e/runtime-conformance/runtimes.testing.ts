@@ -26,14 +26,7 @@ export type RuntimeTable = { readonly [R in AgentCapabilities["runtime"]]: Runti
 export const RUNTIMES = {
     "claude-code": { capabilities: CLAUDE_CODE, driver: claudeCodeDriver() },
     codex: { capabilities: CODEX, driver: codexDriver() },
-    "opencode-gemini": {
-        capabilities: OPENCODE_GEMINI,
-        driver: openCodeDriver(),
-        mismatches: {
-            // Found 2026-12-04: a skill written before the server's first turn is offered, one written after it is not.
-            skillDiscovery: "the shared server reads its skill roots once, at its first turn: a skill added later is not offered until it restarts",
-        },
-    },
+    "opencode-gemini": { capabilities: OPENCODE_GEMINI, driver: openCodeDriver() },
     opencode: {
         capabilities: OPENCODE,
         driver: { undriven: "the same loop and record as opencode-gemini, on xAI's provider block, whose sign-in is xAI's own OAuth: driven as opencode-gemini" },

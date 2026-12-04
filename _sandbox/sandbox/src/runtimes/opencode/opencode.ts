@@ -13,6 +13,7 @@ import { mcpHolds } from "./mcp/opencode-mcp-holds.js";
 import { permissionAnswers, permissionAskOf, type SessionJudge, type SessionJudges } from "./opencode-permissions.js";
 import { processAlive, type ServedProcess, type SpawnServer, spawnOpencodeServe, waitForExit } from "./opencode-serve.js";
 import { shellHost } from "./shell/opencode-shell.js";
+import { skillTracker } from "./skills/opencode-skills.js";
 import { type OpenCodeRouteEntry, ROUTE_ID_PREFIX, routeLabelOf, routeProviderConfig, routeSignature } from "./hosted/opencode-routes.js";
 import { opt } from "../../opt.js";
 import { OPENCODE_XAI_PROVIDER, SEED_XAI_MODELS } from "./xai-models.js";
@@ -37,8 +38,10 @@ export interface OpenCodeService {
     // Ensures the server is up and returns its client (lazy: the first turn or auth call boots it).
     readonly client: () => Promise<OpenCodeClient>;
     // A turn's client, with Google registrations refreshed once the server is idle. Held until the turn's cleanup ends,
-    // including helpers and turns with no permission judge, so a later acquisition cannot restart their server.
-    readonly acquire: (model: { readonly providerID: string; readonly modelID?: string }) => Promise<OpenCodeLease>;
+    // including helpers and turns with no permission judge, so a later acquisition cannot restart their server. Given the
+    // directory the turn runs in (its OpenCode location), a skill added or removed since that directory's last turn is
+    // listed there before the lease is handed over (skills/opencode-skills.ts).
+    readonly acquire: (model: { readonly providerID: string; readonly modelID?: string }, directory?: string) => Promise<OpenCodeLease>;
     // Shuts the server down; idempotent, and leaves the service able to boot a fresh one. The daemon calls it on its
     // own shutdown, and the service itself once the server has sat idle for OPENCODE_IDLE_STOP_MS (2026-10-05).
     readonly stop: () => Promise<void>;
@@ -244,6 +247,8 @@ export interface OpenCodeServiceOptions {
     readonly workspaceRoot?: string;
     // The skill directories OpenCode discovers skills in; absent defaults to the workspace's loaded skills and the built-ins.
     readonly skills?: readonly string[];
+    // How long a turn waits for OpenCode to list a changed skill set (SKILL_SYNC_TIMEOUT_MS unless a test shortens it).
+    readonly skillSyncMs?: number;
     // Which port the server listens on; absent lets the kernel pick a free one, which the server then names.
     readonly port?: number;
     // What starts `opencode serve`; the real spawn unless a test stands in for it.
@@ -280,6 +285,8 @@ export const createOpenCodeService = (
         alive = processAlive,
         idleStopMs = OPENCODE_IDLE_STOP_MS,
     } = options;
+    const skillRoots = options.skills ?? (options.workspaceRoot === undefined ? undefined : [loadedSkillsRoot(options.workspaceRoot), BUILTIN_SKILLS_ROOT]);
+    const skills = skillTracker(skillRoots, options.skillSyncMs);
     // When anything last used the server, and the clock that stops it once that is long enough ago.
     const use: ServerUse = { turns: 0, lastAt: Date.now() };
     let idleClock: NodeJS.Timeout | undefined;
@@ -314,8 +321,7 @@ export const createOpenCodeService = (
         const geminiModels = known.gemini ?? (await readGeminiModels(gemini)) ?? [];
         const hosted = known.routes ?? (await readRoutes(routes)) ?? [];
         const { providers, shielded } = await providersFor({ route, gemini, geminiModels, storeOptOut, hosted });
-        const skills = options.skills ?? (options.workspaceRoot === undefined ? undefined : [loadedSkillsRoot(options.workspaceRoot), BUILTIN_SKILLS_ROOT]);
-        const config = serverConfig(providers, await shell.path(), skills);
+        const config = serverConfig(providers, await shell.path(), skillRoots);
         const stored = await engineBinary("opencode");
         const server = await spawnServer({
             binary: stored ?? "opencode",
@@ -444,6 +450,7 @@ export const createOpenCodeService = (
         bootedGeminiModels = [];
         bootedRoutes = [];
         configured.providers = {};
+        skills.forget();
         currentEvents?.close();
         currentEvents = undefined;
         mounts.forget();
@@ -476,38 +483,46 @@ export const createOpenCodeService = (
         booting = retryableBoot(closeServer().then(() => boot(known)));
         return booting;
     };
-    const take = async (model: Parameters<OpenCodeService["acquire"]>[0]): Promise<OpenCodeLease> => {
+    // Nothing but this acquisition holds the server, so restarting it strands no turn.
+    const idleBut = (): boolean => use.turns === 1 && sessionJudges.size === 0;
+    // The server a turn of this provider runs on. A hosted route's acquisition rereads the routes; Google's, Google's
+    // catalog. A Grok turn waits on neither, and a newly listed model is registered by the next turn of its own provider
+    // that finds the runtime idle.
+    const serverFor = async (model: Parameters<OpenCodeService["acquire"]>[0]): Promise<Booted> => {
+        if (model.providerID.startsWith(ROUTE_ID_PREFIX)) {
+            const hosted = await readRoutes(routes);
+            const running = await ensure({ routes: hosted ?? [] });
+            return hosted !== undefined && restartsForRoutes(hosted, bootedRoutes, model, idleBut()) ? await restart({ routes: hosted }) : running;
+        }
+        const latest = model.providerID === OPENCODE_GEMINI_PROVIDER ? await readGeminiModels(gemini) : undefined;
+        // A failed first read already has its answer: do not wait on discovery a second time during boot.
+        const booted = await ensure(model.providerID === OPENCODE_GEMINI_PROVIDER ? { gemini: latest ?? [] } : undefined);
+        if (latest !== undefined && latest.length > 0 && geminiModelSignature(latest) !== geminiModelSignature(bootedGeminiModels)) {
+            if (idleBut()) {
+                return await restart({ gemini: latest });
+            }
+            if (model.modelID !== undefined && !bootedGeminiModels.some((row) => row.id === model.modelID)) {
+                throw new Error(
+                    `Google's model catalog has refreshed, but its shared runtime is still running other turns. Send again once they finish to use ${model.modelID}.`,
+                );
+            }
+        }
+        return booted;
+    };
+    const take = async (model: Parameters<OpenCodeService["acquire"]>[0], directory: string | undefined): Promise<OpenCodeLease> => {
         // Include this acquisition's asynchronous setup in its lifetime, including privacy-shield checks racing it.
         use.turns += 1;
         try {
-            // A hosted route's acquisition rereads the routes; Google's, Google's catalog. A Grok turn waits on neither, and a
-            // newly listed model is registered by the next turn of its own provider that finds the runtime idle.
-            if (model.providerID.startsWith(ROUTE_ID_PREFIX)) {
-                const hosted = await readRoutes(routes);
-                const running = await ensure({ routes: hosted ?? [] });
-                const idle = use.turns === 1 && sessionJudges.size === 0;
-                return leaseOn(hosted !== undefined && restartsForRoutes(hosted, bootedRoutes, model, idle) ? await restart({ routes: hosted }) : running, use);
-            }
-            const latest = model.providerID === OPENCODE_GEMINI_PROVIDER ? await readGeminiModels(gemini) : undefined;
-            // A failed first read already has its answer: do not wait on discovery a second time during boot.
-            let booted = await ensure(model.providerID === OPENCODE_GEMINI_PROVIDER ? { gemini: latest ?? [] } : undefined);
-            if (latest !== undefined && latest.length > 0 && geminiModelSignature(latest) !== geminiModelSignature(bootedGeminiModels)) {
-                if (use.turns === 1 && sessionJudges.size === 0) {
-                    booted = await restart({ gemini: latest });
-                } else if (model.modelID !== undefined && !bootedGeminiModels.some((row) => row.id === model.modelID)) {
-                    throw new Error(
-                        `Google's model catalog has refreshed, but its shared runtime is still running other turns. Send again once they finish to use ${model.modelID}.`,
-                    );
-                }
-            }
-            return leaseOn(booted, use);
+            const booted = await serverFor(model);
+            // The turn's directory lists the skills on disk before its prompt goes out (skills/opencode-skills.ts).
+            return leaseOn(directory === undefined ? booted : await skills.sync(booted, directory, () => (idleBut() ? restart({}) : undefined)), use);
         } catch (error) {
             use.turns -= 1;
             throw error;
         }
     };
-    const acquire: OpenCodeService["acquire"] = (model) => {
-        const next = acquisitions.then(() => take(model));
+    const acquire: OpenCodeService["acquire"] = (model, directory) => {
+        const next = acquisitions.then(() => take(model, directory));
         // A refused acquisition must not poison the next turn's place in the queue.
         acquisitions = next.then(
             () => {},

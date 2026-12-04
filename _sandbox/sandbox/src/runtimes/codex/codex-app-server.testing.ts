@@ -27,8 +27,9 @@ export const fakeCodexRunner = (...turns: readonly (readonly CodexEvent[])[]) =>
     return { runner, calls, steered };
 };
 
-// An in-memory stdio child: protocol tests exercise the connector without starting Codex.
-export const fakeCodexProcess = () => {
+// An in-memory stdio child: protocol tests exercise the connector without starting Codex. `answer` is the reply to each
+// request, less its id: an empty result unless a test says otherwise.
+export const fakeCodexProcess = (answer: (method: string) => { readonly [key: string]: JsonValue } = () => ({ result: {} })) => {
     const events = new EventEmitter();
     const stdin = new PassThrough();
     const stdout = new PassThrough();
@@ -57,7 +58,7 @@ export const fakeCodexProcess = () => {
         const frame = z.object({ id: z.number().optional(), method: z.string(), params: z.unknown() }).parse(JSON.parse(chunk.toString()));
         requests.push({ method: frame.method, params: frame.params });
         if (frame.id !== undefined) {
-            stdout.write(`${JSON.stringify({ id: frame.id, result: {} })}\n`);
+            stdout.write(`${JSON.stringify({ id: frame.id, ...answer(frame.method) })}\n`);
         }
     });
     return {
