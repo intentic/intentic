@@ -9,7 +9,8 @@ import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { RunnerCommand, RunnerCommandFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { endSession } from "../seams/session-processes.js";
 import { opt } from "../opt.js";
-import { createTreePool, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
+import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
+import { createTreePool, measureTree, recordTreeBytes, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
 import { expandOutputs, type OutputFile, outputFrames } from "./offload/runner-outputs.js";
 import { watchSessionPeak } from "./offload/session-memory.js";
 
@@ -27,12 +28,14 @@ import { watchSessionPeak } from "./offload/session-memory.js";
    it started. Its output streams back as it comes; then the outputs the parent declared come back whole (a built binary,
    rendered frames: runner-outputs.ts); its end carries the exit, every file it changed as a binary patch against the
    snapshot (formatters, a regenerated lock, a fixer's edit), the files it wrote to the variables the parent asked for
-   back, and how much memory and time it took (session-memory.ts), which the parent plans the next run of it by. */
+   back, and how much memory and time it took (session-memory.ts) and how big its tree is after it, which the parent plans
+   the next run of it by: a runner without the disk for another tree that size makes none (offload-trees.ts). */
 
 const execFileAsync = promisify(execFile);
 
 // Past this the change is not an edit a command made; it is a build output nobody ignored, and it stays here.
 const PATCH_CEILING_BYTES = 32 * 1024 * 1024;
+const MB = 1024 * 1024;
 const EXPORT_CEILING_BYTES = 8 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 2 * 60 * 60_000;
 // The files whose change means the install is stale. Found anywhere in the tree for manifests, at its root for locks.
@@ -64,7 +67,8 @@ export interface RunnerCommandDeps {
     readonly gitEnv: NodeJS.ProcessEnv;
     // Runs a line under this runner's heavy table (agent-terminals.ts queueWhole): its heavy programs queue here as they start.
     readonly queue: (line: string) => Promise<string>;
-    // The trees lines run in, leased one per run; by default as many as the runner's memory holds builds for.
+    // The trees lines run in, leased one per run; by default as many as the runner's memory holds builds for, each new one
+    // only where the disk holds it.
     readonly trees?: TreePool;
 }
 
@@ -297,6 +301,11 @@ const endingOf = async (
         say(`the line changed ${String(Math.round(Buffer.byteLength(patch) / 1024 / 1024))} MB of tracked files; too much to be an edit, so it stays on this runner`);
     }
     const outputs = input.outputs.length === 0 ? { files: [], missing: [] } : await expandOutputs(tree, input.outputs);
+    // What another tree of this work would grow to, kept for the next new tree here and sent to the parent's profile.
+    const treeBytes = await measureTree(tree);
+    if (treeBytes !== undefined) {
+        await recordTreeBytes(tree, treeBytes);
+    }
     const stopped = signal.aborted ? `stopped: ${String((signal.reason as Error | undefined)?.message ?? "cancelled")}` : undefined;
     const exit: ExitFrame = {
         kind: "exit",
@@ -308,6 +317,7 @@ const endingOf = async (
         files,
         durationMs: line.durationMs,
         ...opt("peakMemoryMb", line.peakMemoryMb),
+        ...opt("treeDiskMb", treeBytes === undefined ? undefined : Math.round(treeBytes / MB)),
     };
     return { exit, files: outputs.files, missing: outputs.missing };
 };
@@ -321,7 +331,12 @@ const finalExit = (done: Ending, tooBig: readonly string[]): ExitFrame => ({
 
 export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands => {
     const running = new Map<string, AbortController>();
-    const trees = deps.trees ?? createTreePool(deps.offloadRoot, treesFor());
+    // The disk read as a checkout reads it, through the Windows drive under the engine where that is tighter.
+    const space = async () => {
+        await mkdir(deps.offloadRoot, { recursive: true });
+        return await readHistorySpace(deps.offloadRoot);
+    };
+    const trees = deps.trees ?? createTreePool(deps.offloadRoot, treesFor(), { space });
 
     // Leases a tree, brings it to the snapshot, runs the line and reads what it left. Never throws: every way it ends is
     // an Ending.
@@ -329,7 +344,7 @@ export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands =
         const say = (text: string): void => push({ kind: "status", text });
         let tree: string;
         try {
-            holder.lease = await trees.acquire(input.repo, signal, say);
+            holder.lease = await trees.acquire(input.repo, signal, say, input.diskMb === undefined ? undefined : input.diskMb * MB);
             tree = await prepareTree(deps, holder.lease.tree, input, say, signal);
         } catch (error) {
             const failure = signal.aborted ? `stopped: ${errorMessage(signal.reason)}` : errorMessage(error);

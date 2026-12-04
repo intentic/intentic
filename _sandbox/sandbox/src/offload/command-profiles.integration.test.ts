@@ -57,4 +57,12 @@ describe("the profiles", () => {
         expect(await fileCommandProfiles(root).lookup("cargo-verify", "cargo test -p a")).toMatchObject({ runs: 2, peakMemoryMb: 9_000 });
         expect(await profiles.lookup("cargo-verify", "cargo test -p b")).toBeUndefined();
     });
+
+    test("plan disk by the biggest tree of the last runs, which goes with the next run to its runner", async () => {
+        const root = mkdtempSync(join(tmpdir(), "profiles-"));
+        const profiles = fileCommandProfiles(root, () => 1_000);
+        await profiles.record("cargo", "cargo build -p integra", { treeDiskMb: 80_000 });
+        await profiles.record("cargo", "cargo build -p integra", { treeDiskMb: 21_000, durationMs: 40_000 });
+        expect(await profiles.lookup("cargo", "cargo build -p integra")).toEqual({ key: "cargo: cargo build -p integra", runs: 2, diskMb: 80_000, durationMs: 40_000, lastAt: 1_000 });
+    });
 });

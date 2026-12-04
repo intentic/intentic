@@ -67,6 +67,8 @@ export const OffloadRecordSchema = z.object({
     // What the runner measured: the most memory the line held at once, and how long it ran there.
     peakMemoryMb: z.number().int().nonnegative().optional(),
     durationMs: z.number().int().nonnegative().optional(),
+    // How much disk the runner's tree for it takes after the run.
+    treeDiskMb: z.number().int().nonnegative().optional(),
 });
 export type OffloadRecord = z.infer<typeof OffloadRecordSchema>;
 
@@ -79,6 +81,8 @@ export const CommandProfileSchema = z.object({
     peakMemoryMb: z.number().int().nonnegative().optional(),
     // A moving average of how long it ran, on whichever machine.
     durationMs: z.number().int().nonnegative().optional(),
+    // The biggest its runner's tree came to over the last few runs: what a runner must have free to make it a new one.
+    diskMb: z.number().int().nonnegative().optional(),
     lastAt: z.number(),
 });
 export type CommandProfile = z.infer<typeof CommandProfileSchema>;

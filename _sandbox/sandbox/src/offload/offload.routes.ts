@@ -8,6 +8,7 @@ import {
     type OffloadTargetInput,
 } from "@intentic/sandbox-contract/schemas/offload";
 import { offloadContract } from "@intentic/sandbox-contract/contracts/offload.contract";
+import type { RunnerCommand } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { implement, ORPCError } from "@orpc/server";
 import type { Services } from "../composition.js";
 import type { OrpcContext } from "../app-env.js";
@@ -22,7 +23,8 @@ import { opt } from "../opt.js";
    it answers with one refusal, and `offload-run` runs the line here instead. The one decision made here is for a kind
    sent to "any machine with room" (OFFLOAD_ANY_RUNNER) or asked for with `remote-run`: which runner, if any, at the
    moment the line starts, by what it needs (said, and measured on its earlier runs: command-profiles.ts) and how full
-   each machine is (runners/fleet-advice.ts `placeCommand`). Each run's measurements go back into its profile. */
+   each machine is (runners/fleet-advice.ts `placeCommand`). Each run's measurements go back into its profile, and the
+   disk its tree grew to goes with the next run, for the runner to judge whether it has room for another such tree. */
 
 export type OffloadDeps = Pick<Services, "runners" | "runnerHub" | "logger" | "heavyCommands" | "commandProfiles"> & FleetAdviceDeps;
 
@@ -95,6 +97,16 @@ export const offloadTarget = async (deps: OffloadDeps, input: OffloadTargetInput
     return short === undefined ? { runner, name, ready: true } : { runner, name, ready: false, why: short };
 };
 
+// The line with the disk its tree grew to on earlier runs, for the runner to judge a new tree by (offload-trees.ts).
+const sized = async (deps: OffloadDeps, command: RunnerCommand): Promise<RunnerCommand> => {
+    if (command.diskMb !== undefined) {
+        return command;
+    }
+    // allow(silent-catch): an unreadable profile sends the line without a size; the runner then judges by its own trees
+    const profile = await deps.commandProfiles.lookup(command.label, command.command).catch(() => undefined);
+    return { ...command, ...opt("diskMb", profile?.diskMb) };
+};
+
 // A runner that predates offloading has no such procedure: its oRPC peer answers 404, which the client raises as
 // NOT_FOUND. runCommand itself never throws that code, so a NOT_FOUND here is the procedure, never what it ran.
 const isMissingProcedure = (error: unknown): boolean => error instanceof ORPCError && error.code === "NOT_FOUND";
@@ -136,7 +148,7 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
             signal?.addEventListener("abort", cancel, { once: true });
             let started = false;
             try {
-                for await (const frame of await client.runCommand(command)) {
+                for await (const frame of await client.runCommand(await sized(deps, command))) {
                     started = true;
                     if (frame.kind === "exit") {
                         Object.assign(entry, {
@@ -145,11 +157,12 @@ export const createOffloadRoutes = (deps: OffloadDeps) => {
                             ...opt("failure", frame.failure),
                             ...opt("peakMemoryMb", frame.peakMemoryMb),
                             ...opt("durationMs", frame.durationMs),
+                            ...opt("treeDiskMb", frame.treeDiskMb),
                         });
                         // What it took goes into its profile, which places the next run of the same kind of line.
                         if (frame.ran) {
                             deps.commandProfiles
-                                .record(command.label, command.command, { peakMemoryMb: frame.peakMemoryMb, durationMs: frame.durationMs })
+                                .record(command.label, command.command, { peakMemoryMb: frame.peakMemoryMb, durationMs: frame.durationMs, treeDiskMb: frame.treeDiskMb })
                                 .catch((error: Error) => deps.logger.warn({ err: error }, "offload: a run's measurements could not be kept"));
                         }
                     }
