@@ -352,8 +352,19 @@ jobs:
           }
           Show-Free 'before'
           if (Get-Command docker -ErrorAction SilentlyContinue) {
+            # A WSL fleet on this machine shares the engine (windows-runner-prune.ps1 says why): an image one of its
+            # jobs just pulled is older than 48h by build time and would go before its create, so images wait then.
+            $up = if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { @(& wsl.exe -l --running -q 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ }) } else { @() }
+            $wslBusy = 0
+            foreach ($distro in $up) {
+              $n = ((& wsl.exe -d $distro -e pgrep -c Runner.Worker 2>$null | Out-String) -replace "`0", '').Trim()
+              if ($n -match '^\d+$') { $wslBusy += [int]$n }
+            }
             docker info --format '{{.OSType}}' *> $null
-            if ($LASTEXITCODE -eq 0) {
+            if ($LASTEXITCODE -eq 0 -and $wslBusy -gt 0) {
+              Write-Output "$wslBusy job(s) running in WSL on this engine: build cache only, images left for the daily prune"
+              docker builder prune --force --filter "until=48h"
+            } elseif ($LASTEXITCODE -eq 0) {
               docker image prune --all --force --filter "until=48h"
               docker builder prune --force --filter "until=48h"
             } else { Write-Output "no docker daemon answers: no images to prune" }

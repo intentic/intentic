@@ -88,6 +88,30 @@ if (Get-Process Runner.Worker -ErrorAction SilentlyContinue) {
     exit 0
 }
 
+# THE ENGINE IS SHARED WITH THE WSL FLEET (setup-wsl-fleet.ps1), whose runners execute inside a distro where the
+# Runner.Worker check above cannot see them. `image prune --all --filter until=48h` reads an image's BUILD time, not
+# when it was pulled, so postgres or ghcr.io/intentic/sandbox:stable pulled a second ago by a fleet job is already
+# eligible, and goes between that job's pull and its create: "No such image" twice in one e2e-platform job on
+# radarsu-omen17 (run 47229451688), this task being -StartWhenAvailable and the laptop just back on. Any distro
+# running a job holds the whole pass off; the next day's pass, or the job's own end, prunes instead.
+function Get-WslBusyJobs {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return 0 }
+    # `-l --running -q` starts nothing; a distro that is not running is executing nothing.
+    $up = @(& wsl.exe -l --running -q 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ })
+    $busy = 0
+    foreach ($distro in $up) {
+        $out = & wsl.exe -d $distro -e pgrep -c Runner.Worker 2>$null
+        $n = (($out | Out-String) -replace "`0", '').Trim()
+        if ($n -match '^\d+$') { $busy += [int]$n }
+    }
+    return $busy
+}
+$wslBusy = Get-WslBusyJobs
+if ($wslBusy -gt 0) {
+    Log "$wslBusy job(s) are running in a WSL distro on this engine: nothing pruned (an image they just pulled could go before they use it)"
+    exit 0
+}
+
 $runner = Find-RunnerRoot
 $engineJson = Join-Path $Home_ '.intentic\engine\engine.json'
 $drives = @($env:SystemDrive.TrimEnd(':'))
