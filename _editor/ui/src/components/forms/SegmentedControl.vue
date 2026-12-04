@@ -51,7 +51,7 @@ const {
     //   workspace's Files | Changes, an agent's Chat | Changes).
     // - title: parts too, where they name a column in its segment of the window's top bar: the open one is the bar's
     //   title and the others quieter words beside it, with no rule to stand on the bar's own line (segmented.ts). A
-    //   count is a plain number after its word there, not a plate.
+    //   count is a plain number after its word there, and a mark the glyph alone, never a plate.
     // `stretch` is a pills-only shape; underline sizes itself to its labels, since a tab reads as a heading.
     variant?: `pills` | `underline` | `title`;
     // Full-width, thumb-height track for a task step on a narrow screen; compact is a mouse control elsewhere.
@@ -133,6 +133,9 @@ const MARK_CHIP = `${PLATE} w-[1.35em]`;
 const ROW = computed(() => (variant === `title` ? `inline-flex items-baseline` : `inline-flex items-center`));
 // A title's count is a quiet number on its word's baseline: a plate beside a title in the bar read as a second control.
 const TITLE_COUNT = `ml-1 text-xs tabular-nums text-muted`;
+// Its mark likewise: the line glyph (its own frame kept, as beside any label), centred on the word, no plate. The gold
+// plate beside "Changes" was the one plate left in the bar, and read as a button beside the title.
+const TITLE_MARK = `ml-1.5 self-center text-xs text-muted`;
 
 // One step up the type scale from the pill of the same `size`, deliberately: a pill labels a control, where a tab
 // names what the reader is looking at, and at the pill's size it read as a control that had lost its box. The
@@ -263,7 +266,13 @@ const optionClass = (active: boolean): string => (variant === `underline` ? unde
             The same plate the rail and the phone tab bar draw a count on (countBadge.ts), minus their ring: those
             overlap the glyph they badge and need separating from it, where this one sits beside a label.
             A mark is the symbol alone on a square plate, heavier than the pack's line (countBadge.ts, plateMark).
-         --><span v-if="option.mark !== undefined" :class="[MARK_CHIP, countBadgePlate()]"
+            In the bar's title the mark is the glyph alone in the count's quiet ink, as the count is a plain number there.
+         --><Icon
+                v-if="option.mark !== undefined && variant === `title`"
+                :name="option.mark"
+                :spin="option.markSpin === true"
+                :class="TITLE_MARK"
+            /><span v-else-if="option.mark !== undefined" :class="[MARK_CHIP, countBadgePlate()]"
                 ><Icon :name="plateMark(option.mark)" :spin="option.markSpin === true" :class="PLATE_MARK_INK" /></span
             ><span v-else-if="option.badge !== undefined && option.badge > 0" :class="variant === `title` ? TITLE_COUNT : [CHIP, countBadgePlate()]">{{
                 countBadgeText(option.badge)

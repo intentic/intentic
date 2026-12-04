@@ -670,14 +670,14 @@ const homeTooltip = computed((): Tip => ({
             <!-- Slides in from the left edge it opens at, as a column or as the narrow pane's drawer (motion.css). -->
             <aside
                 v-if="sidebarOpen"
-                class="ui-enter ui-enter-from-start relative flex min-h-0 flex-col border-r border-line bg-card"
+                class="ui-enter ui-enter-from-start relative flex min-h-0 flex-col border-r border-line bg-card pl-1"
                 :class="narrowBody ? `absolute inset-y-0 left-0 z-20 w-[min(20rem,85%)] shadow-xl` : `shrink-0`"
                 :style="narrowBody ? undefined : { width: uiLength(layout.sidebarWidth.value) }"
             >
                 <!-- Files and Changes are the primary modes; restore history is deliberately quieter, sharing one resize handle. -->
                 <!-- The column's NAME, switching (`variant="title"`): the open mode is the segment's title, the other a quieter word.
                      No line: underlined tabs stood on the bar's line and made it a tab strip (2026-11-23). Not pills: they read as one more mode beside the search's own Name | Text below. -->
-                <!-- "Files" starts 12px in, on the line the text of the chips below (Name, From) starts on, not on the 8px box edge: there it read as touching the rail. -->
+                <!-- "Files" starts 16px in (the column's `pl-1` and this 12px), on the line the text of the chips below (Name, From) starts on, not on their box edge: at 12px it read as touching the page's rounded corner (iconRail.css `.icon-rail-page`). -->
                 <div class="view-header view-header-blend flex items-center gap-1 pl-3 pr-2">
                     <SegmentedControl v-model="sidebarMode" variant="title" :options="sidebarModeOptions" class="min-w-0 flex-1" />
                     <button
