@@ -1,5 +1,5 @@
 import type { RepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
-import type { Tip } from "@intentic/ui";
+import type { IconName, Tip } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import { computed, type Ref } from "vue";
 import { ahead, behind, syncable, unpublished } from "../../../../models/workspace/push/outgoingWork";
@@ -7,6 +7,32 @@ import { useVocabulary } from "../../../../workbench/views/vocabulary";
 
 // THE SYNC PRESS on the Changes panel's bar (ReviewPanel.vue), read off the listed repos: which verb it offers, how many
 // commits go each way, what its face, hover and spoken name say.
+
+// The counts as a sentence, for the bar's line when there is nothing to commit and the press stands alone: there it is
+// the panel's one piece of news, and a bare "↑ 9" beside a cloud said nothing about what it would send.
+const countSentence = (verb: SyncVerb | undefined, out: number, incoming: number): string | undefined => {
+    if (verb === undefined) {
+        return undefined;
+    }
+    if (verb === `publish` || (out === 0 && incoming === 0)) {
+        return t(`workspace.reviewPanel.outgoingPublish`);
+    }
+    if (incoming === 0) {
+        return t(`workspace.reviewPanel.outgoingPush`, { count: out }, out);
+    }
+    return out === 0
+        ? t(`workspace.reviewPanel.outgoingPull`, { count: incoming }, incoming)
+        : t(`workspace.reviewPanel.outgoingSync`, { behind: incoming, ahead: out });
+};
+
+// What a sync sends, named in "Pushed …" and "Sending … to the remote": the commits (or the branch), and across how many
+// repos. A noun phrase, which each language's sentence around it takes whole.
+const sentWhat = (out: number, spread: number): string => {
+    const commits = out > 0 ? t(`workspace.reviewPanel.commitCount`, { count: out }, out) : t(`workspace.reviewPanel.thisBranch`);
+    return spread > 1 ? t(`workspace.reviewPanel.whatAcrossRepos`, { what: commits, count: spread }, spread) : commits;
+};
+
+type SyncVerb = "push" | "pull" | "sync" | "publish";
 
 export const useSyncPress = (scannable: Readonly<Ref<readonly RepoChanges[]>>) => {
     const words = useVocabulary();
@@ -22,7 +48,7 @@ export const useSyncPress = (scannable: Readonly<Ref<readonly RepoChanges[]>>) =
     const toPublish = computed(() => syncRepos.value.some((repo) => unpublished(repo)));
     // Mirrors the row pills so the bar can't contradict them: Pull for incoming-only, Push for outgoing-only,
     // Publish for an unpublished branch alone, Sync when a repo carries both. Mixed publish+outgoing reads Push.
-    const syncVerb = computed<"push" | "pull" | "sync" | "publish" | undefined>(() => {
+    const syncVerb = computed<SyncVerb | undefined>(() => {
         if (syncRepos.value.length === 0) {
             return undefined;
         }
@@ -54,7 +80,8 @@ export const useSyncPress = (scannable: Readonly<Ref<readonly RepoChanges[]>>) =
     const syncSummary = computed<string>(() => {
         const counts = [...(behindTotal.value > 0 ? [`↓${behindTotal.value}`] : []), ...(aheadTotal.value > 0 ? [`↑${aheadTotal.value}`] : [])];
         const spread = syncRepos.value.length > 1 ? t(`workspace.reviewPanel.repos`, { count: syncRepos.value.length }, syncRepos.value.length) : ``;
-        return (counts.length > 0 ? counts.join(` `) : t(`workspace.reviewPanel.noUpstreamYet`)) + spread;
+        const head = counts.length > 0 ? counts.join(` `) : t(`workspace.reviewPanel.noUpstreamYet`);
+        return spread === `` ? head : `${head} ${spread}`;
     });
     // The button carries the bare count, as Commit does; its hover says which way each number goes and which repos it
     // spans. The replay caveat rides here too — the one thing about this verb a user can be surprised by.
@@ -70,5 +97,15 @@ export const useSyncPress = (scannable: Readonly<Ref<readonly RepoChanges[]>>) =
         ],
         note: behindTotal.value > 0 ? t(`workspace.reviewPanel.rebasesNeverMerges`) : undefined,
     }));
-    return { syncRepos, aheadTotal, behindTotal, syncVerb, SYNC_VERB, syncMeta, syncSummary, syncTip };
+    // The repos it spans ride the line's hover (syncTip), not the line: in a sidebar their count cut the counts short.
+    const syncLine = computed<string | undefined>(() => countSentence(syncVerb.value, aheadTotal.value, behindTotal.value));
+    // The line's glyph: which way the reader's own work goes, never the press's ↻, which reads as the head's Refresh.
+    const syncLineIcon = computed<IconName>(() => {
+        if (aheadTotal.value > 0) {
+            return `arrow-up`;
+        }
+        return behindTotal.value > 0 ? `arrow-down` : `cloud-upload`;
+    });
+    const syncWhat = (): string => sentWhat(aheadTotal.value, syncRepos.value.length);
+    return { syncRepos, aheadTotal, behindTotal, syncVerb, SYNC_VERB, syncMeta, syncSummary, syncLine, syncLineIcon, syncTip, syncWhat };
 };

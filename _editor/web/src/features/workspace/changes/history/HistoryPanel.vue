@@ -16,7 +16,12 @@ import { useT } from "@intentic/ui/i18n";
 
 const t = useT();
 
+// `heading: false` where a host already names this part and holds its refresh (the desktop column's tabs and head).
+const { heading = true } = defineProps<{ heading?: boolean }>();
+
 const { snapshots, error, isLoading, refetch, diff, fileDiff, restore, busy, actionError } = useHistory();
+// What the host's refresh needs: the re-read, and whether this part is working (a read, or a restore under way).
+defineExpose({ refresh: (): void => void refetch(), loading: computed(() => isLoading.value || busy.value) });
 const words = useVocabulary();
 // Click opens a preview tab (replaced by the next file looked at); double-click keeps it, see OpenMode.
 const emit = defineEmits<{ "open-diff": [payload: DiffPayload, mode: OpenMode] }>();
@@ -86,7 +91,7 @@ const confirmRestore = (id: string): void => {
 
 <template>
     <div class="flex min-h-0 flex-1 flex-col">
-        <SectionHeader :label="words.restorePoints" density="dense" class="shrink-0 border-b border-line pl-3 pr-2 py-1.5">
+        <SectionHeader v-if="heading" :label="words.restorePoints" density="dense" class="shrink-0 border-b border-line pl-3 pr-2 py-1.5">
             <template #actions>
                 <Icon name="spinner" v-if="busy" class="text-xs text-muted" spin :aria-label="t(`workspace.words.working`)" />
                 <button
@@ -104,7 +109,8 @@ const confirmRestore = (id: string): void => {
         <p v-if="error" class="shrink-0 truncate px-3 py-1 text-2xs text-danger" v-tooltip.right.overflow="error">{{ error }}</p>
         <Notice v-if="actionError" :of="actionError" class="mx-2 shrink-0" />
 
-        <div class="min-h-0 flex-1 overflow-auto py-1">
+        <!-- Under a host's tab strip, 8px down like every part's first block; under its own heading, 4px. -->
+        <div class="min-h-0 flex-1 overflow-auto" :class="heading ? `py-1` : `pt-2 pb-1`">
             <p v-if="snapshots.length === 0" class="px-3 py-2 text-2xs text-subtle">{{ words.restoreEmpty }}</p>
             <!-- No hairline per row; the open row gets a tint instead, which is where a boundary is actually needed. -->
             <div v-for="snapshot in snapshots" :key="snapshot.id" class="cv-row" :class="selectedId === snapshot.id ? `bg-content/4` : ``">

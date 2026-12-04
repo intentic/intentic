@@ -15138,7 +15138,7 @@
             "moreFilesPendingHere": "Aquí hay más archivos pendientes de los que el panel lista, y esto los cubre todos. Las cifras de abajo cuentan solo los listados.",
             "moreShowingFirstStage": "…y {group} más: se muestran los {group2} primeros. Preparar todo, hacer commit y descartar cubren todos los archivos de aquí, listados o no.",
             "notPushed": "Sin enviar",
-            "noUncommittedChanges": "No hay cambios sin commit.",
+            "noUncommittedChanges": "No hay cambios sin commit",
             "noUpstreamYet": "todavía sin upstream",
             "landingTitle": "Integrando {title}…",
             "nothingLeftInTree": "No queda nada de {filterLabel} en el árbol.",
@@ -15197,7 +15197,11 @@
             "messageBeingWritten": "se está escribiendo su mensaje de commit",
             "namesTheCommit": "da nombre al commit",
             "messageCommitKeys": "Mensaje ({keys} para hacer commit)",
-            "resolveWithAgent": "Resolver con agente"
+            "resolveWithAgent": "Resolver con agente",
+            "outgoingPush": "{count} commit sin enviar | {count} commits sin enviar",
+            "outgoingPull": "{count} commit nuevo en el remoto | {count} commits nuevos en el remoto",
+            "outgoingSync": "{behind} por traer, {ahead} por enviar",
+            "outgoingPublish": "Todavía no está en el remoto"
         },
         "rowActions": {
             "changedSinceOn": "Cambiados desde que se activaron",
@@ -15216,7 +15220,7 @@
             "canGoBack": "Puedes volver",
             "changes": "{discard} los cambios",
             "couldntReadWhatChanged": "No se pudo leer qué cambió. {error}",
-            "everythingSaved": "Todo está guardado.",
+            "everythingSaved": "Todo está guardado",
             "fileCount": "{count} archivo | {count} archivos",
             "filesGoBack": "{count} archivo vuelve a la última versión guardada. | {count} archivos vuelven a la última versión guardada.",
             "keep": "Conservarlo",
@@ -15243,7 +15247,8 @@
             "versionName": "Nombre de esta versión",
             "savedAs": "Guardado como",
             "changesFrom": "el {count} cambio de {who} | los {count} cambios de {who}",
-            "deriving": "Escribiendo los archivos generados del trabajo integrado… Guardar espera a que terminen."
+            "deriving": "Escribiendo los archivos generados del trabajo integrado… Guardar espera a que terminen.",
+            "versionsNotBackedUp": "{count} versión todavía sin copia de seguridad | {count} versiones todavía sin copia de seguridad"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",

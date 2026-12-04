@@ -15138,7 +15138,7 @@
             "moreFilesPendingHere": "Hier stehen mehr Dateien aus, als das Panel auflistet, und das hier deckt sie alle ab. Die Zahlen unten zählen nur die aufgelisteten.",
             "moreShowingFirstStage": "…und {group} weitere: die ersten {group2} werden gezeigt. Alles stagen, committen und verwerfen decken jede Datei hier ab, gelistet oder nicht.",
             "notPushed": "Nicht gepusht",
-            "noUncommittedChanges": "Keine nicht committeten Änderungen.",
+            "noUncommittedChanges": "Keine nicht committeten Änderungen",
             "noUpstreamYet": "noch kein Upstream",
             "landingTitle": "{title} wird gelandet…",
             "nothingLeftInTree": "Nichts aus {filterLabel} ist im Baum übrig.",
@@ -15197,7 +15197,11 @@
             "messageBeingWritten": "seine Commit-Nachricht wird geschrieben",
             "namesTheCommit": "benennt den Commit",
             "messageCommitKeys": "Nachricht ({keys} zum Committen)",
-            "resolveWithAgent": "Mit Agent auflösen"
+            "resolveWithAgent": "Mit Agent auflösen",
+            "outgoingPush": "{count} Commit noch nicht gepusht | {count} Commits noch nicht gepusht",
+            "outgoingPull": "{count} neuer Commit auf dem Remote | {count} neue Commits auf dem Remote",
+            "outgoingSync": "{behind} zu pullen, {ahead} zu pushen",
+            "outgoingPublish": "Noch nicht auf dem Remote"
         },
         "rowActions": {
             "changedSinceOn": "Seit Aktivierung geändert",
@@ -15216,7 +15220,7 @@
             "canGoBack": "Rückkehr jederzeit möglich",
             "changes": "{discard} Änderungen",
             "couldntReadWhatChanged": "Es ließ sich nicht lesen, was sich geändert hat. {error}",
-            "everythingSaved": "Alles ist gespeichert.",
+            "everythingSaved": "Alles ist gespeichert",
             "fileCount": "{count} Datei | {count} Dateien",
             "filesGoBack": "{count} Datei geht zur zuletzt gespeicherten Fassung zurück. | {count} Dateien gehen zur zuletzt gespeicherten Fassung zurück.",
             "keep": "Behalten",
@@ -15243,7 +15247,8 @@
             "versionName": "Name dieser Version",
             "savedAs": "Gespeichert als",
             "changesFrom": "die {count} Änderung von {who} | die {count} Änderungen von {who}",
-            "deriving": "Generierte Dateien für die übernommene Arbeit werden geschrieben… Speichern wartet darauf."
+            "deriving": "Generierte Dateien für die übernommene Arbeit werden geschrieben… Speichern wartet darauf.",
+            "versionsNotBackedUp": "{count} Fassung noch nicht gesichert | {count} Fassungen noch nicht gesichert"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",

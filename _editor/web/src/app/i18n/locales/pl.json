@@ -14412,7 +14412,7 @@
             "moreFilesPendingHere": "Oczekuje tu więcej plików, niż wypisuje panel, a to obejmuje je wszystkie. Liczby poniżej liczą tylko te wypisane.",
             "moreShowingFirstStage": "…i {group} więcej: pokazujemy pierwsze {group2}. Dodanie wszystkiego do indeksu, commit i odrzucenie obejmują każdy plik tutaj, wypisany czy nie.",
             "notPushed": "Niewypchnięte",
-            "noUncommittedChanges": "Brak niezacommitowanych zmian.",
+            "noUncommittedChanges": "Brak niezacommitowanych zmian",
             "noUpstreamYet": "jeszcze bez gałęzi nadrzędnej",
             "landingTitle": "Scalanie: {title}…",
             "nothingLeftInTree": "W drzewie nie zostało nic z {filterLabel}.",
@@ -14471,7 +14471,11 @@
             "messageBeingWritten": "wiadomość commita jest w trakcie pisania",
             "namesTheCommit": "nadaje nazwę commitowi",
             "messageCommitKeys": "Wiadomość ({keys}, żeby zacommitować)",
-            "resolveWithAgent": "Rozwiąż z agentem"
+            "resolveWithAgent": "Rozwiąż z agentem",
+            "outgoingPush": "{count} commit jeszcze niewypchnięty | {count} commity jeszcze niewypchnięte | {count} commitów jeszcze niewypchniętych",
+            "outgoingPull": "{count} nowy commit na zdalnym | {count} nowe commity na zdalnym | {count} nowych commitów na zdalnym",
+            "outgoingSync": "{behind} do pobrania, {ahead} do wypchnięcia",
+            "outgoingPublish": "Jeszcze nie ma tego na zdalnym"
         },
         "rowActions": {
             "changedSinceOn": "Zmienione od włączenia",
@@ -14490,7 +14494,7 @@
             "canGoBack": "Możesz wrócić",
             "changes": "{discard} zmiany",
             "couldntReadWhatChanged": "Nie udało się odczytać, co się zmieniło. {error}",
-            "everythingSaved": "Wszystko jest zapisane.",
+            "everythingSaved": "Wszystko jest zapisane",
             "fileCount": "{count} plik | {count} pliki | {count} plików",
             "filesGoBack": "{count} plik wraca do ostatnio zapisanej wersji. | {count} pliki wracają do ostatnio zapisanej wersji. | {count} plików wraca do ostatnio zapisanej wersji.",
             "keep": "Zostaw",
@@ -14517,7 +14521,8 @@
             "versionName": "Nazwa tej wersji",
             "savedAs": "Zapisane jako",
             "changesFrom": "{count} zmianę od: {who} | {count} zmiany od: {who} | {count} zmian od: {who}",
-            "deriving": "Zapisywanie wygenerowanych plików dla wprowadzonej pracy… Zapisywanie na nie czeka."
+            "deriving": "Zapisywanie wygenerowanych plików dla wprowadzonej pracy… Zapisywanie na nie czeka.",
+            "versionsNotBackedUp": "{count} wersja jeszcze bez kopii zapasowej | {count} wersje jeszcze bez kopii zapasowej | {count} wersji jeszcze bez kopii zapasowej"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",

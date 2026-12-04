@@ -163,7 +163,7 @@ it(`waits only for the first answer, then keeps it while the daemon is asked aga
     expect(el.textContent).toContain(`Loading changes…`);
 
     await answer({ repos: [] });
-    expect(el.textContent).toContain(`No uncommitted changes.`);
+    expect(el.textContent).toContain(`No uncommitted changes`);
     expect(el.textContent).not.toContain(`Loading changes…`);
 
     // Exactly what the file watcher does while a build or a test run writes into the workspace (systemEvents).
@@ -172,11 +172,11 @@ it(`waits only for the first answer, then keeps it while the daemon is asked aga
 
     // A read really is in flight — the point is that the answer on screen survives it.
     expect(held).toHaveLength(1);
-    expect(el.textContent).toContain(`No uncommitted changes.`);
+    expect(el.textContent).toContain(`No uncommitted changes`);
     expect(el.textContent).not.toContain(`Loading changes…`);
 
     await answer({ repos: [] });
-    expect(el.textContent).toContain(`No uncommitted changes.`);
+    expect(el.textContent).toContain(`No uncommitted changes`);
 });
 
 // The FROM chip a land under way is shown on, named for a screen reader as the line it replaced was worded.
@@ -189,13 +189,13 @@ const arriving = (el: HTMLElement, title: string): Element | null => el.querySel
 it(`says what is being carried in instead of denying there is anything`, async () => {
     const el = await mount();
     await answer({ repos: [] });
-    expect(el.textContent).toContain(`No uncommitted changes.`);
+    expect(el.textContent).toContain(`No uncommitted changes`);
 
     registry.value = [landing(`Rewrite the parser`)];
     await nextTick();
     expect(arriving(el, `Rewrite the parser`)?.textContent).toContain(`Rewrite the parser`);
     expect(el.textContent).toContain(`From`);
-    expect(el.textContent).not.toContain(`No uncommitted changes.`);
+    expect(el.textContent).not.toContain(`No uncommitted changes`);
 
     // The roster drops the land once the patch is in, but the list is still the tree from before it until the rescan
     // that drop releases answers: claiming a clean tree in between flashed "No uncommitted changes." between the
@@ -204,13 +204,13 @@ it(`says what is being carried in instead of denying there is anything`, async (
     await settle();
     expect(held).toHaveLength(1);
     expect(arriving(el, `Rewrite the parser`)).not.toBeNull();
-    expect(el.textContent).not.toContain(`No uncommitted changes.`);
+    expect(el.textContent).not.toContain(`No uncommitted changes`);
 
     // And gets out of the way the moment the tree can speak for itself.
     await answer({ repos: [] });
     expect(arriving(el, `Rewrite the parser`)).toBeNull();
     expect(el.textContent).not.toContain(`From`);
-    expect(el.textContent).toContain(`No uncommitted changes.`);
+    expect(el.textContent).toContain(`No uncommitted changes`);
 });
 
 // The expensive half of the same thing. Opening this panel is itself a read (nothing is ever fresh here), so pressing

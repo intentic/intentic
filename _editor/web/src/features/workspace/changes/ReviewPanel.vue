@@ -905,7 +905,7 @@ const confirmDiscard = async (): Promise<void> => {
 };
 
 // The sync press's whole reading of the repos (commit/syncPress.ts): which verb, how many each way, and its words.
-const { syncRepos, aheadTotal, behindTotal, syncVerb, SYNC_VERB, syncMeta, syncSummary, syncTip } = useSyncPress(scannable);
+const { syncRepos, aheadTotal, behindTotal, syncVerb, SYNC_VERB, syncMeta, syncSummary, syncLine, syncLineIcon, syncTip, syncWhat } = useSyncPress(scannable);
 // Every push funnels through `pushFlow.askSync` (the bar and both row pills), the one place a refusal becomes a
 // question, which is also why useChanges exports no one-repo push.
 
@@ -991,6 +991,10 @@ const bar = computed(() =>
 );
 // Commit and the sync share one bar under the message field, so the box stands whenever either has something to say.
 const actionBar = computed(() => changes.count.value > 0 || outgoing.value !== undefined);
+// A clean tree, once anyone can claim it (mid-land its chip speaks), read before the press that acts on it (2026-12-04).
+const clean = computed(() => changes.loaded.value && changes.count.value === 0 && !changes.landing.value);
+// With nothing to commit the bar's line is the sentence for what the press sends, so the press needs no count of its own.
+const restLine = computed(() => (changes.count.value === 0 && outgoing.value === `offer` ? syncLine.value : undefined));
 // Commit keeps the primary slot while there's anything to record, so the two buttons are never both full-weight.
 const syncTier = computed<ButtonTier>(() => (changes.count.value > 0 ? `boring` : `accent`));
 // Every repo with a remote — the honest scope for a verb whose whole job is proving a stale zero wrong.
@@ -1000,20 +1004,9 @@ const fetchTip = computed((): Tip => ({
     rows: [{ label: t(`workspace.reviewPanel.repoLabel`, {}, fetchable.value.length), value: fetchable.value.length }],
 }));
 
-// Deliberately no rules of its own: the view header above already draws the one line this column gets. Blocks
+// Deliberately no rules of its own: the column's tab strip above already draws the one line this column gets. Blocks
 // are told apart by their own padding; a control with its own edge (the field, the button) carries what a rule would
 // have.
-// What a sync sends, named in "Pushed …" and "Sending … to the remote": the commits (or the branch), and across how many
-// repos. A noun phrase, which each language's sentence around it takes whole.
-const syncWhat = (): string => {
-    const commits =
-        aheadTotal.value > 0
-            ? t(`workspace.reviewPanel.commitCount`, { count: aheadTotal.value }, aheadTotal.value)
-            : t(`workspace.reviewPanel.thisBranch`);
-    const spread = syncRepos.value.length;
-    return spread > 1 ? t(`workspace.reviewPanel.whatAcrossRepos`, { what: commits, count: spread }, spread) : commits;
-};
-
 // One click, every repo with remote work: git can't span remotes, so this fans out into one real sync per repo.
 const doSync = (): void =>
     pushFlow.askSync(
@@ -1088,140 +1081,150 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
              and every line the bar says starts on the message's own column. A container, so the bar thins against its
              own width (sidebar, phone or pop-out) rather than the window's. Every block stands 8px under the one above,
              boxes on the panel's 8px edge, loose text (bare bar, empty list) on the header tabs' 12px column. -->
-        <div v-if="actionBar" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
-            <!-- The lit chip's message being written, or why none was, reports inside the field it is filling. With
-                 nothing to commit there is no field, and the bar stands alone on the panel's edge. -->
-            <CommitField
-                v-model="commitMessage"
-                :bare="changes.count.value === 0"
-                :placeholder="chipNotice ?? commitPlaceholder"
-                :draft="filterDraft"
-                :draft-title="filterLabel"
-                @submit="doCommit"
-            >
-                <template #bar>
-                    <!-- The bar's own width says the one thing its buttons can't (commitBar.ts picks which). A line that matters
-                         keeps a floor (basis), so a narrow box wraps the buttons under it rather than cutting it to nothing; at
-                         rest there is no line, and it is never shorter than a press. -->
-                    <div class="flex min-h-6.5 flex-wrap items-center justify-end gap-x-1 gap-y-1 max-md:min-h-8">
-                        <IndexRunPrompt />
-                        <!-- A commit from this box spins its own press, so the line says only the words; a stage run keeps a spinner. -->
-                        <IndexRunLine v-if="bar.kind === `run`" :line="bar.line" :pressed="commitRunning" />
-                        <span v-else-if="bar.kind === `conflicts`" :class="BAR_LINE" class="text-danger">
-                            {{ t(`workspace.reviewPanel.resolveConflictsFirst`) }}
-                        </span>
-                        <!-- The press spins for it, so its words are context: no floor, truncated beside the buttons, full on the hover. -->
-                        <span
-                            v-else-if="bar.kind === `committing`"
-                            class="min-w-0 flex-1 truncate whitespace-nowrap text-2xs text-muted"
-                            v-tooltip.right.overflow="bar.words"
-                            >{{ bar.words }}</span
-                        >
-                        <span v-else-if="bar.kind === `refused`" :class="BAR_LINE" class="text-warning" v-tooltip.right.overflow="bar.reason">
-                            {{ bar.reason }}
-                        </span>
-                        <!-- The push in flight, in the place its button left: the run's clock, or what just went out. -->
-                        <span
-                            v-else-if="bar.kind === `push`"
-                            class="flex min-w-0 flex-1 basis-28 items-center gap-1.5 text-2xs text-muted"
-                            v-tooltip.right="mobile ? undefined : stageTip"
-                        >
-                            <!-- Flex centres the glyph on the line box, whose descender room the label's capitals never use, so it
-                                 read ~1.5px low beside "Pushed": lift it onto the cap-height centre. Not drawn while Push spins,
-                                 so the words start on the message's column rather than after an empty slot. -->
-                            <span v-if="!pushFlow.running.value || !pushPress" :class="LEAD" class="translate-y-[-0.12em]">
-                                <Icon v-if="!pushFlow.running.value" name="check-circle" class="text-success" />
-                                <Icon v-else name="spinner" spin class="text-link" />
+        <div v-if="actionBar || clean" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
+            <!-- The lit chip's message being written, or why none was, reports inside the field it is filling. With nothing
+                 to commit there is no field: the clean line and the bar are two status rows, the press on the one it acts on. -->
+            <div class="flex flex-col gap-0.5">
+                <p v-if="clean" class="flex min-h-6.5 items-center gap-1.5 pl-1 text-xs text-muted max-md:min-h-8">
+                    <span :class="LEAD"><Icon name="check" class="text-2xs text-success" /></span>{{ t(`workspace.reviewPanel.noUncommittedChanges`) }}
+                </p>
+                <CommitField
+                    v-if="actionBar"
+                    v-model="commitMessage"
+                    :bare="changes.count.value === 0"
+                    :placeholder="chipNotice ?? commitPlaceholder"
+                    :draft="filterDraft"
+                    :draft-title="filterLabel"
+                    @submit="doCommit"
+                >
+                    <template #bar>
+                        <!-- The bar's own width says the one thing its buttons can't (commitBar.ts picks which). A line that matters
+                             keeps a floor (basis), so a narrow box wraps the buttons under it rather than cutting it to nothing; at
+                             rest there is no line, and it is never shorter than a press. -->
+                        <div class="flex min-h-6.5 flex-wrap items-center justify-end gap-x-1 gap-y-1 max-md:min-h-8">
+                            <IndexRunPrompt />
+                            <!-- A commit from this box spins its own press, so the line says only the words; a stage run keeps a spinner. -->
+                            <IndexRunLine v-if="bar.kind === `run`" :line="bar.line" :pressed="commitRunning" />
+                            <span v-else-if="bar.kind === `conflicts`" :class="BAR_LINE" class="text-danger">
+                                {{ t(`workspace.reviewPanel.resolveConflictsFirst`) }}
                             </span>
-                            <span v-if="mobile && stageHint" class="flex min-w-0 flex-1 flex-col">
-                                <span class="truncate whitespace-nowrap">{{ stageLine }}</span>
-                                <span class="truncate whitespace-nowrap font-mono text-3xs text-subtle">{{ stageHint }}</span>
+                            <!-- The press spins for it, so its words are context: no floor, truncated beside the buttons, full on the hover. -->
+                            <span
+                                v-else-if="bar.kind === `committing`"
+                                class="min-w-0 flex-1 truncate whitespace-nowrap text-2xs text-muted"
+                                v-tooltip.right.overflow="bar.words"
+                                >{{ bar.words }}</span
+                            >
+                            <span v-else-if="bar.kind === `refused`" :class="BAR_LINE" class="text-warning" v-tooltip.right.overflow="bar.reason">
+                                {{ bar.reason }}
                             </span>
-                            <span v-else class="min-w-0 flex-1 truncate whitespace-nowrap">{{ stageLine }}</span>
-                        </span>
-                        <span v-else-if="bar.kind === `chip`" :class="BAR_LINE" class="text-muted" v-tooltip.right.overflow="bar.notice">
-                            {{ bar.notice }}
-                        </span>
-                        <!-- Context, not a reason, so it gives way to the buttons rather than wrapping them. -->
-                        <span v-else-if="bar.kind === `no-upstream`" class="flex min-w-0 flex-1 items-center gap-1.5 text-2xs text-subtle">
-                            <span class="truncate whitespace-nowrap">{{ t(`workspace.reviewPanel.noUpstreamYet`) }}</span>
-                        </span>
-                        <span v-else class="flex-1"></span>
-                        <div class="ml-auto flex shrink-0 items-center gap-1">
-                            <!-- Show terminal controls only when a terminal exists. -->
-                            <button
-                                v-if="outgoing === `flow` && pushFlow.running.value && pushFlow.terminal.value !== undefined"
-                                type="button"
-                                :class="[ICON_BUTTON, 'max-md:h-8 max-md:w-8']"
-                                @click="pushFlow.showTerminal"
-                                v-tooltip.top="t(`workspace.reviewPanel.watchRun`)"
-                                :aria-label="t(`workspace.reviewPanel.watchRun`)"
+                            <!-- The push in flight, in the place its button left: the run's clock, or what just went out. -->
+                            <span
+                                v-else-if="bar.kind === `push`"
+                                class="flex min-w-0 flex-1 basis-28 items-center gap-1.5 text-2xs text-muted"
+                                v-tooltip.right="mobile ? undefined : stageTip"
                             >
-                                <Icon name="terminal" class="text-2xs" />
-                            </button>
-                            <!-- Fetch lives with the number it refreshes, and there's one of it now: its scope is every repo with a
-                                 remote. A cloud, not ↻, which the view header already spends on rescanning the tree. Gone while a
-                                 stage or commit has the line: it couldn't be pressed then, and a dead press beside the running one
-                                 was clutter. -->
-                            <button
-                                v-if="outgoing === `offer` && bar.kind !== `run` && bar.kind !== `committing`"
-                                type="button"
-                                :class="[ICON_BUTTON, 'max-md:h-8 max-md:w-8']"
-                                :disabled="changes.actionBusy.value"
-                                @click="changes.fetchRepos(fetchable)"
-                                v-tooltip.top="fetchTip"
-                                :aria-label="t(`workspace.reviewPanel.fetchEveryRepo`)"
-                            >
-                                <Icon name="cloud-download" class="text-2xs" />
-                            </button>
-                            <!-- Commit reports progress while stages, hooks, and reads run. A code review belongs to the session whose work it is,
-                                 before it lands (its card's menu, freshSession.ts), not to the shared tree's mix of everyone's changes. -->
-                            <Button
-                                v-if="changes.count.value > 0"
-                                size="small"
-                                tone="success"
-                                thumb tier="accent"
-                                class="min-w-24 shrink-0 whitespace-nowrap"
-                                :disabled="!commitReady"
-                                :loading="commitRunning"
-                                @click="doCommit"
-                                v-tooltip.right="commitTip"
-                            >
-                                <Icon name="check" />{{ commitFace.label }}
-                                <!-- What a plain Commit records, said on the press itself rather than in a readout beside it. -->
-                                <span v-if="commitFace.count > 0" class="tabular-nums opacity-70">{{ commitFace.count }}</span>
-                            </Button>
-                            <!-- After Commit, in order. It spins in place through its run, the line beside it keeping the clock. Its
-                                 word gives way first in a narrow box: the arrow and count carry it, the hover and spoken name the rest. -->
-                            <Button
-                                v-if="pushPress && syncMeta"
-                                size="small"
-                                :tier="syncTier"
-                                class="shrink-0 whitespace-nowrap"
-                                :disabled="changes.actionBusy.value || pushFlow.running.value"
-                                :loading="pushFlow.running.value"
-                                v-tooltip.bottom="syncTip"
-                                :aria-label="`${syncMeta.label} ${syncSummary}`"
-                                @click="doSync"
-                            >
-                                <Icon :name="syncMeta.icon" /><span class="hidden @2xs:inline">{{ syncMeta.label }}</span>
-                                <!-- How much the press moves, on the press itself. One direction needs only the number, since the
-                                     verb and its arrow already say which way; Sync moves both, so each number keeps its arrow. -->
-                                <span v-if="syncVerb === `sync`" class="inline-flex items-center gap-1 tabular-nums opacity-70" aria-hidden="true">
-                                    <span class="inline-flex items-center"><Icon name="arrow-down" class="text-3xs" />{{ behindTotal }}</span>
-                                    <span v-if="aheadTotal > 0" class="inline-flex items-center"
-                                        ><Icon name="arrow-up" class="text-3xs" />{{ aheadTotal }}</span
-                                    >
+                                <!-- Flex centres the glyph on the line box, whose descender room the label's capitals never use, so it
+                                     read ~1.5px low beside "Pushed": lift it onto the cap-height centre. Not drawn while Push spins,
+                                     so the words start on the message's column rather than after an empty slot. -->
+                                <span v-if="!pushFlow.running.value || !pushPress" :class="LEAD" class="translate-y-[-0.12em]">
+                                    <Icon v-if="!pushFlow.running.value" name="check-circle" class="text-success" />
+                                    <Icon v-else name="spinner" spin class="text-link" />
                                 </span>
-                                <span v-else-if="syncVerb === `push` && aheadTotal > 0" class="tabular-nums opacity-70" aria-hidden="true">{{
-                                    aheadTotal
-                                }}</span>
-                                <span v-else-if="syncVerb === `pull`" class="tabular-nums opacity-70" aria-hidden="true">{{ behindTotal }}</span>
-                            </Button>
+                                <span v-if="mobile && stageHint" class="flex min-w-0 flex-1 flex-col">
+                                    <span class="truncate whitespace-nowrap">{{ stageLine }}</span>
+                                    <span class="truncate whitespace-nowrap font-mono text-3xs text-subtle">{{ stageHint }}</span>
+                                </span>
+                                <span v-else class="min-w-0 flex-1 truncate whitespace-nowrap">{{ stageLine }}</span>
+                            </span>
+                            <span v-else-if="bar.kind === `chip`" :class="BAR_LINE" class="text-muted" v-tooltip.right.overflow="bar.notice">
+                                {{ bar.notice }}
+                            </span>
+                            <span v-else-if="restLine && (bar.kind === `rest` || bar.kind === `no-upstream`)" class="flex min-w-0 flex-1 items-center gap-1.5 text-xs">
+                                <span :class="LEAD"><Icon :name="syncLineIcon" class="text-2xs text-muted" /></span>
+                                <span class="truncate whitespace-nowrap" v-tooltip.bottom="syncTip">{{ restLine }}</span>
+                            </span>
+                            <!-- Context, not a reason, so it gives way to the buttons rather than wrapping them. -->
+                            <span v-else-if="bar.kind === `no-upstream`" class="flex min-w-0 flex-1 items-center gap-1.5 text-2xs text-subtle">
+                                <span class="truncate whitespace-nowrap">{{ t(`workspace.reviewPanel.noUpstreamYet`) }}</span>
+                            </span>
+                            <span v-else class="flex-1"></span>
+                            <div class="ml-auto flex shrink-0 items-center gap-1">
+                                <!-- Show terminal controls only when a terminal exists. -->
+                                <button
+                                    v-if="outgoing === `flow` && pushFlow.running.value && pushFlow.terminal.value !== undefined"
+                                    type="button"
+                                    :class="[ICON_BUTTON, 'max-md:h-8 max-md:w-8']"
+                                    @click="pushFlow.showTerminal"
+                                    v-tooltip.top="t(`workspace.reviewPanel.watchRun`)"
+                                    :aria-label="t(`workspace.reviewPanel.watchRun`)"
+                                >
+                                    <Icon name="terminal" class="text-2xs" />
+                                </button>
+                                <!-- Fetch lives with the number it refreshes, and there's one of it now: its scope is every repo with a
+                                     remote. A cloud, not ↻, which the view header already spends on rescanning the tree. Gone while a
+                                     stage or commit has the line: it couldn't be pressed then, and a dead press beside the running one
+                                     was clutter. -->
+                                <button
+                                    v-if="outgoing === `offer` && bar.kind !== `run` && bar.kind !== `committing`"
+                                    type="button"
+                                    :class="[ICON_BUTTON, 'max-md:h-8 max-md:w-8']"
+                                    :disabled="changes.actionBusy.value"
+                                    @click="changes.fetchRepos(fetchable)"
+                                    v-tooltip.top="fetchTip"
+                                    :aria-label="t(`workspace.reviewPanel.fetchEveryRepo`)"
+                                >
+                                    <Icon name="cloud-download" class="text-2xs" />
+                                </button>
+                                <!-- Commit reports progress while stages, hooks, and reads run. A code review belongs to the session whose work it is,
+                                     before it lands (its card's menu, freshSession.ts), not to the shared tree's mix of everyone's changes. -->
+                                <Button
+                                    v-if="changes.count.value > 0"
+                                    size="small"
+                                    tone="success"
+                                    thumb tier="accent"
+                                    class="min-w-24 shrink-0 whitespace-nowrap"
+                                    :disabled="!commitReady"
+                                    :loading="commitRunning"
+                                    @click="doCommit"
+                                    v-tooltip.right="commitTip"
+                                >
+                                    <Icon name="check" />{{ commitFace.label }}
+                                    <!-- What a plain Commit records, said on the press itself rather than in a readout beside it. -->
+                                    <span v-if="commitFace.count > 0" class="tabular-nums opacity-70">{{ commitFace.count }}</span>
+                                </Button>
+                                <!-- After Commit, in order. It spins in place through its run, the line beside it keeping the clock. Its
+                                     word gives way first in a narrow box: the arrow and count carry it, the hover and spoken name the rest. -->
+                                <Button
+                                    v-if="pushPress && syncMeta"
+                                    size="small"
+                                    :tier="syncTier"
+                                    class="shrink-0 whitespace-nowrap"
+                                    :disabled="changes.actionBusy.value || pushFlow.running.value"
+                                    :loading="pushFlow.running.value"
+                                    v-tooltip.bottom="syncTip"
+                                    :aria-label="`${syncMeta.label} ${syncSummary}`"
+                                    @click="doSync"
+                                >
+                                    <Icon :name="syncMeta.icon" /><span :class="restLine ? `` : `hidden @2xs:inline`">{{ syncMeta.label }}</span>
+                                    <!-- How much the press moves, on the press itself. One direction needs only the number, since the
+                                         verb and its arrow already say which way; Sync moves both, so each number keeps its arrow. -->
+                                    <span v-if="!restLine && syncVerb === `sync`" class="inline-flex items-center gap-1 tabular-nums opacity-70" aria-hidden="true">
+                                        <span class="inline-flex items-center"><Icon name="arrow-down" class="text-3xs" />{{ behindTotal }}</span>
+                                        <span v-if="aheadTotal > 0" class="inline-flex items-center"
+                                            ><Icon name="arrow-up" class="text-3xs" />{{ aheadTotal }}</span
+                                        >
+                                    </span>
+                                    <span v-else-if="!restLine && syncVerb === `push` && aheadTotal > 0" class="tabular-nums opacity-70" aria-hidden="true">{{
+                                        aheadTotal
+                                    }}</span>
+                                    <span v-else-if="!restLine && syncVerb === `pull`" class="tabular-nums opacity-70" aria-hidden="true">{{ behindTotal }}</span>
+                                </Button>
+                            </div>
                         </div>
-                    </div>
-                </template>
-            </CommitField>
+                    </template>
+                </CommitField>
+            </div>
             <!-- A closed push card's verdict, kept under the press that raised it, which retries it from the bar above.
                  The one state that takes a row, since the card needs the width: a tinted strip, as every other notice
                  here, with Open bringing the card back. -->
@@ -1379,11 +1382,6 @@ const strayFailures = computed<readonly ({ readonly repo: string } & ActionFailu
             <!-- Loading appears only before the first answer. A land under way is said on its FROM chip above. -->
             <p v-if="!changes.loaded.value && !changes.error.value" class="px-3 py-2 text-2xs text-subtle">
                 {{ t(`workspace.words.loadingChanges`) }}
-            </p>
-            <!-- An explicitly clean tree distinguishes empty results from missing data — but only once it is a claim
-                 anyone can make: mid-land the tree is being written, and the arriving chip above already says so. -->
-            <p v-else-if="changes.loaded.value && changes.count.value === 0 && !changes.landing.value" class="px-3 py-2 text-2xs text-subtle">
-                {{ t(`workspace.reviewPanel.noUncommittedChanges`) }}
             </p>
             <!-- A lit chip over an empty list says so too — otherwise a filtered-to-nothing tree reads as having lost its files. -->
             <p v-else-if="dirty.length === 0 && filterLabel" class="px-3 py-2 text-2xs text-subtle">

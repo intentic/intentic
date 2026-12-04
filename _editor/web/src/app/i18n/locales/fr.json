@@ -15138,7 +15138,7 @@
             "moreFilesPendingHere": "Il y a ici plus de fichiers en attente que le panneau n'en liste, et ceci les couvre tous. Les chiffres ci-dessous ne comptent que ceux qui sont listés.",
             "moreShowingFirstStage": "…et {group} de plus : les {group2} premiers sont affichés. Tout indexer, committer et jeter couvrent chaque fichier d'ici, listé ou non.",
             "notPushed": "Non poussés",
-            "noUncommittedChanges": "Aucun changement non committé.",
+            "noUncommittedChanges": "Aucun changement non committé",
             "noUpstreamYet": "pas encore d'amont",
             "landingTitle": "Intégration de {title}…",
             "nothingLeftInTree": "Il ne reste rien de {filterLabel} dans l'arbre.",
@@ -15197,7 +15197,11 @@
             "messageBeingWritten": "son message de commit est en cours de rédaction",
             "namesTheCommit": "nomme le commit",
             "messageCommitKeys": "Message ({keys} pour committer)",
-            "resolveWithAgent": "Résoudre avec un agent"
+            "resolveWithAgent": "Résoudre avec un agent",
+            "outgoingPush": "{count} commit pas encore poussé | {count} commits pas encore poussés",
+            "outgoingPull": "{count} nouveau commit sur le distant | {count} nouveaux commits sur le distant",
+            "outgoingSync": "{behind} à récupérer, {ahead} à pousser",
+            "outgoingPublish": "Pas encore sur le distant"
         },
         "rowActions": {
             "changedSinceOn": "Modifiés depuis l'activation",
@@ -15216,7 +15220,7 @@
             "canGoBack": "Retour possible",
             "changes": "{discard} les changements",
             "couldntReadWhatChanged": "Impossible de lire ce qui a changé. {error}",
-            "everythingSaved": "Tout est enregistré.",
+            "everythingSaved": "Tout est enregistré",
             "fileCount": "{count} fichier | {count} fichiers",
             "filesGoBack": "{count} fichier revient à la dernière version enregistrée. | {count} fichiers reviennent à la dernière version enregistrée.",
             "keep": "Le garder",
@@ -15243,7 +15247,8 @@
             "versionName": "Nom de cette version",
             "savedAs": "Enregistré sous",
             "changesFrom": "le {count} changement de {who} | les {count} changements de {who}",
-            "deriving": "Écriture des fichiers générés pour le travail intégré… L’enregistrement les attend."
+            "deriving": "Écriture des fichiers générés pour le travail intégré… L’enregistrement les attend.",
+            "versionsNotBackedUp": "{count} version pas encore sauvegardée | {count} versions pas encore sauvegardées"
         },
         "scratchFolder": {
             "hidden": "A new hidden folder",

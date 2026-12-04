@@ -210,6 +210,16 @@ const saveTip = computed(
 );
 // The bar stands whenever either press has something to do, for a member who may press them.
 const actionBar = computed(() => canShip.value && (pending.value > 0 || actions.backupRepos.value.length > 0));
+// A clean tree heads the block, read before the press that acts on it (2026-12-04: Back up stood above it).
+const clean = computed(() => changes.loaded.value && pending.value === 0 && !changes.landing.value);
+// With nothing to save the bar's line says what Back up sends, so the press carries no count of its own.
+const restLine = computed(() => {
+    const commits = actions.backupCommits.value;
+    if (pending.value > 0 || actions.backupRepos.value.length === 0 || savingNow.value || actions.backingUp.value || runLine.value !== undefined) {
+        return undefined;
+    }
+    return commits > 0 ? t(`workspace.savePanel.versionsNotBackedUp`, { count: commits }, commits) : t(`workspace.savePanel.notBackedUpYet`);
+});
 
 
 // Every failure that isn't the save's own, named by the project it happened in.
@@ -240,8 +250,14 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
         <!-- The developer's commit box, in a maker's words: the version's name, and one bar of presses inside its frame
              (CommitField). A container, so the bar thins against its own width (sidebar, phone or pop-out) rather than
              the window's. Every block down to the list stands 8px under the one above it, on the panel's 8px edge. -->
-        <div v-if="actionBar" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
+        <div v-if="actionBar || clean" class="@container flex shrink-0 flex-col gap-2 px-2 pt-2">
+            <!-- With nothing to save, the clean line and the bar are two status rows, the press on the one it acts on. -->
+            <p v-if="clean" class="flex min-h-6.5 items-center gap-1.5 pl-1 text-xs text-muted max-md:min-h-8">
+                <span :class="LEAD"><Icon name="check" class="text-2xs text-success" /></span>{{ t(`workspace.savePanel.everythingSaved`) }}
+            </p>
             <CommitField
+                v-if="actionBar"
+                :class="clean ? `-mt-1.5` : undefined"
                 v-model="actions.versionName.value"
                 :bare="pending === 0"
                 :placeholder="namePlaceholder"
@@ -260,6 +276,10 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
                         <span v-else-if="savingNow || actions.backingUp.value" class="min-w-0 flex-1 truncate text-2xs text-muted" aria-live="polite">{{
                             savingNow ? t(`workspace.savePanel.saving`) : t(`workspace.savePanel.backingUp`)
                         }}</span>
+                        <span v-else-if="restLine" class="flex min-w-0 flex-1 items-center gap-1.5 text-xs" v-tooltip.bottom="actions.backupTip.value">
+                            <span :class="LEAD"><Icon name="cloud-upload" class="text-2xs text-muted" /></span>
+                            <span class="truncate whitespace-nowrap">{{ restLine }}</span>
+                        </span>
                         <Button
                             tier="accent"
                             v-if="pending > 0"
@@ -292,8 +312,8 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
                             :aria-label="words.push"
                         >
                             <Icon name="cloud-upload" />
-                            <span class="hidden @2xs:inline">{{ words.push }}</span>
-                            <span v-if="actions.backupCommits.value > 0" class="tabular-nums opacity-70" aria-hidden="true">{{
+                            <span :class="restLine ? `` : `hidden @2xs:inline`">{{ words.push }}</span>
+                            <span v-if="!restLine && actions.backupCommits.value > 0" class="tabular-nums opacity-70" aria-hidden="true">{{
                                 actions.backupCommits.value
                             }}</span>
                         </Button>
@@ -340,12 +360,6 @@ const ROW_ACTION = `opacity-0 transition-opacity focus-visible:opacity-100 group
                 <span :class="LEAD"><Icon name="spinner" spin class="text-2xs" /></span>{{ t(`workspace.savePanel.deriving`) }}
             </p>
             <p v-if="!changes.loaded.value && !changes.error.value" class="px-3 py-2 text-2xs text-subtle">{{ t(`workspace.savePanel.looking`) }}</p>
-            <p
-                v-else-if="changes.loaded.value && pending === 0 && !changes.landing.value"
-                class="flex items-center gap-1.5 px-3 py-2 text-2xs text-subtle"
-            >
-                <span :class="LEAD"><Icon name="check" class="text-2xs text-success" /></span>{{ t(`workspace.savePanel.everythingSaved`) }}
-            </p>
 
             <section v-for="group in groups" :key="group.id" class="px-1">
                 <!-- Who changed these, as the developer's repository row: fold, badge, name, count, and the press that

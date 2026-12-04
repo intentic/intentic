@@ -31,13 +31,12 @@ import {
     MAX_SIDEBAR_WIDTH,
     MIN_PANE_PX,
     MIN_SIDEBAR_WIDTH,
-    type SidebarPanel,
     useLayout,
 } from "../../../workbench/window/useLayout";
 import { toAppPx, toScreenPx, uiLength } from "../../../workbench/window/uiScale";
 import { reportOpenPath } from "../../../workbench/presence/usePresence";
-import { outgoingMark, outgoingSummary } from "../../../models/workspace/push/outgoingWork";
 import { useDiffStat } from "../changes/useDiffStat";
+import { useSidebarParts } from "./sidebarParts";
 import { useChanges } from "../../../models/changes/useChanges";
 import { useUploadQueue } from "../files/upload/useUploadQueue";
 import { useWorkspaceRoute } from "../health/useWorkspaceRoute";
@@ -125,21 +124,9 @@ provide(HOISTED_CONTEXT, true);
 // An archived agent's checkout is gone; every pane fails for the same reason, said once here, not three times.
 const scopeBroken = computed(() => !isShared(workspaceView.value) && error.value !== undefined);
 
-// Chip for committed work still on disk with nothing to count; gated on zero for the more urgent of the two.
-const changesMark = computed(() => {
-    const work = changes.outgoing.value;
-    return changes.count.value > 0 || work === undefined ? {} : { mark: outgoingMark(work), markTitle: outgoingSummary(work) };
-});
-
-// Mode switch lives on the sidebar; Changes shows its count, then the outgoing mark once zero, never empty.
-const sidebarMode = computed<SidebarPanel>({ get: () => layout.sidebarPanel.value, set: (value) => layout.setSidebarPanel(value) });
-const sidebarModeOptions = computed(() => [
-    // No hint on Files/Changes, the label already says it; Changes gets one only while the mark shows.
-    { label: t(`shared.files`), value: `files` as const },
-    // Both audiences get the panel, since the rail badges this count at both and a badge with nowhere to press is
-    // only a nag; what differs is the panel behind it (SavePanel has no index and writes its own message).
-    { label: words.value.changes, value: `changes` as const, badge: changes.count.value, ...changesMark.value },
-]);
+// The head's parts and its one refresh (sidebarParts.ts); the restore points' list is the panel's, reached through its ref.
+const historyPanel = ref<InstanceType<typeof HistoryPanel>>();
+const { sidebarMode, sidebarModeOptions, partRefresh } = useSidebarParts({ changes, refetchTree: refetch, treeLoading: isLoading, history: historyPanel });
 
 // State for the search box; the funnel beside it holds what the list leaves out (tree's Name, search's text).
 const explorerSearch = useExplorerSearch();
@@ -674,49 +661,46 @@ const homeTooltip = computed((): Tip => ({
                 :class="narrowBody ? `absolute inset-y-0 left-0 z-20 w-[min(20rem,85%)] shadow-xl` : `shrink-0`"
                 :style="narrowBody ? undefined : { width: uiLength(layout.sidebarWidth.value) }"
             >
-                <!-- Files and Changes are the primary modes; restore history is deliberately quieter, sharing one resize handle. -->
-                <!-- The column's NAME, switching (`variant="title"`): the open mode is the segment's title, the other a quieter word.
-                     No line: underlined tabs stood on the bar's line and made it a tab strip (2026-11-23). Not pills: they read as one more mode beside the search's own Name | Text below. -->
-                <!-- "Files" starts 16px in (the column's `pl-1` and this 12px), on the line the text of the chips below (Name, From) starts on, not on their box edge: at 12px it read as touching the page's rounded corner (iconRail.css `.icon-rail-page`). -->
-                <div class="view-header view-header-blend flex items-center gap-1 pl-3 pr-2">
-                    <SegmentedControl v-model="sidebarMode" variant="title" :options="sidebarModeOptions" class="min-w-0 flex-1" />
+                <!-- THE COLUMN'S HEAD, as every index names itself (SplitView's docked rail, 2026-12-03): the view's name at a
+                     column heading's size, a page's padding below the top, so "Workspace" stands where "Settings" and "Messages"
+                     do and the head no longer jumps up and shrinks between rail views. It sat in the window's top bar as a
+                     13px Files | Changes switch until 2026-12-04, the last column naming itself there. Its one control, in
+                     the corner every view keeps them in, re-reads whatever the open part shows, so it never moves. Text on
+                     the 16px column (the column's `pl-1` and this 12px), with the tabs and the panels' loose lines. -->
+                <header class="mt-(--ui-page-padding) flex min-h-8 shrink-0 items-center gap-2 pl-3 pr-2">
+                    <h1 class="min-w-0 flex-1 truncate text-lg leading-tight font-semibold tracking-tight">{{ words.workspace }}</h1>
                     <button
                         type="button"
-                        :class="ui.iconButton({ on: layout.sidebarPanel.value === 'history' })"
-                        @click="layout.setSidebarPanel('history')"
-                        v-tooltip.bottom="{ title: words.restorePoints, note: words.restorePointsHint }"
-                        :aria-pressed="layout.sidebarPanel.value === 'history'"
-                        :aria-label="words.restorePoints"
+                        :class="ui.iconButton({ size: `md` })"
+                        :disabled="partRefresh.disabled"
+                        v-tooltip.bottom="partRefresh.tip"
+                        :aria-label="partRefresh.label"
+                        @click="partRefresh.run()"
                     >
-                        <Icon name="history" class="text-xs" />
+                        <Icon name="refresh" class="text-sm" :spin="partRefresh.spinning" />
                     </button>
-                    <!-- Changes' panel-wide actions ride the switch's row, since the tab already titles the panel and shows its count. -->
-                    <template v-if="layout.sidebarPanel.value === 'changes'">
-                        <button
-                            type="button"
-                            :class="ui.iconButton()"
-                            @click="changes.refresh()"
-                            v-tooltip.bottom="
-                                changes.landing.value === undefined
-                                    ? t(`ui.action.refresh`)
-                                    : t(`workspace.workspaceDesktop.landingNow`, { landing: changes.landing.value })
-                            "
-                            :aria-label="t(`workspace.workspaceDesktop.refreshChanges`)"
-                            :disabled="changes.actionBusy.value || changes.fetching.value || changes.landing.value !== undefined"
-                        >
-                            <Icon name="refresh" class="text-xs" :spin="changes.fetching.value || changes.actionBusy.value" />
-                        </button>
-                    </template>
-                </div>
+                </header>
+                <!-- The column's PARTS, underlined, since each holds a different thing (segmented.ts): Files, Changes and
+                     Restore points, the last a part of its own rather than a toggle icon that lit neither tab. Full bleed
+                     (`-ml-1` over the column's `pl-1`), so its hairline runs edge to edge as the top of the part below. -->
+                <SegmentedControl
+                    v-model="sidebarMode"
+                    variant="underline"
+                    size="xs"
+                    :options="sidebarModeOptions"
+                    :aria-label="words.workspace"
+                    class="-ml-1 mt-3 shrink-0 pl-4 pr-2"
+                />
                 <template v-if="layout.sidebarPanel.value === 'changes'">
                     <SavePanel v-if="maker" :key="scopeKey(workspaceView)" @open-diff="openDiff" />
                     <ReviewPanel v-else :key="scopeKey(workspaceView)" @open-diff="openDiff" />
                 </template>
-                <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" @open-diff="openDiff" />
+                <HistoryPanel v-else-if="layout.sidebarPanel.value === 'history'" ref="historyPanel" :heading="false" @open-diff="openDiff" />
                 <!-- The search box over the Files list, the same one a folder of this computer shows (ExplorerSearchBar.vue). -->
                 <ExplorerSearchBar
                     v-if="layout.sidebarPanel.value === 'files'"
                     ref="searchBar"
+                    class="pt-2"
                     :search="explorerSearch"
                     :tree-filters="roleLensItems"
                     :tree-filtered="lensRoleId !== undefined"
