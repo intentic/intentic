@@ -170,19 +170,19 @@ minimumReleaseAgeStrict: false
 minimumReleaseAgeExcludePrune: true
 
 minimumReleaseAgeExclude:
-  - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.332'
-  - '@anthropic-ai/claude-agent-sdk@0.3.332'
+  - '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk-linux-x64@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.336'
+  - '@anthropic-ai/claude-agent-sdk@0.3.336'
   - image-size@2.0.4
-  - "@opencode/client@2.4.2"
-  - "@opencode/protocol@2.4.2"
-  - "@opencode/schema@2.4.2"
+  - "@opencode/client@2.4.4"
+  - "@opencode/protocol@2.4.4"
+  - "@opencode/schema@2.4.4"
   - monaco-editor-core@0.57.0
   - "@muse-code/sdk@1.4.25"
   - marked@18.1.0
@@ -200,6 +200,12 @@ minimumReleaseAgeExclude:
   - "@oven/bun-windows-x64@1.4.5"
   - bun@1.4.5
   - music-metadata@12.3.2
+  - "@cursor/sdk-darwin-arm64@1.5.4"
+  - "@cursor/sdk-darwin-x64@1.5.4"
+  - "@cursor/sdk-linux-arm64@1.5.4"
+  - "@cursor/sdk-linux-x64@1.5.4"
+  - "@cursor/sdk-win32-x64@1.5.4"
+  - "@cursor/sdk@1.5.4"
 
 allowBuilds:
   # The workspace watcher's native backend. Its `install` script only builds from source; the platform binding
@@ -241,7 +247,7 @@ catalogPrune: true
 # what lets the overrides above dedupe rather than add.
 catalog:
   "@agentclientprotocol/sdk": 2.0.2
-  "@anthropic-ai/claude-agent-sdk": 0.3.332
+  "@anthropic-ai/claude-agent-sdk": 0.3.336
   "@astrojs/check": 0.9.12
   "@astrojs/sitemap": 3.7.4
   "@commitlint/cli": 21.2.4
@@ -254,7 +260,7 @@ catalog:
   # image-packs/cursor.Dockerfile installs the same pin back on the owner's OWN machine when they connect a Cursor
   # account. packs.integration.test.ts holds the two in step, the @openai/codex precedent.
   # ponytail: bump together with image-packs/cursor.Dockerfile.
-  "@cursor/sdk": 1.5.2
+  "@cursor/sdk": 1.5.4
   "@dagrejs/dagre": 3.1.1
   # The Network feed's face for a signing key (feed/face.ts): the same byte-to-part mapping as Atlas's own
   # avatars, so a key wears one face in both. Held at Atlas's pin: the parts are read in the order the style's
@@ -282,8 +288,8 @@ catalog:
   # The Network extension's feed parser (RSS, Atom) and the canonical JSON Atlas Protocol hashes envelopes over.
   htmlparser2: 10.1.0
   safe-stable-stringify: 2.5.0
-  "@openai/codex-sdk": 0.172.0
-  "@opencode/client": 2.4.2
+  "@openai/codex-sdk": 0.173.0
+  "@opencode/client": 2.4.4
   "@opentelemetry/api": 1.10.0
   "@opentelemetry/context-async-hooks": 3.0.0
   "@opentelemetry/core": 3.0.0
