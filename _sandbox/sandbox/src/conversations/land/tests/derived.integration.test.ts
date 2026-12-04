@@ -309,6 +309,25 @@ test("a scan before background generation never hides its later writes or keeps 
     expect(await origins.forRepo("root", work)).toEqual({ "src/a.txt": ["c1"] });
 });
 
+// A writer's first output is a file HEAD does not have, which `git diff HEAD` never lists: intentic's state-defaults.json
+// (2026-12) sat untracked after its land, in no landing's group, and the land's commit went without it.
+test("a derived file the writers create for the first time is the landing's, and its commit carries it", async () => {
+    const { work, worktrees } = await setup();
+    await sh(work, "rm", "-q", "derived.txt");
+    await commit(work, "before the writer existed");
+    const conversation = await worktrees.ensure("c1", []);
+    await write(conversation.cwd, { "src/a.txt": "a1\n" });
+    const landed = await landThenDerive(worktrees, work, isolatedAgent(conversation.repos));
+    expect(await sh(work, "status", "--porcelain", "--", "derived.txt")).toBe("?? derived.txt");
+
+    const origins = originsOf([isolatedAgent(landed.repos)]);
+    expect(await origins.forRepo("root", work)).toEqual({ "src/a.txt": ["c1"], "derived.txt": ["c1"] });
+    const client = clientFor(createApp(services({ workspace: workspacePaths(work), git: realGit, agentWorktrees: worktrees, agentOrigins: origins })));
+    expect(await client.git.commit({ repo: "root", stage: { scope: { origin: "c1" } }, message: "fix: landed sources" })).toMatchObject({ committed: true });
+    expect(await sh(work, "show", "--format=", "--name-only", "HEAD")).toBe("derived.txt\nsrc/a.txt");
+    expect(await sh(work, "status", "--porcelain")).toBe("");
+});
+
 test("staging releases the lock and waits again when a land queues generation while it was acquiring the lock", async () => {
     const { work, worktrees } = await setup();
     const conversation = await worktrees.ensure("c1", []);

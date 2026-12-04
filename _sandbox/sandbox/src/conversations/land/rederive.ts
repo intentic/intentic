@@ -351,9 +351,18 @@ export const withRederivedRepo = async <T>(
     }
 };
 
-/** The derived paths `dir`'s working tree holds differently from its HEAD: what the next commit of landed work there carries. */
-export const derivedChanges = async (dir: string, git: GitRunner): Promise<readonly string[]> =>
-    materializedPaths((await git(dir, ["diff", "--name-only", "--no-renames", "-z", "HEAD", ...DERIVED])).stdout);
+/**
+ * The derived paths `dir`'s working tree holds differently from its HEAD: what the next commit of landed work there
+ * carries. That includes a derived file HEAD does not have yet, which `git diff HEAD` never lists: a writer's first
+ * output (state-defaults.json, 2026-12) sat untracked, claimed by no landing, and was left out of the land's commit.
+ */
+export const derivedChanges = async (dir: string, git: GitRunner): Promise<readonly string[]> => {
+    const [changed, added] = await Promise.all([
+        git(dir, ["diff", "--name-only", "--no-renames", "-z", "HEAD", ...DERIVED]),
+        git(dir, ["ls-files", "--others", "--exclude-standard", "-z", ...DERIVED]),
+    ]);
+    return [...materializedPaths(changed.stdout), ...materializedPaths(added.stdout)];
+};
 
 // The land's account of the files it moved or kept hidden, on the activity feed; one that cannot be written leaves the
 // land standing and the log holding the account.

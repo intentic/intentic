@@ -289,7 +289,10 @@ test("a scan at an unmoved head caches source claims but refreshes generated pat
 
     calls.length = 0;
     expect(await origins.forRepo("root", work, head)).toEqual({ "app.ts": ["c1"] });
-    expect(calls).toEqual([["diff", "--name-only", "--no-renames", "-z", "HEAD", "--", ":(attr:merge=derived)"]]);
+    expect(calls).toEqual([
+        ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--", ":(attr:merge=derived)"],
+        ["ls-files", "--others", "--exclude-standard", "-z", "--", ":(attr:merge=derived)"],
+    ]);
 
     // A head move is a new answer: the user's commit retires the claim, which the remembered map must not hide.
     await sh(work, "add", "-A");
