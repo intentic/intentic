@@ -431,6 +431,10 @@ export const RunnerCommandSchema = z.object({
     have: z.record(z.string(), Sha256Schema).default({}),
     // The heavy-command rule it matched here, named in the runner's own output and queue.
     label: z.string().min(1).max(80),
+    // How big the tree this kind of line runs in grew on its last runs (the parent's command profile), checkout and
+    // build outputs together. A runner without that much disk above its floor makes no new tree for it: it reuses a warm
+    // one, or refuses with `ran: false` so the line runs on the parent (runners/offload/offload-trees.ts).
+    diskMb: z.number().int().nonnegative().optional(),
     timeoutMs: z
         .number()
         .int()
@@ -473,6 +477,9 @@ export const RunnerCommandFrameSchema = z.union([
         // memory everything it started held at once, and how long it ran. Absent where the runner could not measure.
         peakMemoryMb: z.number().int().nonnegative().optional(),
         durationMs: z.number().int().nonnegative().optional(),
+        // How much disk the tree the line ran in takes after it, checkout and build outputs together: what another
+        // tree of the same work would grow to. Absent where the runner could not measure it in time.
+        treeDiskMb: z.number().int().nonnegative().optional(),
         // Outputs asked for that the line never made, and ones too big to bring back.
         missing: z.array(z.string()).optional(),
         tooBig: z.array(z.string()).optional(),

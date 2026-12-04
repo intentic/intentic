@@ -4,18 +4,20 @@ import { z } from "zod";
 import { defineDocument } from "../store/evolution/documents.js";
 import { openDocument } from "../store/open-document.js";
 
-/* WHAT EACH KIND OF HEAVY LINE TOOK, the last few times a runner ran it (RunnerCommand exit's `peakMemoryMb` and
-   `durationMs`). The fleet places the next run of the same kind by it (runners/fleet-advice.ts `placeCommand`): a line
-   that held 14 GiB is never sent to a machine with 8 free, and one that finished in seconds stays here while this
-   sandbox is merely busy, since a snapshot and a round trip would cost more than the wait. Kept on /history, a few
-   hundred kinds at most; a kind nobody ran for longest goes first.
+/* WHAT EACH KIND OF HEAVY LINE TOOK, the last few times a runner ran it (RunnerCommand exit's `peakMemoryMb`,
+   `durationMs` and `treeDiskMb`). The fleet places the next run of the same kind by it (runners/fleet-advice.ts
+   `placeCommand`): a line that held 14 GiB is never sent to a machine with 8 free, and one that finished in seconds stays
+   here while this sandbox is merely busy, since a snapshot and a round trip would cost more than the wait. The disk its
+   tree grew to goes with the next run (RunnerCommand `diskMb`), so a runner without room for a new tree that size makes
+   none (runners/offload/offload-trees.ts). Kept on /history, a few hundred kinds at most; a kind nobody ran for longest
+   goes first.
 
    A kind is the rule the line matched and the parts of it that decide its size: for cargo the verb and the packages,
    targets, profile and features (`cargo test -p shinobi-society --release`), never a test filter or `-j`, so every
    filtered run of one suite counts towards one profile. For anything else, the program and its first two words. */
 
 const MAX_KINDS = 300;
-// Memory is planned for the worst of the last few runs; time is a moving average.
+// Memory and disk are planned for the worst of the last few runs; time is a moving average.
 const PEAKS_KEPT = 5;
 const DURATION_WEIGHT = 0.3;
 
@@ -61,7 +63,10 @@ export const commandKey = (label: string, command: string): string => {
     return `${label}: ${[program, ...words.slice(1, 3)].join(" ")}`.trim();
 };
 
-const StoredSchema = CommandProfileSchema.extend({ peaks: z.array(z.number().int().nonnegative()).default([]) });
+const StoredSchema = CommandProfileSchema.extend({
+    peaks: z.array(z.number().int().nonnegative()).default([]),
+    disks: z.array(z.number().int().nonnegative()).default([]),
+});
 type Stored = z.infer<typeof StoredSchema>;
 const FileSchema = z.object({ profiles: z.array(StoredSchema).default([]) });
 
@@ -75,6 +80,7 @@ export const commandProfilesDocument = defineDocument({
 export interface Measured {
     readonly peakMemoryMb?: number | undefined;
     readonly durationMs?: number | undefined;
+    readonly treeDiskMb?: number | undefined;
 }
 
 export interface CommandProfiles {
@@ -83,10 +89,15 @@ export interface CommandProfiles {
     readonly list: () => Promise<CommandProfile[]>;
 }
 
-const publicOf = ({ peaks: _peaks, ...profile }: Stored): CommandProfile => profile;
+const publicOf = ({ peaks: _peaks, disks: _disks, ...profile }: Stored): CommandProfile => profile;
+
+// The last few of a measurement, the newest one added when there is one.
+const lastFew = (kept: readonly number[] | undefined, measured: number | undefined): number[] =>
+    [...(kept ?? []), ...(measured === undefined ? [] : [measured])].slice(-PEAKS_KEPT);
 
 const updated = (previous: Stored | undefined, key: string, measured: Measured, now: number): Stored => {
-    const peaks = [...(previous?.peaks ?? []), ...(measured.peakMemoryMb === undefined ? [] : [measured.peakMemoryMb])].slice(-PEAKS_KEPT);
+    const peaks = lastFew(previous?.peaks, measured.peakMemoryMb);
+    const disks = lastFew(previous?.disks, measured.treeDiskMb);
     const lastDuration = previous?.durationMs;
     const durationMs =
         measured.durationMs === undefined
@@ -94,9 +105,12 @@ const updated = (previous: Stored | undefined, key: string, measured: Measured, 
             : lastDuration === undefined
               ? measured.durationMs
               : Math.round(lastDuration * (1 - DURATION_WEIGHT) + measured.durationMs * DURATION_WEIGHT);
-    const profile: Stored = { key, runs: (previous?.runs ?? 0) + 1, lastAt: now, peaks };
+    const profile: Stored = { key, runs: (previous?.runs ?? 0) + 1, lastAt: now, peaks, disks };
     if (peaks.length > 0) {
         profile.peakMemoryMb = Math.max(...peaks);
+    }
+    if (disks.length > 0) {
+        profile.diskMb = Math.max(...disks);
     }
     if (durationMs !== undefined) {
         profile.durationMs = durationMs;
@@ -115,7 +129,7 @@ export const fileCommandProfiles = (historyRoot: string, now: () => number = Dat
             return found === undefined ? undefined : publicOf(found);
         },
         record: async (label, command, measured) => {
-            if (measured.peakMemoryMb === undefined && measured.durationMs === undefined) {
+            if (measured.peakMemoryMb === undefined && measured.durationMs === undefined && measured.treeDiskMb === undefined) {
                 return;
             }
             await file.update((current) => {

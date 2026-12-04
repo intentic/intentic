@@ -863,6 +863,10 @@
     {
       "type": "{ profiles?: { durationMs?: number; key: string; lastAt: number; peakMemoryMb?: number; peaks?: number[]; runs: number }[] }",
       "since": "v1.422.0"
+    },
+    {
+      "type": "{ profiles?: { diskMb?: number; disks?: number[]; durationMs?: number; key: string; lastAt: number; peakMemoryMb?: number; peaks?: number[]; runs: number }[] }",
+      "since": "unreleased"
     }
   ],
   "history:panels.json": [
