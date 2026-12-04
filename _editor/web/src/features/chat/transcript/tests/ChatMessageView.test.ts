@@ -1511,18 +1511,32 @@ describe(`another agent's words`, () => {
         expect(report({ failed: true, machine: `omen` })).toContain(`sub-x7 failed omen`);
     });
 
-    // 2026-11-25: written as `#icon` plus words in the default slot, PrimeVue took the press for icon-only, boxed it to a
-    // glyph's width and clipped its words to their middle, "n its" standing beside Show less like stray text.
-    it(`draws the press to the sender's chat as a whole labelled button, never a clipped icon box`, () => {
-        const open = [...mount(rowOf(REPORT)).querySelectorAll(`.chat-arrival-actions button`)].find((button) => button.textContent?.includes(`Open its chat`));
-        expect(open?.classList.contains(`p-button-icon-only`)).toBe(false);
-        expect(open?.querySelector(`.p-button-label`)?.textContent).toBe(`Open its chat`);
+    // 2026-12-03: the title is the press into the sender's chat, so a report costs no row of buttons under its words.
+    it(`opens the sender's chat from its title, with no row of buttons under the report`, () => {
+        const element = mount(rowOf(REPORT));
+        const open = element.querySelector(`[data-notice-arrival] header [data-notice-open-chat]`);
+        expect(open?.tagName).toBe(`BUTTON`);
+        expect(open?.textContent).toContain(`Port the parser`);
         expect(open?.querySelector(`[data-icon="arrow-up-right"]`)).not.toBeNull();
+        expect(element.querySelector(`.chat-arrival-actions`)).toBeNull();
     });
 
-    it(`says what checked a child's work beside how it ended`, () => {
+    it(`says what checked a child's work beside how it ended, as words rather than a pill`, () => {
         const checked = childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `done`, verification: { state: `failing`, check: `pnpm test` } });
-        expect(headOf(mount(rowOf(checked)))).toContain(`Check failing`);
+        const element = mount(rowOf(checked));
+        expect(headOf(element)).toContain(`Check failing`);
+        expect(element.querySelector(`.ui-status-pill`)).toBeNull();
+        const unproven = childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `done`, verification: { state: `unproven` } });
+        expect(headOf(mount(rowOf(unproven)))).toContain(`Not verified`);
+    });
+
+    // A plain finish is the green tick; the word stays for a screen reader, and a failure still says it out loud.
+    it(`says "finished" only to a screen reader, and "failed" to everyone`, () => {
+        const finished = childReportPrompt({ child: `sub-x7`, title: `Port the parser`, failed: false, report: `done`, verification: undefined });
+        const said = (prompt: string): Element | undefined =>
+            [...mount(rowOf(prompt)).querySelectorAll(`[data-notice-arrival] header .chat-arrival-meta > span`)].find((span) => /^(finished|failed)$/u.test(span.textContent?.trim() ?? ``));
+        expect(said(finished)?.classList.contains(`sr-only`)).toBe(true);
+        expect(said(REPORT)?.classList.contains(`sr-only`)).toBe(false);
     });
 
     // A fleet that reported back to back is one card: its outcomes counted, the name its senders share said once.

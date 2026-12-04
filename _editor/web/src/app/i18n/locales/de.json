@@ -5533,7 +5533,13 @@
             "verification": {
                 "verified": "Geprüft",
                 "failing": "Prüfung schlägt fehl",
-                "unproven": "Ungeprüft",
+                "unproven": "Nicht geprüft",
+                "noCode": "Kein Code geändert"
+            },
+            "verificationWhy": {
+                "verified": "Nach den Änderungen geprüft",
+                "failing": "Letzte Prüfung schlug fehl",
+                "unproven": "Nichts prüfte den Code",
                 "noCode": "Kein Code geändert"
             }
         },

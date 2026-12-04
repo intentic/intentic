@@ -5535,6 +5535,12 @@
                 "failing": "Vérification en échec",
                 "unproven": "Non vérifié",
                 "noCode": "Aucun code modifié"
+            },
+            "verificationWhy": {
+                "verified": "Vérifié après ses modifications",
+                "failing": "Sa dernière vérification a échoué",
+                "unproven": "Rien n'a vérifié son code",
+                "noCode": "Il n'a modifié aucun code"
             }
         },
         "noticeNews": {

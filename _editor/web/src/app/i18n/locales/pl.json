@@ -5535,6 +5535,12 @@
                 "failing": "Sprawdzenie nie przechodzi",
                 "unproven": "Niesprawdzone",
                 "noCode": "Bez zmian w kodzie"
+            },
+            "verificationWhy": {
+                "verified": "Sprawdzone po zmianach",
+                "failing": "Ostatnie sprawdzenie nie przeszło",
+                "unproven": "Nic nie sprawdziło kodu",
+                "noCode": "Nie zmienił kodu"
             }
         },
         "noticeNews": {

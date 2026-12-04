@@ -781,6 +781,27 @@ const messages: TranscriptRow[] = [
     },
     { ...unspokenPromptRow(landedWords({ child: `sub-wren-7c1a`, title: `#7 Memory card copy` }, [`intentic`]))!, openedAt: Date.now() - 47 * 60_000 },
     { ...unspokenPromptRow(restartedWords({ child: `sub-fox-81aa`, title: `#3 Report stranded VM memory in the host reading` }))!, openedAt: Date.now() - 47 * 60_000 },
+    // A long report nothing checked, folded to a screenful: the card the owner sees most (2026-12-03).
+    {
+        ...unspokenPromptRow(
+            childReportPrompt({
+                child: `cnv_soft_deletes`,
+                title: `W1 r6`,
+                failed: false,
+                verification: { state: `unproven` },
+                report: [
+                    "New sandboxes now start with `leanRustBuilds` on, and existing sandboxes keep it off until their owner switches it on. The focused tests pass, oxlint is clean, and a type check of the edited files found no errors.",
+                    ``,
+                    "**What changed (in `intentic/`):**",
+                    ``,
+                    "- **The default:** `_shared/sandbox-contract/src/schemas/settings.ts` now has `leanRustBuilds` default to `true`. I updated the comment and the setting's description.",
+                    "- **Existing sandboxes:** a migration writes `false` for every sandbox whose settings predate the change, so nothing flips under an owner.",
+                    "- **Tests:** `settings.test.ts` covers both the new default and the migration.",
+                ].join(`\n`),
+            }),
+        )!,
+        openedAt: Date.now() - 46.5 * 60_000,
+    },
     // A later failure on main told to its fix agent, as a record from before the Pipelines extension named the errand
     // holds it: read by its opening as the sandbox's words, never a bubble of the owner's (ci-fix-prompts.ts).
     {

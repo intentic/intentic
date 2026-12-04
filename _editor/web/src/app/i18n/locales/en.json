@@ -5531,10 +5531,16 @@
             "showLess": "Show less",
             "noReport": "It ended without a report.",
             "verification": {
-                "verified": "Checked",
+                "verified": "Verified",
                 "failing": "Check failing",
-                "unproven": "Unchecked",
+                "unproven": "Not verified",
                 "noCode": "No code changed"
+            },
+            "verificationWhy": {
+                "verified": "A check passed after its edits",
+                "failing": "Its last check failed",
+                "unproven": "Nothing checked its code",
+                "noCode": "It changed no code"
             }
         },
         "noticeNews": {
