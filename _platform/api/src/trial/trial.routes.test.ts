@@ -297,21 +297,38 @@ describe("the free trial", () => {
         unstubAllGlobals();
     });
 
-    it("refunds, and does not repeat Google's billing advice, when the whole pool is rate-limited", async () => {
-        const { prisma, spent } = fakePrisma();
-        const fetchFn = jest.fn(async () => new Response(`{"error":{"message":"check your plan and billing details"}}`, { status: 429 }));
-        stubGlobal(`fetch`, fetchFn);
+    it.each([
+        { retryAfter: `30`, requests: 5 },
+        { retryAfter: `120`, requests: 4 },
+    ])(
+        "refunds and keeps Google's billing advice private when the pool stays rate-limited ($retryAfter s backoff)",
+        async ({ retryAfter, requests }) => {
+            jest.useFakeTimers();
+            try {
+                const { prisma, spent } = fakePrisma();
+                const fetchFn = jest.fn(
+                    async () =>
+                        new Response(`{"error":{"message":"check your plan and billing details"}}`, {
+                            status: 429,
+                            headers: { "retry-after": retryAfter },
+                        }),
+                );
+                stubGlobal(`fetch`, fetchFn);
 
-        const response = await chat(baseConfig, prisma);
+                const pending = chat(baseConfig, prisma);
+                await advanceTimersByTimeAsync(60_000);
 
-        // The ceiling is intentic's, not the reader's: they hold no plan with Google and never asked for one.
-        expect(response.status).toBe(502);
-        expect(await response.text()).not.toContain(`billing`);
-        // An allowance that counts down through turns nobody served isn't an allowance.
-        expect(chatPosts(fetchFn)).toHaveLength(4);
-        expect(spent()).toBe(0);
-        unstubAllGlobals();
-    });
+                const response = await pending;
+                expect(response.status).toBe(502);
+                expect(await response.text()).not.toContain(`billing`);
+                expect(chatPosts(fetchFn)).toHaveLength(requests);
+                expect(spent()).toBe(0);
+            } finally {
+                unstubAllGlobals();
+                jest.useRealTimers();
+            }
+        },
+    );
 
     // Stubs the two listing surfaces the ladder reads (the compat shim's ids-only list, and Google's own capability
     // list); chat POSTs fall through to a plain success.
@@ -640,6 +657,40 @@ describe("the finish-the-turn grace", () => {
         expect((await chat(graceConfig, prisma)).status).toBe(404);
         expect([spent(), graceSpent()]).toEqual([2, 0]);
         unstubAllGlobals();
+    });
+
+    it("keeps a running trial turn going when upstream quota reopens after the key walk", async () => {
+        jest.useFakeTimers();
+        try {
+            const config = configWith({ keys: `k1,k2,k3,k4`, dailyMessages: 10, graceSteps: 25 });
+            const { prisma, spent, graceSpent } = fakePrisma({ used: 25, graceOpen: 1, graceOpenedAt: new Date(), graceSteps: 15 });
+            const quotaReopensAt = Date.now() + 33_000;
+            const fetchFn = jest.fn(async (_url: string, init?: RequestInit) => {
+                if (init?.method !== `POST`) {
+                    return new Response(`{}`);
+                }
+                if (Date.now() < quotaReopensAt) {
+                    await new Promise<void>((resolve) => setTimeout(resolve, 3_000));
+                    return new Response(`{}`, { status: 429 });
+                }
+                return new Response(`{"choices":[]}`);
+            });
+            stubGlobal(`fetch`, fetchFn);
+
+            const pending = chat(config, prisma);
+            await advanceTimersByTimeAsync(32_999);
+            expect(fetchFn.mock.calls.filter(([, init]) => init?.method === `POST`)).toHaveLength(8);
+            await advanceTimersByTimeAsync(1);
+
+            const response = await pending;
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ choices: [] });
+            expect(fetchFn.mock.calls.filter(([, init]) => init?.method === `POST`)).toHaveLength(9);
+            expect([spent(), graceSpent()]).toEqual([26, 16]);
+        } finally {
+            unstubAllGlobals();
+            jest.useRealTimers();
+        }
     });
 
     it("is off where the platform grants none: no turn earns it and the status names none", async () => {

@@ -199,14 +199,14 @@ export const trialRoutes = ({ config, prisma, fetchFn = fetch, now = () => new D
             return c.json(exhausted(spend), 429);
         }
         // The ladder orders real models, the pool walks keys against them; an unserved turn is refunded and answered in
-        // our own words rather than passing through Google's refusal (billing advice that doesn't apply to a user with
-        // no Google plan).
+        // our own words rather than passing through Google's billing advice.
         const candidates = await ladder.candidates();
         const attempt = await pool.call(`/chat/completions`, { // allow(route-literal): the provider's route, no page
             method: `POST`,
             models: candidates,
             body: (model) => withModel(body, model),
             observeHealth: true,
+            retryQuota: c.req.raw.signal,
         });
         if (attempt === undefined || poolRefused(attempt.response.status)) {
             await attempt?.response.body?.cancel().catch(() => undefined);

@@ -1,4 +1,4 @@
-import { retryAfterMs } from "@intentic/base/async";
+import { retryAfterMs, sleep } from "@intentic/base/async";
 import type { TrialHealth } from "@intentic/sandbox-contract/contracts/endpoints.contract";
 import type { Config } from "../config.js";
 
@@ -60,6 +60,8 @@ export interface TrialCall {
     readonly url?: string;
     readonly auth?: UpstreamAuth;
     readonly observeHealth?: boolean;
+    // Chat can wait for one rate-limited pair to reopen within the original request deadline.
+    readonly retryQuota?: AbortSignal;
     // Candidate models in preference order, each its own quota bucket upstream; omitted with no model dimension.
     readonly models?: readonly string[];
     // Request body for a given candidate, called once per attempt; absent on a GET.
@@ -98,11 +100,57 @@ const quarantineMs = (response: Response, now: number): number | undefined => {
 // another, and sidelining the whole key would waste a credential the fallback rung could still use.
 const bucket = (key: string, model: string | undefined): string => `${key}\u0000${model ?? ``}`;
 
+// Deadline for response headers. A response that starts streaming keeps its connection.
+const responseWithin = async (fetchFn: Fetcher, url: string, init: RequestInit, timeoutMs: number): Promise<Response | undefined> => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const expired = new Promise<undefined>((resolve) => {
+        timer = setTimeout(() => {
+            controller.abort();
+            resolve(undefined);
+        }, timeoutMs);
+    });
+    const requested = Promise.resolve()
+        .then(() => fetchFn(url, { ...init, signal: controller.signal }))
+        .catch(() => undefined);
+    try {
+        return await Promise.race([requested, expired]);
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
+interface QuotaRetry {
+    readonly key: string;
+    readonly model: string | undefined;
+    readonly retryAt: number;
+}
+
+// A 429 declined the call before any answer streamed. Give the first quota window that reopens one chance inside the
+// same call, so the turn can keep going without restarting or spending another trial step.
+const waitForQuota = async (
+    retries: QuotaRetry[],
+    deadline: number,
+    signal: AbortSignal,
+    now: () => number,
+    servable: (model: string | undefined, at: number) => boolean,
+): Promise<QuotaRetry | undefined> => {
+    const at = now();
+    const latestStart = deadline - ATTEMPT_TIMEOUT_MS;
+    const retry = retries.sort((a, b) => a.retryAt - b.retryAt).find(({ model, retryAt }) => servable(model, Math.max(retryAt, at)));
+    if (retry === undefined || Math.max(retry.retryAt, at) > latestStart || signal.aborted) {
+        return undefined;
+    }
+    await sleep(Math.max(0, retry.retryAt - at), { signal });
+    return signal.aborted || now() > latestStart ? undefined : retry;
+};
+
 // Rotation, quarantine and health live on the route instance, so each app gets an independent view of its own keys. The
 // timeout covers response headers only; once fetch resolves, a healthy streamed body is left to run.
 export const createTrialPool = (config: Config, fetchFn: Fetcher, now: () => number = Date.now): TrialPool => {
     const keys = trialKeys(config);
     const quarantine = new Map<string, number>();
+    const retryingQuota = new Set<string>();
     // Rungs that answered nothing, by model; separate from quarantine, since only this is inferred from silence.
     const cooling = new Map<string, number>();
     let cursor = 0;
@@ -119,8 +167,7 @@ export const createTrialPool = (config: Config, fetchFn: Fetcher, now: () => num
         return [...keys.slice(start), ...keys.slice(0, start)];
     };
 
-    const healthyKeys = (rotation: readonly string[], model: string | undefined, at: number): readonly string[] =>
-        rotation.filter((key) => (quarantine.get(bucket(key, model)) ?? 0) <= at);
+    const keyReady = (pair: string, at: number): boolean => (quarantine.get(pair) ?? 0) <= at && !retryingQuota.has(pair);
 
     // A rung still cooling is skipped entirely: no key on it is worth the wait.
     const servable = (model: string | undefined, at: number): boolean => model === undefined || (cooling.get(model) ?? 0) <= at;
@@ -145,109 +192,105 @@ export const createTrialPool = (config: Config, fetchFn: Fetcher, now: () => num
         const times = liveRetries(at);
         return times.length === 0 ? undefined : Math.min(...times);
     };
-
-    const unavailable = (at: number): void => {
-        service = { health: `unavailable`, retryAt: nextRetry(at) ?? at + FAILURE_QUARANTINE_MS };
-    };
-
-    const responseWithin = async (
-        key: string,
-        path: string,
-        init: { method: string; body?: string; url?: string; auth?: UpstreamAuth },
-        timeoutMs: number,
-    ): Promise<Response | undefined> => {
-        const controller = new AbortController();
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        const expired = new Promise<undefined>((resolve) => {
-            timer = setTimeout(() => {
-                controller.abort();
-                resolve(undefined);
-            }, timeoutMs);
-        });
-        const requested = Promise.resolve()
-            .then(() =>
-                fetchFn(init.url ?? `${config.trial.baseUrl}${path}`, {
-                    method: init.method,
-                    headers: { ...authHeaders(init.auth ?? `bearer`, key), "content-type": `application/json` },
-                    ...(init.body === undefined ? {} : { body: init.body }),
-                    signal: controller.signal,
-                }),
-            )
-            .catch(() => undefined);
-        try {
-            return await Promise.race([requested, expired]);
-        } finally {
-            clearTimeout(timer);
-        }
-    };
-
     // Walks every candidate model (outer loop, so the ladder's preference order holds — no interleaving) and within
     // each, its healthy keys, under one deadline for the whole walk so a dead first rung can't starve the fallback.
     const call: TrialPool["call"] = async (path, init) => {
         const started = now();
         const deadline = started + POOL_DEADLINE_MS;
+        const url = init.url ?? `${config.trial.baseUrl}${path}`;
         const rotation = rotatedKeys();
-        // A request with no model dimension is one rung whose model is `undefined`: same walk, one bucket.
         const candidates: readonly (string | undefined)[] = init.models === undefined || init.models.length === 0 ? [undefined] : init.models;
         let last: Response | undefined;
         let lastModel: string | undefined;
         let tried = 0;
-        // If every rung is cooling, the cooldowns are dropped for this walk: refusing outright would turn one bad
-        // minute into an instant failure for everyone.
-        const warm = candidates.filter((model) => servable(model, started));
-        // Judged per walk, not from the maps' overall contents: those also hold entries this request never needed (the
-        // ladder's own capability listing rides this pool too), which would read as chat being unwell when it answered
-        // on the first try.
-        let obstructed = warm.length !== candidates.length;
-        for (const model of warm.length > 0 ? warm : candidates) {
-            // `now()`, not the walk's start: a rung this loop just sidelined must stay sidelined for the rest of it.
-            const usable = healthyKeys(rotation, model, now());
-            obstructed = obstructed || usable.length !== rotation.length;
-            for (const key of usable) {
-                const remaining = deadline - now();
-                if (remaining <= 0) {
-                    break;
+        const quotaRetries: QuotaRetry[] = [];
+
+        const attempt = async (key: string, model: string | undefined, remaining: number): Promise<`answered` | `refused` | `silent`> => {
+            tried += 1;
+            const pair = bucket(key, model);
+            const request: RequestInit = {
+                method: init.method,
+                headers: { ...authHeaders(init.auth ?? `bearer`, key), "content-type": `application/json` },
+                body: init.body?.(model),
+            };
+            const response = await responseWithin(fetchFn, url, request, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
+            const at = now();
+            if (response === undefined) {
+                quarantine.set(pair, at + FAILURE_QUARANTINE_MS);
+                if (model !== undefined) {
+                    cooling.set(model, at + MODEL_COOLDOWN_MS);
                 }
-                tried += 1;
-                const attempt = {
-                    method: init.method,
-                    ...(init.url === undefined ? {} : { url: init.url }),
-                    ...(init.auth === undefined ? {} : { auth: init.auth }),
-                    ...(init.body === undefined ? {} : { body: init.body(model) }),
-                };
-                const response = await responseWithin(key, path, attempt, Math.min(ATTEMPT_TIMEOUT_MS, remaining));
+                return `silent`;
+            }
+            await last?.body?.cancel().catch(() => undefined);
+            last = response;
+            lastModel = model;
+            if (!poolRefused(response.status)) {
+                quarantine.delete(pair);
+                if (model !== undefined) {
+                    cooling.delete(model);
+                }
+                return `answered`;
+            }
+            const retryAt = at + (quarantineMs(response, at) ?? FAILURE_QUARANTINE_MS);
+            quarantine.set(pair, retryAt);
+            if (response.status === 429) {
+                quotaRetries.push({ key, model, retryAt });
+            }
+            return `refused`;
+        };
+
+        const retryAfterQuota = async (signal: AbortSignal): Promise<boolean> => {
+            const retry = await waitForQuota(quotaRetries, deadline, signal, now, servable);
+            if (retry === undefined || signal.aborted) {
+                return false;
+            }
+            const at = now();
+            const pair = bucket(retry.key, retry.model);
+            if (!keyReady(pair, at) || !servable(retry.model, at)) {
+                return false;
+            }
+            retryingQuota.add(pair);
+            try {
+                return (await attempt(retry.key, retry.model, deadline - at)) === `answered`;
+            } finally {
+                retryingQuota.delete(pair);
+            }
+        };
+
+        // If every rung is cooling, ignore the cooldowns for this walk.
+        const warm = candidates.filter((model) => servable(model, started));
+        let obstructed = warm.length !== candidates.length;
+        let answered = false;
+        walk: for (const model of warm.length > 0 ? warm : candidates) {
+            for (const key of rotation) {
                 const at = now();
-                // No response before the timer: cools the whole model (timeout is model-wide evidence) and quarantines
-                // the pair too, so the rung resumes on a key that hasn't just failed.
-                if (response === undefined) {
-                    quarantine.set(bucket(key, model), at + FAILURE_QUARANTINE_MS);
-                    if (model !== undefined) {
-                        cooling.set(model, at + MODEL_COOLDOWN_MS);
-                        break;
-                    }
+                if (!keyReady(bucket(key, model), at)) {
+                    obstructed = true;
                     continue;
                 }
-                await last?.body?.cancel().catch(() => undefined);
-                if (!poolRefused(response.status)) {
-                    quarantine.delete(bucket(key, model));
-                    // A rung that just answered isn't cooling, whatever an earlier walk concluded.
-                    if (model !== undefined) {
-                        cooling.delete(model);
-                    }
-                    // Healthy means nothing was in the way: the first attempt answered with nothing stepped over.
-                    // Degraded means it answered, but only after working for it.
-                    if (init.observeHealth === true) {
-                        service = { health: tried === 1 && !obstructed ? `healthy` : `degraded` };
-                    }
-                    return { response, tried, ...(model === undefined ? {} : { model }) };
+                const remaining = deadline - at;
+                if (remaining <= 0) {
+                    break walk;
                 }
-                quarantine.set(bucket(key, model), at + (quarantineMs(response, at) ?? FAILURE_QUARANTINE_MS));
-                last = response;
-                lastModel = model;
+                const result = await attempt(key, model, remaining);
+                if (result === `answered`) {
+                    answered = true;
+                    break walk;
+                }
+                if (result === `silent` && model !== undefined) {
+                    break;
+                }
             }
         }
-        if (init.observeHealth === true) {
-            unavailable(now());
+        if (!answered && init.retryQuota !== undefined) {
+            answered = await retryAfterQuota(init.retryQuota);
+        }
+        if (init.observeHealth === true && answered) {
+            service = { health: tried === 1 && !obstructed ? `healthy` : `degraded` };
+        } else if (init.observeHealth === true) {
+            const at = now();
+            service = { health: `unavailable`, retryAt: nextRetry(at) ?? at + FAILURE_QUARANTINE_MS };
         }
         return last === undefined ? undefined : { response: last, tried, ...(lastModel === undefined ? {} : { model: lastModel }) };
     };
