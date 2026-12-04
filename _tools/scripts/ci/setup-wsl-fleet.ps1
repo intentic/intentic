@@ -431,9 +431,13 @@ function BusyRunners {
     if (`$up -notcontains '$Distro') { return 0 }
     # pgrep exits 1 when nothing matches, so the COUNT it prints is the answer and the exit code is not.
     `$r = RunBounded 'wsl.exe' '-d $Distro -e pgrep -c Runner.Worker' $EngineProbeSeconds
-    # A probe that timed out means the DISTRO is not answering either, which is not a fleet with work in flight
-    # -- and reading "unknown" as busy is how the healing path below would never run again.
-    if (`$null -eq `$r) { return 0 }
+    # A PROBE THAT TIMED OUT IS UNKNOWN (-1), NOT IDLE. A distro that is running but takes over 20 s to answer is
+    # what a fleet saturating its own VM looks like: load 121 on 16 cores at 20:34 on 2026-12-04, the engine
+    # silent for 90 s, this probe timing out and once read as 0 -- and the restart it licensed killed e2e,
+    # verify-core and verify-platform mid-step (runs 47369207371 and 47408309667), then the retried pair six
+    # minutes later. Unknown is treated as busy, and the healing path still runs: the outage clock below
+    # restarts anyway past EngineGraceMinutes, and a distro that is not running at all answers 0 above.
+    if (`$null -eq `$r) { return -1 }
     `$n = (`$r.Out -replace "``0", '').Trim()
     if (`$n -match '^\d+`$') { return [int]`$n }
     return 0
@@ -475,14 +479,15 @@ if (`$dockerExe -and -not (EngineReady)) {
             }
             `$busy = BusyRunners
             `$outage = [int]((Get-Date) - `$unreadySince).TotalMinutes
-            if (`$busy -gt 0 -and `$outage -lt $EngineGraceMinutes) {
+            if (`$busy -lt 0) { `$busy = 'an unknown number of (the distro is too loaded to answer)' }
+            if (`$busy -ne 0 -and `$outage -lt $EngineGraceMinutes) {
                 # THE LINE THAT WOULD HAVE SAVED RUN 33918156956. Said every pass rather than once, because
                 # this is the state a person reads the log to find, and a deferral that logs nothing is
                 # indistinguishable from a watchdog that has stopped.
                 Say "engine not answering, but `$busy job(s) are executing and the outage is `$outage min -- NOT restarting Docker Desktop: it takes the WSL VM with it and fails them mid-step, and an engine merely saturated by their own image pushes looks exactly like this. Restarts anyway once the outage passes $EngineGraceMinutes min."
                 `$restartEngine = `$false
             } else {
-                if (`$busy -gt 0) {
+                if (`$busy -ne 0) {
                     Say "engine not answering for `$outage min with `$busy job(s) still executing -- restarting anyway: past $EngineGraceMinutes min those jobs are wedged on a dead engine rather than working, and they fail either way"
                 }
                 `$restartEngine = `$true
@@ -558,7 +563,8 @@ if (`$freeGb -ge 0 -and `$freeGb -lt `$LowDiskGb) {
         # The build caches are BuildKit's own and rebuilt on demand by the next build, so they stay in scope
         # either way.
         `$busyNow = BusyRunners
-        `$skipImages = `$busyNow -gt 0
+        if (`$busyNow -lt 0) { `$busyNow = 'an unknown number of' }
+        `$skipImages = `$busyNow -ne 0
         if (`$skipImages) {
             Say "disk: `$busyNow job(s) are executing -- reclaiming build cache only and leaving the image store alone: pruning dangling images out from under a running pull makes it lose the layer it is unpacking, and inside docker_data.vhdx the prune frees nothing on this host until the disk is compacted"
         }
@@ -638,7 +644,8 @@ function FleetDockerAnswers {
 # its own pid and the pid is checked, so a hook killed mid-wait leaves nothing that counts.
 function WorkingRunners {
     `$r = RunBounded 'wsl.exe' '-d $Distro -e /bin/sh -c "w=`$(pgrep -c -x Runner.Worker); n=0; for f in /tmp/intentic-docker-wait.*; do p=`${f##*.}; kill -0 `$p 2>/dev/null && n=`$((n+1)); done; echo `$((w-n))"' $EngineProbeSeconds
-    if (`$null -eq `$r) { return 0 }
+    # Unknown, not idle: the same reading BusyRunners learned, for the same restart.
+    if (`$null -eq `$r) { return -1 }
     `$n = (`$r.Out -replace "``0", '').Trim()
     if (`$n -match '^\d+`$') { return [int]`$n }
     return 0
@@ -657,7 +664,8 @@ if (`$sockOk -eq `$false -and `$cliOk -and (EngineReady)) {
         `$lastRestart = [datetime]::Parse(`$stamp, [Globalization.CultureInfo]::InvariantCulture)
     } catch { }
     `$working = WorkingRunners
-    if (`$working -gt 0) {
+    if (`$working -lt 0) { `$working = 'an unknown number of (the distro is too loaded to answer)' }
+    if (`$working -ne 0) {
         Say "docker in `${Distro}: no daemon answers through /var/run/docker.sock while the engine answers on Windows, so Docker Desktop's WSL integration is not applied -- `$working job(s) are working, so NOT restarting Docker Desktop this pass"
     } elseif (`$lastRestart -and ((Get-Date) - `$lastRestart).TotalMinutes -lt $IntegrationRestartMinutes) {
         Say "docker in `${Distro}: the WSL integration is still not applied after the restart at `$(`$lastRestart.ToString('HH:mm')) -- not restarting again within $IntegrationRestartMinutes min. Open Docker Desktop: its error dialog offers 'Restart the WSL integration'"
