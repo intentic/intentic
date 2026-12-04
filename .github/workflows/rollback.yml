@@ -60,8 +60,9 @@ jobs:
           ROLLBACK_VERSION: ${{ inputs.version }}
           ROLLBACK_DOOR: ${{ inputs.door }}
           ROLLBACK_REASON: ${{ inputs.reason }}
-          # The hosted editor goes back with stable (ship-web.sh), which rolls the platform stack and then its copy
-          # at the edge (_editor/web/edge/deploy-edge.sh, skipped without the token).
+          # The hosted editor goes back with stable (ship-web.sh), which waits for the platform stack to roll onto it and
+          # then refreshes its copy at the edge (_editor/web/edge/deploy-edge.sh, skipped without the token). KOMODO_*
+          # only while the stack is still Komodo's (deploy-platform.sh).
           PLATFORM_DEPLOY_STACK: intentic-platform
           KOMODO_URL: ${{ secrets.KOMODO_URL }}
           KOMODO_API_KEY: ${{ secrets.KOMODO_API_KEY }}

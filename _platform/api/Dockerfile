@@ -36,6 +36,11 @@ COPY . /app
 # The dev default binds loopback (127.0.0.1); a container must bind all interfaces so the tunnel/proxy
 # (a sibling container) reaches it. TLS is terminated at the edge.
 ENV NODE_ENV=production API_HOST=0.0.0.0 API_PORT=6480
+# The build this image is, answered back by /health (`build`), so a deploy can tell WHICH api answered and not merely
+# that one did: deploy-platform.sh waits for the one it pushed. docker-release.sh bakes the content-addressed tag in on
+# seeing this ARG, so identical content bakes an identical value. After the COPY, so a new build id rebuilds no layer.
+ARG BUILD_ID=unreleased
+ENV API_BUILD=$BUILD_ID
 EXPOSE 6480
 # Before boot: back up pending migrations, deploy them, verify live schema against this build, then exec the daemon as PID 1.
 # Backup failure stops boot unless MIGRATE_WITHOUT_BACKUP=1; README.md documents restoring the pre-migration dump.

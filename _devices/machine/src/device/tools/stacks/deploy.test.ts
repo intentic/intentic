@@ -97,12 +97,13 @@ const legacy = (states: readonly StackContainerState[], kind: Pick<DeviceStack, 
 });
 
 test("adopt takes a project no deploy put here only once none of its containers runs", () => {
-    expect(() => refuseTakeover(legacy(["exited", "created", "dead"]), true)).not.toThrow();
+    expect(refuseTakeover(legacy(["exited", "created", "dead"]), true)).toBe(true);
     for (const state of ["running", "restarting", "paused"] as const) {
         expect(() => refuseTakeover(legacy(["exited", state]), true)).toThrow(`legacy-db-${state} is ${state}: stop it on this device`);
     }
     expect(() => refuseTakeover(legacy(["exited"]), false)).toThrow("Deploy under another name.");
     expect(() => refuseTakeover(legacy(["exited"], { managed: false, sandbox: true }), true)).toThrow("an Intentic sandbox's own compose project");
-    expect(() => refuseTakeover(legacy(["running"], { managed: true, sandbox: false }), false)).not.toThrow();
-    expect(() => refuseTakeover(undefined, false)).not.toThrow();
+    // A stack a deploy already put here, and a name nothing runs under, are no takeover.
+    expect(refuseTakeover(legacy(["running"], { managed: true, sandbox: false }), false)).toBe(false);
+    expect(refuseTakeover(undefined, false)).toBe(false);
 });

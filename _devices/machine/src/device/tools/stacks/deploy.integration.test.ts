@@ -279,6 +279,9 @@ test("adopt takes over a project no deploy put here once none of its containers 
     const stopped = komodo("exited");
     await deployStack(args("legacy", pushed(), { adopt: true }), granted, SANDBOX, stopped.docker, fakeDeploySeams().seams);
     expect(composeRuns(stopped.calls).map((call) => call.args.slice(0, 3))).toEqual([["compose", "-p", "legacy"]]);
+    // Recreated, not merely started: an unchanged container started in place would keep /etc/komodo/stacks/legacy as its
+    // working_dir, read as unmanaged, and refuse the next deploy.
+    expect(composeRuns(stopped.calls)[0]?.args).toContain("--force-recreate");
     expect((await readDeployRecord(join(stacksRoot(), "legacy")))?.owner).toBe(SANDBOX);
 
     // Never a sandbox's own project, stopped or not.

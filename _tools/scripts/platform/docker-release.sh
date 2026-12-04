@@ -23,8 +23,9 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-# Space-separated registries, every one of which gets every tag. These images are pulled by the Komodo stack,
-# whose compose file names the path it was configured with — so a registry change here has to be matched there.
+# Space-separated registries, every one of which gets every tag. These images are pulled by the platform stack,
+# whose compose file (radarsu/infra, intentic-platform.compose.yaml) names the path it was configured with — so a
+# registry change here has to be matched there.
 REGISTRIES="${REGISTRIES:-ghcr.io/intentic}"
 # The hash probe below reads the FIRST registry only — one manifest call, and the registries carry identical
 # content by construction, because everything here is one build pushed to all of them.

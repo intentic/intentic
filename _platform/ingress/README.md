@@ -128,7 +128,7 @@ pnpm --filter @intentic/ingress docker:release    # the image, the tunnel, brows
 
 ## Deploying
 
-The edge runs on Fly as `intentic-ingress`, apart from the Komodo stack that holds the api and web, and terminates TLS
+The edge runs on Fly as `intentic-ingress`, apart from the platform stack that holds the api and web, and terminates TLS
 itself ([fly.toml](fly.toml)): Fly passes raw TCP on 443 through with a PROXY v2 header naming the browser, and the
 process presents the wildcard certificate the platform issues (the api's `edge-certificate.ts`, fetched with
 `INGRESS_PLATFORM_TOKEN`). Fly holds no certificate for `*.sbx.intentic.dev`, and no UDP reaches the edge while QUIC is
@@ -269,8 +269,9 @@ for a deployment doing the same:
   DNS-01 in Cloudflare (`INTENTIC_CLOUDFLARE_API_TOKEN`, `INTENTIC_CLOUDFLARE_ZONE`) once it has
   `INGRESS_PLATFORM_TOKEN`, retries every six hours, and logs `edge certificate issued`. Fly's own DNS-01 delegation,
   the `_acme-challenge.sbx.intentic.dev` CNAME, had to go first, since while it exists the api cannot publish its TXT
-  there. In production the api's compose is kept by hand in Komodo: the token is a secret variable there, and the
-  stack's api `environment:` must map it (the repository's
+  there. In production the api's compose is radarsu/infra's `intentic-platform.compose.yaml`, deployed by the sandbox's
+  Deployments extension: the token is the secret `INTENTIC_PLATFORM__INGRESS_PLATFORM_TOKEN` in the sandbox's store,
+  granted to that stack, and the stack's api `environment:` must map it (the repository's
   [docker-compose.yml](../../_tools/selfhost/platform/docker-compose.yml) does). Check the issued one with
   `curl -fsS -H "authorization: Bearer $TOKEN" https://api.intentic.dev/api/ingress/certificate | jq -r .certificate |
   openssl x509 -noout -subject -enddate`.

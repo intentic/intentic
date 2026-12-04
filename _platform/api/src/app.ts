@@ -168,6 +168,7 @@ export const createApp = (config: Config, prisma: PrismaClient, logger: Logger, 
             ping: async () => {
                 await prisma.$queryRaw`SELECT 1`;
             },
+            build: config.api.build,
         }),
     );
 

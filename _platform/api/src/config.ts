@@ -293,6 +293,9 @@ export const configSchema = z.object({
             // The one header the proxy in front sets to the caller's address; what sessions and the same-source caps
             // trust. Empty trusts nothing, so a self-hosted platform without a proxy records no addresses at all.
             trustedIpHeader: z.string().default(`cf-connecting-ip`),
+            // The build this process is (API_BUILD), baked into the image by its Dockerfile and answered by /health so a
+            // deploy can wait for the image it pushed. Never set by a deployment: a compose file naming it would blank it.
+            build: z.string().default(`unreleased`),
         })
         .prefault({}),
     // The agent wallet's signer; empty custodyUrl/custodyKey disables /wallet. The platform holds no key material.

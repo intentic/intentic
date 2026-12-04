@@ -91,7 +91,9 @@ flowchart LR
   service exited 0) and each URL answers 2xx, and otherwise fails naming what was not ready. The answer then carries
   each service's image pinned by the registry digest of the repository it names, or its image id when built here.
   `adopt` takes over a compose project no deploy put here once none of its containers runs, its named volumes carrying
-  over; a running one, and a sandbox's own, stay refused. The whole deploy runs under one 14-minute deadline, each step
+  over; a running one, and a sandbox's own, stay refused. Taking one over runs `up --force-recreate`, since compose would
+  only START an unchanged stopped container, which keeps the other tool's folder as its working dir: the stack would
+  still read as unmanaged and refuse the next deploy. The whole deploy runs under one 14-minute deadline, each step
   given what is left of it, since the daemon waits 15 for a device call. Every secret it carried is taken out of its
   answer and its errors, and the audit log keeps only how long the `.env` was and how many logins came.
   `host_stats` (advertised as `host-stats`, under "Run commands") reads the free space of Docker's data root and of

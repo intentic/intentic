@@ -71,13 +71,11 @@ const MANAGED_FIELDS = ["mode", "env", "registries", "hooks", "health", "pins", 
 const isManaged = (args: DeployStackToolArgs): boolean => MANAGED_FIELDS.some((field) => args[field] !== undefined);
 
 // What compose runs, in order. `images` pulls what the files name and never builds; `build` is every earlier deploy's.
-export const deploySteps = (name: string, files: readonly string[], mode: StackDeployMode): string[][] =>
-    mode === "images"
-        ? [
-              [...composeArgs(name, files), "pull"],
-              [...composeArgs(name, files), "up", "-d", "--remove-orphans"],
-          ]
-        : [[...composeArgs(name, files), "up", "-d", "--build", "--remove-orphans"]];
+// `recreate` makes every container again from this folder, for a project another tool started (refuseTakeover).
+export const deploySteps = (name: string, files: readonly string[], mode: StackDeployMode, recreate = false): string[][] => {
+    const up = ["up", "-d", ...(mode === "images" ? [] : ["--build"]), ...(recreate ? ["--force-recreate"] : []), "--remove-orphans"];
+    return mode === "images" ? [[...composeArgs(name, files), "pull"], [...composeArgs(name, files), ...up]] : [[...composeArgs(name, files), ...up]];
+};
 
 // The states a container is not running in: a project is adopted only when every container of it is in one.
 const STOPPED: ReadonlySet<StackContainerState> = new Set(["exited", "created", "dead"]);
@@ -86,19 +84,22 @@ const STOPPED: ReadonlySet<StackContainerState> = new Set(["exited", "created", 
 // name would replace its containers with the repository's and remove the rest. One with no container left has nothing
 // to replace. (2026-11-25) `adopt` takes over one whose containers are all stopped (a stack another tool ran, such as
 // Komodo, stopped for the move), its named volumes carrying over; a running one stays refused, and a sandbox's always.
-export const refuseTakeover = (existing: DeviceStack | undefined, adopt: boolean): void => {
+// Answers whether the deploy takes one over, which then recreates its containers: compose only STARTS a stopped container
+// whose config is unchanged, and that one would keep the other tool's folder as its working_dir, so the stack would still
+// read as unmanaged (stacks.ts) and the next deploy, which no longer adopts, would be refused.
+export const refuseTakeover = (existing: DeviceStack | undefined, adopt: boolean): boolean => {
     if (existing === undefined || existing.managed) {
-        return;
+        return false;
     }
     if (existing.sandbox) {
         throw new Error(`"${existing.name}" is an Intentic sandbox's own compose project on this device: deploy under another name.`);
     }
     if (existing.workingDir === undefined) {
-        return;
+        return false;
     }
     const running = existing.services.filter((service) => !STOPPED.has(service.state));
     if (adopt && running.length === 0) {
-        return;
+        return true;
     }
     const replacing = `A compose project called "${existing.name}" already runs on this device from ${existing.workingDir}, which no deploy put there: deploying under its name would replace its containers.`;
     throw new Error(
@@ -180,7 +181,7 @@ const deployInto = async (args: DeployStackToolArgs, source: string, run: Deploy
     const dir = join(stacksRoot(), args.name);
     const record = await readDeployRecord(dir);
     refuseOtherOwner(args.name, record, run.owner);
-    refuseTakeover((await readStacks(run.docker)).stacks.find((stack) => stack.name === args.name), args.adopt === true);
+    const takingOver = refuseTakeover((await readStacks(run.docker)).stacks.find((stack) => stack.name === args.name), args.adopt === true);
     if (args.env !== undefined) {
         await refuseHandPlacedEnv(args.name, dir, record?.envDigest);
     }
@@ -194,7 +195,7 @@ const deployInto = async (args: DeployStackToolArgs, source: string, run: Deploy
     const before = pre === undefined ? [] : [await runHook("preDeploy", pre, dir, hookEnv, run)];
     const steps: StepRun = { cwd: dir, env: placed.env, deadline: run.deadline, now: run.seams.now };
     const what = (step: readonly string[]): string => `docker compose ${step.at(-1) === "pull" ? "pull" : "up"} for ${args.name} in ${dir}`;
-    const composed = await runSteps(deploySteps(args.name, files, args.mode ?? "build"), steps, run.docker, what, before);
+    const composed = await runSteps(deploySteps(args.name, files, args.mode ?? "build", takingOver), steps, run.docker, what, before);
     if (!isManaged(args)) {
         return { path: dir, output: composed };
     }

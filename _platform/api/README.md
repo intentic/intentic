@@ -428,9 +428,10 @@ flowchart LR
   stops the boot before anything is migrated, unless `MIGRATE_WITHOUT_BACKUP=1`. `MIGRATION_BACKUP_KEEP` (default 10)
   dumps are kept, and of several dumps for the same pending migrations, as a failing migration's restarts leave, only
   the first and the last. The image's `pg_dump` is PostgreSQL 18's, the server's major; a server on a newer major needs
-  `POSTGRES_MAJOR` in the Dockerfile moved with it. The production Komodo stack (`intentic-platform`) keeps its own
-  inline copy of the compose file, so the volume has to be added there as well; without it, the first deploy that
-  carries a migration stops at the backup. (2026-10-15: there are no down migrations, several migrations drop or
+  `POSTGRES_MAJOR` in the Dockerfile moved with it. The production stack (`intentic-platform`) keeps its own copy of
+  the compose file, `intentic-platform.compose.yaml` in radarsu/infra (Komodo's copy while the stack is still moving off
+  Komodo), so the volume has to be added there as well; without it, the first deploy that carries a migration stops at
+  the backup. (2026-10-15: there are no down migrations, several migrations drop or
   rename, and the old image's boot refuses a migrated database, so a dump taken just before is the only way back.)
 - [specs](specs) holds a TLA+ model of the hosted awake-hour meter.
 
@@ -502,7 +503,9 @@ pnpm --filter @intentic/api fleet      # read-only: what the platform runs on Fl
 ## Restoring from a pre-migration backup
 
 A dump is the database as it was just before a migration, so anything written after that is lost by restoring it. Run
-these in the stack's directory on the host (`_tools/selfhost/platform`, or the Komodo stack's).
+these in the stack's directory on the host: `_tools/selfhost/platform`, or in production
+`/root/.intentic/machine/stacks/intentic-platform` on z440 after `export COMPOSE_FILE=intentic-platform.compose.yaml`
+(its compose file is not named `docker-compose.yml`).
 
 1. Find the dump. Its name says when it was taken and which migrations were about to apply:
 
@@ -526,9 +529,13 @@ these in the stack's directory on the host (`_tools/selfhost/platform`, or the K
        restore /backups/pre-migrate_20261015T093005Z_20261013120000_organisations.dump
    ```
 
-4. Run the build from before the migration: set `INTENTIC_IMAGE_TAG=sha-<short sha>` in the stack's `.env` (Komodo:
-   the stack's environment) and `docker compose up -d api`. Its boot finds nothing pending and its schema check
-   passes. Redeploying `latest` would apply the same migration again, after taking a new dump.
+4. Run the build from before the migration. Self-hosted: set `INTENTIC_IMAGE_TAG=sha-<short sha>` in the stack's
+   `.env` and `docker compose up -d api`. In production, never edit the `.env` by hand (the next deploy refuses a
+   `.env` it did not write): press Roll back on the Deployments board, or have the agent call `rollback_environment`,
+   which redeploys the deploy before the migration with its images pinned to the digests it ran, and the registry
+   trigger keeps those pins until the next deploy; or set `INTENTIC_IMAGE_TAG` in the stack's `env` in radarsu/infra's
+   `.intentic/stacks.json` and deploy that commit. Its boot finds nothing pending and its schema check passes.
+   Redeploying `latest` would apply the same migration again, after taking a new dump.
 
 `pg_restore --list <dump>` reads a dump's contents without restoring it; the boot runs it on every dump it writes.
 

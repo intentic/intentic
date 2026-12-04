@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Put the hosted editor (app.intentic.dev) on a release: `web:<version>`, built by the release pipeline from the same
-# commit as that release's sandbox image, becomes `web:latest` and `web:stable`, and the platform stack is rolled onto
-# it and checked serving it (deploy-platform.sh).
+# commit as that release's sandbox image, becomes `web:latest` and `web:stable`, and the platform stack, which pulls
+# `latest`, is rolled onto it and checked serving it (deploy-platform.sh).
 #
 # THE EDITOR SHIPS WITH THE RELEASE, NEVER AHEAD OF IT. A push to main used to move `web:latest` while a new sandbox
 # booted `sandbox:stable`, the last release, so every sandbox created between a contract change landing and the next

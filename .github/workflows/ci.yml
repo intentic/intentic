@@ -1734,7 +1734,7 @@ jobs:
           TAGS: ci-${{ github.run_id }}-${{ github.run_attempt }}
           TURBO_HASH: ''
 
-  # Publish platform images from job-side builds, then roll Komodo/Fly; TURBO_HASH aliases unchanged content without rebuilding.
+  # Publish platform images from job-side builds, wait for the platform stack to roll onto them, then roll Fly; TURBO_HASH aliases unchanged content without rebuilding.
   # Require the billing/sign-in/compat end-to-end proofs (e2e-platform), append-only/replayable migrations and preflight.
   # All proof triggers must cover this deploy trigger, or a missing/skipped gate could withhold or accidentally permit production changes.
   images-platform:
@@ -1771,6 +1771,8 @@ jobs:
       # authenticates to ghcr.io only.
       REGISTRIES: ghcr.io/intentic
       PLATFORM_DEPLOY_STACK: intentic-platform
+      # Only while the stack is still Komodo's: deploy-platform.sh asks Komodo to roll it while KOMODO_API_KEY is set,
+      # and once those secrets are deleted it only waits for the sandbox's Deployments extension to roll it.
       KOMODO_URL: ${{ secrets.KOMODO_URL }}
       KOMODO_API_KEY: ${{ secrets.KOMODO_API_KEY }}
       KOMODO_API_SECRET: ${{ secrets.KOMODO_API_SECRET }}
@@ -1807,7 +1809,7 @@ jobs:
       - run: DEPLOY_VERSION="${GITHUB_SHA::8}" bash _tools/scripts/platform/deploy-platform.sh
         shell: bash
 
-      # AND THE EDGE, which the step above does not roll and for ten days nobody noticed it didn't. The Komodo
+      # AND THE EDGE, which the step above does not roll and for ten days nobody noticed it didn't. The platform
       # stack is the api and the web; the ingress runs on Fly, so pushing its image above changed nothing about
       # what production was serving. Hosted sandboxes had meanwhile moved onto `fly-replay`, which the running
       # edge was too old to do, so each one answered 502 at its own address and told its owner to start it over.

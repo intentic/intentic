@@ -185,6 +185,9 @@ test("each op is one closed command line, and none of them takes a stack down or
         [...pinned, "pull"],
         [...pinned, "up", "-d", "--remove-orphans"],
     ]);
+    // Taking over a project another tool started makes its containers again from the stack's folder, in either mode.
+    expect(deploySteps("a", deployed.slice(-1), "images", true).at(-1)).toEqual([...deployed, "up", "-d", "--force-recreate", "--remove-orphans"]);
+    expect(deploySteps("a", deployed.slice(-1), "build", true)).toEqual([[...deployed, "up", "-d", "--build", "--force-recreate", "--remove-orphans"]]);
     const words = StackOpSchema.options.flatMap((op) => stackOpArgs("a", op, files).flat());
     expect(words.filter((word) => ["down", "rm", "kill", "-v", "--volumes", "--rmi"].includes(word))).toEqual([]);
 });
