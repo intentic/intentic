@@ -1,4 +1,6 @@
+import { lchown } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import { errorMessage } from "@intentic/base/errors";
 import { readTextIfExists } from "@intentic/base/fs";
 import { parseRunnerFile } from "../discover.js";
 import { repackCheckouts } from "./git-repack.js";
@@ -20,12 +22,20 @@ const workFolder = async (dir: string): Promise<string> => {
     return isAbsolute(folder) ? folder : join(dir, folder);
 };
 
-// `find _temp -mindepth 1 -maxdepth 1 ! -name _github_home -mmin +10`, then the job's $HOME (`_github_home`) whole but
-// its `.docker`, which names the intentic-cache builder publish-images.sh reuses.
+// The folders of `_temp` a job container bind-mounts (as /github/home and /github/workflow), which no pass removes. Docker
+// makes a missing bind-mount source again, as root, for a job container still there when its engine comes back (a job
+// whose runner was lost while Docker hung), and a runner that cannot write `_github_workflow/event.json`, which it does
+// before every step, fails each job it takes within seconds. On 2026-12-04 a pass removed omen worker-4's 20 s before
+// Docker Desktop restarted, and the runner failed six jobs in 90 s until the next pass took the root-owned copy.
+const MOUNTED = ["_github_home", "_github_workflow"];
+
+// `find _temp -mindepth 1 -maxdepth 1 ! -name _github_home ! -name _github_workflow -mmin +10`, then the job's $HOME
+// (`_github_home`) whole but its `.docker`, which names the intentic-cache builder publish-images.sh reuses.
+// `_github_workflow` holds only the event payload, a few KB the runner rewrites itself.
 const tempEntries = async (temp: string, now: number): Promise<string[]> => {
     const entries: string[] = [];
     for (const name of await namesIn(temp)) {
-        const stats = name === "_github_home" ? undefined : await lstatOf(join(temp, name));
+        const stats = MOUNTED.includes(name) ? undefined : await lstatOf(join(temp, name));
         if (stats !== undefined && now - stats.mtimeMs > TEMP_SETTLE_MS) {
             entries.push(join(temp, name));
         }
@@ -41,11 +51,41 @@ const tempEntries = async (temp: string, now: number): Promise<string[]> => {
     return entries;
 };
 
+// A mounted folder that is not the account's `_temp` belongs to (Docker made it, as root) goes back to that account:
+// `_github_workflow` with its payload, `_github_home` the folder alone (its `.docker` is root's on purpose).
+const handBackMounted = async (run: JanitorRun, temp: string): Promise<void> => {
+    const owner = await lstatOf(temp);
+    if (owner === undefined) {
+        return;
+    }
+    for (const name of MOUNTED) {
+        const path = join(temp, name);
+        const stats = await lstatOf(path);
+        if (stats?.isDirectory() !== true || (stats.uid === owner.uid && stats.gid === owner.gid)) {
+            continue;
+        }
+        if (run.record.dryRun) {
+            run.record.say(`would hand ${path} back to the runner's account: it is uid ${stats.uid}'s`);
+            continue;
+        }
+        const inside = name === "_github_workflow" ? (await namesIn(path)).map((entry) => join(path, entry)) : [];
+        try {
+            for (const entry of [path, ...inside]) {
+                await lchown(entry, owner.uid, owner.gid);
+            }
+            run.record.say(`handed ${path} back to the runner's account: it was uid ${stats.uid}'s, and the runner cannot write a job's event payload into a folder it does not own`);
+        } catch (error) {
+            run.record.say(`could not hand ${path} back to the runner's account: ${errorMessage(error)}`);
+        }
+    }
+};
+
 const cleanTemp = async (run: JanitorRun, dir: string, work: string): Promise<void> => {
     const temp = join(work, "_temp");
     if (!(await isDir(temp))) {
         return;
     }
+    await handBackMounted(run, temp);
     let count = 0;
     let total = 0;
     for (const entry of await tempEntries(temp, run.now)) {
