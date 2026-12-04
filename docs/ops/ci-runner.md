@@ -64,7 +64,7 @@ Runners are not ephemeral. Fleet checkouts use `clean: false` to keep `node_modu
 
 | Store | What bounds it |
 | --- | --- |
-| each runner's `_temp`, including the job's `$HOME` | the janitor, while that runner is idle |
+| each runner's `_temp`, including the job's `$HOME` | the janitor, while that runner is idle; it keeps the `_github_home` and `_github_workflow` folders themselves, which a job container mounts, and hands either back to the runner's account if Docker made it as root (a runner that cannot write `_github_workflow/event.json` fails every job in seconds) |
 | each runner's `_diag` (its logs, and step-log `pages/` and `blocks/` it never uploaded) | the janitor, after 14 days |
 | superseded runner versions (`bin.<version>`, `externals.<version>`) and `actions-work-N/_update` | the janitor, while that runner is idle: every version the `bin`/`externals` links no longer point at, and an update download a day old |
 | `actions-work-N/.pnpm-store` | the janitor, above 6 GB |

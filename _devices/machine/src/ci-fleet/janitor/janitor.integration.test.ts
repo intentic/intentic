@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
+import { chownSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, truncateSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { requires } from "@intentic/testing/requires";
 import { exec, type FakeRunner, fakeSys, runnerPrograms, tempDir, testConfig, testContext } from "../ci-fleet-testing.js";
 import { JanitorConfigSchema } from "./janitor-config.js";
 import { buildctlTotal, humanToBytes } from "./buildkit.js";
@@ -8,6 +9,9 @@ import { runJanitorPass } from "./janitor.js";
 /* The janitor on real temp folders, with systemd, pgrep, git and docker faked: what it removes, what it leaves, and that
    every rule fleet-janitor.sh gated on an idle runner or an idle fleet still is. Sizes are sparse files, which du -b
    and the janitor both count by their apparent size, so a "7 GB" store costs nothing. */
+
+// Handing a folder to another account takes root, as the janitor has on a runner host and CI's container gives.
+const asRoot = requires(process.getuid?.() === 0, "root, to give a folder to another account");
 
 const NOW = Date.parse("2026-11-24T12:00:00Z");
 const DAY = 86_400_000;
@@ -54,6 +58,8 @@ const fixture = (): Fixture => {
     file(join(work, "_temp", "fresh-job.sh"), 100, 60_000);
     file(join(work, "_temp", "_github_home", ".docker", "config.json"));
     file(join(work, "_temp", "_github_home", ".npmrc"));
+    file(join(work, "_temp", "_github_workflow", "event.json"), 100, 60 * 60_000);
+    age(join(work, "_temp", "_github_workflow"), 60 * 60_000);
     file(join(runner, "_diag", "Runner_old.log"), 100, 20 * DAY);
     file(join(runner, "_diag", "pages", "old-page.log"), 100, 20 * DAY);
     file(join(runner, "_diag", "Worker_new.log"), 100, DAY);
@@ -91,6 +97,7 @@ test("an idle runner's job leftovers, old logs, superseded version, stale update
     expect(exists(join(work, "_temp", "fresh-job.sh"))).toBe(true);
     expect(exists(join(work, "_temp", "_github_home", ".docker", "config.json"))).toBe(true);
     expect(exists(join(work, "_temp", "_github_home", ".npmrc"))).toBe(false);
+    expect(exists(join(work, "_temp", "_github_workflow", "event.json"))).toBe(true);
     expect(exists(join(fx.runner, "_diag", "Runner_old.log"))).toBe(false);
     expect(exists(join(fx.runner, "_diag", "pages"))).toBe(false);
     expect(exists(join(fx.runner, "_diag", "Worker_new.log"))).toBe(true);
@@ -105,6 +112,19 @@ test("an idle runner's job leftovers, old logs, superseded version, stale update
     // Everything went through the trash, and the trash is empty again.
     expect(readdirSync(join(context.config.stateDir, "trash"))).toEqual([]);
     expect(context.status.read().janitor?.lines.at(-1)).toMatch(/^done: freed 7\.0 GB on \//u);
+});
+
+test.skipIf(!asRoot.runs)(asRoot.title("a job container's mount folder Docker made as root goes back to the runner's account, and stays"), async () => {
+    const fx = fixture();
+    const temp = join(fx.runner, "_work", "_temp");
+    const workflow = join(temp, "_github_workflow");
+    chownSync(workflow, 4242, 4242);
+    chownSync(join(workflow, "event.json"), 4242, 4242);
+    const { context } = await setUp(fx);
+    const pass = await runJanitorPass(context, { dryRun: false });
+    const owner = statSync(temp);
+    expect([statSync(workflow).uid, statSync(join(workflow, "event.json")).uid]).toEqual([owner.uid, owner.uid]);
+    expect(pass.lines.some((line) => line.startsWith(`handed ${workflow} back to the runner's account: it was uid 4242's`))).toBe(true);
 });
 
 test("a busy runner is left whole and the shared caches wait for an idle fleet", async () => {
