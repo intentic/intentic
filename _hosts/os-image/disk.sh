@@ -2,6 +2,7 @@
 # Build qcow2, raw or anaconda-iso boot media with bootc-image-builder; default image is ghcr.io/intentic/os:stable.
 # The ISO erases the first disk and installs encrypted, TPM2-bound storage; its default config is installer/bib-config.toml.
 # Output defaults to out/<type>. With Docker, copy the image into a volume-backed podman store; OS_ENGINE=podman uses the host store.
+# --name NAME names its containers (NAME, NAME-load) and removes them on INT/TERM/HUP, so a caller's stop really stops.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo podman)}"
@@ -13,13 +14,15 @@ TYPE=qcow2
 IMAGE=ghcr.io/intentic/os:stable
 CONFIG=""
 OUT=""
+NAME=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --type) TYPE="$2"; shift 2 ;;
         --image) IMAGE="$2"; shift 2 ;;
         --config) CONFIG="$2"; shift 2 ;;
         --out) OUT="$2"; shift 2 ;;
-        -h | --help) sed -n '2,21p' "$0"; exit 0 ;;
+        --name) NAME="$2"; shift 2 ;;
+        -h | --help) sed -n '2,6p' "$0"; exit 0 ;;
         *) echo "disk.sh: unknown argument $1 (see --help)" >&2; exit 2 ;;
     esac
 done
@@ -30,6 +33,17 @@ fi
 OUT="${OUT:-$HERE/out/$TYPE}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
+
+# Killing the engine's CLI leaves its container running (a Stop of view-run.sh left bootc-image-builder at work for
+# minutes), so a named run is removed by name. The containers run as jobs, since a trap waits for a foreground command.
+named=()
+named_load=()
+if [ -n "$NAME" ]; then
+    named=(--name "$NAME")
+    named_load=(--name "$NAME-load")
+    "${ENGINE_CMD[@]}" rm -f "$NAME" "$NAME-load" >/dev/null 2>&1 || true
+    trap '"${ENGINE_CMD[@]}" rm -f "$NAME" "$NAME-load" >/dev/null 2>&1; echo "disk.sh: stopped" >&2; exit 143' INT TERM HUP
+fi
 
 config_mount=()
 config_arg=()
@@ -51,9 +65,11 @@ else
     echo "disk.sh: copying $IMAGE into the podman store ($STORE_VOLUME)"
     # Then the images that load left untagged go: a tag rebuilt run after run (view-run.sh's checkout build) would
     # otherwise keep every earlier build of it in the volume, a few GB each.
-    docker save "$IMAGE" | docker run --rm -i --privileged \
+    # In braces, so the job's status is the whole pipeline's (pipefail).
+    { docker save "$IMAGE" | docker run --rm -i --privileged "${named_load[@]}" \
         -v "$STORE_VOLUME:/var/lib/containers" \
-        --entrypoint sh "$IMAGE" -c 'podman load && podman image prune -f >/dev/null'
+        --entrypoint sh "$IMAGE" -c 'podman load && podman image prune -f >/dev/null'; } &
+    wait $!
     # Mounted where bootc-image-builder looks, exactly: it checks that path itself, not a parent of it.
     store=(--mount "type=volume,src=$STORE_VOLUME,dst=/var/lib/containers/storage,volume-subpath=storage")
     # The host's cgroup namespace: in a private one on a cgroup v2 host, the podman inside cannot enable the pids
@@ -62,10 +78,11 @@ else
 fi
 
 echo "disk.sh: building $TYPE from $IMAGE into $OUT"
-"${ENGINE_CMD[@]}" run --rm --privileged --pull=missing \
+"${ENGINE_CMD[@]}" run --rm --privileged --pull=missing "${named[@]}" \
     --security-opt label=type:unconfined_t \
     "${store[@]}" "${cgroup[@]}" "${config_mount[@]}" \
     -v "$OUT:/output" \
-    "$BIB" --type "$TYPE" --rootfs xfs "${config_arg[@]}" "$IMAGE"
+    "$BIB" --type "$TYPE" --rootfs xfs "${config_arg[@]}" "$IMAGE" &
+wait $!
 
 find "$OUT" -maxdepth 2 -type f \( -name '*.qcow2' -o -name '*.raw' -o -name '*.iso' \) -printf 'disk.sh: %p (%s bytes)\n'

@@ -56,6 +56,7 @@ const moves = computed<ScreenMoves>(() => ({
         :device="at.device"
         :name="name"
         :monitors="monitors"
+        :screen-reason="status.data.value?.screenReason"
         :visible="visible"
         :moves="moves"
     />

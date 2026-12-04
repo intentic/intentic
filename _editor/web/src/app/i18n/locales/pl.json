@@ -11973,6 +11973,8 @@
             "reconnecting": "Ponowne łączenie…",
             "connecting": "Łączenie…",
             "connectingTo": "Łączenie z {name}…",
+            "noScreen": "Jeszcze bez ekranu",
+            "noScreenYet": "{name} nie ma jeszcze ekranu do pokazania: {reason}. Pojawi się tu sam, gdy tylko będzie.",
             "pausedHidden": "Wstrzymane, póki to okno jest niewidoczne: {name} nic nie wysyła, dopóki nie spojrzysz.",
             "keysCtrlAltDel": "Ekran zabezpieczeń",
             "keysWin": "Menu Start",

@@ -13,11 +13,15 @@ import { onScreen } from "../../../../workbench/window/onScreen";
 // before it lapses and handed to the open socket, and one the computer refuses (4001, 4002) is replaced before the next
 // dial. A peer connection straight to the computer is offered beside the socket with the STUN servers the sandbox
 // named, so the picture goes P2P where both networks allow and through the sandbox where they do not. The socket's own
-// ladder redials a drop; a screen the computer no longer has (remoted restarted) is opened again.
+// ladder redials a drop; a screen the computer no longer has (remoted restarted) is opened again. While the computer says
+// it has no screen at all (remoted's reason: no display yet, as while a VM it streams is still being made), nothing is
+// dialled: the reason is the status, and the screen opens by itself once the computer names one.
 
 export type ScreenStatus =
     // Asking the sandbox for the screen, then dialling the computer.
     | { readonly kind: `opening` | `connecting` }
+    // The computer has no screen to show now, in its own words; opened once it has one.
+    | { readonly kind: `waiting`; readonly reason: string }
     | { readonly kind: `live` }
     // The picture dropped and its socket is dialling again.
     | { readonly kind: `reconnecting` }
@@ -39,6 +43,8 @@ export interface DeviceScreenSeams {
     // Whether the picture is where anyone could see it, besides the window being on screen: a side tab behind another
     // is not. Absent, always.
     readonly shown?: () => boolean;
+    // Why the computer has no screen to show, while it says it has none (its remote status's screenReason). Absent, never.
+    readonly noScreen?: () => string | undefined;
     readonly base?: () => string | undefined;
     readonly picture?: (options: MediaPictureOptions) => MediaPicture;
 }
@@ -53,6 +59,20 @@ const iceServer = (server: RemoteIceServer): RTCIceServer => {
         ice.credential = server.credential;
     }
     return ice;
+};
+
+// No screen on the computer: whatever is open or on its way is dropped (`drop`) and the status says why; the first word
+// of a screen opens it (`open`). Run at once, so a screen known to be missing is never dialled.
+const whileNoScreen = (noScreen: (() => string | undefined) | undefined, status: Ref<ScreenStatus>, drop: () => void, open: () => void): void => {
+    const follow = (reason: string | undefined): void => {
+        if (reason !== undefined) {
+            drop();
+            status.value = { kind: `waiting`, reason };
+        } else if (status.value.kind === `waiting`) {
+            open();
+        }
+    };
+    watch(() => noScreen?.(), follow, { immediate: true });
 };
 
 export const useDeviceScreen = (device: () => string, monitor: Ref<string | undefined>, seams: DeviceScreenSeams): DeviceScreen => {
@@ -131,7 +151,13 @@ export const useDeviceScreen = (device: () => string, monitor: Ref<string | unde
     // Nobody looking (another tab in front, the window in the tray): the computer stops sending until someone is.
     watch(() => onScreen.value && (seams.shown?.() ?? true), (seen) => picture.setVisible(seen), { immediate: true });
     watch(monitor, () => void open());
-    void open();
+    whileNoScreen(seams.noScreen, status, () => {
+        opens += 1;
+        picture.stop();
+    }, () => void open());
+    if (status.value.kind !== `waiting`) {
+        void open();
+    }
 
     onScopeDispose(() => {
         opens += 1;

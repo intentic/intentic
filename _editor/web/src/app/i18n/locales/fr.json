@@ -12681,6 +12681,8 @@
             "reconnecting": "Reconnexion…",
             "connecting": "Connexion…",
             "connectingTo": "Connexion à {name}…",
+            "noScreen": "Pas encore d’écran",
+            "noScreenYet": "{name} n’a pas encore d’écran à montrer : {reason}. Il s’affichera ici de lui-même dès qu’il y en aura un.",
             "pausedHidden": "En pause tant que cette fenêtre n'est pas visible : {name} n'envoie rien tant que vous ne regardez pas.",
             "keysCtrlAltDel": "Écran de sécurité",
             "keysWin": "Menu Démarrer",

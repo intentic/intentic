@@ -62,10 +62,11 @@ const fakeApi = (overrides: Partial<RemoteApi> = {}) => {
     return { api, asked };
 };
 
-const mount = (api: RemoteApi, monitor = ref<string | undefined>()) => {
+const mount = (api: RemoteApi, monitor = ref<string | undefined>(), noScreen: () => string | undefined = () => undefined) => {
     const picture = fakePicture();
     const scope = effectScope();
-    const screen = scope.run(() => useDeviceScreen(() => `rog`, monitor, { api, base: () => `https://box.example`, picture: picture.make }))!;
+    const seams = { api, base: () => `https://box.example`, picture: picture.make, noScreen };
+    const screen = scope.run(() => useDeviceScreen(() => `rog`, monitor, seams))!;
     return { screen, picture, monitor, stop: () => scope.stop() };
 };
 
@@ -130,4 +131,24 @@ it("says the sandbox's refusal in its own words, and is read-only where the gran
     await settle();
     expect(watching.screen.readOnly.value).toBe(true);
     watching.stop();
+});
+
+it("dials nothing while the computer says it has no screen, says why, and opens once it has one", async () => {
+    const { api, asked } = fakeApi();
+    const reason = ref<string | undefined>(`this computer has no display`);
+    const { screen, picture, stop } = mount(api, undefined, () => reason.value);
+    await settle();
+    expect(asked).toEqual([]);
+    expect(screen.status.value).toEqual({ kind: `waiting`, reason: `this computer has no display` });
+    reason.value = undefined;
+    await nextTick();
+    await settle();
+    expect(asked).toEqual([`open primary`]);
+    expect(screen.status.value).toEqual({ kind: `connecting` });
+    // The screen going away again (the VM powered off) drops the stream and waits once more.
+    reason.value = `gone`;
+    await nextTick();
+    expect(screen.status.value).toEqual({ kind: `waiting`, reason: `gone` });
+    expect(picture.stops()).toBeGreaterThan(1);
+    stop();
 });

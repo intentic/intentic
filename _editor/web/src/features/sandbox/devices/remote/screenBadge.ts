@@ -43,6 +43,10 @@ export const screenBadge = (status: ScreenStatus, carrier: `socket` | `peer`, st
     if (status.kind === `failed`) {
         return { tone: `danger`, label: t(`sandbox.deviceScreen.notConnected`), detail: undefined, tip: { title: t(`sandbox.deviceScreen.notConnected`) } };
     }
+    if (status.kind === `waiting`) {
+        const label = t(`sandbox.deviceScreen.noScreen`);
+        return { tone: `warning`, label, detail: undefined, tip: { title: label, note: status.reason } };
+    }
     const label = status.kind === `reconnecting` ? t(`sandbox.deviceScreen.reconnecting`) : t(`sandbox.deviceScreen.connecting`);
     return { tone: `warning`, label, detail: undefined, tip: { title: label } };
 };

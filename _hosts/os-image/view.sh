@@ -16,10 +16,12 @@
 #
 # Every command takes --out DIR (default out/view) and --name NAME (default intentic-os-view, the runner container).
 # The default image is ghcr.io/intentic/os-desktop:stable, 1600x900, 6 GiB and 4 vCPUs. Needs /dev/kvm and docker or
-# podman; Xvfb, QEMU and the monitor client run in a Fedora container. disk.sh makes the VM's disk once per image,
-# trusting a throwaway root SSH key (never part of a released image), and the VM writes to an overlay on it, so what
-# happens in the VM (a pairing, a login) survives a down and an up. --fresh starts the overlay again, --rebuild the disk
-# too, and a different image (by its id) rebuilds by itself; --pull fetches the newest REF first.
+# podman; Xvfb, QEMU and the monitor client run in a Fedora container. disk.sh makes the VM's disk once, trusting a
+# throwaway root SSH key (never part of a released image), and the VM writes to an overlay on it, so what happens in
+# the VM (a pairing, a login) survives a down and an up. A different image (by its id) is taken in place: the VM boots
+# as it was, pulls the image with `bootc switch` from a registry beside it (only the layers it lacks) and reboots into
+# it, so the overlay stays; should that fail, the disk is made again. --fresh starts the overlay again, --rebuild the
+# disk too; --pull fetches the newest REF first.
 # --web DIR serves an editor build (`_editor/web/dist`) as https://app.intentic.dev to the VM (view-web.py, in the runner,
 # under a certificate from a CA of its own kept in OUT/web-tls), and pin-web, once the VM answers SSH, makes the guest
 # resolve that name to it and trust that CA, then restarts the app: the app opens that editor, which still calls the
@@ -62,7 +64,7 @@ while [ $# -gt 0 ]; do
         --fresh) FRESH=1; shift ;;
         --rebuild) REBUILD=1; shift ;;
         --web) WEB="$2"; shift 2 ;;
-        -h | --help) sed -n '2,28p' "$0"; exit 0 ;;
+        -h | --help) sed -n '2,30p' "$0"; exit 0 ;;
         --) shift; ARGS+=("$@"); break ;;
         --*) [ "$VERB" = ssh ] && { ARGS+=("$@"); break; }
              echo "view.sh: unknown option $1 (see --help)" >&2; exit 2 ;;
@@ -142,7 +144,9 @@ echo "$changed"'
             qmp powerdown >/dev/null 2>&1 || true
             for _ in $(seq 1 30); do running || break; sleep 2; done
         fi
-        "${ENGINE_CMD[@]}" rm -f "$NAME" >/dev/null 2>&1 || true
+        # With what an up left at work: the disk builder (killing its CLI leaves it running) and the registry of an
+        # in-place update, before the runner, since podman removes no container whose network another one shares.
+        "${ENGINE_CMD[@]}" rm -f "$NAME-disk" "$NAME-disk-load" "$NAME-registry" "$NAME" >/dev/null 2>&1 || true
         forget_display
         echo "view.sh: down (the disk stays in $OUT)"
         exit 0 ;;
@@ -153,14 +157,28 @@ esac
 [[ "$SIZE" =~ ^([0-9]+)x([0-9]+)$ ]] || die "--size is WIDTHxHEIGHT, like 1600x900"
 WIDTH="${BASH_REMATCH[1]}"
 HEIGHT="${BASH_REMATCH[2]}"
+# A stop ends up here and now: a failed in-place update must not go on to make the disk because its VM was taken down.
+trap 'echo "view.sh: stopped" >&2; exit 143' INT TERM HUP
+
+# The image the VM boots, by id: the one its disk was made from, or the one an in-place update took its overlay to.
+vm_image() {
+    if [ -e "$OUT/overlay.qcow2" ] && [ -s "$OUT/overlay.image-id" ]; then cat "$OUT/overlay.image-id"
+    else cat "$OUT/qcow2/image-id" 2>/dev/null; fi
+}
+
+# A VM already up on another build of the image (a run whose Stop never came) goes down to be updated in place.
 if running; then
     if [ "$FRESH" = 0 ] && [ "$REBUILD" = 0 ]; then
-        echo "view.sh: already up, on display :$(cat "$OUT/display")"
-        exit 0
+        id="$("${ENGINE_CMD[@]}" image inspect -f '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
+        if [ -z "$id" ] || [ "$id" = "$(vm_image)" ]; then
+            echo "view.sh: already up, on display :$(cat "$OUT/display")"
+            exit 0
+        fi
+        echo "view.sh: up on another build than $IMAGE ($id); taking it down to update it in place"
     fi
     bash "$0" down --out "$OUT" --name "$NAME"
 fi
-"${ENGINE_CMD[@]}" rm -f "$NAME" >/dev/null 2>&1 || true
+"${ENGINE_CMD[@]}" rm -f "$NAME-registry" "$NAME" >/dev/null 2>&1 || true
 forget_display
 
 if [ "$PULL" = 1 ] || ! "${ENGINE_CMD[@]}" image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -168,9 +186,9 @@ if [ "$PULL" = 1 ] || ! "${ENGINE_CMD[@]}" image inspect "$IMAGE" >/dev/null 2>&
 fi
 IMAGE_ID="$("${ENGINE_CMD[@]}" image inspect -f '{{.Id}}' "$IMAGE")"
 
-if [ "$REBUILD" = 1 ] || [ ! -s "$OUT/qcow2/disk.qcow2" ] || [ "$(cat "$OUT/qcow2/image-id" 2>/dev/null)" != "$IMAGE_ID" ]; then
+make_disk() {
     echo "view.sh: making the VM's disk from $IMAGE ($IMAGE_ID)"
-    rm -f "$OUT/id_ed25519" "$OUT/id_ed25519.pub" "$OUT/overlay.qcow2" "$OUT/qcow2/image-id"
+    rm -f "$OUT/id_ed25519" "$OUT/id_ed25519.pub" "$OUT/overlay.qcow2" "$OUT/overlay.image-id" "$OUT/qcow2/image-id"
     ssh-keygen -q -t ed25519 -N "" -C intentic-os-view -f "$OUT/id_ed25519"
     # Room for a sandbox's images once the machine is paired; the qcow2 only grows as it is written.
     cat > "$OUT/config.toml" <<EOF
@@ -182,49 +200,51 @@ key = "$(cat "$OUT/id_ed25519.pub")"
 mountpoint = "/"
 minsize = "60 GiB"
 EOF
-    bash "$HERE/disk.sh" --type qcow2 --image "$IMAGE" --config "$OUT/config.toml" --out "$OUT"
+    bash "$HERE/disk.sh" --type qcow2 --image "$IMAGE" --config "$OUT/config.toml" --out "$OUT" --name "$NAME-disk"
     echo "$IMAGE_ID" > "$OUT/qcow2/image-id"
-fi
-[ "$FRESH" = 1 ] && rm -f "$OUT/overlay.qcow2"
+}
 
-if ! "${ENGINE_CMD[@]}" image inspect "$RUNNER" >/dev/null 2>&1; then
-    printf '%s' "$RUNNER_FILE" | "${ENGINE_CMD[@]}" build -t "$RUNNER" -
-fi
-
-# The editor to serve, copied under OUT (the one folder the runner mounts), or none: a VM booted without --web serves
-# nothing, even one an earlier up served. The CA and the certificate are made once and kept, so a guest that already
-# trusts the CA keeps trusting each run's server.
-rm -rf "$OUT/web"
-if [ -n "$WEB" ]; then
-    [ -s "$WEB/index.html" ] || die "--web $WEB has no index.html (an editor build, _editor/web/dist)"
-    cp -a "$WEB" "$OUT/web"
-    install -m 0755 "$HERE/view-web.py" "$OUT/view-web.py"
-    if [ ! -s "$OUT/web-tls/server.crt" ]; then
-        mkdir -p "$OUT/web-tls"
-        "${ENGINE_CMD[@]}" run --rm -v "$OUT:$OUT" -w "$OUT/web-tls" "$RUNNER" sh -c '
-            set -e
-            openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Intentic OS view (test only)" \
-                -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
-                -keyout ca.key -out ca.crt 2>/dev/null
-            openssl req -newkey rsa:2048 -nodes -subj "/CN=app.intentic.dev" -keyout server.key -out server.csr 2>/dev/null
-            printf "subjectAltName=DNS:app.intentic.dev\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n" > server.ext
-            openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -extfile server.ext \
-                -out server.crt 2>/dev/null
-            rm -f server.csr server.ext ca.srl'
+# start_vm [RUN OPTION...]: the runner container, with its X server and QEMU in it, booting the overlay; the options go
+# to its `run` (the registry's port, for an in-place update).
+start_vm() {
+    if ! "${ENGINE_CMD[@]}" image inspect "$RUNNER" >/dev/null 2>&1; then
+        printf '%s' "$RUNNER_FILE" | "${ENGINE_CMD[@]}" build -t "$RUNNER" -
     fi
-fi
 
-# A display number no X server on this computer holds: its socket and its lock file are both looked at, since a
-# server in a container leaves its lock file in its own /tmp.
-mkdir -p /tmp/.X11-unix
-display=""
-for n in $(seq 70 99); do
-    if [ ! -e "/tmp/.X11-unix/X$n" ] && [ ! -e "/tmp/.X$n-lock" ]; then display="$n"; break; fi
-done
-[ -n "$display" ] || die "no free X display between :70 and :99"
-echo "$display" > "$OUT/display"
+    # The editor to serve, copied under OUT (the one folder the runner mounts), or none: a VM booted without --web serves
+    # nothing, even one an earlier up served. The CA and the certificate are made once and kept, so a guest that already
+    # trusts the CA keeps trusting each run's server.
+    rm -rf "$OUT/web"
+    if [ -n "$WEB" ]; then
+        [ -s "$WEB/index.html" ] || die "--web $WEB has no index.html (an editor build, _editor/web/dist)"
+        cp -a "$WEB" "$OUT/web"
+        install -m 0755 "$HERE/view-web.py" "$OUT/view-web.py"
+        if [ ! -s "$OUT/web-tls/server.crt" ]; then
+            mkdir -p "$OUT/web-tls"
+            "${ENGINE_CMD[@]}" run --rm -v "$OUT:$OUT" -w "$OUT/web-tls" "$RUNNER" sh -c '
+                set -e
+                openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Intentic OS view (test only)" \
+                    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign \
+                    -keyout ca.key -out ca.crt 2>/dev/null
+                openssl req -newkey rsa:2048 -nodes -subj "/CN=app.intentic.dev" -keyout server.key -out server.csr 2>/dev/null
+                printf "subjectAltName=DNS:app.intentic.dev\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n" > server.ext
+                openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -extfile server.ext \
+                    -out server.crt 2>/dev/null
+                rm -f server.csr server.ext ca.srl'
+        fi
+    fi
 
-cat > "$OUT/inside.sh" <<'EOF'
+    # A display number no X server on this computer holds: its socket and its lock file are both looked at, since a
+    # server in a container leaves its lock file in its own /tmp.
+    mkdir -p /tmp/.X11-unix
+    local display="" n
+    for n in $(seq 70 99); do
+        if [ ! -e "/tmp/.X11-unix/X$n" ] && [ ! -e "/tmp/.X$n-lock" ]; then display="$n"; break; fi
+    done
+    [ -n "$display" ] || die "no free X display between :70 and :99"
+    echo "$display" > "$OUT/display"
+
+    cat > "$OUT/inside.sh" <<'EOF'
 #!/bin/bash
 # Runs in the runner container: an X server sized to the VM's screen, and QEMU's window filling it. remoted reads
 # DISPLAY and XAUTHORITY from QEMU's environment, so both are exported before anything starts.
@@ -274,27 +294,159 @@ wait -n
 kill $(jobs -p) 2>/dev/null
 wait
 EOF
-chmod 0755 "$OUT/inside.sh"
-install -m 0755 "$HERE/view-qmp.py" "$OUT/view-qmp.py"
+    chmod 0755 "$OUT/inside.sh"
+    install -m 0755 "$HERE/view-qmp.py" "$OUT/view-qmp.py"
 
-# --ipc=host: remoted captures the display through MIT-SHM, a System V segment the X server attaches, so the server
-# shares this computer's IPC namespace. The X socket directory is the computer's, where remoted looks for it.
-"${ENGINE_CMD[@]}" run -d --name "$NAME" --device /dev/kvm --ipc=host \
-    -e VIEW="$OUT" -e DISPLAY_NUM="$display" -e MEM="$MEM" -e CPUS="$CPUS" -e WIDTH="$WIDTH" -e HEIGHT="$HEIGHT" \
-    -v /tmp/.X11-unix:/tmp/.X11-unix -v "$OUT:$OUT" "$RUNNER" "$OUT/inside.sh" >/dev/null
+    # --ipc=host: remoted captures the display through MIT-SHM, a System V segment the X server attaches, so the server
+    # shares this computer's IPC namespace. The X socket directory is the computer's, where remoted looks for it.
+    "${ENGINE_CMD[@]}" run -d --name "$NAME" --device /dev/kvm --ipc=host "$@" \
+        -e VIEW="$OUT" -e DISPLAY_NUM="$display" -e MEM="$MEM" -e CPUS="$CPUS" -e WIDTH="$WIDTH" -e HEIGHT="$HEIGHT" \
+        -v /tmp/.X11-unix:/tmp/.X11-unix -v "$OUT:$OUT" "$RUNNER" "$OUT/inside.sh" >/dev/null
 
-for _ in $(seq 1 30); do
-    [ "$(qmp status 2>/dev/null)" = running ] && break
-    running || die "the VM stopped as it started: ${ENGINE_CMD[*]} logs $NAME"
-    sleep 1
-done
-[ "$(qmp status 2>/dev/null)" = running ] || die "QEMU's monitor did not answer: ${ENGINE_CMD[*]} logs $NAME"
-echo "view.sh: up, its window on display :$display (${WIDTH}x${HEIGHT})"
+    for _ in $(seq 1 30); do
+        [ "$(qmp status 2>/dev/null)" = running ] && break
+        running || die "the VM stopped as it started: ${ENGINE_CMD[*]} logs $NAME"
+        sleep 1
+    done
+    [ "$(qmp status 2>/dev/null)" = running ] || die "QEMU's monitor did not answer: ${ENGINE_CMD[*]} logs $NAME"
+    echo "view.sh: up, its window on display :$display (${WIDTH}x${HEIGHT})"
+}
+
+# --- updating in place -----------------------------------------------------------------------------------------
+# A new image for a disk that exists is taken by the guest itself, as a machine takes an update: it pulls the image
+# with `bootc switch` (`bootc upgrade` once it follows that ref) into a second deployment and reboots into it, so its
+# overlay, /etc and /var (a pairing, a login, pin-web's /etc/hosts and CA) stay, and nothing but the layers it lacks
+# moves: 190 s on z440 for a checkout build whose desktop package layer changed (659 MB pulled), 91 s for two small
+# layers, where making the disk again took 19 minutes with no VM to look at (bootc-image-builder installs all 76 layers,
+# 2 GB; measured 2026-12-04). The image reaches the guest through a registry (REGISTRY_IMAGE) that shares the
+# runner's network: this computer's engine pushes to it on the loopback port the runner publishes, and the guest pulls
+# from QEMU's 10.0.2.2, which is the runner's loopback. A registry rather than the image's files over a shared folder:
+# a push sends only the layers the registry lacks and a pull fetches only the ones the guest lacks, where an export
+# would write the whole image (7 GB) for every build. Its storage stays in OUT/registry, so the next push is small too.
+REGISTRY_IMAGE="${OS_VIEW_REGISTRY:-docker.io/library/registry:2}"
+VM_REGISTRY=10.0.2.2:5000
+
+# The image as a repository and tag in that registry: its own name, less the registry it came from.
+registry_path() {
+    local ref="${1%%@*}" host
+    if [[ "$ref" == */* ]]; then
+        host="${ref%%/*}"
+        if [[ "$host" == *.* || "$host" == *:* || "$host" == localhost ]]; then ref="${ref#*/}"; fi
+    fi
+    [[ "${ref##*/}" == *:* ]] || ref="$ref:latest"
+    printf '%s\n' "$ref"
+}
+
+# vm_wait_ssh SECONDS [BOOT_ID]: wait until the guest answers SSH from a boot other than BOOT_ID, and echo its boot id.
+vm_wait_ssh() {
+    local until=$(($(date +%s) + $1)) boot
+    while [ "$(date +%s)" -lt "$until" ]; do
+        if boot="$(vm_ssh cat /proc/sys/kernel/random/boot_id </dev/null 2>/dev/null)" && [ -n "$boot" ] &&
+            [ "$boot" != "${2:-}" ]; then
+            echo "$boot"
+            return 0
+        fi
+        running || return 1
+        sleep 5
+    done
+    return 1
+}
+
+# A step that fails sets `why` and returns 1, and up makes the disk again instead. Called as a condition, so errexit is
+# off in here: every step that can fail is checked.
+update_in_place() {
+    local start path vm_ref port push_ref boot staged booted args=()
+    start="$(date +%s)"
+    path="$(registry_path "$IMAGE")"
+    vm_ref="$VM_REGISTRY/$path"
+    echo "view.sh: updating the VM in place to $IMAGE ($IMAGE_ID), keeping its disk and overlay"
+    port="$("${ENGINE_CMD[@]}" port "$NAME" 5000/tcp 2>/dev/null | head -n 1)"
+    port="${port##*:}"
+    [ -n "$port" ] || { why="the runner publishes no port for the registry"; return 1; }
+    # Manifests the tag no longer names go first, with the layers only they held; the registry is not running yet.
+    mkdir -p "$OUT/registry"
+    "${ENGINE_CMD[@]}" run --rm -v "$OUT/registry:/var/lib/registry" "$REGISTRY_IMAGE" \
+        garbage-collect --delete-untagged /etc/docker/registry/config.yml >/dev/null 2>&1 || true
+    "${ENGINE_CMD[@]}" run -d --name "$NAME-registry" --network "container:$NAME" \
+        -v "$OUT/registry:/var/lib/registry" "$REGISTRY_IMAGE" >/dev/null ||
+        { why="its registry ($REGISTRY_IMAGE) did not start"; return 1; }
+    for _ in $(seq 1 40); do
+        "${ENGINE_CMD[@]}" exec "$NAME" python3 -c \
+            'import urllib.request; urllib.request.urlopen("http://127.0.0.1:5000/v2/", timeout=2)' >/dev/null 2>&1 && break
+        sleep 0.5
+    done
+
+    # The guest boots meanwhile. Pushed as one manifest, where containerd's store holds an index (the image beside its
+    # attestations): what the tag names is then the manifest bootc records, and all that garbage-collect has to keep.
+    push_ref="127.0.0.1:$port/$path"
+    if [[ "$ENGINE" == *podman* ]]; then
+        args=(--tls-verify=false)
+    elif grep -q '"application/vnd.oci.image.index.v1+json"' \
+        <<< "$("${ENGINE_CMD[@]}" image inspect -f '{{json .Descriptor}}' "$IMAGE" 2>/dev/null)"; then
+        args=(--platform "$("${ENGINE_CMD[@]}" image inspect -f '{{.Os}}/{{.Architecture}}' "$IMAGE")")
+    fi
+    "${ENGINE_CMD[@]}" tag "$IMAGE" "$push_ref" || { why="the image could not be tagged for its registry"; return 1; }
+    if ! "${ENGINE_CMD[@]}" push -q "${args[@]}" "$push_ref" >/dev/null; then
+        "${ENGINE_CMD[@]}" image rm "$push_ref" >/dev/null 2>&1
+        why="the push to its registry failed"
+        return 1
+    fi
+    "${ENGINE_CMD[@]}" image rm "$push_ref" >/dev/null 2>&1
+    echo "view.sh: the image is in the VM's registry ($(($(date +%s) - start))s); waiting for the VM to answer SSH"
+
+    boot="$(vm_wait_ssh 300)" || { why="the VM did not answer SSH within five minutes"; return 1; }
+    echo "view.sh: pulling it in the VM ($vm_ref), only the layers it lacks"
+    # The registry speaks plain HTTP. Written to /etc, which every deployment carries on.
+    vm_ssh sh -s -- "$vm_ref" "$VM_REGISTRY" <<'EOF' || { why="bootc could not stage it"; return 1; }
+set -e
+printf '[[registry]]\nlocation = "%s"\ninsecure = true\n' "$2" > /etc/containers/registries.conf.d/50-intentic-os-view.conf
+if [ "$(bootc status --json | jq -r '.spec.image.image // empty')" = "$1" ]; then bootc upgrade; else bootc switch "$1"; fi
+EOF
+    "${ENGINE_CMD[@]}" rm -f "$NAME-registry" >/dev/null 2>&1
+    staged="$(vm_ssh "bootc status --json | jq -r '.status.staged.image.imageDigest // empty'" </dev/null)" ||
+        { why="bootc status failed in the VM"; return 1; }
+    if [ -z "$staged" ]; then
+        booted="$(vm_ssh "bootc status --json | jq -r '.status.booted.image.image.image // empty'" </dev/null)"
+        [ "$booted" = "$vm_ref" ] || { why="bootc staged nothing, and the VM runs ${booted:-no image bootc knows}"; return 1; }
+        booted="$(vm_ssh "bootc status --json | jq -r '.status.booted.image.imageDigest // empty'" </dev/null)"
+        echo "view.sh: the VM runs that image already"
+    else
+        echo "view.sh: staged $staged ($(($(date +%s) - start))s); rebooting into it"
+        vm_ssh systemctl --no-block reboot </dev/null
+        vm_wait_ssh 300 "$boot" >/dev/null || { why="the VM did not come back within five minutes of its reboot"; return 1; }
+        booted="$(vm_ssh "bootc status --json | jq -r '.status.booted.image.imageDigest // empty'" </dev/null)"
+        [ "$booted" = "$staged" ] || { why="the VM booted ${booted:-no image bootc knows}, not $staged"; return 1; }
+    fi
+    echo "$IMAGE_ID" > "$OUT/overlay.image-id"
+    echo "view.sh: updated in place in $(($(date +%s) - start))s: the VM runs $IMAGE ($booted)"
+}
+
+if [ "$FRESH" = 1 ]; then rm -f "$OUT/overlay.qcow2" "$OUT/overlay.image-id"; fi
+UPDATED=0
+if [ "$REBUILD" = 1 ] || [ ! -s "$OUT/qcow2/disk.qcow2" ] || [ ! -s "$OUT/qcow2/image-id" ]; then
+    make_disk
+    start_vm
+elif [ "$(vm_image)" != "$IMAGE_ID" ]; then
+    # The registry's port on this computer's loopback, a free one.
+    start_vm -p 127.0.0.1::5000
+    trap '"${ENGINE_CMD[@]}" rm -f "$NAME-registry" >/dev/null 2>&1 || true' EXIT
+    if update_in_place; then
+        UPDATED=1
+    else
+        echo "view.sh: the in-place update failed ($why); making the VM's disk again instead"
+        bash "$0" down --out "$OUT" --name "$NAME" >/dev/null
+        make_disk
+        start_vm
+    fi
+else
+    start_vm
+fi
+
 # By its command line: a process name stops at 15 characters, `intentic-remote`.
 if pgrep -f '/intentic-remoted run' >/dev/null 2>&1; then
     echo "view.sh: see it as this computer's screen in the editor (Devices); remoted picks the display up within seconds"
 else
     echo "view.sh: no intentic-remoted runs here, so the screen is only in shots (turn on remote access for this computer)"
 fi
-echo "view.sh: the desktop takes a minute to boot; serial console in $OUT/serial.log"
+[ "$UPDATED" = 1 ] || echo "view.sh: the desktop takes a minute to boot; serial console in $OUT/serial.log"
 echo "view.sh: drive it with: bash $0 shot | type TEXT | key COMBO | click X Y | ssh | down"

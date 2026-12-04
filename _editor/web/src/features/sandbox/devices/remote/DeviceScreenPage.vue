@@ -55,6 +55,7 @@ const moves: ScreenMoves = {
         :device="connection"
         :name="name"
         :monitors="monitors"
+        :screen-reason="status.data.value?.screenReason"
         :back="deviceRoute(machineKey)"
         :moves="moves"
     />

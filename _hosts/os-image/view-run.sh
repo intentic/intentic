@@ -12,9 +12,11 @@
 # boots view.sh's default, the published :stable, on the released editor.
 #
 # The VM's disk and overlay stay in OS_VIEW_OUT (default ~/.local/state/intentic-os-view), outside the run's own folder,
-# which each new build replaces: a fresh folder would make the disk again (minutes) and lose what was done in the VM.
-# A new image makes the disk again anyway, so a checkout build that changed anything starts the VM afresh (a pairing
-# included). A shell on the computer drives the same VM with `bash view.sh shot|type|key|click|ssh --out "$OS_VIEW_OUT"`.
+# which each new build replaces: a fresh folder would make the disk again (10 to 15 minutes) and lose what was done in
+# the VM. A checkout build that changed the image is taken in place (view.sh): the VM boots as it was, pulls the new
+# image with bootc and reboots into it, so a pairing, a login and anything else in it stay; only when that fails is the
+# disk made again, and the VM starts afresh. A shell on the computer drives the same VM with
+# `bash view.sh shot|type|key|click|ssh --out "$OS_VIEW_OUT"`.
 # OS_VIEW_NAME names the runner container (view.sh's --name, default intentic-os-view): with an OS_VIEW_OUT of its own,
 # a second VM beside the first.
 set -uo pipefail
@@ -54,18 +56,34 @@ fi
 [ -s "$HERE/web/index.html" ] && set -- --web "$HERE/web" "$@"
 
 # A Stop is a SIGTERM (forced once the target's stopGraceSeconds pass): power the VM off, so its overlay is consistent.
+# An up still at work (making the disk, updating in place) is stopped first, with everything it started, and down
+# removes the containers it left (the disk builder, the registry), which killing their CLI does not; a runner it
+# started meanwhile goes after it. The up runs as a job in a process group of its own (set -m), since a trap waits for
+# a foreground command to end, which making a disk does after 15 minutes.
 stopping=0
+up=""
 shut_down() {
     [ "$stopping" = 1 ] && return
     stopping=1
     # On a line of its own: the serial console usually ends on a prompt with no newline.
     printf '\nview-run: stopping the VM\n'
+    [ -n "$up" ] && kill -TERM -- "-$up" 2>/dev/null
     view down
+    if [ -n "$up" ]; then
+        wait "$up" 2>/dev/null
+        view down >/dev/null
+    fi
     exit 0
 }
 trap shut_down TERM INT HUP
 
-view up "$@" || exit 1
+# Not through view(): $! would then be a subshell running it, not view.sh.
+set -m
+bash "$HERE/view.sh" up "$@" --out "$OUT" --name "$NAME" </dev/null &
+up=$!
+set +m
+wait "$up" || exit 1
+up=""
 if [ -s "$HERE/web/index.html" ]; then
     echo "view-run: pointing the VM's app.intentic.dev at the checkout's editor once it answers SSH"
     view pin-web || echo "view-run: the VM's app opens the released editor (app.intentic.dev) instead"

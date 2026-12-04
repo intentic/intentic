@@ -154,6 +154,10 @@ const remoteStatusKey = (device: string): unknown[] => rpcKey(`remote.status`, {
 // How often an open device page reads each environment's remote status: a terminal opened elsewhere, a viewer leaving, a
 // switch flipped on the computer itself all show within this.
 const STATUS_POLL_MS = 15_000;
+// While the computer says it has no screen (a VM it streams still being made, say), a screen open on it waits for the
+// first one: read sooner, so the picture follows the screen within seconds.
+const NO_SCREEN_POLL_MS = 5_000;
+const noScreen = (status: RemoteStatus | undefined): boolean => status?.monitors.length === 0 && status.screenReason !== undefined;
 
 /** What one environment can offer a person now; idle while `device` is undefined. */
 export const useRemoteStatus = (device: MaybeRefOrGetter<string | undefined>) => {
@@ -162,7 +166,7 @@ export const useRemoteStatus = (device: MaybeRefOrGetter<string | undefined>) =>
         queryKey: computed(() => remoteStatusKey(toValue(device) ?? ``)),
         queryFn: () => api.status(toValue(device) ?? ``),
         enabled: computed(() => toValue(device) !== undefined),
-        refetchInterval: STATUS_POLL_MS,
+        refetchInterval: (read) => (noScreen(read.state.data) ? NO_SCREEN_POLL_MS : STATUS_POLL_MS),
         // A refusal is the answer (the sentence it carries is the reason shown); asking again at once says it twice.
         retry: false,
     });

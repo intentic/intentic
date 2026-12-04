@@ -189,10 +189,12 @@ bash _hosts/os-image/view.sh down
   `web-tls/` beside the disk), and `view.sh pin-web` makes the guest resolve that name to the runner (`10.0.2.2`) and
   trust that CA, then restarts the app. The page's origin is the one the platform's API admits, and every call still
   goes to the real `api.intentic.dev`, so signing in works as it does on the released editor. A build that changed the
-  image makes the disk again, so the VM starts afresh and asks to be paired again. `os-stable` carries the scripts alone and boots the published `:stable`. Either
-  way the run's log follows the VM's serial console, and Stop powers it off with `view.sh down`. The boot ends on the serial
-  getty's `login:` prompt, which takes no login (the image has no passwords, and the log takes no typing), so the run
-  adds a line after it pointing to Devices. Its disk and overlay stay in
+  image is taken in place (below), so the VM keeps its pairing and login. `os-stable` carries the scripts alone and
+  boots the published `:stable`. Either way the run's log follows the VM's serial console, and Stop powers it off with
+  `view.sh down`, stopping first whatever `up` still had at work (bootc-image-builder, the update's registry), which
+  killing their docker CLI would leave running. The boot ends on the serial getty's `login:` prompt, which takes no
+  login (the image has no passwords, and the log takes no typing), so the run adds a line after it pointing to
+  Devices. Its disk and overlay stay in
   `~/.local/state/intentic-os-view` on that computer (`OS_VIEW_OUT`), since each run's own folder is new, so to drive
   that VM from a shell there, pass `--out ~/.local/state/intentic-os-view` to view.sh.
 - **The screen is streamed by remoted, not served by view.sh.** QEMU's window fills an Xvfb of its own in the runner
@@ -203,10 +205,19 @@ bash _hosts/os-image/view.sh down
   The runner shares the computer's `/tmp/.X11-unix` and its IPC namespace (`--ipc=host`), since remoted captures
   through MIT-SHM. A computer with a desktop session of its own streams that instead, and one without remoted shows
   the VM only in shots.
-- **The disk is made once per image.** disk.sh turns the image into a qcow2 with a throwaway root SSH key and a 60 GiB
-  root (sparse), and the VM writes to an overlay on it, so a pairing or anything else done in the VM survives a `down`
-  and the next `up`. `--fresh` starts the overlay again; `--rebuild`, a `--pull` that brings a newer image, or another
-  `--image` (by its id) makes the disk again.
+- **The disk is made once; a new image is taken in place.** disk.sh turns the image into a qcow2 with a throwaway root
+  SSH key and a 60 GiB root (sparse), and the VM writes to an overlay on it, so a pairing or anything else done in the
+  VM survives a `down` and the next `up`. When the image (by its id) is another than the VM runs, a rebuilt checkout,
+  a `--pull` that brought a newer one or another `--image`, `up` boots the VM as it was (taking it down first if it is
+  up on another build) and updates it the way a machine takes an update: the engine pushes the image to a registry
+  (`registry:2`) that shares the runner's network, the guest pulls it from QEMU's `10.0.2.2` with `bootc switch`
+  (`bootc upgrade` once it follows that ref), fetching only the layers it lacks, and reboots into it. The overlay,
+  `/etc` and `/var` stay, `pin-web`'s `/etc/hosts` and CA included. On z440 (2026-12-04) a checkout build whose
+  desktop package layer changed took 190 s (659 MB pulled) and a two-layer change 91 s, most of it the VM's two boots,
+  where making the disk again took 19 minutes with no VM to look at; the update shows the VM throughout. If any step
+  fails, `up` says why and makes the disk again. `overlay.image-id` beside the disk records what the overlay was
+  updated to, and `registry/` the registry's storage, so the next push sends only new layers too. `--fresh` starts the
+  overlay again (from the image the disk was made from, then updated in place); `--rebuild` makes the disk again.
 - **The screen is virtio-vga in a window matchbox holds at the X screen's size**, so sway takes `--size` (default
   1600x900) as the screen's preferred mode and the window is the guest's screen pixel for pixel. virtio-vga's cursor
   plane keeps the guest's pointer out of the picture: QEMU's window wears it as its X cursor, and the editor's pointer

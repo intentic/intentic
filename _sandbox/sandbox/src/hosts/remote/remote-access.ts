@@ -329,6 +329,10 @@ const openScreen = async (held: Held, device: string, monitor: string | undefine
     if (!info.allow.view) {
         throw conflict(`Watching the screen is off on "${device}".`);
     }
+    // remoted's own word that it has no screen (no display yet): a grant would only dial a session that never answers.
+    if (info.monitors.length === 0 && info.screenReason !== undefined) {
+        throw conflict(`"${device}" has no screen to show: ${info.screenReason}`);
+    }
     const session = screenSession(info, monitor);
     const readOnly = !(caller.full && info.allow.control);
     const opened = tokenOf(held, held.deps.keys.of(uplinkId), `media/${session}`, readOnly);

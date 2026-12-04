@@ -36,7 +36,7 @@
         },
         {
             "name": "os",
-            "description": "Intentic OS built from this checkout in a VM on the computer: the app's .rpm, ic and the editor are built here, both editions on the computer; the app opens the checkout's editor (served as app.intentic.dev, real API). A changed build starts the VM afresh. Needs /dev/kvm and Docker.",
+            "description": "Intentic OS built from this checkout in a VM on the computer: the app's .rpm, ic and the editor are built here, both editions on the computer; the app opens the checkout's editor (served as app.intentic.dev, real API). A changed build is taken in place (bootc in the VM pulls the new image and reboots into it), so the VM keeps its pairing and login. Needs /dev/kvm and Docker.",
             "device": "z440",
             "build": "bash _tools/scripts/desktop/build-desktop.sh 0.0.0 --linux-only && pnpm turbo run build --filter=@intentic/web",
             "artifact": {

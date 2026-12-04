@@ -28,6 +28,7 @@ const {
     device,
     name,
     monitors,
+    screenReason,
     place = `page`,
     back,
     visible = true,
@@ -38,6 +39,8 @@ const {
     // The computer, as its page names it.
     name: string;
     monitors: readonly RemoteMonitor[];
+    // Why the computer has no screen to show (its remote status's screenReason): said, and nothing dialled, until it has one.
+    screenReason?: string | undefined;
     // Where it is drawn: its full page in Devices, a tab beside a section, or a window of its own.
     place?: `page` | `beside` | `window`;
     // The full page's way back to the computer's page.
@@ -59,7 +62,11 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 // its place under it, since every point the person sends is measured against it.
 const videoEl = ref<HTMLVideoElement | null>(null);
 
-const screen = useDeviceScreen(() => device, monitor, { api: useRemoteApi(), shown: () => visible });
+const screen = useDeviceScreen(() => device, monitor, {
+    api: useRemoteApi(),
+    shown: () => visible,
+    noScreen: () => (monitors.length === 0 ? screenReason : undefined),
+});
 const { picture, status } = screen;
 watch(canvasEl, (canvas) => picture.attach(canvas));
 watch(videoEl, (video) => picture.attachVideo(video));
@@ -160,6 +167,8 @@ const message = computed(() => {
             return t(`sandbox.deviceScreen.connectingTo`, { name });
         case `reconnecting`:
             return t(`sandbox.deviceScreen.reconnecting`);
+        case `waiting`:
+            return t(`sandbox.deviceScreen.noScreenYet`, { name, reason: status.value.reason });
         case `failed`:
             return status.value.reason;
         default:

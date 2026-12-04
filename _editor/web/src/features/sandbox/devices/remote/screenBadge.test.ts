@@ -20,4 +20,9 @@ it("says the state while the picture is not live", () => {
     expect(screenBadge({ kind: `reconnecting` }, `socket`, undefined)).toMatchObject({ tone: `warning`, label: `Reconnecting…` });
     expect(screenBadge({ kind: `opening` }, `socket`, undefined)).toMatchObject({ tone: `warning`, label: `Connecting…` });
     expect(screenBadge({ kind: `failed`, reason: `rog is asleep.` }, `socket`, undefined)).toMatchObject({ tone: `danger`, label: `Not connected` });
+    expect(screenBadge({ kind: `waiting`, reason: `no display` }, `socket`, undefined)).toMatchObject({
+        tone: `warning`,
+        label: `No screen yet`,
+        tip: { title: `No screen yet`, note: `no display` },
+    });
 });

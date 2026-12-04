@@ -12681,6 +12681,8 @@
             "reconnecting": "Reconectando…",
             "connecting": "Conectando…",
             "connectingTo": "Conectando con {name}…",
+            "noScreen": "Aún sin pantalla",
+            "noScreenYet": "{name} aún no tiene pantalla que mostrar: {reason}. Aparecerá aquí sola en cuanto haya una.",
             "pausedHidden": "En pausa mientras esta ventana no está a la vista: {name} no envía nada hasta que mires.",
             "keysCtrlAltDel": "Pantalla de seguridad",
             "keysWin": "Menú Inicio",

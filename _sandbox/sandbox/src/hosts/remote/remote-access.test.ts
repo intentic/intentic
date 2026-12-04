@@ -86,6 +86,13 @@ describe("opening a screen", () => {
         expect(keys.made.has("rog")).toBe(false);
     });
 
+    test("a computer that says it has no screen is refused in its words, rather than granted a session that never answers", async () => {
+        const reason = "this computer has no display";
+        const { remote, netd } = remoteHarness({ info: { ...infoWith(), monitors: [], screenReason: reason } });
+        netd.up("rog");
+        expect(await refusal(remote.openScreen("rog", undefined, owner))).toEqual({ code: "CONFLICT", message: `"rog" has no screen to show: ${reason}` });
+    });
+
     test("nothing is registered with a netd that never reported device uplinks", async () => {
         const told: unknown[] = [];
         const remote = createRemoteAccess({

@@ -12681,6 +12681,8 @@
             "reconnecting": "Neu verbinden…",
             "connecting": "Verbinden…",
             "connectingTo": "Verbinde mit {name}…",
+            "noScreen": "Noch kein Bildschirm",
+            "noScreenYet": "{name} hat noch keinen Bildschirm zum Zeigen: {reason}. Er erscheint hier von selbst, sobald es einen gibt.",
             "pausedHidden": "Pausiert, solange dieses Fenster nicht zu sehen ist: {name} sendet nichts, bis du hinschaust.",
             "keysCtrlAltDel": "Sicherheitsbildschirm",
             "keysWin": "Startmenü",

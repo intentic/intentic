@@ -12681,6 +12681,8 @@
             "reconnecting": "Reconnecting…",
             "connecting": "Connecting…",
             "connectingTo": "Connecting to {name}…",
+            "noScreen": "No screen yet",
+            "noScreenYet": "{name} has no screen to show yet: {reason}. It shows here by itself as soon as there is one.",
             "pausedHidden": "Paused while this window is out of sight: {name} sends nothing until you look.",
             "keysCtrlAltDel": "Security screen",
             "keysWin": "Start menu",
