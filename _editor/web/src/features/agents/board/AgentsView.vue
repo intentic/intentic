@@ -323,7 +323,7 @@ const boardRows = (): string =>
     [laneOrder(scope.boardLanes.value), LANES.value.map((lane) => runsFor(lane.key).map((run) => run.runId)), scopedHeld.value.map((entry) => entry.id)].join(`#`);
 const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
 </script>
-<!-- `relative` positions the lane-drop affordances only; the fixed drag ghost and the app's notification lane need no containing block here. -->
+<!-- `relative` positions what the board holds outside its scroller only (the scroller is its own containing block); the fixed drag ghost and the app's notification lane need no containing block here. -->
 <!-- `overflow-x-clip`: nothing the board holds outside its scroller (the header row, what is positioned against this box)
      may scroll the section around it sideways either. A clip, not a scroller, so it costs the sticky headers nothing, and
      the fixed ghost and drop target, placed against the window, are not cut by it. -->
@@ -405,8 +405,8 @@ const { settled: boardDrawn } = useRowReveal(boardEl, { key: boardRows });
         <span class="sr-only" aria-live="polite">{{ foundAnnouncement }}</span>
         <!-- ALWAYS THE LANES, a first run and a cleared board included (firstScreen.ts): the board a reader meets first is the
              one they keep, and the first agent's card arrives in the slot drawn where it will sit. -->
-        <!-- No padding of its own: the stacked board's sticky lane headers pin to top-0, and padding would leave a gap above them. -->
-        <div ref="scrollerEl" class="scrollbar-stable min-h-0 flex-1 overflow-auto">
+        <!-- No padding: sticky lane headers pin to top-0. `relative`: absolute descendants (sr-only spans, a leaving card) are clipped here, not against the board, whose page then scrolled it off a black band. -->
+        <div ref="scrollerEl" class="scrollbar-stable relative min-h-0 flex-1 overflow-auto">
             <!-- `content-start` keeps stacked rows from stretching to `h-full`; a phone's board ends with room for the floating New agent. -->
             <!-- NEVER SIDEWAYS (`overflow-x-clip`): wider than its fraction is a card spilling, which handed the board a horizontal scrollbar; a clip, so sticky headers still pin. -->
             <div ref="gridEl" class="grid overflow-x-clip" :class="[GRID_PAD[fit], laneGrid, noMatches ? '' : placed || cornered ? 'min-h-full' : 'h-full', mobile ? 'pb-24' : '']">
