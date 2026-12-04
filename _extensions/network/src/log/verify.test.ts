@@ -14,7 +14,7 @@ import {
 } from "@intentic/sandbox-contract/s2s";
 import { checkpointBody, originOf } from "./checkpoint.js";
 import { CHECKPOINT_PURPOSE, type Entry, ENTRY_PURPOSE, entryLeaf, EntrySchema, EXTENSION_ID, type SignedEntry } from "./entry.js";
-import { rootOf } from "./merkle.js";
+import { rootOf } from "@intentic/network-protocol";
 import { verifyEntry, verifyLog } from "./verify.js";
 
 /* A LOG THAT OUTLIVED THE MOVE ONTO S2S/2 (2026-12-01): entries signed before it carry an s2s/1 signature under the

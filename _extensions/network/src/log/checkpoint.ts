@@ -1,6 +1,6 @@
 import { S2sFingerprintSchema, S2sSignatureSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
-import { fromBase64, type Hash, toBase64 } from "./merkle.js";
+import { fromBase64, type Hash, toBase64 } from "@intentic/network-protocol";
 
 /* A LOG'S CHECKPOINT: the C2SP tlog-checkpoint note body (an origin line naming the log, the tree size in decimal, the
    root hash in standard base64, then extension lines), signed as the sandbox under `ext:intentic.network/log.checkpoint`.

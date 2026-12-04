@@ -3,7 +3,7 @@ import { type SandboxIdentity, SandboxIdentitySchema } from "@intentic/sandbox-c
 import { z } from "zod";
 import { type Checkpoint, CheckpointSchema } from "../log/checkpoint.js";
 import { type ServedEntry, SignedEntrySchema } from "../log/entry.js";
-import { type Hash, toHex } from "../log/merkle.js";
+import { type Hash, toHex } from "@intentic/network-protocol";
 
 /* THE SANDBOXES THIS ONE FOLLOWS, ON DISK (migration 3 of server/store.ts). Each is a source of kind `intentic`, and its
    row here holds the identity document pinned on first contact, the last checkpoint verified, how many of its entries

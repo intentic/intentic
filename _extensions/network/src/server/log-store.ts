@@ -2,7 +2,7 @@ import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
 import { z } from "zod";
 import { type Checkpoint, CheckpointSchema } from "../log/checkpoint.js";
 import { type ServedEntry, type SignedEntry, SignedEntrySchema } from "../log/entry.js";
-import { consistencyProof, type Hash, inclusionProof, toHex } from "../log/merkle.js";
+import { consistencyProof, type Hash, inclusionProof, toHex } from "@intentic/network-protocol";
 import { RecordSchema, type NetworkRecord } from "./records.js";
 
 /* THIS SANDBOX'S OWN LOG ON DISK (migration 2 of store.ts): each signed entry with its leaf hash, the payload of a

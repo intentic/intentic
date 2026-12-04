@@ -22,6 +22,7 @@
         "@intentic/extension-api": "workspace:*",
         "@intentic/extension-manifest": "workspace:*",
         "@intentic/extension-ui": "workspace:*",
+        "@intentic/network-protocol": "workspace:*",
         "@intentic/sandbox-contract": "workspace:*",
         "@noble/curves": "catalog:",
         "@noble/hashes": "catalog:",

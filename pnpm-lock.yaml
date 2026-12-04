@@ -2028,6 +2028,9 @@ importers:
       '@intentic/extension-ui':
         specifier: workspace:*
         version: link:../../_shared/extension-ui
+      '@intentic/network-protocol':
+        specifier: workspace:*
+        version: link:../../_shared/network-protocol
       '@intentic/sandbox-contract':
         specifier: workspace:*
         version: link:../../_shared/sandbox-contract
@@ -3430,6 +3433,31 @@ importers:
       vue-tsc:
         specifier: 'catalog:'
         version: 3.3.13(typescript@6.0.3)
+
+  _shared/network-protocol:
+    dependencies:
+      '@noble/hashes':
+        specifier: 'catalog:'
+        version: 2.4.0
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@intentic/testing':
+        specifier: workspace:*
+        version: link:../../_tools/testing
+      '@intentic/tsconfig':
+        specifier: workspace:*
+        version: link:../../_tools/tsconfig
+      '@types/bun':
+        specifier: 'catalog:'
+        version: 1.4.4
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.19.2
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
 
   _shared/registry:
     dependencies:
@@ -5659,6 +5687,9 @@ packages:
   '@intentic/local-files@file:_devices/local-files':
     resolution: {directory: _devices/local-files, type: directory}
     hasBin: true
+
+  '@intentic/network-protocol@file:_shared/network-protocol':
+    resolution: {directory: _shared/network-protocol, type: directory}
 
   '@intentic/registry@file:_shared/registry':
     resolution: {directory: _shared/registry, type: directory}
@@ -14354,6 +14385,7 @@ snapshots:
       '@intentic/extension-api': file:_shared/extension-api(@opentelemetry/api@1.10.0)(vue@3.5.44(typescript@6.0.3))
       '@intentic/extension-manifest': file:_shared/extension-manifest
       '@intentic/extension-ui': file:_shared/extension-ui(vue@3.5.44(typescript@6.0.3))
+      '@intentic/network-protocol': file:_shared/network-protocol
       '@intentic/sandbox-contract': file:_shared/sandbox-contract(@opentelemetry/api@1.10.0)
       '@noble/curves': 2.2.0
       '@noble/hashes': 2.4.0
@@ -14561,6 +14593,11 @@ snapshots:
       - '@opentelemetry/api'
       - supports-color
       - vue
+
+  '@intentic/network-protocol@file:_shared/network-protocol':
+    dependencies:
+      '@noble/hashes': 2.4.0
+      zod: 4.6.7
 
   '@intentic/registry@file:_shared/registry':
     dependencies:

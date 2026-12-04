@@ -2,7 +2,7 @@ import type { IdentityReach } from "@intentic/extension-api";
 import { S2sSignatureSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { CheckpointSchema } from "../log/checkpoint.js";
-import { fromBase64, toBase64, verifyConsistency } from "../log/merkle.js";
+import { fromBase64, toBase64, verifyConsistency } from "@intentic/network-protocol";
 import { verifyCheckpoint } from "../log/verify.js";
 import { DOOR_PREFIX, type PeerNet } from "./net.js";
 import type { PeerStore } from "./peer-store.js";

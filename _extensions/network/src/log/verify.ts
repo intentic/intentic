@@ -2,7 +2,7 @@ import { verifyExtensionPayload, verifyIdentity, verifyPasskeyCosign } from "@in
 import type { S2sAnySigningKeys, SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { type Checkpoint, type CheckpointFacts, originOf, parseCheckpointBody } from "./checkpoint.js";
 import { CHECKPOINT_PURPOSE, digestOf, ENTRY_PURPOSE, entryLeaf, EXTENSION_ID, type ServedEntry, type SignedEntry } from "./entry.js";
-import { type Hash, rootOf } from "./merkle.js";
+import { type Hash, rootOf } from "@intentic/network-protocol";
 
 /* WHAT A READER CAN CHECK WITHOUT TRUSTING WHOEVER SERVED IT: given a sandbox's identity document (fetched and pinned
    by the reader), a checkpoint and the entries, that the sandbox signed the checkpoint, that every entry is signed by it

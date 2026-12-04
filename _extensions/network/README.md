@@ -261,7 +261,8 @@ sequenceDiagram
   against the digest they recompute from the entry. It proves a person holding that passkey approved exactly this
   record; it does not name them.
 - **Tree**: RFC 6962. Leaf = SHA-256(0x00 ‖ canonical JSON of the signed entry); nodes as RFC 6962. Tested against the
-  Certificate Transparency reference roots (`src/log/merkle.test.ts`).
+  Certificate Transparency reference roots. The tree is
+  [`@intentic/network-protocol`](../../_shared/network-protocol)'s (`merkle.ts`, tested in `merkle.test.ts`), shared with intentic-network/2.
 - **Checkpoint** (`src/log/checkpoint.ts`): the C2SP `tlog-checkpoint` body (`<host>/intentic.network`, size, base64
   root, then `published <ISO time>`, each line ending in a newline), with the hybrid signature over `{ body }` under
   `ext:intentic.network/log.checkpoint` beside it as JSON, since C2SP note signatures are Ed25519 only. A new
@@ -325,6 +326,111 @@ Not yet (2026-11-28): a write bridge to Atlas (an extension-held Falcon-1024 key
 statement) was planned and is not built; nor is pushing a mirror to outside storage (S3, WebDAV). Before witness,
 mirror or guide mode is turned on by default for hosted sandboxes, someone should weigh what serving other people's
 content means for moderation (the EU Digital Services Act's hosting duties).
+
+## intentic-network/2 node
+
+The first node of the new protocol, [`@intentic/network-protocol`](../../_shared/network-protocol), lives in
+`src/node/`. It runs beside v1 and shares nothing with it but the database file, the public-host guard
+(`src/net/public.ts`), the s2s address resolution (`src/peers/net.ts`), `keysFor` (`src/log/verify.ts`) and the approvals
+door. `server.ts` wires it in at one place: its tools join the tool list, its drafts are tried first in the approvals
+hand-over, and its doors are tried first among the public routes. The feed reader, the v1 log and the v1 peers behave as
+before.
+
+```mermaid
+sequenceDiagram
+  participant B as B's node
+  participant A as A's node
+  participant R as Any reader
+  B->>B: append Comment (parentItem inp://a/0/<leaf>), sign checkpoint
+  B->>A: POST v2/notify { from: b, seq, leaf } (proof of work)
+  A->>B: GET v2/log/checkpoint, log/entries, log/proof/inclusion
+  A->>A: checkBundle against B's pinned keys, leaf, an edge to A's record
+  R->>A: GET v2/index/refs?target=inp://a/0/<leaf>
+  R->>R: checkBundle each item against its own author's keys
+```
+
+- **Tables** (migration 6, `src/node/schema.ts`, all prefixed `node_`):
+  - `node_entries`: this node's own log (seq, leaf, the entry's canonical JSON, NULL once erased, key, type, op, time);
+  - `node_checkpoints`: every checkpoint signed, by size;
+  - `node_foreign`: other authors' entries this node accepted, each with the checkpoint and inclusion proof it was
+    verified with and when;
+  - `node_edges`: the reverse index (`edgesOf`) of every current record, own and foreign (target, rel, author, seq,
+    key, time). A later put at a key replaces that key's rows, and a del removes them, so a count counts records;
+  - `node_texts`: the words of each current record, with FTS5 (`node_search`) where SQLite has it, else escaped LIKE;
+  - `node_drafts`: entries waiting for a yes;
+  - `node_authors`: the identity pinned for each author that notified this node, and the last checkpoint verified.
+- **Writer** (`writer.ts`). It appends one entry at a time behind a lock. Each entry is checked against its schema and
+  its record's profile. Then it computes the leaf and signs the new root as a checkpoint through
+  `api.identity.sign("log.checkpoint", { body })`, with origin `<host>/intentic.network/2`. Only then does it write the
+  entry, the erasures its `erases` names (the payload goes, the leaf stays) and the checkpoint, in one transaction. A
+  signature that fails writes nothing.
+- **Policy** (`policy.ts`, `publishing.ts`):
+  - Authored content (`SocialMediaPosting`, `Article`, `BlogPosting`, `Comment`, `Person`) waits for a person's yes in
+    the approvals queue, as v1 publishing does. Its queue item id starts `network2-`, and its digest is `entryDigest`
+    of exactly what will be written. A passkey co-signature is offered, or required when `requirePasskey` is on; the
+    entry carries it as `cosign`.
+  - Likes, shares and follows, and taking one back, follow the new `interactions` setting: `approve` (the default)
+    files them the same way, `auto` appends them at once.
+  - `DataCatalog/self` is the node's own. It is rewritten by itself whenever the set of types the log holds changes,
+    with keywords and languages from `catalogKeywords` and `catalogLanguages`.
+  - Any other type waits for a yes. A choice that changes nothing (the same record already at its key, a del of
+    nothing) files nothing.
+  - Taking a reaction back is a `del` that also erases the entry that made it.
+- **Doors**, every one of the protocol's `DOORS` under `/door/intentic.network/v2/`, declared in the manifest. Queries
+  are read with the protocol's schemas and answered in its shapes:
+
+  | Door | Limits (per caller a minute, a day) |
+  | --- | --- |
+  | `GET log/checkpoint`, `log/entries?start=&end=` (at most 256), `log/proof/inclusion?index=&size=`, `log/proof/consistency?from=&to=` | 120, no day cap |
+  | `GET log/stream`: server-sent `checkpoint` events, the latest when it opens, then each new one; ten minutes a stream, a comment every 25 s, at most 32 at once | 10, 5000 |
+  | `GET record?key=`: the record now at a key, as a bundle | 120, no day cap |
+  | `POST notify { from, seq, leaf }`: a solved proof of work, a body of at most 1 KB, and 20 a minute per sender counted by the node | 30, 5000 |
+  | `GET index/refs?target=&rel=&cursor=&limit=`: bundles, oldest first | 60, 20000 |
+  | `GET index/counts?target=`: current records per rel | 120, no day cap |
+  | `GET index/search?q=&type=&lang=&cursor=&limit=`: bundles, newest first | 30, 10000 |
+
+  The public door hands a streamed answer on as it is written, so `log/stream` works through it.
+- **Notify intake** (`intake.ts`, `authors.ts`). The node resolves the sender as `src/peers/` does and checks its
+  identity against the pin (a key change with no vouch from the old key holds the author). It reads the checkpoint, the
+  entry and its inclusion proof from the sender's own v2 doors through the guard, and checks the bundle with
+  `checkBundle`. The verifier checks the hybrid signature against the pinned keys (`verifyExtensionPayload`, keys as
+  `keysFor` finds them). The leaf must be the notified one. The entry must concern this node: an edge to one of its
+  `inp://` references (an entry whose leaf matches, a key its log held, or itself), or a put or del of a key of that
+  author's already indexed here. A checkpoint that does not extend the last one verified for that author (a
+  consistency proof from its door) holds the author. Only then are the entry, its edges and words, and the pin written,
+  in one transaction. A refused notify leaves nothing behind, not even a pin. At most four notifies are read at once.
+- **Outbound notify** (`notify.ts`, `node-net.ts`). After an append whose record references another author's `inp://`
+  record, or a del or edit that takes such a reference away, the node posts `notify` to each of those authors' nodes.
+  It is best effort and runs in the background, through the guard, with the door's proof-of-work challenge solved
+  (`/door/intentic.network/~challenge`, difficulty capped at 22 bits).
+- **Index** (`bundles.ts`, `doors.ts`). An own entry is handed out with the latest checkpoint and an inclusion proof
+  computed from the own log. A foreign one is handed out as it was verified. Erased positions are left out.
+- **Tools** (`node-tools.ts`):
+  - `network_react` (`action`: like, share or follow; `target`; `undo`);
+  - `network_comment` (`text`, `parentItem`, `inLanguage`; the comment joins the parent's thread, `isPartOf`, when the
+    parent is a comment this node holds);
+  - `network_thread` (`target`, `rel`, `limit`). It reads this node's own index for its own targets. For another
+    author's target it asks that author's node and checks every bundle against its own author's pinned identity
+    before showing its words; what does not verify is left out and named. Thread text is fenced as outside data, as
+    `src/server/fence.ts` does.
+
+Suites: `node.integration.test.ts` runs two nodes behind a fake door that admits only declared routes and a notify only
+with a solved proof of work. A posts; B comments with a strong reference and likes; A indexes both and serves the
+comment as a bundle that verifies. The suite then checks one like after a second like, none after an unlike, and refuses
+a wrong leaf, an unrelated entry and a stranger with nothing stored. `writer.integration.test.ts` covers erasure, a failed
+signer and one record per key. `policy.test.ts` covers the policy. `wiring.integration.test.ts` runs the real activation.
+
+Not built yet (2026-12-04):
+- Reading other authors' v2 logs: there is no v2 source kind, sync or feed. A node learns of foreign entries only by
+  notify, and only of the ones that concern it.
+- A v2 post or profile tool: `network_publish` still writes the v1 log. Posts exist as `service.post` for the suites.
+- Any view of the v2 log in the UI.
+- Witnesses and mirrors for v2 checkpoints. Consistency is checked only between two notifies of one author.
+- Indexing scoped by other authors' catalogs.
+- An author addressed by an own domain: it must notify under the address its log's origin names, its host.
+- Search ranked by relevance (it is newest first).
+- Proofs that scale: each answer recomputes from every leaf of the own log.
+- Moving v1 entries into a v2 log.
 
 ## Key files
 

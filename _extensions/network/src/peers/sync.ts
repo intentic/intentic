@@ -4,7 +4,7 @@ import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
 import { type Checkpoint, type CheckpointFacts, CheckpointSchema } from "../log/checkpoint.js";
 import { CATALOG_PURPOSE, EXTENSION_ID, type ServedEntry, ServedEntrySchema, type SignedEntry } from "../log/entry.js";
-import { type Hash, rootOf, toBase64 } from "../log/merkle.js";
+import { type Hash, rootOf, toBase64 } from "@intentic/network-protocol";
 import { keysFor, type Verdict, verifyCheckpoint, verifyEntry } from "../log/verify.js";
 import type { BridgeItem, NetworkRecord } from "../server/records.js";
 import type { Source } from "../wire.js";

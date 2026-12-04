@@ -4,7 +4,7 @@ import { type ApprovalSchema, ApprovalSummarySchema } from "@intentic/sandbox-co
 import { z } from "zod";
 import { CheckpointSchema } from "../log/checkpoint.js";
 import { ServedEntrySchema } from "../log/entry.js";
-import { fromBase64, leafHash } from "../log/merkle.js";
+import { fromBase64, leafHash } from "@intentic/network-protocol";
 import { verifyLog } from "../log/verify.js";
 import { manifest } from "../manifest.js";
 import * as server from "./server.js";

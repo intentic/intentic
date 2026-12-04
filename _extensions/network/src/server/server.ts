@@ -7,6 +7,9 @@ import { doorOf } from "./door.js";
 import { LogStore } from "./log-store.js";
 import { createPoller, settingsOf } from "./poller.js";
 import { createPublisher } from "./publisher.js";
+import { createNode } from "../node/node.js";
+import { createNodeNet } from "../node/node-net.js";
+import { nodeSettingsOf } from "../node/policy.js";
 import { createPeerNet } from "../peers/net.js";
 import { peerDoorOf } from "../peers/peer-doors.js";
 import { PeerStore } from "../peers/peer-store.js";
@@ -90,8 +93,22 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         verify,
     });
     api.routes.mount(routesOf(service, (request) => api.caller(request)));
-    api.tools.serve(() => toolsOf(service));
-    api.approvals.perform((action) => publisher.perform(action));
+    // The intentic-network/2 node (src/node/), beside v1 and apart from it: its own tables, its doors under v2/, its tools
+    // and its drafts, which the shared tool list, approvals hand-over and public doors below reach first.
+    const node = createNode({
+        db: store.db,
+        fullText: store.fullText,
+        identity: api.identity,
+        settings: async () => nodeSettingsOf(await api.settings.get()),
+        fileApproval: async (item) => {
+            await api.daemon.rpc.approvals.upsert(item);
+        },
+        net: createNodeNet(),
+        now: Date.now,
+        log: api.log,
+    });
+    api.tools.serve(() => [...toolsOf(service), ...node.tools]);
+    api.approvals.perform(async (action) => (await node.perform(action)) ?? publisher.perform(action));
     const logDoor = doorOf({ logs, identity: api.identity, keywords: async () => list((await settings()).catalogKeywords), languages: async () => list((await settings()).catalogLanguages) });
     const peerDoor = peerDoorOf({
         peers,
@@ -99,7 +116,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         mirror: async () => (await settings()).mirrorMode,
         guide: async () => (await settings()).guideMode,
     });
-    api.publicRoutes.serve(async (request, verified) => (await logDoor(request, verified)) ?? peerDoor(request, verified));
+    api.publicRoutes.serve(async (request, verified) => (await node.door(request, verified)) ?? (await logDoor(request, verified)) ?? peerDoor(request, verified));
     const fires = api.automations.onFire(`poll`, (_fire, { signal }) => service.poll(signal));
     return {
         deactivate: async () => {

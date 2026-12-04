@@ -94,6 +94,24 @@
                 "default": false
             },
             {
+                "key": "interactions",
+                "type": "enum",
+                "title": "Likes, shares and follows (intentic-network/2)",
+                "enum": [
+                    "approve",
+                    "auto"
+                ],
+                "enumItemLabels": [
+                    "Approve each one",
+                    "Publish them by themselves"
+                ],
+                "enumDescriptions": [
+                    "Each like, share or follow an agent makes waits in Approvals for your yes, as a post does.",
+                    "Likes, shares and follows (and taking them back) go into this sandbox's public log at once; posts and comments still wait for your yes."
+                ],
+                "default": "approve"
+            },
+            {
                 "key": "authorName",
                 "type": "string",
                 "title": "Author name on publications (empty: the sandbox's name)",
@@ -249,6 +267,80 @@
                 ],
                 "rate": 60,
                 "dailyMax": 20000
+            },
+            {
+                "path": "v2/log/checkpoint",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 120,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v2/log/entries",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 120,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v2/log/proof/*",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 120,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v2/log/stream",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 10,
+                "dailyMax": 5000
+            },
+            {
+                "path": "v2/record",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 120,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v2/notify",
+                "methods": [
+                    "POST"
+                ],
+                "rate": 30,
+                "dailyMax": 5000,
+                "bodyMax": 1024,
+                "proofOfWork": true
+            },
+            {
+                "path": "v2/index/refs",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 60,
+                "dailyMax": 20000
+            },
+            {
+                "path": "v2/index/counts",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 120,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v2/index/search",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 30,
+                "dailyMax": 10000
             }
         ]
     }

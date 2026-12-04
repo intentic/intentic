@@ -5,6 +5,7 @@ import { AddSourceSchema, CurateSchema, FeedQuerySchema, ItemSchema, SearchSchem
 import { afterClause, type Clause, cursorAfter, KIND_COUNTS, orderClause, scopeClause } from "./feed-query.js";
 import { BridgeItemSchema, OriginalSchema, ProofSchema, type BridgeItem, type NetworkRecord, type Proof } from "./records.js";
 import { IDENTITY_KEPT_LONGEST_MS, IDENTITY_KEPT_MS } from "./verify/identity-cache.js";
+import { NODE_MIGRATION } from "../node/schema.js";
 
 // Each migration once, in order (`PRAGMA user_version` counts them); store.test.ts opens a database at an earlier version.
 export const MIGRATIONS = [
@@ -65,6 +66,9 @@ export const MIGRATIONS = [
     CREATE TABLE identities (key TEXT PRIMARY KEY, kind TEXT NOT NULL, document TEXT NOT NULL, fetchedAt INTEGER NOT NULL);
     CREATE INDEX items_latest ON items(COALESCE(publishedAt, fetchedAt), id);
     CREATE INDEX items_top ON items(COALESCE(score, 0), COALESCE(publishedAt, fetchedAt), id);`,
+    // 2026-12-04: the intentic-network/2 node (node/schema.ts): its own log, the foreign entries it accepted, the reverse
+    // index of edges, the words index/search reads, its drafts and the authors it pinned. Its own tables, nothing above.
+    NODE_MIGRATION,
 ] as const;
 
 type Row = Record<string, SQLOutputValue>;

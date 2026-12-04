@@ -1,27 +1,19 @@
 import { sha256 } from "@noble/hashes/sha2.js";
+import { concatBytes, sameBytes } from "./bytes.js";
 
 /* THE LOG'S TREE: RFC 6962's Merkle hash tree (Certificate Transparency's, section 2.1), the one every transparency
    log since uses (C2SP tlog-*, Sigsum, Go's checksum database). A leaf's hash is SHA-256 over 0x00 and the leaf's bytes,
    a node's over 0x01 and its two children; a tree of n leaves splits at the largest power of two below n. Inclusion and
-   consistency proofs, and their verification, follow sections 2.1.1 and 2.1.2. Pure, over bytes: no I/O. */
+   consistency proofs, and their verification, follow sections 2.1.1 and 2.1.2. Pure, over bytes: no I/O.
+   Moved here from the network extension's log (2026-12-04), unchanged but for Buffer, so a browser verifies too. */
 
 export type Hash = Uint8Array;
 
 const LEAF_PREFIX = Uint8Array.of(0);
 const NODE_PREFIX = Uint8Array.of(1);
 
-const joined = (...parts: readonly Uint8Array[]): Uint8Array => {
-    const out = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-    let at = 0;
-    for (const part of parts) {
-        out.set(part, at);
-        at += part.length;
-    }
-    return out;
-};
-
-export const leafHash = (leaf: Uint8Array): Hash => sha256(joined(LEAF_PREFIX, leaf));
-const nodeHash = (left: Hash, right: Hash): Hash => sha256(joined(NODE_PREFIX, left, right));
+export const leafHash = (leaf: Uint8Array): Hash => sha256(concatBytes(LEAF_PREFIX, leaf));
+const nodeHash = (left: Hash, right: Hash): Hash => sha256(concatBytes(NODE_PREFIX, left, right));
 // The empty tree's root: SHA-256 of nothing.
 export const EMPTY_ROOT: Hash = sha256(new Uint8Array(0));
 
@@ -80,7 +72,7 @@ export const consistencyProof = (m: number, leaves: readonly Hash[]): Hash[] => 
     return m === 0 || m === leaves.length ? [] : subproof(m, leaves, true);
 };
 
-const sameHash = (left: Hash, right: Hash): boolean => left.length === right.length && left.every((byte, at) => byte === right[at]);
+const sameHash = sameBytes;
 
 // RFC 9162 2.1.3.2: the root an inclusion proof leads to from `leaf` at `index` in a tree of `size`, or undefined
 // when the proof has the wrong length for that position.
@@ -161,9 +153,4 @@ export const verifyConsistency = (oldSize: number, newSize: number, oldRoot: Has
     return sn === 0 && sameHash(fr, oldRoot) && sameHash(sr, newRoot);
 };
 
-export const toHex = (hash: Hash): string => Buffer.from(hash).toString(`hex`);
-export const toBase64 = (hash: Hash): string => Buffer.from(hash).toString(`base64`);
-export const fromBase64 = (text: string): Hash | undefined => {
-    const bytes = Buffer.from(text, `base64`);
-    return bytes.toString(`base64`) === text ? new Uint8Array(bytes) : undefined;
-};
+export { fromBase64, toBase64, toHex } from "./bytes.js";

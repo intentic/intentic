@@ -5,7 +5,7 @@ import type { ActionApprovalSummarySchema } from "@intentic/sandbox-contract/sch
 import { z } from "zod";
 import { checkpointBody, originOf } from "../log/checkpoint.js";
 import { CHECKPOINT_PURPOSE, ENTRY_PURPOSE, type Entry, entryLeaf, EXTENSION_ID, publishDigest, type SignedEntry, withdrawDigest } from "../log/entry.js";
-import { rootOf } from "../log/merkle.js";
+import { rootOf } from "@intentic/network-protocol";
 import type { Publishing } from "../wire.js";
 import type { CosignMode, Draft, LogStore } from "./log-store.js";
 import { type NetworkRecord, RecordSchema } from "./records.js";

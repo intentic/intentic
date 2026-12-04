@@ -3,7 +3,7 @@ import { z } from "zod";
 import { CATALOG_PURPOSE, EXTENSION_ID, LOG_PROTOCOL } from "../log/entry.js";
 import { type Checkpoint, originOf } from "../log/checkpoint.js";
 import type { ServedEntry } from "../log/entry.js";
-import { toBase64 } from "../log/merkle.js";
+import { toBase64 } from "@intentic/network-protocol";
 import type { LogStore } from "./log-store.js";
 
 /* THE LOG'S PUBLIC DOORS (`contributes.publicRoutes`, served at /door/intentic.network/<path> to anyone): the latest

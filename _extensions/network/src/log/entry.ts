@@ -3,7 +3,7 @@ import { S2sFingerprintSchema, S2sSignatureSchema } from "@intentic/sandbox-cont
 import { sha256 } from "@noble/hashes/sha2.js";
 import { z } from "zod";
 import { RecordSchema } from "../server/records.js";
-import { leafHash, toHex } from "./merkle.js";
+import { leafHash, toHex } from "@intentic/network-protocol";
 
 /* ONE ENTRY OF A SANDBOX'S LOG (`intentic-network/1`): a schema.org record this sandbox published, or a tombstone naming
    an earlier one, signed as the sandbox (`api.identity.sign` under `ext:intentic.network/log.entry`). The leaf the tree

@@ -1,9 +1,10 @@
+import { fromHex } from "./bytes.js";
 import { consistencyProof, EMPTY_ROOT, inclusionProof, leafHash, rootOf, toHex, verifyConsistency, verifyInclusion } from "./merkle.js";
 
 // The eight leaves and roots of Certificate Transparency's reference tests (certificate-transparency-go
 // merkletree/merkle_tree_test.go, and RFC 6962's own Merkle tree as Trillian tests it): leaf i's input, and the root
 // of the tree over leaves 0..i.
-const LEAVES = [``, `00`, `10`, `2021`, `3031`, `40414243`, `5051525354555657`, `606162636465666768696a6b6c6d6e6f`].map((hex) => new Uint8Array(Buffer.from(hex, `hex`)));
+const LEAVES = [``, `00`, `10`, `2021`, `3031`, `40414243`, `5051525354555657`, `606162636465666768696a6b6c6d6e6f`].map((hex) => fromHex(hex) ?? new Uint8Array());
 const ROOTS = [
     `6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d`,
     `fac54203e7cc696cf0dfcb42c92a1d9dbaf70ad9e621f4bd8d98662f00e3c125`,
