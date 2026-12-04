@@ -394,26 +394,37 @@ function Invoke-Prune {
 
     if (-not (Test-EngineUp)) { Write-Log 'docker engine not responding; skipping prune' 'WARN'; return }
     $keepSandboxes = "label!=$IntenticKindLabel"
+    # `image prune -a --filter until=` reads an image's BUILD time, not when it was pulled, so an image a running job
+    # pulled a second ago (postgres, ghcr.io/intentic/sandbox:stable) is already past it and goes before that job creates
+    # its container: "No such image" in e2e-platform and compat-stable on radarsu-omen17, hour after hour on 2026-12-03/04
+    # (runs 47229451688, 47349896076, 47367879509), each pass of this guard over docker's budget. While a job runs, only
+    # the panic level touches images; the rest waits for the next pass, an hour on.
+    $imagesWait = $Level -ne 'panic' -and (Test-RunnerBusy)
+    if ($imagesWait) { Write-Log "pruning: a CI job is running, so images are left for a pass with none (build cache and volumes go as usual)" }
     switch ($Level) {
         'light' {
             Write-Log 'pruning: light (superseded release images, unused images older than 24h, build cache capped, unused volumes)'
-            Remove-SupersededReleases
-            Invoke-Docker @('image', 'prune', '-af', '--filter', 'until=24h') | Out-Null
+            if (-not $imagesWait) {
+                Remove-SupersededReleases
+                Invoke-Docker @('image', 'prune', '-af', '--filter', 'until=24h') | Out-Null
+            }
             Invoke-BuilderPrune ($BuildCacheGB * 1GB)
             Remove-UnusedVolumes
         }
         'routine' {
             Write-Log "pruning: routine (stopped containers > 24h, unused images > ${ImageMaxAgeHours}h, build cache capped at ${BuildCacheGB}GB, unused volumes)"
             Invoke-Docker @('container', 'prune', '-f', '--filter', 'until=24h', '--filter', $keepSandboxes) | Out-Null
-            Remove-SupersededReleases
-            Invoke-Docker @('image', 'prune', '-af', '--filter', "until=${ImageMaxAgeHours}h") | Out-Null
+            if (-not $imagesWait) {
+                Remove-SupersededReleases
+                Invoke-Docker @('image', 'prune', '-af', '--filter', "until=${ImageMaxAgeHours}h") | Out-Null
+            }
             Invoke-BuilderPrune ($BuildCacheGB * 1GB)
             Remove-UnusedVolumes
         }
         default {
             Write-Log "pruning: $Level (every stopped container but Intentic sandboxes and runners, every unused image, all build cache, unused volumes)" 'WARN'
             Invoke-Docker @('container', 'prune', '-f', '--filter', $keepSandboxes) | Out-Null
-            Invoke-Docker @('image', 'prune', '-af') | Out-Null
+            if (-not $imagesWait) { Invoke-Docker @('image', 'prune', '-af') | Out-Null }
             Invoke-BuilderPrune 0
             Remove-UnusedVolumes -IncludeIntentic:($Level -eq 'panic')
         }
