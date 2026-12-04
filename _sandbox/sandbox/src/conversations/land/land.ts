@@ -24,13 +24,15 @@ import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
 import type { PerfTracker } from "../../system/resources/perf.js";
 import { assertLandable } from "./landable.js";
+import { wholeAnchorOf } from "./patch/whole-branch.js";
 import { type BranchLines, type BranchOnto, assertBranchDestination, branchOnto, lineDirOf, NO_BRANCH_LINES } from "./branch/branch-land.js";
 
 // Lands a conversation's work into the main tree as uncommitted changes: preserves worktree state as a commit on
 // agent/<id>, then applies each repo's anchor..tip patch working-tree-only once every repo in the composition
-// preflights clean. Content that already reached main another way is never a conflict. A spawned child's work lands
-// the same way into its parent's own checkout instead (`into`, land-target.ts): the tree written into is the parent's,
-// and what the delta is measured against stays the child's own anchor.
+// preflights clean. Content that already reached main another way is never a conflict, and a remainder that refuses
+// only because the last land has left the tree lands as the whole branch instead (patch/whole-branch.ts). A spawned
+// child's work lands the same way into its parent's own checkout instead (`into`, land-target.ts): the tree written into
+// is the parent's, and what the delta is measured against stays the child's own anchor.
 //
 // A WRITE IS LANDED ONLY ONCE THE TREE IS READ BACK HOLDING IT (2026-10-20). Every door a land goes through (a turn's
 // close, a press, a parent's `merge`, a wake that went away, a runner child) ends in `writePlans`, and there a repo's
@@ -55,6 +57,9 @@ export interface LandOutcome extends LandResult {
     readonly advanced?: true;
     // Ignored files the delta's new ignore rules would have put on show, moved along a rename or kept hidden (unhidden/unhidden.ts).
     readonly unhidden?: readonly Unhidden[];
+    // Repos where the land wrote the whole branch rather than the remainder past the last land (wholeBranchPlan), each
+    // with the anchor it measured from: what reads the land's span afterwards widens it there (widenedSpan).
+    readonly wholeBranch?: readonly { readonly repo: string; readonly from: string }[];
 }
 
 export interface LockfileFailure {
@@ -89,65 +94,6 @@ const applyChanges = async (
     );
     await pruneEmptiedDirs(main, removes);
     return patchPath;
-};
-
-// Re-derives the stored conflict report live against today's tree, read-only: the stored report rots once the user
-// commits or the main line moves past it. The stored event itself (what keeps the card on `conflict`) is untouched.
-export const outstandingConflicts = async (
-    worktrees: AgentWorktrees,
-    entry: IsolatedAgent,
-    // The parent whose checkout the work goes into, as the land itself would write it; undefined for the main tree.
-    into: string | undefined = undefined,
-    lines: BranchLines = NO_BRANCH_LINES,
-    git: GitRunner = defaultGit,
-): Promise<LandConflict[]> => {
-    const conflicts: LandConflict[] = [];
-    const patchDir = await mkdtemp(join(tmpdir(), "intentic-classify-"));
-    try {
-        for (const { repo, base, landedTip } of entry.placement.repos) {
-            await worktrees.withRepoLock(repo, async () => {
-                const main = into === undefined ? lineDirOf(worktrees, lines, repo) : worktrees.worktreeDir(into, repo);
-                if (!(await pathExists(join(main, ".git")))) {
-                    // Vanished main checkout: reported the same way land itself reports it.
-                    conflicts.push({ repo, paths: [], clean: 0 });
-                    return;
-                }
-                const attached = await worktrees.attached(entry.id, repo);
-                const worktree = worktrees.worktreeDir(entry.id, repo);
-                const tip = attached ? (await git(worktree, ["rev-parse", "HEAD"])).stdout.trim() : await branchSha(main, entry.placement.branch, git);
-                if (tip === undefined) {
-                    return;
-                }
-                const refDir = attached ? worktree : main;
-                const from = await anchorOf(entry.placement, refDir, lineDirOf(worktrees, lines, repo), tip, landedTip, base, git);
-                if (tip === from) {
-                    return;
-                }
-                const patchPath = join(patchDir, `${repo.replaceAll("/", "_")}.patch`);
-                if ((await writePatch(main, patchPath, [from, tip, ...UNDERIVED], git)) === 0) {
-                    return;
-                }
-                // Applies whole or already whole: nothing refuses today, whatever refused before.
-                const refused = await refusal(main, patchPath, "forward", git);
-                if (refused === undefined || (await applies(main, patchPath, "reverse", git))) {
-                    return;
-                }
-                const report = await classifyDelta(main, from, tip, patchDir, repo, refused, git);
-                if (report.blocked.length > 0) {
-                    const mainBranch = await mainBranchOf(main, git);
-                    conflicts.push({
-                        repo,
-                        paths: report.blocked,
-                        clean: report.clean.length,
-                        ...(mainBranch !== undefined ? { mainBranch } : {}),
-                    });
-                }
-            });
-        }
-    } finally {
-        await rm(patchDir, { recursive: true, force: true });
-    }
-    return conflicts;
 };
 
 interface RepoLandTarget {
@@ -275,6 +221,8 @@ interface RepoPlanning {
     readonly changed: boolean;
     // The landed tip moves though nothing is written (LandOutcome.advanced).
     readonly advanced?: true;
+    // The write carries the whole branch from this anchor, not the remainder (wholeBranchPlan).
+    readonly wholeFrom?: string;
     readonly diff: LandOutcome["diff"];
 }
 
@@ -431,7 +379,42 @@ const planAgainstMain = async (
     assertBranchDestination(run.entry.placement, target.onto, repo);
     const judge = run.mode === "measure" ? measureRepo : judgeRepo;
     const judged = await run.time("plan", "judge", () => judge(run, composed, target, patchPath), repo);
-    return { ...judged, changed: true };
+    const whole = refusedRemainder(judged) ? await run.time("plan", "whole", () => wholeBranchPlan(run, composed, target, refDir, mainLine), repo) : undefined;
+    return { ...(whole ?? judged), changed: true };
+};
+
+// Whether the remainder's verdict is one no rebase clears by itself: a refusal, or a merge that left markers.
+const refusedRemainder = (judged: Pick<RepoPlanning, "plan" | "conflict">): boolean =>
+    judged.conflict !== undefined || (judged.plan.write?.kind === "merge" && judged.plan.write.merge.conflicted.length > 0);
+
+// The whole branch in place of a remainder that refused, when it goes in clean (patch/whole-branch.ts); undefined keeps
+// the remainder's own verdict. Judged as a `check` even for a `merge` land: markers over work the person took out
+// would be a worse answer than the remainder's own.
+const wholeBranchPlan = async (
+    run: LandRun,
+    composed: RepoRecord,
+    target: RepoLandTarget,
+    refDir: string,
+    mainLine: string,
+): Promise<Pick<RepoPlanning, "plan" | "conflict" | "held" | "wholeFrom"> | undefined> => {
+    if (run.span !== "outstanding") {
+        return undefined;
+    }
+    const { git } = run;
+    const from = await wholeAnchorOf(run.entry.placement, refDir, mainLine, target.tip, target.from, composed.landedTip, composed.base, git);
+    if (from === undefined) {
+        return undefined;
+    }
+    const patchPath = join(run.patchDir, `${target.repo.replaceAll("/", "_")}.whole.patch`);
+    if ((await writePatch(target.main, patchPath, [from, target.tip, ...UNDERIVED], git)) === 0) {
+        return undefined;
+    }
+    const whole = { ...target, from };
+    const judged = run.mode === "measure" ? await measureRepo(run, composed, whole, patchPath) : await judgeRepo({ ...run, mode: "check" }, composed, whole, patchPath);
+    if (judged.conflict !== undefined) {
+        return undefined;
+    }
+    return judged.plan.write === undefined ? judged : { ...judged, wholeFrom: from };
 };
 
 // One planned write, then the proof it is there: the only place a repo's landed tip moves for something written. A
@@ -540,7 +523,9 @@ export const landAgent = async (
                 }
                 // Every write went through: the main tree derives its own files from them, after this land (rederive.ts).
                 const rederive = opt("rederive", into === undefined ? rederiveWrites(plannings.map(({ plan }) => (plan.write?.onto === undefined ? plan.write : undefined))) : undefined);
-                return { landed: !held, changed, repos: written.repos, diff, ...advanced, ...resolving, ...(held ? { held: true } : {}), ...rederive, ...unhidden, ...target };
+                const wholeBranch = plannings.flatMap(({ plan, wholeFrom }) => (wholeFrom === undefined || plan.write === undefined ? [] : [{ repo: plan.write.repo, from: wholeFrom }]));
+                const whole = opt("wholeBranch", wholeBranch.length > 0 ? wholeBranch : undefined);
+                return { landed: !held, changed, repos: written.repos, diff, ...advanced, ...resolving, ...(held ? { held: true } : {}), ...rederive, ...unhidden, ...whole, ...target };
             },
         );
         return lockfileFailures.length === 0 ? outcome : { ...outcome, lockfileFailures };

@@ -20,7 +20,8 @@ import { createPerfTracker } from "../../../system/resources/perf.js";
 import { workspacePaths } from "../../../workspace/workspace.js";
 import { agentRepoReview, checkpointOf } from "../agent-changes.js";
 
-import { landAgent, outstandingConflicts } from "../land.js";
+import { landAgent } from "../land.js";
+import { outstandingConflicts } from "../patch/outstanding-conflicts.js";
 import { createAgentWorktrees, type AgentWorktrees, type ConversationWorktree } from "../../worktrees/worktrees.js";
 
 const exec = promisify(execFile);

@@ -14,6 +14,7 @@ import { noteLandHeldForWake } from "./wake-held.js";
 import { versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
 import { branchLinesOf } from "./branch/branch-land.js";
 import { mainTreeRepos } from "./branch/branch-repos.js";
+import { widenedSpan } from "./patch/whole-branch.js";
 import { type IsolatedAgent, isIsolated } from "../registry/agents-store.js";
 import type { Services } from "../../composition.js";
 import { landingVerdict, type RuleFacts, standing } from "../../rules/rules.js";
@@ -237,8 +238,10 @@ async function* recordLand(
     if (landed.landed) {
         hooks.settleLanding(id, land);
     }
+    // Wider where the land put the whole branch back (patch/whole-branch.ts): what follows must see all it wrote.
+    const span = widenedSpan(books.span, landed);
     // The moment a dependency change starts costing every later turn's node_modules.
-    const origin: DependencyLandOrigin = { kind: "land", agentId: id, ...opt("title", sharedTitleOf(finished)), branch: books.branch, repos: books.span };
+    const origin: DependencyLandOrigin = { kind: "land", agentId: id, ...opt("title", sharedTitleOf(finished)), branch: books.branch, repos: span };
     const reconciled = landed.landed ? await deps.dependencies.reconcileLand(origin) : undefined;
     yield landedFrame(landed, reconciled, land);
     if (!landed.landed) {
@@ -259,7 +262,7 @@ async function* recordLand(
         ...opt("title", sharedTitleOf(finished)),
         branch: books.branch,
         outcome: "landed",
-        repos: books.span,
+        repos: span,
     });
 }
 

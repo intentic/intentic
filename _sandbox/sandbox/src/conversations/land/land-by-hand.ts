@@ -16,6 +16,7 @@ import { syncBeforeLand } from "./sync.js";
 import { settleLandingInBackground, versionCommitsSettled, versionProjectFolders } from "./version-landed.js";
 import { type BranchLines, branchLinesOf } from "./branch/branch-land.js";
 import { mainTreeRepos } from "./branch/branch-repos.js";
+import { widenedSpan } from "./patch/whole-branch.js";
 
 // A land a person pressed: the same pre-land rebase an automatic land takes, then the installed tree reconciled behind
 // it, as an automatic land does. Runs inside the conversation's land lease (landByHandLeased takes it). A spawned
@@ -120,7 +121,9 @@ export const landByHand = async (
     }
 
     if (into === undefined && result.landed && result.changed) {
-        await time("finish", "announce", async () => announceLanded(services, entry, span));
+        // Wider where the land put the whole branch back (patch/whole-branch.ts): the reconcile below must see all it wrote.
+        const wrote = widenedSpan(span, result);
+        await time("finish", "announce", async () => announceLanded(services, entry, wrote));
         // The install a moved manifest owes, the same one an auto-land reconciles.
         void services.dependencies
             .reconcileLand({
@@ -128,7 +131,7 @@ export const landByHand = async (
                 agentId: entry.id,
                 ...opt("title", sharedTitleOf(entry)),
                 branch: entry.placement.branch,
-                repos: [...span],
+                repos: wrote,
             })
             .catch((error: unknown) => services.logger.warn({ err: error, id: entry.id }, "agents: the installed tree could not be reconciled after the land"));
     }

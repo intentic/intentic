@@ -68,7 +68,10 @@ offers to switch on the two automatic rules in steps 2 and 3 below.
 out of the workspace (discarded by hand or by another agent tidying up), and it puts that work back. The card says who
 took it out when the sandbox could tell (**Removed by you**, or by a named agent). When an agent took it out, the card
 does not offer **Land again**, since that was deliberate; it stays in the card's ⋯ menu. Later turns of the same agent
-land through the ordinary **Land now** / **Accept**. On a phone, a land pressed on a card asks first.
+land through the ordinary **Land now** / **Accept**, and carry only their new work, so what was taken out stays out.
+The exception is new work that edits what was taken out and cannot go in without it: that land puts the whole branch
+back, as **Land again** would, rather than refusing a clash no rebase could clear. On a phone, a land pressed on a card
+asks first.
 
 A land that fails (git refuses, or the agent's copy lost its link to the workspace) puts the card in the board's
 **Attention** lane with **Couldn't land** and the reason, and it stays there, whatever turns run after it, until a land
