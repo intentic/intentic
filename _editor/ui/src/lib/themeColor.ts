@@ -4,7 +4,7 @@
 // the further a hue is from the stone's (about 65°), the quieter it is: a blue at Ember's strength is the complement of
 // everything around it and shouts. The one chroma for every hue they shared until 2026-11-24 painted pastel pinks,
 // lilacs and cyans on warm paper. The hues are about 30° to 80° apart, warm vs green vs cool vs purple telling two
-// sandboxes apart even on a tinted rail, where the warm ones all lean brown.
+// sandboxes apart even as the faint glow at the rail's foot, where the warm ones sit close to Sanctum's gold.
 
 import { hexToOklch, maxChroma, oklchToHex } from "./oklch.js";
 
@@ -70,24 +70,18 @@ export const nearestSwatch = (hex: string): string => {
     return swatchHex(pick);
 };
 
-/** The grounds a swatch tints, each at a fixed lightness with its chroma capped, so every hue is as calm as the next. */
+/** What a swatch tints, at a fixed lightness with its chroma capped, so every hue is as calm as the next. */
 export interface Tints {
-    /** A surface in the light scheme: a rail, the browser's chrome. */
-    readonly light: string;
-    /** The same in the dark scheme. */
-    readonly dark: string;
-    /** A shade under dark, for the deepest stone (Sanctum's rail). */
-    readonly deep: string;
     /** A mid tone a picture takes its hue from (a `color` blend over the wallpaper). */
     readonly haze: string;
 }
 
 /**
- * A swatch's tinted grounds. Built from its hue rather than mixed into whatever surface they land on: a swatch mixed
- * into a warm brown came out olive, and the stronger hues outshouted the weaker ones.
+ * A swatch's tints. Built from its hue rather than mixed into whatever surface they land on: a swatch mixed into a warm
+ * brown came out olive, and the stronger hues outshouted the weaker ones. The rail's tinted grounds that stood beside
+ * the haze until 2026-12-03 are gone: the rail wears the swatch itself as a glow at its foot (web skins/sandboxColor.css).
  */
 export const tintsOf = (hex: string): Tints => {
     const colour = hexToOklch(hex) ?? hexToOklch(DEFAULT_SWATCH)!;
-    const at = (L: number, share: number, cap: number): string => oklchToHex({ L, C: Math.min(colour.C * share, cap), h: colour.h });
-    return { light: at(0.9, 0.42, 0.042), dark: at(0.29, 0.4, 0.038), deep: at(0.25, 0.35, 0.032), haze: at(0.6, 0.6, 0.06) };
+    return { haze: oklchToHex({ L: 0.6, C: Math.min(colour.C * 0.6, 0.06), h: colour.h }) };
 };

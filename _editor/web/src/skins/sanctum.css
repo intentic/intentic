@@ -563,7 +563,8 @@
 }
 
 /* THE RAIL IS THE SAME STONE AS THE COLUMN BESIDE IT, ONE SHADE DOWN, with the gilt light falling down it. Mixed from the
-   surface ramp rather than the card role, so the sandbox's colour (sandboxColor.css) can take the stone's place. */
+   surface ramp rather than the card role. The sandbox's colour (sandboxColor.css) is a glow laid over its foot, never the
+   stone; that rule restates this gradient under it. */
 [data-skin="sanctum"] .icon-rail {
     --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 70%, var(--color-surface-950));
     background-color: var(--ui-tile-ground);

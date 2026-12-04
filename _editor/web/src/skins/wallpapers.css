@@ -120,8 +120,7 @@
    pinned to the window, so it runs on unbroken from the bar into the desktop; the bar lays a frosted veil of the
    scheme's ground over it, enough for its small type. A page with content keeps its own canvas: the picture is the
    desktop's, not a backdrop to read through. Unlayered and keyed on <html> with the element named, since the skins
-   (sanctum.css, silver.css) and the sandbox's colour (sandboxColor.css, an inset shadow over the whole bar) paint
-   `.os-bar` unlayered too. */
+   (sanctum.css, silver.css) paint `.os-bar` unlayered too. */
 html[data-wallpaper] {
     --os-desktop-veil: rgb(252 247 238 / 0.06);
     --os-bar-glass: rgb(255 252 246 / 0.62);
