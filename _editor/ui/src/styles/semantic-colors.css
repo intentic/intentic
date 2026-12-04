@@ -203,6 +203,15 @@
     --ui-drop: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.06), 0 12px 28px -14px rgb(var(--ui-shadow-tint) / 0.24);
     --ui-drop-lg: 0 2px 6px rgb(var(--ui-shadow-tint) / 0.06), 0 28px 64px -20px rgb(var(--ui-shadow-tint) / 0.32);
     --ui-face: linear-gradient(180deg, rgb(255 255 255 / 0.45), transparent 40%);
+/* THE ROOM'S LIGHT, AND WHAT A PLATE CASTS IN IT. A card (`.ui-card`) or a section's card of rows takes its light from the
+   room, one source at the window's top left, fixed to the window (primeng.css), rather than a face of its own: a face
+   sized to the card lit the first row or two of a tall card above the rows under it, so rows of one rank read as
+   unequal (2026-12-04, the owner). In daylight the plates nearest the light are the whitest paper. `card-shadow` is the
+   plate's lip, rim and drop; `rail-cast` the page's shade on the rail it lies on (shell/rail/iconRail.css), the
+   occlusion that says the page is in front, where a step of tone alone says only two areas. */
+    --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(255 255 255 / 0.7), rgb(255 255 255 / 0.25) 55%, transparent 85%);
+    --ui-card-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop);
+    --ui-rail-cast: -6px 0 10px -6px rgb(var(--ui-shadow-tint) / 0.16);
 /* A PICKED THING IS RAISED: the picked row, tile, pill or card is lifted out of its tray, with a fine diagonal hatch of the
    accent on its face and a hairline of it round it, rather than flooded with a wash and marked by an edge bar. Both are
    faint: the lift says which one, and the hatch only grains it. */
@@ -321,6 +330,9 @@
     --ui-drop: 0 1px 2px rgb(var(--ui-shadow-tint) / 0.35), 0 12px 28px -14px rgb(var(--ui-shadow-tint) / 0.7);
     --ui-drop-lg: 0 2px 6px rgb(var(--ui-shadow-tint) / 0.35), 0 28px 64px -20px rgb(var(--ui-shadow-tint) / 0.85);
     --ui-face: linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 40%);
+    --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.015) 55%, transparent 85%);
+    --ui-card-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop);
+    --ui-rail-cast: -6px 0 10px -6px rgb(var(--ui-shadow-tint) / 0.3);
     --ui-hatch: repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-primary-400) 5%, transparent) 0 1px, transparent 1px 6px);
     --ui-raised: linear-gradient(180deg, rgb(255 255 255 / 0.05), rgb(255 255 255 / 0.028));
     --ui-raised-shadow: var(--ui-lip), 0 0 0 1px color-mix(in oklab, var(--color-primary-400) 12%, transparent), var(--ui-drop-sm);

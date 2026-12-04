@@ -14,6 +14,18 @@
     --ui-tile-ground: color-mix(in oklab, var(--color-brand-950) 11%, var(--color-card));
 }
 
+/* THE ROOM'S LIGHT FALLS DOWN THE RAIL'S HEAD, in every look: a breath of it, faded out a third of the way down, and never
+   so much that the rail's top lifts above the page in front of it. A skin with a material of its own (Silver's glass)
+   paints over it. */
+.icon-rail {
+    background-image: var(--ui-rail-face);
+    background-repeat: no-repeat;
+    --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.3), transparent 40%);
+}
+:root[data-mode="dark"] .icon-rail {
+    --ui-rail-face: linear-gradient(180deg, rgb(255 255 255 / 0.015), transparent 40%);
+}
+
 .icon-rail {
     gap: var(--icon-rail-gap);
     padding-block: var(--icon-rail-padding);
@@ -33,10 +45,15 @@
     padding-inline-end: var(--icon-rail-round);
 }
 
+/* THE PAGE LIES ON THE RAIL, a sheet in front of it whatever it shows, in every look. Its edge is a hairline of light
+   (`--ui-edge-line`) rather than the drawn rule, and it casts a soft shade onto the rail and onto nothing else
+   (`--ui-rail-cast`, @intentic/ui semantic-colors.css): drawn left by as much as it is shrunk, so its other three sides
+   stay under the page. A step of tone alone read flat (2026-12-04, the owner): it says two areas, not two layers. */
 .icon-rail-page {
-    border-inline-start: 1px solid var(--color-line);
+    border-inline-start: 1px solid var(--ui-edge-line);
     border-start-start-radius: var(--icon-rail-round);
     border-end-start-radius: var(--icon-rail-round);
+    box-shadow: var(--ui-rail-cast);
 }
 
 /* flex-shrink: 0 everywhere: with `height` (not min-height) tiles would otherwise compress instead of scrolling. */

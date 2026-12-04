@@ -87,6 +87,12 @@
         0 1px 2px rgb(0 0 0 / 0.3),
         0 3px 8px -4px rgb(0 0 0 / 0.45);
     --ui-well-shadow: inset 0 1px 2px rgb(0 0 0 / 0.25);
+    /* The room's light is already in the glass (every pane paints the ground, fixed to the window), so a plate takes no
+       light of its own on top of it; it lifts by the glint on its top edge and a soft drop, with no ring, and the page
+       casts the room's shade onto the rail (shell/rail/iconRail.css). */
+    --ui-room-light: none;
+    --ui-card-shadow: var(--silver-glint), 0 1px 2px rgb(0 0 0 / 0.25), 0 10px 24px -14px rgb(0 0 0 / 0.5);
+    --ui-rail-cast: -6px 0 10px -6px rgb(0 0 0 / 0.32);
 
     /* The polished plate: the loud button, and nothing else that shouts. */
     --silver-plate: linear-gradient(180deg, #f1f2f3 0%, #dcdee0 46%, #c6c9cc 54%, #d5d7da 100%);
@@ -210,18 +216,10 @@
     }
 
     /* NO DRAWN EDGES ON THE FRAME. The rail, the file tree and the side panel are set apart by their tone against the
-       room; a rule along each one was a second, brighter edge saying the same thing. */
-    [data-skin="silver"] :is(.icon-rail, .icon-rail-page, .os-bar, .side-panel, aside.bg-card) {
+       room; a rule along each one was a second, brighter edge saying the same thing. The page's edge on the rail is the
+       one exception, as in every look: a hairline of light over the shade it casts (shell/rail/iconRail.css). */
+    [data-skin="silver"] :is(.icon-rail, .os-bar, .side-panel, aside.bg-card) {
         border-color: transparent;
-    }
-
-    /* Cards lift by a soft drop and the glint on their top edge; no ring. */
-    [data-skin="silver"] .ui-card,
-    [data-skin="silver"] .bg-card.rounded-xl.divide-y {
-        box-shadow:
-            var(--silver-glint),
-            0 1px 2px rgb(0 0 0 / 0.25),
-            0 10px 24px -14px rgb(0 0 0 / 0.5);
     }
 
     [data-skin="silver"] .ui-card-dashed {

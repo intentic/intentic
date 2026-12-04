@@ -121,9 +121,13 @@ flowchart LR
   tile is lifted the same way, with the accent's fine diagonal hatch on its face and a hairline of the accent round it,
   instead of a wash and an edge bar. A picked session card keeps the hairline over a faint wash of the accent and wears
   no hatch, which read as noise across a card's whole face (web `src/styles.css`). A field is a soft well whose focus is the rim in the accent with
-  a halo outside it. The sandbox switcher's tile is a neutral plate, since a logo brings its own colours. These are
-  tokens in `src/styles/semantic-colors.css` (`--ui-lip`, `--ui-edge`, `--ui-edge-line`, `--ui-drop-sm`/`--ui-drop`/
-  `--ui-drop-lg`, `--ui-face`, `--ui-hatch`, `--ui-raised`, `--ui-raised-shadow`, `--ui-well-shadow`, `--ui-plate*`),
+  a halo outside it. The sandbox switcher's tile is a neutral plate, since a logo brings its own colours. A card
+  (`.ui-card`) and a section's card of rows (`<RowGroup>`) take their light from the room, one source at the window's
+  top left and fixed to the window, rather than a face sized to the card, which lit a tall card's first row above the
+  rows under it (2026-12-04). The web app's page casts a soft shade onto the rail it lies on, edged by a hairline of
+  light. These are tokens in `src/styles/semantic-colors.css` (`--ui-lip`, `--ui-edge`, `--ui-edge-line`,
+  `--ui-drop-sm`/`--ui-drop`/`--ui-drop-lg`, `--ui-face`, `--ui-room-light`, `--ui-card-shadow`, `--ui-rail-cast`,
+  `--ui-hatch`, `--ui-raised`, `--ui-raised-shadow`, `--ui-well-shadow`, `--ui-plate*`),
   answered per scheme and re-answered by each skin in its own light. A surface reads them; it never spells a shadow
   of its own.
 - **One signal colour.** Each look has one colour for emphasis, and it is the accent ramp (`primary-*`, `text-accent`,

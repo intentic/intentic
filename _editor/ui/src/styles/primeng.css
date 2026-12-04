@@ -546,14 +546,16 @@
         color: var(--color-muted);
     }
 
-    /* This selector is the single shared card surface: a raised plate, lit along its top, set off by a hairline of light and
-       a soft drop rather than a drawn rule (semantic-colors.css, "Elevation is light, not lines"). A section's grouped list
-       (a card of rows, `<Section>`) is the same plate. */
+    /* This selector is the single shared card surface: a raised plate, lit by the room's one light rather than a face of
+       its own, set off by a hairline of light and a soft drop rather than a drawn rule (semantic-colors.css, "Elevation is
+       light, not lines", and `--ui-room-light` there). A section's grouped list (a card of rows, `<RowGroup>`) is the same
+       plate. The light is fixed to the window, so it falls across every plate on the screen alike. */
     .ui-card,
     section > .bg-card.divide-y {
         background-color: var(--color-card);
-        background-image: var(--ui-face);
-        box-shadow: var(--ui-lip), var(--ui-edge), var(--ui-drop);
+        background-image: var(--ui-room-light);
+        background-attachment: fixed;
+        box-shadow: var(--ui-card-shadow);
     }
 
     .ui-card {

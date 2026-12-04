@@ -58,6 +58,11 @@
     --ui-drop-lg: 0 2px 6px rgb(6 4 2 / 0.35), 0 28px 64px -20px rgb(6 4 2 / 0.85);
     --ui-face: linear-gradient(180deg, rgb(255 246 228 / 0.03), transparent 40%);
     --ui-well-shadow: inset 0 1px 2px rgb(6 4 2 / 0.35);
+    /* The room's light is the body's own gold from the top left (below), and a plate in it wears a lip and a drop with no
+       rim, as the session cards do: a ring round every plate read as shiny rims (2026-12-03, the owner). */
+    --ui-room-light: radial-gradient(1400px 900px at 0% 0%, rgb(236 200 140 / 0.075), rgb(236 200 140 / 0.02) 55%, transparent 85%);
+    --ui-card-shadow: inset 0 1px 0 rgb(255 240 210 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
+    --ui-rail-cast: -6px 0 10px -6px rgb(6 4 2 / 0.3);
 
     /* THE PICKED FACE: the fine hatch in the gold, over a raised fill. At twice these values the picked row out-shouted the
        words on it (2026-12-03). */
@@ -576,17 +581,8 @@
     box-shadow: none;
 }
 
-/* THE PAGE LIES ON THE RAIL, a sheet in front of it whatever it shows (a card column, the canvas, the wallpaper). A step of
-   tone alone read flat (2026-12-04, the owner): it says two areas, not two layers. What says layers is occlusion, so the
-   page casts a soft shade of the room's warm black onto the rail, and onto nothing else: drawn left by as much as it is
-   shrunk, its other three sides stay under the page, where an undirected shadow had darkened the chat column's edge
-   beside the page too. It fades out about 5px in: a 36px drop, then a 10px one, read as a black stripe down the rail.
-   The page's edge is a lit lip rather than the gold rule, which mixed darker than the card column most pages start with
-   and read as a groove. */
-[data-skin="sanctum"] .icon-rail-page {
-    border-inline-start-color: var(--ui-edge-line);
-    box-shadow: -6px 0 10px -6px rgb(6 4 2 / 0.3);
-}
+/* THE PAGE LIES ON THE RAIL in every look (shell/rail/iconRail.css): its lit edge and the shade it casts are the kit's
+   tokens, answered above in the room's warm black. */
 
 /* INTENTIC OS'S BAR IS THE SAME STONE, smooth. */
 [data-skin="sanctum"] .os-bar {
@@ -636,17 +632,10 @@
     --card-drop: 0 1px 3px rgb(6 4 2 / 0.4), 0 14px 30px -13px rgb(6 4 2 / 0.75);
 }
 
-/* A PLATE IS LIT BY THE ROOM, NOT BY ITSELF: the shared card (`.ui-card`) and a section's card of rows take the same gold
-   light from the top left that the body's ground does (above), fixed to the window, so the cards nearest the light are
-   brightest and every card further off dims a little. The stone is a touch redder than the card role, so the lit parts
-   read as lamplight on umber rather than as grey haze. Until 2026-12-04 each plate carried the kit's own `--ui-face`, a
-   top light sized at 40% of its height, which lit the first row or two of a tall card above the rest, so rows of
-   equal rank read as unequal (2026-12-04, the owner picked this over a fixed-height rim and a flat warm stone).
-   Unlayered: the group's own `shadow-sm` utility (RowGroup.vue) outranks the kit's layered plate and had left it
-   with no lip, rim or drop at all. */
+/* A PLATE IS LIT BY THE ROOM in every look (`--ui-room-light`, @intentic/ui primeng.css), answered above in the body's
+   gold. Only its stone is Sanctum's: a touch redder than the card role, so the lit parts read as lamplight on umber
+   rather than as grey haze (2026-12-04, the owner picked this over a fixed-height rim and a flat warm stone). Unlayered,
+   because the group's `bg-card` utility outranks the kit's layered plate. */
 [data-skin="sanctum"] :is(.ui-card:not(.ui-card-dashed), section > .bg-card.divide-y) {
     background-color: oklch(22.5% 0.007 58);
-    background-image: radial-gradient(1400px 900px at 0% 0%, rgb(236 200 140 / 0.075), rgb(236 200 140 / 0.02) 55%, transparent 85%);
-    background-attachment: fixed;
-    box-shadow: inset 0 1px 0 rgb(255 240 210 / 0.05), 0 1px 2px rgb(6 4 2 / 0.4), 0 12px 28px -14px rgb(6 4 2 / 0.7);
 }

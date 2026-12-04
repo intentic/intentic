@@ -55,12 +55,7 @@ provideRowFlushInline(onGround);
         <div v-if="$slots[`lead`]" class="mb-3 flex flex-col gap-3">
             <slot name="lead" />
         </div>
-        <div
-            :class="[
-                undivided === true ? `` : `divide-y divide-line-subtle`,
-                onGround ? `` : `overflow-hidden rounded-xl bg-card shadow-sm`,
-            ]"
-        >
+        <div :class="[undivided === true ? `` : `divide-y divide-line-subtle`, onGround ? `` : `overflow-hidden rounded-xl bg-card`]">
             <SurfaceGround><slot /></SurfaceGround>
         </div>
     </section>
