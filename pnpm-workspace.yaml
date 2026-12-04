@@ -256,12 +256,6 @@ catalog:
   # ponytail: bump together with image-packs/cursor.Dockerfile.
   "@cursor/sdk": 1.5.2
   "@dagrejs/dagre": 3.1.1
-  # The Network feed's face for a signing key (feed/face.ts): the same byte-to-part mapping as Atlas's own
-  # avatars, so a key wears one face in both. Held at Atlas's pin: the parts are read in the order the style's
-  # schema lists them, and a release that reorders them would give every key a new face. core is MIT; the
-  # Adventurer art is Lisa Wischofsky's, CC BY 4.0, credited in the extension's README.
-  "@dicebear/adventurer": 9.4.0
-  "@dicebear/core": 9.4.0
   "@discordjs/voice": 0.19.2
   "@hono/node-server": 2.1.11
   "@hono/otel": 1.2.0

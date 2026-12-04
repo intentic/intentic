@@ -214,12 +214,6 @@ catalogs:
     '@dagrejs/dagre':
       specifier: 3.1.1
       version: 3.1.1
-    '@dicebear/adventurer':
-      specifier: 9.4.0
-      version: 9.4.0
-    '@dicebear/core':
-      specifier: 9.4.0
-      version: 9.4.0
     '@discordjs/voice':
       specifier: 0.19.2
       version: 0.19.2
@@ -3461,12 +3455,6 @@ importers:
 
   _shared/sandbox-contract:
     dependencies:
-      '@dicebear/adventurer':
-        specifier: 'catalog:'
-        version: 9.4.0(@dicebear/core@9.4.0)
-      '@dicebear/core':
-        specifier: 'catalog:'
-        version: 9.4.0
       '@intentic/base':
         specifier: workspace:*
         version: link:../../_tools/base
@@ -4934,16 +4922,6 @@ packages:
 
   '@dagrejs/graphlib@4.0.5':
     resolution: {integrity: sha512-7xrBTqIts3o+PMUZX97wSc+7TUbW+/rULzGNCTP6yooNVDXbzw4Wutg/H/xOutTB/c/k0YqOAavgPh4/Zk9PFA==}
-
-  '@dicebear/adventurer@9.4.0':
-    resolution: {integrity: sha512-VfTOSc6XRdRGjdkTSC7AHmV1HdGlmUQ4/6TCb570uLsPFyFkG7nCVQYjbWZun3BilIQsyIuLSSWxrZWR+XH/rg==}
-    engines: {node: '>=18.0.0'}
-    peerDependencies:
-      '@dicebear/core': ^9.0.0
-
-  '@dicebear/core@9.4.0':
-    resolution: {integrity: sha512-uoAG5mPBX+kQTtVerWUoH5e7rezG+DV/vJ5icd/kGooGyylH0nuJIlA6todkKGQv+/b0QNo+EzNF6Nc4UTE3wQ==}
-    engines: {node: '>=18.0.0'}
 
   '@discordjs/builders@1.14.1':
     resolution: {integrity: sha512-gSKkhXLqs96TCzk66VZuHHl8z2bQMJFGwrXC0f33ngK+FLNau4hU1PYny3DNJfNdSH+gVMzE85/d5FQ2BpcNwQ==}
@@ -7836,9 +7814,6 @@ packages:
 
   '@types/jsesc@2.5.1':
     resolution: {integrity: sha512-9VN+6yxLOPLOav+7PwjZbxiID2bVaeq0ED4qSQmdQTdjnXJSaCVKTR58t15oqH1H5t8Ng2ZX1SabJVoN9Q34bw==}
-
-  '@types/json-schema@7.0.15':
-    resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
 
   '@types/lodash@4.17.25':
     resolution: {integrity: sha512-+K1NIO8I+F9/wNulfVvu23QYd0Pe9/OCqRrim4NoYIf1VoEDL90Ve4ClzpyqBLc7NpGGWRvYNCKZ1BE/Jpf8dQ==}
@@ -13735,14 +13710,6 @@ snapshots:
 
   '@dagrejs/graphlib@4.0.5': {}
 
-  '@dicebear/adventurer@9.4.0(@dicebear/core@9.4.0)':
-    dependencies:
-      '@dicebear/core': 9.4.0
-
-  '@dicebear/core@9.4.0':
-    dependencies:
-      '@types/json-schema': 7.0.15
-
   '@discordjs/builders@1.14.1':
     dependencies:
       '@discordjs/formatters': 0.6.2
@@ -14602,8 +14569,6 @@ snapshots:
 
   '@intentic/sandbox-contract@file:_shared/sandbox-contract(@opentelemetry/api@1.10.0)':
     dependencies:
-      '@dicebear/adventurer': 9.4.0(@dicebear/core@9.4.0)
-      '@dicebear/core': 9.4.0
       '@intentic/base': file:_tools/base
       '@intentic/constants': file:_tools/constants
       '@intentic/extension-manifest': file:_shared/extension-manifest
@@ -16737,8 +16702,6 @@ snapshots:
       '@types/unist': 3.0.3
 
   '@types/jsesc@2.5.1': {}
-
-  '@types/json-schema@7.0.15': {}
 
   '@types/lodash@4.17.25': {}
 

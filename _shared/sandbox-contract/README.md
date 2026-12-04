@@ -58,6 +58,12 @@ flowchart LR
   domains, always with `sigPq`, which remoted's Windows service verifies. `golden/keyring-seal.json` (the phone's
   Kotlin) and `golden/admin-grant.json` (remoted's Rust) hold the other ends to these bytes, written again by
   `scripts/write-keyring-golden.mjs` and `scripts/write-admin-grant-golden.mjs`.
+- (2026-12-04) A key's face (`ids/key-face.ts`, `faceOfHash`) is a Cameo portrait, Intentic's own avatar engine
+  (`src/ids/cameo.ts`): the hash's bytes pick a hair, face shape, eyes, brows, nose, mouth, clothing, palette rows and,
+  as often as the art direction says, marks, facial hair, eyewear and jewelry, painted from the hand-drawn layers in
+  `art/key-portraits/v1` in the manifest's order. `scripts/write-cameo-art.mjs` compiles that art into
+  `src/ids/cameo-art.generated.ts`, so a face draws with no file read and no fetch; edit the art, then run it again
+  (`cameo.test.ts` fails while the two differ).
 - The daemon names the routes it implements on the `/events` hello frame, and the browser diffs that list against its
   own build, so a route an older daemon lacks shows as a missing feature instead of a 404. The desktop app's folder
   sidecar sends the same frame with `surface: "folder"` and only the few routes it serves, which the browser offers

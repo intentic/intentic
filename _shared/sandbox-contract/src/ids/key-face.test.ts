@@ -3,11 +3,12 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { faceOfHash, identityHash, nameOfHash } from "./key-face.js";
 
-// Read off Atlas's own @app_/avatars and @app_/names (DiceBear 9.4.0) for the same hashes: a key wears one face and one
-// name in both, and an edit here that changed either would rename or redraw every key a reader already knows.
+// The names are read off Atlas's own @app_/names for the same hashes, so a key wears one name in both. The faces are
+// Cameo's (./cameo.ts), pinned by digest: an edit here or to the art that moved either would rename or redraw every key
+// a reader already knows, so a deliberate redraw re-pins them.
 const ATLAS = [
-    { hash: `c24ef889304294416d6d6c30392f1e556c4cb3c3861e26200f3606f48b64a78d`, name: `Totally implicit wildfowl`, face: `c509fba8ab293f7c0c7b5a6237019423f2e6192894ac2d38582110e79ed45746` },
-    { hash: `f1cfc82f94750a61f70bdc06fef41f7a832e4050b2d0a28f8f439291f59d68ea`, name: `Part preliminary wolf`, face: `7c2b714119e4643dce3fd17db508bc246798ccea30f107c2d7f506c2ae9fc97c` },
+    { hash: `c24ef889304294416d6d6c30392f1e556c4cb3c3861e26200f3606f48b64a78d`, name: `Totally implicit wildfowl`, face: `8cfd151e5682f029c6fc44fcf8b7777b0a45a25e4fb5019a037e62acb3c65a98` },
+    { hash: `f1cfc82f94750a61f70bdc06fef41f7a832e4050b2d0a28f8f439291f59d68ea`, name: `Part preliminary wolf`, face: `dd41f93b3a4d414420e31c059528c68216ef010dc706ea8c10f674a292b75f88` },
 ] as const;
 
 describe(`a key's identity`, () => {
@@ -21,7 +22,7 @@ describe(`a key's identity`, () => {
         expect(identityHash(`Lobsters`)).toBe(bytesToHex(blake3(utf8ToBytes(`Lobsters`))));
     });
 
-    it(`draws the name and the face Atlas draws for the same hash`, () => {
+    it(`draws the name Atlas draws for the same hash, and the face pinned for it`, () => {
         for (const { hash, name, face } of ATLAS) {
             expect(nameOfHash(hash)).toBe(name);
             expect(bytesToHex(sha256(utf8ToBytes(faceOfHash(hash))))).toBe(face);

@@ -34,13 +34,14 @@ The Feed (`src/feed/`) is one reading column of separate cards beside an index:
   key's own name or the publication, and the time), with one ⋯ in the corner holding the card's presses (a menu, a sheet
   on a phone). The body runs the card's full width under that row. A card whose signature failed is headed in red,
   inside that card.
-- **Faces and names come from keys** (`@intentic/sandbox-contract/ids/key-face`), as Atlas draws them: a signed
+- **Faces and names come from keys** (`@intentic/sandbox-contract/ids/key-face`): a signed
   record wears the face drawn from its signing key's hash, never the profile picture it claims, so two names claimed by
   one key wear one face. A key with no name, or one shown beside a claimed name, is called by three words from the same
   hash ("Totally implicit wildfowl"), never by a slice of its base64. An unsigned article's byline gets a face drawn for
   that person within that source, with the publication's logo on its corner; a publication with no byline wears its logo, or a face drawn for it. An
-  Atlas key is hashed as Atlas hashes it (BLAKE3 of its bytes), so the face and the name match Atlas's own, held there
-  by the pinned DiceBear release. Faces are inline SVG: drawing one fetches nothing. The editor's Messages draws a
+  Atlas key is hashed as Atlas hashes it (BLAKE3 of its bytes), so its name matches Atlas's own. The face is a Cameo
+  portrait, Intentic's own hand-drawn layers (`_shared/sandbox-contract/art/key-portraits`) that the hash picks a hair,
+  face, eyes, brows, nose, mouth, clothing and colours from. Faces are inline SVG: drawing one fetches nothing. The editor's Messages draws a
   sandbox from its fingerprint with the same code, so a sandbox in the feed and the same sandbox as a contact wear one
   face.
 - **A run of one sender folds.** Past its first two cards, a run of one key (or one source's byline) becomes a line,
@@ -59,9 +60,7 @@ The Feed (`src/feed/`) is one reading column of separate cards beside an index:
 - **Pictures** load straight from their https hosts, with no referrer, which tells those hosts the reader's address as
   opening the original would.
 
-The faces are DiceBear's Adventurer style (`@dicebear/core`, MIT; the Adventurer art by Lisa Wischofsky, CC BY 4.0,
-https://www.figma.com/community/file/1184595184137881796), and the words of a key's name are Atlas's own dictionaries
-(`identity-words.ts`), in Atlas's order.
+The words of a key's name are Atlas's own dictionaries (sandbox-contract's `ids/key-face-words.ts`), in Atlas's order.
 
 A new store starts with nine starter sources (`src/server/starter.ts`): Hacker News, Lobsters, Simon Willison, GitHub
 Blog, Ars Technica and Hugging Face over RSS, `bsky.app` and `atproto.com` on Bluesky, and fiatjaf on Nostr, all public
