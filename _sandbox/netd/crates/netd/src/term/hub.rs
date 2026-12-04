@@ -12,8 +12,9 @@ use std::sync::{Arc, Mutex};
 use bytes::{Bytes, BytesMut};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStderr, ChildStdin, Command as Process};
-use tokio::sync::{Notify, mpsc};
+use tokio::sync::{Notify, OnceCell, mpsc};
 
+use super::answers;
 use super::control::{Event, Parser};
 use super::hidden::{self, HiddenTap, WEB_SESSION_PREFIX};
 use super::screen::{self, PaneLocation};
@@ -260,6 +261,7 @@ pub struct Hubs {
     hubs: Mutex<HashMap<String, Handle>>,
     next: AtomicU64,
     teller: Option<Teller>,
+    answers: OnceCell<Option<Vec<String>>>,
 }
 
 /// One socket's seat at a hub; dropping it leaves.
@@ -369,7 +371,16 @@ impl Hubs {
             hubs: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             teller,
+            answers: OnceCell::new(),
         })
+    }
+
+    /// The queries this tmux answers itself, asked of it the first time (answers.rs); none when it could not be asked.
+    pub async fn answers(&self) -> Option<&[String]> {
+        self.answers
+            .get_or_init(|| answers::probe(&self.tmux))
+            .await
+            .as_deref()
     }
 
     /// Seats a viewer on `session`'s hub, starting one with `argv` when none is running; `shown` says whether it shows

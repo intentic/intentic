@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { AgentOrigin, AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
 import type { Automation } from "@intentic/sandbox-contract/schemas/automations";
+import type { PushNotification } from "@intentic/sandbox-contract/schemas/push";
 import { SandboxSettingsSchema } from "@intentic/sandbox-contract/schemas/settings";
 import { UTC } from "@intentic/sandbox-contract/time/zone";
 import { WORKSPACE_ROOT_EXCLUDE_ENV } from "@intentic/sandbox-contract/policy/shell/workspace-root-exclude";
@@ -15,6 +16,7 @@ import { type JournalEntry, sqliteTurnJournal } from "../store/journals/turn-jou
 import { conversationsDbPath, openConversationsDb } from "../store/conversations-db.js";
 import type { PersistedAgent } from "../conversations/registry/agents-store.js";
 import type { Services } from "../composition.js";
+import type { Audience } from "../push/push-audience.js";
 import type { Guardrails } from "@intentic/sandbox-contract/schemas/guardrails";
 import { guardrailsAt } from "../guardrails/guardrails.testing.js";
 import { automationConfig, automationRecord } from "../harness/route-stores.testing.js";
@@ -969,6 +971,44 @@ test("an automation that keeps failing is disabled at the configured streak", as
     const quarantined = await services.automations.get("spinner");
     expect(quarantined?.enabled).toBe(false);
     expect(quarantined?.runs.filter((run) => run.outcome === "error")).toHaveLength(2);
+});
+
+// The switch-off is the one failure of a recurring chore anybody is told of: once, to whoever made it, with how often it
+// failed and what it said last; and it stays marked as the sandbox's own until somebody switches it back on.
+test("the sandbox's switch-off is told once to whoever made it, and marked until it is switched back on", async () => {
+    const told: { readonly notification: PushNotification; readonly to: Audience }[] = [];
+    const services = unstubbed<Services>("services", {
+        ...fakeServices(mkdtempSync(join(tmpdir(), "sched-")), { automationFailureLimit: 2 }),
+        pushSender: unstubbed<Services["pushSender"]>("pushSender", {
+            notifyIfAway: async (notification, to) => {
+                told.push({ notification, to });
+                return { delivered: 1, failed: 0 };
+            },
+        }),
+    });
+    await services.automations.upsert(automationConfig("spinner", { createdBy: "ada@example.com" }));
+    await fireUntil(services, "spinner", 1);
+    expect(told).toEqual([]);
+    await fireUntil(services, "spinner", 1);
+    expect(told).toEqual([
+        {
+            notification: {
+                title: "Automation spinner switched off",
+                body: "It failed 2 times in a row. Last error: no credits",
+                url: expect.any(String),
+                tag: "automation-spinner",
+            },
+            to: { kind: "people", emails: ["ada@example.com"] },
+        },
+    ]);
+    const quarantined = await services.automations.get("spinner");
+    expect(quarantined?.enabled).toBe(false);
+    expect(quarantined?.quarantined).toEqual({ at: expect.any(Number), failures: 2 });
+    // Run by hand while off, and failing again: it was already off, so nobody is told twice.
+    await fireUntil(services, "spinner", 1);
+    expect(told).toHaveLength(1);
+    expect(await services.automations.setEnabled("spinner", true)).toBe("changed");
+    expect(Object.keys((await services.automations.get("spinner")) ?? {})).not.toContain("quarantined");
 });
 
 test("the guard is off by default: a job may fail forever until the owner asks for it", async () => {

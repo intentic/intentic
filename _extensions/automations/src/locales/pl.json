@@ -330,7 +330,8 @@
         }
     },
     "extension": {
-        "automations": "Automatyzacje"
+        "automations": "Automatyzacje",
+        "switchedOff": "{count} wyłączona po błędach | {count} wyłączone po błędach | {count} wyłączonych po błędach"
     },
     "useCiDelivery": {
         "allPolled": "Webhooki nie są skonfigurowane, więc pipeline'y są zamiast tego odpytywane: to uruchomi się w ciągu {minutes} minut, a nie od razu.",
@@ -446,7 +447,9 @@
         "allSettings": "Wszystkie ustawienia",
         "failedInARow": "Nie powiodła się {count} raz z rzędu | Nie powiodła się {count} razy z rzędu | Nie powiodła się {count} razy z rzędu",
         "lastRunFailed": "Ostatnie uruchomienie nie powiodło się",
-        "openRun": "Otwórz uruchomienie"
+        "openRun": "Otwórz uruchomienie",
+        "switchBackOn": "Sandbox przestał ją uruchamiać. Napraw przyczynę błędów, a potem włącz ją ponownie.",
+        "switchedOff": "Wyłączona po {count} nieudanym uruchomieniu z rzędu | Wyłączona po {count} nieudanych uruchomieniach z rzędu | Wyłączona po {count} nieudanych uruchomieniach z rzędu"
     },
     "runHistory": {
         "carriedOnCount": "{count} kontynuowane | {count} kontynuowane | {count} kontynuowanych",

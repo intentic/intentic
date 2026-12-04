@@ -6,7 +6,7 @@ import { WORKSPACE_ROOT } from "@intentic/sandbox-contract";
 import type { JudgeFacts } from "../agent/tools/command-judge.js";
 import { JS_TOOL_NAME } from "../seams/js-tool-names.js";
 import { RoleModelUnsetError } from "../seams/role-model-unset.js";
-import { commandGateHooks, type CommandGuardOptions } from "./command-guard.js";
+import { commandGateHooks, type CommandGuardOptions, judgedOrAsked } from "./command-guard.js";
 import { MAIN_LINE_REFUSAL } from "../git/main-line-guard.js";
 import { createTurnTaint, NO_TAINT } from "./turn-taint.js";
 import type { ClassifiedInstall } from "../environment/runtime-installs.js";
@@ -481,13 +481,15 @@ describe("command gate: the hard rule", () => {
     });
 });
 
-// When the judge cannot run at all: fall back to the hard rule, and allow everything else. One with no model set asks.
-describe("command gate: no judge", () => {
+// When the judge gives no verdict, no model set or none reachable: with judging on the command is asked about, never run
+// unjudged; `off` and `watch` still let it run, and the hard rule asks whatever the judge did.
+describe("command gate: no verdict from the judge", () => {
     const BROKEN: CommandGuardOptions["judge"] = () => Promise.reject(new Error("No AI account is connected to this sandbox"));
+    const UNREACHABLE = `The safety judge could not be reached, so this is asked about rather than run unjudged.`;
 
     // (2026-12-02) The judge's models are read from settings.json, which an agent can write: emptying them once turned
     // the owner's `sandbox.commands: ask` into allow.
-    test("a judge with no model set asks about a triage hit rather than letting it run", async () => {
+    test("a judge with no model set asks about a triage hit rather than letting it run, without asking the judge twice", async () => {
         const gate = harness({ judge: () => Promise.reject(new RoleModelUnsetError("safety-judge")) });
         const pending = gate.run(FORCE_PUSH);
         await settled();
@@ -496,36 +498,81 @@ describe("command gate: no judge", () => {
         cards.resolve({ kind: "permission", requestId: card.requestId, decision: "deny" });
         expect((await pending).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
         expect(gate.logged.map((row) => row.decision)).toEqual(["ask"]);
+        expect(gate.seen).toHaveLength(1);
     });
 
-    test("a triage hit is allowed when nothing is hard-ruled", async () => {
+    // (2026-12-04) An outage is the same loophole, and one an agent can provoke: a bad base URL, an exhausted key.
+    test("a judge that cannot be reached asks about a triage hit rather than letting it run", async () => {
         for (const judge of [BROKEN, undefined]) {
             const gate = harness({ judge });
-            expect((await gate.run(FORCE_PUSH)).hookSpecificOutput).toBeUndefined();
-            expect(gate.events).toEqual([]);
+            const pending = gate.run(FORCE_PUSH);
+            await settled();
+            const card = cardOf(gate.events);
+            expect(card.title).toBe(UNREACHABLE);
+            // Nothing for an Always line to say: the judge proposed none.
+            expect(card.alwaysLabel).toBeUndefined();
+            cards.resolve({ kind: "permission", requestId: card.requestId, decision: "once" });
+            expect((await pending).hookSpecificOutput).toBeUndefined();
+            expect(rowsOf(gate.logged)).toEqual([{ ...FORCE_PUSH_ROW, decision: "ask", sentence: UNREACHABLE, outcome: "allowed", answer: "allowed" }]);
         }
     });
 
-    test("the hard rule still asks, and says the judge did not run rather than inventing a reason", async () => {
-        const gate = harness({ judge: BROKEN });
-        const pending = gate.run("mkfs.ext4 /dev/sda1");
-        await settled();
-        expect(cardOf(gate.events).explain).toContain("could not be reached");
-        cards.resolve({ kind: "permission", requestId: cardOf(gate.events).requestId, decision: "once" });
-        expect((await pending).hookSpecificOutput).toBeUndefined();
-    });
-
-    test("unattended and unjudgeable, the hard rule still asks and everything else runs", async () => {
+    test("unattended, the unjudged command still parks and waits for the owner", async () => {
         const gate = harness({ judge: BROKEN, unattended: true });
-        expect((await gate.run(FORCE_PUSH)).hookSpecificOutput).toBeUndefined();
-        const pending = gate.run("mkfs.ext4 /dev/sda1");
+        const pending = gate.run(FORCE_PUSH);
         await settled();
-        cards.resolve({ kind: "permission", requestId: cardOf(gate.events).requestId, decision: "once" });
-        expect((await pending).hookSpecificOutput).toBeUndefined();
+        const card = cardOf(gate.events);
+        expect(card.title).toBe(UNREACHABLE);
+        cards.resolve({ kind: "permission", requestId: card.requestId, decision: "deny" });
+        expect((await pending).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
     });
 
-    // A failed judgment is not cached; the next command is judged again.
-    test("a failed judgment is not remembered as a verdict", async () => {
+    // The refusal names what happened and what would change it: the judge's models, not a line of the policy.
+    test("a runtime that cannot park refuses it, saying the judge could not be reached", async () => {
+        const gate = harness({ judge: BROKEN, canPark: false });
+        const out = await gate.run(FORCE_PUSH);
+        expect(out.hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+        expect(reasonOf(out)).toBe(
+            `${UNREACHABLE} This agent cannot pause to ask, so it was refused instead. ` +
+                `Do not retry: carry on with what you can do without this command, and say plainly what you left undone. ` +
+                `The owner can check the safety judge's models in Sandbox ▸ Agent ▸ Models, or run this on an agent that can ask.`,
+        );
+        expect(gate.events).toEqual([]);
+        expect(rowsOf(gate.logged)).toEqual([{ ...FORCE_PUSH_ROW, decision: "ask", sentence: UNREACHABLE, outcome: "refused" }]);
+    });
+
+    test("off never asks: the judge is not consulted and the command runs", async () => {
+        const gate = harness({ judging: "off", judge: BROKEN });
+        expect((await gate.run(FORCE_PUSH)).hookSpecificOutput).toBeUndefined();
+        expect(gate.seen).toEqual([]);
+        expect(gate.events).toEqual([]);
+        expect(gate.logged).toEqual([]);
+    });
+
+    test("watch never enforces: the ask is logged and the command runs anyway", async () => {
+        const gate = harness({ judging: "watch", judge: BROKEN });
+        expect((await gate.run(FORCE_PUSH)).hookSpecificOutput).toBeUndefined();
+        expect(gate.events).toEqual([]);
+        expect(rowsOf(gate.logged)).toEqual([{ ...FORCE_PUSH_ROW, decision: "ask", sentence: UNREACHABLE, outcome: "allowed" }]);
+    });
+
+    // The hard rule comes first and titles its own card, at every setting the judge runs at.
+    test("the hard rule still asks, titled by its consequence, and says the judge could not be reached", async () => {
+        for (const judging of ["on", "watch"] as const) {
+            const gate = harness({ judging, judge: BROKEN });
+            const pending = gate.run("mkfs.ext4 /dev/sda1");
+            await settled();
+            const card = cardOf(gate.events);
+            expect(card.title, judging).toBe(`This command would ${COMMAND_CLASS_LABELS["system.destructive"]}`);
+            expect(card.explain, judging).toBe(UNREACHABLE);
+            expect(card.alwaysAsks, judging).toBe(true);
+            cards.resolve({ kind: "permission", requestId: card.requestId, decision: "once" });
+            expect((await pending).hookSpecificOutput, judging).toBeUndefined();
+        }
+    });
+
+    // A blip is not an outage: a failure that came back quickly is asked once more before anything is held.
+    test("a judge that fails once, quickly, is asked again and its verdict stands", async () => {
         let attempts = 0;
         const gate = harness({
             judge: async (): Promise<SafetyVerdict> => {
@@ -536,9 +583,66 @@ describe("command gate: no judge", () => {
                 return { decision: "refuse", sentence: `Not allowed.` };
             },
         });
-        expect((await gate.run(FORCE_PUSH)).hookSpecificOutput).toBeUndefined();
-        expect((await gate.run(FORCE_PUSH)).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+        expect(reasonOf(await gate.run(FORCE_PUSH))).toBe(`Not allowed. Refused by your owner's safety policy. Do not retry.`);
         expect(attempts).toBe(2);
+        expect(gate.events).toEqual([]);
+    });
+
+    // Neither try's failure is cached; the next command is judged again.
+    test("a failed judgment is not remembered as a verdict", async () => {
+        let attempts = 0;
+        const gate = harness({
+            judge: async (): Promise<SafetyVerdict> => {
+                attempts += 1;
+                if (attempts <= 2) {
+                    throw new Error("down");
+                }
+                return { decision: "refuse", sentence: `Not allowed.` };
+            },
+        });
+        const pending = gate.run(FORCE_PUSH);
+        await settled();
+        cards.resolve({ kind: "permission", requestId: cardOf(gate.events).requestId, decision: "deny" });
+        expect((await pending).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
+        expect(attempts).toBe(2);
+        expect(reasonOf(await gate.run(FORCE_PUSH))).toBe(`Not allowed. Refused by your owner's safety policy. Do not retry.`);
+        expect(attempts).toBe(3);
+    });
+
+    describe("judgedOrAsked", () => {
+        const unreachable = { decision: "ask", sentence: UNREACHABLE } as const;
+
+        test("a failure slower than the quick bound is not asked again", async () => {
+            let attempts = 0;
+            const judge = async (): Promise<SafetyVerdict> => {
+                attempts += 1;
+                throw new Error("timed out");
+            };
+            expect(await judgedOrAsked(judge, new AbortController().signal, 0)).toEqual(unreachable);
+            expect(attempts).toBe(1);
+        });
+
+        test("a judge whose wait was ended is not asked again", async () => {
+            const stop = new AbortController();
+            let attempts = 0;
+            const judge = async (): Promise<SafetyVerdict> => {
+                attempts += 1;
+                stop.abort();
+                throw new Error("aborted");
+            };
+            expect(await judgedOrAsked(judge, stop.signal)).toEqual(unreachable);
+            expect(attempts).toBe(1);
+        });
+
+        test("a quick failure followed by another still asks", async () => {
+            let attempts = 0;
+            const judge = async (): Promise<SafetyVerdict> => {
+                attempts += 1;
+                throw new Error("connection reset");
+            };
+            expect(await judgedOrAsked(judge, new AbortController().signal)).toEqual(unreachable);
+            expect(attempts).toBe(2);
+        });
     });
 });
 

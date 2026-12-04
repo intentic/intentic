@@ -15,6 +15,7 @@ import { nextRunOf, sandboxZone, zoneOf } from "./schedule-zone.js";
 import { parentOfActor } from "../auth/principal.js";
 import { checkHostPowerFor } from "../hosts/power/host-power.js";
 import { watchSourceProblem } from "./watch/watch-kinds.js";
+import { opt } from "../opt.js";
 
 // What saving an automation refuses and what it brings into being, shared by the Automations page's upsert route and an
 // agent's proposal approved on its card (needs/kinds/automation-need.ts), so the two can never hold an automation to
@@ -168,11 +169,13 @@ export const refuseInvalidAutomation = async (services: Services, automation: Au
 
 // Saves an automation already checked, and brings into being what it needs: its door's credential, the Visitor chat's
 // role, its listener's gateway process. `by` is who is saving it (a member's email, or agent:<id> for a proposal a
-// person approved); who it is for is kept from its first save, never taken from what a request sent.
+// person approved); who it is for is kept from its first save, never taken from what a request sent. So is the sandbox's
+// own word that it switched the automation off for failing: an edit that leaves it off keeps it, one that switches it on
+// ends it (automations-store.ts switchedTo).
 export const saveAutomation = async (services: Services, sent: Automation, by: string | undefined): Promise<void> => {
-    const { createdBy: _claimed, ...rest } = sent;
-    const createdBy = (await services.automations.get(sent.id))?.createdBy ?? by;
-    const automation: Automation = createdBy === undefined ? rest : { ...rest, createdBy };
+    const { createdBy: _claimed, quarantined: _marked, ...rest } = sent;
+    const stored = await services.automations.get(sent.id);
+    const automation: Automation = { ...rest, ...opt("createdBy", stored?.createdBy ?? by), ...opt("quarantined", stored?.quarantined) };
     await services.automations.upsert(automation);
     // The door's credential is minted with the door, never stored in the manifest; a re-post of the same record
     // keeps it, so an edit can't rotate a live credential out from under a shipped caller.

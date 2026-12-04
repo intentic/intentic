@@ -218,34 +218,65 @@ const hardRuled = (matches: readonly CommandMatch[]): CommandClass | undefined =
 // here now, and the second outranks the first.
 const nobodyWatching = (options: CommandGuardOptions): boolean => options.unattended && options.steered?.() !== true;
 
+// `off` is the owner's choice: the hard rule alone decides, and nothing else asks.
+const JUDGE_OFF = `The safety judge is turned off, so this was decided by the standing rule alone.`;
+
+// The judge is on and gave no verdict, so the command is asked about rather than run unjudged, whether or not the hard
+// rule matched too. (2026-12-02) No model set: the judge's models are read from settings.json, which an agent can write, so emptying
+// them once turned the owner's `sandbox.commands: ask` into allow. (2026-12-04) None of them answered: until then that
+// allowed, the same loophole through an outage an agent can provoke too (a bad base URL, a key it exhausts, a network it
+// controls), so the guard the owner switched on silently went off.
+const UNSET_VERDICT: SafetyVerdict = { decision: "ask", sentence: `No model is set for the safety judge, so this is asked about rather than run unjudged.` };
+const UNREACHABLE_VERDICT: SafetyVerdict = { decision: "ask", sentence: `The safety judge could not be reached, so this is asked about rather than run unjudged.` };
+
+const unjudgedVerdict = (error: unknown): SafetyVerdict => (error instanceof RoleModelUnsetError ? UNSET_VERDICT : UNREACHABLE_VERDICT);
+
+// What the owner can change so a refused command could run, said last in a refusal on an agent that cannot ask. A verdict
+// the judge did not give (one of the two above, by identity, so no sentence a model writes passes for one) is changed by
+// its models, not by any line of the policy.
+const remedyFor = (verdict: SafetyVerdict): string =>
+    verdict === UNSET_VERDICT || verdict === UNREACHABLE_VERDICT
+        ? `The owner can check the safety judge's models in Sandbox ▸ Agent ▸ Models, or run this on an agent that can ask.`
+        : `The owner can change their safety policy, or run this on an agent that can ask.`;
+
 // Why a command can't be asked about (or undefined if a card can be raised): a property of the runtime, not of the
 // policy or of who is watching. The refusal tells the model not to retry.
-const cannotAsk = (reason: string, options: CommandGuardOptions): GuardOutcome | undefined => {
+const cannotAsk = (verdict: SafetyVerdict, options: CommandGuardOptions): GuardOutcome | undefined => {
     if (options.canPark === false) {
         return {
             allow: false,
-            reason:
-                `${reason} This agent cannot pause to ask, so it was refused instead. ` +
-                `Do not retry: carry on with what you can do without this command, and say plainly what you left undone. ` +
-                `The owner can change their safety policy, or run this on an agent that can ask.`,
+            reason: [
+                `${verdict.sentence} This agent cannot pause to ask, so it was refused instead.`,
+                `Do not retry: carry on with what you can do without this command, and say plainly what you left undone.`,
+                remedyFor(verdict),
+            ].join(" "),
         };
     }
     return undefined;
 };
 
-// Judge unreachable: falls back to the hard rule, allowing everything else.
-const JUDGE_UNAVAILABLE = `The safety judge could not be reached, so this was decided by the standing rule alone.`;
+// A judge that failed this quickly most likely met a blip (a dropped connection, a provider's momentary error), so it is
+// asked once more before the command is held; one that took longer already spent that time, and is not asked again.
+const QUICK_FAILURE_MS = 5_000;
 
-// Same posture as JUDGE_UNAVAILABLE, worded differently since `off` is a choice, not a fault.
-const JUDGE_OFF = `The safety judge is turned off, so this was decided by the standing rule alone.`;
-
-// The judge is on but no model is set for it. (2026-12-02) Asked, not allowed: the judge's models are read from
-// settings.json, which an agent can write, so emptying them once turned the owner's `sandbox.commands: ask` into allow.
-const JUDGE_UNSET = `No model is set for the safety judge, so this is asked about rather than run unjudged.`;
-
-// The verdict that stands in for a judge that gave none, here and for a device command (hosts/host-command-guard.ts).
-export const unjudgedVerdict = (error: unknown): SafetyVerdict =>
-    error instanceof RoleModelUnsetError ? { decision: "ask", sentence: JUDGE_UNSET } : { decision: "allow", sentence: JUDGE_UNAVAILABLE };
+// The judge's verdict, or the ask that stands in for one it did not give, here and for a device command
+// (hosts/host-command-guard.ts). Asked a second time only after a quick failure: never when no model is set, which a
+// second ask cannot change, nor once `signal` has ended the wait.
+export const judgedOrAsked = async (
+    judge: () => Promise<SafetyVerdict>,
+    signal: AbortSignal,
+    quickMs: number = QUICK_FAILURE_MS,
+): Promise<SafetyVerdict> => {
+    const from = Date.now();
+    try {
+        return await judge();
+    } catch (error) {
+        if (error instanceof RoleModelUnsetError || signal.aborted || Date.now() - from >= quickMs) {
+            return unjudgedVerdict(error);
+        }
+    }
+    return await judge().catch(unjudgedVerdict);
+};
 
 // Keeps the line an Always answer accepted, when the judge proposed one and this gate has somewhere to put it. The yes to
 // the command stands whether or not the line sticks, so a failure is reported to the one who wired the callback instead of
@@ -339,12 +370,12 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             ...(outsideSource === undefined ? {} : { outsideSource }),
             ...(options.machine === undefined ? {} : { machine: options.machine }),
         };
-        // Tier 2: an unreachable judge leaves the hard rule standing and allows the rest, one with no model asks, and
-        // `off` never asks at all.
+        // Tier 2: a judge that gives no verdict, unset or unreachable, asks (enforced only at `on`), and `off` never asks
+        // at all.
         const verdict: SafetyVerdict =
             options.judging === "off"
                 ? { decision: "allow", sentence: JUDGE_OFF }
-                : await askJudge(program, facts).catch(unjudgedVerdict);
+                : await judgedOrAsked(() => askJudge(program, facts), options.signal);
         // What's enforced, not what was said: only `on` obeys the verdict; `off` and `watch` never do.
         const enforced = options.judging === "on" ? verdict.decision : "allow";
         // The hard rule can only make a verdict stricter, never looser: allow becomes ask, refuse stays refuse.
@@ -369,7 +400,7 @@ export const createCommandGuard = (options: CommandGuardOptions): CommandGuard =
             record({ ...entry, outcome: "allowed", answer: "allowed" }, at);
             return ALLOWED;
         }
-        const unaskable = cannotAsk(verdict.sentence, options);
+        const unaskable = cannotAsk(verdict, options);
         if (unaskable !== undefined) {
             record({ ...entry, outcome: "refused" }, at);
             return unaskable;

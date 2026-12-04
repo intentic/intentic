@@ -2,6 +2,7 @@ import { homeConversationId, isHomeConversationId } from "@intentic/sandbox-cont
 import type { HomeConversation } from "@intentic/sandbox-contract/schemas/agents-list";
 import { ORPCError } from "@orpc/server";
 import type { OrpcContext } from "../../app-env.js";
+import { framedSummary } from "../../auth/fleet-scope.js";
 import { landsHereFor } from "../../auth/operator.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
@@ -87,6 +88,8 @@ export const refuseUnlessHome = (services: Pick<Services, "auth">, context: Call
 /** `GET /agents/home`: the caller's home conversation id, its card once a turn opened it, and where its work goes. */
 export const homeConversationOf = (services: Pick<Services, "auth" | "agents">, context: Caller): HomeConversation => {
     const conversationId = homeIdOf(services, context);
-    const agent = boardCard(services.agents, conversationId);
+    // Framed like every other door's card, so it carries its person's own read marker (auth/scope/read-markers.ts).
+    const card = boardCard(services.agents, conversationId);
+    const agent = card === undefined ? undefined : framedSummary(context.identity, card);
     return { conversationId, ...opt("agent", agent), lands: landsHereFor(services, context) ? "itself" : "asks" };
 };

@@ -3,7 +3,7 @@ import type { agentsContract } from "@intentic/sandbox-contract/contracts/agents
 import { type Implementer, ORPCError } from "@orpc/server";
 import type { z } from "zod";
 import type { OrpcContext } from "../../app-env.js";
-import { provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
+import { framedSummary, provenanceOf, refuseUnlessVisible } from "../../auth/fleet-scope.js";
 import type { Services } from "../../composition.js";
 import { opt } from "../../opt.js";
 import { MAX_REACTION_KINDS } from "../registry/agents-registry.js";
@@ -32,10 +32,12 @@ export const draftRoutes = (i: AgentsImplementer, services: Pick<Services, "agen
             }
             refuseUnlessVisible(context.identity, provenanceOf(entry));
             const summary = await services.agents.setUnsent(input.id, await reportedUnsent(services.drafts, input));
-            if (summary === undefined) {
+            // Framed like every other door's card: the caller's own read marker and notify answer, nobody else's.
+            const shown = summary === undefined ? undefined : framedSummary(context.identity, summary);
+            if (shown === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
             }
-            return summary;
+            return shown;
         }),
         drafts: i.drafts.handler(async ({ context }) => {
             const { drafts, revision, generation, reactions } = await services.drafts.list(draftOwnerOf(context));

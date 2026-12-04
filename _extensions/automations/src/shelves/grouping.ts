@@ -50,9 +50,16 @@ export const shelfOf = (automation: Pick<AutomationSummary, `group` | `chore` | 
     return { key: OTHER_KEY, label: words.other, kind: `other` };
 };
 
-// A last run that failed, on an automation still switched on: the one state on this page that wants somebody.
-export const isFailing = (automation: Pick<AutomationSummary, `enabled` | `runs`>): boolean =>
-    automation.enabled && automation.runs[0]?.outcome === `error`;
+// Switched off by the sandbox itself after a streak of failed runs (the daemon's quarantine, `quarantined`), rather than
+// by somebody's hand; it stays that way until somebody switches it back on, which ends the mark.
+export const switchedOffForFailing = (automation: Pick<AutomationSummary, `enabled` | `quarantined`>): boolean =>
+    !automation.enabled && automation.quarantined !== undefined;
+
+// The one state on this page that wants somebody: a last run that failed on an automation still switched on, or one the
+// sandbox switched off for failing. One switched off by hand is not failing, whatever its last run did: somebody chose
+// that. (2026-12-04: until then a switch-off by the sandbox dropped out of Errors too, so the one job it stopped vanished.)
+export const isFailing = (automation: Pick<AutomationSummary, `enabled` | `runs` | `quarantined`>): boolean =>
+    automation.enabled ? automation.runs[0]?.outcome === `error` : switchedOffForFailing(automation);
 
 // The order shelves are read in: alphabetical, so a shelf never moves when a run lands, with the remainder last. A shelf
 // named by a group outranks a role's label for how it is spelled, since somebody typed it.

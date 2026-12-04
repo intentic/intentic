@@ -2086,6 +2086,26 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "The queries the pane's terminal answers itself (2026-12-04). tmux answers some of what a program asks its\nterminal (cursor position, device attributes, colours) and forwards the raw query in the pane's bytes too, so a\nbrowser terminal answering it again would reach the program as typed input. Each is named as netd's probe of\nits tmux names it: `da1`, `da2`, `dsr:5`, `dsr:6`, `dsr:?6`, `decrqm:<mode>`, `decrqm:?<mode>`,\n`decrqss:<name>` and `osc:<code>` (4, 10, 11, 12), where `*` in place of a mode or name stands for every one.\nSent once on a tmux session's socket, after any `deflate` and before any pane bytes. A browser that never hears it\nanswers every query itself, which is what a connected computer's terminal (no tmux in front of its shell) and an\nolder netd need.",
+          "properties": {
+            "queries": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "answers",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "queries"
+          ],
+          "type": "object"
         }
       ],
       "title": "TerminalServerMessage"

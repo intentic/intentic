@@ -1,5 +1,5 @@
 import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
-import { gistOf, isFailing, type ShelfWords, shelfOf, shelvesOf } from "./grouping";
+import { gistOf, isFailing, type ShelfWords, shelfOf, shelvesOf, switchedOffForFailing } from "./grouping";
 
 const words: ShelfWords = {
     chores: `Code chores`,
@@ -66,6 +66,27 @@ test(`a shelf counts what is on and what is failing, where failing means switche
     );
     expect(shelf).toMatchObject({ on: 2, failing: 1 });
     expect(isFailing(automation(`x`, { enabled: false, runs: [failed] }))).toBe(false);
+});
+
+// The sandbox's own switch-off for failing still wants somebody, so it stays among the failing and on the shelf's count;
+// the owner's switch-off over the very same history does not.
+test(`an automation the sandbox switched off for failing counts as failing, and one switched off by hand does not`, () => {
+    const failed = { at: 1, outcome: `error` as const };
+    const quarantined = { at: 2, failures: 3 };
+    const byHand = automation(`by-hand`, { group: `Ops`, enabled: false, runs: [failed, failed, failed] });
+    const bySandbox = automation(`by-sandbox`, { group: `Ops`, enabled: false, runs: [failed, failed, failed], quarantined });
+    expect(isFailing(byHand)).toBe(false);
+    expect(isFailing(bySandbox)).toBe(true);
+    expect(switchedOffForFailing(byHand)).toBe(false);
+    expect(switchedOffForFailing(bySandbox)).toBe(true);
+    // Still off for failing after a run by hand went through: nothing runs it until it is switched back on.
+    expect(isFailing({ ...bySandbox, runs: [{ at: 3, outcome: `completed` }, failed] })).toBe(true);
+    // Switched back on, it is judged by its last run alone, as any running automation is.
+    expect(isFailing({ ...bySandbox, enabled: true, runs: [{ at: 3, outcome: `completed` }] })).toBe(false);
+    expect(switchedOffForFailing({ ...bySandbox, enabled: true })).toBe(false);
+
+    const [shelf] = shelvesOf([byHand, bySandbox, automation(`on-fine`, { group: `Ops` })], words);
+    expect(shelf).toMatchObject({ on: 1, failing: 1 });
 });
 
 test(`the gist is the note without the shelf it already sits on, else the prompt's first line`, () => {

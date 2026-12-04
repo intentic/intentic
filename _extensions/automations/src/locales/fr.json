@@ -330,7 +330,8 @@
         }
     },
     "extension": {
-        "automations": "Automatisations"
+        "automations": "Automatisations",
+        "switchedOff": "{count} désactivée après des échecs | {count} désactivées après des échecs"
     },
     "useCiDelivery": {
         "allPolled": "Les webhooks ne sont pas configurés, les pipelines sont donc interrogées à la place : ceci se déclenche en moins de {minutes} minutes plutôt qu'instantanément.",
@@ -446,7 +447,9 @@
         "allSettings": "Tous les réglages",
         "failedInARow": "A échoué {count} fois de suite | A échoué {count} fois de suite",
         "lastRunFailed": "La dernière exécution a échoué",
-        "openRun": "Ouvrir l'exécution"
+        "openRun": "Ouvrir l'exécution",
+        "switchBackOn": "Le sandbox ne l'exécute plus. Corrigez ce qui la fait échouer, puis réactivez-la.",
+        "switchedOff": "Désactivée après {count} échec de suite | Désactivée après {count} échecs de suite"
     },
     "runHistory": {
         "carriedOnCount": "{count} poursuivie | {count} poursuivies",

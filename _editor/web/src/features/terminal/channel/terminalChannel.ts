@@ -71,6 +71,7 @@ const ServerMessageSchema: z.ZodType<TerminalServerMessage> = z.discriminatedUni
     z.object({ type: z.literal(`exit`), code: z.number().int(), reason: z.string().optional() }),
     z.object({ type: z.literal(`grid`), cols: cells, rows: cells }),
     z.object({ type: z.literal(`deflate`) }),
+    z.object({ type: z.literal(`answers`), queries: z.array(z.string().max(64)).max(256) }),
 ]);
 
 const parse = (text: string): TerminalServerMessage | undefined => {

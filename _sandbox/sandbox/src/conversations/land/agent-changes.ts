@@ -1,14 +1,15 @@
 import { undefinedIfMissing } from "@intentic/base/errors";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AddedDependencies, GitChange, ScratchPath, WorkspaceModule } from "@intentic/sandbox-contract/schemas/git/git";
+import type { AddedDependencies, AgentChange, GitChange, ScratchPath, WorkspaceModule } from "@intentic/sandbox-contract/schemas/git/git";
 import type { AgentSpan } from "@intentic/sandbox-contract/schemas/agents";
 import { defaultGit, type GitRunner } from "@intentic/base/git";
 import { changesAgainstBase, changesBetweenRefs, feedHeadSha } from "../../git/changes/changes.js";
 import { materializedPaths, parseNumstatZ } from "../../git/changes/changes-porcelain.js";
 import { scratchOf, scratchScopeOf } from "../../git/changes/scratch.js";
 import { ignoredOutputsOf, ignoredSkipOf, NO_IGNORED_OUTPUTS, type IgnoredOutputs } from "../../git/changes/ignored-outputs.js";
-import { refAgainstRef, withCodeCounts, worktreeAgainstRef } from "../../git/changes/code-counts.js";
+import { refAgainstRef, type Sides, withCodeCounts, worktreeAgainstRef } from "../../git/changes/code-counts.js";
+import { revisionsOf } from "./review/review-revisions.js";
 import { readModules } from "../../workspace/deps/modules.js";
 import type { IsolatedAgent, RepoRecord } from "../registry/agents-store.js";
 import { isAncestor } from "../../git/agent-refs.js";
@@ -217,17 +218,34 @@ export const agentIgnoredOutputs = async (
     return ignoredOutputsOf(worktrees.worktreeDir(entry.id, composed.repo), worktrees.mainDir(composed.repo), skip, git);
 };
 
+// A review row: a change with the revision a reviewed mark is held against (review/review-revisions.ts).
+export type ReviewChange = GitChange & Pick<AgentChange, "revision">;
+
 // A repo's review: its rows, plus the scratch its live copy keeps out of every land.
 export interface AgentRepoReview {
-    readonly changes: GitChange[];
+    readonly changes: ReviewChange[];
     readonly scratch: ScratchPath[];
     // The new dependency names of the manifests among `rows`, read against the same anchor and tree as `changes`.
     // Asked, not carried: only the review wants it, and only of the rows still its own.
     readonly addedDependencies: (rows: readonly GitChange[]) => Promise<AddedDependencies[]>;
 }
 
-// Same cumulative rows as the review, each carrying the code-only +/- count from git/code-counts.ts.
-// Only the review pays for this; the fleet card sums git's own totals instead of walking every file's tokens.
+// The review's rows, each with its code-only +/- count and its revision, the two read side by side. `range` is the diff
+// the rows came from (revisionsOf).
+const reviewRows = async (dir: string, rows: GitChange[], sides: (change: GitChange) => Sides, range: readonly string[], git: GitRunner): Promise<ReviewChange[]> => {
+    const [counted, revisions] = await Promise.all([
+        withCodeCounts(dir, rows, sides),
+        // allow(silent-catch): rows without a revision are versioned by their counts, as an older daemon's are.
+        revisionsOf(dir, range, rows, git).catch((): string[] => []),
+    ]);
+    return counted.map((change, index) => {
+        const revision = revisions[index];
+        return revision === undefined ? change : { ...change, revision };
+    });
+};
+
+// Same cumulative rows as the review, each carrying the code-only +/- count from git/code-counts.ts and its revision.
+// Only the review pays for these; the fleet card sums git's own totals instead of walking every file's tokens.
 export const agentRepoReview = async (
     worktrees: AgentWorktrees,
     entry: IsolatedAgent,
@@ -239,13 +257,13 @@ export const agentRepoReview = async (
     if (!attached) {
         const tip = entry.placement.branch;
         return {
-            changes: await withCodeCounts(main, await changesBetweenRefs(main, from, tip, git), refAgainstRef(from, tip)),
+            changes: await reviewRows(main, await changesBetweenRefs(main, from, tip, git), refAgainstRef(from, tip), [from, tip], git),
             scratch,
             addedDependencies: (rows) => addedDependenciesOf(main, from, tip, rows, git),
         };
     }
     return {
-        changes: await withCodeCounts(dir, await changesAgainstBase(dir, from, scratch, git), worktreeAgainstRef(dir, from)),
+        changes: await reviewRows(dir, await changesAgainstBase(dir, from, scratch, git), worktreeAgainstRef(dir, from), [from], git),
         scratch,
         addedDependencies: (rows) => addedDependenciesOf(dir, from, undefined, rows, git),
     };

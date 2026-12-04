@@ -105,6 +105,30 @@ describe("framedEvent", () => {
         expect(framedEvent(guest, undefined, { ...changed, agents: [theirs] as never }, nowhere)).toEqual({ ...changed, agents: [] });
     });
 
+    // The registry builds one roster send for every listener (roster-sends.ts), carrying everyone's read markers; each
+    // connection's frame is where it becomes that reader's own (scope/read-markers.ts).
+    test("one roster send hands each reader their own read marker as `seenAt`, and nobody else's", () => {
+        const owner: ProvenCaller = { email: "own@example.com", tier: "owner", methods: ["google"] };
+        const max: ProvenCaller = { email: "max@example.com", tier: "writer", methods: ["google"] };
+        const card = { ...mine, seenAt: 400, seenBy: { "vic@example.com": 300, "dee@example.com": 350 }, seenBefore: 100 };
+        // SAFETY: framedEvent reads a card's provenance and its read markers, which is all this card carries.
+        const sent = { kind: "agentsChanged" as const, rev: 7, since: 6, agents: [card] as never };
+        // The read marker each reader's frame carries, and every read-marker key on it.
+        const shown = (caller: ProvenCaller | undefined) => {
+            const framed = framedEvent(caller, undefined, sent, nowhere);
+            const agents = framed?.kind === "agentsChanged" ? framed.agents : [];
+            return agents.map((agent) => ({ seenAt: agent.seenAt, keys: Object.keys(agent).filter((key) => key.startsWith("seen")) }));
+        };
+        expect(shown(owner)).toEqual([{ seenAt: 400, keys: ["seenAt"] }]);
+        expect(shown(undefined)).toEqual([{ seenAt: 400, keys: ["seenAt"] }]);
+        expect(shown(viewer)).toEqual([{ seenAt: 300, keys: ["seenAt"] }]);
+        expect(shown(guest)).toEqual([{ seenAt: 350, keys: ["seenAt"] }]);
+        // A member who never opened it since the markers split keeps the shared marker as the split found it.
+        expect(shown(max)).toEqual([{ seenAt: 100, keys: ["seenAt"] }]);
+        // The send itself is left whole for the next connection's frame.
+        expect(card.seenBy).toEqual({ "vic@example.com": 300, "dee@example.com": 350 });
+    });
+
     // A guest is fenced like anyone else and reads its own area, so its frames are cut to that fence rather than
     // dropped: dropping them would leave the tree it can open stale behind it.
     test("frames naming paths or repositories are cut to the fence, and kept whole for an unfenced tier", () => {

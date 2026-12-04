@@ -34,7 +34,7 @@ const { router } = await import("../../../../router/index");
 // Connected accounts module state; the card reads it to turn a session's account id into a name.
 const { providerAccounts } = await import("../../../../models/providers/providerAccounts");
 const { queryClient } = await import("../../../../lib/queryPersistence");
-const { setAgentViewed } = await import("../../../../models/fleet/board/reviewMarks");
+const { reviewFileVersion, setAgentViewed } = await import("../../../../models/fleet/board/reviewMarks");
 const { rpcKey } = await import("../../../../lib/queryKeys");
 const { showLiveMetrics } = await import("../../../../models/sandbox/liveMetrics");
 const NO_ACCOUNTS = providerAccounts.value;
@@ -263,13 +263,14 @@ it(`offers Land now without a separate review button for unread work`, () => {
 });
 
 it(`offers the same land press once every file is marked reviewed`, () => {
-    setAgentViewed(`a7`, [`root:a.ts`, `root:b.ts`], true);
+    const files = [`a.ts`, `b.ts`].map((path) => ({ key: JSON.stringify([`root`, path]), version: reviewFileVersion({ status: `modified`, additions: 10, deletions: 1 }) }));
+    setAgentViewed(`a7`, files, true);
     try {
         const el = mount(written());
         expect(buttonNamed(el, `View changes`)).toBeUndefined();
         expect(landButton(el)?.textContent?.trim()).toBe(`Land now`);
     } finally {
-        setAgentViewed(`a7`, [`root:a.ts`, `root:b.ts`], false);
+        setAgentViewed(`a7`, files, false);
     }
 });
 

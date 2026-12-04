@@ -279,6 +279,33 @@ async fn an_attach_replays_the_pane_then_streams_its_bytes_intact() {
     );
 }
 
+// tmux answers some of what a pane program asks its terminal and forwards the raw query in the pane's bytes as well, so
+// a socket names the queries its tmux answers before any pane byte, and the editor leaves exactly those to tmux.
+#[tokio::test]
+async fn a_socket_names_the_queries_its_tmux_answers_before_any_pane_byte() {
+    let server = Server::start("answers").await;
+    server.session("answers", 80, 24).await;
+    let (_harness, daemon) = started("term-answers", &server).await;
+    let mut socket = open(daemon, "plan=tmux&session=answers&cols=80&rows=24").await;
+    let first = read_until(&mut socket, |seen| {
+        !seen.texts.is_empty() || !seen.bytes.is_empty()
+    })
+    .await;
+    assert_eq!(first.text(), "", "pane bytes came before the answers");
+    let said: serde_json::Value = serde_json::from_str(&first.texts[0]).unwrap();
+    assert_eq!(said["type"], "answers", "{said}");
+    let queries: Vec<&str> = said["queries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|query| query.as_str().unwrap())
+        .collect();
+    // Every tmux answers device attributes and the cursor position; what else it answers depends on its release.
+    for query in ["da1", "dsr:6"] {
+        assert!(queries.contains(&query), "{queries:?}");
+    }
+}
+
 // A browser that can inflate asks with `deflate=1`: it hears so before any pane byte, and every binary message after is
 // one length-prefixed piece of a single deflate stream that unpacks, message by message, to the same bytes a raw socket
 // gets, in fewer bytes than those.

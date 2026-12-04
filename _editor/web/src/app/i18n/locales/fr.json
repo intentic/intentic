@@ -337,7 +337,11 @@
             "hideManifests": "Masquer",
             "pickFile": "Fichier modifié",
             "reviewedOption": "✓ {label} (examiné)",
-            "unmarkReviewed": "Ne plus marquer {label} comme examiné"
+            "unmarkReviewed": "Ne plus marquer {label} comme examiné",
+            "changedSinceReviewed": "Modifié depuis la relecture",
+            "clickToMarkAgain": "Cliquer pour marquer de nouveau",
+            "changedOption": "↻ {label} (modifié depuis la relecture)",
+            "markChangedReviewed": "{label} a changé depuis votre relecture : le marquer relu à nouveau"
         },
         "agentScratchReport": {
             "byproduct": "un journal, un vidage ou une sauvegarde",

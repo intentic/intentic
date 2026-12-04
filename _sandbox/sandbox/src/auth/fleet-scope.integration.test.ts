@@ -1,5 +1,6 @@
 import type { ContractRouterClient } from "@orpc/contract";
 import type { MemberTier } from "@intentic/sandbox-contract/schemas/shared";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { sandboxContract } from "@intentic/sandbox-contract";
 
 import { createApp } from "../app.js";
@@ -100,6 +101,43 @@ test("marking everything read, for a guest, marks only its own", async () => {
     await runAgentTurn(client, { prompt: "hi", conversationId: "d1", isolated: true, actsAs: "support" });
     const { agents } = await client.agents.seenAll();
     expect(agents.map((agent) => agent.id)).toEqual(["d1"]);
+});
+
+// Each person's unread badge is their own (scope/read-markers.ts): the routes stamp the caller's marker,
+// and every door that answers with a card hands each caller theirs.
+test("opening a conversation, or marking everything read, moves only the caller's own read marker", async () => {
+    const { client, actAs } = await seeded();
+    await runAgentTurn(client, { prompt: "hi", conversationId: "d1", isolated: true, actsAs: "support" });
+    const seenAt = async (email: string, role: MemberTier, id: string) => {
+        actAs(email, role);
+        return (await client.agents.get({ id })).seenAt;
+    };
+
+    actAs(`fay@example.com`, `collaborator`);
+    const fays = (await client.agents.seen({ id: "owners" })).seenAt;
+    expect(fays).toEqual(expect.any(Number));
+    expect(await seenAt(`ada@example.com`, `owner`, "owners")).toBeUndefined();
+
+    const adas = (await client.agents.seen({ id: "owners" })).seenAt;
+    expect(adas).toEqual(expect.any(Number));
+    expect(await seenAt(`gus@example.com`, `collaborator`, "owners")).toBeUndefined();
+
+    // Gus marks everything read: his whole board, and nobody else's.
+    // The roster's order is the registry's write order, which a write moves: read it by id.
+    const byId = (agents: readonly AgentSummary[]) => Object.fromEntries(agents.map((agent) => [agent.id, agent.seenAt]));
+    const gus = byId((await client.agents.seenAll()).agents);
+    expect(Object.keys(gus).toSorted()).toEqual(["d1", "owners"]);
+    expect(Object.values(gus)).toEqual([expect.any(Number), expect.any(Number)]);
+    expect(await seenAt(`fay@example.com`, `collaborator`, "owners")).toBe(fays);
+    expect(await seenAt(`ada@example.com`, `owner`, "owners")).toBe(adas);
+    expect(await seenAt(`ada@example.com`, `owner`, "d1")).toBeUndefined();
+    expect(byId((await client.agents.list()).agents)).toEqual({ owners: adas, d1: undefined });
+
+    // A guest's "everything" is its own conversation, and its read marker is its own too.
+    actAs(`dee@example.com`, `guest`, [`support`]);
+    expect((await client.agents.seenAll()).agents.map((agent) => [agent.id, agent.seenAt !== undefined])).toEqual([["d1", true]]);
+    expect(await seenAt(`ada@example.com`, `owner`, "d1")).toBeUndefined();
+    expect(await seenAt(`fay@example.com`, `collaborator`, "d1")).toBeUndefined();
 });
 
 // Every route that names a conversation by id applies the same visibility as `get`, whatever its role floor: a

@@ -446,6 +446,13 @@ export const AutomationSchema = z.object({
             "Which shelf of the Automations panel it is filed on, like 'Marketing' or 'Releases'. Automations naming the same group are listed together. Absent files it under its role, or with the code chores.",
         ),
     enabled: z.boolean().describe("Whether it fires at all."),
+    // (2026-12-04) The sandbox's own switch-off for failing (fire/run-fire.ts quarantineIfSpinning), ended by any switch back
+    // on (automations-store.ts switchedTo): it tells a job the sandbox stopped, which still wants somebody, from one switched
+    // off by hand. Runs alone cannot: a hand switch-off after a failure, or a lowered limit, reads the same.
+    quarantined: z
+        .object({ at: z.number().describe("When the sandbox switched it off, in milliseconds."), failures: z.number().int().positive().describe("How many runs in a row had failed.") })
+        .optional()
+        .describe("Set by the sandbox when it switched this automation off itself after that many failed runs in a row; absent on one switched off by hand. Cleared when it is switched back on. A value sent with a save is ignored."),
     // Stamped by the sandbox on its first save (automation-save.ts), whatever a request sends: who its notices are for.
     createdBy: z
         .string()

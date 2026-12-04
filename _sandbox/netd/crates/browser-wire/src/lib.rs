@@ -209,6 +209,17 @@ pub enum TerminalServerMessage {
     /// all of one socket's messages one deflate stream. Sent first, before any pane bytes; a browser that never sees it
     /// reads binary messages as the raw bytes they always were, which is what an older netd sends whatever was asked.
     Deflate,
+    /// The queries the pane's terminal answers itself (2026-12-04). tmux answers some of what a program asks its
+    /// terminal (cursor position, device attributes, colours) and forwards the raw query in the pane's bytes too, so a
+    /// browser terminal answering it again would reach the program as typed input. Each is named as netd's probe of
+    /// its tmux names it: `da1`, `da2`, `dsr:5`, `dsr:6`, `dsr:?6`, `decrqm:<mode>`, `decrqm:?<mode>`,
+    /// `decrqss:<name>` and `osc:<code>` (4, 10, 11, 12), where `*` in place of a mode or name stands for every one.
+    /// Sent once on a tmux session's socket, after any `deflate` and before any pane bytes. A browser that never hears it
+    /// answers every query itself, which is what a connected computer's terminal (no tmux in front of its shell) and an
+    /// older netd need.
+    Answers {
+        queries: Vec<String>,
+    },
 }
 
 /// Where a browser view socket opens, on a sandbox's address: a WebSocket that shows one of the sandbox's browser windows

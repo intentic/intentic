@@ -1,6 +1,6 @@
 import { type ArchivedConversation, liveThread, type ThreadSession, type ThreadSessionsStore } from "../sessions/thread-sessions.js";
 import type { AutomationsSlice } from "./automations-slice.js";
-import { announcingSaves, type AutomationRecord, type AutomationsStore } from "./automations-store.js";
+import { announcingSaves, type AutomationRecord, type AutomationsStore, switchedTo } from "./automations-store.js";
 
 // The automations slice as route suites stand it up (harness/route-services.testing.ts). Not part of the build.
 
@@ -12,9 +12,9 @@ export const memoryAutomationsStore = (initial: AutomationRecord[] = []): Automa
         get: async (id) => automations.find((automation) => automation.id === id),
         upsert: async (automation) => {
             const runs = automations.find((existing) => existing.id === automation.id)?.runs ?? [];
-            automations = [...automations.filter((existing) => existing.id !== automation.id), { ...automation, runs }];
+            automations = [...automations.filter((existing) => existing.id !== automation.id), { ...switchedTo(automation, automation.enabled), runs }];
         },
-        setEnabled: async (id, enabled) => {
+        setEnabled: async (id, enabled, quarantined) => {
             const existing = automations.find((automation) => automation.id === id);
             if (existing === undefined) {
                 return "missing";
@@ -22,7 +22,11 @@ export const memoryAutomationsStore = (initial: AutomationRecord[] = []): Automa
             if (existing.enabled === enabled) {
                 return "unchanged";
             }
-            existing.enabled = enabled;
+            const switched: AutomationRecord = { ...switchedTo(existing, enabled, quarantined), runs: existing.runs };
+            if (existing.watch !== undefined) {
+                switched.watch = existing.watch;
+            }
+            automations = automations.map((automation) => (automation.id === id ? switched : automation));
             return "changed";
         },
         remove: async (id) => {

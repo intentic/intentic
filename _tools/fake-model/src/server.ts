@@ -1,8 +1,10 @@
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { readBody, sendJson } from "@intentic/testing/http-fake";
+import { anthropicFrames, type AnthropicReply, anthropicRequest } from "./anthropic.js";
 import {
     assistantMessage,
+    customToolCall,
     execCommandCall,
     execScriptCall,
     functionCall,
@@ -28,9 +30,15 @@ export interface ScriptedStep {
     // Runs a shell command as codex exec's JS-input exec tool; against app-server this is a tool-router error.
     readonly execScript?: string;
     /** Call a named function tool with these arguments, then continue to the next step. */
-    readonly call?: { readonly name: string; readonly args: JsonValue };
+    // `namespace` names the group a Responses request offered the tool in (Codex's `mcp__server`); other surfaces ignore it.
+    readonly call?: { readonly name: string; readonly args: JsonValue; readonly namespace?: string };
+    // Call a freeform tool with raw text (Codex's `apply_patch`); the Responses surface's own, prose on the others.
+    readonly custom?: { readonly name: string; readonly input: string };
     /** Fail this request at the HTTP layer: how a rate limit, an auth refusal or an outage is scripted. */
     readonly failWith?: { readonly status: number; readonly body: JsonValue };
+    // Take the request and never answer it, the connection held open until the model closes: how a provider that went
+    // silent mid-request is scripted (a stall watchdog's case, or a turn stopped while it waits).
+    readonly hang?: true;
     /** Token counts for this step's `response.completed`. */
     readonly usage?: FakeUsage;
 }
@@ -103,7 +111,10 @@ const framesFor = (step: ScriptedStep, index: number, request: ResponsesRequest)
         return responseFrames(id, execScriptCall(callId, step.execScript), step.usage ?? {});
     }
     if (step.call !== undefined) {
-        return responseFrames(id, functionCall(callId, step.call.name, step.call.args), step.usage ?? {});
+        return responseFrames(id, functionCall(callId, step.call.name, step.call.args, step.call.namespace), step.usage ?? {});
+    }
+    if (step.custom !== undefined) {
+        return responseFrames(id, customToolCall(callId, step.custom.name, step.custom.input), step.usage ?? {});
     }
     return responseFrames(id, assistantMessage(`msg_${index + 1}`, step.text ?? "ok"), step.usage ?? {});
 };
@@ -151,41 +162,47 @@ const chatChunks = (step: ScriptedStep, index: number, request: ResponsesRequest
     ];
 };
 
-// Anthropic Messages reply for the Claude Code loop; a smaller surface than Responses since the SDK assembles the turn
-// itself.
-const anthropicFrames = (step: ScriptedStep, index: number): readonly SseFrame[] => {
-    const text = step.text ?? "ok";
-    return [
-        [
-            "message_start",
-            {
-                type: "message_start",
-                message: {
-                    id: `msg_${index + 1}`,
-                    type: "message",
-                    role: "assistant",
-                    model: "fake-claude",
-                    content: [],
-                    stop_reason: null,
-                    stop_sequence: null,
-                    usage: { input_tokens: step.usage?.inputTokens ?? 1, output_tokens: step.usage?.outputTokens ?? 1 },
-                },
-            },
-        ],
-        ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
-        ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } }],
-        ["content_block_stop", { type: "content_block_stop", index: 0 }],
-        [
-            "message_delta",
-            {
-                type: "message_delta",
-                delta: { stop_reason: "end_turn", stop_sequence: null },
-                usage: { output_tokens: step.usage?.outputTokens ?? 1 },
-            },
-        ],
-        ["message_stop", { type: "message_stop" }],
-    ];
+// The Claude Code CLI's own shell tool is `Bash`; any other call names its tool itself.
+const anthropicReply = (step: ScriptedStep): AnthropicReply => {
+    if (step.shell !== undefined) {
+        return { tool: { name: "Bash", input: { command: step.shell } } };
+    }
+    if (step.call !== undefined) {
+        return { tool: { name: step.call.name, input: step.call.args } };
+    }
+    return { text: step.text ?? "ok" };
 };
+
+// Chat Completions bodies are recorded in Responses shape: `messages` becomes `input` so the same readers (userMessages,
+// etc.) work on both dialects, and every other field (tools, reasoning_effort) is kept as it was sent.
+const chatRequest = (body: { readonly [key: string]: JsonValue }): ResponsesRequest => {
+    const { messages, ...rest } = body;
+    // SAFETY: a chat body's `messages` is a list of role/content records; content is read as text or as its JSON.
+    const said = (messages ?? []) as readonly { readonly role?: string; readonly content?: JsonValue }[];
+    return {
+        ...rest,
+        input: said.map((message) => ({
+            type: "message",
+            role: String(message.role),
+            content: [{ type: "input_text", text: typeof message.content === "string" ? message.content : JSON.stringify(message.content) }],
+        })),
+    };
+};
+
+// One wire surface: the path that selects it, how its body is recorded, and how a step is streamed back on it.
+interface Surface {
+    readonly read: (body: { readonly [key: string]: JsonValue }) => ResponsesRequest;
+    readonly send: (response: ServerResponse, step: ScriptedStep, index: number, request: ResponsesRequest) => void;
+}
+
+const SURFACES: readonly (readonly [string, Surface])[] = [
+    ["/responses", { read: (body) => ({ ...body, input: Array.isArray(body["input"]) ? body["input"] : [] }), send: (response, step, index, request) => sendSse(response, framesFor(step, index, request)) }],
+    ["/chat/completions", { read: chatRequest, send: (response, step, index, request) => sendChatSse(response, chatChunks(step, index, request)) }],
+    [
+        "/messages",
+        { read: anthropicRequest, send: (response, step, index) => sendSse(response, anthropicFrames(anthropicReply(step), index, step.usage ?? {})) },
+    ],
+];
 
 export const startFakeModel = async (options: FakeModelOptions = {}): Promise<FakeModel> => {
     const script = options.script ?? [];
@@ -200,9 +217,19 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
             const bearer = authorization?.startsWith("Bearer ") === true ? authorization.slice("Bearer ".length).trim() : undefined;
             const url = request.url ?? "";
 
-            if (url.includes("/responses")) {
-                bearers.push(bearer);
-                if (options.requireKey !== undefined && bearer !== options.requireKey) {
+            // Counting tokens is not a turn: a fixed answer, neither recorded nor charged a step of the script.
+            if (url.includes("/count_tokens")) {
+                sendJson(response, 200, { input_tokens: 1 });
+                return;
+            }
+
+            const surface = SURFACES.find(([path]) => url.includes(path))?.[1];
+            if (surface !== undefined) {
+                // Bearer for the OpenAI surfaces and an Anthropic auth token, x-api-key for an Anthropic API key.
+                const apiKey = request.headers["x-api-key"];
+                const key = bearer ?? (Array.isArray(apiKey) ? apiKey[0] : apiKey);
+                bearers.push(key);
+                if (options.requireKey !== undefined && key !== options.requireKey) {
                     sendJson(response, 401, { error: { message: "fake-model: wrong or missing bearer", type: "invalid_request_error" } });
                     return;
                 }
@@ -210,67 +237,23 @@ export const startFakeModel = async (options: FakeModelOptions = {}): Promise<Fa
                 // trace.
                 let parsed: ResponsesRequest;
                 try {
-                    parsed = JSON.parse(body) as ResponsesRequest;
+                    parsed = surface.read(JSON.parse(body) as { readonly [key: string]: JsonValue });
                 } catch {
-                    sendJson(response, 400, { error: { message: `fake-model could not parse a Responses body: ${body.slice(0, 200)}` } });
+                    sendJson(response, 400, { error: { message: `fake-model could not parse a request body: ${body.slice(0, 200)}` } });
                     return;
                 }
                 requests.push(parsed);
                 const index = answered;
                 answered += 1;
                 const step = options.respond?.(parsed) ?? stepFor(script, index);
+                if (step.hang === true) {
+                    return;
+                }
                 if (step.failWith !== undefined) {
                     sendJson(response, step.failWith.status, step.failWith.body);
                     return;
                 }
-                sendSse(response, framesFor(step, index, parsed));
-                return;
-            }
-
-            if (url.includes("/chat/completions")) {
-                bearers.push(bearer);
-                if (options.requireKey !== undefined && bearer !== options.requireKey) {
-                    sendJson(response, 401, { error: { message: "fake-model: wrong or missing bearer", type: "invalid_request_error" } });
-                    return;
-                }
-                // Synthesizes `input` from `messages` so the same readers (userMessages, etc.) work on both dialects.
-                const parsedChat = JSON.parse(body) as {
-                    messages?: readonly { role?: string; content?: unknown }[];
-                    model?: string;
-                    tools?: JsonValue;
-                };
-                requests.push({
-                    model: parsedChat.model,
-                    ...(parsedChat.tools === undefined ? {} : { tools: parsedChat.tools }),
-                    input: (parsedChat.messages ?? []).map((message) => ({
-                        type: "message",
-                        role: String(message.role),
-                        content: [
-                            { type: "input_text", text: typeof message.content === "string" ? message.content : JSON.stringify(message.content) },
-                        ],
-                    })),
-                } as ResponsesRequest);
-                const index = answered;
-                answered += 1;
-                const step = options.respond?.(requests.at(-1)!) ?? stepFor(script, index);
-                if (step.failWith !== undefined) {
-                    sendJson(response, step.failWith.status, step.failWith.body);
-                    return;
-                }
-                sendChatSse(response, chatChunks(step, index, requests.at(-1)!));
-                return;
-            }
-
-            if (url.includes("/messages")) {
-                bearers.push(bearer);
-                const index = answered;
-                answered += 1;
-                const step = stepFor(script, index);
-                if (step.failWith !== undefined) {
-                    sendJson(response, step.failWith.status, step.failWith.body);
-                    return;
-                }
-                sendSse(response, anthropicFrames(step, index));
+                surface.send(response, step, index, parsed);
                 return;
             }
 

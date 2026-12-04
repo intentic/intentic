@@ -17,6 +17,7 @@ import { type ChannelEvents, readsDeflate, socketChannel, type TerminalChannel }
 import { type TerminalAddress, type TerminalDoor, TerminalGone, type TerminalParams } from "../../models/terminal/terminalDoor";
 import { StreamSocket } from "../../client/transport/streamSocket";
 import { editKeyBytes, optionIsMeta } from "./terminalEditKeys";
+import { swallowAnsweredQueries } from "./terminalQueryReplies";
 import { registerFilePathLinks } from "./links/terminalFileLinks";
 import { registerUrlLinks } from "./links/terminalUrlLinks";
 import { applyTerminalGrid, requestTerminalGrid, resetTerminalGrid, type TerminalSizing } from "./terminalSizing";
@@ -63,6 +64,9 @@ export type TerminalSession = TerminalSizing & {
     down: boolean;
     // Whether the daemon was last told this viewport is out of sight (terminalPresence.ts); unset until first told.
     away?: boolean;
+    // The queries the current socket's tmux answers itself, which xterm must not answer again (terminalQueryReplies.ts);
+    // none until the socket names them, and none on one that never does.
+    answered: ReadonlySet<string>;
     // Where the socket dials; undefined is the sandbox's own terminal route.
     readonly door: TerminalDoor | undefined;
 };
@@ -180,6 +184,9 @@ const sessionSocket = (s: Omit<TerminalSession, "live">): LiveSocket<TerminalCli
                     if (message.type === `grid`) {
                         applyTerminalGrid(s, message);
                     }
+                    if (message.type === `answers`) {
+                        s.answered = new Set(message.queries);
+                    }
                     if (message.type === `exit`) {
                         ended();
                     }
@@ -200,6 +207,8 @@ const sessionSocket = (s: Omit<TerminalSession, "live">): LiveSocket<TerminalCli
         onOpen: () => {
             resetTerminalGrid(s);
             s.down = false;
+            // Whatever answers queries is this socket's to say, before its first pane byte.
+            s.answered = new Set();
             s.door?.opened?.((message) => live.send(message));
             // Messages are dropped until open; report the viewport now so a mid-handshake resize or hide is not lost.
             live.send(presenceReport(s));
@@ -447,11 +456,14 @@ export const createTerminalSession = (
         onExit,
         closing: false,
         down: false,
+        answered: new Set(),
         door,
     };
     // The same object, so the socket's handlers and every holder of the session see one state.
     const s: TerminalSession = Object.assign(state, { live: sessionSocket(state) });
     observeHost(s);
+    // tmux answers some queries itself and forwards them too; xterm leaves those to it.
+    swallowAnsweredQueries(term, () => s.answered);
     // Wires input/resize to the pane once; send() always targets the current channel, so this survives reconnects.
     if (!readOnly) {
         term.onData((data) => send(s, { type: `input`, data }));

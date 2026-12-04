@@ -318,6 +318,36 @@ const DEPENDENCY_BASELINE = {
     "requirements.txt": "Flask==3.0\n",
 };
 
+// What a reader's "reviewed" mark is held against: a reword that keeps the line counts is still a new version of that
+// row, and of no other, both while the copy is live and once the turn's capture has committed it.
+test("the review's revision moves when the agent rewords a line it already changed, and only on that row", async () => {
+    const { worktrees, conversation } = await setup();
+    const entry = isolatedAgent(conversation.repos);
+    const composed = entry.placement.repos[0];
+    if (composed === undefined) {
+        throw new Error("no repo in the composition");
+    }
+    const rows = async () => new Map((await agentRepoReview(worktrees, entry, composed)).changes.map((change) => [change.path, change]));
+    await writeFile(join(conversation.cwd, "app.ts"), edited(1));
+    await writeFile(join(conversation.cwd, "other.ts"), edited(2));
+    const reviewed = await rows();
+
+    await writeFile(join(conversation.cwd, "app.ts"), edited(1).replace("EDITED", "REWORDED"));
+    const reworded = await rows();
+
+    expect(reworded.get("app.ts")).toMatchObject({ additions: 1, deletions: 1 });
+    expect(reworded.get("app.ts")?.revision).toEqual(expect.any(String));
+    expect(reworded.get("app.ts")?.additions).toBe(reviewed.get("app.ts")?.additions);
+    expect(reworded.get("app.ts")?.revision).not.toBe(reviewed.get("app.ts")?.revision);
+    expect(reworded.get("other.ts")?.revision).toBe(reviewed.get("other.ts")?.revision);
+
+    await sh(conversation.cwd, "add", "-A");
+    await commit(conversation.cwd, "capture");
+    const captured = await rows();
+    expect(captured.get("app.ts")?.revision).toBe(reworded.get("app.ts")?.revision);
+    expect(captured.get("other.ts")?.revision).toBe(reviewed.get("other.ts")?.revision);
+});
+
 // The rows and the dependency reading of the one repo, as the review route asks for them.
 const addedIn = async (worktrees: AgentWorktrees, entry: ReturnType<typeof isolatedAgent>): Promise<AddedDependencies[]> => {
     const composed = entry.placement.repos[0];

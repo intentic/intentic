@@ -133,7 +133,10 @@ const describe = ({ placement, identity, profile, social, sessionId, archivedAt,
     // Every person's answer rides out of the registry; auth/fleet-scope.ts framedSummary leaves each reader only their own.
     ...opt("participants", social.participants?.length === 0 ? undefined : social.participants),
     ...opt("notify", social.notify?.length === 0 ? undefined : social.notify),
+    // Every reader's marker rides out of the registry too; framedSummary leaves each caller only their own, in `seenAt`.
     ...opt("seenAt", social.seenAt),
+    ...opt("seenBy", social.seenBy),
+    ...opt("seenBefore", social.seenBefore),
     ...opt("unsentAt", social.unsentAt),
     ...opt("archivedAt", archivedAt),
 });

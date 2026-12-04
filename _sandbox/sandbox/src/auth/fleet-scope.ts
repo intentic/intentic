@@ -9,6 +9,7 @@ import type { Caller } from "./auth.js";
 import { readerView, type SealHold, sealedCard, sealedFrom, readVia } from "./seal-scope.js";
 import { homeConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { supervisorOf } from "./principal.js";
+import { type MarkedSummary, ownSeen } from "./scope/read-markers.js";
 
 // What a caller may see of the fleet, on two independent narrowings. A GUEST sees the conversations they own or
 // started and nothing else. A FENCED member — anyone granted areas of the workspace — sees only conversations whose
@@ -91,12 +92,16 @@ export const listedTo = (caller: Caller | undefined, agent: Provenance): boolean
 // narrowing the sandbox's owner and Full access are held to as well, and a program reads past none.
 export const visibleTo = (caller: Caller | undefined, agent: Provenance): boolean => listedTo(caller, agent) && !sealedFrom(caller, agent.seal);
 
-/** A summary as this caller is shown it: whole for a reader, a sealed card for anyone else it is listed to, else nothing. */
-export const framedSummary = (caller: Caller | undefined, summary: AgentSummary, now: number = Date.now()): AgentSummary | undefined => {
+/**
+ * A summary as this caller is shown it: whole for a reader, a sealed card for anyone else it is listed to, else nothing.
+ * Either way with their own read marker as its `seenAt` and nobody else's (scope/read-markers.ts): the
+ * roster's pushes are built once for every listener, and this is where each one becomes a reader's.
+ */
+export const framedSummary = (caller: Caller | undefined, summary: MarkedSummary, now: number = Date.now()): AgentSummary | undefined => {
     if (!listedTo(caller, summary)) {
         return undefined;
     }
-    const own = ownNotify(caller, summary);
+    const own = ownNotify(caller, ownSeen(caller, summary));
     if (own.seal === undefined) {
         return own;
     }

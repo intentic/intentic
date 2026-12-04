@@ -53,6 +53,32 @@ test("setEnabled changes only the switch on the current record", async () => {
     expect(await store.setEnabled("support", false)).toBe("unchanged");
 });
 
+// The sandbox's own switch-off for failing (run-fire.ts quarantineIfSpinning) is kept with its reason, which is what keeps
+// it among the failing; a switch-on by any door ends it, and a switch that moved nothing writes nothing.
+test("a switch-off for failing keeps its mark until the automation is switched on, by the switch or by a save", async () => {
+    const { store } = tempStore();
+    const mark = { at: 5, failures: 3 };
+    await store.upsert(automationConfig("nightly"));
+    expect(await store.setEnabled("nightly", false, mark)).toBe("changed");
+    expect((await store.get("nightly"))?.quarantined).toEqual(mark);
+    // Already off: neither moved nor re-marked.
+    expect(await store.setEnabled("nightly", false, { at: 9, failures: 4 })).toBe("unchanged");
+    expect((await store.get("nightly"))?.quarantined).toEqual(mark);
+    // An edit that leaves it off keeps the mark it carries.
+    await store.upsert({ ...automationConfig("nightly", { prompt: "fixed" }), enabled: false, quarantined: mark });
+    expect((await store.get("nightly"))?.quarantined).toEqual(mark);
+
+    expect(await store.setEnabled("nightly", true)).toBe("changed");
+    expect(Object.keys((await store.get("nightly")) ?? {})).not.toContain("quarantined");
+
+    // A save switching it on drops a mark it still carried, and a switch-off by hand never leaves one.
+    await store.setEnabled("nightly", false, mark);
+    await store.upsert({ ...automationConfig("nightly"), quarantined: mark });
+    expect(Object.keys((await store.get("nightly")) ?? {})).not.toContain("quarantined");
+    expect(await store.setEnabled("nightly", false)).toBe("changed");
+    expect(Object.keys((await store.get("nightly")) ?? {})).not.toContain("quarantined");
+});
+
 test("recordRun prepends newest-first, caps the history, and drops runs for removed automations", async () => {
     const { store } = tempStore();
     await store.upsert(automationConfig("inbox"));

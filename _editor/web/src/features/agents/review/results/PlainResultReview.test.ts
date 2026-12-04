@@ -7,6 +7,7 @@ import { type App, computed, createApp, h, nextTick } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import type { LandResult } from "@intentic/sandbox-contract/schemas/agents";
 import type { AgentReviewFile, useAgentChanges } from "../useAgentChanges";
+import { reviewFileVersion } from "../../../../models/fleet/board/reviewMarks";
 
 // The conversation's recorded documents as the daemon lists them (agents.documents), and its results' bytes
 // (resultFiles.ts), so nothing here reaches a daemon.
@@ -22,13 +23,10 @@ type Changes = Pick<ReturnType<typeof useAgentChanges>, `count` | `files` | `err
 // The slice of the review state the plain review reads: the changed files by name, their count, and what went wrong.
 const changesOf = (paths: readonly string[]): Changes => {
     const files = computed<readonly AgentReviewFile[]>(() =>
-        paths.map((path) => ({
-            repo: `root`,
-            key: JSON.stringify([`root`, path]),
-            label: path,
-            blocked: undefined,
-            change: { path, status: `modified`, additions: 4, deletions: 2, landed: false },
-        })),
+        paths.map((path) => {
+            const change = { path, status: `modified` as const, additions: 4, deletions: 2, landed: false };
+            return { repo: `root`, key: JSON.stringify([`root`, path]), label: path, version: reviewFileVersion(change), blocked: undefined, change };
+        }),
     );
     return {
         files,

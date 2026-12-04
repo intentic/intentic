@@ -11,6 +11,7 @@ Landing is all-or-nothing by default: if some of it no longer applies, I want to
 - [ ] Opening an agent that has written files shows a list of its changed files with the diff of the selected one beside it
 - [ ] Each row shows the file's path and how much it changed, and files are grouped by repository when the agent touched more than one
 - [ ] A file can be marked as reviewed, and the panel shows how many of the total have been
+- [ ] A reviewed file stays marked while I come and go, until the agent changes that file again: then it is unmarked and says it changed since I reviewed it, and the other files keep their marks
 - [ ] Moving to the next and previous file works without leaving the review
 - [ ] Landing applies the agent's changes to the main workspace, and the workspace's own file tree then shows them
 - [ ] When part of the change cannot apply, the panel names the files that refused and the reason, and the workspace is left unchanged

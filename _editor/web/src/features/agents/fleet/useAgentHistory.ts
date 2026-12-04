@@ -3,6 +3,7 @@ import { computed, type Ref } from "vue";
 import { rpcQuery } from "../../../client/sandbox/rpcQuery";
 import { useSandboxQuery } from "../../../client/sandbox/useSandboxQuery";
 import type { AgentReviewFile } from "../review/useAgentChanges";
+import { reviewFileVersion } from "../../../models/fleet/board/reviewMarks";
 
 // The other half of the review: what this conversation wrote that's already in your own history, and which commits hold
 // it. The review only lists what still differs from main, so committing an agent's work retires its rows, leaving the
@@ -42,6 +43,7 @@ export function useAgentHistory(agentId: Ref<string>, enabled: Ref<boolean>, at?
                     change: { ...change, landed: true },
                     key: JSON.stringify([group.repo, change.path]),
                     label: group.repo === `root` ? change.path : `${group.repo}/${change.path}`,
+                    version: reviewFileVersion(change),
                     // A committed file can't be blocking a land: a land is refused over the working tree, and this one
                     // is no longer in it.
                     blocked: undefined,

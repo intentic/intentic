@@ -26,7 +26,7 @@
         ]
     },
     "contributes": {
-        "views": [{ "id": "automations", "label": "Automations", "surface": "rail" }],
+        "views": [{ "id": "automations", "label": "Automations", "surface": "rail", "badge": true }],
         "automationTemplates": [
             {
                 "id": "page-changes",

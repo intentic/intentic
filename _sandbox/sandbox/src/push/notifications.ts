@@ -195,6 +195,16 @@ export const automationExpired = (
     tag: `automation-${automation.id}`,
 });
 
+// An automation the sandbox switched off itself after a streak of failed runs (run-fire.ts quarantineIfSpinning): which
+// one, by the name its row shows, how many times it failed, and the last thing it failed with, since a chore that stops
+// without a word reads exactly like one still running. Sent once, by the call that switched it off.
+export const automationQuarantined = (automationId: string, failures: number, lastError: string | undefined): PushNotification => ({
+    title: summarize(`Automation ${automationId} switched off`, 60),
+    body: `It failed ${failures} times in a row.${lastError === undefined || lastError.trim() === "" ? "" : ` Last error: ${summarize(lastError, 120)}`}`,
+    url: AUTOMATIONS_URL,
+    tag: `automation-${automationId}`,
+});
+
 // Withdrawals: an ask that stopped waiting is replaced under its own tag (PushSender.withdraw), only on the devices its
 // persistent notification reached. A replacement that shows something rather than a silent close, since browsers
 // penalise a push that displays nothing; it carries no detail of the ask, which the lock screen already showed.

@@ -78,10 +78,17 @@ test("a call off the turn's tool list is refused under the name the list is writ
 });
 
 test("a shell line's secret reference is resolved before it runs, the rules having read the reference", async () => {
-    const { ask } = attached(request({ tools: { secrets } }));
+    // The safety judge is asked about the line as written, reference and all; a gate with judging on and no verdict asks.
+    const judged: string[] = [];
+    const judge: TurnHooks["judge"] = async (program) => {
+        judged.push(program);
+        return { decision: "allow", sentence: "Sends one request with the key." };
+    };
+    const { ask } = attached(request({ tools: { secrets }, hooks: { judge } }));
     expect(await ask("/tool-call", { tool: "bash", input: { command: "curl -H {{secret:STRIPE_KEY}} x", timeout: 30 } })).toEqual({
         input: { command: `curl -H ${VALUE} x`, timeout: 30 },
     });
+    expect(judged).toEqual(["curl -H {{secret:STRIPE_KEY}} x"]);
     const unknown = await ask("/tool-call", { tool: "bash", input: { command: "echo {{secret:NOPE}}" } });
     expect(unknown["block"]).toBe(true);
 });

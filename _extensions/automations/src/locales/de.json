@@ -330,7 +330,8 @@
         }
     },
     "extension": {
-        "automations": "Automationen"
+        "automations": "Automationen",
+        "switchedOff": "{count} nach Fehlschlägen abgeschaltet | {count} nach Fehlschlägen abgeschaltet"
     },
     "useCiDelivery": {
         "allPolled": "Webhooks sind nicht eingerichtet, daher werden Pipelines stattdessen abgefragt: Das löst innerhalb von {minutes} Minuten aus statt sofort.",
@@ -446,7 +447,9 @@
         "allSettings": "Alle Einstellungen",
         "failedInARow": "{count}-mal hintereinander fehlgeschlagen | {count}-mal hintereinander fehlgeschlagen",
         "lastRunFailed": "Letzter Lauf fehlgeschlagen",
-        "openRun": "Lauf öffnen"
+        "openRun": "Lauf öffnen",
+        "switchBackOn": "Die Sandbox führt sie nicht mehr aus. Beheben Sie, woran sie scheitert, und schalten Sie sie dann wieder ein.",
+        "switchedOff": "Abgeschaltet, nachdem sie {count}-mal hintereinander fehlgeschlagen ist | Abgeschaltet, nachdem sie {count}-mal hintereinander fehlgeschlagen ist"
     },
     "runHistory": {
         "carriedOnCount": "{count} fortgesetzt | {count} fortgesetzt",

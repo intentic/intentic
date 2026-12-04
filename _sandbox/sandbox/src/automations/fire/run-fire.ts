@@ -8,7 +8,7 @@ import { admissionFloorOf, sessionStart } from "../../guard/actions.js";
 import { wakeSourceFor } from "./wake-source.js";
 import { guard } from "../../guard/guard.js";
 import { wrapOutsideContent } from "@intentic/base/outside-text";
-import { automationPending, turnFinished } from "../../push/notifications.js";
+import { automationPending, automationQuarantined, turnFinished } from "../../push/notifications.js";
 import { pinnedRunModel } from "../../agent/models/run-role-model.js";
 import { sessionFor } from "../../conversations/registry/routing.js";
 import { type AutomationRecord, consecutiveFailures } from "../automations-store.js";
@@ -56,8 +56,12 @@ const PAYLOAD_HEADING: Record<Trigger["kind"], string> = {
 const STREAM_NOTE =
     "Your reply is delivered to the user live as you type it: just answer normally in plain text. Do NOT send it yourself with any tool (no curl/API post of your reply); use provider send tools only to act elsewhere (react, or post to a different channel).";
 
-// Disables, not deletes, an automation after `automationFailureLimit` consecutive failures; re-enabling reuses the
-// `enabled` toggle. Returns undefined when the guard is off, the streak is short, or the automation changed.
+// Disables, not deletes, an automation after `automationFailureLimit` consecutive failures, marked as the sandbox's own
+// switch-off (Automation.quarantined) so it stays among the failing until somebody switches it back on, which ends the
+// mark. Whoever made it hears it once, from the call that moved the switch, so two fires failing together tell nobody
+// twice; this moment is told even for a chore whose every failed run is not (notifyWakeSettled), since a job that stops
+// without a word reads as one still running. `notifyIfAway`, as a wake's notice is: at a screen, the Automations tile
+// badges it. Returns undefined when the guard is off, the streak is short, or the automation changed.
 const quarantineIfSpinning = async (services: Services, id: string): Promise<string | undefined> => {
     const { automationFailureLimit } = await services.sandboxSettings.get();
     if (automationFailureLimit <= 0) {
@@ -71,9 +75,13 @@ const quarantineIfSpinning = async (services: Services, id: string): Promise<str
     if (failures < automationFailureLimit) {
         return undefined;
     }
-    const { runs: _runs, ...automation } = record;
-    await services.automations.upsert({ ...automation, enabled: false });
+    if ((await services.automations.setEnabled(id, false, { at: Date.now(), failures })) !== "changed") {
+        return undefined;
+    }
     services.logger.warn({ automation: id, failures }, "automation disabled after consecutive failures");
+    const lastError = record.runs.find((run) => run.outcome === "error")?.detail;
+    const to = automationAudience((entry) => services.agents.entry(entry), record.createdBy);
+    void services.pushSender.notifyIfAway(automationQuarantined(id, failures, lastError), to);
     return `Disabled after ${failures} consecutive failed runs (automationFailureLimit is ${automationFailureLimit}). Fix the cause and re-enable it.`;
 };
 

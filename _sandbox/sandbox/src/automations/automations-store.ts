@@ -190,8 +190,9 @@ export interface AutomationsStore {
     // Upsert by id (re-adding the same id edits its config); an edit keeps the existing run history.
     readonly upsert: (automation: Automation) => Promise<void>;
     // Atomically change one switch on the current record. `missing` when there is no such id, `unchanged` when it already
-    // stood that way: a caller that tells somebody about the switch tells them only when this call moved it.
-    readonly setEnabled: (id: string, enabled: boolean) => Promise<SwitchOutcome>;
+    // stood that way: a caller that tells somebody about the switch tells them only when this call moved it. A switch-off
+    // the sandbox made itself for failing says so with `quarantined`, kept until the next switch-on (`switchedTo`).
+    readonly setEnabled: (id: string, enabled: boolean, quarantined?: Quarantine) => Promise<SwitchOutcome>;
     // True when an automation of that id existed and was removed.
     readonly remove: (id: string) => Promise<boolean>;
     // Prepend a run (newest first), capped at RUNS_KEPT. A run for a just-removed automation is dropped.
@@ -219,8 +220,8 @@ export const announcingSaves = (store: Omit<AutomationsStore, "onSaved">): Autom
             await store.upsert(automation);
             saved();
         },
-        setEnabled: async (id, enabled) => {
-            const outcome = await store.setEnabled(id, enabled);
+        setEnabled: async (id, enabled, quarantined) => {
+            const outcome = await store.setEnabled(id, enabled, quarantined);
             if (outcome === "changed") {
                 saved();
             }
@@ -236,6 +237,16 @@ export const announcingSaves = (store: Omit<AutomationsStore, "onSaved">): Autom
 };
 
 export type SwitchOutcome = "missing" | "unchanged" | "changed";
+
+export type Quarantine = NonNullable<Automation["quarantined"]>;
+
+// The record as it is kept with its switch at `enabled`. Switched on, it carries no quarantine mark, whoever switched it
+// back and by whichever door (the switch, a save): the mark means "the sandbox stopped this", which a switch-on ends.
+// Switched off, it keeps the mark given, else the one it had.
+export const switchedTo = (automation: Automation, enabled: boolean, quarantined = automation.quarantined): Automation => {
+    const { quarantined: _mark, ...rest } = automation;
+    return enabled || quarantined === undefined ? { ...rest, enabled } : { ...rest, enabled, quarantined };
+};
 
 const sha256 = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -296,7 +307,7 @@ const automationFiles = (path: string, runsPath: string, watchPath: string): Omi
             let existed = false;
             await file.update((automations) => {
                 existed = automations.some((record) => record.id === automation.id);
-                return [...automations.filter((record) => record.id !== automation.id), automation];
+                return [...automations.filter((record) => record.id !== automation.id), switchedTo(automation, automation.enabled)];
             });
             // A new automation starts with no history even if its id was used before; this only fires in the gap
             // `remove` can't close, a run recorded against an id mid-removal.
@@ -313,7 +324,7 @@ const automationFiles = (path: string, runsPath: string, watchPath: string): Omi
                 await dropWatch(automation.id);
             }
         },
-        setEnabled: async (id, enabled) => {
+        setEnabled: async (id, enabled, quarantined) => {
             let outcome: SwitchOutcome = "missing";
             await file.update((automations) => {
                 const existing = automations.find((automation) => automation.id === id);
@@ -325,7 +336,7 @@ const automationFiles = (path: string, runsPath: string, watchPath: string): Omi
                     return automations;
                 }
                 outcome = "changed";
-                return automations.map((automation) => (automation.id === id ? { ...automation, enabled } : automation));
+                return automations.map((automation) => (automation.id === id ? switchedTo(automation, enabled, quarantined) : automation));
             });
             return outcome;
         },

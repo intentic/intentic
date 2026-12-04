@@ -337,7 +337,11 @@
             "hideManifests": "Ausblenden",
             "pickFile": "Geänderte Datei",
             "reviewedOption": "✓ {label} (geprüft)",
-            "unmarkReviewed": "{label} nicht mehr als geprüft markieren"
+            "unmarkReviewed": "{label} nicht mehr als geprüft markieren",
+            "changedSinceReviewed": "Seit Prüfung geändert",
+            "clickToMarkAgain": "Klicken zum erneuten Markieren",
+            "changedOption": "↻ {label} (seit Prüfung geändert)",
+            "markChangedReviewed": "{label} wurde seit Ihrer Prüfung geändert: erneut als geprüft markieren"
         },
         "agentScratchReport": {
             "byproduct": "ein Log, ein Dump oder eine Sicherung",

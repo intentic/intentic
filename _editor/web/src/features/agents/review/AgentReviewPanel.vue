@@ -52,6 +52,7 @@ import ReviewFileSwitcher from "./ReviewFileSwitcher.vue";
 import ReviewTotals from "./ReviewTotals.vue";
 import ReviewNotes from "./notes/ReviewNotes.vue";
 import { groupCountLabel, groupPassOn, rowAfterGroup, viewedIn } from "./reviewGroupPass";
+import { changedAmong, viewedAmong } from "../../../models/fleet/board/reviewMarks";
 import { basename } from "@intentic/ui/path";
 import { useT } from "@intentic/ui/i18n";
 import { commandShortcut } from "../../../workbench/commands/useCommands";
@@ -79,6 +80,13 @@ const reviewedTip = (keys?: string): Tip => ({
     tone: `success`,
     keys,
     note: t(`agents.agentReviewPanel.clickToUnmark`),
+});
+// A file reviewed at an earlier version of its diff: the agent changed it since, and the tick asks for it again.
+const changedTip = (keys?: string): Tip => ({
+    title: t(`agents.agentReviewPanel.changedSinceReviewed`),
+    tone: `warning`,
+    keys,
+    note: t(`agents.agentReviewPanel.clickToMarkAgain`),
 });
 // A key the reader unbound leaves its row out rather than showing an empty cap.
 const shortcutRow = (label: string, keys: string | undefined): Tip[`rows`] => (keys === undefined ? undefined : [{ label, value: keys }]);
@@ -279,7 +287,11 @@ interface GroupStats {
 const codeSumOf = (files: readonly AgentReviewFile[]): LineStat => sumCode(files.map((file) => file.change));
 // What the header's totals track: every filter but `history` narrows the review; `history` swaps in other work.
 const bodyFiles = computed<readonly AgentReviewFile[]>(() => (filter.value === `history` ? history.files.value : changes.files.value));
-const bodyViewed = computed(() => bodyFiles.value.filter((file) => changes.viewed.value.has(file.key)).length);
+// Over every row the list, the switcher and the open file are drawn from, history's too: which are reviewed as they read
+// now, and which the agent changed after they were reviewed (reviewMarks).
+const viewed = computed(() => viewedAmong(changes.marks.value, bodyFiles.value));
+const changedSince = computed(() => changedAmong(changes.marks.value, bodyFiles.value));
+const bodyViewed = computed(() => viewed.value.size);
 const statsOf = (files: readonly AgentReviewFile[]): GroupStats => ({
     additions: files.reduce((total, file) => total + (file.change.additions ?? 0), 0),
     deletions: files.reduce((total, file) => total + (file.change.deletions ?? 0), 0),
@@ -446,26 +458,24 @@ const move = (delta: number): void => {
 };
 
 // The viewed pass.
-const isViewed = (file: AgentReviewFile): boolean => changes.viewed.value.has(file.key);
-const toggleViewed = (file: AgentReviewFile): void => changes.setViewed([file.key], !isViewed(file));
+const isViewed = (file: AgentReviewFile): boolean => viewed.value.has(file.key);
+const isChanged = (file: AgentReviewFile): boolean => changedSince.value.has(file.key);
+// On a file changed since it was reviewed, marks this version of it.
+const toggleViewed = (file: AgentReviewFile): void => changes.setViewed([file], !isViewed(file));
 // The scanning loop: tick this file and drop onto the next, one key per file.
 const viewAndAdvance = (): void => {
     const file = selected.value;
     if (file !== undefined) {
-        changes.setViewed([file.key], true);
+        changes.setViewed([file], true);
         move(1);
     }
 };
 
 // Same tick at a heading's scope (rules in reviewGroupPass); this panel supplies the scope: filtered rows (so
 // Code can't tick a package's tests) and grouped (module, not whole repo, when grouping is on).
-const groupProgress = (rows: readonly AgentReviewFile[]): number => viewedIn(rows, changes.viewed.value);
-const groupLabel = (rows: readonly AgentReviewFile[]): string => groupCountLabel(rows, changes.viewed.value);
-const toggleGroupViewed = (rows: readonly AgentReviewFile[]): void =>
-    changes.setViewed(
-        rows.map((file) => file.key),
-        groupPassOn(rows, changes.viewed.value),
-    );
+const groupProgress = (rows: readonly AgentReviewFile[]): number => viewedIn(rows, viewed.value);
+const groupLabel = (rows: readonly AgentReviewFile[]): string => groupCountLabel(rows, viewed.value);
+const toggleGroupViewed = (rows: readonly AgentReviewFile[]): void => changes.setViewed(rows, groupPassOn(rows, viewed.value));
 
 // Innermost group holding the selection: the module bucket when grouped, else the repo's one bucket.
 const selectedGroup = computed<readonly AgentReviewFile[]>(() => {
@@ -486,10 +496,7 @@ const viewGroupAndAdvance = (): void => {
         return;
     }
     // Always on, unlike the heading's click: this key must never un-accept an already-finished group.
-    changes.setViewed(
-        rows.map((file) => file.key),
-        true,
-    );
+    changes.setViewed(rows, true);
     const next = rowAfterGroup(visibleRows.value, rows);
     if (next !== undefined) {
         select(next);
@@ -510,7 +517,11 @@ const switcherRows = computed<readonly AgentReviewFile[]>(() => groups.value.fla
 const markLabel = (file: AgentReviewFile): string =>
     isViewed(file)
         ? t(`agents.agentReviewPanel.unmarkReviewed`, { label: file.label })
-        : t(`agents.agentReviewPanel.markReviewed2`, { label: file.label });
+        : isChanged(file)
+          ? t(`agents.agentReviewPanel.markChangedReviewed`, { label: file.label })
+          : t(`agents.agentReviewPanel.markReviewed2`, { label: file.label });
+// The tick's glyph: reviewed, changed since it was reviewed, or not yet.
+const tickIcon = (file: AgentReviewFile): `check-square` | `refresh` | `check` => (isViewed(file) ? `check-square` : isChanged(file) ? `refresh` : `check`);
 
 // The diff.
 // Shares its cache key with the background loader (AGENT_FILE_DIFF_OPTIONS), so a warmed row paints without a
@@ -797,14 +808,18 @@ const seamWidth = computed<number>({
                                                         { size: mobile ? `lg` : `sm` },
                                                         isViewed(file)
                                                             ? `text-success`
-                                                            : `opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100 max-md:opacity-100`,
+                                                            : isChanged(file)
+                                                              ? `text-warning`
+                                                              : `opacity-0 focus-visible:opacity-100 group-hover/file:opacity-100 max-md:opacity-100`,
                                                     )
                                                 "
                                                 @click="toggleViewed(file)"
-                                                v-tooltip.right="isViewed(file) ? reviewedTip() : t(`agents.agentReviewPanel.markReviewed`)"
+                                                v-tooltip.right="
+                                                    isViewed(file) ? reviewedTip() : isChanged(file) ? changedTip() : t(`agents.agentReviewPanel.markReviewed`)
+                                                "
                                                 :aria-label="markLabel(file)"
                                             >
-                                                <Icon :name="isViewed(file) ? 'check-square' : 'check'" class="text-2xs" />
+                                                <Icon :name="tickIcon(file)" class="text-2xs" />
                                             </button>
                                         </div>
                                     </template>
@@ -838,7 +853,8 @@ const seamWidth = computed<number>({
                         :filters="filterOptions"
                         :rows="switcherRows"
                         :selected="selectedKey"
-                        :viewed="changes.viewed.value"
+                        :viewed="viewed"
+                        :changed="changedSince"
                         @pick="select"
                     >
                         <ReviewTotals :code="reviewCode" :additions="bodyAdditions" :deletions="bodyDeletions" :viewed="bodyViewed" :total="bodyFiles.length" />
@@ -892,17 +908,21 @@ const seamWidth = computed<number>({
                                 >
                                     {{ t(`agents.agentReviewPanel.notLanded`) }}
                                 </span>
+                                <!-- Beside whichever of those it has: the agent changed this file after the reader marked it reviewed. -->
+                                <span v-if="isChanged(selected)" class="shrink-0 ui-status-pill font-medium" :class="toneWash(`warning`)">
+                                    {{ t(`agents.agentReviewPanel.changedSinceReviewed`) }}
+                                </span>
                             </template>
                             <!-- The review pass itself, and nothing else: accept this file, step to the next. Both have one-key peers (v, j/k), so they are here to say the pass exists as much as to be pressed. -->
                             <template #actions>
                                 <button
                                     type="button"
-                                    :class="[ICON_BUTTON, isViewed(selected) ? 'text-success' : '']"
+                                    :class="[ICON_BUTTON, isViewed(selected) ? 'text-success' : isChanged(selected) ? 'text-warning' : '']"
                                     @click="toggleViewed(selected)"
-                                    v-tooltip.bottom="isViewed(selected) ? reviewedTip(markTip.keys) : markTip"
+                                    v-tooltip.bottom="isViewed(selected) ? reviewedTip(markTip.keys) : isChanged(selected) ? changedTip(markTip.keys) : markTip"
                                     :aria-label="markLabel(selected)"
                                 >
-                                    <Icon :name="isViewed(selected) ? 'check-square' : 'check'" class="text-2xs" />
+                                    <Icon :name="tickIcon(selected)" class="text-2xs" />
                                 </button>
                                 <!-- Two halves of one move, so they are drawn as one stepper on a shared plate rather than as two loose glyphs. -->
                                 <span class="flex shrink-0 items-center rounded-md bg-overlay/60">

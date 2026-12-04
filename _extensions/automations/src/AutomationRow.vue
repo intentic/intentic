@@ -25,6 +25,7 @@ import { useServices } from "./service/useServices";
 import { useRoleReach } from "./role/useRoleReach";
 import { answersCard } from "./senderSummary";
 import { visitorChatOf } from "./detail/visitorChat";
+import { switchedOffForFailing } from "./shelves/grouping";
 import { t } from "./i18n.js";
 
 // Two lines only: what it's called, and what it does when; everything else (prompt, URL, wake settings, run ledger,
@@ -116,7 +117,8 @@ const health = computed<Health>(() => {
         return lastRun.value?.outcome === `error` ? `failed` : `done`;
     }
     if (!props.automation.enabled) {
-        return `off`;
+        // Off because the sandbox stopped it for failing, not because somebody chose to: it keeps the failing hue.
+        return switchedOffForFailing(props.automation) ? `failed` : `off`;
     }
     return lastRun.value?.outcome === `error` ? `failed` : `on`;
 });

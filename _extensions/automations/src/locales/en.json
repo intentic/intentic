@@ -330,7 +330,8 @@
         }
     },
     "extension": {
-        "automations": "Automations"
+        "automations": "Automations",
+        "switchedOff": "{count} switched off after failing | {count} switched off after failing"
     },
     "useCiDelivery": {
         "allPolled": "Webhooks aren't set up, so pipelines are polled instead: this fires within {minutes} minutes rather than instantly.",
@@ -446,7 +447,9 @@
         "allSettings": "All settings",
         "failedInARow": "Failed {count} time in a row | Failed {count} times in a row",
         "lastRunFailed": "Last run failed",
-        "openRun": "Open run"
+        "openRun": "Open run",
+        "switchBackOn": "The sandbox stopped running it. Fix what it fails on, then switch it back on.",
+        "switchedOff": "Switched off after failing {count} time in a row | Switched off after failing {count} times in a row"
     },
     "runHistory": {
         "carriedOnCount": "{count} carried on | {count} carried on",

@@ -165,7 +165,15 @@ async fn run(run_dir: PathBuf, program: OsString, args: Vec<OsString>) -> i32 {
     let teller: crate::term::Teller = Arc::new(move |message| {
         let _ = link.tell(&message);
     });
-    let terminals = Terminals::new(Hubs::telling(Tmux::default(), Some(teller)));
+    let hubs = Hubs::telling(Tmux::default(), Some(teller));
+    // Which queries tmux answers itself is asked of it now, so the first terminal opened does not wait on it.
+    tokio::spawn({
+        let hubs = hubs.clone();
+        async move {
+            hubs.answers().await;
+        }
+    });
+    let terminals = Terminals::new(hubs);
     // The windows' media daemons listen where browser-wire says; a test's netd looks beside its own run directory.
     let cast_dir = if own {
         PathBuf::from(browser_wire::BROWSER_MEDIA_SOCKET_DIR)

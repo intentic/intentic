@@ -1,3 +1,4 @@
+import { ChangeRevisionSchema } from "./change-revision.js";
 import { GitRepoParamSchema } from "./git-view.js";
 import { z } from "zod";
 import { AgentProviderSchema } from "../agent.js";
@@ -159,10 +160,9 @@ export type RepoTarget = z.infer<typeof RepoTargetSchema>;
 // git's unmerged state (`U`), not a kind of modification.
 export const ChangeStatusSchema = z.enum(["added", "modified", "deleted", "renamed", "type-changed", "conflicted"]);
 export type ChangeStatus = z.infer<typeof ChangeStatusSchema>;
-// One change to a file: an uncommitted working-tree change, an agent worktree's delta vs its base, or a file in a
-// commit. `additions`/`deletions` are numstat counts, absent for binary or untracked files.
+// One change to a file, by its forward-slash path: an uncommitted working-tree change, an agent worktree's delta vs its
+// base, or a file in a commit. `additions`/`deletions` are numstat counts, absent for binary or untracked files.
 export const GitChangeSchema = z.object({
-    // Forward slashes; for a rename this is the new path (`from` holds the old one).
     path: z.string().describe("The path, relative to the repository root. For a rename this is the new one."),
     // Git's unmerged state (`U`): stages 2/3 hold "ours"/"theirs", no stage 0 to commit.
     status: ChangeStatusSchema.describe(
@@ -427,6 +427,7 @@ export const AgentChangeSchema = GitChangeSchema.extend({
         .describe(
             "Whether your workspace already holds this content. Read from the tree at request time, not from what a land recorded: discard a landed file in the Changes panel and this goes back to false, which is what puts it back under Land now.",
         ),
+    revision: ChangeRevisionSchema.optional(),
 });
 export type AgentChange = z.infer<typeof AgentChangeSchema>;
 // One manifest's new dependency names: the file at the delta's anchor against the file as it stands now, so a review
@@ -596,7 +597,7 @@ export const AgentHistoryCommitSchema = z.object({
     author: z.string().describe("Who committed it."),
     at: z.number().describe("When it was authored, in milliseconds."),
     changes: z
-        .array(GitChangeSchema)
+        .array(GitChangeSchema.extend({ revision: ChangeRevisionSchema.optional() }))
         .describe(
             "The conversation's files that this commit is the newest carrier of, as the conversation changed them. Every file appears under exactly one commit, so these counts add up to the work rather than over-counting a file that history touched twice.",
         ),

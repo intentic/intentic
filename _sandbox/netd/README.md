@@ -71,6 +71,10 @@ flowchart LR
   background tab held the pane at 13 rows in every other window, so only viewers in sight count.)
   A terminal is a WebSocket however it arrives: a browser's over TCP, or one the
   editor speaks on a WebTransport stream, which the edge relays as the same HTTP/1.1 upgrade.
+  tmux answers some of what a pane program asks its terminal (device attributes, cursor position, colours) and still
+  forwards the raw query in `%output`, so a tmux session's socket names those queries before any pane byte (`answers`)
+  and the editor's xterm leaves them to tmux instead of answering again as if typed (2026-12-04,
+  `term/answers.rs`, which asks the installed tmux once per netd rather than trusting a table of releases).
 - A browser window's media socket is netd's to carry and castd's to answer (2026-11-19): `GET
   /system/browser-media/<session>` on the daemon's host, from any listener or the tunnel, is relayed as the HTTP/1.1
   upgrade it is to that window's castd on `/run/intentic/cast/<session>.sock` (browser-wire's `BROWSER_MEDIA_PATH`

@@ -14,7 +14,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { whenAborted } from "@intentic/base/async";
 import { refreshClaudeSdk } from "../../../engines/claude-sdk.js";
-import { withStderrTail } from "../../../engines/failure-sentences.js";
+import { type CliStderr, cliStderr } from "./claude-code-stderr.js";
 import { spawnAs } from "../../../workload/workload-class.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -135,15 +135,8 @@ const syncOnAnswer = async (
     }
 };
 
-// Cap the stderr tail folded into an error message so a chatty failure can't flood the UI.
-const STDERR_TAIL = 2000;
-
-// Folds the Claude Code subprocess's stderr tail into the surfaced error, so a bare exit code becomes the actual
-// reason; folded as every loop folds one, so it is never read as what the failure said (codedFailure).
-const errorMessage = (error: unknown, stderr: string): string => {
-    const base = error instanceof Error ? error.message : "agent failed";
-    return withStderrTail(base, stderr.trim().slice(-STDERR_TAIL));
-};
+// The failed turn's reason, with what the CLI last said on stderr folded in.
+const errorMessage = (error: unknown, stderr: CliStderr): string => stderr.failure(error instanceof Error ? error.message : "agent failed");
 
 // Maps output-cleaner settings to env vars for the Bash filter; 'off' disables it, everything else selects which
 // cleaners run.
@@ -909,7 +902,7 @@ export async function* runAgent(
     const prose: TurnProse = { current: "", latest: undefined };
     // Writes seen but not yet settled, keyed by call id; a Write's content is known at call time but can still fail.
     const writing = new Map<string, RequestDocument>();
-    let stderr = "";
+    const stderr = cliStderr();
     const session = sessionHandle(request.tools.outputLogsDir, request.spec.conversationId);
     const onDemand = devicesOnDemand(mcpServersOf(request.tools.remote ?? []), session, request.tools.hostDevices);
     const options: Options = {
@@ -920,9 +913,7 @@ export async function* runAgent(
         // Legalizes bypassPermissions without activating it; a plan approval can switch into bypass mid-turn.
         allowDangerouslySkipPermissions: true,
         // Every turn's CLI is spawned here, so it starts in its class and, anchored, inside its namespace.
-        spawnClaudeCodeProcess: runtimeSpawn(request.spec.isolation?.anchor, request.spec.spawnDepth ?? 0, (data) => {
-            stderr += data;
-        }),
+        spawnClaudeCodeProcess: runtimeSpawn(request.spec.isolation?.anchor, request.spec.spawnDepth ?? 0, stderr.append),
         // The question card on every turn, standing in for the withheld AskUserQuestion (withheld-tools.ts): a question
         // an unattended turn asks waits for the owner's answer.
         mcpServers: {

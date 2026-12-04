@@ -62,12 +62,23 @@ export const execScriptCall = (callId: string, command: string): JsonValue => ({
 });
 
 /** A plain function tool call (`request_user_input` and the collaboration tools take this form, not `exec`'s). */
-export const functionCall = (callId: string, name: string, args: JsonValue): JsonValue => ({
+// A tool offered inside a namespace (an MCP server's, as `mcp__server`) is called by its own name under that namespace.
+export const functionCall = (callId: string, name: string, args: JsonValue, namespace?: string): JsonValue => ({
     type: "function_call",
     id: `fc_${callId}`,
     call_id: callId,
     name,
+    ...(namespace === undefined ? {} : { namespace }),
     arguments: JSON.stringify(args),
+});
+
+// A freeform tool's call (`apply_patch` on a model whose catalog entry offers it as `custom`): raw text, not JSON.
+export const customToolCall = (callId: string, name: string, input: string): JsonValue => ({
+    type: "custom_tool_call",
+    id: `ctc_${callId}`,
+    call_id: callId,
+    name,
+    input,
 });
 
 // Three reader vocabularies over a request body, not assertions: a suite states its own expectation. What moves between

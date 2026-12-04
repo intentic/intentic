@@ -36,8 +36,9 @@ one conversation send the secret past its guard from then on, and "Allow everyth
 card the conversation would raise next (hard rules excepted). Both are listed on Needs you → Allowed and taken back
 there; another conversation still asks.
 
-With the guard off, it never asks: a command using the secret is left to the safety judge, as before, which lets it
-through when it cannot be reached. That is the right setting for a key an unattended automation sends on a schedule.
+With the guard off, it never asks: a command using the secret is left to the safety judge, as before. Where I have
+the judge on and it cannot be reached, the command waits for me too; with the judge off, it goes. That is the right
+setting for a key an unattended automation sends on a schedule.
 
 A connector that knows its service's hosts starts its credential with the guard on, set to them (GitHub to
 `api.github.com`, `github.com`, `uploads.github.com` and `*.githubusercontent.com`; Cloudflare to `api.cloudflare.com`;

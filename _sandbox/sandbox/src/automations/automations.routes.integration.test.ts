@@ -145,6 +145,28 @@ test("the switch cannot re-arm a spent one-time wake; its moment has to be moved
     expect((await services.automations.get("standup"))?.enabled).toBe(true);
 });
 
+// The sandbox's word that it switched an automation off for failing is its own, as who made it is: a save cannot claim
+// it, an edit that leaves the automation off keeps it, and the switch turning it back on ends it.
+test("a save neither claims nor drops the sandbox's switch-off for failing, and the switch back on ends it", async () => {
+    const services = catalogServices(mkdtempSync(join(tmpdir(), "routes-")));
+    const routes = createAutomationsRoutes(services);
+    const nightly = automation("nightly", { kind: "schedule", cron: "0 3 * * *" });
+    const mark = { at: 1, failures: 3 };
+    await call(routes.upsert, { ...nightly, enabled: false, quarantined: mark }, { context });
+    expect(Object.keys((await services.automations.get("nightly")) ?? {})).not.toContain("quarantined");
+
+    // As quarantineIfSpinning leaves one, then fixed by hand and saved still off.
+    await services.automations.setEnabled("nightly", true);
+    await services.automations.setEnabled("nightly", false, mark);
+    await call(routes.upsert, { ...nightly, prompt: "fixed", enabled: false }, { context });
+    const edited = await services.automations.get("nightly");
+    expect(edited?.prompt).toBe("fixed");
+    expect(edited?.quarantined).toEqual(mark);
+
+    await expect(call(routes.setEnabled, { id: "nightly", enabled: true }, { context })).resolves.toEqual({ ok: true });
+    expect(Object.keys((await services.automations.get("nightly")) ?? {})).not.toContain("quarantined");
+});
+
 // "Fires once" has to survive the play button too, or pressing it on a reminder delivers it now AND again at its
 // moment. The fire it starts is admitted and then refused by the workspace's own admission floor, which is how this
 // test watches the retirement without a real agent turn behind it.

@@ -4,7 +4,7 @@ import type { AgentSpan, AgentSummary, LandConflictReason, LandMode, LandResult 
 import type { WorkspaceModule, AgentChange, AgentChanges, AgentRepoChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import type { FileDiff } from "@intentic/sandbox-contract/schemas/history";
 import { sandboxRef } from "@intentic/extension-api";
-import { NO_FILES_VIEWED, setAgentViewed, viewedByAgent } from "../../../models/fleet/board/reviewMarks";
+import { reviewFileVersion, reviewPassOf } from "../../../models/fleet/board/reviewMarks";
 import type { NoticeModel } from "@intentic/ui/async";
 import { computed, onScopeDispose, watch, type Ref } from "vue";
 import { queryClient, UNPERSISTED } from "../../../lib/queryPersistence";
@@ -49,6 +49,9 @@ export interface AgentReviewFile {
     readonly key: string;
     // Repo-qualified path, as shown in tooltips, tabs, and diff headers.
     readonly label: string;
+    // The version of this file's diff the row shows (reviewFileVersion): what a reviewed mark is held against, so a mark
+    // given to an earlier version no longer counts.
+    readonly version: string;
     // Why the last land refused this file, if it did (see LandConflictReason); undefined for unblocked rows.
     readonly blocked: LandConflictReason | undefined;
     // Commit carrying this file; set only on history rows, never on a reviewable (still-differing) one.
@@ -259,6 +262,7 @@ export function useAgentChanges(
                     change,
                     key,
                     label: group.repo === `root` ? change.path : `${group.repo}/${change.path}`,
+                    version: reviewFileVersion(change),
                     blocked: blockedBy.value.get(key),
                 };
             }),
@@ -280,10 +284,8 @@ export function useAgentChanges(
     // One file's diff via the shared cached read above, so a row the loader already warmed opens without a round trip.
     const fileDiff = (repo: string, path: string): Promise<FileDiff> => agentFileDiff(agentId.value, repo, path);
 
-    const viewed = computed<ReadonlySet<string>>(() => viewedByAgent.value.get(agentId.value) ?? NO_FILES_VIEWED);
-    // Counted over current rows, so a reverted file doesn't inflate progress.
-    const viewedCount = computed(() => files.value.filter((file) => viewed.value.has(file.key)).length);
-    const setViewed = (keys: readonly string[], on: boolean): void => setAgentViewed(agentId.value, keys, on);
+    // The reader's marks, each held against the version of the diff it was given to (reviewMarks).
+    const pass = reviewPassOf(agentId, files);
 
     // The presses on this agent's work, kept in the ledger under the card rather than in this view: a land runs to
     // the end of the daemon's apply (minutes on a large branch) with no deadline, and the reader who opens another
@@ -522,9 +524,9 @@ export function useAgentChanges(
         error,
         refresh: query.refetch,
         fileDiff,
-        viewed,
-        viewedCount,
-        setViewed,
+        // marks, viewed, changed, viewedCount, setViewed. History rows are keyed alike but are not in `files`: the panel
+        // reads them against `marks` itself.
+        ...pass,
         land,
         setAutoLand,
         askResolve,

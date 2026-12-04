@@ -35,7 +35,7 @@ import { archivableNow, archiveOnPress } from "./registry/archive-press.js";
 import { STOP_WAIT_MS } from "../agent/run/frames/stop-grace.js";
 import { landByHandLeased, settleByHand } from "./land/land-by-hand.js";
 import { assignVerdict, fenceVerdict, isMemberAddress } from "./ownership.js";
-import { framedSummary, listedTo, visibleTo } from "../auth/fleet-scope.js";
+import { framedSummary, listedTo, provenanceOf, visibleTo } from "../auth/fleet-scope.js";
 import { agentLookups } from "./agent-lookups.js";
 import { refuseUnlessHome } from "./home/home-conversation.js";
 import { armKeepWarm, dropKeepWarm } from "../agent/run/turn/cache-keepwarm.js";
@@ -43,6 +43,7 @@ import { subagentTranscriptOf } from "../agent/subagents/subagent-transcript.js"
 import { cancelFamily, familyOf } from "../agent/subagents/family/child-cancel.js";
 import { draftRoutes } from "./drafts/drafts.routes.js";
 import { notifyRoutes } from "./people/notify.routes.js";
+import { readerOf } from "../auth/scope/read-markers.js";
 import { autoApproveRoutes } from "./auto-approve.routes.js";
 import { cardStopRoutes } from "./card-stops.routes.js";
 
@@ -374,14 +375,15 @@ export const createAgentsRoutes = (services: Services) => {
             }
             return framed(context, summary);
         }),
-        // Daemon-side read marker: the unread badge survives a browser cache wipe and clears on other devices too.
         ...draftRoutes(i, services),
         ...notifyRoutes(i, services),
         ...autoApproveRoutes(i, services, { entryFor, framed }),
         ...cardStopRoutes(i, services, { entryFor, workEntryFor, framed, summaryAfter }),
+        // Each person's own marker (auth/scope/read-markers.ts): opening it, or marking everything read, clears the caller's
+        // badges on their every device and nobody else's.
         seen: i.seen.handler(async ({ input, context }) => {
             entryFor(input.id, context);
-            const summary = await services.agents.markSeen(input.id, Date.now());
+            const summary = await services.agents.markSeen(input.id, readerOf(context.identity), Date.now());
             if (summary === undefined) {
                 throw new ORPCError("NOT_FOUND", { message: "unknown agent" });
             }
@@ -389,14 +391,8 @@ export const createAgentsRoutes = (services: Services) => {
         }),
         seenAll: i.seenAll.handler(async ({ context }) => {
             const caller = context.identity;
-            if (caller?.tier === "guest") {
-                // Only its own: "all" for a guest is the roster it can see.
-                for (const agent of services.agents.list().filter((entry) => visibleTo(caller, entry))) {
-                    await services.agents.markSeen(agent.id, Date.now());
-                }
-            } else {
-                await services.agents.markAllSeen(Date.now());
-            }
+            // "All" is every card the caller is shown, the archived ones too: for the owner, the whole fleet.
+            await services.agents.markAllSeen(readerOf(caller), Date.now(), (entry) => listedTo(caller, provenanceOf(entry)));
             return { agents: services.agents.list().flatMap((agent) => framedSummary(caller, agent) ?? []), rev: services.agents.revision() };
         }),
         // Measured against main as it stands, not the last land's record. A committed row leaves the list; uncommitted
@@ -563,7 +559,10 @@ export const createAgentsRoutes = (services: Services) => {
             // No worktree restore: the next turn's ensure() rebuilds the checkout from the branch.
             await services.agents.clearArchived(input.ids);
             return {
-                moved: input.ids.map((id) => services.agents.get(id)).filter((summary) => summary !== undefined),
+                moved: input.ids.flatMap((id) => {
+                    const summary = services.agents.get(id);
+                    return summary === undefined ? [] : (framedSummary(context.identity, summary) ?? []);
+                }),
                 rev: services.agents.revision(),
             };
         }),

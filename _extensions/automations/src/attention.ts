@@ -1,0 +1,40 @@
+import type { ViewBadge } from "@intentic/extension-api";
+import { sandboxPoll } from "@intentic/extension-api";
+import type { AutomationSummary } from "@intentic/sandbox-contract/schemas/automations";
+import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
+import { host } from "./host";
+import { switchedOffForFailing } from "./shelves/grouping";
+import { t } from "./i18n.js";
+
+// What the Automations tile owes a person (2026-12-04): each automation the sandbox switched off itself after a streak of
+// failed runs, a job that stopped without anybody choosing it. Its maker's phone is told once (the daemon's
+// quarantineIfSpinning), but only while they are away; at a screen, this is where they see it. A failing automation still
+// switched on is not counted, since it keeps trying and a badge per failed run is the noise the daemon's own pushes
+// refuse; the page's Errors carries those.
+
+// The page's own read of the list, which useAutomations shares, so the badge's read is the page's first paint.
+export const automationsQuery = () => ({
+    queryKey: host().sandbox.readKey(`automations.list`),
+    queryFn: () => host().sandbox.rpc.automations.list(),
+});
+
+// Pure, so the rule is tested without a host.
+export const switchedOffBadge = (automations: readonly AutomationSummary[]): ViewBadge | undefined => {
+    const count = automations.filter(switchedOffForFailing).length;
+    return count === 0 ? undefined : { count, tone: `danger`, tooltip: t(`extension.switchedOff`, { count }, count) };
+};
+
+// Module state owned by activate(), so the tile says so with the page closed. Woken by writes to the manifest and the run
+// ledger (the files the manifest declares), which is where a switch-off lands; the timer covers a wake that was missed.
+// Exported whole, so a press on the page refreshes it after its write.
+export const automationsAttention = sandboxPoll<readonly AutomationSummary[]>({
+    host,
+    everyMs: 10 * 60_000,
+    initial: () => [],
+    // Past the host's cache: a switch-on refreshes this, and a cached answer would leave the badge up.
+    read: async (api) => (await api.sandbox.fetch({ ...automationsQuery(), staleTime: 0 })).automations,
+});
+
+// Below maintainer nothing here is that reader's to switch back on: the daemon floors the switch.
+export const attentionBadge = (): ViewBadge | undefined =>
+    tierAtLeast(host().sandbox.role(), `maintainer`) ? switchedOffBadge(automationsAttention.state.value) : undefined;

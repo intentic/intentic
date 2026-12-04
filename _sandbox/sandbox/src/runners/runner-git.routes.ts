@@ -18,6 +18,9 @@ import { defineRawRoutes } from "../http/raw-route-server.js";
 // Bounds the whole spawn, not idle time; a stall this long is a dead connection, not a big repository.
 const GIT_RPC_TIMEOUT_MS = 10 * 60 * 1000;
 
+// How much of a failed rpc's stderr the daemon's log carries, from its start.
+const STDERR_LOGGED = 2000;
+
 const execFileAsync = promisify(execFile);
 
 const SERVICES = new Set(["git-upload-pack", "git-receive-pack"]);
@@ -120,14 +123,17 @@ export const createRunnerGitRpcRoute =
             return c.json({ error: "empty request" }, 400);
         }
         const child = spawn("git", rpcArgs(service, gitDir, false), { stdio: ["pipe", "pipe", "pipe"], timeout: GIT_RPC_TIMEOUT_MS, env: gitEnv(c) });
-        // Logged only: the refusal itself already reaches the client in-protocol, this is for the daemon's log.
+        // Logged only: the refusal itself already reaches the client in-protocol, this is for the daemon's log. Read to
+        // the end so the pipe never fills, but kept only up to what is logged, however long the rpc talks.
         let stderr = "";
         child.stderr.on("data", (chunk: Buffer) => {
-            stderr += chunk.toString();
+            if (stderr.length < STDERR_LOGGED) {
+                stderr += chunk.toString();
+            }
         });
         child.on("close", (code) => {
             if (code !== 0) {
-                services.logger.warn({ runner, service, code, stderr: stderr.slice(0, 2000) }, "runner git door: rpc exited non-zero");
+                services.logger.warn({ runner, service, code, stderr: stderr.slice(0, STDERR_LOGGED) }, "runner git door: rpc exited non-zero");
             }
         });
         const request = Readable.fromWeb(nodeStream(raw));

@@ -1861,6 +1861,17 @@ sh _sandbox/sandbox/scripts/dev-restart.sh   # recompile and restart the daemon 
 
 Capability [conformance tests](src/capabilities/conformance/README.md) run the same scenarios against local vendor fakes on every push and dedicated accounts nightly. The separate `INTENTIC_E2E_CAPABILITIES` switch keeps the general nightly `e2e` sweep from running them twice. Missing live credentials stand down with their names in the test title.
 
+Runtime capability conformance ([`runtime-capabilities-wire.e2e.test.ts`](src/e2e/runtime-capabilities-wire.e2e.test.ts), in the `e2e:providers` tier) holds each runtime's `AgentCapabilities` record to what its real CLI does against `@intentic/fake-model`:
+
+- One scenario per axis ([`capability-scenarios.testing.ts`](src/e2e/runtime-conformance/capability-scenarios.testing.ts)) runs for every row of the runtime table ([`runtimes.testing.ts`](src/e2e/runtime-conformance/runtimes.testing.ts)). Each scenario expects what that row's record claims. A claim made must hold. A claim not made must not be offered, or must degrade as `limitationsOf` says.
+- Four invariants run for every row too: a plain turn, exact usage, an interrupt, and the stall watchdog.
+- A claim a row is known to break is listed in that row's `mismatches`. It runs as `test.failing` with the note in its title, so it fails once fixed.
+- A runtime with no driver (a vendor-cloud loop such as Cursor's) and an axis no scenario checks are listed as skipped, with the reason.
+- A new axis does not compile until it has a scenario or an `uncovered` reason. A new runtime does not compile until it has a row.
+- A driver ([`drivers/`](src/e2e/runtime-conformance/drivers)) runs one turn on the runtime's real adapter and CLI. It also names the tools the scenarios script.
+
+Run one row with `INTENTIC_E2E_PROVIDERS=1 bun test src/e2e/runtime-capabilities-wire.e2e.test.ts -t codex`.
+
 `dev-restart.sh` runs the compiled daemon's state planner inside the running container before it restarts it, and
 refuses when that cannot load: only compiled code is mounted, never `node_modules`, so a package the image lacks
 crashes every start of the one container there is, and needs `pnpm rebuild:sandbox <slug>` instead.

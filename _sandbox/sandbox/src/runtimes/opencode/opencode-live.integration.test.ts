@@ -276,7 +276,14 @@ const storedSecrets: SecretAccess = {
 // reference in it runs as its value, and the model reads the value back only as its reference.
 test.skipIf(!cli.runs)(cli.title("a shell command runs in the turn's terminal pane, its secret resolved and its output masked"), async () => {
     const sent = model.requests.length;
-    const turn = { ...request({ prompt: "use the token" }), tools: { secrets: storedSecrets } };
+    // The line holds a secret reference, which the safety judge reads; with judging on and no verdict it would ask, so here
+    // the judge lets it run and the pane is what is tested.
+    const base = request({ prompt: "use the token" });
+    const turn = {
+        ...base,
+        tools: { secrets: storedSecrets },
+        hooks: { ...base.hooks, judge: async () => ({ decision: "allow" as const, sentence: "Prints the token to the pane." }) },
+    };
 
     const frames = await run(turn, [{ tool: "shell", args: { command: "printf 'got=%s\\n' {{secret:LIVE_TOKEN}}", description: "token" } }, { text: "Done." }]);
 

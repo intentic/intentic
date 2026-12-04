@@ -8,7 +8,7 @@ import { raiseRequest } from "../guard/card-offers.js";
 import type { LiveRun } from "../conversations/actor/conversation-holdings.js";
 import type { Services } from "../composition.js";
 import { commandRun } from "../guard/actions.js";
-import { unjudgedVerdict } from "../guard/command-guard.js";
+import { judgedOrAsked } from "../guard/command-guard.js";
 import type { GuardrailDecision, GuardrailUseCase } from "@intentic/sandbox-contract/schemas/guardrails";
 import { type HeldAnswer, createHeldAsks } from "../guard/held-asks.js";
 import { wakeWords } from "../guard/held-cards.js";
@@ -29,7 +29,7 @@ import { ADMIN_SENTENCE, type AdminAsk, adminBarred, adminDescription, adminStil
 // only make the machine's decision stricter, never widen a scope. A card needs a live conversation, read from published
 // turn state rather than the caller's word.
 
-// How long the safety judge may take over one command before the standing rule decides alone.
+// How long the safety judge may take over one command before it is asked about instead.
 const JUDGE_DEADLINE_MS = 10 * 60_000;
 
 // How long one call waits here before answering, measured from its arrival: under the minute an agent's MCP client
@@ -138,26 +138,24 @@ const hostVerdict = async (
             verdict: { decision: "allow", sentence: `The safety judge is turned off, so this was decided by the standing rule alone.` },
         };
     }
-    const verdict = await guards.judge(
-        {
-            policy,
-            program: input.command,
-            ladder: roleLadder(settings, `safety-judge`),
-            facts: {
-                consequences: input.consequences,
-                unattended: input.unattended,
-                language: input.language,
-                machine: input.machine,
-                ...(input.outsideSource === undefined ? {} : { outsideSource: input.outsideSource }),
-            },
+    const question = {
+        policy,
+        program: input.command,
+        ladder: roleLadder(settings, `safety-judge`),
+        facts: {
+            consequences: input.consequences,
+            unattended: input.unattended,
+            language: input.language,
+            machine: input.machine,
+            ...(input.outsideSource === undefined ? {} : { outsideSource: input.outsideSource }),
         },
-        AbortSignal.timeout(JUDGE_DEADLINE_MS),
-    ).catch(
-        // A judge that cannot be reached leaves the hard rule standing and the rest to the machine's own scopes. One with
-        // no model asks, as the sandbox's own gate does (guard/command-guard.ts): its models are in settings.json, which
-        // an agent can write, and emptying them once made the owner's ask into allow here too.
-        unjudgedVerdict,
-    );
+    };
+    // One deadline over both tries, so a quick retry never stretches it.
+    const deadline = AbortSignal.timeout(JUDGE_DEADLINE_MS);
+    // A judge that gives no verdict, no model set or none reachable, asks, as the sandbox's own gate does
+    // (guard/command-guard.ts): its models are in settings.json, which an agent can write, and an outage is one an agent
+    // can provoke, so allowing on either turned the owner's ask into allow here too.
+    const verdict = await judgedOrAsked(() => guards.judge(question, deadline), deadline);
     return { verdict, judging };
 };
 

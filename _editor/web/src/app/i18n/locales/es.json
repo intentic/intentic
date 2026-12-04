@@ -337,7 +337,11 @@
             "hideManifests": "Ocultar",
             "pickFile": "Archivo cambiado",
             "reviewedOption": "✓ {label} (revisado)",
-            "unmarkReviewed": "Desmarcar {label} como revisado"
+            "unmarkReviewed": "Desmarcar {label} como revisado",
+            "changedSinceReviewed": "Cambiado tras revisar",
+            "clickToMarkAgain": "Clic para marcar de nuevo",
+            "changedOption": "↻ {label} (cambiado tras revisar)",
+            "markChangedReviewed": "{label} cambió después de que lo revisaras: marcarlo revisado de nuevo"
         },
         "agentScratchReport": {
             "byproduct": "un registro, un volcado o una copia de seguridad",

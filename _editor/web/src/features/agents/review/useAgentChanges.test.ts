@@ -46,7 +46,8 @@ jest.mock("../../../client/sandbox/sandboxRpc", () => ({
 jest.mock("../../../client/sandbox/useSandboxQuery", () => ({
     useSandboxQuery: () => ({
         query: {
-            data: { value: undefined },
+            // What the daemon last answered for agents.diff, set per case; read at call time, like `cards` below.
+            data: answered,
             isFetching: { value: false },
             refetch: jest.fn(),
         },
@@ -71,9 +72,11 @@ import { effectScope, nextTick, ref, shallowRef } from "vue";
 import { forgetOperations } from "../../../workbench/operations/operations";
 import { askAgentToResolve, landAgent, type ResolveAsk } from "../../../models/fleet/agentActions";
 import type { FleetAgent } from "../../../models/fleet/useAgents-fleet";
+import type { AgentChange, AgentChanges } from "@intentic/sandbox-contract/schemas/git/git";
 import { useAgentChanges } from "./useAgentChanges";
 
 const cards = shallowRef<ReadonlyMap<string, Pick<FleetAgent, "status" | "attention">>>(new Map());
+const answered = shallowRef<AgentChanges | undefined>(undefined);
 const none = { plan: false, question: false, permission: false, capability: false, credential: false, conflict: false };
 
 afterEach(() => {
@@ -83,21 +86,52 @@ afterEach(() => {
     stub.commits.length = 0;
     stub.staged.length = 0;
     cards.value = new Map();
+    answered.value = undefined;
 });
 
 it("isolates viewed files when agent ids name object prototype properties", () => {
     const prototype = useAgentChanges(ref(`__proto__`));
     const constructor = useAgentChanges(ref(`constructor`));
 
-    prototype.setViewed([`root/src/prototype.ts`], true);
-    expect([...prototype.viewed.value]).toEqual([`root/src/prototype.ts`]);
-    expect([...constructor.viewed.value]).toEqual([]);
+    prototype.setViewed([{ key: `root/src/prototype.ts`, version: `1` }], true);
+    expect([...prototype.marks.value.keys()]).toEqual([`root/src/prototype.ts`]);
+    expect([...constructor.marks.value.keys()]).toEqual([]);
 
-    constructor.setViewed([`root/src/constructor.ts`], true);
-    prototype.setViewed([`root/src/prototype.ts`], false);
+    constructor.setViewed([{ key: `root/src/constructor.ts`, version: `1` }], true);
+    prototype.setViewed([{ key: `root/src/prototype.ts`, version: `1` }], false);
 
-    expect([...prototype.viewed.value]).toEqual([]);
-    expect([...constructor.viewed.value]).toEqual([`root/src/constructor.ts`]);
+    expect([...prototype.marks.value.keys()]).toEqual([]);
+    expect([...constructor.marks.value.keys()]).toEqual([`root/src/constructor.ts`]);
+});
+
+// The resumable review (docs/user-stories/04-work/03-review-and-land-an-agents-work.md): a tick holds through leaving the
+// review and through the re-reads that arrive about once a second while files land, and goes, said as changed, only when
+// the agent changes that file again, even by rewording a line it had already changed, which leaves both counts as they were.
+it("keeps a reviewed file ticked until the agent changes that file again", () => {
+    const row = (path: string, revision: string, landed = false): AgentChange => ({ path, status: `modified`, additions: 1, deletions: 1, landed, revision });
+    const answer = (...changes: AgentChange[]): AgentChanges => ({ repos: [{ repo: `root`, changes, modules: [] }], absorbed: 0 });
+    const [a, b] = [JSON.stringify([`root`, `src/a.ts`]), JSON.stringify([`root`, `src/b.ts`])];
+    answered.value = answer(row(`src/a.ts`, `a1`), row(`src/b.ts`, `b1`));
+
+    const first = effectScope();
+    const opened = first.run(() => useAgentChanges(ref(`marks-1`)))!;
+    opened.setViewed(opened.files.value, true);
+    first.stop();
+
+    const back = effectScope();
+    const changes = back.run(() => useAgentChanges(ref(`marks-1`)))!;
+    answered.value = answer(row(`src/a.ts`, `a1`, true), row(`src/b.ts`, `b1`));
+    expect([...changes.viewed.value]).toEqual([a, b]);
+
+    answered.value = answer(row(`src/a.ts`, `a2`, true), row(`src/b.ts`, `b1`));
+    expect([...changes.viewed.value]).toEqual([b]);
+    expect([...changes.changed.value]).toEqual([a]);
+    expect(changes.viewedCount.value).toBe(1);
+
+    changes.setViewed(changes.files.value.filter((file) => file.key === a), true);
+    expect([...changes.viewed.value]).toEqual([a, b]);
+    expect([...changes.changed.value]).toEqual([]);
+    back.stop();
 });
 
 // Merged-and-nothing-moved is the one land outcome the review cannot show for itself: its rows are read off the branch

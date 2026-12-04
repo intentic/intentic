@@ -3,6 +3,7 @@ import type { Automation, AutomationSummary, SenderSeen, WatchSource } from "@in
 import { asZone, UTC, type Zone } from "@intentic/sandbox-contract/time";
 import { useMutation, useQueryClient } from "@tanstack/vue-query";
 import { computed, type ComputedRef, type Ref } from "vue";
+import { automationsAttention, automationsQuery } from "./attention";
 import { host } from "./host";
 
 // Who has written to a listener source, admitted or not, for the sender rules picker: offered by name, stored by id.
@@ -104,14 +105,17 @@ export function useSandboxZone(): ComputedRef<Zone> {
 export function useAutomations() {
     const api = host();
     const queryClient = useQueryClient();
-    const queryKey = api.sandbox.readKey(`automations.list`);
+    const list = automationsQuery();
 
     const { query, loaded } = api.sandbox.query({
-        queryKey,
-        queryFn: () => api.sandbox.rpc.automations.list(),
+        ...list,
         select: (answer): AutomationSummary[] => answer.automations,
     });
-    const invalidate = (): Promise<void> => queryClient.invalidateQueries({ queryKey });
+    // The tile's badge reads the list on its own poll; a press here refreshes it too, so switching one back on clears it.
+    const invalidate = async (): Promise<void> => {
+        automationsAttention.refresh();
+        await queryClient.invalidateQueries({ queryKey: list.queryKey });
+    };
 
     const save = useMutation({
         mutationFn: (automation: Automation) => api.sandbox.rpc.automations.upsert(automation),

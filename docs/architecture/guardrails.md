@@ -97,11 +97,15 @@ An item reads the use case at its loosest anywhere (its own answer, the posture'
 
 ## Gates on the guardrails
 
-Each gate checks its own floor first, then asks `services.guardrails` (2026-12-02). Two of them hold choices the use
-cases do not show. A secret's host list kept in a computer's keyring still asks whatever the guardrails say, since it
-is that computer's to change. And what only reads, or a gateway request no declaration names (`api.call`), is not an
-outward action, so Secure never holds a bot reading its own channel; a declaration's `unruled: "hold"` stood in for an
-owner who had written no rule, and is no longer read now that the posture answers for them.
+Each gate checks its own floor first, then asks `services.guardrails` (2026-12-02). Three of them hold choices the use
+cases do not show. With `sandbox.commands` at ask and no verdict from the safety judge (no model chosen for it, or
+none of its models answered), a flagged command asks instead of running unjudged, and a runtime that cannot ask refuses
+it ([`command-guard.ts`](../../_sandbox/sandbox/src/guard/command-guard.ts) `judgedOrAsked`, 2026-12-04); an
+unreachable judge used to let it run, an outage an agent could cause itself. A secret's host list kept in a computer's
+keyring still asks whatever the guardrails say, since it is that computer's to change. And what only reads, or a
+gateway request no declaration names (`api.call`), is not an outward action, so Secure never holds a bot reading its
+own channel; a declaration's `unruled: "hold"` stood in for an owner who had written no rule, and is no longer read now
+that the posture answers for them.
 
 ## What agents are told, and what they may propose
 

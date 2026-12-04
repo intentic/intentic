@@ -17,6 +17,7 @@ import { noPresences } from "../land/tests/landed-presence.testing.js";
 import type { BeginOutcome, BeginTurn } from "../actor/conversation-decide.js";
 import { openConversationsDb } from "../../store/conversations-db.js";
 import { createFleet, type FleetStore } from "./agents-registry.js";
+import { OWNER_READER } from "../../auth/scope/read-markers.js";
 import { restoreLimitHolds } from "../actor/limit-hold.js";
 import { pino } from "pino";
 import { type PersistedAgent, type Remover, sqliteAgentsStore, worktreeOf } from "./agents-store.js";
@@ -936,7 +937,7 @@ describe("agents registry", () => {
         const frames: (number | undefined)[] = [];
         const unsubscribe = registry.subscribe((agents) => frames.push(agents[0]?.seenAt));
         expect(registry.get("c1")?.seenAt).toBeUndefined();
-        await registry.markSeen("c1", 3_000);
+        await registry.markSeen("c1", OWNER_READER, 3_000);
         expect(registry.get("c1")?.seenAt).toBe(3_000);
         expect(registry.get("c1")?.updatedAt).toBe(2_000);
         expect(frames.at(-1)).toBe(3_000);
@@ -945,7 +946,7 @@ describe("agents registry", () => {
         await beginTurn(conversations, turn(), 4_000);
         await conversations.send("c1", { kind: "settle" }, 5_000).settled;
         expect(registry.get("c1")?.seenAt).toBe(3_000);
-        expect(await registry.markSeen("nope", 6_000)).toBeUndefined();
+        expect(await registry.markSeen("nope", OWNER_READER, 6_000)).toBeUndefined();
         unsubscribe();
     });
 
@@ -955,9 +956,23 @@ describe("agents registry", () => {
         await registry.init();
         await beginTurn(conversations, turn(), 1_000);
         await beginTurn(conversations, turn({ conversationId: "c2" }), 2_000);
-        await registry.markAllSeen(9_000);
+        await registry.markAllSeen(OWNER_READER, 9_000);
         expect(registry.list().map((agent) => agent.seenAt)).toEqual([9_000, 9_000]);
         expect(store.saved().every((entry) => entry.social.seenAt === 9_000)).toBe(true);
+    });
+
+    it("a member's markAllSeen stamps their own marker on the cards they are shown, and leaves the owner's alone", async () => {
+        const store = memoryStore();
+        const { agents: registry, conversations } = createFleet(store, standings(), presences());
+        await registry.init();
+        await beginTurn(conversations, turn(), 1_000);
+        await beginTurn(conversations, turn({ conversationId: "c2" }), 2_000);
+        await registry.markSeen("c1", OWNER_READER, 3_000);
+        await registry.markAllSeen({ email: "bea@example.com" }, 9_000, (entry) => entry.id === "c2");
+        const social = (id: string) => store.saved().find((entry) => entry.id === id)?.social;
+        expect(social("c1")).toMatchObject({ seenAt: 3_000, seenBy: {} });
+        expect(social("c2")?.seenAt).toBeUndefined();
+        expect(social("c2")?.seenBy).toEqual({ "bea@example.com": 9_000 });
     });
 
     it("promotes the title to a plan's heading, which names the job the opening prompt only hinted at", async () => {
@@ -2451,7 +2466,7 @@ describe("agents registry", () => {
             kind: "frame",
             frame: { kind: "tool_call", id: "Bash", name: "Bash", category: "execute", status: "in_progress" },
         });
-        await registry.markSeen("c1", 2_000);
+        await registry.markSeen("c1", OWNER_READER, 2_000);
         expect(sends.at(-1)).toEqual({ rev: registry.revision(), tool: "Bash" });
         const settled = sends.length;
         await new Promise((resolve) => setTimeout(resolve, 120));
@@ -2574,7 +2589,7 @@ describe("agents registry", () => {
             await conversations.send(id, { kind: "settle" }, 2_000).settled;
         }
 
-        await Promise.all([registry.setArchived(["c1"], 5_000), registry.setArchived(["c2"], 5_001), registry.markSeen("c3", 5_002)]);
+        await Promise.all([registry.setArchived(["c1"], 5_000), registry.setArchived(["c2"], 5_001), registry.markSeen("c3", OWNER_READER, 5_002)]);
 
         expect(store.saved().find((entry) => entry.id === "c1")?.archivedAt).toBe(5_000);
         expect(store.saved().find((entry) => entry.id === "c2")?.archivedAt).toBe(5_001);

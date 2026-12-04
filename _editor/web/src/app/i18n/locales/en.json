@@ -337,7 +337,11 @@
             "hideManifests": "Hide",
             "pickFile": "Changed file",
             "reviewedOption": "✓ {label} (reviewed)",
-            "unmarkReviewed": "Unmark {label} as reviewed"
+            "unmarkReviewed": "Unmark {label} as reviewed",
+            "changedSinceReviewed": "Changed since reviewed",
+            "clickToMarkAgain": "Click to mark reviewed again",
+            "changedOption": "↻ {label} (changed since reviewed)",
+            "markChangedReviewed": "{label} changed since you reviewed it: mark it reviewed again"
         },
         "agentScratchReport": {
             "byproduct": "a log, dump or backup",

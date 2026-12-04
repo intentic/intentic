@@ -44,6 +44,8 @@ let destructive: "on" | "off" = "on";
 const recorded: SafetyLogEntry[] = [];
 // What the judge throws instead of answering, when a test says.
 let judgeFails: Error | undefined;
+// How many times the judge was asked, failures included.
+let judgeCalls = 0;
 // What the judge was asked when it was: the facts it reads the program by.
 const askedOfJudge: { readonly program: string; readonly language: string; readonly consequences: readonly string[] }[] = [];
 const deviceCard = (): Capability => ({
@@ -111,6 +113,7 @@ const guards: HostGuardDeps = {
         if (guardrails.rule("sandbox.commands").rule === "allow") {
             throw new Error("the judge is off in these tests");
         }
+        judgeCalls += 1;
         if (judgeFails !== undefined) {
             throw judgeFails;
         }
@@ -165,6 +168,7 @@ beforeEach(async () => {
     await setGuardrails(SECURE);
     askedOfJudge.length = 0;
     judgeFails = undefined;
+    judgeCalls = 0;
     deadline = new AbortController();
     timeout = armDeadline();
     liveTurn();
@@ -327,24 +331,54 @@ describe("the agent ends its turn while the card is up", () => {
     });
 });
 
-// (2026-12-02) The judge's models are read from settings.json, which an agent can write: emptying them once turned the
-// owner's `sandbox.commands: ask` into allow for every command bound for their computer.
-describe("a judge with no model set", () => {
-    it("asks the owner about a command it would have judged, rather than letting it through", async () => {
+// A judge that gives no verdict asks, as the sandbox's own gate does. (2026-12-02) No model set: the judge's models are
+// read from settings.json, which an agent can write, and emptying them once turned the owner's `sandbox.commands: ask`
+// into allow for every command bound for their computer. (2026-12-04) None reachable: an outage an agent can provoke
+// did the same.
+describe("a judge that gives no verdict", () => {
+    // Not hard-ruled on a device, so only the judge stands between it and the machine.
+    const READ_KEY = { ...ASKED, command: "cat ~/.ssh/id_rsa" } as const;
+
+    it("asks the owner when no model is set, without asking the judge twice", async () => {
         await judgeOn();
         judgeFails = new RoleModelUnsetError("safety-judge");
-        expect(await judgeHostCommand(services, guards, { ...ASKED, command: "cat ~/.ssh/id_rsa" }, 20)).toMatchObject({
+        expect(await judgeHostCommand(services, guards, READ_KEY, 20)).toMatchObject({
             refusal: expect.stringMatching(/^Still waiting for the owner/),
         });
         expect(recorded).toEqual([
             expect.objectContaining({ decision: "ask", sentence: "No model is set for the safety judge, so this is asked about rather than run unjudged.", outcome: "asked" }),
         ]);
+        expect(judgeCalls).toBe(1);
     });
 
-    it("leaves a judge that could not be reached to the standing rule, as before", async () => {
+    it("asks the owner when the judge cannot be reached, after one quick second try", async () => {
         await judgeOn();
         judgeFails = new Error("no account answered");
-        expect(await judgeHostCommand(services, guards, { ...ASKED, command: "cat ~/.ssh/id_rsa" })).toBeUndefined();
+        expect(await judgeHostCommand(services, guards, READ_KEY, 20)).toMatchObject({
+            refusal: expect.stringMatching(/^Still waiting for the owner/),
+        });
+        expect(recorded).toEqual([
+            expect.objectContaining({ decision: "ask", sentence: "The safety judge could not be reached, so this is asked about rather than run unjudged.", outcome: "asked" }),
+        ]);
+        expect(judgeCalls).toBe(2);
+        cards.resolve({ kind: "permission", requestId: await cardUp(), decision: "deny" });
+    });
+
+    it("says so where there is nowhere to ask", async () => {
+        await judgeOn();
+        judgeFails = new Error("no account answered");
+        expect(await judgeHostCommand(services, guards, { ...READ_KEY, conversationId: undefined })).toEqual({
+            refusal:
+                "Held for the owner: The safety judge could not be reached, so this is asked about rather than run unjudged. " +
+                'This call arrived outside a live turn, so there was nowhere to ask them. Ask in chat before running it on "rog".',
+        });
+    });
+
+    it("lets it run with the judge off, without asking it", async () => {
+        judgeFails = new Error("no account answered");
+        expect(await judgeHostCommand(services, guards, READ_KEY)).toBeUndefined();
+        expect(judgeCalls).toBe(0);
+        expect(recorded).toEqual([]);
     });
 });
 

@@ -3,6 +3,7 @@
 //! spoken by the editor itself on a WebTransport stream the edge relays as one HTTP/1.1 connection, which reaches here
 //! as the same upgrade.
 
+mod answers;
 mod control;
 mod deflate;
 mod hidden;
@@ -277,12 +278,15 @@ impl Terminals {
                 let (cols, rows) = size_of(query);
                 let viewer = self.hubs.join(&session, &argv, cols, rows, !away(query));
                 let controls = viewer.controls();
+                // Asked of tmux once per netd, while the hub starts; the pane's bytes wait in the outbox meanwhile.
+                let queries = self.hubs.answers().await.map(<[String]>::to_vec);
                 pump(
                     socket,
                     &viewer.outbox,
                     Some(controls),
                     &seat,
                     deflate::asked(query),
+                    queries.map(|queries| TerminalServerMessage::Answers { queries }),
                     || {
                         viewer.resync();
                     },
@@ -292,7 +296,16 @@ impl Terminals {
             Feed::Log { path } => {
                 let outbox = Arc::new(Outbox::live());
                 let following = tokio::spawn(follow(path, outbox.clone()));
-                pump(socket, &outbox, None, &seat, deflate::asked(query), || {}).await;
+                pump(
+                    socket,
+                    &outbox,
+                    None,
+                    &seat,
+                    deflate::asked(query),
+                    None,
+                    || {},
+                )
+                .await;
                 following.abort();
             }
         }
@@ -344,13 +357,15 @@ where
 }
 
 // Writes what the outbox holds, one coalesced binary frame at a time, and everything the socket itself must say. With
-// `deflate` (the browser asked, deflate.rs) the frames go out deflated, announced first.
+// `deflate` (the browser asked, deflate.rs) the frames go out deflated, announced first; `opening` follows, before any
+// pane byte (a tmux session's `answers`).
 async fn pump<T, E>(
     socket: T,
     outbox: &Outbox,
     controls: Option<Controls>,
     seat: &Seat,
     deflate: bool,
+    opening: Option<TerminalServerMessage>,
     resync: impl Fn(),
 ) where
     T: Sink<Message, Error = E> + Stream<Item = Result<Message, E>> + Send + 'static,
@@ -377,6 +392,11 @@ async fn pump<T, E>(
                 .send(text(&TerminalServerMessage::Deflate))
                 .await
                 .is_err()
+        {
+            return;
+        }
+        if let Some(opening) = &opening
+            && sink.send(text(opening)).await.is_err()
         {
             return;
         }
@@ -625,7 +645,9 @@ mod tests {
         controls: Option<Controls>,
         seat: Seat,
     ) -> JoinHandle<()> {
-        tokio::spawn(async move { pump(socket, &outbox, controls, &seat, false, || {}).await })
+        tokio::spawn(
+            async move { pump(socket, &outbox, controls, &seat, false, None, || {}).await },
+        )
     }
 
     // The browser's frames, as the socket's stream; `landing` runs as each is handed over.

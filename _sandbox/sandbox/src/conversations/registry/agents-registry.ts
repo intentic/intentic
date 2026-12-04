@@ -2,6 +2,7 @@ import { inheritedSeal } from "../seal/seal-birth.js";
 import type { Seal } from "@intentic/sandbox-contract/schemas/seal";
 import { type AgentStatus, type AgentSummary, HOME_COMMITS_KEPT, type HomeCommit, type LandConflictReason, type LandedMessageDraft, type NotifyLevel, type Participation, type SessionOwner, type TurnReach } from "@intentic/sandbox-contract/schemas/agents";
 import { joinedEntry, notifiedEntry, type Person, personAsking } from "../people/participation.js";
+import { markedSeen, type Reader } from "../../auth/scope/read-markers.js";
 import { isTurnBreakPolicy, type TurnBreak, type TurnBreakPolicy } from "@intentic/sandbox-contract/schemas/turn-break";
 import { planParts } from "@intentic/sandbox-contract/text/title";
 import type { LandingDelivery } from "@intentic/sandbox-contract/schemas/project-delivery";
@@ -358,8 +359,8 @@ export interface AgentsRegistry {
     // Publishes the live account of a landed message being drafted, as it changes; the wait is the one part of a land a
     // user watches. Runtime and broadcast only, never persisted; `undefined` withdraws it.
     readonly setLandedMessageDraft: (id: string, draft: LandedMessageDraft | undefined) => void;
-    // Stamps the read marker; leaves `updatedAt` alone, since reading is not activity.
-    readonly markSeen: (id: string, now: number) => Promise<AgentSummary | undefined>;
+    // Stamps one reader's own read marker (auth/scope/read-markers.ts); leaves `updatedAt` alone, since reading is not activity.
+    readonly markSeen: (id: string, reader: Reader, now: number) => Promise<AgentSummary | undefined>;
     // Records (or clears, null) since when a composer holds unsent words for it; leaves `updatedAt` alone, since typing
     // into a composer is not the conversation doing something.
     readonly setUnsent: (id: string, at: number | null) => Promise<AgentSummary | undefined>;
@@ -411,8 +412,9 @@ export interface AgentsRegistry {
     // news reaches them (null clears it). Neither writes when nothing changes; both leave `updatedAt` alone.
     readonly join: (id: string, person: Person, via: Participation, at: number) => Promise<AgentSummary | undefined>;
     readonly setNotify: (id: string, email: string, level: NotifyLevel | null, at: number) => Promise<AgentSummary | undefined>;
-    // Stamps every card's read marker at once, the board's one escape hatch for unread badges.
-    readonly markAllSeen: (now: number) => Promise<void>;
+    // Stamps one reader's marker on every card they are shown at once (`shown`, archived ones included; absent is every
+    // card), the board's one escape hatch for unread badges.
+    readonly markAllSeen: (reader: Reader, now: number, shown?: (entry: PersistedAgent) => boolean) => Promise<void>;
     // Persists a land's outcome (advanced landedTips, diffstat, conflict report) as one write, so the report cannot
     // drift from the tips it belongs to; an outcome with no conflicts clears the stored one.
     readonly recordLanded: (id: string, outcome: LandOutcome) => Promise<void>;
@@ -1108,10 +1110,10 @@ export const createFleet = (
             }
             broadcast();
         },
-        // Broadcasts so the badge clears on every connected surface at once.
-        markSeen: (id, now) => amend(id, (entry) => ({ ...entry, social: { ...entry.social, seenAt: now } })),
-        markAllSeen: async (now) => {
-            replaceMany(entries.map((entry) => ({ ...entry, social: { ...entry.social, seenAt: now } })));
+        // Broadcasts so the badge clears on every surface its reader has open; each frame is framed to its own reader.
+        markSeen: (id, reader, now) => amend(id, (entry) => ({ ...entry, social: markedSeen(entry.social, reader, now) })),
+        markAllSeen: async (reader, now, shown = () => true) => {
+            replaceMany(entries.filter(shown).map((entry) => ({ ...entry, social: markedSeen(entry.social, reader, now) })));
             await persist();
             broadcast();
         },

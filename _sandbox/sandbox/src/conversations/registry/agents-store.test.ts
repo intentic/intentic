@@ -54,6 +54,8 @@ const everything: PersistedAgent = {
             { emoji: "👀", email: "ania@example.com", at: 7 },
         ],
         seenAt: 11,
+        seenBy: { "bo@example.com": 12, "cy@example.com": 13 },
+        seenBefore: 5,
     },
     totals: { costUsd: 1.5, inputTokens: 100, outputTokens: 50, turns: 4, toolUses: 12, subagents: 1 },
     createdAt: 1,

@@ -337,7 +337,11 @@
             "hideManifests": "Ukryj",
             "pickFile": "Zmieniony plik",
             "reviewedOption": "✓ {label} (przejrzany)",
-            "unmarkReviewed": "Cofnij oznaczenie {label} jako przejrzanego"
+            "unmarkReviewed": "Cofnij oznaczenie {label} jako przejrzanego",
+            "changedSinceReviewed": "Zmienione od przejrzenia",
+            "clickToMarkAgain": "Kliknij, by oznaczyć ponownie",
+            "changedOption": "↻ {label} (zmieniony od przejrzenia)",
+            "markChangedReviewed": "{label} zmienił się od przejrzenia: oznacz ponownie jako przejrzane"
         },
         "agentScratchReport": {
             "byproduct": "log, zrzut albo kopia zapasowa",

@@ -241,14 +241,19 @@ const LandingSchema = z.object({
 export type Landing = z.infer<typeof LandingSchema>;
 
 // What people left on it rather than anything it did: its name (with the source that ranks it, and the naming pass's one
-// work word, never displayed), who answers for it, a standing ask to land, every mark in press order, and when it was
-// last opened, the unread badge's reference point, kept here so it holds across devices.
+// work word, never displayed), who answers for it, a standing ask to land, every mark in press order, and when each person
+// last opened it, the unread badge's reference point, kept here so it holds across devices.
 const SocialSchema = z.object({
     title: z.object({ text: z.string(), source: AgentTitleSourceSchema, action: z.string().optional() }).optional(),
     owner: SessionOwnerSchema.optional(),
     landRequested: z.object({ email: z.string(), name: z.string().optional(), at: z.number() }).optional(),
     reactions: z.array(z.object({ emoji: z.string(), email: z.string(), name: z.string().optional(), at: z.number() })),
+    // The sandbox owner's read marker, everybody's until 2026-12-04; each member's and guest's own by lowercased address;
+    // and the shared one as the first of those found it, every member's until they open it (auth/scope/read-markers.ts).
+    // Both added 2026-12-04, optional: a row from before them has only the shared marker, which is still everybody's.
     seenAt: z.number().optional(),
+    seenBy: z.record(z.string(), z.number()).optional(),
+    seenBefore: z.number().optional(),
     // Since when a browser's composer has held unsent words for it (the words stay there); keeps the idle sweep off it.
     unsentAt: z.number().optional(),
     // Who took part beyond its starter and owner, and each person's own answer to how much of its news reaches them

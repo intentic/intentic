@@ -11,6 +11,7 @@ import CheckSection from "./CheckSection.vue";
 import InstructionsSection from "./InstructionsSection.vue";
 import RunHistory from "./RunHistory.vue";
 import { failureStreak, runTally } from "./runHistory";
+import { switchedOffForFailing } from "../shelves/grouping";
 import { t } from "../i18n.js";
 
 const props = defineProps<{
@@ -29,6 +30,16 @@ const emit = defineEmits<{ settings: []; run: []; install: [] }>();
 // The newest run failed: said first and in full, since the reason is what anybody opens a failing row to read.
 const failure = computed(() => (props.automation.runs[0]?.outcome === `error` ? props.automation.runs[0] : undefined));
 const streak = computed(() => failureStreak(props.automation.runs));
+// Switched off by the sandbox for failing: said in the same strip, and still said once a run by hand went through, since
+// nothing runs it on its own until somebody switches it back on.
+const quarantine = computed(() => (switchedOffForFailing(props.automation) ? props.automation.quarantined : undefined));
+const headline = computed(() => {
+    if (quarantine.value !== undefined) {
+        return t(`automationDetail.switchedOff`, { count: quarantine.value.failures }, quarantine.value.failures);
+    }
+    return streak.value > 1 ? t(`automationDetail.failedInARow`, { count: streak.value }, streak.value) : t(`automationDetail.lastRunFailed`);
+});
+const failedAt = computed(() => failure.value?.at ?? quarantine.value?.at);
 const openFailure = (): void => {
     const id = failure.value?.conversationId;
     if (id !== undefined) {
@@ -57,16 +68,17 @@ const tallyWord = (outcome: keyof typeof TALLY_INK, count: number): string =>
 <template>
     <div class="@container flex flex-col gap-6 pr-3">
         <!-- What needs you, before anything about what it is: a tinted strip on the row's own ground, not a box inside it. -->
-        <div v-if="failure" class="flex items-start gap-3 rounded-lg px-3.5 py-3" :class="toneFill(`danger`, `soft`)">
+        <div v-if="failure || quarantine" class="flex items-start gap-3 rounded-lg px-3.5 py-3" :class="toneFill(`danger`, `soft`)">
             <Icon name="exclamation-circle" class="shrink-0 text-sm" :class="toneInk(`danger`)" />
             <div class="flex min-w-0 flex-1 flex-col gap-1">
                 <p class="text-sm font-medium text-content">
-                    {{ streak > 1 ? t(`automationDetail.failedInARow`, { count: streak }, streak) : t(`automationDetail.lastRunFailed`) }}
-                    <span class="font-normal text-subtle" v-tooltip.top="formatDateTime(failure.at)">· {{ since(failure.at) }}</span>
+                    {{ headline }}
+                    <span v-if="failedAt !== undefined" class="font-normal text-subtle" v-tooltip.top="formatDateTime(failedAt)">· {{ since(failedAt) }}</span>
                 </p>
-                <p v-if="failure.detail" class="text-sm leading-relaxed break-words text-muted">{{ failure.detail }}</p>
+                <p v-if="failure?.detail" class="text-sm leading-relaxed break-words text-muted">{{ failure.detail }}</p>
+                <p v-if="quarantine" class="text-sm leading-relaxed text-muted">{{ t(`automationDetail.switchBackOn`) }}</p>
             </div>
-            <Button v-if="failure.conversationId" size="small" tier="quiet" class="shrink-0" :label="t(`automationDetail.openRun`)" @click="openFailure">
+            <Button v-if="failure?.conversationId" size="small" tier="quiet" class="shrink-0" :label="t(`automationDetail.openRun`)" @click="openFailure">
                 <template #icon><Icon name="arrow-up-right" /></template>
             </Button>
         </div>

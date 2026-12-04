@@ -16,6 +16,8 @@ const props = defineProps<{
     rows: readonly AgentReviewFile[];
     selected: string | undefined;
     viewed: ReadonlySet<string>;
+    // Rows the agent changed after they were marked reviewed.
+    changed: ReadonlySet<string>;
 }>();
 const emit = defineEmits<{ pick: [file: AgentReviewFile] }>();
 const pick = (event: Event): void => {
@@ -39,7 +41,13 @@ const pick = (event: Event): void => {
             @change="pick"
         >
             <option v-for="file in rows" :key="file.key" :value="file.key">
-                {{ viewed.has(file.key) ? t(`agents.agentReviewPanel.reviewedOption`, { label: file.label }) : file.label }}
+                {{
+                    viewed.has(file.key)
+                        ? t(`agents.agentReviewPanel.reviewedOption`, { label: file.label })
+                        : changed.has(file.key)
+                          ? t(`agents.agentReviewPanel.changedOption`, { label: file.label })
+                          : file.label
+                }}
             </option>
         </select>
         <span class="ml-auto inline-flex shrink-0 items-center gap-1.5"><slot /></span>

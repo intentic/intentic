@@ -105,6 +105,25 @@ test("a shell step falls back to the exec script form when only the custom tool 
     }
 });
 
+test("a call step names its namespace when it has one, and a custom step sends a freeform call's raw text", async () => {
+    const patch = "*** Begin Patch\n*** Add File: a.txt\n+hi\n*** End Patch";
+    const model = await startFakeModel({
+        script: [{ call: { namespace: "mcp__echo", name: "say", args: { text: "hi" } } }, { custom: { name: "apply_patch", input: patch } }, { call: { name: "view_image", args: {} } }],
+    });
+    try {
+        const items: (Record<string, unknown> | undefined)[] = [];
+        for (const _ of [0, 1, 2]) {
+            items.push(sentItems((await post(model.baseUrl, "/v1/responses", body([]))).text)[0]);
+        }
+        expect(items[0]).toMatchObject({ type: "function_call", namespace: "mcp__echo", name: "say", arguments: JSON.stringify({ text: "hi" }) });
+        expect(items[1]).toMatchObject({ type: "custom_tool_call", name: "apply_patch", input: patch });
+        expect(items[2]).toMatchObject({ type: "function_call", name: "view_image" });
+        expect(items[2]).not.toHaveProperty("namespace");
+    } finally {
+        await model.close();
+    }
+});
+
 test("an execScript step escapes the command into valid JavaScript", async () => {
     const model = await startFakeModel({ script: [{ execScript: `/bin/echo "quoted"` }] });
     try {
@@ -174,6 +193,77 @@ test("the Anthropic surface answers /v1/messages, and an unknown path is refused
     } finally {
         await model.close();
     }
+});
+
+// The Claude Code CLI's request read with the same readers as the other surfaces: system blocks as instructions, a
+// string content as one text block, a tool call and its result as a call and an output.
+test("an Anthropic body is recorded in Responses shape, every other field kept as sent", async () => {
+    const model = await startFakeModel({ script: [{ text: "ok" }] });
+    try {
+        await post(model.baseUrl, "/v1/messages", {
+            model: "claude-x",
+            system: [{ type: "text", text: "base" }, { type: "text", text: "own" }],
+            output_config: { effort: "high" },
+            tools: [{ name: "Bash", input_schema: { type: "object" } }],
+            messages: [
+                { role: "user", content: "run it" },
+                { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "ls" } }] },
+                { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: [{ type: "text", text: "a.txt" }] }] },
+            ],
+        });
+        const recorded = model.requests[0]!;
+        expect(baseInstructions(recorded)).toBe("base\nown");
+        expect(userMessages(recorded)).toEqual(["run it"]);
+        expect(toolNames(recorded)).toEqual(["Bash"]);
+        expect([...toolOutputs(recorded)]).toEqual([["toolu_1", "a.txt"]]);
+        expect(recorded["output_config"]).toEqual({ effort: "high" });
+    } finally {
+        await model.close();
+    }
+});
+
+test("an Anthropic shell step is a Bash tool_use, a call step names its tool, and token counting spends no step", async () => {
+    const model = await startFakeModel({ script: [{ shell: "echo hi", usage: { inputTokens: 7, outputTokens: 3 } }, { call: { name: "mcp__ui__ask", args: { q: "?" } } }] });
+    try {
+        const counted = await post(model.baseUrl, "/v1/messages/count_tokens", { model: "claude-x", messages: [] });
+        expect(JSON.parse(counted.text)).toEqual({ input_tokens: 1 });
+        const shell = await post(model.baseUrl, "/v1/messages", { model: "claude-x", messages: [] });
+        expect(shell.text).toContain('"name":"Bash"');
+        expect(shell.text).toContain('"partial_json":"{\\"command\\":\\"echo hi\\"}"');
+        expect(shell.text).toContain('"stop_reason":"tool_use"');
+        expect(shell.text).toContain('"input_tokens":7');
+        const call = await post(model.baseUrl, "/v1/messages", { model: "claude-x", messages: [] });
+        expect(call.text).toContain('"name":"mcp__ui__ask"');
+        expect(model.requests).toHaveLength(2);
+    } finally {
+        await model.close();
+    }
+});
+
+test("the Anthropic surface takes the key as x-api-key or a bearer, and refuses another", async () => {
+    const model = await startFakeModel({ requireKey: "k" });
+    try {
+        expect((await post(model.baseUrl, "/v1/messages", { messages: [] }, { "x-api-key": "k" })).status).toBe(200);
+        expect((await post(model.baseUrl, "/v1/messages", { messages: [] }, { authorization: "Bearer k" })).status).toBe(200);
+        expect((await post(model.baseUrl, "/v1/messages", { messages: [] }, { "x-api-key": "other" })).status).toBe(401);
+        expect(model.bearers).toEqual(["k", "k", "other"]);
+    } finally {
+        await model.close();
+    }
+});
+
+// A stalled provider: the request is recorded, nothing comes back, and close() still ends the held connection.
+test("a hang step records the request and never answers until the model closes", async () => {
+    const model = await startFakeModel({ script: [{ hang: true }] });
+    const pending = post(model.baseUrl, "/v1/responses", body([])).then(
+        () => "answered",
+        () => "cut",
+    );
+    const raced = await Promise.race([pending, new Promise((resolve) => setTimeout(() => resolve("still waiting"), 300))]);
+    expect(raced).toBe("still waiting");
+    expect(model.requests).toHaveLength(1);
+    await model.close();
+    expect(await pending).toBe("cut");
 });
 
 test("the chat-completions surface streams nameless chunks and terminates with [DONE]", async () => {

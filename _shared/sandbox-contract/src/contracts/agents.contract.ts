@@ -255,7 +255,7 @@ export const agentsContract = {
             path: "/agents/{id}/seen",
             summary: "Mark a conversation read",
             description:
-                "Stamps the read marker behind the unread badge on one card. Allowed while the conversation is working, and reading never counts as activity.",
+                "Stamps your own read marker behind the unread badge on one card, on every device you use; nobody else's badge moves. Allowed while the conversation is working, and reading never counts as activity.",
         })
         .meta({ floor: "collaborator", guest: true })
         .input(AgentIdSchema)
@@ -354,7 +354,7 @@ export const agentsContract = {
             method: "POST",
             path: "/agents/seen",
             summary: "Mark every conversation read",
-            description: "Clears the unread badge across the whole fleet at once, and hands the refreshed list back.",
+            description: "Clears your unread badge on every conversation you are shown at once, and nobody else's, and hands the refreshed list back.",
         })
         .meta({ floor: "collaborator", guest: true })
         .output(AgentsListSchema),

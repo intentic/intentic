@@ -551,12 +551,13 @@ export const AgentSummarySchema = z.object({
             "When its model provider last answered it, in milliseconds. A land, a rename, a reply to a card or a failure the sandbox records does not move it. Absent for a conversation no provider has answered since this was added.",
         ),
     // Daemon-side, not browser-side: read state is a fact about the work, so clearing site data or switching devices
-    // can't resurrect a badge.
+    // can't resurrect a badge. Each person's own since 2026-12-04: the daemon keeps one per person and puts the caller's
+    // here (the daemon's auth/scope/read-markers.ts); before, one person's open cleared everyone's badge.
     seenAt: z
         .number()
         .optional()
         .describe(
-            "When somebody last opened it, in milliseconds. Newer activity than this is what makes it unread. Kept by the sandbox rather than by a browser, so clearing site data or picking up a phone does not resurrect every badge.",
+            "When you last opened it, in milliseconds. Newer activity than this is what makes it unread for you. Each person has their own, so somebody else opening it or marking everything read leaves yours alone. Kept by the sandbox rather than by a browser, so clearing site data or picking up a phone does not resurrect every badge.",
         ),
     // Derived from the drafts the sandbox holds (composer-drafts.ts), or reported by a client that keeps its own, so the
     // unattended archive sweep never files away a conversation somebody is still writing to.
