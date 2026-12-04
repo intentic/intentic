@@ -1,0 +1,864 @@
+{
+  "auth:agent-domain.json": {
+    "agentDomain": [
+      {
+        "value": "root",
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "auth:conversation-grants.json": {
+    "autoApprove": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "everything": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "installs": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "rules": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "secrets": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "auth:guardrails.json": {
+    "items": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ],
+    "paymentCapUsd": [
+      {
+        "value": "10",
+        "since": "2026-12-03"
+      }
+    ],
+    "posture": [
+      {
+        "value": "comfort",
+        "since": "2026-12-03"
+      }
+    ],
+    "useCases": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "auth:owner-grants.json": {
+    "commandPolicy": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "auth:preview-guard.json": {
+    "scope": [
+      {
+        "value": "off",
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "auth:privacy-leaks.json": {
+    "leaks": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "next": [
+      {
+        "value": {
+          "leak": 1,
+          "proposal": 1
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "proposals": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "auth:privacy-shield.json": {
+    "allow": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "classes": [
+      {
+        "value": [
+          "person-name",
+          "national-id",
+          "tax-id",
+          "identity-document",
+          "bank-account",
+          "payment-card",
+          "email",
+          "phone",
+          "address"
+        ],
+        "since": "2026-12-03"
+      }
+    ],
+    "conversations": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "dictionary": [
+      {
+        "value": {
+          "lists": [],
+          "off": []
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "images": [
+      {
+        "value": "mask",
+        "since": "2026-12-03"
+      }
+    ],
+    "mode": [
+      {
+        "value": "off",
+        "since": "2026-12-03"
+      }
+    ],
+    "names": [
+      {
+        "value": "dictionary",
+        "since": "2026-12-03"
+      }
+    ],
+    "rules": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "trusted": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "auth:privacy-vault.json": {
+    "entries": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "next": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:agent-envelopes.json": {
+    "agents": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:audit/settings-seen.json": {
+    "forwardSecret": [
+      {
+        "value": "",
+        "since": "2026-12-03"
+      }
+    ],
+    "forwardUrl": [
+      {
+        "value": "",
+        "since": "2026-12-03"
+      }
+    ],
+    "recordReads": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "retentionDays": [
+      {
+        "value": 365,
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:command-peaks.json": {
+    "commands": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:engines/<engine>/state.json": {
+    "quarantined": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:identity/seal-house.json": {
+    "defaults": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:offload-profiles.json": {
+    "profiles": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:push.json": {
+    "channels": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "history:s2s/listing.json": {
+    "misses": [
+      {
+        "value": 0,
+        "since": "2026-12-03"
+      }
+    ],
+    "withdraw": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "workspace:.intentic/config/settings.json": {
+    "actionRules": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ],
+    "admission": [
+      {
+        "value": {
+          "event": "allow",
+          "listener": "allow",
+          "schedule": "allow",
+          "workflow": "allow",
+          "workspace": "allow"
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "adoptedChecks": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ],
+    "agentRetentionDays": [
+      {
+        "value": 3,
+        "since": "2026-12-03"
+      }
+    ],
+    "aiNotice": [
+      {
+        "value": {
+          "show": false,
+          "text": ""
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "audio": [
+      {
+        "value": {
+          "diarize": false,
+          "engine": "auto",
+          "keepRecordingsDays": 7,
+          "maxListenMinutes": 240
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "audit": [
+      {
+        "value": {
+          "forwardSecret": "",
+          "forwardUrl": "",
+          "recordReads": false,
+          "retentionDays": 365
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "autoModelGuidance": [
+      {
+        "value": "",
+        "since": "2026-12-03"
+      }
+    ],
+    "autoRepair": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "autoResumeOnRestart": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "automationFailureLimit": [
+      {
+        "value": 0,
+        "since": "2026-12-03"
+      }
+    ],
+    "automationThreadsAtOnce": [
+      {
+        "value": 3,
+        "since": "2026-12-03"
+      }
+    ],
+    "buildOutputIdleHours": [
+      {
+        "value": 6,
+        "since": "2026-12-03"
+      }
+    ],
+    "camera": [
+      {
+        "value": {
+          "keepFramesDays": 7,
+          "maxWatchMinutes": 240
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "changelogRepos": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "chatPages": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "childRerunHorizonHours": [
+      {
+        "value": 6,
+        "since": "2026-12-03"
+      }
+    ],
+    "coldTrim": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "coldTrimHoldout": [
+      {
+        "value": 0.5,
+        "since": "2026-12-03"
+      }
+    ],
+    "coldTrimMinTokens": [
+      {
+        "value": 100000,
+        "since": "2026-12-03"
+      }
+    ],
+    "commitAttribution": [
+      {
+        "value": "trailer",
+        "since": "2026-12-03"
+      }
+    ],
+    "contacts": [
+      {
+        "value": {
+          "agentMayAccept": false
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "contextContinues": [
+      {
+        "value": 0,
+        "since": "2026-12-03"
+      }
+    ],
+    "continueWhenNeedMet": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "diskReapBelowPercent": [
+      {
+        "value": 15,
+        "since": "2026-12-03"
+      }
+    ],
+    "documentSearch": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "followOrigin": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "gpu": [
+      {
+        "value": {
+          "shells": "on-request",
+          "timeoutMinutes": 0
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "guidanceOnDemand": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "guidanceOnDemandHoldout": [
+      {
+        "value": 0.5,
+        "since": "2026-12-03"
+      }
+    ],
+    "handoffSummaryOver": [
+      {
+        "value": 700000,
+        "since": "2026-12-03"
+      }
+    ],
+    "hashlineEdits": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "heldCheckoutDays": [
+      {
+        "value": 7,
+        "since": "2026-12-03"
+      }
+    ],
+    "homeFreshOver": [
+      {
+        "value": 150000,
+        "since": "2026-12-03"
+      }
+    ],
+    "keepWarm": [
+      {
+        "value": {
+          "auto": false,
+          "hours": 4,
+          "minTokens": 100000,
+          "reserve": 15,
+          "subagents": true
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "leanRustBuilds": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "limitHandoff": [
+      {
+        "value": "suggested",
+        "since": "2026-12-03"
+      }
+    ],
+    "limitMoveCarryUnder": [
+      {
+        "value": 150000,
+        "since": "2026-12-03"
+      }
+    ],
+    "limitPolicy": [
+      {
+        "value": "wait",
+        "since": "2026-12-03"
+      }
+    ],
+    "memoryKillPolicy": [
+      {
+        "value": "resume",
+        "since": "2026-12-03"
+      }
+    ],
+    "memoryPolicy": [
+      {
+        "value": "resend",
+        "since": "2026-12-03"
+      }
+    ],
+    "mode": [
+      {
+        "value": "hands-on",
+        "since": "2026-12-03"
+      }
+    ],
+    "modelSetups": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "nightHours": [
+      {
+        "value": {
+          "from": "23:00",
+          "on": false,
+          "questions": "decide",
+          "to": "07:00"
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "offload": [
+      {
+        "value": {
+          "commands": {},
+          "sessions": "suggest"
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "outagePolicy": [
+      {
+        "value": "wait",
+        "since": "2026-12-03"
+      }
+    ],
+    "outputCleaners": [
+      {
+        "value": "",
+        "since": "2026-12-03"
+      }
+    ],
+    "outputHoldout": [
+      {
+        "value": 0,
+        "since": "2026-12-03"
+      }
+    ],
+    "productAnalytics": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "recordAgentBrowsing": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "remoteIceServers": [
+      {
+        "value": [
+          {
+            "urls": [
+              "stun:stun.cloudflare.com:3478"
+            ]
+          }
+        ],
+        "since": "2026-12-03"
+      }
+    ],
+    "retention": [
+      {
+        "value": {
+          "cacheDays": 0,
+          "privacyVaultDays": 0,
+          "rawOutputDays": 0,
+          "restorePointKeepDays": 30,
+          "transcriptDays": 0
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "roleRouting": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "rules": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "rustIncrementalOff": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "searchEngine": [
+      {
+        "value": "brave",
+        "since": "2026-12-03"
+      }
+    ],
+    "sharedCargoTargets": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "skills": [
+      {
+        "value": [
+          "lsp",
+          "fileq"
+        ],
+        "since": "2026-12-03"
+      }
+    ],
+    "sleepWhenUnused": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "stableSystemPrompt": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "stableSystemPromptHoldout": [
+      {
+        "value": 0.5,
+        "since": "2026-12-03"
+      }
+    ],
+    "stopPolicy": [
+      {
+        "value": "wait",
+        "since": "2026-12-03"
+      }
+    ],
+    "subagentDepth": [
+      {
+        "value": 3,
+        "since": "2026-12-03"
+      }
+    ],
+    "subagentReservePercent": [
+      {
+        "value": 10,
+        "since": "2026-12-03"
+      }
+    ],
+    "subagentsAtOnce": [
+      {
+        "value": 20,
+        "since": "2026-12-03"
+      }
+    ],
+    "subagentsPerTurn": [
+      {
+        "value": 200,
+        "since": "2026-12-03"
+      }
+    ],
+    "systemPrompt": [
+      {
+        "value": "",
+        "since": "2026-12-03"
+      }
+    ],
+    "systemPromptMode": [
+      {
+        "value": "intentic",
+        "since": "2026-12-03"
+      }
+    ],
+    "timezone": [
+      {
+        "value": "",
+        "since": "2026-12-03"
+      }
+    ],
+    "toolHotSet": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "toolHotSetHoldout": [
+      {
+        "value": 0.5,
+        "since": "2026-12-03"
+      }
+    ],
+    "toolSearch": [
+      {
+        "value": true,
+        "since": "2026-12-03"
+      }
+    ],
+    "toolSearchHoldout": [
+      {
+        "value": 0,
+        "since": "2026-12-03"
+      }
+    ],
+    "turnCapMinutes": [
+      {
+        "value": 30,
+        "since": "2026-12-03"
+      }
+    ],
+    "voice": [
+      {
+        "value": {
+          "interrupt": false,
+          "replies": true,
+          "speed": 1,
+          "voices": {},
+          "wake": {
+            "word": "Leon"
+          }
+        },
+        "since": "2026-12-03"
+      }
+    ],
+    "workspaceMap": [
+      {
+        "value": false,
+        "since": "2026-12-03"
+      }
+    ],
+    "workspaceMapHoldout": [
+      {
+        "value": 0,
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "workspace:.intentic/secrets/doors.json": {
+    "automation": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ],
+    "gate": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ],
+    "intake": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ],
+    "wake": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ]
+  },
+  "workspace:sandbox.toml": {
+    "capabilities": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "environment": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ],
+    "repositories": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "secrets": [
+      {
+        "value": [],
+        "since": "2026-12-03"
+      }
+    ],
+    "settings": [
+      {
+        "value": {},
+        "since": "2026-12-03"
+      }
+    ]
+  }
+}

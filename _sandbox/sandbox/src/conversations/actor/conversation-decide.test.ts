@@ -7,7 +7,7 @@ import { opt } from "../../opt.js";
 import type { Ending, FailedEnding, PersistedAgent } from "../registry/agents-store.js";
 import { ASK_MAX_CHARS, type BeginTurn, type ConversationEffect, type ConversationEvent, decide, type SettleFlush } from "./conversation-decide.js";
 import { hold, joined, NO_QUEUE, released, rescheduled, scheduled } from "./conversation-queue.js";
-import { repeatedFailure } from "./turn-failure.js";
+import { answers, repeatedFailure } from "./turn-failure.js";
 import { type ConversationState, freshRuntime, idleConversation, NO_USAGE, type ParkedCard, type StopEnding } from "./conversation-state.js";
 
 // Every transition the conversation's one writer makes, as a table: the state an event meets, what it leaves, the
@@ -377,7 +377,7 @@ const rows: readonly Row[] = [
         name: "the session frame binds the session and files the prompt waiting for it, without a broadcast",
         from: running({}, { promptToFile: "Fix it" }),
         event: frame({ kind: "session", sessionId: "s-1", account: "acct" }),
-        to: running({}, { lastAt: NOW, answeredAt: NOW, sessionId: "s-1" }),
+        to: running({}, { lastAt: NOW, sessionId: "s-1" }),
         effects: [
             { kind: "session-bound", sessionId: "s-1", account: "acct" },
             { kind: "session-prompt", sessionId: "s-1", prompt: "Fix it" },
@@ -1264,5 +1264,71 @@ describe("a spent allowance's hold read again by the pass", () => {
         const stale = decide(read, readOf(held, {}), NOW, ENTRY);
         expect(stale.state).toBe(read);
         expect(stale.reply).toBe(false);
+    });
+});
+
+// Which frames are the provider answering: what dates the card and lets the same failure count as a repeat.
+
+
+// What every turn streams on its own, before and after whatever the model does.
+const SANDBOX_FRAMES: readonly AgentEvent[] = [
+    { kind: "worktree", branch: "agent/c1", base: "main" },
+    { kind: "checkpoint", id: "snap-1", index: 1 },
+    { kind: "preamble", notes: [{ title: "Repo sync", text: "main moved" }] },
+    { kind: "session", sessionId: "s-1" },
+    { kind: "done" },
+];
+
+// One turn that fails before the model says a word, as the actor hears it: the sandbox's frames, the error, `done`.
+const failedTurn = (message: string): SettleFlush => {
+    const frames: readonly AgentEvent[] = [...SANDBOX_FRAMES.slice(0, 4), { kind: "error", message }, { kind: "done" }];
+    const state = frames.reduce((current, event) => decide(current, frame(event), 2_000, ENTRY).state, running());
+    const settled = decide(state, { kind: "settle" }, 3_000, ENTRY).effects.find((effect) => effect.kind === "entry-settled");
+    if (settled?.kind !== "entry-settled") {
+        throw new Error("the turn did not settle");
+    }
+    return settled.flush;
+};
+
+describe("whether a frame is the provider answering", () => {
+    it.each(SANDBOX_FRAMES.map((event) => [event.kind, event] as const))("the sandbox's own %s is not", (_kind, event) => {
+        expect(answers(running(), event)).toBe(false);
+    });
+
+    const MODEL_FRAMES: readonly (readonly [string, AgentEvent])[] = [
+        ["words", { kind: "delta", text: "hi" }],
+        ["thinking", { kind: "thinking", text: "hmm" }],
+        ["a tool call", { kind: "tool_call", id: "t", name: "Edit", category: "edit", status: "in_progress" }],
+    ];
+    it.each(MODEL_FRAMES)("%s are", (_what, event) => {
+        expect(answers(running(), event)).toBe(true);
+    });
+
+    it("nothing answers with no turn live", () => {
+        expect(answers(idleConversation(), { kind: "delta", text: "late" })).toBe(false);
+    });
+});
+
+describe("a failure the model never answered, hit again", () => {
+    it("settles unanswered, so the same wall counts up and the chat can stop offering Continue", () => {
+        const first = failedTurn("Provider refused 8 requests (HTTP 502).");
+        expect(first.answeredAt).toBeUndefined();
+        expect(first.failure).toMatchObject({ kind: "failed" });
+        const once: Ending = first.failure === undefined ? { kind: "idle" } : repeatedFailure({ kind: "idle" }, first.failure, first);
+        expect(once).toMatchObject({ kind: "failed", repeats: 1 });
+        const second = failedTurn("Provider refused 8 requests (HTTP 502).");
+        expect(second.failure === undefined ? undefined : repeatedFailure(once, second.failure, second)).toMatchObject({ kind: "failed", repeats: 2 });
+    });
+
+    it("a refusal at the door is no repeat: it ran nothing, and its own card says what to do", () => {
+        const flush = failedTurn("Not enough memory free to start this turn.");
+        const refusal = { kind: "failed", code: "sandbox-memory-low", failure: "Not enough memory free to start this turn." } as const;
+        expect(repeatedFailure({ ...refusal, repeats: 1 }, refusal, flush)).toStrictEqual(refusal);
+    });
+
+    it("an answer before the failure still counts nothing", () => {
+        const frames: readonly AgentEvent[] = [{ kind: "checkpoint", id: "snap-1" }, { kind: "delta", text: "On it." }, { kind: "error", message: "the runtime died" }, { kind: "done" }];
+        const state = frames.reduce((current, event) => decide(current, frame(event), 2_000, ENTRY).state, running());
+        expect(state.turn.answeredAt).toBe(2_000);
     });
 });

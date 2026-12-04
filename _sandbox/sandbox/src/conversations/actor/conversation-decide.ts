@@ -15,7 +15,7 @@ import { opt } from "../../opt.js";
 import type { FailedEnding, PersistedAgent, PriorEnding } from "../registry/agents-store.js";
 import { keptHold, type StoredLimitHold, storedLimitHold } from "./limit-hold.js";
 import type { HeldReading } from "./limit-booking.js";
-import { comingBackNow, endingSetAside, failureOf, onReturned, sanitizeFailure, withdrawRefusal } from "./turn-failure.js";
+import { answers, comingBackNow, endingSetAside, failureOf, onReturned, sanitizeFailure, withdrawRefusal } from "./turn-failure.js";
 import { BROADCAST, queueWrites, unchanged, withQueue, withResume } from "./decision-parts.js";
 import { onDropped, onHandoffChosen, onHeldRead, onHeldRepointed, onKeepWarmArmed, onKeepWarmEnded, onKeepWarmRefreshed } from "./held-decide.js";
 import {
@@ -449,12 +449,6 @@ const FRAMES: { readonly [K in AgentEvent["kind"]]?: FrameHandler<K> } = {
         ),
     error: onError,
 };
-
-// Frames that are not the provider answering: a failure (a spent allowance, an outage) and a person's reply to a card.
-const UNANSWERED: ReadonlySet<AgentEvent["kind"]> = new Set(["error", "resolved"]);
-
-// A stray frame with no turn live answered nothing either.
-const answers = (state: ConversationState, frame: AgentEvent): boolean => state.phase.kind === "running" && !UNANSWERED.has(frame.kind);
 
 const onFrame = (state: ConversationState, frame: AgentEvent, now: number): Decision<undefined> => {
     const turn: TurnRuntime = { ...state.turn, lastAt: now, answeredAt: answers(state, frame) ? now : state.turn.answeredAt };

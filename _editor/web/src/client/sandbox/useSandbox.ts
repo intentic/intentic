@@ -249,6 +249,11 @@ const hostedRelease = withConcurrency(
 const WAKE_THROTTLE_MS = 60_000;
 // A request that never woke the machine gets another chance on the connection loop's next attempt after this pause.
 const WAKE_RETRY_MS = 5_000;
+// A definitive refusal stands until something changes on the platform, so the automatic ask waits this long after one.
+// Asked again a minute later, a tab left open overnight on a sandbox out of hours sent 722 wakes in 16 hours (PostHog,
+// 2026-11-27). A press of Retry and a switch to the sandbox still ask at once, and so does a failed dial once the reader
+// comes back to the window, which is where a plan bought in another tab returns them.
+const WAKE_REFUSED_MS = 10 * 60_000;
 const wakeAfter = new Map<string, number>();
 export type WakeRefusalKind = "hours" | "suspended";
 // The sandbox whose last wake the platform refused, why, and in the platform's own words.
@@ -326,8 +331,10 @@ const requestWake = withConcurrency<{ sandboxId: string; source: `retry` | `swit
             track(`sandbox_wake`, { source, outcome: `success` });
         } catch (error) {
             // No wake was accepted: a network error or 5xx must not leave the machine asleep for the successful wake's
-            // whole cooldown. Definitive refusals keep that cooldown, including the hours/suspension gate below.
-            if (refusalKind(error) === undefined && (!(error instanceof ORPCError) || error.status >= 500)) {
+            // whole cooldown. A definitive refusal (the hours/suspension gate below) waits longer than that cooldown.
+            if (refusalKind(error) !== undefined) {
+                wakeAfter.set(sandboxId, Date.now() + WAKE_REFUSED_MS);
+            } else if (!(error instanceof ORPCError) || error.status >= 500) {
                 wakeAfter.set(sandboxId, Date.now() + WAKE_RETRY_MS);
             }
             recordWake(sandboxId, error);
@@ -338,6 +345,14 @@ const requestWake = withConcurrency<{ sandboxId: string; source: `retry` | `swit
     { mode: `singleFlight`, key: ({ sandboxId }) => sandboxId },
 );
 const wake = (sandboxId: string, source: `retry` | `switch`): Promise<void> => requestWake({ sandboxId, source });
+// Back at the window, the reader may have bought the hours in the tab the plan's checkout opened: the next failed dial asks
+// again rather than waiting out the refusal's pause.
+globalThis.document?.addEventListener(`visibilitychange`, () => {
+    const refused = wakeRefused.value;
+    if (document.visibilityState === `visible` && refused !== undefined) {
+        wakeAfter.delete(refused.sandboxId);
+    }
+});
 
 // The ACTIVE sandbox's last refused wake, if its last wake was refused.
 const activeWakeRefused = computed(() =>

@@ -358,6 +358,32 @@ describe(`the wake a sleeping sandbox is asked back with`, () => {
         });
     }
 
+    // One tab left open overnight on a sandbox out of hours asked 722 times in 16 hours, a minute apart (2026-11-27).
+    it(`waits ten minutes after a definitive refusal before the next automatic ask, and less once the reader comes back`, async () => {
+        const clock = jest.spyOn(Date, `now`).mockReturnValue(1_800_000_000_000);
+        mocked(apiClient.sandbox.wake).mockRejectedValue(new ORPCError(`PAYMENT_REQUIRED`, { message: `out of hours` }));
+        const dial = async (at: number): Promise<void> => {
+            clock.mockReturnValue(at);
+            signalConnection({ kind: `failed`, failure: { kind: `detached`, message: `no tunnel` }, at });
+            await nextTick();
+            await Promise.resolve();
+        };
+        try {
+            await asleep(summary(`wake-hours`));
+            expect(apiClient.sandbox.wake).toHaveBeenCalledTimes(1);
+            await dial(1_800_000_000_000 + 5 * 60_000);
+            expect(apiClient.sandbox.wake).toHaveBeenCalledTimes(1);
+            await dial(1_800_000_000_000 + 10 * 60_000);
+            expect(apiClient.sandbox.wake).toHaveBeenCalledTimes(2);
+            // A minute later the reader is back from the plan's checkout tab: the next failed dial asks at once.
+            document.dispatchEvent(new Event(`visibilitychange`));
+            await dial(1_800_000_000_000 + 11 * 60_000);
+            expect(apiClient.sandbox.wake).toHaveBeenCalledTimes(3);
+        } finally {
+            clock.mockRestore();
+        }
+    });
+
     it(`shares an in-flight wake between automatic recovery and a manual retry`, async () => {
         const answer = Promise.withResolvers<{ ok: boolean }>();
         mocked(apiClient.sandbox.wake).mockReturnValue(answer.promise);

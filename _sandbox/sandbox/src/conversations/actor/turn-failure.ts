@@ -1,5 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
-import { failureFingerprint, turnedAwayCode } from "@intentic/sandbox-contract/policy/failure-codes";
+import { failureFingerprint, repeatsUntilRepaired, turnedAwayCode } from "@intentic/sandbox-contract/policy/failure-codes";
 import { opt } from "../../opt.js";
 import type { Ending, FailedEnding, PersistedAgent, PriorEnding } from "../registry/agents-store.js";
 import type { ConversationEffect, ConversationEvent, Decision } from "./conversation-decide.js";
@@ -36,16 +36,57 @@ export const failureOf = (event: Extract<AgentEvent, { kind: "error" }>): Failed
     };
 };
 
+/* WHETHER A FRAME IS THE PROVIDER ANSWERING THE TURN, which dates the card (AgentSummary.answeredAt) and decides whether a
+   failure counts as the same wall hit again (repeatedFailure below). Not a failure (a spent allowance, an outage), not a
+   person's reply to a card, and not what the sandbox and the runtime say about a turn whether or not the model ever
+   replies. Until 2026-12-04 only the first two were named, and every turn streams its checkpoint, its preamble
+   and `done`, so every turn read as answered: no failure was ever counted as a repeat, and the chat never took back a
+   Continue that could only fail the same way (none of 2,073 failures in PostHog's thirty days counted more than once). */
+
+const UNANSWERED: ReadonlySet<AgentEvent["kind"]> = new Set([
+    "error",
+    "resolved",
+    "done",
+    // The runtime starting up, before it asks anything: its session, its handshake, its modes and commands.
+    "session",
+    "init",
+    "mode",
+    "commands",
+    "fast_mode",
+    // The sandbox's own word around the turn.
+    "worktree",
+    "checkpoint",
+    "preamble",
+    "context_trim",
+    "handoff",
+    "fresh_start",
+    "switched",
+    "workspace_repaired",
+    "landed",
+    "steer",
+    "agent_status",
+    // The provider retrying or refusing, and the account's standing: no answer yet.
+    "provider_retry",
+    "rate_limit_info",
+    "account_usage",
+]);
+
+// A stray frame with no turn live answered nothing either.
+export const answers = (state: ConversationState, frame: AgentEvent): boolean => state.phase.kind === "running" && !UNANSWERED.has(frame.kind);
+
 // A failure the provider never answered, counted against the ending before it: the same failure again
 // (failureFingerprint) adds one, anything else starts the count at one. A failure the provider answered counts nothing,
-// since a retry may well get past it. The card reads the count (failureRepeats) to stop offering a press that would
-// only fail the same way.
+// since a retry may well get past it, and neither does a refusal at the door that has a card of its own (memory, the
+// trial, an account): only the one the contract marks as repeating until repaired (`workspace-broken`). The card reads
+// the count (failureRepeats) to stop offering a press that would only fail the same way.
+const ownCard = (code: string | undefined): boolean => turnedAwayCode(code) && !repeatsUntilRepaired(code);
+
 export const repeatedFailure = (
     before: Ending,
     failure: FailedEnding,
     turn: { readonly ranTurn: boolean; readonly answeredAt: number | undefined },
 ): FailedEnding => {
-    if (failure.kind !== "failed" || !turn.ranTurn || turn.answeredAt !== undefined) {
+    if (failure.kind !== "failed" || !turn.ranTurn || turn.answeredAt !== undefined || ownCard(failure.code)) {
         return failure;
     }
     const again =
