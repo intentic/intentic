@@ -72,6 +72,30 @@ describe("a runner's offload trees and its disk", () => {
         await expect(pool.acquire("other", never, said().say, 30 * GB)).rejects.toBeInstanceOf(TreeSpaceRefused);
     });
 
+    test("makes one tree at a time of a repo no tree has measured yet, so two cannot grow blind at once", async () => {
+        // A runner just emptied: plenty free, no tree here, no figure from the parent.
+        const root = rootWith();
+        const pool = createTreePool(root, 3, disk(200));
+        const first = await pool.acquire("root", never, said().say);
+        // Before the first tree's checkout stands, a second line has no tree to wait for and runs on its parent.
+        await expect(pool.acquire("root", never, said().say)).rejects.toThrow(/no tree of root here has been measured yet/u);
+        mkdirSync(join(first.tree, ".git"), { recursive: true });
+        const { lines, say } = said();
+        const second = pool.acquire("root", never, say);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(lines.join("\n")).toMatch(/has been measured yet.*waiting for one of the trees it already has here/u);
+        await recordTreeBytes(first.tree, 81 * GB);
+        first.release();
+        expect((await second).tree).toBe(first.tree);
+    });
+
+    test("a size from the parent lets a second tree be made beside an unmeasured one where the disk holds it", async () => {
+        const root = rootWith({ 0: undefined });
+        const pool = createTreePool(root, 3, disk(200));
+        await pool.acquire("root", never, said().say, 30 * GB);
+        expect((await pool.acquire("root", never, said().say, 30 * GB)).tree).toBe(treeSlotPath(root, "root", 1));
+    });
+
     test("makes trees as memory allows where it cannot read its disk, as it did before it looked", async () => {
         const root = rootWith({ 0: 81 * GB });
         const pool = createTreePool(root, 3, { space: async () => await Promise.reject(new Error("statfs failed")) });
