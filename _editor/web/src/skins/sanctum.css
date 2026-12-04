@@ -5,8 +5,8 @@
    - THE LIGHT is warm. Lips and hairlines are the stone's own pale ink rather than white, drops the room's warm black,
      and the hatch on a picked thing is gold.
    - SMOOTH MATERIAL. Only the room keeps a whisper of tooth (the body's grain); plates are gradients lit from above, which
-     read as stone at a distance and stay quiet up close. The rail is the column's stone a shade down with gilt light
-     falling down it.
+     read as stone at a distance and stay quiet up close. The rail is the column's stone a step behind it, with a breath of
+     gilt light at its head.
    - THE PLATES. A committing button is smooth limestone, the quiet tiers basalt, success verdigris, and the loud button
      keeps the house's cast bronze cartouche, the one ornament left for the one action that moves things.
    - COLUMNS STAY FLUSH. The rail, the middle and the docked chat run edge to edge, parted by a step of tone. Floating them
@@ -562,27 +562,33 @@
     }
 }
 
-/* THE RAIL IS THE SAME STONE AS THE COLUMN BESIDE IT, ONE SHADE DOWN, with the gilt light falling down it. Mixed from the
-   surface ramp rather than the card role. */
+/* THE RAIL IS THE SAME STONE AS THE COLUMN BESIDE IT, A STEP BEHIND IT, with a breath of gilt light at its head. The step
+   holds the whole height: the rail sits about 0.035 of lightness under the card and as far over the canvas, so it reads
+   behind a side panel and in front of a page alike. Until 2026-12-04 the ground was 70% card with 6% gold at the top and
+   a shade at the foot, which lifted the rail's top quarter above the card beside it (the back layer brighter than the
+   front) and left the two the same tone a third of the way down. Mixed from the surface ramp rather than the card role. */
 [data-skin="sanctum"] .icon-rail {
-    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 70%, var(--color-surface-950));
+    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-950));
     background-color: var(--ui-tile-ground);
-    background-image: linear-gradient(
-        180deg,
-        color-mix(in oklab, var(--sanctum-gold-bright) 6%, transparent),
-        transparent 40%,
-        rgb(6 4 2 / 0.12)
-    );
+    background-image: linear-gradient(180deg, color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent), transparent 40%);
     background-size: 100% 100%;
     background-repeat: no-repeat;
     box-shadow: none;
 }
 
+/* THE PAGE'S EDGE AGAINST THE RAIL IS A LIT LIP, not the gold rule. The rule mixed darker than the card column most pages
+   start with (the settings list, the file tree), so it read as a groove between rail and column rather than the front
+   column's edge catching the light. No drop on the rail: a page whose edge is the canvas sits behind the rail, and a
+   shadow cast from it would put it in front. */
+[data-skin="sanctum"] .icon-rail-page {
+    border-inline-start-color: var(--ui-edge-line);
+}
+
 /* INTENTIC OS'S BAR IS THE SAME STONE, smooth. */
 [data-skin="sanctum"] .os-bar {
-    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 70%, var(--color-surface-950));
+    --ui-tile-ground: color-mix(in oklab, var(--color-surface-900) 50%, var(--color-surface-950));
     background-color: var(--ui-tile-ground);
-    background-image: linear-gradient(color-mix(in oklab, var(--sanctum-gold-bright) 6%, transparent), color-mix(in oklab, var(--sanctum-gold-bright) 6%, transparent));
+    background-image: linear-gradient(color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent), color-mix(in oklab, var(--sanctum-gold-bright) 1.5%, transparent));
     background-size: 100% 100%;
     background-repeat: no-repeat;
     box-shadow: none;
