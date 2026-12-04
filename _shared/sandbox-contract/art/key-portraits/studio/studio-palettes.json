@@ -1,0 +1,448 @@
+{
+  "constants": {
+    "pupil": "#272131",
+    "lash": "#332632",
+    "glow": "#FFFCF1",
+    "frame": "#45374C",
+    "metal": "#E3B76E",
+    "metal-deep": "#846650",
+    "hardware": "#D2C7BF"
+  },
+  "skin": {
+    "porcelain": {
+      "skin-light": "#FFEADE",
+      "skin": "#F6D7C8",
+      "skin-edge": "#E6B5A7",
+      "skin-shadow": "#C58C81",
+      "skin-ink": "#925D5F",
+      "blush": "#F2919D",
+      "lip-light": "#F9ACAC",
+      "lip": "#E79198",
+      "lip-dark": "#CD7582",
+      "lip-ink": "#A05A68",
+      "lip-gloss": "#FFD7CE",
+      "sclera": "#FCF3EC",
+      "eye-shadow": "#E9D8D6"
+    },
+    "peach": {
+      "skin-light": "#FFE4C9",
+      "skin": "#F1C7A9",
+      "skin-edge": "#DCA68F",
+      "skin-shadow": "#BC8270",
+      "skin-ink": "#895955",
+      "blush": "#EF9293",
+      "lip-light": "#F0A296",
+      "lip": "#DF8988",
+      "lip-dark": "#BF6873",
+      "lip-ink": "#94525E",
+      "lip-gloss": "#FFD0B8",
+      "sclera": "#FAEEE2",
+      "eye-shadow": "#E9D5CE"
+    },
+    "rose": {
+      "skin-light": "#F9DCD1",
+      "skin": "#E6B9AB",
+      "skin-edge": "#D39D91",
+      "skin-shadow": "#AC776F",
+      "skin-ink": "#805659",
+      "blush": "#EC8C9E",
+      "lip-light": "#E89FAD",
+      "lip": "#CE7C8B",
+      "lip-dark": "#B96679",
+      "lip-ink": "#904C61",
+      "lip-gloss": "#FAC5C3",
+      "sclera": "#F7ECE5",
+      "eye-shadow": "#E7D1CF"
+    },
+    "honey": {
+      "skin-light": "#F7CF9F",
+      "skin": "#DFAF7E",
+      "skin-edge": "#C59366",
+      "skin-shadow": "#A17154",
+      "skin-ink": "#745044",
+      "blush": "#E28E75",
+      "lip-light": "#E59B85",
+      "lip": "#D08473",
+      "lip-dark": "#B76A68",
+      "lip-ink": "#925450",
+      "lip-gloss": "#F4BF9F",
+      "sclera": "#F6EADB",
+      "eye-shadow": "#E7D4C1"
+    },
+    "olive": {
+      "skin-light": "#E9C9A8",
+      "skin": "#CCA788",
+      "skin-edge": "#B48C73",
+      "skin-shadow": "#926D59",
+      "skin-ink": "#6C4C46",
+      "blush": "#D48780",
+      "lip-light": "#DD9B91",
+      "lip": "#C5837A",
+      "lip-dark": "#A9686A",
+      "lip-ink": "#88505A",
+      "lip-gloss": "#F4C7B5",
+      "sclera": "#F5EBE1",
+      "eye-shadow": "#E0D0C9"
+    },
+    "sienna": {
+      "skin-light": "#E4B38A",
+      "skin": "#C38C68",
+      "skin-edge": "#AE7458",
+      "skin-shadow": "#925B4B",
+      "skin-ink": "#6E463F",
+      "blush": "#D87D73",
+      "lip-light": "#DA9783",
+      "lip": "#C57C73",
+      "lip-dark": "#AC656A",
+      "lip-ink": "#884E57",
+      "lip-gloss": "#F2BAA3",
+      "sclera": "#F7E7D7",
+      "eye-shadow": "#E6CBB9"
+    },
+    "bronze": {
+      "skin-light": "#CC986F",
+      "skin": "#AF795A",
+      "skin-edge": "#98654E",
+      "skin-shadow": "#7D5043",
+      "skin-ink": "#603F3B",
+      "blush": "#CE7A70",
+      "lip-light": "#D08F82",
+      "lip": "#B97570",
+      "lip-dark": "#9E5E65",
+      "lip-ink": "#784852",
+      "lip-gloss": "#E9AD95",
+      "sclera": "#F2E2D3",
+      "eye-shadow": "#DCC3B7"
+    },
+    "cocoa": {
+      "skin-light": "#AE7E61",
+      "skin": "#91624E",
+      "skin-edge": "#7C503F",
+      "skin-shadow": "#674338",
+      "skin-ink": "#513331",
+      "blush": "#B86C69",
+      "lip-light": "#BD8279",
+      "lip": "#A36865",
+      "lip-dark": "#8F5159",
+      "lip-ink": "#6C3C48",
+      "lip-gloss": "#D9A38F",
+      "sclera": "#EBDCCF",
+      "eye-shadow": "#D3BCAE"
+    },
+    "mahogany": {
+      "skin-light": "#93684F",
+      "skin": "#774E3E",
+      "skin-edge": "#694535",
+      "skin-shadow": "#56382F",
+      "skin-ink": "#422D2D",
+      "blush": "#A55F61",
+      "lip-light": "#A7746D",
+      "lip": "#915B59",
+      "lip-dark": "#804B50",
+      "lip-ink": "#623B43",
+      "lip-gloss": "#C99983",
+      "sclera": "#E9D9CC",
+      "eye-shadow": "#CDB5A9"
+    }
+  },
+  "hairColor": {
+    "midnight": {
+      "hair-edge": "#191C30",
+      "hair": "#282D49",
+      "hair-mid": "#464B71",
+      "hair-light": "#8183A3",
+      "hair-streak": "#5E6693",
+      "brow": "#403543"
+    },
+    "espresso": {
+      "hair-edge": "#30212C",
+      "hair": "#49313D",
+      "hair-mid": "#6C4956",
+      "hair-light": "#A27779",
+      "hair-streak": "#966972",
+      "brow": "#52383B"
+    },
+    "chocolate": {
+      "hair-edge": "#39282A",
+      "hair": "#624236",
+      "hair-mid": "#93654D",
+      "hair-light": "#C58F68",
+      "hair-streak": "#B5835E",
+      "brow": "#5B3D32"
+    },
+    "copper": {
+      "hair-edge": "#60322D",
+      "hair": "#975037",
+      "hair-mid": "#C0754F",
+      "hair-light": "#EFA574",
+      "hair-streak": "#F8AD75",
+      "brow": "#794735"
+    },
+    "wheat": {
+      "hair-edge": "#715442",
+      "hair": "#AA8157",
+      "hair-mid": "#D6B482",
+      "hair-light": "#F5DCAB",
+      "hair-streak": "#F7D09E",
+      "brow": "#805D46"
+    },
+    "black-cherry": {
+      "hair-edge": "#381A37",
+      "hair": "#65284C",
+      "hair-mid": "#A14769",
+      "hair-light": "#E57591",
+      "hair-streak": "#F19AB6",
+      "brow": "#69394D"
+    },
+    "raspberry": {
+      "hair-edge": "#501C47",
+      "hair": "#9F326D",
+      "hair-mid": "#D95896",
+      "hair-light": "#FA93B6",
+      "hair-streak": "#FFADCE",
+      "brow": "#71334F"
+    },
+    "candy-floss": {
+      "hair-edge": "#7A3F68",
+      "hair": "#BD669A",
+      "hair-mid": "#ED99C0",
+      "hair-light": "#FFC9DC",
+      "hair-streak": "#FFE9D1",
+      "brow": "#81516D"
+    },
+    "peach-soda": {
+      "hair-edge": "#8B453E",
+      "hair": "#CC7159",
+      "hair-mid": "#F39C78",
+      "hair-light": "#FFCBA6",
+      "hair-streak": "#FFDDB8",
+      "brow": "#91574A"
+    },
+    "tangerine": {
+      "hair-edge": "#8C3B25",
+      "hair": "#D06231",
+      "hair-mid": "#F48C46",
+      "hair-light": "#FFB878",
+      "hair-streak": "#FFCE85",
+      "brow": "#8E5039"
+    },
+    "electric-violet": {
+      "hair-edge": "#3A245D",
+      "hair": "#7043A9",
+      "hair-mid": "#9560DF",
+      "hair-light": "#C69BFF",
+      "hair-streak": "#F395E7",
+      "brow": "#5B3C68"
+    },
+    "lilac": {
+      "hair-edge": "#61547F",
+      "hair": "#9681BC",
+      "hair-mid": "#BEA6DB",
+      "hair-light": "#E5CFFB",
+      "hair-streak": "#FAD8ED",
+      "brow": "#77648A"
+    },
+    "cobalt": {
+      "hair-edge": "#202F64",
+      "hair": "#304FAB",
+      "hair-mid": "#536EE0",
+      "hair-light": "#95ABFF",
+      "hair-streak": "#86D4FF",
+      "brow": "#3F496B"
+    },
+    "blue-hour": {
+      "hair-edge": "#274357",
+      "hair": "#3C668A",
+      "hair-mid": "#6096BB",
+      "hair-light": "#A3CBE1",
+      "hair-streak": "#C2C7FA",
+      "brow": "#445769"
+    },
+    "lagoon": {
+      "hair-edge": "#16444C",
+      "hair": "#216F76",
+      "hair-mid": "#3EACAA",
+      "hair-light": "#92E4D7",
+      "hair-streak": "#A2F3D0",
+      "brow": "#305958"
+    },
+    "sea-glass": {
+      "hair-edge": "#3C696C",
+      "hair": "#64A5A2",
+      "hair-mid": "#99CEBF",
+      "hair-light": "#D1F1DE",
+      "hair-streak": "#D5ECD6",
+      "brow": "#4B6D69"
+    },
+    "jade": {
+      "hair-edge": "#214D43",
+      "hair": "#347B61",
+      "hair-mid": "#66B384",
+      "hair-light": "#ACE0AA",
+      "hair-streak": "#C1E8A6",
+      "brow": "#38594B"
+    },
+    "strawberry-blonde": {
+      "hair-edge": "#885A4C",
+      "hair": "#BD8572",
+      "hair-mid": "#DDA79A",
+      "hair-light": "#F8CFC0",
+      "hair-streak": "#FBD8C0",
+      "brow": "#845F55"
+    },
+    "champagne": {
+      "hair-edge": "#746A69",
+      "hair": "#A69A8E",
+      "hair-mid": "#CDBEB2",
+      "hair-light": "#F1E5D8",
+      "hair-streak": "#F5DDE9",
+      "brow": "#81736C"
+    },
+    "prism-dip": {
+      "hair-edge": "#3F2751",
+      "hair": "#6F3E88",
+      "hair-mid": "#9F62B0",
+      "hair-light": "#D499DE",
+      "hair-streak": "#80E6DE",
+      "brow": "#58415D"
+    },
+    "ink-and-rose": {
+      "hair-edge": "#252737",
+      "hair": "#3E4054",
+      "hair-mid": "#6A6679",
+      "hair-light": "#C292A4",
+      "hair-streak": "#F5A8BF",
+      "brow": "#4C3B48"
+    }
+  },
+  "eyeColor": {
+    "espresso": {
+      "iris-deep": "#51392F",
+      "iris": "#8A5940",
+      "iris-light": "#C4945F"
+    },
+    "amber": {
+      "iris-deep": "#6B4E32",
+      "iris": "#B58A56",
+      "iris-light": "#E5BC79"
+    },
+    "jade": {
+      "iris-deep": "#355953",
+      "iris": "#63998A",
+      "iris-light": "#A0C4A5"
+    },
+    "storm": {
+      "iris-deep": "#3C5375",
+      "iris": "#6E8CAE",
+      "iris-light": "#B4C4D0"
+    },
+    "amethyst": {
+      "iris-deep": "#55446B",
+      "iris": "#9078A4",
+      "iris-light": "#C6A6CA"
+    },
+    "hazel": {
+      "iris-deep": "#565339",
+      "iris": "#918B5D",
+      "iris-light": "#C3B485"
+    }
+  },
+  "colorway": {
+    "aqua": {
+      "sky-light": "#DAF2E6",
+      "sky": "#A4D6CF",
+      "fabric-light": "#628D9E",
+      "fabric": "#46657F",
+      "fabric-dark": "#33465E",
+      "under": "#F0E5DD"
+    },
+    "apricot": {
+      "sky-light": "#FFEDCA",
+      "sky": "#EFBFA9",
+      "fabric-light": "#6C698A",
+      "fabric": "#4D496B",
+      "fabric-dark": "#39344F",
+      "under": "#F6DED2"
+    },
+    "periwinkle": {
+      "sky-light": "#E0DEFC",
+      "sky": "#AFB7E1",
+      "fabric-light": "#8579A2",
+      "fabric": "#635D80",
+      "fabric-dark": "#45445F",
+      "under": "#F3E3E6"
+    },
+    "petal": {
+      "sky-light": "#FCE4EB",
+      "sky": "#E9BAC8",
+      "fabric-light": "#A17892",
+      "fabric": "#79586E",
+      "fabric-dark": "#543E56",
+      "under": "#EFE4DA"
+    },
+    "celadon": {
+      "sky-light": "#EFF2CE",
+      "sky": "#B6CFAD",
+      "fabric-light": "#618D7F",
+      "fabric": "#486F67",
+      "fabric-dark": "#345158",
+      "under": "#F1E7C8"
+    },
+    "glacier": {
+      "sky-light": "#DFEFF7",
+      "sky": "#AAC7DA",
+      "fabric-light": "#71859D",
+      "fabric": "#53687F",
+      "fabric-dark": "#394D63",
+      "under": "#E7E4DE"
+    },
+    "saffron": {
+      "sky-light": "#FDEACC",
+      "sky": "#E9C67F",
+      "fabric-light": "#718CA3",
+      "fabric": "#526D81",
+      "fabric-dark": "#384A60",
+      "under": "#F2E6CC"
+    },
+    "oat": {
+      "sky-light": "#FAE9D4",
+      "sky": "#DDC7AA",
+      "fabric-light": "#B17E6D",
+      "fabric": "#926554",
+      "fabric-dark": "#654B4B",
+      "under": "#EFE0CC"
+    },
+    "lilac": {
+      "sky-light": "#F1DEF3",
+      "sky": "#C7ACD7",
+      "fabric-light": "#747F9E",
+      "fabric": "#586480",
+      "fabric-dark": "#3D4964",
+      "under": "#F1E2ED"
+    },
+    "pool": {
+      "sky-light": "#CBECE7",
+      "sky": "#9AC4C4",
+      "fabric-light": "#8280A8",
+      "fabric": "#5C5C88",
+      "fabric-dark": "#404363",
+      "under": "#EDE7F0"
+    },
+    "guava": {
+      "sky-light": "#FFDBD4",
+      "sky": "#E7A8A1",
+      "fabric-light": "#788B80",
+      "fabric": "#5D6F68",
+      "fabric-dark": "#404F4F",
+      "under": "#F1DCD0"
+    },
+    "denim": {
+      "sky-light": "#DFE8FC",
+      "sky": "#ACC3E5",
+      "fabric-light": "#AE8390",
+      "fabric": "#896570",
+      "fabric-dark": "#604D58",
+      "under": "#F3E2D8"
+    }
+  }
+}

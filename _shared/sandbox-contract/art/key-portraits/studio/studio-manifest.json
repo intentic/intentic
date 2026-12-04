@@ -1,0 +1,235 @@
+{
+  "name": "Intentic Cameo Studio",
+  "version": 2,
+  "viewBox": [
+    0,
+    0,
+    160,
+    160
+  ],
+  "assembly": [
+    "Choose one ID per trait and one row from each palette family. studio-portraits.json supplies complete reference looks.",
+    "Merge constants with each selected palette row. Replace var(--name) in every SVG attribute, including gradient stops, with its hex value.",
+    "Read layers from bottom to top. Include a conditional layer when each selected trait matches its when list. Skip a placeholder selecting none. suggestedPresence gives the intended proportion of portraits wearing each optional trait.",
+    "Substitute trait IDs inside braces, then insert the selected symbol’s children into the shared viewBox. Preserve the paint definitions, eye clips, transforms, and hair-front/back pairing.",
+    "Apply the selected facing matrix to the entire composition. Render as one standalone SVG per portrait. If inlining several into one SVG document, prefix internal IDs and their url(#…) references per portrait. Crop to a centered circle for Messages."
+  ],
+  "suggestedPresence": {
+    "marks": 0.31,
+    "facialHair": 0.17,
+    "eyewear": 0.19,
+    "jewelry": 0.39
+  },
+  "facingMatrices": {
+    "right": [
+      1,
+      0,
+      0,
+      1,
+      0,
+      0
+    ],
+    "left": [
+      -1,
+      0,
+      0,
+      1,
+      160,
+      0
+    ]
+  },
+  "traits": {
+    "facing": [
+      "right",
+      "left"
+    ],
+    "hair": [
+      "glass-bob",
+      "butterfly-layers",
+      "swept-undercut",
+      "cloud-curls",
+      "orbit-buns",
+      "ribbon-pony",
+      "wave-curtains",
+      "loc-cascade",
+      "fishtail",
+      "wolf-cut",
+      "curl-taper",
+      "satin-pixie",
+      "jellyfish",
+      "buzz-fade",
+      "silk-press",
+      "twist-up"
+    ],
+    "face": [
+      "soft-oval",
+      "heart",
+      "soft-square",
+      "round",
+      "long-oval",
+      "tapered"
+    ],
+    "eyes": [
+      "satin-almond",
+      "winged",
+      "bright-round",
+      "long-lid",
+      "soft-doe",
+      "hooded",
+      "crescent"
+    ],
+    "brows": [
+      "feather",
+      "straight",
+      "silk-arch",
+      "full",
+      "lift"
+    ],
+    "nose": [
+      "petal",
+      "button",
+      "broad",
+      "sculpted",
+      "soft-bridge",
+      "upturned",
+      "rounded"
+    ],
+    "mouth": [
+      "cupids-bow",
+      "velvet",
+      "side-smile",
+      "soft",
+      "sunny",
+      "parted",
+      "plush-smile"
+    ],
+    "wardrobe": [
+      "rib-tee",
+      "open-overshirt",
+      "zip-track",
+      "scoop",
+      "hoodie",
+      "mock-neck"
+    ],
+    "marks": [
+      "none",
+      "sun-freckles",
+      "beauty-mark",
+      "double-dot"
+    ],
+    "facialHair": [
+      "none",
+      "close-beard",
+      "shadow",
+      "soft-stache"
+    ],
+    "eyewear": [
+      "none",
+      "fine-round",
+      "soft-square",
+      "cat-eye"
+    ],
+    "jewelry": [
+      "none",
+      "dot",
+      "hoop",
+      "cuff",
+      "drop"
+    ]
+  },
+  "paletteFile": "studio-palettes.json",
+  "referenceFile": "studio-portraits.json",
+  "layers": [
+    {
+      "file": "foundation.svg",
+      "symbol": "paints"
+    },
+    {
+      "file": "foundation.svg",
+      "symbol": "ground"
+    },
+    {
+      "file": "hair.svg",
+      "symbol": "hair-{hair}-back",
+      "when": {
+        "hair": [
+          "glass-bob",
+          "butterfly-layers",
+          "cloud-curls",
+          "ribbon-pony",
+          "wave-curtains",
+          "loc-cascade",
+          "fishtail",
+          "wolf-cut",
+          "jellyfish",
+          "silk-press"
+        ]
+      }
+    },
+    {
+      "file": "foundation.svg",
+      "symbol": "ear-far"
+    },
+    {
+      "file": "foundation.svg",
+      "symbol": "neck"
+    },
+    {
+      "file": "wardrobe.svg",
+      "symbol": "wear-{wardrobe}"
+    },
+    {
+      "file": "faces.svg",
+      "symbol": "face-{face}"
+    },
+    {
+      "file": "facial-hair.svg",
+      "symbol": "beard-{face}",
+      "when": {
+        "facialHair": [
+          "close-beard"
+        ]
+      }
+    },
+    {
+      "file": "foundation.svg",
+      "symbol": "ear-near"
+    },
+    {
+      "file": "marks.svg",
+      "symbol": "marks-{marks}"
+    },
+    {
+      "file": "brows.svg",
+      "symbol": "brows-{brows}"
+    },
+    {
+      "file": "eyes.svg",
+      "symbol": "eyes-{eyes}"
+    },
+    {
+      "file": "noses.svg",
+      "symbol": "nose-{nose}"
+    },
+    {
+      "file": "mouths.svg",
+      "symbol": "mouth-{mouth}"
+    },
+    {
+      "file": "facial-hair.svg",
+      "symbol": "facial-{facialHair}"
+    },
+    {
+      "file": "eyewear.svg",
+      "symbol": "frames-{eyewear}"
+    },
+    {
+      "file": "jewelry.svg",
+      "symbol": "jewel-{jewelry}"
+    },
+    {
+      "file": "hair.svg",
+      "symbol": "hair-{hair}-front"
+    }
+  ]
+}

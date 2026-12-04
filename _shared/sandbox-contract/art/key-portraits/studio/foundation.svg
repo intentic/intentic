@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="paints" viewBox="0 0 160 160">
+    <defs>
+      <linearGradient id="cs-sky" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--sky-light)" />
+        <stop offset="90%" stop-color="var(--sky)" />
+      </linearGradient>
+      <radialGradient id="cs-skin" cx="55%" cy="39%" r="71%">
+        <stop offset="0%" stop-color="var(--skin-light)" />
+        <stop offset="49%" stop-color="var(--skin)" />
+        <stop offset="88%" stop-color="var(--skin)" />
+        <stop offset="100%" stop-color="var(--skin-edge)" />
+      </radialGradient>
+      <linearGradient id="cs-neck" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="25%" stop-color="var(--skin-shadow)" />
+        <stop offset="66%" stop-color="var(--skin)" />
+        <stop offset="100%" stop-color="var(--skin-light)" />
+      </linearGradient>
+      <linearGradient id="cs-ear" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--skin-edge)" />
+        <stop offset="85%" stop-color="var(--skin)" />
+      </linearGradient>
+      <radialGradient id="cs-blush">
+        <stop offset="0%" stop-color="var(--blush)" stop-opacity="0.41" />
+        <stop offset="100%" stop-color="var(--blush)" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="cs-soft-light">
+        <stop offset="0%" stop-color="var(--skin-light)" stop-opacity="0.88" />
+        <stop offset="100%" stop-color="var(--skin-light)" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="cs-soft-shade">
+        <stop offset="0%" stop-color="var(--skin-shadow)" stop-opacity="0.45" />
+        <stop offset="100%" stop-color="var(--skin-shadow)" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id="cs-nose" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--skin-edge)" stop-opacity="0" />
+        <stop offset="48%" stop-color="var(--skin-edge)" stop-opacity="0.46" />
+        <stop offset="100%" stop-color="var(--skin-shadow)" stop-opacity="0.78" />
+      </linearGradient>
+      <linearGradient id="cs-lips" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--lip-dark)" />
+        <stop offset="40%" stop-color="var(--lip)" />
+        <stop offset="100%" stop-color="var(--lip-light)" />
+      </linearGradient>
+      <linearGradient id="cs-sclera" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--eye-shadow)" />
+        <stop offset="47%" stop-color="var(--sclera)" />
+        <stop offset="100%" stop-color="var(--sclera)" />
+      </linearGradient>
+      <linearGradient id="cs-iris" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--lash)" />
+        <stop offset="37%" stop-color="var(--iris-deep)" />
+        <stop offset="85%" stop-color="var(--iris)" />
+        <stop offset="100%" stop-color="var(--iris-light)" />
+      </linearGradient>
+      <linearGradient id="cs-hair" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--hair-edge)" />
+        <stop offset="22%" stop-color="var(--hair-mid)" />
+        <stop offset="47%" stop-color="var(--hair)" />
+        <stop offset="74%" stop-color="var(--hair)" />
+        <stop offset="100%" stop-color="var(--hair-edge)" />
+      </linearGradient>
+      <linearGradient id="cs-ribbon" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--hair-mid)" />
+        <stop offset="34%" stop-color="var(--hair-light)" />
+        <stop offset="65%" stop-color="var(--hair-mid)" />
+        <stop offset="100%" stop-color="var(--hair)" />
+      </linearGradient>
+      <linearGradient id="cs-strand" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--hair-light)" />
+        <stop offset="53%" stop-color="var(--hair-mid)" />
+        <stop offset="100%" stop-color="var(--hair)" stop-opacity="0.25" />
+      </linearGradient>
+      <linearGradient id="cs-streak" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--hair-streak)" />
+        <stop offset="49%" stop-color="var(--hair-light)" />
+        <stop offset="100%" stop-color="var(--hair-mid)" />
+      </linearGradient>
+      <linearGradient id="cs-fabric" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--fabric-light)" />
+        <stop offset="48%" stop-color="var(--fabric)" />
+        <stop offset="100%" stop-color="var(--fabric-dark)" />
+      </linearGradient>
+      <linearGradient id="cs-edge" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--fabric-light)" />
+        <stop offset="100%" stop-color="var(--fabric)" />
+      </linearGradient>
+      <linearGradient id="cs-gold" x1="14%" y1="0%" x2="83%" y2="100%">
+        <stop offset="0%" stop-color="var(--metal-deep)" />
+        <stop offset="37%" stop-color="var(--metal)" />
+        <stop offset="58%" stop-color="var(--glow)" />
+        <stop offset="100%" stop-color="var(--metal-deep)" />
+      </linearGradient>
+      <linearGradient id="cs-brow">
+        <stop offset="0%" stop-color="var(--brow)" stop-opacity="0.68" />
+        <stop offset="33%" stop-color="var(--brow)" />
+        <stop offset="74%" stop-color="var(--brow)" stop-opacity="0.94" />
+        <stop offset="100%" stop-color="var(--brow)" stop-opacity="0.56" />
+      </linearGradient>
+      <linearGradient id="cs-lid-shade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--blush)" stop-opacity="0" />
+        <stop offset="55%" stop-color="var(--blush)" stop-opacity="0.17" />
+        <stop offset="100%" stop-color="var(--skin-shadow)" stop-opacity="0.27" />
+      </linearGradient>
+      <radialGradient id="cs-socket">
+        <stop offset="0%" stop-color="var(--skin-shadow)" stop-opacity="0.21" />
+        <stop offset="100%" stop-color="var(--skin-shadow)" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="cs-lip-sheen">
+        <stop offset="0%" stop-color="var(--lip-gloss)" stop-opacity="0.62" />
+        <stop offset="100%" stop-color="var(--lip-gloss)" stop-opacity="0" />
+      </radialGradient>
+      <radialGradient id="cs-nose-tip">
+        <stop offset="0%" stop-color="var(--blush)" stop-opacity="0.37" />
+        <stop offset="100%" stop-color="var(--blush)" stop-opacity="0" />
+      </radialGradient>
+      <linearGradient id="cs-shade-edge" x1="1" y1="0" x2="0" y2="0">
+        <stop offset="0%" stop-color="var(--skin-shadow)" stop-opacity="0" />
+        <stop offset="55%" stop-color="var(--skin-shadow)" stop-opacity="0.19" />
+        <stop offset="100%" stop-color="var(--skin-shadow)" stop-opacity="0.35" />
+      </linearGradient>
+      <linearGradient id="cs-hair-satin" x1="0" y1="0" x2="1" y2="0.65">
+        <stop offset="0%" stop-color="var(--hair-light)" stop-opacity="0.05" />
+        <stop offset="27%" stop-color="var(--hair-light)" stop-opacity="0.83" />
+        <stop offset="58%" stop-color="var(--hair-mid)" stop-opacity="0.82" />
+        <stop offset="100%" stop-color="var(--hair-mid)" stop-opacity="0" />
+      </linearGradient>
+      <linearGradient id="cs-fade" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--hair)" />
+        <stop offset="62%" stop-color="var(--hair-mid)" />
+        <stop offset="100%" stop-color="var(--skin-edge)" />
+      </linearGradient>
+      <linearGradient id="cs-beard" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="var(--brow)" stop-opacity="0.2" />
+        <stop offset="38%" stop-color="var(--brow)" stop-opacity="0.48" />
+        <stop offset="76%" stop-color="var(--brow)" stop-opacity="0.77" />
+        <stop offset="100%" stop-color="var(--brow)" stop-opacity="0.94" />
+      </linearGradient>
+      <linearGradient id="cs-dyed-lock" x1="0" y1="0" x2="0.25" y2="1">
+        <stop offset="0%" stop-color="var(--hair-mid)" />
+        <stop offset="46%" stop-color="var(--hair-streak)" />
+        <stop offset="100%" stop-color="var(--hair-streak)" />
+      </linearGradient>
+    </defs>
+  </symbol>
+  <symbol id="ground" viewBox="0 0 160 160">
+    <path fill="url(#cs-sky)" d="M0 0h160v160H0Z" />
+  </symbol>
+  <symbol id="neck" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-neck)" d="M61 91h39q-4 17 0 25 2.4 8.2 9 13l7 16-22 15H44l-6-22 14-13q10-6 9-34Z" />
+      <path fill="var(--skin-shadow)" d="M61 100q18 16 36 4l-.6 7q-8 9-22 11-4 .4-9-.5 9-1 14-6-13-3-18.2-8Z" opacity=".54" />
+    </g>
+  </symbol>
+  <symbol id="ear-near" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(42 77) scale(1 1)">
+        <path fill="url(#cs-ear)" d="M2-8q-8-6-10 2-1.6 7.3 4 14 4.7 5.1 8 1.4l1-9Z" />
+        <path fill="var(--skin-light)" d="M-6.7-2q-.4-8 6.7-4.9-4.5-1.1-6.7 4.9Z" opacity=".7" />
+        <path fill="none" d="M-4.8-.5q3.5-3.1 6.3 2.4-5.3-1.1-4.3 3.2l2.2 2.6" stroke="var(--skin-shadow)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" opacity=".7" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="ear-far" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(119 77) scale(-1 1)">
+        <path fill="url(#cs-ear)" d="M2-8q-8-6-10 2-1.6 7.3 4 14 4.7 5.1 8 1.4l1-9Z" />
+        <path fill="var(--skin-light)" d="M-6.7-2q-.4-8 6.7-4.9-4.5-1.1-6.7 4.9Z" opacity=".7" />
+        <path fill="none" d="M-4.8-.5q3.5-3.1 6.3 2.4-5.3-1.1-4.3 3.2l2.2 2.6" stroke="var(--skin-shadow)" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" opacity=".7" />
+      </g>
+    </g>
+  </symbol>
+</svg>

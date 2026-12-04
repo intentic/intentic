@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="nose-petal" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-socket)" cx="89.5" cy="82.60000000000001" rx="4.482" ry="8" />
+      <ellipse fill="url(#cs-nose-tip)" cx="86.9" cy="86.2" rx="5.4" ry="4.1" />
+      <path opacity=".70" fill="url(#cs-nose)" d="M86 72q.6 7.2 3.4 10.9 3.1 2.8 1.7 4.9-1.8 2.1-5.8 1.8 3.6-2.1 1.7-4.5-1.5-4.5-1-13.1Z" />
+      <ellipse fill="url(#cs-soft-shade)" cx="86.9" cy="88.8" rx="7.2" ry="2.4" />
+      <path fill="none" d="M80.4 88.4q1.6-1.2 3.6.4" stroke="var(--skin-ink)" stroke-width=".94" stroke-linecap="round" stroke-linejoin="round" opacity=".72" />
+      <path fill="none" d="M89.1 89.2q2.3-.3 3.1-1.4" stroke="var(--skin-ink)" stroke-width=".75" stroke-linecap="round" stroke-linejoin="round" opacity=".76" />
+      <path fill="var(--skin-light)" d="M87.2 80q1.2 2.7 2.3 4.4l-1.5.5Z" opacity=".46" />
+      <ellipse fill="url(#cs-soft-light)" cx="86.5" cy="85.8" rx="3.8" ry="1.9" />
+    </g>
+  </symbol>
+  <symbol id="nose-button" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-socket)" cx="89.1" cy="81.9" rx="5.976" ry="8" />
+      <ellipse fill="url(#cs-nose-tip)" cx="86.5" cy="85.5" rx="7.2" ry="4.1" />
+      <path opacity=".70" fill="url(#cs-nose)" d="M85.9 76q.5 5.2 2.7 7.1 4.4.5 4.7 3.4.1 3.5-6.5 3.3 4.4-2 1.1-4.4-2.1-3.6-2-9.4Z" />
+      <ellipse fill="url(#cs-soft-shade)" cx="86.1" cy="89.2" rx="7.5" ry="2.6" />
+      <path fill="none" d="M79.9 88.4q1.5-1.9 4.1-.3" stroke="var(--skin-ink)" stroke-width=".94" stroke-linecap="round" stroke-linejoin="round" opacity=".72" />
+      <path fill="none" d="M90.2 88.7q2.1-.5 2.7-1.9" stroke="var(--skin-ink)" stroke-width=".75" stroke-linecap="round" stroke-linejoin="round" opacity=".76" />
+      <path fill="var(--skin-light)" d="M85 84.9q2.2-1.3 4.4.4-1.6.8-4 .5Z" opacity=".46" />
+      <ellipse fill="url(#cs-soft-light)" cx="86.7" cy="85.5" rx="4.3" ry="2.5" />
+    </g>
+  </symbol>
+  <symbol id="nose-broad" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-socket)" cx="90.1" cy="82.9" rx="7.47" ry="8" />
+      <ellipse fill="url(#cs-nose-tip)" cx="87.5" cy="86.5" rx="9" ry="4.1" />
+      <path opacity=".70" fill="url(#cs-nose)" d="M84 74q1.7 6 4.6 8.5 6.5.9 7 4.3-.2 3.7-6.6 3.8l-5.3-.5 1.5-1.6q4 1.4 5.5-.7 1.5-1.8-2.6-3.6Z" />
+      <ellipse fill="url(#cs-soft-shade)" cx="87" cy="89.6" rx="10.2" ry="3" />
+      <path fill="none" d="M77.3 88.9q2.2-2.4 5.5-.1" stroke="var(--skin-ink)" stroke-width=".94" stroke-linecap="round" stroke-linejoin="round" opacity=".72" />
+      <path fill="none" d="M90.4 90q3.5-.3 4.5-2.3" stroke="var(--skin-ink)" stroke-width=".75" stroke-linecap="round" stroke-linejoin="round" opacity=".76" />
+      <path fill="var(--skin-light)" d="M85.3 84.8q3.9-1.6 6.4.9-3.4 1-6.4-.2Z" opacity=".46" />
+      <ellipse fill="url(#cs-soft-light)" cx="86.5" cy="85.5" rx="5" ry="2.5" />
+    </g>
+  </symbol>
+  <symbol id="nose-sculpted" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-socket)" cx="92.0" cy="84.0" rx="4.233" ry="8" />
+      <ellipse fill="url(#cs-nose-tip)" cx="89.4" cy="87.6" rx="5.1" ry="4.1" />
+      <path opacity=".70" fill="url(#cs-nose)" d="M85 69q1.7 8.5 5.4 13.6l3.6 4q.1 3.2-7.6 3.6l4.3-3.6q-4.2-6.6-5.7-17.6Z" />
+      <ellipse fill="url(#cs-soft-shade)" cx="87.8" cy="90.2" rx="8.4" ry="2.2" />
+      <path fill="none" d="M80 89.9q2.4-2.1 4.7-.4" stroke="var(--skin-ink)" stroke-width=".94" stroke-linecap="round" stroke-linejoin="round" opacity=".72" />
+      <path fill="none" d="M89.6 89.4q3.1-.7 4.2-2.3" stroke="var(--skin-ink)" stroke-width=".75" stroke-linecap="round" stroke-linejoin="round" opacity=".76" />
+      <path fill="var(--skin-light)" d="M87.3 76.7q1.9 4.7 5.2 8.5l-1.6.7q-2.7-3.8-3.6-9.2Z" opacity=".46" />
+      <ellipse fill="url(#cs-soft-light)" cx="87.9" cy="86.9" rx="2.9" ry="1.5" />
+    </g>
+  </symbol>
+  <symbol id="nose-soft-bridge" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-socket)" cx="90.5" cy="82.80000000000001" rx="4.814" ry="8" />
+      <ellipse fill="url(#cs-nose-tip)" cx="87.9" cy="86.4" rx="5.8" ry="4.1" />
+      <path opacity=".70" fill="url(#cs-nose)" d="M86.1 71q1.5 7.8 4.8 12.5 2.2 2.8 1.1 4.3-1.5 1.8-5.4 2.1l2.3-2.3q1-1-1-4.2Z" />
+      <ellipse fill="url(#cs-soft-shade)" cx="86.5" cy="89.6" rx="7.6" ry="2.4" />
+      <path fill="none" d="M80.6 89q1.4-1.4 3.8-.3" stroke="var(--skin-ink)" stroke-width=".94" stroke-linecap="round" stroke-linejoin="round" opacity=".72" />
+      <path fill="none" d="M89.6 89.4q2-.3 3.2-2" stroke="var(--skin-ink)" stroke-width=".75" stroke-linecap="round" stroke-linejoin="round" opacity=".76" />
+      <path fill="var(--skin-light)" d="M87.2 77.8l3.5 6.2-1.3.6Z" opacity=".46" />
+      <ellipse fill="url(#cs-soft-light)" cx="87.3" cy="85.6" rx="3.1" ry="1.6" />
+    </g>
+  </symbol>
+  <symbol id="nose-upturned" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-nose-tip)" cx="88.3" cy="86.1" rx="7.9" ry="3.8" />
+      <path fill="url(#cs-nose)" d="M85.7 75.1q1.6 5.2 3.8 6.6 3.8.2 5.2 2.5 1.4 3.8-5.8 4.9 3.6-2.2 1.3-4-3.2-2.6-4.5-10Z" />
+      <ellipse fill="url(#cs-soft-shade)" cx="87.4" cy="88.3" rx="8.2" ry="2.4" />
+      <path fill="none" d="M79.9 87.6q.9-2.2 3.5-1.2l1.2.8" stroke="var(--skin-ink)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M90.8 87.1q2.1-2.3 3.9-1.8" stroke="var(--skin-ink)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".76" />
+      <path fill="var(--skin-light)" d="M84 83.8q3.7-2 7.4-.1-3.8.4-5.9 1.3Z" opacity=".76" />
+      <ellipse fill="url(#cs-soft-light)" cx="86.5" cy="83.8" rx="4.9" ry="1.9" />
+    </g>
+  </symbol>
+  <symbol id="nose-rounded" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-nose-tip)" cx="88.3" cy="86.1" rx="7.9" ry="3.8" />
+      <path fill="url(#cs-nose)" d="M85.3 72.6q1.4 7.6 4.8 10.1 4.4.5 5.6 3.9 1.5 3.5-4.7 5.5l-5.2-.3q4.2-1.7 4.9-3.7-.5-2.2-2.9-3.9Z" />
+      <ellipse fill="url(#cs-soft-shade)" cx="87.3" cy="90.8" rx="9.3" ry="2.9" />
+      <path fill="none" d="M78.2 90.2q1.8-2.1 5.2-.2" stroke="var(--skin-ink)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M91.5 90.8q2.9-.5 3.8-2.6" stroke="var(--skin-ink)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" opacity=".76" />
+      <path fill="var(--skin-light)" d="M85.1 85.6q3.4-1.6 6.7.8-3.2 1.2-5.6.1Z" opacity=".76" />
+      <ellipse fill="url(#cs-soft-light)" cx="88.1" cy="86.6" rx="4.7" ry="2.1" />
+    </g>
+  </symbol>
+</svg>

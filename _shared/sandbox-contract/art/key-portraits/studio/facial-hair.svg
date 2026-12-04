@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="beard-soft-oval" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-beard)" d="M42 70q4.7 12.5 10 17 10.2 7.7 15.8 11.4l2.2 3.4q4.5-2.8 5-2.1-.2 10.4 12.7 11 11.4-.7 13.7-12.4l2.3 1.8Q117 87 119 70C119 85 113 98 102 109 96 115 89 120 84 120 76 119 65 112 57 104 48 95 43 84 42 70Z" opacity=".87" />
+      <path fill="var(--skin-light)" d="M51 92.4q9.6 9.3 18.3 13-7.9-5.8-14.4-12.5Z" opacity=".07" />
+    </g>
+  </symbol>
+  <symbol id="beard-heart" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-beard)" d="M42 70q4.7 12.5 10 17 10.2 7.7 15.8 11.4l2.2 3.4q4.5-2.8 5-2.1-.2 10.4 12.7 11 11.4-.7 13.7-12.4l2.3 1.8Q117 87 119 70C119 84 112 95 101 105 93 113 89 120 84 121 79 120 73 113 66 109 51 98 43 87 42 70Z" opacity=".87" />
+      <path fill="var(--skin-light)" d="M51 92.4q9.6 9.3 18.3 13-7.9-5.8-14.4-12.5Z" opacity=".07" />
+    </g>
+  </symbol>
+  <symbol id="beard-soft-square" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-beard)" d="M42 70q4.7 12.5 10 17 10.2 7.7 15.8 11.4l2.2 3.4q4.5-2.8 5-2.1-.2 10.4 12.7 11 11.4-.7 13.7-12.4l2.3 1.8Q117 87 119 70L120 84Q119 97 113 104L99 115Q93 119 85 119 75 119 65 112L52 102Q44 95 42 70Z" opacity=".87" />
+      <path fill="var(--skin-light)" d="M51 92.4q9.6 9.3 18.3 13-7.9-5.8-14.4-12.5Z" opacity=".07" />
+    </g>
+  </symbol>
+  <symbol id="beard-round" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-beard)" d="M42 70q4.7 12.5 10 17 10.2 7.7 15.8 11.4l2.2 3.4q4.5-2.8 5-2.1-.2 10.4 12.7 11 11.4-.7 13.7-12.4l2.3 1.8Q117 87 119 70C122 87 116 101 104 109 96 114 91 117 84 117 73 117 62 113 54 105 45 97 40 85 42 70Z" opacity=".87" />
+      <path fill="var(--skin-light)" d="M51 92.4q9.6 9.3 18.3 13-7.9-5.8-14.4-12.5Z" opacity=".07" />
+    </g>
+  </symbol>
+  <symbol id="beard-long-oval" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-beard)" d="M42 70q4.7 12.5 10 17 10.2 7.7 15.8 11.4l2.2 3.4q4.5-2.8 5-2.1-.2 10.4 12.7 11 11.4-.7 13.7-12.4l2.3 1.8Q117 87 119 70C120 88 113 102 103 112 96 119 91 123 85 123 77 122 67 114 57 104 46 92 43 83 42 70Z" opacity=".87" />
+      <path fill="var(--skin-light)" d="M51 92.4q9.6 9.3 18.3 13-7.9-5.8-14.4-12.5Z" opacity=".07" />
+    </g>
+  </symbol>
+  <symbol id="beard-tapered" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-beard)" d="M42 70q4.7 12.5 10 17 10.2 7.7 15.8 11.4l2.2 3.4q4.5-2.8 5-2.1-.2 10.4 12.7 11 11.4-.7 13.7-12.4l2.3 1.8Q117 87 119 70L120 80Q118 91 110 98L100 108Q91 118 85 119 78 118 70 111L55 100Q45 93 42 70Z" opacity=".87" />
+      <path fill="var(--skin-light)" d="M51 92.4q9.6 9.3 18.3 13-7.9-5.8-14.4-12.5Z" opacity=".07" />
+    </g>
+  </symbol>
+  <symbol id="facial-close-beard" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="var(--brow)" d="M70.3 99.8q3.7-5.4 12.8-6.3l3.2 1.2 3.1-1.6q6.3.2 11.2 4.5-5.8-1.9-11-.4l-3.1.1q-9.1 1-16.2 2.5Z" opacity=".7" />
+    </g>
+  </symbol>
+  <symbol id="facial-shadow" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="var(--brow)" cx="54" cy="94" rx="1" ry="0.55" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="57" cy="96.5" rx="0.8" ry="0.44000000000000006" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="58.8" cy="99" rx="1" ry="0.55" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="61" cy="100.3" rx="0.85" ry="0.4675" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="63" cy="103" rx="0.9" ry="0.49500000000000005" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="65" cy="102" rx="0.6" ry="0.33" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="69.1" cy="107" rx="0.8" ry="0.44000000000000006" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="71.8" cy="108.1" rx="0.8" ry="0.44000000000000006" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="74.2" cy="110.5" rx="1" ry="0.55" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="78" cy="111.7" rx="0.76" ry="0.41800000000000004" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="81.8" cy="113.1" rx="0.85" ry="0.4675" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="87" cy="113.4" rx="0.9" ry="0.49500000000000005" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="91.5" cy="112.6" rx="0.8" ry="0.44000000000000006" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="95" cy="110.8" rx="0.8" ry="0.44000000000000006" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="101.3" cy="106" rx="1" ry="0.55" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="105" cy="102.5" rx="0.8" ry="0.44000000000000006" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="108.1" cy="100" rx="0.9" ry="0.49500000000000005" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="108" cy="97" rx="0.7" ry="0.385" opacity="0.39" />
+      <ellipse fill="var(--brow)" cx="111" cy="95.3" rx="0.78" ry="0.42900000000000005" opacity="0.39" />
+      <path fill="var(--brow)" d="M74 98.2q3.4-3 9.9-4l1.9.9q-5.9 1.5-11.8 3.1Zm13.5-3.2 1.8-1.2q4-.7 8.5 2.2-5.3-1.3-10.3-1Z" opacity=".45" />
+    </g>
+  </symbol>
+  <symbol id="facial-soft-stache" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="var(--brow)" d="M69.9 99q2.1-4.1 8.7-5.6 5.3-1.5 7.4.4 2.2-3.5 8.4-1.3 4.4 1.4 6.7 4.3-3.3-1.2-7.9-1.2l-5 .6-2.2-.3q-10.3 3.2-16.1 3.1Z" />
+    </g>
+  </symbol>
+</svg>

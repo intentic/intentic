@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="marks-sun-freckles" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="var(--skin-ink)" cx="52" cy="85" rx="0.82" ry="0.6478" opacity="0.4" />
+      <ellipse fill="var(--skin-ink)" cx="55" cy="83.5" rx="0.65" ry="0.5135000000000001" opacity="0.46" />
+      <ellipse fill="var(--skin-ink)" cx="57.6" cy="87" rx="0.99" ry="0.7821" opacity="0.42" />
+      <ellipse fill="var(--skin-ink)" cx="59.8" cy="84" rx="0.8" ry="0.6320000000000001" opacity="0.55" />
+      <ellipse fill="var(--skin-ink)" cx="63.1" cy="85.3" rx="0.57" ry="0.4503" opacity="0.45" />
+      <ellipse fill="var(--skin-ink)" cx="68" cy="84" rx="0.76" ry="0.6004" opacity="0.53" />
+      <ellipse fill="var(--skin-ink)" cx="71.1" cy="83.1" rx="0.56" ry="0.44240000000000007" opacity="0.52" />
+      <ellipse fill="var(--skin-ink)" cx="77.5" cy="84.6" rx="0.59" ry="0.4661" opacity="0.56" />
+      <ellipse fill="var(--skin-ink)" cx="82" cy="84" rx="0.68" ry="0.5372" opacity="0.5" />
+      <ellipse fill="var(--skin-ink)" cx="93.8" cy="82.6" rx="0.64" ry="0.5056" opacity="0.45" />
+      <ellipse fill="var(--skin-ink)" cx="97.8" cy="83.8" rx="0.7" ry="0.5529999999999999" opacity="0.5" />
+      <ellipse fill="var(--skin-ink)" cx="102" cy="82" rx="1" ry="0.79" opacity="0.43" />
+      <ellipse fill="var(--skin-ink)" cx="105" cy="84.5" rx="0.78" ry="0.6162000000000001" opacity="0.55" />
+      <ellipse fill="var(--skin-ink)" cx="108.4" cy="81.4" rx="0.7" ry="0.5529999999999999" opacity="0.4" />
+      <ellipse fill="var(--skin-ink)" cx="111.5" cy="83.2" rx="0.53" ry="0.4187" opacity="0.45" />
+    </g>
+  </symbol>
+  <symbol id="marks-beauty-mark" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="var(--skin-ink)" cx="64.3" cy="96.5" rx="1.08" ry="0.96" opacity=".86" />
+    </g>
+  </symbol>
+  <symbol id="marks-double-dot" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="var(--skin-ink)" cx="107.6" cy="80.8" rx="0.88" ry="0.79" opacity=".76" />
+      <ellipse fill="var(--skin-ink)" cx="110.9" cy="82" rx="0.48" ry="0.45" opacity=".78" />
+    </g>
+  </symbol>
+</svg>

@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="brows-feather" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(54 61)">
+        <path fill="url(#cs-brow)" d="M-.7 2.4Q7.1-4.7 19-.9q3.4 1 4.3 3.4-3 .6-5.3-.7Q9-2.1-.7 2.4Z" />
+        <path fill="none" d="M17.3-1.2l2.4 1.8m-.1-1.8 2.4 2" stroke="var(--brow)" stroke-width="0.52" stroke-linecap="round" stroke-linejoin="round" opacity=".85" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+      <g transform="translate(114 60) scale(-.84 .96)">
+        <path fill="url(#cs-brow)" d="M-.7 2.4Q7.1-4.7 19-.9q3.4 1 4.3 3.4-3 .6-5.3-.7Q9-2.1-.7 2.4Z" />
+        <path fill="none" d="M17.3-1.2l2.4 1.8m-.1-1.8 2.4 2" stroke="var(--brow)" stroke-width="0.52" stroke-linecap="round" stroke-linejoin="round" opacity=".85" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="brows-straight" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(54 61)">
+        <path fill="url(#cs-brow)" d="M-1 1.8q4.6-4.6 13.1-4l8.4.8q2.2.4 2.6 3.5-3.3.6-7.2-.4Q5.5-.6-1 1.8Z" />
+        <path fill="none" d="M17-1.5l2 1.7m-.1-1.9 1.8 1.6" stroke="var(--brow)" stroke-width="0.52" stroke-linecap="round" stroke-linejoin="round" opacity=".85" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+      <g transform="translate(114 60) scale(-.84 .96)">
+        <path fill="url(#cs-brow)" d="M-1 1.8q4.6-4.6 13.1-4l8.4.8q2.2.4 2.6 3.5-3.3.6-7.2-.4Q5.5-.6-1 1.8Z" />
+        <path fill="none" d="M17-1.5l2 1.7m-.1-1.9 1.8 1.6" stroke="var(--brow)" stroke-width="0.52" stroke-linecap="round" stroke-linejoin="round" opacity=".85" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="brows-silk-arch" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(54 61)">
+        <path fill="url(#cs-brow)" d="M-.8 2.8Q3.6-3 9.4-3.7q3.2-.3 7 1.2l6.5 2.2.1 2.1q-3.4-.2-8-2.1-7.2-3.1-15.8 3.1Z" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+      <g transform="translate(114 60) scale(-.84 .96)">
+        <path fill="url(#cs-brow)" d="M-.8 2.8Q3.6-3 9.4-3.7q3.2-.3 7 1.2l6.5 2.2.1 2.1q-3.4-.2-8-2.1-7.2-3.1-15.8 3.1Z" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="brows-full" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(54 61)">
+        <path fill="url(#cs-brow)" d="M-1.2 1.9q4.9-6.1 13.7-5.4l9.1 1.5q2.3.4 2 4.1-4.2 1-7.5-.6-9.3-2.7-17.3.4Z" />
+        <path fill="none" d="M17-2.9l2.6 2m.4-2 2.4 2.2" stroke="var(--brow)" stroke-width="0.52" stroke-linecap="round" stroke-linejoin="round" opacity=".85" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+      <g transform="translate(114 60) scale(-.84 .96)">
+        <path fill="url(#cs-brow)" d="M-1.2 1.9q4.9-6.1 13.7-5.4l9.1 1.5q2.3.4 2 4.1-4.2 1-7.5-.6-9.3-2.7-17.3.4Z" />
+        <path fill="none" d="M17-2.9l2.6 2m.4-2 2.4 2.2" stroke="var(--brow)" stroke-width="0.52" stroke-linecap="round" stroke-linejoin="round" opacity=".85" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="brows-lift" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(54 61)">
+        <path fill="url(#cs-brow)" d="M-1 1.6q3.4-4.9 9.5-5.6 4.8.1 10.4 3.1l4.1 2-.3 2.2q-5.2-1.5-10.8-4.2Q7-3.5-1 1.6Z" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+      <g transform="translate(114 60) scale(-.84 .96)">
+        <path fill="url(#cs-brow)" d="M-1 1.6q3.4-4.9 9.5-5.6 4.8.1 10.4 3.1l4.1 2-.3 2.2q-5.2-1.5-10.8-4.2Q7-3.5-1 1.6Z" />
+        <path fill="none" d="M22.3 1.8l1.2-2.1m-2.8 1.6 1.1-2" stroke="var(--brow)" stroke-width="0.55" stroke-linecap="round" stroke-linejoin="round" opacity=".6" />
+      </g>
+    </g>
+  </symbol>
+</svg>

@@ -1,0 +1,419 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="hair-glass-bob-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M31 46q10-32 48-32 45-4 49 37l1 37q.7 11 6 18-14 9-36 6l-42 2q-20 1-33-10 5-15 4-33Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+    </g>
+  </symbol>
+  <symbol id="hair-glass-bob-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M27 81C25 60 28 34 44 21 55 11 67 8 81 9 105 8 122 22 127 43 132 66 124 87 134 107q-10 5-18 2 3-10 1-19l-.7-26-2-10-6 2-1.6-4-1.5 4-9.4.3 1.6-5.3-4.5 5.6-14.4 1.5 1-4-3.4 4.3-16.5 1 1-4.2-3.2 4.8-7 1.3q-5 25 3 48-15 4-29.4-3 4.5-9 3-25Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M31 70Q26 29 59 16 40 28 38 53q-2.9 35 4.5 54l-9-1.7q1.4-14-2.5-35.3Z" />
+      <path fill="url(#cs-strand)" d="M48 33q8-11 20-16-9.7 6.7-17.8 19.8Z" />
+      <path fill="url(#cs-ribbon)" d="M72 12q27-2 42 17l5 8q-8-7-17-12-13-8-30-13Z" />
+      <path fill="url(#cs-streak)" d="M41 65q.6-13 3.6-20.5-2.8 32 4.8 61.2l-4.8.8q-5.8-19.6-3.6-41.5Z" />
+      <path fill="none" d="M35 41q5-13 14-18m17.5 3.5q-5.4 8.6-6.4 17.4M81 22q5 7.6 6.6 15.8m14.7-.7q3.5 6.6 4.1 11.9" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="none" d="M121 60c1.2 12.6-2 29.5 3 39" stroke="var(--hair-edge)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" opacity=".65" />
+      <path fill="var(--hair)" d="M62.3 48q1.2 7.5-.9 14.3l4.8-4.6 1.5-8.1Zm31.8-2.4q3.3 7 3.6 13.5l2.4-3.1-2.6-11.4Z" />
+      <path fill="url(#cs-hair-satin)" d="M46 35q4-8 12-14l-3.8 7.8-3.4 2.1-4.8 8.5Zm33.5-17q11 1.6 17.4 9.5l-8.1-3.4Z" />
+      <path fill="none" d="M31.4 61q-.8 18 2.2 34m14.1-42.5q-2.1 17.1.4 32.6m11.1-34.7q2-12.1 8.5-23.4m35 8.8q5 8.6 6.5 16.8m14.8 17.5q-1.4 20.6 4.5 32.4" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="none" d="M36.2 41q3.6-12.3 12.6-19.4m4.2 21.2q1.5-7.8 6.6-15.1m44 1.9q7 6.2 10.5 13.3" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+    </g>
+  </symbol>
+  <symbol id="hair-butterfly-layers-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M33 37q-8 16-7 34 2 14-9 27-9 13 0 26 6 8 3 17 14 2 28-9 14 8 29 4l29-6q15 9 31 1 7-3 10-9-9 1-12-7 8-6 5-16-2-9-6-15-5-9-3-22 2-25-16-39Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M120 59q9 14 6 29-2 12 6 19 7 7 4 14-7-3-11-11-9-11-5-27 4-12 0-24Z" />
+      <path fill="url(#cs-ribbon)" d="M20 107q-4 13 7 19 7 4 4 12 9-7 5-14-11-7-10-17Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-butterfly-layers-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M36 72q-6-5-7-18-3-15 9-29 12-15 30-16 12-2 22 6 15-6 28 5 15 11 15 30 3 13-4 26-3 13 3 23l8 9q-13 1-20-9-5-8-4-21l.8-16q-13-9-20-23l-5-11q-5 17-28 29-8 5-12 11-2 14-12 23-8 8-7 16 1 8 10 12-13 2-19-7-8-13 2-27Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M31 47q-1-25 23-33 13-6 25-2-21 0-33 16-6 11-15 19Z" />
+      <path fill="url(#cs-ribbon)" d="M34 79q-2-14 16-26l17-10q14-8 21-20-2 18-23 29-17 8-24 23l-9 15Z" />
+      <path fill="url(#cs-streak)" d="M29 91q5-12 15-21l-6 13q-9 13-7.5 21.5 1.1 7 6.5 10.5-12-4-11-15Z" />
+      <path fill="url(#cs-ribbon)" d="M94 20q15-8 28 11 9 13 6 32-2-20-12-30-8-9-22-13Z" />
+      <path fill="url(#cs-strand)" d="M102 32q8 17 20 24 3 7 1 17-1-12-9-17-8-8-12-24Z" />
+      <path fill="none" d="M38 40q8-17 24-21m-23 47q6-10 20-17m43-26q12 4 17 12m-1 48q-.6 9 5 15" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M85.2 23.1q-.8 16.3-18.2 29.8-8.8 6.6-10.6 16.9-2.5-10.4 6.9-19 14.5-12.8 21.9-27.7Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair-satin)" d="M43 32q10-12 27-16-12 4.6-18.1 11.8l4.7-1.6q-8 5-15.5 13.2Z" />
+      <path fill="none" d="M35 55q4-18 17-28m-21 77q-2-7 3.7-16m15.7-29q9.4-6.1 17.7-13.7M100 18q10.9 4.3 17.5 14.6m8 33q-4.8 18.7.7 26.4" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="none" d="M51 31q7.2-7.1 16-10.3m-7 30.7q15.3-9.9 21.6-20.5m18.7-5.8q9 5.2 15.2 13.8M30.1 94.1q-.9 6.6 1.4 11.1" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="var(--hair)" d="M31 80q-10 10-9 21 1 7 7 11-8-3-8.7-12.6Q19.1 88 31 80Z" />
+      <path fill="var(--hair)" d="M126 83q1 14 12 19-9-1-12-10Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-swept-undercut-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M40 77q-10-11-8-30l1-8-8 4q.8-9 12-19l-7 1q8-13 27-16 10-6 25-2 15-3 27 3l9-2-2 6q14 6 14 18 2 10-7 17l-3 18-3 7-1-18-5-8q-11 10-28 10 7-4 13-11-20 15-44 13l-2 12-7 5-1-7Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M33 40q3-13 23-21 17-8 40-6-22 1-35 11L43 36Z" />
+      <path fill="url(#cs-streak)" d="M48 50q11-12 30-18 22-7 31-18 1 11-16 23-13 11-33 15l9-6Z" />
+      <path fill="url(#cs-strand)" d="M68 29q24-9 32-17-2 8-15 13Z" />
+      <path fill="var(--hair-edge)" d="M35 52q6 4 14 3l-1 10-3 8-3-5-2 4Z" opacity=".71" />
+      <path fill="none" d="M38 59q3.3 1.6 7.5 1" stroke="var(--hair-light)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="none" d="M43 32q6-6 17-11m30 7q9-4 14-10m7 19q4.7-4.5 6.4-9.2" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M113 20q10 3 11 14-1 14-17.3 22 6.2-6 6.9-12.1-7.7 7.6-16.2 9.3 16.3-14.3 15.6-33.2Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair-satin)" d="M47 25q12-9 24-11l-8.8 5.6-3.7.8-10.8 8.1Z" />
+      <path fill="none" d="M51 27q9.6-7.3 22-10.7m-13.2 29q9.5-6.8 25-12.4m27.9 5q5-7 4.7-12.3" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M35.4 41.4q7.8-10.3 17.1-14.5m3.3 24.7q11.1-6.2 22-9.7m4-15.1q8.2-2.6 14.1-8.4" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+    </g>
+  </symbol>
+  <symbol id="hair-cloud-curls-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M22 44q-12 19-1 31-5 8 4 14-1 9 9 12 5 9 17 5l49 1q11 6 18-3 12-2 11-13 11-6 6-16 8-8 1-21Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+    </g>
+  </symbol>
+  <symbol id="hair-cloud-curls-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M38 76q-9 2-12-5-10-1-10-11-8-4-5-12-3-10 5-15-1-10 9-14 3-10 14-10 7-8 18-4 10-7 22-2 10-5 21 2 13-.5 17 8 11 1 14 12 10 4 8 15 5 10-2 17 1 11-9 15l-7-.5-.8-14q-7 2-11-5-7 5-14 0-7 8-16 3-7 7-16 3-5 8-13 5l-3 11-5 6-1-9Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <g transform="translate(27 42) rotate(-35) scale(0.95)">
+        <path fill="url(#cs-hair-satin)" d="M-9 4q-1-8 7-11 5.4-2.3 9-1.2-5.7.7-6.6 3.4Q8-7 11.2.8q-5.7-4.2-10.6-.4Q-4 3.5-3.4 6q-3-1.6-2.5-5.1Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(43 25) rotate(-15) scale(1.18)">
+        <path fill="url(#cs-hair-satin)" d="M-8.3 3.9C-11.1-2.2-5.9-8.6.1-7.7q4.3-1.3 7.6 2.3-2.9-1-5.2.6 6.5-.2 6.1 6.5-1.6-2.7-5.1-2.1C-1.8.9-2.3 7.4-6.3 8q2-3.2 1.1-5.4Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(70 18) rotate(0) scale(1.07)">
+        <path fill="url(#cs-hair-satin)" d="M-8 4C-12-4-5-12 2-10 10-10 14-3 10 2 7 6 1 5 .4 1.5 4 4 8 1 7-2 6-7-.6-8-5-3-7-.5-7 2-6 5Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(95 16) rotate(18) scale(0.91)">
+        <path fill="url(#cs-hair-satin)" d="M-9 4q-1-8 7-11 5.4-2.3 9-1.2-5.7.7-6.6 3.4Q8-7 11.2.8q-5.7-4.2-10.6-.4Q-4 3.5-3.4 6q-3-1.6-2.5-5.1Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(117 31) rotate(39) scale(0.99)">
+        <path fill="url(#cs-hair-satin)" d="M-8.3 3.9C-11.1-2.2-5.9-8.6.1-7.7q4.3-1.3 7.6 2.3-2.9-1-5.2.6 6.5-.2 6.1 6.5-1.6-2.7-5.1-2.1C-1.8.9-2.3 7.4-6.3 8q2-3.2 1.1-5.4Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(62 42) rotate(18) scale(1.14)">
+        <path fill="url(#cs-hair-satin)" d="M-8 4C-12-4-5-12 2-10 10-10 14-3 10 2 7 6 1 5 .4 1.5 4 4 8 1 7-2 6-7-.6-8-5-3-7-.5-7 2-6 5Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(87 36) rotate(-14) scale(0.94)">
+        <path fill="url(#cs-hair-satin)" d="M-9 4q-1-8 7-11 5.4-2.3 9-1.2-5.7.7-6.6 3.4Q8-7 11.2.8q-5.7-4.2-10.6-.4Q-4 3.5-3.4 6q-3-1.6-2.5-5.1Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(36 57) rotate(-26) scale(0.8)">
+        <path fill="url(#cs-hair-satin)" d="M-8.3 3.9C-11.1-2.2-5.9-8.6.1-7.7q4.3-1.3 7.6 2.3-2.9-1-5.2.6 6.5-.2 6.1 6.5-1.6-2.7-5.1-2.1C-1.8.9-2.3 7.4-6.3 8q2-3.2 1.1-5.4Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(112 50) rotate(37) scale(0.72)">
+        <path fill="url(#cs-hair-satin)" d="M-8 4C-12-4-5-12 2-10 10-10 14-3 10 2 7 6 1 5 .4 1.5 4 4 8 1 7-2 6-7-.6-8-5-3-7-.5-7 2-6 5Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <path fill="var(--hair-edge)" d="M59 53q7 2 12-3 5 3 9 1-5 6-11 4-6 3-10-2Z" opacity=".71" />
+      <path fill="none" d="M21 53q-3 4 .3 7.5m78-17.7q3-2.2 6.4-.2m22.5 6.6q2.3 3.6.1 7" stroke="var(--hair-light)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity="0.57" />
+      <path fill="url(#cs-hair)" d="M74 47q4-5 11-3 6 4 1 10-3 4-8 3 6-1 5-6-1-3-4-1-4 3-5-3Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair)" d="M42 49q-8 6-5 16 1.5 7-3 12 8-1 8-9 0-5-1.3-8-1.6-4 1.3-11Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M97 52q6-4 9 .6 1.2 3.9-3.4 5.7 2.4-3 .2-4.6-2-1.3-5.8-1.7Z" />
+      <path fill="none" d="M24 50q-1.2 7.1 4.8 9.5m22.6-22.7q5.5-6 11.1-2.9m30.7-4.4q5.5-4.3 10.6.3m18.7 10.4q4.8 3.4 4.3 8.2" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="var(--hair)" d="M28 49q-8 3.4-5.4 11.9 2 4.2-1.1 8.3 6.2-2.5 4.9-8.9-1.7-6.4 3.4-10.7Z" />
+      <path fill="url(#cs-hair-satin)" d="M48 51q3-5.9 10.3-4.3 3.5 1.1 5 5.3-3-2.5-7.4-1.1-5.4 2.1-6.1 5.3Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-orbit-buns-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(37 27) rotate(-16) scale(0.88)">
+        <path fill="url(#cs-hair)" d="M-23 3q-2-10 4-16 2-7 11-8 7-6 15-2 10-.6 14 8 8 6 5 15 2 10-7 15-4 8-14 7-11 3-17-5-9-3-11-14Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-18 2q-1-13 12-19 8-4 16 .3-10-1-17 7-4 6-11 11.7Z" />
+        <path fill="url(#cs-ribbon)" d="M-9 10Q4-8 19-5q-6 .4-11 6-7 11-17 9Z" />
+        <path fill="none" d="M-13-4q2-6 8-9M5 10q5-7 11-8" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(119 24) rotate(13) scale(0.87)">
+        <path fill="url(#cs-hair)" d="M-23 3q-2-10 4-16 2-7 11-8 7-6 15-2 10-.6 14 8 8 6 5 15 2 10-7 15-4 8-14 7-11 3-17-5-9-3-11-14Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-18 2q-1-13 12-19 8-4 16 .3-10-1-17 7-4 6-11 11.7Z" />
+        <path fill="url(#cs-ribbon)" d="M-9 10Q4-8 19-5q-6 .4-11 6-7 11-17 9Z" />
+        <path fill="none" d="M-13-4q2-6 8-9M5 10q5-7 11-8" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <path fill="url(#cs-hair)" d="M39 76q-10-10-7-27 1-18 15-29 13-11 33-10 23-2 37 15 14 15 4 46l-3 5-.9-19q-22-3-33-22-6 12-16 18-10 7-19 9l-3 15-4 7-1-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M34 57q.6-24 19-36 8-5 19-7-17 8-23 20-5 13-15 23Z" />
+      <path fill="url(#cs-strand)" d="M50 53q17-13 24-30-1.5 18-17 29Z" />
+      <path fill="url(#cs-ribbon)" d="M87 15q18-1 28 17l4 14q-6-14-17-20Z" />
+      <path fill="var(--hair-streak)" d="M80.4 14q4 10 3.7 20.2l-1.7 3.6q.4-13.2-2-23.8Z" opacity=".72" />
+      <path fill="none" d="M39 41q6-13 15-18m42 2q5 10 15 17" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M48 56q-5 10-3 19 1 6-1 12-2 7 3 13-8-4-6-13 2-8-.2-14-2-9 4.5-16Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair)" d="M82.6 31.6Q74 51.2 65.2 55.8q11.7-2 17.6-16.4Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-streak)" d="M41 45q7-13 22-23-8 9.3-14.8 21.7L41.4 54Z" />
+      <path fill="none" d="M29.6 16.3q6.7-5.4 12.8-4.4m67.6 6q6.7-6.1 13-5.6M52.6 40.3q7.7-11.6 18.4-18.6m20.1 2.1q8.3 11.9 16.6 17.2" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M46 58q17.9-17.1 22.7-27m28.7-8q9.8 5.8 16.7 17.3" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="url(#cs-dyed-lock)" d="M36 21q5.1-8.8 13.3-10.3-5.3 2.9-7.5 8.1l-6.5 6.3Zm74.3-.1q4.1-6.7 12.8-8.9-6 3.8-9 10.1l-5.2 3.4Z" opacity=".93" />
+    </g>
+  </symbol>
+  <symbol id="hair-ribbon-pony-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M55 20Q38 3 23 14 11 23 14 42q2 15-5 29-11 17-.5 35 8 11 4.5 24-2 9-7 15 15-6 23-22 12-18 5-43-5-18 2-27l17-15Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M33 15q-16 7-15 27 3 21-6 35-6 12 0 21-1-12 7-23 9-12 6-31-3-18 8-29Z" />
+      <path fill="url(#cs-streak)" d="M23 83q7 18 2 33-3 12-11 18 5-12 3-22-3-16 6-29Z" />
+      <path fill="url(#cs-gold)" d="M39 15q10 1 17 10l-3 4q-6-9-17-11Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-ribbon-pony-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M40 77q-12-14-8-36 3-16 16-24 14-9 32-8 21-1 35 13 14 16 7 45l-4 10-1-20q-16-2-27-13-9-7-13-17-5 13-19 25l-9 9-3 14-4 6-1-11Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M34 50q2-23 23-34 10-5 22-4-26 8-35 28Z" />
+      <path fill="url(#cs-strand)" d="M40 58q15-15 25-33-3 17-16 32l-7 10Z" />
+      <path fill="url(#cs-ribbon)" d="M83 14q19 .2 29 16l6 13q-13-17-27-21Z" />
+      <path fill="none" d="M36 40q4-11 12-17m41 4q10 10 17 13m-50 9 6-8" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M111 45q9 14 9 27 .3 12 6 19-10-5-9-18 0-10-6-20Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair)" d="M76.8 24q-4 17.6-18.3 34.8-6.5 7.8-5.2 18.4-5.7-10.6 1.9-22.1 11.2-14.6 21.6-31.1Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair-satin)" d="M53 28q8-11 20-13l-9 5.5-5.1 5.7Z" />
+      <path fill="none" d="M40 43q6-14 17-22.2m6.3 24q9.9-11.6 13.3-23.2m13.4-.2q13.2 6.2 20.6 16.8" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M37.7 55q5.7-16.5 15.1-25.3m38.5 3.1q11.3 14.6 23.4 18.4" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="var(--hair)" d="M18 45q-.5 17-8 30Q4.6 87 9.5 96 2 87 7.5 74 16 56 18 45Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-wave-curtains-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M31 39q-5 24 0 40l-5 12 8-2 3 8 7-8 6 6 4-15 56-3 10 12 2-9 8 6-2-13q8-30-8-49Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+    </g>
+  </symbol>
+  <symbol id="hair-wave-curtains-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M38 80q-10-1-12-11l-4 5q-3-11 2-22-3-14 5-25Q42 7 65 9q12-1 21 8 14-11 28-4 16 6 18 22 5 19-2 31l4 9-7-3-5 9-3-10 1-14q-20-10-31-29-3 16-20 27-13 8-18 14l-2 12-5-6-4 8Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M27 59q-4-27 15-40 16-11 34-4-23 .5-33 16-9 16-16 28Z" />
+      <path fill="url(#cs-streak)" d="M37 67q5-16 20-27 15-10 23-19-3 13-20 25-13 10-23 21Z" />
+      <path fill="url(#cs-ribbon)" d="M91 20q12-9 25 2 13 10 12 26-5-14-16-20-12-7-21-8Z" />
+      <path fill="url(#cs-strand)" d="M97 29q7 10 18 17 9 5 9 14-3-7-11-10-11-6-16-21Z" />
+      <path fill="none" d="M34 43q6-17 22-22m-8 33q6-7 14-13m48-16q7 4 11 10" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M84.6 23.8q-.3 16.4-15.1 30-7.3 6.6-8.2 13.3-3.1-8.2 6.4-17.5 11.4-10.3 16.9-25.8Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair)" d="M89.6 24.5q2.7 17.8 13.4 25.8 6.4 4.6 8.9 10.5.1-8.9-8.4-16.3-9.7-8.1-13.9-20Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair-satin)" d="M42 25q9-10 23-10-10 2.7-16 9l-6.4 4.9Z" />
+      <path fill="none" d="M31.6 50q4.9-15.3 17-25m-.7 31.7q7.7-10.1 18.1-17m32-19q13.3.8 21.1 13.1" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M31.5 60.1q4.7-15.5 13.6-25.2m11.1 12.1q15.5-12.7 19.3-20.7m30.7 10.6q7.9 9.3 15.4 13.4" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="var(--hair)" d="M28 52q-7 8-6.4 17.3Q19.2 61 24.4 52Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-loc-cascade-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M35 31q-15 13-14 41l-1 44q-.4 9 5 9 5 .1 5-10l1-28 3 44q.1 8 5.6 8 5-.1 4.5-10l-2-37 11-17 54-3 4 39q1 10 6 9 6-.4 4-12l-3-32 10 37q2 8 6 6 5-2 2-11l-7-32q6 10 9 10 6-.3 1-14l-10-30q2-27-20-40Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M24 64q2-15 9-22-8 18-7 36l-2 23Zm101-7q5 14 6 26l4 17q-4-8-7-18Z" />
+      <path fill="url(#cs-gold)" d="M123 95l8-2 .8 4-7.9 2Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-loc-cascade-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M37 75q-10-8-8-23-4-14 5-24 2-10 15-14 9-9 21-7 14-6 25 1 13-1 20 9 13 5 14 20 5 16-7 32l-4 3-.8-14-11-17q-8 11-24 14-10 8-20 7-7 7-17 7l-4 10Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M32 46q-.2-17 17-26l14-7q-8 10-21 17-6 5-10 16Z" />
+      <path fill="url(#cs-ribbon)" d="M39 50q5-13 23-22 15-7 20-16 2 13-16 22-17 9-27 16Z" />
+      <path fill="url(#cs-streak)" d="M56 52q8-12 22-18 12-6 15-15 2 12-12 20-14 6-25 13Z" />
+      <path fill="url(#cs-hair)" d="M45 42q-10 16-9 37l4 39q1 7-4 8-6 1-7-8l-4-39q-2-25 14-40Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair)" d="M52 48q-7 15-6 33l5 45q1 8-4 8-5 1-6-7l-6-43q-2-22 11-40Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M39 48q-9 17-9 32l3 25q-1-35 6-57Z" />
+      <path fill="none" d="M39 72l4-2m-5.1 13 4.6-2.4m-13.3 7.6 4.1-1.5m8.1 12.4 4-1.7m28.7-61.9q7.4-3.7 11.3-9.2" stroke="var(--hair-light)" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-gold)" d="M28.7 102l8.4-1 .7 5.1-8.6 1.2Zm12 13 8.7-1 .5 3.4-8.6 1.2Z" />
+      <path fill="url(#cs-streak)" d="M44.5 61.1q-3.2 13.6-.4 30.8l1.3 16.2-3.3.7-3.5-28.2q-.3-13.9 5.9-23.9Z" />
+      <path fill="url(#cs-hair-satin)" d="M51 28q6.6-7.2 18.5-11.8-8.3 5.5-17.9 14.9Z" />
+      <path fill="none" d="M31.1 60q2.2-9.4 6.8-14.8m13.6-3.7q6-6.5 15.3-10.8m2.8 19.8q11.4-5.6 18.8-13.7m9.2-14.8q9.3 7 12.1 15.9" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="none" d="M57 25.8q6.1-5.3 15.4-8.4m-2.9 26.2q7.6-3.8 13.2-8.6m-50 47.1.6 8.3m10.9 11.6.6 7.1" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+    </g>
+  </symbol>
+  <symbol id="hair-fishtail-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M41 32q-10 1-15 11-7 11 4 24l16-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair)" d="M20 124q1 16-11 26 15-3 22-18Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <g transform="translate(22 126) rotate(-9) scale(0.66)">
+        <path fill="url(#cs-hair)" d="M0-12q-10 2-11 9-1 6 9 13l4 4q2-6 7-10 6-7-1-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-7-6q1 7 11 13l-2 4Q-9 4-9-.5q-.5-2.8 2-5.5Z" />
+        <path fill="url(#cs-streak)" d="M.5-9q6 2 7 6 .5 2-3 6l-4-3q4-3 0-9Z" />
+      </g>
+      <g transform="translate(23 115) rotate(5) scale(0.77)">
+        <path fill="url(#cs-hair)" d="M0-12q-10 2-11 9-1 6 9 13l4 4q2-6 7-10 6-7-1-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-7-6q1 7 11 13l-2 4Q-9 4-9-.5q-.5-2.8 2-5.5Z" />
+        <path fill="url(#cs-streak)" d="M.5-9q6 2 7 6 .5 2-3 6l-4-3q4-3 0-9Z" />
+      </g>
+      <g transform="translate(21 102) rotate(-4) scale(0.88)">
+        <path fill="url(#cs-hair)" d="M0-12q-10 2-11 9-1 6 9 13l4 4q2-6 7-10 6-7-1-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-7-6q1 7 11 13l-2 4Q-9 4-9-.5q-.5-2.8 2-5.5Z" />
+        <path fill="url(#cs-streak)" d="M.5-9q6 2 7 6 .5 2-3 6l-4-3q4-3 0-9Z" />
+      </g>
+      <g transform="translate(22 88) rotate(7) scale(0.95)">
+        <path fill="url(#cs-hair)" d="M0-12q-10 2-11 9-1 6 9 13l4 4q2-6 7-10 6-7-1-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-7-6q1 7 11 13l-2 4Q-9 4-9-.5q-.5-2.8 2-5.5Z" />
+        <path fill="url(#cs-streak)" d="M.5-9q6 2 7 6 .5 2-3 6l-4-3q4-3 0-9Z" />
+      </g>
+      <g transform="translate(23 73) rotate(3) scale(1.05)">
+        <path fill="url(#cs-hair)" d="M0-12q-10 2-11 9-1 6 9 13l4 4q2-6 7-10 6-7-1-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-7-6q1 7 11 13l-2 4Q-9 4-9-.5q-.5-2.8 2-5.5Z" />
+        <path fill="url(#cs-streak)" d="M.5-9q6 2 7 6 .5 2-3 6l-4-3q4-3 0-9Z" />
+      </g>
+      <g transform="translate(29 58) rotate(19) scale(1.02)">
+        <path fill="url(#cs-hair)" d="M0-12q-10 2-11 9-1 6 9 13l4 4q2-6 7-10 6-7-1-12Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-7-6q1 7 11 13l-2 4Q-9 4-9-.5q-.5-2.8 2-5.5Z" />
+        <path fill="url(#cs-streak)" d="M.5-9q6 2 7 6 .5 2-3 6l-4-3q4-3 0-9Z" />
+      </g>
+      <path fill="url(#cs-gold)" d="M15.4 129l13.1 1.7-.5 4-13.6-1.6Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-fishtail-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M39 78q-11-14-6-35 2-17 18-27 14-9 33-7 19-.2 31 13 14 14 8 44l-4 9-1-18q-16-2-29-17l-9-14q-7 14-21 25l-11 11-2 12-4 7-1-11Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M35 55q-.6-23 23-38 10-6 20-5-24 10-34 34Z" />
+      <path fill="url(#cs-ribbon)" d="M43 57q17-15 25-32-3 18-19 34Z" />
+      <path fill="url(#cs-strand)" d="M88 15q18 4 25 17l3 9q-10-14-28-26Z" />
+      <path fill="none" d="M38 40q4-11 13-18m10 22q6-7 9-15m22-4q7 8 15 13" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M79.9 24q-3.3 18.5-12.8 26.7-9.8 8-11.5 16.7-1.7-9.3 6.3-17.9Q74 36.3 79.9 24Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair-satin)" d="M42 41q5-12 21-20-10 8-17.8 20.1l-4.6 5.2Z" />
+      <path fill="none" d="M38.8 43.1q3.6-11.5 12.4-17.3m-2.8 27.1q10.5-11.2 16.7-22.8m24.7-9.7q8.8 3.5 15.9 11.4" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M52 45q7-10 14-17m25.4 8.3q6.8 8.2 15.9 13.7" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+    </g>
+  </symbol>
+  <symbol id="hair-wolf-cut-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M28 34q-3 22-3 43 .5 13-10 24l12-3q-2 12-10 22 17-3 28-15-1 8-6 16 15-6 21-20l44-3q11 13 28 17-5-8-5.7-15 9 6.6 17 6.3-12-10.8-11.7-26 5-27-12-52Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M30 74q4 16-7 32 7-4 11-10 6-12 0-23Z" />
+      <path fill="url(#cs-strand)" d="M122 77q-1 15 9 23-7-2-13-12Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-wolf-cut-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M39 75q-6-1-13-8l-1 9q-7-11-3-25l-6 4q-1-12 9-22-5-10 9-17l-7 .1Q43 1 61 8q14-7 25-.6 15-6 29 5l8-1-4 6q14 6 12 20l5 8-7-1q6 10 .8 23l5 11-8.6-5.3q1 12 8.5 18.3-15-1-19.7-15.6l.5-16.5-6.5-9-1 9-8.7-14-2.5 10-8-7-5.2 7-1.4-8.2q-6.5 10-17.5 12.2l2.1-9.2q-6.7 11.2-15 15.6l2-11.6q-8 9.3-10.2 22.4l-3.5 5.1Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M23.8 50q3-24 29-34l13-3q-21 11-29 26l5-3q-9.2 11-18 14Z" />
+      <path fill="url(#cs-streak)" d="M44 56q8-17 22-26l9-10q-2 11-12 20l7-3q-10 12-26 19Z" />
+      <path fill="url(#cs-ribbon)" d="M86 13q13-3 25 8l8 13q-13-10-27-13Z" />
+      <path fill="url(#cs-strand)" d="M109 38q9 7 14 11 .8 7 2.4 10.1-10-9.1-16.4-21.1Z" />
+      <path fill="none" d="M32 38q6.7-11.1 17-17.1m23 8.9q5-4 7.6-8.2m21-.2q5.3 2.2 9.2 6.7" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M78 26q3.9 12.6-4.7 27.9l-7.8 10.2q4.4-11.2 5.4-17.6Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M67 28q6.7-8 14.2-12.1l-8.8 11.9-7.1 4.3Z" />
+      <path fill="url(#cs-hair-satin)" d="M41 42q9-13 23-21-9.8 10.1-12.2 15.5Z" />
+      <path fill="none" d="M34.8 37q7.2-12 17.2-16.5m26.2 15.3q-.6 6.2-4.4 13.4m20.9-33.4q11 4.5 18.3 12" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M33.6 60.1q4.4-10.6 12.7-18.1m8.6 12.8q7.6-9.3 11-16.4m43-4.3q8 7.1 11.2 17.2" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="var(--hair)" d="M27 67q-5 11-12 15 7-1 13-10Z" />
+      <path fill="url(#cs-dyed-lock)" d="M88.4 21.3q10.1 5.9 14.2 15.1l5.5 13.1-5.9-5.1 1.4 5.6q-7.2-16.7-15.2-28.7Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-curl-taper-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M40 77q-8-9-8-21-5-5-4-12-5-4-2-12-.2-8 8-12 1-8 10-9 4-6 12-4 7-5 15-2 9-5 16-.4 9-3 15 3 12-1 15 8 9 2 10 11 7 5 3 14 3 8-6 14l-3 16-3 4-1.3-17-4.7-8q-8 4-13 0-8 7-15 2-7 6-15 3-8 6-18 2l-5 12-3 10-2-10Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <g transform="translate(39 36) rotate(-32) scale(0.75)">
+        <path fill="url(#cs-hair-satin)" d="M-9 4q-1-8 7-11 5.4-2.3 9-1.2-5.7.7-6.6 3.4Q8-7 11.2.8q-5.7-4.2-10.6-.4Q-4 3.5-3.4 6q-3-1.6-2.5-5.1Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(53 22) rotate(-15) scale(0.86)">
+        <path fill="url(#cs-hair-satin)" d="M-8.3 3.9C-11.1-2.2-5.9-8.6.1-7.7q4.3-1.3 7.6 2.3-2.9-1-5.2.6 6.5-.2 6.1 6.5-1.6-2.7-5.1-2.1C-1.8.9-2.3 7.4-6.3 8q2-3.2 1.1-5.4Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(74 17) rotate(0) scale(0.83)">
+        <path fill="url(#cs-hair-satin)" d="M-8 4C-12-4-5-12 2-10 10-10 14-3 10 2 7 6 1 5 .4 1.5 4 4 8 1 7-2 6-7-.6-8-5-3-7-.5-7 2-6 5Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(95 19) rotate(15) scale(0.78)">
+        <path fill="url(#cs-hair-satin)" d="M-9 4q-1-8 7-11 5.4-2.3 9-1.2-5.7.7-6.6 3.4Q8-7 11.2.8q-5.7-4.2-10.6-.4Q-4 3.5-3.4 6q-3-1.6-2.5-5.1Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(111 33) rotate(35) scale(0.82)">
+        <path fill="url(#cs-hair-satin)" d="M-8.3 3.9C-11.1-2.2-5.9-8.6.1-7.7q4.3-1.3 7.6 2.3-2.9-1-5.2.6 6.5-.2 6.1 6.5-1.6-2.7-5.1-2.1C-1.8.9-2.3 7.4-6.3 8q2-3.2 1.1-5.4Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(86 38) rotate(0) scale(0.85)">
+        <path fill="url(#cs-hair-satin)" d="M-8 4C-12-4-5-12 2-10 10-10 14-3 10 2 7 6 1 5 .4 1.5 4 4 8 1 7-2 6-7-.6-8-5-3-7-.5-7 2-6 5Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <g transform="translate(60 42) rotate(-15) scale(0.68)">
+        <path fill="url(#cs-hair-satin)" d="M-9 4q-1-8 7-11 5.4-2.3 9-1.2-5.7.7-6.6 3.4Q8-7 11.2.8q-5.7-4.2-10.6-.4Q-4 3.5-3.4 6q-3-1.6-2.5-5.1Z" />
+        <path fill="none" d="M-7.4-.3q.7-5 5.7-6.9" stroke="var(--hair-light)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <path fill="var(--hair-edge)" d="M34 53q6 2 15-2l-2 12-4 10-3-5-1 4Z" opacity=".71" />
+      <path fill="none" d="M35 58q5 1.5 11-1.6" stroke="var(--hair-light)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="none" d="M38.2 62.5l4.7-1.1" stroke="var(--hair-light)" stroke-width="0.84" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M73 46q3.2-4 8.4-1.7 4.8 3.1-.4 9.1-2.2 2.1-5.6 2 4.3-2.1 3.6-5.7-.6-2.4-3.2-1.5Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="none" d="M36.4 42.8q-.4 5.9 5.9 7.4m22.8-20.5q3.7-4.2 8.2-2.7m29.2 15.3q3.6-3.9 7.7-1.1" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+    </g>
+  </symbol>
+  <symbol id="hair-satin-pixie-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M38 77q-9-6-10-21l-4 5q-5-16 4-28 1-10 14-18Q55 4 72 8 87 4 101 12q14 1 22 12 12 15 2 29l-5 18-2 4-1-19-4-8q-13 13-32 15 7-5 11-11-18 13-37 12l5-7-11 5q-5 7-5 16l-4 4Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M29 49q-1-21 18-32 9-5 22-5-22 6-31 25Z" />
+      <path fill="url(#cs-streak)" d="M44 56q8-15 31-23 17-6 23-17-1 16-20 24-19 8-34 16Z" />
+      <path fill="url(#cs-ribbon)" d="M69 56q12-9 24-17 10-6 15-15 1 10-10 20-12 10-29 12Z" />
+      <path fill="url(#cs-strand)" d="M102 15q16 4 21 18-8-10-21-18Z" />
+      <path fill="none" d="M37 37q6-11 17-17m5 23q6-4 15-8m33 7q6.2-6.3 8.6-13.1" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M110.4 22.2q8.7 7.1 1 19.7-9 13.8-25.4 19 9-8.9 12.5-17 9.9-8.7 11.9-21.7Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair-satin)" d="M67.2 37.7q11.1-8.5 20.4-13.4-5.8 6.7-17.9 13.8Z" />
+      <path fill="none" d="M35 40q4-11 15-19m5.8 27.1q10.8-8 22.1-12.4m21.6 9.6q7.1-6.9 10.5-14.2" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M33 53q3.5-10.6 12.6-20.4m14.5 19.9q13.3-7 22.6-14.5" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="var(--hair)" d="M35.8 38q-8.1 8-11 22-.7-15 7.5-24Z" />
+      <path fill="url(#cs-dyed-lock)" d="M68.3 44.1q8.4-6.9 17.1-10.9 10-5.1 15-12-2.8 8.4-12.1 15.4-10.6 6.5-20 7.5Z" opacity=".8" />
+    </g>
+  </symbol>
+  <symbol id="hair-jellyfish-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M32 40q-6 25-3 52l2 31q0 11-3 18l11-3.2q7-17 2-44l6 19 1 22 7-5 2-40 50-2 5 36 8 9-2-35q5 12 7 30l7 9q.3-25-3-47l-.6-34Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-streak)" d="M31 71q6 10 6 31l-.7 29-4.8 6q2-14-.4-31Z" />
+      <path fill="url(#cs-streak)" d="M119 74q7 13 6 33l3 21-5-6q-.6-15-4.5-30Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-jellyfish-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M27 68q-3-29 11-44Q51 8 75 8q28-2 44 14 17 18 13 44 1 8 5 14-10 5-21 3l.5-27-5.5-1-2 3-14 1L94 56l-2 3.8-17 1.4 1.5-4.8-5 5-17 .8-4 2.7.5 17.4q-13 5-27-1.2Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M31 67q-1-29 15-42 9-8 21-11-23 10-28 37-3.7 16 0 29l-9-1Z" />
+      <path fill="url(#cs-streak)" d="M51 50q3-20 18-31-10 13-12 36l-7 3Z" />
+      <path fill="url(#cs-ribbon)" d="M78 11q27 2 41 23l5 13q-9-12-22-23Z" />
+      <path fill="url(#cs-strand)" d="M104 27q9 11 12 22l-5 1q-2-13-7-23Z" />
+      <path fill="none" d="M35 48q3.5-15 13-24m33.6 4q2.5 7.4 2.4 15.1" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair-satin)" d="M46 34q7.7-9.4 17.6-14.8l-8.8 9.8-4.4 1.8-6 7.2Z" />
+      <path fill="none" d="M36.8 43.6q4.1-10.6 12.7-19.2m10.5 13q3.4-8 9.6-14.7m30.5 3q8.4 5.8 13.6 14.2" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M43 42q-3.5 11.7-2 25.6m19.1-15.5q1.1-9 4-16.4m29.8-7q6.2 8.7 8.9 20.9m20.1 6.8q1.3 8.8 4.8 17" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="url(#cs-dyed-lock)" d="M63 21q-10 15-10.3 34.8l.1 4.7-5.4.4q.6-23.7 15.6-39.9Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-buzz-fade-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M41.5 73.7C36 61.6 38 42.2 45.9 31.2 54.3 18.5 67.6 13.6 82.4 13.3 103.4 12.8 117.2 24.7 121.7 41.3q3.5 14.6-2.6 32.3l-1.6-12.1-3.7-3.7-1.4-10.2q-2.8-4.1-8.2-5.3-15.5-2.1-25.8-.6l-12.8 2.8-8.4 2.9q-3.6 2.5-3.9 7.5l-.8 4.3-6.1 3.8-2.1 12.2Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <defs>
+        <clipPath id="cs-scalp">
+          <path fill="white" d="M41.5 73.7C36 61.6 38 42.2 45.9 31.2 54.3 18.5 67.6 13.6 82.4 13.3 103.4 12.8 117.2 24.7 121.7 41.3q3.5 14.6-2.6 32.3l-1.6-12.1-3.7-3.7-1.4-10.2q-2.8-4.1-8.2-5.3-15.5-2.1-25.8-.6l-12.8 2.8-8.4 2.9q-3.6 2.5-3.9 7.5l-.8 4.3-6.1 3.8-2.1 12.2Z" />
+        </clipPath>
+      </defs>
+      <path fill="url(#cs-fade)" d="M39.5 50q8.2-3.2 16.9-10.3l-.9 13.1-4 8.5-5.4 3.5-2.8 11.6-2.8-4.5Z" clip-path="url(#cs-scalp)" />
+      <g clip-path="url(#cs-scalp)">
+        <path fill="var(--hair-light)" d="M46.94 57.80a0.36 0.29 0 1 0 0.72 0a0.36 0.29 0 1 0 -0.72 0ZM97.26 70.90a0.84 0.67 0 1 0 1.68 0a0.84 0.67 0 1 0 -1.68 0ZM107.57 49.40a0.53 0.42 0 1 0 1.06 0a0.53 0.42 0 1 0 -1.06 0ZM73.20 17.20a0.5 0.4 0 1 0 1.00 0a0.5 0.4 0 1 0 -1.00 0ZM101.70 57.90a0.5 0.4 0 1 0 1.00 0a0.5 0.4 0 1 0 -1.00 0ZM102.37 61.80a0.73 0.59 0 1 0 1.46 0a0.73 0.59 0 1 0 -1.46 0ZM48.68 26.80a0.42 0.33 0 1 0 0.84 0a0.42 0.33 0 1 0 -0.84 0ZM72.61 25.80a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM72.41 20.50a0.49 0.39 0 1 0 0.98 0a0.49 0.39 0 1 0 -0.98 0ZM105.97 17.80a0.83 0.66 0 1 0 1.66 0a0.83 0.66 0 1 0 -1.66 0ZM46.58 63.00a0.72 0.58 0 1 0 1.44 0a0.72 0.58 0 1 0 -1.44 0ZM113.56 21.00a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM118.52 36.00a0.48 0.38 0 1 0 0.96 0a0.48 0.38 0 1 0 -0.96 0ZM87.00 44.70a0.5 0.4 0 1 0 1.00 0a0.5 0.4 0 1 0 -1.00 0ZM81.10 42.10a0.4 0.32 0 1 0 0.80 0a0.4 0.32 0 1 0 -0.80 0ZM52.40 57.20a0.5 0.4 0 1 0 1.00 0a0.5 0.4 0 1 0 -1.00 0ZM52.60 59.20a0.7 0.56 0 1 0 1.40 0a0.7 0.56 0 1 0 -1.40 0ZM85.35 66.40a0.55 0.44 0 1 0 1.10 0a0.55 0.44 0 1 0 -1.10 0ZM67.47 65.60a0.63 0.51 0 1 0 1.26 0a0.63 0.51 0 1 0 -1.26 0ZM73.16 22.60a0.54 0.43 0 1 0 1.08 0a0.54 0.43 0 1 0 -1.08 0ZM76.00 18.80a0.7 0.56 0 1 0 1.40 0a0.7 0.56 0 1 0 -1.40 0ZM42.00 38.20a0.6 0.48 0 1 0 1.20 0a0.6 0.48 0 1 0 -1.20 0ZM119.94 65.10a0.86 0.69 0 1 0 1.72 0a0.86 0.69 0 1 0 -1.72 0ZM80.23 18.70a0.77 0.61 0 1 0 1.54 0a0.77 0.61 0 1 0 -1.54 0ZM99.16 58.60a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM109.60 69.00a0.8 0.64 0 1 0 1.60 0a0.8 0.64 0 1 0 -1.60 0ZM75.87 60.30a0.63 0.5 0 1 0 1.26 0a0.63 0.5 0 1 0 -1.26 0ZM119.08 60.00a0.42 0.34 0 1 0 0.84 0a0.42 0.34 0 1 0 -0.84 0ZM108.86 38.80a0.44 0.35 0 1 0 0.88 0a0.44 0.35 0 1 0 -0.88 0ZM42.14 65.20a0.76 0.6 0 1 0 1.52 0a0.76 0.6 0 1 0 -1.52 0ZM79.47 27.60a0.43 0.34 0 1 0 0.86 0a0.43 0.34 0 1 0 -0.86 0ZM59.59 50.50a0.71 0.57 0 1 0 1.42 0a0.71 0.57 0 1 0 -1.42 0ZM60.63 52.60a0.37 0.3 0 1 0 0.74 0a0.37 0.3 0 1 0 -0.74 0ZM42.23 60.80a0.77 0.62 0 1 0 1.54 0a0.77 0.62 0 1 0 -1.54 0ZM65.32 25.80a0.38 0.31 0 1 0 0.76 0a0.38 0.31 0 1 0 -0.76 0ZM115.09 46.40a0.81 0.64 0 1 0 1.62 0a0.81 0.64 0 1 0 -1.62 0ZM121.38 39.30a0.52 0.42 0 1 0 1.04 0a0.52 0.42 0 1 0 -1.04 0ZM48.94 68.50a0.46 0.37 0 1 0 0.92 0a0.46 0.37 0 1 0 -0.92 0ZM43.33 36.50a0.67 0.54 0 1 0 1.34 0a0.67 0.54 0 1 0 -1.34 0ZM88.99 69.60a0.41 0.33 0 1 0 0.82 0a0.41 0.33 0 1 0 -0.82 0ZM47.75 44.80a0.75 0.6 0 1 0 1.50 0a0.75 0.6 0 1 0 -1.50 0ZM96.92 21.60a0.38 0.31 0 1 0 0.76 0a0.38 0.31 0 1 0 -0.76 0ZM90.09 50.90a0.41 0.33 0 1 0 0.82 0a0.41 0.33 0 1 0 -0.82 0ZM80.93 54.20a0.47 0.38 0 1 0 0.94 0a0.47 0.38 0 1 0 -0.94 0ZM45.30 15.90a0.7 0.56 0 1 0 1.40 0a0.7 0.56 0 1 0 -1.40 0ZM102.75 70.70a0.75 0.6 0 1 0 1.50 0a0.75 0.6 0 1 0 -1.50 0ZM118.93 26.30a0.87 0.69 0 1 0 1.74 0a0.87 0.69 0 1 0 -1.74 0ZM92.16 24.70a0.44 0.35 0 1 0 0.88 0a0.44 0.35 0 1 0 -0.88 0ZM83.35 43.90a0.75 0.6 0 1 0 1.50 0a0.75 0.6 0 1 0 -1.50 0ZM45.97 48.20a0.53 0.42 0 1 0 1.06 0a0.53 0.42 0 1 0 -1.06 0ZM97.53 49.80a0.77 0.62 0 1 0 1.54 0a0.77 0.62 0 1 0 -1.54 0ZM88.91 21.20a0.79 0.63 0 1 0 1.58 0a0.79 0.63 0 1 0 -1.58 0ZM56.74 71.00a0.76 0.61 0 1 0 1.52 0a0.76 0.61 0 1 0 -1.52 0ZM60.07 67.60a0.73 0.59 0 1 0 1.46 0a0.73 0.59 0 1 0 -1.46 0ZM91.33 33.00a0.77 0.62 0 1 0 1.54 0a0.77 0.62 0 1 0 -1.54 0ZM70.55 39.80a0.65 0.52 0 1 0 1.30 0a0.65 0.52 0 1 0 -1.30 0ZM53.79 49.20a0.61 0.49 0 1 0 1.22 0a0.61 0.49 0 1 0 -1.22 0Z" opacity=".47" />
+        <path fill="var(--hair-edge)" d="M63.21 26.20a0.79 0.63 0 1 0 1.58 0a0.79 0.63 0 1 0 -1.58 0ZM82.00 18.50a0.7 0.56 0 1 0 1.40 0a0.7 0.56 0 1 0 -1.40 0ZM114.22 17.30a0.68 0.55 0 1 0 1.36 0a0.68 0.55 0 1 0 -1.36 0ZM121.82 13.90a0.38 0.31 0 1 0 0.76 0a0.38 0.31 0 1 0 -0.76 0ZM92.56 47.50a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM115.33 35.90a0.77 0.62 0 1 0 1.54 0a0.77 0.62 0 1 0 -1.54 0ZM109.62 37.20a0.78 0.62 0 1 0 1.56 0a0.78 0.62 0 1 0 -1.56 0ZM97.46 30.60a0.64 0.52 0 1 0 1.28 0a0.64 0.52 0 1 0 -1.28 0ZM119.91 62.60a0.69 0.55 0 1 0 1.38 0a0.69 0.55 0 1 0 -1.38 0ZM95.69 34.40a0.81 0.65 0 1 0 1.62 0a0.81 0.65 0 1 0 -1.62 0ZM64.88 62.10a0.72 0.58 0 1 0 1.44 0a0.72 0.58 0 1 0 -1.44 0ZM43.52 64.10a0.48 0.38 0 1 0 0.96 0a0.48 0.38 0 1 0 -0.96 0ZM104.95 23.40a0.55 0.44 0 1 0 1.10 0a0.55 0.44 0 1 0 -1.10 0ZM83.75 50.50a0.65 0.52 0 1 0 1.30 0a0.65 0.52 0 1 0 -1.30 0ZM74.67 21.80a0.73 0.58 0 1 0 1.46 0a0.73 0.58 0 1 0 -1.46 0ZM78.60 21.40a0.7 0.56 0 1 0 1.40 0a0.7 0.56 0 1 0 -1.40 0ZM53.07 21.70a0.73 0.58 0 1 0 1.46 0a0.73 0.58 0 1 0 -1.46 0ZM59.92 44.40a0.48 0.38 0 1 0 0.96 0a0.48 0.38 0 1 0 -0.96 0ZM62.14 66.30a0.36 0.29 0 1 0 0.72 0a0.36 0.29 0 1 0 -0.72 0ZM86.78 68.80a0.82 0.66 0 1 0 1.64 0a0.82 0.66 0 1 0 -1.64 0ZM79.24 58.10a0.36 0.29 0 1 0 0.72 0a0.36 0.29 0 1 0 -0.72 0ZM104.16 42.70a0.64 0.51 0 1 0 1.28 0a0.64 0.51 0 1 0 -1.28 0ZM46.76 44.50a0.64 0.51 0 1 0 1.28 0a0.64 0.51 0 1 0 -1.28 0ZM106.27 36.70a0.73 0.58 0 1 0 1.46 0a0.73 0.58 0 1 0 -1.46 0ZM55.71 32.20a0.49 0.39 0 1 0 0.98 0a0.49 0.39 0 1 0 -0.98 0ZM90.51 44.20a0.59 0.47 0 1 0 1.18 0a0.59 0.47 0 1 0 -1.18 0ZM51.57 26.30a0.63 0.5 0 1 0 1.26 0a0.63 0.5 0 1 0 -1.26 0ZM83.56 65.90a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM43.76 17.90a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM120.12 69.10a0.88 0.7 0 1 0 1.76 0a0.88 0.7 0 1 0 -1.76 0ZM96.74 61.90a0.76 0.61 0 1 0 1.52 0a0.76 0.61 0 1 0 -1.52 0ZM106.58 62.00a0.62 0.5 0 1 0 1.24 0a0.62 0.5 0 1 0 -1.24 0ZM116.10 15.80a0.6 0.48 0 1 0 1.20 0a0.6 0.48 0 1 0 -1.20 0ZM107.88 42.60a0.72 0.57 0 1 0 1.44 0a0.72 0.57 0 1 0 -1.44 0ZM42.03 17.90a0.67 0.54 0 1 0 1.34 0a0.67 0.54 0 1 0 -1.34 0ZM117.97 33.20a0.73 0.58 0 1 0 1.46 0a0.73 0.58 0 1 0 -1.46 0ZM41.11 30.50a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM114.04 29.50a0.66 0.53 0 1 0 1.32 0a0.66 0.53 0 1 0 -1.32 0ZM85.67 65.30a0.43 0.35 0 1 0 0.86 0a0.43 0.35 0 1 0 -0.86 0ZM59.33 48.30a0.67 0.53 0 1 0 1.34 0a0.67 0.53 0 1 0 -1.34 0ZM54.08 27.10a0.62 0.49 0 1 0 1.24 0a0.62 0.49 0 1 0 -1.24 0ZM94.42 66.70a0.78 0.62 0 1 0 1.56 0a0.78 0.62 0 1 0 -1.56 0ZM109.84 32.20a0.76 0.61 0 1 0 1.52 0a0.76 0.61 0 1 0 -1.52 0ZM78.70 51.60a0.8 0.64 0 1 0 1.60 0a0.8 0.64 0 1 0 -1.60 0ZM91.77 48.50a0.63 0.51 0 1 0 1.26 0a0.63 0.51 0 1 0 -1.26 0ZM39.52 18.20a0.38 0.3 0 1 0 0.76 0a0.38 0.3 0 1 0 -0.76 0ZM52.28 37.90a0.52 0.41 0 1 0 1.04 0a0.52 0.41 0 1 0 -1.04 0ZM84.89 33.00a0.71 0.56 0 1 0 1.42 0a0.71 0.56 0 1 0 -1.42 0ZM96.07 42.80a0.43 0.34 0 1 0 0.86 0a0.43 0.34 0 1 0 -0.86 0ZM69.16 41.60a0.54 0.43 0 1 0 1.08 0a0.54 0.43 0 1 0 -1.08 0ZM80.45 49.80a0.55 0.44 0 1 0 1.10 0a0.55 0.44 0 1 0 -1.10 0ZM46.92 38.80a0.78 0.62 0 1 0 1.56 0a0.78 0.62 0 1 0 -1.56 0ZM55.44 62.40a0.86 0.69 0 1 0 1.72 0a0.86 0.69 0 1 0 -1.72 0ZM112.38 42.60a0.72 0.57 0 1 0 1.44 0a0.72 0.57 0 1 0 -1.44 0ZM111.24 15.70a0.46 0.37 0 1 0 0.92 0a0.46 0.37 0 1 0 -0.92 0ZM98.66 37.10a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM75.93 63.40a0.87 0.69 0 1 0 1.74 0a0.87 0.69 0 1 0 -1.74 0ZM51.87 65.70a0.53 0.42 0 1 0 1.06 0a0.53 0.42 0 1 0 -1.06 0ZM109.26 13.70a0.54 0.43 0 1 0 1.08 0a0.54 0.43 0 1 0 -1.08 0ZM120.82 50.30a0.58 0.47 0 1 0 1.16 0a0.58 0.47 0 1 0 -1.16 0ZM91.92 53.80a0.38 0.31 0 1 0 0.76 0a0.38 0.31 0 1 0 -0.76 0ZM112.29 17.40a0.51 0.41 0 1 0 1.02 0a0.51 0.41 0 1 0 -1.02 0ZM66.80 34.20a0.7 0.56 0 1 0 1.40 0a0.7 0.56 0 1 0 -1.40 0ZM43.83 32.40a0.47 0.37 0 1 0 0.94 0a0.47 0.37 0 1 0 -0.94 0ZM84.19 45.40a0.51 0.4 0 1 0 1.02 0a0.51 0.4 0 1 0 -1.02 0ZM82.24 53.10a0.46 0.37 0 1 0 0.92 0a0.46 0.37 0 1 0 -0.92 0ZM77.75 57.20a0.85 0.68 0 1 0 1.70 0a0.85 0.68 0 1 0 -1.70 0ZM103.97 65.00a0.83 0.67 0 1 0 1.66 0a0.83 0.67 0 1 0 -1.66 0ZM106.93 56.90a0.47 0.38 0 1 0 0.94 0a0.47 0.38 0 1 0 -0.94 0ZM56.99 17.80a0.61 0.49 0 1 0 1.22 0a0.61 0.49 0 1 0 -1.22 0ZM105.73 47.60a0.87 0.7 0 1 0 1.74 0a0.87 0.7 0 1 0 -1.74 0ZM89.72 52.70a0.38 0.3 0 1 0 0.76 0a0.38 0.3 0 1 0 -0.76 0ZM50.42 13.40a0.78 0.62 0 1 0 1.56 0a0.78 0.62 0 1 0 -1.56 0ZM46.35 58.10a0.55 0.44 0 1 0 1.10 0a0.55 0.44 0 1 0 -1.10 0ZM45.83 58.50a0.87 0.69 0 1 0 1.74 0a0.87 0.69 0 1 0 -1.74 0ZM47.70 63.70a0.6 0.48 0 1 0 1.20 0a0.6 0.48 0 1 0 -1.20 0ZM50.70 69.30a0.5 0.4 0 1 0 1.00 0a0.5 0.4 0 1 0 -1.00 0ZM45.14 64.30a0.66 0.53 0 1 0 1.32 0a0.66 0.53 0 1 0 -1.32 0ZM41.85 35.20a0.45 0.36 0 1 0 0.90 0a0.45 0.36 0 1 0 -0.90 0ZM78.91 69.00a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM48.63 26.90a0.47 0.38 0 1 0 0.94 0a0.47 0.38 0 1 0 -0.94 0ZM113.27 70.50a0.63 0.5 0 1 0 1.26 0a0.63 0.5 0 1 0 -1.26 0ZM79.37 61.10a0.63 0.51 0 1 0 1.26 0a0.63 0.51 0 1 0 -1.26 0ZM38.83 49.50a0.57 0.45 0 1 0 1.14 0a0.57 0.45 0 1 0 -1.14 0ZM38.89 50.20a0.51 0.41 0 1 0 1.02 0a0.51 0.41 0 1 0 -1.02 0ZM88.67 29.10a0.83 0.66 0 1 0 1.66 0a0.83 0.66 0 1 0 -1.66 0ZM99.50 29.50a0.7 0.56 0 1 0 1.40 0a0.7 0.56 0 1 0 -1.40 0ZM37.82 37.90a0.38 0.31 0 1 0 0.76 0a0.38 0.31 0 1 0 -0.76 0ZM88.01 25.40a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM120.64 69.20a0.76 0.61 0 1 0 1.52 0a0.76 0.61 0 1 0 -1.52 0ZM55.46 45.90a0.44 0.35 0 1 0 0.88 0a0.44 0.35 0 1 0 -0.88 0ZM116.19 49.30a0.71 0.57 0 1 0 1.42 0a0.71 0.57 0 1 0 -1.42 0ZM118.15 64.20a0.45 0.36 0 1 0 0.90 0a0.45 0.36 0 1 0 -0.90 0ZM116.18 72.30a0.62 0.5 0 1 0 1.24 0a0.62 0.5 0 1 0 -1.24 0ZM111.72 22.80a0.48 0.38 0 1 0 0.96 0a0.48 0.38 0 1 0 -0.96 0ZM97.13 71.60a0.47 0.38 0 1 0 0.94 0a0.47 0.38 0 1 0 -0.94 0ZM89.43 47.10a0.87 0.69 0 1 0 1.74 0a0.87 0.69 0 1 0 -1.74 0ZM84.05 23.30a0.85 0.68 0 1 0 1.70 0a0.85 0.68 0 1 0 -1.70 0ZM41.21 27.60a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM92.83 29.30a0.47 0.38 0 1 0 0.94 0a0.47 0.38 0 1 0 -0.94 0ZM66.15 55.70a0.45 0.36 0 1 0 0.90 0a0.45 0.36 0 1 0 -0.90 0ZM53.69 28.70a0.71 0.57 0 1 0 1.42 0a0.71 0.57 0 1 0 -1.42 0ZM118.38 34.60a0.42 0.34 0 1 0 0.84 0a0.42 0.34 0 1 0 -0.84 0ZM108.43 43.70a0.77 0.61 0 1 0 1.54 0a0.77 0.61 0 1 0 -1.54 0ZM68.15 39.50a0.65 0.52 0 1 0 1.30 0a0.65 0.52 0 1 0 -1.30 0ZM87.97 50.00a0.73 0.58 0 1 0 1.46 0a0.73 0.58 0 1 0 -1.46 0ZM81.92 38.10a0.88 0.7 0 1 0 1.76 0a0.88 0.7 0 1 0 -1.76 0ZM114.25 55.60a0.55 0.44 0 1 0 1.10 0a0.55 0.44 0 1 0 -1.10 0ZM101.32 45.50a0.58 0.47 0 1 0 1.16 0a0.58 0.47 0 1 0 -1.16 0ZM40.14 57.30a0.36 0.29 0 1 0 0.72 0a0.36 0.29 0 1 0 -0.72 0ZM59.31 45.60a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM117.24 57.20a0.86 0.69 0 1 0 1.72 0a0.86 0.69 0 1 0 -1.72 0ZM85.56 57.20a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM108.82 44.90a0.68 0.55 0 1 0 1.36 0a0.68 0.55 0 1 0 -1.36 0ZM109.61 20.40a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM64.70 54.90a0.8 0.64 0 1 0 1.60 0a0.8 0.64 0 1 0 -1.60 0ZM109.23 21.30a0.47 0.38 0 1 0 0.94 0a0.47 0.38 0 1 0 -0.94 0ZM47.57 72.20a0.43 0.35 0 1 0 0.86 0a0.43 0.35 0 1 0 -0.86 0ZM61.10 17.60a0.5 0.4 0 1 0 1.00 0a0.5 0.4 0 1 0 -1.00 0ZM80.71 58.50a0.59 0.47 0 1 0 1.18 0a0.59 0.47 0 1 0 -1.18 0ZM94.34 70.80a0.46 0.37 0 1 0 0.92 0a0.46 0.37 0 1 0 -0.92 0ZM43.84 16.10a0.66 0.53 0 1 0 1.32 0a0.66 0.53 0 1 0 -1.32 0ZM90.58 26.30a0.42 0.33 0 1 0 0.84 0a0.42 0.33 0 1 0 -0.84 0ZM105.37 60.70a0.53 0.42 0 1 0 1.06 0a0.53 0.42 0 1 0 -1.06 0ZM54.78 33.10a0.42 0.33 0 1 0 0.84 0a0.42 0.33 0 1 0 -0.84 0ZM112.74 48.90a0.86 0.69 0 1 0 1.72 0a0.86 0.69 0 1 0 -1.72 0ZM111.99 35.70a0.41 0.33 0 1 0 0.82 0a0.41 0.33 0 1 0 -0.82 0ZM49.76 31.90a0.54 0.44 0 1 0 1.08 0a0.54 0.44 0 1 0 -1.08 0ZM99.95 50.10a0.75 0.6 0 1 0 1.50 0a0.75 0.6 0 1 0 -1.50 0ZM85.33 66.90a0.47 0.37 0 1 0 0.94 0a0.47 0.37 0 1 0 -0.94 0ZM61.59 56.00a0.41 0.33 0 1 0 0.82 0a0.41 0.33 0 1 0 -0.82 0ZM104.84 61.90a0.66 0.52 0 1 0 1.32 0a0.66 0.52 0 1 0 -1.32 0ZM60.31 37.40a0.49 0.39 0 1 0 0.98 0a0.49 0.39 0 1 0 -0.98 0ZM39.54 39.20a0.76 0.6 0 1 0 1.52 0a0.76 0.6 0 1 0 -1.52 0ZM97.04 28.50a0.66 0.53 0 1 0 1.32 0a0.66 0.53 0 1 0 -1.32 0ZM119.60 14.40a0.5 0.4 0 1 0 1.00 0a0.5 0.4 0 1 0 -1.00 0ZM114.92 40.30a0.88 0.7 0 1 0 1.76 0a0.88 0.7 0 1 0 -1.76 0ZM44.14 40.60a0.56 0.45 0 1 0 1.12 0a0.56 0.45 0 1 0 -1.12 0ZM99.39 32.50a0.61 0.49 0 1 0 1.22 0a0.61 0.49 0 1 0 -1.22 0ZM110.88 33.50a0.62 0.5 0 1 0 1.24 0a0.62 0.5 0 1 0 -1.24 0ZM65.24 50.10a0.56 0.45 0 1 0 1.12 0a0.56 0.45 0 1 0 -1.12 0ZM50.57 49.30a0.73 0.59 0 1 0 1.46 0a0.73 0.59 0 1 0 -1.46 0ZM122.43 72.90a0.77 0.62 0 1 0 1.54 0a0.77 0.62 0 1 0 -1.54 0ZM57.46 15.80a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM114.37 66.30a0.83 0.66 0 1 0 1.66 0a0.83 0.66 0 1 0 -1.66 0ZM68.43 47.00a0.67 0.53 0 1 0 1.34 0a0.67 0.53 0 1 0 -1.34 0ZM114.98 24.80a0.52 0.42 0 1 0 1.04 0a0.52 0.42 0 1 0 -1.04 0ZM116.41 47.10a0.59 0.47 0 1 0 1.18 0a0.59 0.47 0 1 0 -1.18 0ZM76.85 57.70a0.55 0.44 0 1 0 1.10 0a0.55 0.44 0 1 0 -1.10 0ZM62.77 33.40a0.83 0.67 0 1 0 1.66 0a0.83 0.67 0 1 0 -1.66 0ZM59.67 36.90a0.73 0.59 0 1 0 1.46 0a0.73 0.59 0 1 0 -1.46 0ZM111.95 23.70a0.55 0.44 0 1 0 1.10 0a0.55 0.44 0 1 0 -1.10 0ZM105.00 16.80a0.8 0.64 0 1 0 1.60 0a0.8 0.64 0 1 0 -1.60 0ZM109.91 44.40a0.69 0.56 0 1 0 1.38 0a0.69 0.56 0 1 0 -1.38 0ZM73.81 64.30a0.39 0.31 0 1 0 0.78 0a0.39 0.31 0 1 0 -0.78 0ZM39.49 54.30a0.71 0.56 0 1 0 1.42 0a0.71 0.56 0 1 0 -1.42 0ZM79.58 35.90a0.82 0.65 0 1 0 1.64 0a0.82 0.65 0 1 0 -1.64 0ZM51.26 31.20a0.74 0.59 0 1 0 1.48 0a0.74 0.59 0 1 0 -1.48 0ZM68.95 45.40a0.75 0.6 0 1 0 1.50 0a0.75 0.6 0 1 0 -1.50 0ZM68.61 28.40a0.79 0.63 0 1 0 1.58 0a0.79 0.63 0 1 0 -1.58 0ZM113.47 46.10a0.43 0.35 0 1 0 0.86 0a0.43 0.35 0 1 0 -0.86 0ZM67.44 31.20a0.46 0.37 0 1 0 0.92 0a0.46 0.37 0 1 0 -0.92 0ZM88.06 57.20a0.54 0.43 0 1 0 1.08 0a0.54 0.43 0 1 0 -1.08 0ZM40.31 14.10a0.59 0.48 0 1 0 1.18 0a0.59 0.48 0 1 0 -1.18 0ZM44.03 30.50a0.37 0.29 0 1 0 0.74 0a0.37 0.29 0 1 0 -0.74 0ZM96.99 72.70a0.71 0.57 0 1 0 1.42 0a0.71 0.57 0 1 0 -1.42 0ZM110.32 69.30a0.58 0.46 0 1 0 1.16 0a0.58 0.46 0 1 0 -1.16 0ZM48.35 55.50a0.45 0.36 0 1 0 0.90 0a0.45 0.36 0 1 0 -0.90 0Z" opacity=".38" />
+      </g>
+      <path fill="var(--hair-streak)" d="M39.8 52.3q4.7-1.7 15.9-13l-1.5 4.4q-7.4 8.2-14.7 11.5Zm.3 6.4q5.3-2.1 9.8-6.8l-1.4 3.7-8.2 5.3Z" opacity=".9" />
+      <path fill="none" d="M50.1 30.8q9.4-11.6 25.7-14m5.1-.2 6.2.1" stroke="var(--hair-light)" stroke-width="0.8" stroke-linecap="round" stroke-linejoin="round" opacity="0.47" />
+    </g>
+  </symbol>
+  <symbol id="hair-silk-press-back" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M34 34q-8 15-9 35l-5 48q-1 17 5 32 16 2 33-8l46-3q15 9 31 9-7-18-4-47 4-40-7-65Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M124 68q5 15 1 41-2 16 3 31-10-15-7-43Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-silk-press-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-hair)" d="M35 78q-10-5-9-25 0-21 15-34 15-13 35-10 12-4 25 2 20 4 26 23 5 15 1 35l-4 18q-4 23 5 48-16-12-16-41l1.5-32q-12-8-21-25l-7-10q-8 20-30 32-9 6-13 14-7 22-.5 51 3.5 10 8.5 17-16-5-23-21-8-24 5-53Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M28 65q-3-27 12-41 17-15 36-12-23 6-32 22-9 18-16 31Z" />
+      <path fill="url(#cs-streak)" d="M40 71q-7 16-7 33 .3 20 10 34-14-9-14-30 0-21 11-37Z" />
+      <path fill="url(#cs-strand)" d="M44 61q10-15 22-23 10-8 17-19-2 15-18 26Z" />
+      <path fill="url(#cs-ribbon)" d="M94 15q18 3 27 21 3 10 1 20-5-24-28-41Z" />
+      <path fill="url(#cs-streak)" d="M118 70q4 14-.2 41l2.5 16q-7-13-4.4-32Z" />
+      <path fill="none" d="M32 48q3.8-14.4 15.6-25.6m5.4 27.3 12.5-12.4m32-14q10 7.4 15 17" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-hair)" d="M86 22.8q-5 17-21.1 32.4-12.7 11.3-15.4 23.3-3-14.6 11.1-28.1Q78 34.3 86 22.8Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-hair-satin)" d="M40 41q5.9-13.8 23-22.6Q50 27.5 44.8 39.9Z" />
+      <path fill="none" d="M32.3 57.2q3.5-15.3 14.4-27.7m10.9 18.8q12.2-11.1 19.1-21.4m19.3-6q10.7 6.1 17.1 16m4.6 45.1q.3 10.2-.6 18.3" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M30.2 86.9q-3.6 24.4 4.8 39.8m9.2-67.9q9.8-13.3 18.4-21.5m38.6-7.1q10.1 12.7 13.6 25.6" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+      <path fill="var(--hair)" d="M29 79q-9 26-4 45-7.8-16.3-.5-42.4Z" />
+    </g>
+  </symbol>
+  <symbol id="hair-twist-up-front" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(65 18) rotate(-27) scale(0.76)">
+        <path fill="url(#cs-hair)" d="M-23 3q-2-10 4-16 2-7 11-8 7-6 15-2 10-.6 14 8 8 6 5 15 2 10-7 15-4 8-14 7-11 3-17-5-9-3-11-14Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+        <path fill="url(#cs-ribbon)" d="M-18 2q-1-13 12-19 8-4 16 .3-10-1-17 7-4 6-11 11.7Z" />
+        <path fill="url(#cs-ribbon)" d="M-9 10Q4-8 19-5q-6 .4-11 6-7 11-17 9Z" />
+        <path fill="none" d="M-13-4q2-6 8-9M5 10q5-7 11-8" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      </g>
+      <path fill="url(#cs-hair)" d="M40 76q-12-9-9-30 1-19 17-30 13-9 31-6 22-3 37 15 13 16 6 42l-4 10-1-19q-17-5-28-20l-7-11q-5 14-20 26l-15 11-2.6 13-3.4 5-1-11Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-ribbon)" d="M33 53q2-23 24-37l11-3q-19 10-26 29Z" />
+      <path fill="url(#cs-ribbon)" d="M44 56q11-17 25-30 5-5 9-13-.2 16-15 28Z" />
+      <path fill="url(#cs-strand)" d="M89 15q19 5 25 20l2 9Q105 25 89 15Z" />
+      <path fill="url(#cs-hair)" d="M58 45q-9 11-10 22-.4 8 2 15 2 9-4 16 2-8-1-14-5-13-1-22 4-11 14-17Z" stroke="var(--hair-edge)" stroke-width="0.85" stroke-linejoin="round" />
+      <path fill="url(#cs-streak)" d="M49 57q-6 9-5 18l2 10q-4-10-3-17 1-7 6-11Z" />
+      <path fill="none" d="M40 42q5-11 16-18m36 4q5 7.9 13.8 13.2" stroke="var(--hair-light)" stroke-width="0.9" stroke-linecap="round" stroke-linejoin="round" opacity="0.7" />
+      <path fill="url(#cs-ribbon)" d="M65.5 42.6q8-12.8 13.9-20.8-1.2 12.3-13.9 20.8Z" />
+      <path fill="none" d="M41 42q6.8-14.2 19.8-22.1M54.4 40q8-11.7 16.8-19.3M92.6 22q10.4 6.3 16.5 14.8" stroke="var(--hair-light)" stroke-width="0.64" stroke-linecap="round" stroke-linejoin="round" opacity=".84" />
+      <path fill="none" d="M44.7 54q6.9-12.5 15.1-20.5m32.7-2.8q6.6 10.2 17.4 17.9" stroke="var(--hair-edge)" stroke-width="0.68" stroke-linecap="round" stroke-linejoin="round" opacity=".48" />
+    </g>
+  </symbol>
+</svg>

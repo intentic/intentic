@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="face-soft-oval" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-skin)" d="M42 70C39 52 43 33 56 23 69 13 92 14 106 23 119 32 123 49 119 70C119 85 113 98 102 109 96 115 89 120 84 120 76 119 65 112 57 104 48 95 43 84 42 70Z" stroke="var(--skin-edge)" stroke-width="0.8" />
+      <ellipse fill="url(#cs-socket)" cx="66.1" cy="69.3" rx="17" ry="7.2" />
+      <ellipse fill="url(#cs-socket)" cx="104" cy="68.3" rx="13.8" ry="6.5" />
+      <path fill="url(#cs-shade-edge)" d="M43.1 68.3q2.4 14.9 13.7 25.8 4 9.3 14.7 18.3-7.5-3.1-14.9-10.2-12.4-13.6-13.5-33.9Z" opacity=".51" />
+      <ellipse fill="url(#cs-soft-light)" cx="61" cy="81.7" rx="10" ry="3.8" opacity=".35" />
+      <ellipse fill="url(#cs-soft-light)" cx="105.8" cy="80.8" rx="7.9" ry="3.4" opacity=".34" />
+      <ellipse fill="url(#cs-blush)" cx="56" cy="87" rx="14" ry="9" />
+      <ellipse fill="url(#cs-blush)" cx="109" cy="85.8" rx="11" ry="8" />
+      <ellipse fill="url(#cs-soft-light)" cx="85.7" cy="109.8" rx="6.6" ry="2.1" opacity=".35" />
+    </g>
+  </symbol>
+  <symbol id="face-heart" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-skin)" d="M42 70C39 52 43 33 56 23 69 13 92 14 106 23 119 32 123 49 119 70C119 84 112 95 101 105 93 113 89 120 84 121 79 120 73 113 66 109 51 98 43 87 42 70Z" stroke="var(--skin-edge)" stroke-width="0.8" />
+      <ellipse fill="url(#cs-socket)" cx="66.1" cy="69.3" rx="17" ry="7.2" />
+      <ellipse fill="url(#cs-socket)" cx="104" cy="68.3" rx="13.8" ry="6.5" />
+      <path fill="url(#cs-shade-edge)" d="M43.1 68.3q2.4 14.9 13.7 25.8 4 9.3 14.7 18.3-7.5-3.1-14.9-10.2-12.4-13.6-13.5-33.9Z" opacity=".51" />
+      <ellipse fill="url(#cs-soft-light)" cx="61" cy="81.7" rx="10" ry="3.8" opacity=".35" />
+      <ellipse fill="url(#cs-soft-light)" cx="105.8" cy="80.8" rx="7.9" ry="3.4" opacity=".34" />
+      <ellipse fill="url(#cs-blush)" cx="56" cy="87" rx="14" ry="9" />
+      <ellipse fill="url(#cs-blush)" cx="109" cy="85.8" rx="11" ry="8" />
+      <ellipse fill="url(#cs-soft-light)" cx="85.7" cy="109.8" rx="6.6" ry="2.1" opacity=".35" />
+    </g>
+  </symbol>
+  <symbol id="face-soft-square" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-skin)" d="M42 70C39 52 43 33 56 23 69 13 92 14 106 23 119 32 123 49 119 70L120 84Q119 97 113 104L99 115Q93 119 85 119 75 119 65 112L52 102Q44 95 42 70Z" stroke="var(--skin-edge)" stroke-width="0.8" />
+      <ellipse fill="url(#cs-socket)" cx="66.1" cy="69.3" rx="17" ry="7.2" />
+      <ellipse fill="url(#cs-socket)" cx="104" cy="68.3" rx="13.8" ry="6.5" />
+      <path fill="url(#cs-shade-edge)" d="M43.1 68.3q2.4 14.9 13.7 25.8 4 9.3 14.7 18.3-7.5-3.1-14.9-10.2-12.4-13.6-13.5-33.9Z" opacity=".51" />
+      <ellipse fill="url(#cs-soft-light)" cx="61" cy="81.7" rx="10" ry="3.8" opacity=".35" />
+      <ellipse fill="url(#cs-soft-light)" cx="105.8" cy="80.8" rx="7.9" ry="3.4" opacity=".34" />
+      <ellipse fill="url(#cs-blush)" cx="56" cy="87" rx="14" ry="9" />
+      <ellipse fill="url(#cs-blush)" cx="109" cy="85.8" rx="11" ry="8" />
+      <ellipse fill="url(#cs-soft-light)" cx="85.7" cy="109.8" rx="6.6" ry="2.1" opacity=".35" />
+    </g>
+  </symbol>
+  <symbol id="face-round" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-skin)" d="M42 70C39 52 43 33 56 23 69 13 92 14 106 23 119 32 123 49 119 70C122 87 116 101 104 109 96 114 91 117 84 117 73 117 62 113 54 105 45 97 40 85 42 70Z" stroke="var(--skin-edge)" stroke-width="0.8" />
+      <ellipse fill="url(#cs-socket)" cx="66.1" cy="69.3" rx="17" ry="7.2" />
+      <ellipse fill="url(#cs-socket)" cx="104" cy="68.3" rx="13.8" ry="6.5" />
+      <path fill="url(#cs-shade-edge)" d="M43.1 68.3q2.4 14.9 13.7 25.8 4 9.3 14.7 18.3-7.5-3.1-14.9-10.2-12.4-13.6-13.5-33.9Z" opacity=".51" />
+      <ellipse fill="url(#cs-soft-light)" cx="61" cy="81.7" rx="10" ry="3.8" opacity=".35" />
+      <ellipse fill="url(#cs-soft-light)" cx="105.8" cy="80.8" rx="7.9" ry="3.4" opacity=".34" />
+      <ellipse fill="url(#cs-blush)" cx="56" cy="87" rx="14" ry="9" />
+      <ellipse fill="url(#cs-blush)" cx="109" cy="85.8" rx="11" ry="8" />
+      <ellipse fill="url(#cs-soft-light)" cx="85.7" cy="109.8" rx="6.6" ry="2.1" opacity=".35" />
+    </g>
+  </symbol>
+  <symbol id="face-long-oval" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-skin)" d="M42 70C39 52 43 33 56 23 69 13 92 14 106 23 119 32 123 49 119 70C120 88 113 102 103 112 96 119 91 123 85 123 77 122 67 114 57 104 46 92 43 83 42 70Z" stroke="var(--skin-edge)" stroke-width="0.8" />
+      <ellipse fill="url(#cs-socket)" cx="66.1" cy="69.3" rx="17" ry="7.2" />
+      <ellipse fill="url(#cs-socket)" cx="104" cy="68.3" rx="13.8" ry="6.5" />
+      <path fill="url(#cs-shade-edge)" d="M43.1 68.3q2.4 14.9 13.7 25.8 4 9.3 14.7 18.3-7.5-3.1-14.9-10.2-12.4-13.6-13.5-33.9Z" opacity=".51" />
+      <ellipse fill="url(#cs-soft-light)" cx="61" cy="81.7" rx="10" ry="3.8" opacity=".35" />
+      <ellipse fill="url(#cs-soft-light)" cx="105.8" cy="80.8" rx="7.9" ry="3.4" opacity=".34" />
+      <ellipse fill="url(#cs-blush)" cx="56" cy="87" rx="14" ry="9" />
+      <ellipse fill="url(#cs-blush)" cx="109" cy="85.8" rx="11" ry="8" />
+      <ellipse fill="url(#cs-soft-light)" cx="85.7" cy="109.8" rx="6.6" ry="2.1" opacity=".35" />
+    </g>
+  </symbol>
+  <symbol id="face-tapered" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="url(#cs-skin)" d="M42 70C39 52 43 33 56 23 69 13 92 14 106 23 119 32 123 49 119 70L120 80Q118 91 110 98L100 108Q91 118 85 119 78 118 70 111L55 100Q45 93 42 70Z" stroke="var(--skin-edge)" stroke-width="0.8" />
+      <ellipse fill="url(#cs-socket)" cx="66.1" cy="69.3" rx="17" ry="7.2" />
+      <ellipse fill="url(#cs-socket)" cx="104" cy="68.3" rx="13.8" ry="6.5" />
+      <path fill="url(#cs-shade-edge)" d="M43.1 68.3q2.4 14.9 13.7 25.8 4 9.3 14.7 18.3-7.5-3.1-14.9-10.2-12.4-13.6-13.5-33.9Z" opacity=".51" />
+      <ellipse fill="url(#cs-soft-light)" cx="61" cy="81.7" rx="10" ry="3.8" opacity=".35" />
+      <ellipse fill="url(#cs-soft-light)" cx="105.8" cy="80.8" rx="7.9" ry="3.4" opacity=".34" />
+      <ellipse fill="url(#cs-blush)" cx="56" cy="87" rx="14" ry="9" />
+      <ellipse fill="url(#cs-blush)" cx="109" cy="85.8" rx="11" ry="8" />
+      <ellipse fill="url(#cs-soft-light)" cx="85.7" cy="109.8" rx="6.6" ry="2.1" opacity=".35" />
+    </g>
+  </symbol>
+</svg>

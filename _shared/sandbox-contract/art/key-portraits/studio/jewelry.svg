@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="jewel-dot" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="var(--metal-deep)" cx="40" cy="86.2" rx="2.1" ry="2.1" />
+      <ellipse fill="url(#cs-gold)" cx="39.9" cy="85.9" rx="1.85" ry="1.85" />
+      <ellipse fill="var(--glow)" cx="39.4" cy="85.3" rx="0.53" ry="0.53" />
+    </g>
+  </symbol>
+  <symbol id="jewel-hoop" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="none" d="M40.5 86c-4.2-1.6-7.3 5.5-5.6 10 2.4 5.7 8.9-2 8.6-7.3" stroke="var(--metal-deep)" stroke-width="2.45" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="none" d="M40.5 85.9c-3.8-1.3-6.7 5.3-5.1 9.6 1.9 4.2 6.3-.6 7.6-4.5" stroke="url(#cs-gold)" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </symbol>
+  <symbol id="jewel-cuff" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="none" d="M33.4 75.5q2.1-1.3 4.6-.4m-4.2 3.8q1.6-1.2 4-.7" stroke="var(--metal-deep)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="none" d="M33.2 75.3q2.2-1.5 4.6-.5m-4.1 4q1.8-1.5 4-1" stroke="url(#cs-gold)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </symbol>
+  <symbol id="jewel-drop" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <ellipse fill="url(#cs-gold)" cx="40" cy="86.1" rx="1.95" ry="1.95" />
+      <path fill="none" d="M39.9 87.6l-1.1 7" stroke="var(--metal)" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="url(#cs-gold)" d="M38.8 92.8q1.5 3.1 3.6 5.6-.3 3.5-4 3.5-3.7-.5-3.3-3.9Z" />
+    </g>
+  </symbol>
+</svg>

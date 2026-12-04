@@ -1,0 +1,276 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="eyes-satin-almond" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(53.8 74.2)">
+        <defs>
+          <clipPath id="cs-eye-satin-almond-near">
+            <path fill="white" d="M.6-.4Q9.1-10.9 22.9.4 12.9 8.5 3.2 2.2Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.6-.4Q9.1-10.9 22.9.4 12.9 8.5 3.2 2.2Z" />
+        <g clip-path="url(#cs-eye-satin-almond-near)">
+          <ellipse fill="var(--iris-deep)" cx="12.4" cy="-0.3" rx="5.300000000000001" ry="5.4" />
+          <ellipse fill="url(#cs-iris)" cx="12.4" cy="-0.25" rx="4.9" ry="5.1000000000000005" />
+          <ellipse fill="var(--pupil)" cx="12.4" cy="-0.75" rx="2.2540000000000004" ry="2.499" />
+          <ellipse fill="var(--glow)" cx="10.8" cy="-1.95" rx="1.1270000000000002" ry="1.1270000000000002" />
+          <ellipse fill="var(--glow)" cx="13.85" cy="1.5" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-2.5-2.9Q.2-.8 2-2.4 10.1-11.2 22.9.4 11.6-7.5 3.1.4 1.1 1.9-2.5-2.9Z" />
+        <path fill="var(--lash)" d="M.7-.5q2.2 3.5 5.9 4.1-4.2-.1-5.9-4.1Z" opacity=".68" />
+        <path fill="none" d="M3.3-6.2Q10.6-11 17.4-6.3" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+      <g transform="translate(114.1 73.1) rotate(0) scale(-.84 .97)">
+        <defs>
+          <clipPath id="cs-eye-satin-almond-far">
+            <path fill="white" d="M.6-.4Q9.1-10.9 22.9.4 12.9 8.5 3.2 2.2Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.6-.4Q9.1-10.9 22.9.4 12.9 8.5 3.2 2.2Z" />
+        <g clip-path="url(#cs-eye-satin-almond-far)">
+          <ellipse fill="var(--iris-deep)" cx="13.3" cy="-0.3" rx="5.300000000000001" ry="5.4" />
+          <ellipse fill="url(#cs-iris)" cx="13.3" cy="-0.25" rx="4.9" ry="5.1000000000000005" />
+          <ellipse fill="var(--pupil)" cx="13.3" cy="-0.75" rx="2.2540000000000004" ry="2.499" />
+          <ellipse fill="var(--glow)" cx="14.9" cy="-1.95" rx="1.1270000000000002" ry="1.1270000000000002" />
+          <ellipse fill="var(--glow)" cx="11.850000000000001" cy="1.5" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-2.5-2.9Q.2-.8 2-2.4 10.1-11.2 22.9.4 11.6-7.5 3.1.4 1.1 1.9-2.5-2.9Z" />
+        <path fill="var(--lash)" d="M.7-.5q2.2 3.5 5.9 4.1-4.2-.1-5.9-4.1Z" opacity=".68" />
+        <path fill="none" d="M3.3-6.2Q10.6-11 17.4-6.3" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="eyes-winged" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(53.8 74.2)">
+        <defs>
+          <clipPath id="cs-eye-winged-near">
+            <path fill="white" d="M.5-2.1Q10.3-9.2 23 .9 12.6 8.1.5-2.1Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.5-2.1Q10.3-9.2 23 .9 12.6 8.1.5-2.1Z" />
+        <g clip-path="url(#cs-eye-winged-near)">
+          <ellipse fill="var(--iris-deep)" cx="12.4" cy="-0.35" rx="5.15" ry="5.25" />
+          <ellipse fill="url(#cs-iris)" cx="12.4" cy="-0.3" rx="4.75" ry="4.95" />
+          <ellipse fill="var(--pupil)" cx="12.4" cy="-0.8" rx="2.185" ry="2.4225" />
+          <ellipse fill="var(--glow)" cx="10.8" cy="-2.0" rx="1.0925" ry="1.0925" />
+          <ellipse fill="var(--glow)" cx="13.85" cy="1.4500000000000002" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-3.7-5.3q3.3 1.8 6.1.1Q12.4-9.9 23 .9 11.6-7.1 3.3-1.6.1-.2-3.7-5.3Z" />
+        <path fill="var(--lash)" d="M-1.9-4.2q-1.3-.4-2.2-2.5 2.8 2 4.4 1.5Z" opacity=".95" />
+        <path fill="var(--lash)" d="M.6-2.1q1.6 3.5 5.4 5-4.3-.8-5.4-5Z" opacity=".68" />
+        <path fill="none" d="M5.2-6.6q6-3.1 12.6.7" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+      <g transform="translate(114.1 73.1) rotate(0) scale(-.84 .97)">
+        <defs>
+          <clipPath id="cs-eye-winged-far">
+            <path fill="white" d="M.5-2.1Q10.3-9.2 23 .9 12.6 8.1.5-2.1Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.5-2.1Q10.3-9.2 23 .9 12.6 8.1.5-2.1Z" />
+        <g clip-path="url(#cs-eye-winged-far)">
+          <ellipse fill="var(--iris-deep)" cx="13.3" cy="-0.35" rx="5.15" ry="5.25" />
+          <ellipse fill="url(#cs-iris)" cx="13.3" cy="-0.3" rx="4.75" ry="4.95" />
+          <ellipse fill="var(--pupil)" cx="13.3" cy="-0.8" rx="2.185" ry="2.4225" />
+          <ellipse fill="var(--glow)" cx="14.9" cy="-2.0" rx="1.0925" ry="1.0925" />
+          <ellipse fill="var(--glow)" cx="11.850000000000001" cy="1.4500000000000002" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-3.7-5.3q3.3 1.8 6.1.1Q12.4-9.9 23 .9 11.6-7.1 3.3-1.6.1-.2-3.7-5.3Z" />
+        <path fill="var(--lash)" d="M-1.9-4.2q-1.3-.4-2.2-2.5 2.8 2 4.4 1.5Z" opacity=".95" />
+        <path fill="var(--lash)" d="M.6-2.1q1.6 3.5 5.4 5-4.3-.8-5.4-5Z" opacity=".68" />
+        <path fill="none" d="M5.2-6.6q6-3.1 12.6.7" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="eyes-bright-round" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(53.8 74.2)">
+        <defs>
+          <clipPath id="cs-eye-bright-round-near">
+            <path fill="white" d="M.5.7Q3.4-6.2 10.6-6.2q7.4-.2 12.4 6.6-9.4 9.9-22.5.3Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.5.7Q3.4-6.2 10.6-6.2q7.4-.2 12.4 6.6-9.4 9.9-22.5.3Z" />
+        <g clip-path="url(#cs-eye-bright-round-near)">
+          <ellipse fill="var(--iris-deep)" cx="12" cy="-0.25" rx="6.0" ry="6.1" />
+          <ellipse fill="url(#cs-iris)" cx="12" cy="-0.2" rx="5.6" ry="5.8" />
+          <ellipse fill="var(--pupil)" cx="12" cy="-0.7" rx="2.576" ry="2.856" />
+          <ellipse fill="var(--glow)" cx="10.4" cy="-1.9" rx="1.288" ry="1.288" />
+          <ellipse fill="var(--glow)" cx="13.45" cy="1.55" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-1.7-.3Q3.1-7.1 10.2-7.1q7.1-.2 12.8 7.5Q15.6-6.1 9.6-5.5 4.8-5.1 1.1 1.3Z" />
+        <path fill="var(--lash)" d="M.4-.4Q-.9-1.5-1.7-4q2 2.3 4 2.1Z" opacity=".95" />
+        <path fill="var(--lash)" d="M1.1 1.3q2.8 2.5 6.7 3.5-4.3-.1-6.7-3.5Z" opacity=".68" />
+        <path fill="none" d="M3.9-6.9q4.7-3.6 10-2.2" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+      <g transform="translate(114.1 73.1) rotate(0) scale(-.84 .97)">
+        <defs>
+          <clipPath id="cs-eye-bright-round-far">
+            <path fill="white" d="M.5.7Q3.4-6.2 10.6-6.2q7.4-.2 12.4 6.6-9.4 9.9-22.5.3Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.5.7Q3.4-6.2 10.6-6.2q7.4-.2 12.4 6.6-9.4 9.9-22.5.3Z" />
+        <g clip-path="url(#cs-eye-bright-round-far)">
+          <ellipse fill="var(--iris-deep)" cx="12.9" cy="-0.25" rx="6.0" ry="6.1" />
+          <ellipse fill="url(#cs-iris)" cx="12.9" cy="-0.2" rx="5.6" ry="5.8" />
+          <ellipse fill="var(--pupil)" cx="12.9" cy="-0.7" rx="2.576" ry="2.856" />
+          <ellipse fill="var(--glow)" cx="14.5" cy="-1.9" rx="1.288" ry="1.288" />
+          <ellipse fill="var(--glow)" cx="11.450000000000001" cy="1.55" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-1.7-.3Q3.1-7.1 10.2-7.1q7.1-.2 12.8 7.5Q15.6-6.1 9.6-5.5 4.8-5.1 1.1 1.3Z" />
+        <path fill="var(--lash)" d="M.4-.4Q-.9-1.5-1.7-4q2 2.3 4 2.1Z" opacity=".95" />
+        <path fill="var(--lash)" d="M1.1 1.3q2.8 2.5 6.7 3.5-4.3-.1-6.7-3.5Z" opacity=".68" />
+        <path fill="none" d="M3.9-6.9q4.7-3.6 10-2.2" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="eyes-long-lid" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(53.8 74.2)">
+        <defs>
+          <clipPath id="cs-eye-long-lid-near">
+            <path fill="white" d="M.9-.5Q10.4-6.8 23 .4 12.6 7.1.9-.5Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.9-.5Q10.4-6.8 23 .4 12.6 7.1.9-.5Z" />
+        <g clip-path="url(#cs-eye-long-lid-near)">
+          <ellipse fill="var(--iris-deep)" cx="12.4" cy="-0.4" rx="5.1000000000000005" ry="5.2" />
+          <ellipse fill="url(#cs-iris)" cx="12.4" cy="-0.35000000000000003" rx="4.7" ry="4.9" />
+          <ellipse fill="var(--pupil)" cx="12.4" cy="-0.8500000000000001" rx="2.1620000000000004" ry="2.3970000000000002" />
+          <ellipse fill="var(--glow)" cx="10.8" cy="-2.05" rx="1.0810000000000002" ry="1.0810000000000002" />
+          <ellipse fill="var(--glow)" cx="13.85" cy="1.4" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-2.2-2.4Q.3-.8 2.7-2.3q9.6-6.5 20.3 2.7Q12.4-4.6 3.2.3 1.2 1.2-2.2-2.4Z" />
+        <path fill="var(--lash)" d="M.7-.5Q3 2.5 6.4 3.1 2.5 3.3.7-.5Z" opacity=".68" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+      <g transform="translate(114.1 73.1) rotate(0) scale(-.84 .97)">
+        <defs>
+          <clipPath id="cs-eye-long-lid-far">
+            <path fill="white" d="M.9-.5Q10.4-6.8 23 .4 12.6 7.1.9-.5Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.9-.5Q10.4-6.8 23 .4 12.6 7.1.9-.5Z" />
+        <g clip-path="url(#cs-eye-long-lid-far)">
+          <ellipse fill="var(--iris-deep)" cx="13.3" cy="-0.4" rx="5.1000000000000005" ry="5.2" />
+          <ellipse fill="url(#cs-iris)" cx="13.3" cy="-0.35000000000000003" rx="4.7" ry="4.9" />
+          <ellipse fill="var(--pupil)" cx="13.3" cy="-0.8500000000000001" rx="2.1620000000000004" ry="2.3970000000000002" />
+          <ellipse fill="var(--glow)" cx="14.9" cy="-2.05" rx="1.0810000000000002" ry="1.0810000000000002" />
+          <ellipse fill="var(--glow)" cx="11.850000000000001" cy="1.4" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-2.2-2.4Q.3-.8 2.7-2.3q9.6-6.5 20.3 2.7Q12.4-4.6 3.2.3 1.2 1.2-2.2-2.4Z" />
+        <path fill="var(--lash)" d="M.7-.5Q3 2.5 6.4 3.1 2.5 3.3.7-.5Z" opacity=".68" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="eyes-soft-doe" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(53.8 74.2)">
+        <defs>
+          <clipPath id="cs-eye-soft-doe-near">
+            <path fill="white" d="M.6 1.6Q7.9-10.6 23.1.1 13.7 7.9.6 1.6Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.6 1.6Q7.9-10.6 23.1.1 13.7 7.9.6 1.6Z" />
+        <g clip-path="url(#cs-eye-soft-doe-near)">
+          <ellipse fill="var(--iris-deep)" cx="12.2" cy="-0.25" rx="5.550000000000001" ry="5.65" />
+          <ellipse fill="url(#cs-iris)" cx="12.2" cy="-0.2" rx="5.15" ry="5.3500000000000005" />
+          <ellipse fill="var(--pupil)" cx="12.2" cy="-0.7" rx="2.369" ry="2.6265" />
+          <ellipse fill="var(--glow)" cx="10.6" cy="-1.9" rx="1.1845" ry="1.1845" />
+          <ellipse fill="var(--glow)" cx="13.649999999999999" cy="1.55" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-2.4.3q2-.3 3.5-2.3Q9.4-10.8 23.1.1 10-7.9 2.9.9 1 3-2.4.3Z" />
+        <path fill="var(--lash)" d="M-.5.8q-2.6-.7-3.3-3 1.8 1.8 4.8 1.2Z" opacity=".95" />
+        <path fill="var(--lash)" d="M1 1.4q3.7 2.9 6.9 3.1-3.8.4-6.9-3.1Z" opacity=".68" />
+        <path fill="none" d="M3.1-5.6q6.6-5.1 14.1-.5" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+      <g transform="translate(114.1 73.1) rotate(0) scale(-.84 .97)">
+        <defs>
+          <clipPath id="cs-eye-soft-doe-far">
+            <path fill="white" d="M.6 1.6Q7.9-10.6 23.1.1 13.7 7.9.6 1.6Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.6 1.6Q7.9-10.6 23.1.1 13.7 7.9.6 1.6Z" />
+        <g clip-path="url(#cs-eye-soft-doe-far)">
+          <ellipse fill="var(--iris-deep)" cx="13.1" cy="-0.25" rx="5.550000000000001" ry="5.65" />
+          <ellipse fill="url(#cs-iris)" cx="13.1" cy="-0.2" rx="5.15" ry="5.3500000000000005" />
+          <ellipse fill="var(--pupil)" cx="13.1" cy="-0.7" rx="2.369" ry="2.6265" />
+          <ellipse fill="var(--glow)" cx="14.7" cy="-1.9" rx="1.1845" ry="1.1845" />
+          <ellipse fill="var(--glow)" cx="11.65" cy="1.55" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-2.4.3q2-.3 3.5-2.3Q9.4-10.8 23.1.1 10-7.9 2.9.9 1 3-2.4.3Z" />
+        <path fill="var(--lash)" d="M-.5.8q-2.6-.7-3.3-3 1.8 1.8 4.8 1.2Z" opacity=".95" />
+        <path fill="var(--lash)" d="M1 1.4q3.7 2.9 6.9 3.1-3.8.4-6.9-3.1Z" opacity=".68" />
+        <path fill="none" d="M3.1-5.6q6.6-5.1 14.1-.5" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="eyes-hooded" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <g transform="translate(53.8 74.2)">
+        <defs>
+          <clipPath id="cs-eye-hooded-near">
+            <path fill="white" d="M.6.7Q10.4-5.8 22.9.2 14.2 7.5.6.7Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.6.7Q10.4-5.8 22.9.2 14.2 7.5.6.7Z" />
+        <g clip-path="url(#cs-eye-hooded-near)">
+          <ellipse fill="var(--iris-deep)" cx="12.7" cy="-0.45" rx="5.1000000000000005" ry="5.2" />
+          <ellipse fill="url(#cs-iris)" cx="12.7" cy="-0.4" rx="4.7" ry="4.9" />
+          <ellipse fill="var(--pupil)" cx="12.7" cy="-0.9" rx="2.1620000000000004" ry="2.3970000000000002" />
+          <ellipse fill="var(--glow)" cx="11.1" cy="-2.1" rx="1.0810000000000002" ry="1.0810000000000002" />
+          <ellipse fill="var(--glow)" cx="14.149999999999999" cy="1.35" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-1.7.4Q7.3-7.2 18.4-2.6l4.5 2.8Q12.2-4.3 2.7 1.4q-3 .8-4.4-1Z" />
+        <path fill="var(--lash)" d="M1.3 1.1q3.1 2 6.3 2.8-3.9.1-6.3-2.8Z" opacity=".68" />
+        <path fill="none" d="M1.9-3.4q9.5-6.3 18.5.1" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+      <g transform="translate(114.1 73.1) rotate(0) scale(-.84 .97)">
+        <defs>
+          <clipPath id="cs-eye-hooded-far">
+            <path fill="white" d="M.6.7Q10.4-5.8 22.9.2 14.2 7.5.6.7Z" />
+          </clipPath>
+        </defs>
+        <path fill="url(#cs-lid-shade)" d="M-1-1.4Q8-13.1 18.5-6l4.6 6.4Q11.4-8.6-1-1.4Z" />
+        <path fill="url(#cs-sclera)" d="M.6.7Q10.4-5.8 22.9.2 14.2 7.5.6.7Z" />
+        <g clip-path="url(#cs-eye-hooded-far)">
+          <ellipse fill="var(--iris-deep)" cx="13.6" cy="-0.45" rx="5.1000000000000005" ry="5.2" />
+          <ellipse fill="url(#cs-iris)" cx="13.6" cy="-0.4" rx="4.7" ry="4.9" />
+          <ellipse fill="var(--pupil)" cx="13.6" cy="-0.9" rx="2.1620000000000004" ry="2.3970000000000002" />
+          <ellipse fill="var(--glow)" cx="15.2" cy="-2.1" rx="1.0810000000000002" ry="1.0810000000000002" />
+          <ellipse fill="var(--glow)" cx="12.15" cy="1.35" rx="0.52" ry="0.52" opacity=".86" />
+        </g>
+        <path fill="var(--lash)" d="M-1.7.4Q7.3-7.2 18.4-2.6l4.5 2.8Q12.2-4.3 2.7 1.4q-3 .8-4.4-1Z" />
+        <path fill="var(--lash)" d="M1.3 1.1q3.1 2 6.3 2.8-3.9.1-6.3-2.8Z" opacity=".68" />
+        <path fill="none" d="M1.9-3.4q9.5-6.3 18.5.1" stroke="var(--skin-shadow)" stroke-width="0.85" stroke-linecap="round" stroke-linejoin="round" opacity=".42" />
+        <ellipse fill="var(--skin-light)" cx="22.4" cy="0.75" rx="0.9" ry="0.42" opacity=".87" />
+      </g>
+    </g>
+  </symbol>
+  <symbol id="eyes-crescent" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="var(--lash)" d="M52 74.6q5.7-10.2 14.6-8.1 5.7 1.2 10.6 7-11-8.2-19.8-.9-3.4 2.8-5.4 2Zm41.1-2q5.5-7.2 12.1-6.2 4.6.8 9.7 6.5-5 .3-7.3-2-6.5-3.7-14.5 1.7Z" />
+      <path fill="var(--skin-light)" d="M55.2 76q4.3 2.2 8.4.4-3.9 3.7-8.4-.4Zm44.9-1.2q4.6.7 7.3-.9-2.7 3.2-7.3.9Z" opacity=".82" />
+    </g>
+  </symbol>
+</svg>

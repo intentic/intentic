@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <symbol id="frames-fine-round" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="none" d="M40 76.2l11-2.4m28.7-.6q5.5-5.3 11.5-1.5m25.4-1.6 3.9-1.1" stroke="var(--metal-deep)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="none" d="M51 73.8c-1.2-11.2 26.4-14 28.5-3.4 1.9 10.4-4.2 16.8-13.2 17.4C57.6 88.4 52 83 51 73.8ZM91 71.4c-.5-9.8 23.8-13 25.6-3.7 1.8 10.6-3.6 16.3-11.2 16.9-8.2.7-13.8-3.7-14.4-13.2Z" stroke="var(--metal-deep)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="none" d="M52.4 70.7q5.2-7 17.5-6.1m23.1 3.1q5.3-5.4 15.7-5.2" stroke="var(--metal)" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </symbol>
+  <symbol id="frames-soft-square" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="none" d="M39.8 74.4l11.2-1.7m28.5-1.2q6.5-3.4 11.6-.7m25.4-1.8 4.5-1.5" stroke="var(--frame)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="none" d="M50.6 69.5q12.8-4.8 28.5-3.5 3.2 11.4-3 16.6-6.9 5.3-17.5 2.9-6-2-8-16Zm40-3q11.9-4.7 25.8-3.1 3.4 11.3-3.4 16.3-6.6 4.7-15.5 2-5.6-1.8-6.9-15.2Z" stroke="var(--frame)" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="none" d="M52.4 70.6l2.1-.6m58.4-4 2-.3" stroke="var(--glow)" stroke-width="0.95" stroke-linecap="round" stroke-linejoin="round" />
+    </g>
+  </symbol>
+  <symbol id="frames-cat-eye" viewBox="0 0 160 160">
+    <g transform="translate(4.8 9.6) scale(.94)">
+      <path fill="none" d="M40 74.2l11.1-.7m28.8-2.5q5.4-3.7 11.9-1.3" stroke="var(--frame)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="none" d="M50 68.3q13.5.8 28.6-2.2 4.5 9.7-2 15.3-14.4 11.5-23.9-2.8Zm41.3-3.1q15.3-1.6 28.7-5.5l-3.2 12.9q-6.5 16.3-20.1 7.6-5.6-3.3-5.4-15Z" stroke="var(--frame)" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" />
+      <path fill="var(--frame)" d="M47.9 65.7q9.5 2.9 18.5 1.1l-14 5.5Zm59.7-2q7.3-1.4 13.3-6.4l-2.7 8.5Z" />
+    </g>
+  </symbol>
+</svg>
