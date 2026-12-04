@@ -45,8 +45,14 @@ export const linuxServiceRun = (uid: string, runner: Runner): ServiceRun => {
             return true;
         },
         beforeWrite: async (file) => await serviceKey.merged(file),
-        afterSetup: async (vaultKey) => {
+        afterSetup: async (vaultKey, link) => {
             await serviceKey.adopt(vaultKey);
+            // A helper let in before setup proved nothing (`unset`), so no process is known for polkit to ask about, and
+            // every yes after a first setup answered "Nobody could be asked" until the next sign-in (2026-12-04, Ubuntu
+            // 24.04). Let go, the helper dials again within seconds and proves itself with polkit (helper.ts keepProving).
+            if (helper === undefined) {
+                link.drop();
+            }
         },
         publish: async (door, log) => {
             await writeFileAtomic(paths.door, `${JSON.stringify(door)}\n`, 0o600);

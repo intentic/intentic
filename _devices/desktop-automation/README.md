@@ -91,6 +91,11 @@ flowchart LR
   none of the controls lie inside the window asked about, and refused. The driver's own cursor overlay is turned off
   (`--no-overlay`), because it showed in every capture of the display but the driver's own. macOS is untested.
 - On Wayland, window listing works only under sway.
+- (2026-12-04) A Wayland screenshot tries the desktop's own tool first, and names it first when none is installed:
+  gnome-screenshot under GNOME, spectacle under KDE, grim elsewhere (`grabbers` in `screen.ts`). grim needs wlroots'
+  screencopy, which GNOME's and KDE's compositors lack, and Ubuntu 24.04 ships none of the three, so the hint used to
+  lead with a tool that cannot work there. Input on GNOME's Wayland still needs ydotool and access to `/dev/uinput`;
+  wtype gets nowhere there, since Mutter has no virtual-keyboard protocol.
 - (2026-11-24) A window id is one of the spellings the lists hand out (`isWindowId` in `parse.ts`: decimal for an HWND
   or a sway container, wmctrl's hex, cua-driver's `pid:window`), and each backend checks its own before the id reaches
   a command: Windows parses it to a number (`windowHandle`), since it once went into a double-quoted PowerShell string

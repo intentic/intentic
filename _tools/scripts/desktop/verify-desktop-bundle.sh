@@ -201,6 +201,26 @@ check_rpm() {
     checked=$((checked + 1))
 }
 
+# A bundled library whose partner linuxdeploy leaves to the host must bring the partner along: the host's can be older
+# than the one it was built against. libgcrypt.so.20 from Debian 13 needs libgpg-error 1.49, and Ubuntu 24.04 has 1.47,
+# so the 1.437.0 AppImage, which bundled the one and not the other, did not start there at all (appimage-env.sh,
+# appimage_linux_config). Pairs are "bundled|partner", both looked for in the AppDir's usr/lib.
+APPIMAGE_LIBRARY_PAIRS=("libgcrypt.so.20|libgpg-error.so.0")
+
+check_appimage_library_pairs() {
+    local label="$1" root="$2" pair bundled partner
+    for pair in "${APPIMAGE_LIBRARY_PAIRS[@]}"; do
+        bundled="${pair%%|*}"
+        partner="${pair##*|}"
+        [ -e "$root/squashfs-root/usr/lib/$bundled" ] || continue
+        if [ -e "$root/squashfs-root/usr/lib/$partner" ]; then
+            echo "  ✓ $label: $bundled travels with its own $partner"
+        else
+            fail "$label: bundles $bundled without $partner, so a host with an older $partner (Ubuntu 24.04) cannot start it"
+        fi
+    done
+}
+
 check_appimage() {
     local image="$1" out="$WORK/appimage"
     mkdir -p "$out"
@@ -215,6 +235,7 @@ check_appimage() {
     check_ic "appimage" "$out" intentic-ic intentic-files
     check_sidecar_runs "appimage" "$out"
     check_glibc_floor "appimage" "$out"
+    check_appimage_library_pairs "appimage" "$out"
     checked=$((checked + 1))
 }
 

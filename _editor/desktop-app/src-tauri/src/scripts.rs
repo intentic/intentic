@@ -1378,6 +1378,12 @@ fn command_for(app: &AppHandle, run: &ScriptRun) -> Result<Command, String> {
     }
 
     if run.elevate {
+        let cache = app
+            .path()
+            .app_cache_dir()
+            .map_err(|error| error.to_string())?;
+        let path = readable_by_root(Path::new(&path), &cache, std::env::var_os("APPDIR"))?;
+        let path = path.to_string_lossy().to_string();
         // pkexec discards the environment, so the vars have to be re-applied INSIDE the elevated process —
         // hence `pkexec env NAME=value … sh <script>` rather than Command::envs, which would set them on
         // pkexec itself and lose every one of them.
@@ -1398,6 +1404,39 @@ fn command_for(app: &AppHandle, run: &ScriptRun) -> Result<Command, String> {
     command.args(&run.args);
     command.envs(run.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     Ok(own_group(command))
+}
+
+/// The script an elevated run hands pkexec, at a path root can open. An AppImage's files are on its FUSE mount
+/// (`$APPDIR`, `/tmp/.mount_*`), which only the person who started it may read: root is refused, so the run died
+/// before its first line with `sh: 0: cannot open …/connect.sh: Permission denied` (2026-12-04). Such a script is
+/// copied into the app's own cache folder first, which only that person can write, so nobody else can swap what
+/// root runs; connect.sh then runs itself again from there as that person. Any other path is used as it is.
+fn readable_by_root(
+    script: &Path,
+    cache: &Path,
+    appdir: Option<std::ffi::OsString>,
+) -> Result<PathBuf, String> {
+    let on_mount = appdir
+        .filter(|dir| !dir.is_empty())
+        .is_some_and(|dir| script.starts_with(dir));
+    if !on_mount {
+        return Ok(script.to_path_buf());
+    }
+    let name = script
+        .file_name()
+        .ok_or_else(|| format!("{} names no file", script.display()))?;
+    let dir = cache.join("elevated");
+    std::fs::create_dir_all(&dir)
+        .map_err(|error| format!("could not make {}: {error}", dir.display()))?;
+    let copy = dir.join(name);
+    std::fs::copy(script, &copy).map_err(|error| {
+        format!(
+            "could not copy {} to {}: {error}",
+            script.display(),
+            copy.display()
+        )
+    })?;
+    Ok(copy)
 }
 
 /// Give the child a process group of its own, so [`stop`] can reach everything it started with one signal
@@ -2333,6 +2372,42 @@ fn quiet(mut command: Command) -> Command {
 
 #[cfg(test)]
 mod tests {
+    /// An elevated run reads its script where root can: an AppImage's, on a mount only its person may open, from a
+    /// copy in the app's cache; a deb's or an rpm's, from where it was installed.
+    #[test]
+    fn an_elevated_script_on_the_appimage_mount_runs_from_a_copy() {
+        let root =
+            std::env::temp_dir().join(format!("intentic-elevated-test-{}", std::process::id()));
+        let mount = root.join("mount");
+        let scripts = mount.join("usr/lib/Intentic/scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        let script = scripts.join("connect.sh");
+        std::fs::write(&script, "#!/bin/sh\necho hi\n").unwrap();
+        let cache = root.join("cache");
+
+        let installed = super::readable_by_root(&script, &cache, None).unwrap();
+        assert_eq!(
+            installed, script,
+            "no AppImage: the installed path as it is"
+        );
+        let elsewhere =
+            super::readable_by_root(&script, &cache, Some(root.join("other").into_os_string()))
+                .unwrap();
+        assert_eq!(
+            elsewhere, script,
+            "an AppImage, but a script outside its mount"
+        );
+
+        let copied =
+            super::readable_by_root(&script, &cache, Some(mount.into_os_string())).unwrap();
+        assert_eq!(copied, cache.join("elevated/connect.sh"));
+        assert_eq!(
+            std::fs::read_to_string(&copied).unwrap(),
+            "#!/bin/sh\necho hi\n"
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn the_background_setting_and_the_hold_read_as_ic_writes_them() {
         // ic's engine/background.rs writes these: `{"mode":"whenOpen"}`, and a held file whose first word is its kind.

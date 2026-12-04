@@ -680,6 +680,54 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 kit_settle
 
+# THE DESKTOP APP'S ELEVATED RUN GOES BACK TO ITS PERSON (2026-12-04). With no terminal for sudo to ask on, the Linux
+# app runs this whole script through pkexec whenever Docker does not answer its person (the app's scripts.rs,
+# `elevate`). pkexec leaves no SUDO_USER and sets HOME to /root, so everything after Docker went to root: ic in
+# /usr/local/bin, the sandbox's keys and logs in /root/.intentic, the person never added to the docker group, and ic
+# skipping desktop sync and this device ("running as root with no invoking user"). Measured on a fresh Ubuntu 24.04
+# GNOME: the sandbox came up and the workspace reached it, while This computer could not list it, its machine agent had
+# nothing to serve, and its card asked for `sudo usermod -aG docker` in a terminal. So root does only what needs root:
+# Docker installed and running, the person in the docker group, and their running session let onto the engine now
+# (an ACL on the socket: the group reaches the app they already run only at their next sign-in). Then this same script
+# runs again as them, finds Docker answering, and goes on as a terminal run by them would.
+hand_back_to_invoker() {
+    hb_entry="$(getent passwd "$PKEXEC_UID" 2>/dev/null || true)"
+    hb_user="$(printf '%s' "$hb_entry" | cut -d: -f1)"
+    hb_home="$(printf '%s' "$hb_entry" | cut -d: -f6)"
+    # Nobody to hand back to, or no way to become them: carry on as root, as before.
+    if [ -z "$hb_user" ] || [ -z "$hb_home" ] || ! command -v runuser >/dev/null 2>&1; then
+        return 0
+    fi
+    if command -v usermod >/dev/null 2>&1 && getent group docker >/dev/null 2>&1; then
+        usermod -aG docker "$hb_user" || true
+    fi
+    # Installed but stopped is the other reason Docker did not answer them; they have just said yes to root for it.
+    if ! docker version --format '{{.Server.Version}}' >/dev/null 2>&1 &&
+        command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+        systemctl enable --now docker >/dev/null 2>&1 || true
+    fi
+    if command -v setfacl >/dev/null 2>&1 && [ -S /var/run/docker.sock ]; then
+        setfacl -m "u:$hb_user:rw" /var/run/docker.sock 2>/dev/null || true
+    fi
+    if [ -n "$SETUP_CODE" ]; then
+        set -- "$SETUP_CODE" "$@"
+    fi
+    hb_runtime="/run/user/$PKEXEC_UID"
+    hb_bus=""
+    if [ -S "$hb_runtime/bus" ]; then
+        hb_bus="unix:path=$hb_runtime/bus"
+    fi
+    # runuser sets up their groups from /etc/group, which now names docker, so the run reaches the engine with or
+    # without the ACL. The environment the app handed pkexec rides along; INSTALL_DOCKER is spent.
+    exec runuser -u "$hb_user" -- env -u PKEXEC_UID -u INSTALL_DOCKER HOME="$hb_home" USER="$hb_user" \
+        LOGNAME="$hb_user" XDG_RUNTIME_DIR="$hb_runtime" ${hb_bus:+DBUS_SESSION_BUS_ADDRESS="$hb_bus"} \
+        INTENTIC_HANDED_BACK=1 sh "$0" "$@"
+}
+if [ "$(uname -s)" = Linux ] && [ "$(id -u)" = 0 ] && [ -n "${PKEXEC_UID:-}" ] && [ "${PKEXEC_UID}" != 0 ] &&
+    [ -z "${INTENTIC_HANDED_BACK:-}" ] && [ -f "$0" ]; then
+    hand_back_to_invoker "$@"
+fi
+
 # A registry-less SANDBOX_IMAGE run from a checkout is rebuilt from it below (checkout_root is in the generated region).
 CHECKOUT="$(checkout_root)"
 

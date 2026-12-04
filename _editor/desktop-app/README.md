@@ -1131,6 +1131,12 @@ symbols, so every Linux artifact needs glibc 2.39 or newer: Ubuntu 24.04, Debian
 Rocky Linux 10, openSUSE Tumbleweed and Leap 16.0, and anything newer. Ubuntu 22.04, Debian 12, RHEL 9 and Leap 15
 are too old. The AppImage vendors WebKitGTK and GTK but never glibc, so the same floor applies to it.
 
+The AppImage also carries the build host's `libgpg-error.so.0` beside the `libgcrypt.so.20` linuxdeploy bundles
+(`appimage_linux_config` in [appimage-env.sh](../../_tools/scripts/lib/appimage-env.sh)). linuxdeploy's excludelist
+leaves libgpg-error to the host, and Debian 13's libgcrypt needs libgpg-error 1.49 where Ubuntu 24.04 has 1.47: the
+1.437.0 AppImage stopped at a symbol lookup error there before drawing a window. `verify-desktop-bundle.sh` fails an
+AppImage that carries one library of such a pair without the other.
+
 `tauri.conf.json` declares the floor where package managers read it: the deb depends on `libc6 (>= 2.39)` and the
 rpm requires `libc.so.6(GLIBC_2.39)(64bit)`, the capability glibc provides and rpmbuild itself would generate. The
 rpm entry is a capability name rather than `glibc >= 2.39` because the bundler writes every rpm depends entry as a

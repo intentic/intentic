@@ -14,6 +14,39 @@ appimage_env() {
     export PATCHELF="$patchelf"
 }
 
+# LIBRARIES THAT HAVE TO TRAVEL TOGETHER (2026-12-04). linuxdeploy bundles libgcrypt.so.20 (WebKitGTK's crypto) but
+# leaves libgpg-error.so.0 to the host, by its excludelist. libgcrypt from the build host (Debian 13, 1.11) calls
+# gpgrt_add_post_log_func and gpgrt_logv_domain, which libgpg-error only has from 1.49, and Ubuntu 24.04 ships 1.47:
+# the 1.437.0 AppImage died at once there with "symbol lookup error: …/libgcrypt.so.20: undefined symbol:
+# gpgrt_add_post_log_func", which a double-click in Files shows as nothing happening at all. Bundling the build host's
+# libgpg-error beside it (newer, and backward compatible with whatever on the host also loads it) was measured on that
+# Ubuntu 24.04 desktop: every ELF in the AppImage then resolves with `ldd -r`, and the app starts.
+#
+# Prints the bundle config's `linux` member that adds the build host's copy to the AppImage's usr/lib, for a
+# `tauri build --config` override (Tauri copies `appimage.files` into the AppDir before linuxdeploy runs). Searched
+# where the bundler itself looks for WebKitGTK's helpers. Fails, naming the library, when the host has none.
+appimage_linux_config() {
+    local multiarch dir found=""
+    case "$(uname -m)" in
+        x86_64) multiarch=x86_64-linux-gnu ;;
+        aarch64) multiarch=aarch64-linux-gnu ;;
+        i686) multiarch=i386-linux-gnu ;;
+        arm*) multiarch=arm-linux-gnueabihf ;;
+        *) multiarch="" ;;
+    esac
+    for dir in ${multiarch:+/usr/lib/$multiarch} /usr/lib64 /usr/lib; do
+        if [ -e "$dir/libgpg-error.so.0" ]; then
+            found="$(readlink -f "$dir/libgpg-error.so.0")"
+            break
+        fi
+    done
+    if [ -z "$found" ]; then
+        echo "error: no libgpg-error.so.0 on this build host. The AppImage bundles libgcrypt, which needs the libgpg-error it was built against; install libgpg-error0 (apt-get install libgpg-error0)." >&2
+        return 1
+    fi
+    printf '"linux":{"appimage":{"files":{"/usr/lib/libgpg-error.so.0":"%s"}}}' "$found"
+}
+
 # Tauri 2.12.3 downloads its bundlers' tools without retrying DNS errors. Seed its cache before compiling/bundling, using
 # the release assets' checksums, so a resolver outage retries the download rather than the entire build. `$name` is the
 # path under Tauri's cache directory the bundler looks in.

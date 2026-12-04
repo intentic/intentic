@@ -50,6 +50,18 @@ describe("spawnDetached", () => {
         process.kill(pid);
     });
 
+    // A first start, before anything made the agent's folder: Passwords' keyring on a fresh Linux install.
+    it("makes the log's folder, owner-only, where nothing made it yet", async () => {
+        const log = join(mkdtempSync(join(tmpdir(), "detached-")), "keyring", "keyring.log");
+        const pid = await spawnDetached(log, [process.execPath], ["-e", "console.log('up'); setTimeout(() => {}, 10_000)"]);
+
+        expect(readFileSync(log, "utf8")).toContain("up");
+        if (process.platform !== "win32") {
+            expect(statSync(join(log, "..")).mode & 0o777).toBe(0o700);
+        }
+        process.kill(pid);
+    });
+
     it("refuses to report an agent that died on startup, and names the log that says why", async () => {
         const log = logFile();
 

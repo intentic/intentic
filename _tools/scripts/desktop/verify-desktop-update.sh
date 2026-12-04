@@ -57,6 +57,8 @@ INTENTIC_VERSION="$FROM_VERSION" cargo test --manifest-path "$APP/src-tauri/Carg
 # The AppImage bundler's environment, the same as build-desktop.sh's (appimage-env.sh says why for each).
 appimage_env
 appimage_fetch_tools
+# The libraries the release's AppImage carries beyond linuxdeploy's choice, so the drill bundles what users get.
+LINUX_MEMBERS="$(appimage_linux_config)"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$APP/src-tauri/target}"
 
@@ -73,7 +75,7 @@ build_at() {
     # a persistent failure still fails the drill.
     appimage_build_retrying "$TARGET_DIR/release/bundle" "AppImage v${version} bundling" \
         env INTENTIC_VERSION="$version" pnpm --filter @intentic/desktop-app exec tauri build --verbose \
-        --config "{\"version\":\"${version}\",\"build\":{\"beforeBuildCommand\":\"\"},\"plugins\":{\"updater\":{\"pubkey\":\"${PUBKEY}\",\"endpoints\":[\"${ENDPOINT}\"],\"dangerousInsecureTransportProtocol\":true}}}" \
+        --config "{\"version\":\"${version}\",\"build\":{\"beforeBuildCommand\":\"\"},\"bundle\":{${LINUX_MEMBERS}},\"plugins\":{\"updater\":{\"pubkey\":\"${PUBKEY}\",\"endpoints\":[\"${ENDPOINT}\"],\"dangerousInsecureTransportProtocol\":true}}}" \
         --bundles appimage || return 1
     cp "$TARGET_DIR"/release/bundle/appimage/*.AppImage "$out"
     chmod +x "$out"

@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { openSync } from "node:fs";
-import { rename, rm, stat } from "node:fs/promises";
+import { mkdir, rename, rm, stat } from "node:fs/promises";
 import { uptime } from "node:os";
-import { basename } from "node:path";
+import { basename, dirname } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { parseJsonOr } from "@intentic/base/json";
 import { readTextIfExists } from "@intentic/base/fs";
@@ -171,6 +171,14 @@ export const rotateIfLarge = async (logPath: string, limit = LOG_ROTATE_BYTES): 
     }
 };
 
+/* THE LOG'S FOLDER, MADE BEFORE ANYTHING OPENS THE LOG (2026-12-04). Neither this spawn nor a supervisor (systemd's
+   `StandardOutput=append:`, launchd's StandardOutPath) creates it, and an agent whose folder nothing had made yet never
+   started: Passwords' first setup on Ubuntu 24.04 failed with ENOENT on ~/.intentic/keyring/keyring.log while its user
+   unit restarted on exit 209/STDOUT every 5 s. 0700, the mode every agent home keeps (home.ts). */
+export const ensureLogFolder = async (logPath: string): Promise<void> => {
+    await mkdir(dirname(logPath), { recursive: true, mode: 0o700 });
+};
+
 // Starts the agent directly, the way every platform without a stub does.
 const spawnHere = (logPath: string, launcher: CliLauncher, args: readonly string[]): number => {
     const logFd = openSync(logPath, "a");
@@ -241,6 +249,7 @@ export const spawnDetached = async (
     args: readonly string[],
     { finishes = false }: { readonly finishes?: boolean } = {},
 ): Promise<number> => {
+    await ensureLogFolder(logPath);
     await rotateIfLarge(logPath);
     const stub = windowsLaunchStub(launcher);
     const pid = stub === undefined ? spawnHere(logPath, launcher, args) : await spawnThroughStub(stub, logPath, launcher, args);

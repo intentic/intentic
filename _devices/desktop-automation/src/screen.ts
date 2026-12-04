@@ -53,6 +53,11 @@ const grabbers = (out: string, region?: Rect): Grabber[] => {
         { command: "gnome-screenshot", args: (path) => ["-f", path], install: "sudo apt install gnome-screenshot" },
         { command: "spectacle", args: (path) => ["-b", "-n", "-o", path], install: "sudo apt install kde-spectacle" },
     ];
+    // The desktop's own tool leads: grim needs wlroots' screencopy (sway, Hyprland), which GNOME's and KDE's compositors
+    // lack, so there it only fails, and Ubuntu 24.04 ships none of the three, so its hint came first and led nowhere.
+    const desktop = (environment()["XDG_CURRENT_DESKTOP"] ?? "").toUpperCase();
+    const own = desktop.includes("GNOME") ? "gnome-screenshot" : desktop.includes("KDE") ? "spectacle" : "grim";
+    waylandTools.sort((a, b) => Number(b.command === own) - Number(a.command === own));
     const x11Tools: Grabber[] = [
         { command: "import", args: (path) => ["-window", "root", path], install: "sudo apt install imagemagick" },
         { command: "scrot", args: (path) => [path], install: "sudo apt install scrot" },

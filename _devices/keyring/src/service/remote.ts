@@ -40,6 +40,12 @@ export class HelperLink {
         this.#waiting.clear();
     }
 
+    // The helper let go: its line ends, and it dials again and proves itself to whatever the service asks by then.
+    drop(): void {
+        this.#helper?.end();
+        this.#helper = undefined;
+    }
+
     get ready(): boolean {
         return this.#helper !== undefined && !this.#helper.closed;
     }

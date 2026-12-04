@@ -105,4 +105,32 @@ describe("the protected service's door", () => {
             server.close();
         }
     });
+
+    // The Linux service lets go of a helper let in before setup, whose `unset` proof named no process for polkit.
+    test("ends a dropped helper's line, and nobody is on the link until one proves itself again", async () => {
+        const token = randomBytes(32).toString("base64url");
+        const link = new HelperLink();
+        const { server, port } = await serveDoor({
+            handler: keyringHarness([]).keyring,
+            link,
+            token,
+            challenge: () => Promise.resolve({ method: "unset" }),
+            proven: (_challenge, proof) => Promise.resolve(proof.method === "unset"),
+            log: () => undefined,
+        });
+        try {
+            const helper = await open(port);
+            helper.send({ door: token, as: "helper" });
+            await helper.next(5000);
+            helper.send({ method: "unset" });
+            expect(await helper.next(5000)).toBe(JSON.stringify({ ok: true }));
+            expect(link.ready).toBe(true);
+            link.drop();
+            expect(link.ready).toBe(false);
+            expect(await helper.next(5000)).toBeUndefined();
+            expect(helper.closed).toBe(true);
+        } finally {
+            server.close();
+        }
+    });
 });

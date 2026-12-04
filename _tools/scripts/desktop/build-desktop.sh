@@ -203,17 +203,32 @@ export INTENTIC_VERSION="$VERSION"
 # A configured pubkey + createUpdaterArtifacts makes `tauri build` demand the private key — so when the CI
 # variable is absent, updater artifacts must be switched off for the build to succeed at all.
 NO_BEFORE_BUILD='"build":{"beforeBuildCommand":""}'
-if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
-    CONFIG="{\"version\":\"${VERSION}\",${NO_BEFORE_BUILD}}"
-else
-    CONFIG="{\"version\":\"${VERSION}\",${NO_BEFORE_BUILD},\"bundle\":{\"createUpdaterArtifacts\":false}}"
+BUNDLE_MEMBERS=""
+if [ -z "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+    BUNDLE_MEMBERS='"createUpdaterArtifacts":false'
 fi
+# The override with $1 (more members of `bundle`, or nothing) added. Tauri merges it into tauri.conf.json.
+config_with() {
+    local members="$BUNDLE_MEMBERS" bundle=""
+    if [ -n "${1:-}" ]; then
+        members="${members:+$members,}$1"
+    fi
+    if [ -n "$members" ]; then
+        bundle=",\"bundle\":{$members}"
+    fi
+    printf '{"version":"%s",%s%s}' "$VERSION" "$NO_BEFORE_BUILD" "$bundle"
+}
+CONFIG="$(config_with)"
+LINUX_CONFIG="$CONFIG"
 
 # The AppImage bundler runs linuxdeploy, which needs a self-extract instead of FUSE, no strip, and the system
-# patchelf rather than its own (appimage-env.sh says why for each). Only the Linux pass below runs it.
+# patchelf rather than its own (appimage-env.sh says why for each). Only the Linux pass below runs it, and only it
+# carries the libraries the AppImage must bundle beyond linuxdeploy's own choice (appimage_linux_config).
 if [ "$WINDOWS_ONLY" -eq 0 ] && [ "$ASSEMBLE" -eq 0 ]; then
     appimage_env
     appimage_fetch_tools
+    linux_members="$(appimage_linux_config)" || exit 1
+    LINUX_CONFIG="$(config_with "$linux_members")"
 fi
 
 # The signing key carries no password, and the signer WAITS FOR ONE unless it is told that in the environment:
@@ -240,7 +255,7 @@ fi
 if [ "$WINDOWS_ONLY" -eq 0 ] && [ "$ASSEMBLE" -eq 0 ]; then
     echo "==> building Linux packages (deb, rpm, AppImage)"
     appimage_build_retrying "$LINUX_BUNDLES" "Linux bundling" \
-        pnpm exec tauri build --verbose --config "$CONFIG" --bundles deb,rpm,appimage || exit 1
+        pnpm exec tauri build --verbose --config "$LINUX_CONFIG" --bundles deb,rpm,appimage || exit 1
 fi
 
 if [ "$LINUX_ONLY" -eq 0 ] && [ -z "$WINDOWS_PREBUILT" ]; then

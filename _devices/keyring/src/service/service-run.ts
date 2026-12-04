@@ -35,8 +35,9 @@ export interface ServiceRun {
     readonly proven: (challenge: Challenge, proof: Proof, files: KeyringPaths) => Promise<boolean>;
     // What a vault the core writes goes through first (the Linux service's own wrap); as written where absent.
     readonly beforeWrite?: (file: VaultFile) => Promise<VaultFile>;
-    // A setup that went through, with the vault key its recovery key opens: the Linux service wraps it under its own.
-    readonly afterSetup?: (vaultKey: Buffer) => Promise<void>;
+    // A setup that went through, with the vault key its recovery key opens: the Linux service wraps it under its own, and
+    // lets go of a helper that was let in before setup with nothing to prove.
+    readonly afterSetup?: (vaultKey: Buffer, link: HelperLink) => Promise<void>;
     // DPAPI for the service's account, which the Windows Hello wrap keeps its secret under (dpapi.ts): Windows only.
     readonly dpapi?: Dpapi;
     // The door file written where the user can read it, and nobody else.
@@ -85,7 +86,7 @@ const withAfterSetup = (keyring: Keyring, run: ServiceRun, files: KeyringPaths, 
             const file = await readVaultFile(files.vault);
             const key = file === undefined ? undefined : await unwrapPassphrase(file.wraps, request.passphrase);
             if (key !== undefined) {
-                await run.afterSetup(key);
+                await run.afterSetup(key, link);
                 key.fill(0);
                 if (file !== undefined && run.beforeWrite !== undefined) {
                     await writeVaultFile(files.vault, files.dir, await run.beforeWrite(file));

@@ -3,6 +3,7 @@
 // @intentic/acp-bridge.
 
 export { agentHome, agentHomeIn, homeDir, writeSecretFile, type AgentHome, type Log } from "./home.js";
+export { sessionDisplayIn, takeSessionDisplay, type SessionDisplay } from "./session-display.js";
 export { cliLauncher, quotedCommandLine, stubCommand, WINDOWS_LAUNCH_STUB, windowsLaunchStub, type CliLauncher } from "./launcher.js";
 export {
     autostart,

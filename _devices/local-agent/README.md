@@ -52,6 +52,16 @@ flowchart LR
   is refused, or no manager comes within ten seconds. `loginctl enable-linger` and `disable-linger` name the process's
   own user (`lingerArgs`): left to itself loginctl acts for the user of the caller's session, which under `su -l` is
   the ssh user, not root.
+- (2026-12-04) The log's folder is made (0700) before a registration or a direct start, since neither the spawn nor a
+  supervisor makes it (`ensureLogFolder` in [`src/detached.ts`](src/detached.ts)). Passwords' first setup on Ubuntu
+  24.04 had no `~/.intentic/keyring` yet: its user unit stopped at exit 209/STDOUT every 5 s and the direct start failed
+  with ENOENT on `keyring.log`.
+- (2026-12-04) Lingering starts a Linux agent at boot, a moment before the desktop puts `DISPLAY` and `WAYLAND_DISPLAY`
+  into the user manager, so the agent has no display of its own after a restart. `takeSessionDisplay`
+  ([`src/session-display.ts`](src/session-display.ts)) copies the session's display variables from
+  `systemctl --user show-environment` into a process that has none, and leaves a process that has a display alone. The
+  machine agent calls it before its screen, window, clipboard and browser tools; Passwords' session helper before its
+  boxes, typing and clipboard.
 - Every supervisor restarts an agent that exits non-zero or is killed by a signal: the systemd unit's
   `Restart=on-failure`, the LaunchAgent's `KeepAlive { SuccessfulExit = false }`, and the logon task's restart on
   failure plus its five-minute repetition. That is what an agent's own hang watchdog relies on when it kills itself.

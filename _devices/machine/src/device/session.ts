@@ -1,3 +1,4 @@
+import { takeSessionDisplay } from "@intentic/local-agent";
 import { ScopeError } from "./policy.js";
 
 /* THIS PROCESS MAY HAVE NO DESKTOP (2026-10-15). On Windows the agent can be started by the machine itself, before anyone
@@ -24,4 +25,6 @@ export const assertDesktop = (): void => {
     if (beforeSignIn) {
         throw new ScopeError(NO_DESKTOP_YET);
     }
+    // A Linux agent systemd started before the desktop came up has its display from the user manager (local-agent).
+    takeSessionDisplay();
 };

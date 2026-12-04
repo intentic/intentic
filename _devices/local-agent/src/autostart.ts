@@ -4,7 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { runBoundedSync, runBoundedSyncBytes, type SyncProcessResult } from "@intentic/base/process";
-import { LOG_ROTATE_BYTES } from "./detached.js";
+import { ensureLogFolder, LOG_ROTATE_BYTES } from "./detached.js";
 import { type CliLauncher, quotedCommandLine, stubCommand, WINDOWS_LAUNCH_STUB, windowsLaunchStub } from "./launcher.js";
 import type { Log } from "./home.js";
 import { enableLinger } from "./linger.js";
@@ -835,7 +835,7 @@ export const autostart = (spec: AutostartSpec, launcher: CliLauncher, log: Log):
     return {
         register: async (options) => {
             try {
-                return await mechanism.register(options);
+                return await ensureLogFolder(spec.logPath).then(async () => await mechanism.register(options));
             } catch (error) {
                 log(spec.failureNote(reason(error)));
                 return "none";
