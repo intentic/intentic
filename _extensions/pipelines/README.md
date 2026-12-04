@@ -29,7 +29,22 @@ flowchart LR
   the backend (`api.backend`, `src/backendRoutes.ts`); against a daemon older than the backend they read the daemon's
   own routes instead (`src/backendCall.ts`). Rerun, cancel and dispatch are the forge's, answered by the daemon.
 - **Repair main's CI** (`autoRepair`, the extension's own setting, on by default; the sandbox's Agent tab switch until
-  2026-11-26, whose value the hand-over carried over): off, main's failure is only reported.
+  2026-11-26, whose value the hand-over carried over): off, main's failure is only reported. On, main's fix agent owns
+  the failure from its first failed job until a run of every failing workflow passes (since 2026-12-04): every later
+  failure goes to it, whatever commit brought it, with no turn limit. A turn that fails or is cut off is set going again
+  by itself after a wait that doubles from 2 minutes to an hour (`retryAt` on the failure); an agent gone, archived or
+  refusing words is replaced by a fresh attempt; a turn that changed nothing waits for the next failure. Only a person's
+  stop hands the failure back, and their next press or message to the agent gives it back. Until then it had three
+  turns and handed back on any turn that changed nothing, failed or was cut off: main failed 129 runs over 14 days
+  (2026-11-20..12-04) while the failure sat handed back about twenty times, each waiting for a Continue press, with
+  every newer failure reaching nobody. A failure handed back that way is picked up again at the backend's next start.
+- **Push main's fixes** (`pushFixes`, on by default): main's fix agent commits and pushes its fix to the main line
+  itself (`src/server/ci-fix.ts`, `pushNote`): its own commits alone, rebased onto the remote's branch from the commit
+  its turn began on (the workspace's main tree, which may hold commits nobody pushed), never by force; then it empties
+  its branch, so nothing waits to land, and ends its turn on `Pushed: <sha>`, which the backend keeps on the failure
+  (`pushed`, `src/server/owner-steps.ts`). The main tree follows the remote by itself (the sandbox's `followOrigin`). A
+  failing workflow a push does not run (a nightly) it dispatches on the main line after pushing. Off, its fix waits on
+  its branch for the owner to land, commit and push, as every fix did before.
 - `agents ci` reads what main is known to fail on from the backend's `main_failures` tool, every turn's (`contributes.tools`),
   through the turn's own shell door (`POST /tools/pipelines`), with what the sandbox's own test runs at main saw fail
   from the daemon (`GET /ci/main/local`).
@@ -61,8 +76,12 @@ flowchart LR
   review, landed ("commit and push it: the next run on main shows whether it worked"), being measured by a run that
   started after it landed, stalled (the push happened, and no failing workflow has a run going or a push's run to come:
   each was cancelled, runs on a schedule, or has gone quiet), new failures after landing ("New failures found", with
-  "Fix now" even while the run is still going), or handed back with a two-word reason from the contract's
-  `MainFailureHandBack`. Only a run of one of the failing workflows says anything about them: before 2026-11-03 a
+  "Fix now" even while the run is still going), or handed back by a person's stop (an older daemon's other hand-backs
+  keep their two-word reasons from the contract's `MainFailureHandBack`). Between its turns the agent still owns the
+  failure, and the block says what it does next rather than its card's ending: going again by itself at a time
+  (`retrying`), its pushed commit measured by the run it set off (`pushed`, then being measured or stalled; a run carries
+  the push by its commit or by starting after it), or standing by for the next failure (`ended`). The title row's pill
+  says the same ("Retries at …", "Fix pushed", "Standing by", `src/fixes/fixerPill.ts`). Only a run of one of the failing workflows says anything about them: before 2026-11-03 a
   Scorecard or CodeQL pass after the push read as "newer runs on main pass" while CI itself had been cancelled.
 - Each workflow line says what stands between it and passing, and the press that clears it (`blockerOf`): a run of it
   going now; its newest run cancelled after the failure (that run is drawn in the block, with its own Re-run); a
@@ -88,11 +107,12 @@ flowchart LR
   agent that already tried, ends in Continue or Start over. Any other branch keeps "Fix with agent" on its failed run
   rows, except beside a landed fix (the next push measures it, which its chip says) or a step outside the repository. A
   landed fix never promotes Re-run: it is uncommitted in the workspace, and a re-run repeats the commit that failed.
-- The badge counts what CI owes the reader, not what is red (`src/attention.ts`): a failure nobody is on, one whose fix
-  agent stopped or handed it back, a fix waiting for an answer or a review, a landed fix still to push (a release's: to
-  release again), a step outside the repository, a pushed fix nothing is measuring. Danger only for a failure with nobody
-  on it; a step or a stall is a warning, the rest the ordinary tone. A failure a fix agent is working, one waiting on its
-  allowance, or one a run is measuring needs nobody: it rides the tile's running mark ("1 being fixed") beside the runs
+- The badge counts what CI owes the reader, not what is shown failing (`src/attention.ts`): a failure nobody is on, one
+  whose fix agent a person stopped (or an older daemon handed back), a fix waiting for an answer or a review, a landed fix
+  still to push (a release's: to release again), a step outside the repository, a pushed fix nothing is measuring.
+  Danger only for a failure with nobody on it; a step or a stall is a warning, the rest the ordinary tone. A failure a fix
+  agent is working, one waiting on its allowance, one a run is measuring, and main's fix agent between its turns
+  (retrying, its push waiting for its run, standing by) need nobody: it rides the tile's running mark ("1 being fixed") beside the runs
   in flight. A failing main line is read through the backend's failure and its banner's story, so the tile and the banner
   agree; any other branch through its head commit's failed runs and their fix agents. It counts only the open project's
   repositories, as the board shows them, and never clears on viewing. `startCiAttention` polls the runs, and the fleet's
@@ -102,8 +122,11 @@ flowchart LR
 - A release tag (`v1.2.3`) is no branch: nothing newer ever lands on it (`src/ciStreaks.ts`, `releaseFailures`). Each
   release workflow's newest finished run is its state: open while it failed, history once a later release's run of the
   same workflow passes, or the failed run itself is re-run to a pass.
-- No commit fixes some failures: a field in a store's dashboard, a secret's value, an account setting. The fix prompt asks
-  the agent to open its final message with `Owner step: …` instead of committing something for its sake; the backend keeps
+- No commit fixes some failures: a field in a store's dashboard, a secret's value, an account setting. What the agent's
+  tools reach outside the repository is its own to do (a runner, a scheduled task or Docker on one of the owner's
+  connected computers, a re-run), since a step handed over as "on omen, run this script" left main failing for twelve
+  hours (2026-12-04). For the rest the fix prompt asks the agent to open its final message with `Owner step: …` instead of
+  committing something for its sake; the backend keeps
   that line per agent (`src/server/owner-steps.ts`, the contract's `ownerSteps`) and the row shows "Step for you" with it, and
   promotes Re-run, which measures the step once it is taken. On a failing main line the banner says it, and the step
   outranks both what the agent holds and a "no fix found" hand-back (an agent that names a step commits nothing, which
@@ -153,7 +176,8 @@ flowchart LR
 - [src/runners/runnerFleet.ts](src/runners/runnerFleet.ts) — the Runners section's reading: which computers get a group, a runner's words and presses.
 - [src/graph/pipelineDag.ts](src/graph/pipelineDag.ts) — a run's flat job list turned into layers, cards and GitHub's order.
 - [src/server/server.ts](src/server/server.ts) — the backend's activation: what it hears, claims, takes over and serves.
-- [src/server/main-fixer.ts](src/server/main-fixer.ts) — main's one fix agent: streaks, handovers, turn limits, hand-backs.
+- [src/server/main-fixer.ts](src/server/main-fixer.ts) — main's one fix agent: streaks, handovers, retries, replacements, a person's stop.
+- [src/server/main-words.ts](src/server/main-words.ts) — what main's fix agent is told: its opening, later failures, being set going again.
 - [src/server/board.ts](src/server/board.ts) — the board's backend: runs with main's failures, a run's job graph, forget, Fix.
 - [src/server/daemon.ts](src/server/daemon.ts) — every daemon route the backend asks, and nothing else.
 - [src/backendCall.ts](src/backendCall.ts) — a view's call to the backend, or to an older daemon's own route, and back to the backend when that route is gone.

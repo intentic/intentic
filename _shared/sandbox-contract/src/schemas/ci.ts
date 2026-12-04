@@ -133,13 +133,16 @@ export const MainFailureDecisionKindSchema = z.enum([
     "fix-up",
     // Nobody was sent: repairs are switched off, or nothing could take it.
     "reported",
-    // The fix agent had its turns, or stopped without a fix: it waits for a person.
+    // A person stopped its fix agent: it waits for them (since 2026-12-04; before, also once the agent had spent its turns,
+    // or its turn changed nothing, failed or was cut off, which are read from records kept before as nobody's wait).
     "spent",
 ]);
 export type MainFailureDecisionKind = z.infer<typeof MainFailureDecisionKindSchema>;
 
 // Why the fix agent handed the failure back (a `spent` decision), as a closed set the editor words for itself, so what a
-// reader sees stays a few words in every language rather than whatever the turn's error happened to say.
+// reader sees stays a few words in every language rather than whatever the turn's error happened to say. Since
+// 2026-12-04 main's fix agent owns its failure until main passes, so only `stopped` is still given: every other reason
+// is a record kept from before, which the next failure, or the backend's next start, picks up again by itself.
 export const MainFailureHandBackSchema = z.enum([
     // It had every turn the sandbox gives one failure, and main still fails.
     "turns",
@@ -219,8 +222,23 @@ export const CiMainFailureSchema = z.object({
         .optional()
         .describe("The one conversation working on it, which every failure goes to until the branch passes. Absent while nobody is on it."),
     decision: MainFailureDecisionSchema.optional().describe(
-        "The latest thing decided about it: `fix-up` while the fix agent has it, `spent` once it waits for you (its turns are used up, or it stopped without a fix), `reported` when repairs are off.",
+        "The latest thing decided about it: `fix-up` while the fix agent has it, `spent` once it waits for you (a person stopped the agent), `reported` when repairs are off.",
     ),
+    pushed: z
+        .object({
+            sha: z.string().describe("The commit, as the agent named it."),
+            at: z.number().describe("When the turn that pushed it ended, in milliseconds."),
+        })
+        .optional()
+        .describe(
+            "The newest commit its fix agent pushed to the branch itself (the `pushFixes` setting), from the closing line its turn ended on: the run that commit sets off is what measures the fix. Absent while it has pushed nothing on this failure.",
+        ),
+    retryAt: z
+        .number()
+        .optional()
+        .describe(
+            "When the fix agent, whose last turn failed or was cut off, is set going again by itself, in milliseconds: the wait doubles with each turn that fails in a row, up to an hour. Absent while no such retry waits.",
+        ),
     attempts: z
         .number()
         .optional()
@@ -248,6 +266,9 @@ export type CiForgetParam = z.infer<typeof CiForgetParamSchema>;
 // dashboard, a secret's value, an account setting. No commit fixes such a failure, so the board shows the step on the
 // failed run instead of reading the agent's turn as a fix (ci/owner-steps.ts).
 export const CI_OWNER_STEP_MARK = "Owner step:";
+// The line a main-line fix agent that pushed its fix itself ends its turn on, followed by the commit it pushed: what the
+// board says measures the fix (`CiMainFailure.pushed`).
+export const CI_PUSHED_MARK = "Pushed:";
 export const CiOwnerStepSchema = z.object({
     conversationId: z.string().describe("The fix agent that said it: which run's failure it answers is in its id."),
     step: z.string().describe("What the owner has to do, and where, in the agent's own words."),
@@ -559,10 +580,15 @@ export const CiFailureSchema = z.object({
     spans: z.record(z.string(), z.object({ since: z.number(), failedAt: z.number(), trigger: z.string().optional() })).default({}),
     // Every failed job the streak has heard of, as `<runId>/<jobId>`, oldest first. Bounded.
     heard: z.array(z.string()).default([]),
-    // Turns the sandbox started for its fix agent this streak; a person's Fix press gives them back.
+    // Turns the sandbox started for its fix agent this streak, counted for the record (no longer a budget since 2026-12-04).
     turns: z.number().default(0),
     // Whether its fix agent has left a change this streak.
     changed: z.boolean().default(false),
+    // The newest commit its fix agent said it pushed to the branch, and when (CI_PUSHED_MARK).
+    pushed: z.object({ sha: z.string(), at: z.number() }).optional(),
+    // Its fix agent's turns that failed or were cut off in a row (none when absent), and when the next retry is due while one waits.
+    retries: z.number().optional(),
+    retryAt: z.number().optional(),
 });
 export type CiFailure = z.infer<typeof CiFailureSchema>;
 export const CiOwnerStepKeptSchema = z.object({ step: z.string(), at: z.number() });

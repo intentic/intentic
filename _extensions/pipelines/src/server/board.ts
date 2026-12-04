@@ -94,14 +94,17 @@ export const fix = async (repair: Repair, input: CiFixParam, caller: ExtensionCa
             error: `Not a code failure: ${evidence.infraReasons.join("; ")}. Bring the runner back and re-run the failed jobs, or force the fix to put an agent on it anyway.`,
         });
     }
-    // A run of a failing main-line branch is its streak's: the press continues the one fix agent on it.
+    // A run of a failing main-line branch is its streak's: the press continues the one fix agent on it, which pushes its
+    // fix to the branch itself while `pushFixes` is on.
     const streak = run === undefined ? undefined : await streakFixerFor(repair, run);
+    const pushTo = run !== undefined && streak !== undefined && (await repair.pushFixes()) ? run.branch : undefined;
     const start = () =>
         startCiFix(repair, {
             project,
             runId: input.runId,
             run,
             ...opt("base", streak),
+            ...opt("pushTo", pushTo),
             evidence,
             // Never `unattended`: somebody pressed Fix and is watching the board it started from. The pick's fields ARE the
             // turn's, spread verbatim; a model with no allowance left was chosen for later, booked as a composer's send is.

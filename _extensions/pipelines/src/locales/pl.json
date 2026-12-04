@@ -45,7 +45,7 @@
         "runNotListed": "Starsze niż ta lista",
         "since": "od {when}",
         "story": {
-            "ended": "Agent auto-naprawy zatrzymał się przed naprawą. Otwórz go, żeby zobaczyć dlaczego.",
+            "ended": "Tura agenta auto-naprawy dobiegła końca. Następny błąd na {branch} znów go obudzi.",
             "landed": "Poprawka jest w Twojej przestrzeni roboczej. Zrób commit i push: następny przebieg na {branch} pokaże, czy działa.",
             "needsYou": "Agent auto-naprawy czeka na Ciebie. Otwórz go, żeby odpowiedzieć.",
             "proving": "Poprawka jest scalona. Nowy przebieg na {branch} właśnie ją sprawdza.",
@@ -53,13 +53,16 @@
             "reported": "Auto-naprawa jest wyłączona, więc nie wysłano agenta. Uruchom go albo napraw ręcznie.",
             "unassigned": "Auto-naprawa czeka, aż przebieg się skończy, żeby jej agent dostał wszystkie błędy naraz. Uruchom go teraz, żeby nie czekać.",
             "waiting": "Agent auto-naprawy czeka, aż wróci jego limit.",
-            "waits": "{reason}: agent auto-naprawy oddał to Tobie. Kontynuuj da mu kolejne tury.",
+            "waits": "{reason}: agent auto-naprawy czeka na Ciebie. „Kontynuuj naprawę” uruchomi go ponownie.",
             "working": "Agent auto-naprawy się tym zajmuje. Każdy nowy błąd na {branch} trafia do tego samego agenta, aż przebieg przejdzie.",
             "collecting": "Część zadań w nowszym przebiegu nie powiodła się. Auto-naprawa zbiera pozostałe wyniki. Wybierz „Napraw teraz”, żeby zacząć wcześniej.",
             "failedAgain": "Nowszy przebieg na {branch} ma nieudane zadania. Wybierz „Napraw teraz”, żeby rozpocząć kolejną próbę.",
             "stalled": "Poprawka jest wypchnięta, ale nic samo nie uruchomi ponownie {workflows}. Jego wiersz poniżej mówi, jak go zmierzyć. | Poprawka jest wypchnięta, ale nic samo nie uruchomi ponownie {workflows}. Każdy wiersz poniżej mówi, jak go zmierzyć. | Poprawka jest wypchnięta, ale nic samo nie uruchomi ponownie {workflows}. Każdy wiersz poniżej mówi, jak go zmierzyć.",
             "stalledUnnamed": "Poprawka jest wypchnięta, ale to, co się nie powiodło, od tamtej pory nie przeszło. Zgłoszenie zniknie dopiero po jego własnym kolejnym udanym uruchomieniu.",
-            "outside": "Żaden commit tego nie naprawi. Agent naprawczy potrzebuje Twojego kroku poza repozytorium; potem uruchom ponownie to, co się nie udało:"
+            "outside": "Żaden commit tego nie naprawi. Agent naprawczy potrzebuje Twojego kroku poza repozytorium; potem uruchom ponownie to, co się nie udało:",
+            "retrying": "Ostatnia tura agenta auto-naprawy nie powiodła się albo została przerwana. Ruszy ponownie sam o {when}.",
+            "pushed": "Agent auto-naprawy wypchnął {sha} na {branch}. Przebieg uruchomiony przez ten push pokaże, czy działa.",
+            "provingPushed": "Agent auto-naprawy wypchnął {sha} na {branch}, a nowy przebieg właśnie to sprawdza."
         },
         "title": "{branch} nie przechodzi",
         "fixNow": "Napraw teraz",
@@ -81,7 +84,10 @@
         },
         "failingSince": "Nie przechodzi od",
         "showAll": "Pokaż wszystko",
-        "showLess": "Pokaż mniej"
+        "showLess": "Pokaż mniej",
+        "retriesAt": "Ponowna próba o {when}",
+        "fixPushed": "Poprawka wypchnięta",
+        "standingBy": "W gotowości"
     },
     "pipelineDag": {
         "step": "Krok {n}"

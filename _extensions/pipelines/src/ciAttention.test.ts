@@ -1,6 +1,6 @@
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import { ciFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import type { CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import type { CiMainFailure, CiOwnerStep, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { extensionIdOf } from "@intentic/extension-manifest";
 import { registerExtensionMessages } from "@intentic/extension-ui/i18n";
 import { attentionBadge, inFlightNote } from "./ciAttention";
@@ -106,6 +106,53 @@ describe(`attentionBadge`, () => {
 
     it(`counts only the open project's repositories, as the board shows them`, () => {
         expect(attentionBadge(feed([run(1, "failed")]), (repo) => repo !== "intentic")).toBeUndefined();
+    });
+
+    // A failing main line is read through the backend's failure and its banner's story: since 2026-12-04 its fix agent owns
+    // it until main passes, so between its turns nothing is owed unless a person stopped it.
+    describe(`on a failing main line`, () => {
+        const failed = run(1, "failed");
+        const fixer = "ci-fix-intentic-1";
+        const mainFailure = (over: Partial<CiMainFailure> = {}): CiMainFailure => ({
+            repo: "intentic",
+            branch: "main",
+            since: 0,
+            runId: 1,
+            jobs: ["unit"],
+            fixer,
+            decision: { kind: "fix-up", at: 0 },
+            ...over,
+        });
+        const onMain = (failure: CiMainFailure, agent: AgentSummary, ownerSteps: CiOwnerStep[] = []) => ({
+            ci: { repos: [], runs: [failed], failures: [failure], ownerSteps },
+            agents: [agent],
+        });
+
+        it.each([
+            ["a turn that failed, retried by itself", mainFailure({ retryAt: 10 }), "error"],
+            ["a fix it pushed itself", mainFailure({ pushed: { sha: "9f8e7d6c5b4a", at: 5 } }), "idle"],
+            ["a turn that changed nothing", mainFailure(), "idle"],
+        ] as const)(`rides the running mark over %s`, (_, failure, status) => {
+            expect(attentionBadge(onMain(failure, agentCard(fixer, { status })))).toEqual({ running: "1 being fixed" });
+        });
+
+        it(`counts a person's stop as the reader's, in the danger tone`, () => {
+            const stopped = mainFailure({ decision: { kind: "spent", reason: "stopped", at: 0 } });
+            expect(attentionBadge(onMain(stopped, agentCard(fixer, { status: "stopped" })))).toEqual({
+                count: 1,
+                tone: "danger",
+                tooltip: "intentic main · the fix agent stopped without a fix",
+            });
+        });
+
+        it(`keeps a step outside the repository a warning`, () => {
+            const step = { conversationId: fixer, step: "Rotate the deploy key.", at: 1 };
+            expect(attentionBadge(onMain(mainFailure(), agentCard(fixer, { status: "idle" }), [step]))).toEqual({
+                count: 1,
+                tone: "warning",
+                tooltip: "intentic main · needs a step outside the repository",
+            });
+        });
     });
 
     it(`says how many when several are owed`, () => {

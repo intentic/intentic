@@ -8,6 +8,7 @@ import {
     failingSince,
     failingWorkflowsOf,
     handBackOf,
+    carriesPush,
     jobsAtAGlance,
     leadsRows,
     mainFailuresOf,
@@ -15,6 +16,7 @@ import {
     mainFailureState,
     offersFix,
     QUIET_AFTER_MS,
+    restingPillOf,
     stalls,
     storyOf,
     waitsForYou,
@@ -45,7 +47,8 @@ const decided = (kind: MainFailureDecision["kind"], over: Partial<MainFailureDec
 });
 
 describe(`mainFailureState`, () => {
-    it(`is the owner's once the fix agent's turns are spent, or when repairs are off`, () => {
+    it(`is the owner's once a person stopped the fix agent, or when repairs are off`, () => {
+        expect(mainFailureState(failing({ fixer: `ci-fix-web-41`, decision: decided(`spent`, { reason: `stopped` }) }))).toBe(`waits`);
         expect(mainFailureState(failing({ fixer: `ci-fix-web-41`, decision: decided(`spent`) }))).toBe(`waits`);
         expect(mainFailureState(failing({ decision: decided(`reported`) }))).toBe(`reported`);
     });
@@ -464,6 +467,82 @@ describe(`storyOf`, () => {
         expect(storyOf(view, [], [scorecard], NOW)).toBe(`landed`);
         // Nothing ran on the branch since the land: it is not pushed yet, whatever else blocks it.
         expect(storyOf(view, [], [pipelineRun({ runId: 60, workflow: `CI`, status: `canceled`, createdAt: NOW - 9 * MINUTE })], NOW)).toBe(`landed`);
+    });
+
+    // Since 2026-12-04 main's fix agent owns its failure until main passes: between its turns the banner says what it does
+    // next by itself, never its card's "Agent failed" or "Nothing changed" as the reader's to act on.
+    describe(`between the agent's turns`, () => {
+        const pushed = { sha: `9f8e7d6c5b4a`, at: NOW - 5 * MINUTE };
+        const resting = (status: AgentSummary["status"], over: Partial<CiMainFailure> = {}) => ({ ...fixing(status), failure: failing(over) });
+
+        it(`goes again by itself after a turn that failed or was cut off`, () => {
+            expect(storyOf(resting(`error`, { retryAt: NOW + 4 * MINUTE }), [])).toBe(`retrying`);
+            expect(storyOf(resting(`interrupted`, { retryAt: NOW + 4 * MINUTE, pushed }), [])).toBe(`retrying`);
+            // A live turn, or a question for the reader, is its word now.
+            expect(storyOf(resting(`running`, { retryAt: NOW - MINUTE }), [])).toBe(`working`);
+            expect(storyOf(resting(`awaiting`, { retryAt: NOW - MINUTE }), [])).toBe(`needsYou`);
+        });
+
+        it(`waits for the next failure after a turn that changed nothing`, () => {
+            expect(storyOf(resting(`idle`), [])).toBe(`ended`);
+            expect(storyOf(resting(`error`), [])).toBe(`ended`);
+        });
+
+        it(`waits for the run a fix it pushed itself sets off, and never asks to commit and push it`, () => {
+            expect(storyOf(resting(`idle`, { pushed }), [])).toBe(`pushed`);
+            expect(storyOf(resting(`landed`, { pushed }), [])).toBe(`pushed`);
+            // A run from before the push measures nothing of it.
+            const before = pipelineRun({ runId: 50, status: `running`, sha: `0123456789ab`, createdAt: NOW - 9 * MINUTE });
+            expect(storyOf(resting(`idle`, { pushed }), [before], [before])).toBe(`pushed`);
+        });
+
+        // The forge opens the pushed commit's run as the push lands, a little before the turn that pushed it ends.
+        it(`calls a pushed fix measured while the pushed commit's run, or any later one, goes`, () => {
+            const own = pipelineRun({ runId: 51, status: `running`, sha: `9f8e7d6c5b4a3f2e1d0c`, createdAt: pushed.at - 20_000 });
+            expect(storyOf(resting(`idle`, { pushed }), [own], [own])).toBe(`proving`);
+            const later = pipelineRun({ runId: 52, status: `queued`, sha: `fedcba987654`, createdAt: pushed.at + MINUTE });
+            expect(storyOf(resting(`idle`, { pushed }), [later], [later])).toBe(`proving`);
+            expect(carriesPush({ sha: `9F8E7D6`, createdAt: 0 }, pushed)).toBe(true);
+            expect(carriesPush({ sha: ``, createdAt: 0 }, pushed)).toBe(false);
+        });
+
+        it(`calls a pushed fix stalled when runs came after it and nothing on its way runs a failing workflow again`, () => {
+            const workflows = [{ name: `Nightly`, runId: 30, jobs: [`smoke`], trigger: `schedule` }];
+            const ci = pipelineRun({ runId: 61, workflow: `CI`, status: `success`, sha: `9f8e7d6c5b4a`, createdAt: NOW - 4 * MINUTE });
+            expect(storyOf(resting(`idle`, { pushed, workflows }), [], [ci], NOW)).toBe(`stalled`);
+        });
+
+        // Main failed again on the pushed commit: the agent was told by itself, and what it did next is the story.
+        it(`lets the push go once the newest failed run carries it and is over`, () => {
+            const failedOnPush = pipelineRun({ runId: 60, status: `failed`, sha: `9f8e7d6c5b4a`, createdAt: NOW - 4 * MINUTE });
+            expect(storyOf({ ...resting(`idle`, { pushed, runId: 60 }), run: failedOnPush }, [failedOnPush], [failedOnPush])).toBe(`ended`);
+            const going = { ...failedOnPush, status: `running` as const };
+            expect(storyOf({ ...resting(`idle`, { pushed, runId: 60 }), run: going }, [going], [going])).toBe(`proving`);
+        });
+
+        it(`keeps a person's stop the reader's, with its hand-back`, () => {
+            const fixer = agentCard(`ci-fix-web-41`, { status: `stopped` });
+            const failure = failing({ fixer: fixer.id, decision: decided(`spent`, { reason: `stopped` }), pushed, retryAt: NOW });
+            const [view] = mainFailuresOf([failure], [fixer], []);
+            expect(view === undefined ? undefined : storyOf(view, [])).toBe(`waits`);
+            expect(view === undefined ? undefined : handBackOf(view)).toBe(`stopped`);
+            expect(view === undefined ? false : offersFix({ ...view, run: pipelineRun({ runId: 43 }) })).toBe(true);
+        });
+
+        it(`puts what the agent does next in its pill instead of its card's ending`, () => {
+            const pill = (status: AgentSummary["status"], over: Partial<CiMainFailure> = {}) => {
+                const view = resting(status, over);
+                return restingPillOf(view, storyOf(view, []));
+            };
+            expect(pill(`error`, { retryAt: NOW + MINUTE })).toBe(`retrying`);
+            expect(pill(`idle`, { pushed })).toBe(`pushed`);
+            expect(pill(`idle`)).toBe(`standingBy`);
+            // Its own stance is the honest word while it works, holds a fix, or is in the reader's hands.
+            expect(pill(`running`, { pushed })).toBeUndefined();
+            expect(pill(`ready`, { pushed })).toBeUndefined();
+            const stopped = agentCard(`ci-fix-web-41`, { status: `stopped` });
+            expect(restingPillOf({ state: `waits`, stance: fixStance(stopped), failure: failing() }, `waits`)).toBeUndefined();
+        });
     });
 
     it(`is the failure's own state once nobody is working on it`, () => {

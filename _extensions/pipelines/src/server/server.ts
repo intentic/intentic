@@ -23,6 +23,7 @@ import { repairStore } from "./repair-store.js";
 // Runs the feed told of, kept for what a job's own frame does not say of its run; the newest this many.
 const RUNS_KEPT = 500;
 const AUTO_REPAIR = "autoRepair";
+const PUSH_FIXES = "pushFixes";
 
 // The tool `agents ci` calls (bin/agents, through POST /tools/pipelines): what main's CI is known to fail on, its rows and
 // words, and what the sandbox's own test runs saw fail at main.
@@ -41,12 +42,13 @@ const inBackground = (logger: Logger, message: string, work: () => Promise<void>
     })();
 };
 
-// The owner's switch, as the settings say it now; on until they say otherwise, as the setting's default is.
-const repairsOn = (api: Pick<ExtensionServerApi, "settings">): Promise<boolean> =>
+// One of the owner's switches, as the settings say it now; on until they say otherwise, as both settings' defaults are.
+const switchOn = (api: Pick<ExtensionServerApi, "settings">, key: string): Promise<boolean> =>
     api.settings.get().then(
-        (values) => values[AUTO_REPAIR] !== false,
+        (values) => values[key] !== false,
         () => true,
     );
+const repairsOn = (api: Pick<ExtensionServerApi, "settings">): Promise<boolean> => switchOn(api, AUTO_REPAIR);
 
 // The tools every turn gets from this extension: what main's CI is known to fail on.
 const toolsOf = (repair: Repair): readonly ToolDefinition[] => [
@@ -128,6 +130,8 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         logger,
         activity: (row) => api.activity.append(row),
         autoRepair: () => repairing,
+        // Read at each start and each word to the agent, so a switch flipped mid-failure holds from its next turn.
+        pushFixes: () => switchOn(api, PUSH_FIXES),
         knownRun: memory.known,
         hold: (label) => api.work.hold(label),
         logsRoot: ciLogsRoot(),

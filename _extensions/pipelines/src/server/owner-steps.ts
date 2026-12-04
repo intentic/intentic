@@ -1,9 +1,11 @@
 import type { RunSettled } from "@intentic/extension-api";
 import { isCiFixConversationId } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { CI_OWNER_STEP_MARK, type CiOwnerStep } from "@intentic/sandbox-contract/schemas/ci";
+import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiOwnerStep } from "@intentic/sandbox-contract/schemas/ci";
 import type { Repair } from "./repair.js";
 
-/* A STEP OUTSIDE THE REPOSITORY, the one ending of a CI fix that no commit is. A release publish refused for a field
+/* WHAT A CI FIX AGENT'S CLOSING LINE SAYS: a step outside the repository, or (below) the commit it pushed itself.
+
+   A STEP OUTSIDE THE REPOSITORY, the one ending of a CI fix that no commit is. A release publish refused for a field
    missing in a store's dashboard (v1.353.0, v1.401.0, v1.413.0) is fixed by a person in that dashboard and a re-run;
    asked to "fix it and commit", three agents each committed a docs line, the board read the landed docs as the fix,
    and the step itself sat in a transcript nobody was pointed at. The fix prompt (ci-fix.ts) asks an agent to open its
@@ -52,3 +54,29 @@ export const ownerStepSettled = async (repair: Pick<Repair, "store">, settled: P
 /** Every step kept, as the board's runs read serves it. */
 export const ownerSteps = async (repair: Pick<Repair, "store">): Promise<CiOwnerStep[]> =>
     Object.entries(await repair.store.ownerSteps()).map(([conversationId, kept]) => ({ conversationId, ...kept }));
+
+/* A FIX MAIN'S AGENT PUSHED ITSELF (2026-12-04, the `pushFixes` setting). Its branch then holds nothing to land, so its
+   card alone cannot tell a pushed fix from a turn that changed nothing; the fix prompt (ci-fix.ts) asks it to end its
+   turn on `Pushed: <sha>`, and the backend keeps that commit on main's failure for the board, which says the run that
+   commit sets off measures it. */
+
+// A commit as git abbreviates or spells it whole, backticks allowed around it.
+const SHA = /^[`'"]*([0-9a-f]{7,40})\b/i;
+
+/** The commit a closing message says was pushed, or undefined when it names none: the last line opening with the mark
+ *  (any case, markdown around it allowed) whose first word is a commit. */
+export const pushedShaOf = (closing: string): string | undefined => {
+    const mark = CI_PUSHED_MARK.toLowerCase();
+    let found: string | undefined;
+    for (const raw of closing.split("\n")) {
+        const line = raw.replace(DECORATION, "").replace(/\*\*/g, "");
+        if (!line.toLowerCase().startsWith(mark)) {
+            continue;
+        }
+        const sha = SHA.exec(line.slice(CI_PUSHED_MARK.length).trim())?.[1];
+        if (sha !== undefined) {
+            found = sha.toLowerCase();
+        }
+    }
+    return found;
+};

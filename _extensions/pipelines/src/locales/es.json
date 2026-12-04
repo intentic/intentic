@@ -45,7 +45,7 @@
         "runNotListed": "Anterior a esta lista",
         "since": "desde {when}",
         "story": {
-            "ended": "El agente de arreglo automático se detuvo antes de arreglarlo. Ábrelo para ver por qué.",
+            "ended": "El turno del agente de arreglo automático ha terminado. El próximo fallo en {branch} lo despierta de nuevo.",
             "landed": "El arreglo está en tu espacio de trabajo. Haz commit y push: la próxima ejecución en {branch} mostrará si funcionó.",
             "needsYou": "El agente de arreglo automático te está esperando. Ábrelo para responder.",
             "proving": "El arreglo está dentro. Una nueva ejecución en {branch} lo está comprobando.",
@@ -53,13 +53,16 @@
             "reported": "El arreglo automático está desactivado, así que no se envió ningún agente. Inicia uno o arréglalo a mano.",
             "unassigned": "El arreglo automático espera a que termine la ejecución, para que su agente reciba todos los fallos a la vez. Inicia uno ahora para no esperar.",
             "waiting": "El agente de arreglo automático está en pausa hasta que vuelva su cuota.",
-            "waits": "{reason}: el agente de arreglo automático lo devolvió. Continuar le da más turnos.",
+            "waits": "{reason}: el agente de arreglo automático te espera. «Continuar arreglo» lo pone en marcha de nuevo.",
             "working": "El agente de arreglo automático está en ello. Cada nuevo fallo en {branch} va al mismo agente hasta que pase una ejecución.",
             "collecting": "Algunos trabajos de una ejecución más reciente han fallado. La corrección automática está recopilando los resultados restantes. Pulsa «Corregir ahora» para empezar antes.",
             "failedAgain": "Una ejecución más reciente en {branch} tiene trabajos fallidos. Pulsa «Corregir ahora» para iniciar otro intento.",
             "stalled": "El arreglo está subido, pero nada volverá a ejecutar {workflows} por sí solo. Su línea de abajo dice cómo medirlo. | El arreglo está subido, pero nada volverá a ejecutar {workflows} por sí solos. Cada línea de abajo dice cómo medirlo.",
             "stalledUnnamed": "El arreglo está subido, pero lo que falló no ha vuelto a pasar desde entonces. Solo su propia próxima ejecución lo resuelve.",
-            "outside": "Ningún commit arregla esto. El agente de arreglo necesita que des un paso fuera del repositorio y luego vuelvas a ejecutar lo que falló:"
+            "outside": "Ningún commit arregla esto. El agente de arreglo necesita que des un paso fuera del repositorio y luego vuelvas a ejecutar lo que falló:",
+            "retrying": "El último turno del agente de arreglo automático falló o se cortó. Vuelve a intentarlo por sí solo a las {when}.",
+            "pushed": "El agente de arreglo automático subió {sha} a {branch}. La ejecución que inicia ese push mostrará si funcionó.",
+            "provingPushed": "El agente de arreglo automático subió {sha} a {branch}, y una nueva ejecución lo está comprobando."
         },
         "title": "{branch} está fallando",
         "fixNow": "Corregir ahora",
@@ -81,7 +84,10 @@
         },
         "failingSince": "Falla desde",
         "showAll": "Mostrar todo",
-        "showLess": "Mostrar menos"
+        "showLess": "Mostrar menos",
+        "retriesAt": "Reintenta a las {when}",
+        "fixPushed": "Arreglo subido",
+        "standingBy": "En espera"
     },
     "pipelineDag": {
         "step": "Paso {n}"

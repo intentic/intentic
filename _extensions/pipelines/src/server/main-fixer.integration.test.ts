@@ -14,10 +14,11 @@ import {
     jobFailed,
     mainFailures,
     resetMainFixer,
+    RETRY_FIRST_MS,
     resumeMainFixer,
+    retryFixer,
     runFinished,
     streakFixerFor,
-    TURNS_PER_STREAK,
 } from "./main-fixer.js";
 import { mainKnown } from "./main-known.js";
 import type { FailedJob } from "./main-streak.js";
@@ -25,7 +26,8 @@ import type { Repair } from "./repair.js";
 import { repairStore } from "./repair-store.js";
 
 /* Main's CI has one fix agent: started with every job its first failed run failed, told each later run's failures as one
-   message, and handing main's failure to the owner when it can do no more. (2026-11-26) The daemon's
+   message, and owning main's failure until main passes (2026-12-04): set going again when its turn breaks off, replaced
+   when it is gone, and handing the failure to the owner only when a person stops it. (2026-11-26) The daemon's
    ci/main-fixer.integration.test.ts until main's fix agent moved into this extension: the daemon is stood in for by what
    the fixer asks of it (daemon.ts), and the record is the extension's own document. What the forge's API answers is the
    core's to read (its forge/ tests); here the forge's word arrives as the core hands it over, already read. */
@@ -104,7 +106,9 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
     const reruns: string[] = [];
     const forge: Forge = { steps: {}, passed: {}, log: "FAIL src/a.test.ts > adds", annotations: {}, runs: {}, refuseRerun: false };
     const devices = new Map<string, { readonly distro?: string; readonly fleet: CiFleet }>();
-    const settings = { autoRepair };
+    const settings = { autoRepair, pushFixes: true };
+    // Conversations that refuse words said into them, as the daemon answers one that will not take a message.
+    const refuseWords = new Set<string>();
     const project: CiMainLine = { repo: "web", host: "github", project: "acme/web", branches: ["main", "master"], named: false, concluded: [], ...line };
     const holds: string[] = [];
     const daemon: PipelinesDaemon = {
@@ -142,10 +146,14 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
             }
             return running.has(id) ? { ...card, status: "running" } : card.status === "running" ? { ...card, status: "ready" } : card;
         },
-        roster: async () => [...agents.values()],
-        archivedIds: async () => [],
+        // The live roster leaves archived conversations out; the archive lists them, as the daemon's two reads do.
+        roster: async () => [...agents.values()].filter((card) => card.archivedAt === undefined),
+        archivedIds: async () => [...agents.values()].filter((card) => card.archivedAt !== undefined).map(({ id }) => id),
         say: async (turn) => {
             const id = turn.conversationId ?? "";
+            if (turn.isolated !== true && refuseWords.has(id)) {
+                throw refusal(409, "this conversation takes no messages");
+            }
             if (turn.prompt?.includes(MAY_STOP) === true) {
                 steered.push({ conversationId: id, text: turn.prompt });
                 return { delivered: "steered" };
@@ -195,6 +203,7 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
             sentences.push(row.content);
         },
         autoRepair: async () => settings.autoRepair,
+        pushFixes: async () => settings.pushFixes,
         knownRun: () => undefined,
         hold: (label): Disposable => {
             holds.push(label);
@@ -215,7 +224,7 @@ const harness = async (autoRepair = true, line: Partial<CiMainLine> = {}) => {
         forge.steps[runId] = names.map((name, index) => ({ job: name, id: runId * 10 + index, step: "Run pnpm turbo run test", steps: ["Run pnpm turbo run test"] }));
         await runFinished(repair, run(runId, "failed", over));
     };
-    return { fake, repair, project, agents, running, started, said, steered, told, sentences, logged, reruns, forge, devices, settings, settle, failure, failRun, holds };
+    return { fake, repair, project, agents, running, started, said, steered, told, sentences, logged, reruns, forge, devices, settings, settle, failure, failRun, holds, refuseWords };
 };
 
 // Until a condition holds; the bound is a hang guard, never a measure of how long the handover takes.
@@ -287,7 +296,7 @@ test("a failed job is handed over while its run goes on, and the rest of the run
     expect(said[0]!.turn.prompt).toContain(`run 41 failed 1 job: "lint"`);
     expect(said[0]!.turn.prompt).toContain("It is the run this failure began in.");
     expect(said[0]!.turn.prompt).toContain("so this is the whole list of what it found wrong");
-    // One run is one turn of the streak's budget, however many messages it took.
+    // One run is one turn of the streak's count, however many messages it took.
     expect(await failure()).toMatchObject({ turns: 1, heard: ["41/410", "41/411"] });
 });
 
@@ -396,55 +405,102 @@ test("a failure older than main's newest pass of its workflow is not main's word
     expect(await failure()).toBeUndefined();
 });
 
-test(`past its ${TURNS_PER_STREAK} turns the failure waits for the owner, and nothing more is sent`, async () => {
-    const { running, said, told, sentences, failure, failRun } = await harness();
+test("however many runs fail, each goes to the one agent: there is no turn budget, and nothing goes back to the owner", async () => {
+    const { running, said, told, failure, failRun } = await harness();
     await failRun(41);
-    for (let runId = 42; runId <= 42 + TURNS_PER_STREAK; runId += 1) {
+    for (let runId = 42; runId <= 47; runId += 1) {
         running.delete(FIXER);
         await failRun(runId);
     }
-    expect(said).toHaveLength(TURNS_PER_STREAK - 1);
-    expect((await failure())?.decisions.at(-1)).toMatchObject({
-        kind: "spent",
-        reason: "turns",
-        conversationId: FIXER,
-        detail: `Its fix agent had its ${TURNS_PER_STREAK} turns and main still fails.`,
-    });
-    expect(told).toEqual(["ci.repair_started", "ci.repair_needs_you"]);
-    expect(sentences).toEqual([
-        "main of web started failing in run 41, at verify-core: a fix agent is on it with all of them, and every later failure goes to it.",
-        `main of web still fails and waits for you: its fix agent had its ${TURNS_PER_STREAK} turns and main still fails.`,
-    ]);
-
-    running.delete(FIXER);
-    await failRun(50);
-    expect(said).toHaveLength(TURNS_PER_STREAK - 1);
+    expect(said.map((words) => words.turn.conversationId)).toEqual(Array.from({ length: 6 }, () => FIXER));
+    expect(said.at(-1)?.turn.prompt).toContain("Every failure on main is yours until it passes, whatever commit brought it.");
+    expect(await failure()).toMatchObject({ turns: 7, decisions: [expect.objectContaining({ kind: "fix-up", conversationId: FIXER })] });
+    expect(told).toEqual(["ci.repair_started"]);
 });
 
-test("an agent that finished without changing anything hands the failure over; one that changed something already does not", async () => {
-    const { repair, running, said, told, settle, failure, failRun } = await harness();
+test("a turn that changed nothing waits for the next failure, which wakes it; a change is noted", async () => {
+    const { running, said, told, settle, failure, failRun } = await harness();
     await failRun(41);
     await settle(FIXER, { status: "idle" });
-    expect((await failure())?.decisions.at(-1)).toMatchObject({
-        kind: "spent",
-        reason: "no-change",
-        conversationId: FIXER,
-        detail: "Its fix agent finished without changing anything.",
-    });
-    expect(told).toEqual(["ci.repair_started", "ci.repair_needs_you"]);
-    await failRun(42);
-    expect(said).toEqual([]);
+    expect((await failure())?.decisions.at(-1)).toMatchObject({ kind: "fix-up", conversationId: FIXER });
+    expect((await failure())?.retryAt).toBeUndefined();
+    expect(told).toEqual(["ci.repair_started"]);
 
-    // A person's press gives it the streak back, with its turns.
-    await fixPressed(repair, run(42, "failed"), [{ runId: 42, jobId: 420 }], async () => ({ kind: "started", conversationId: FIXER, attempt: 1, continued: true }));
-    expect(await failure()).toMatchObject({ turns: 0 });
-    running.add(FIXER);
+    await failRun(42);
+    expect(said.map((words) => words.turn.conversationId)).toEqual([FIXER]);
     await settle(FIXER, { status: "landed" });
     expect((await failure())?.changed).toBe(true);
     running.delete(FIXER);
     await failRun(43);
-    expect(said).toHaveLength(1);
+    expect(said).toHaveLength(2);
+});
+
+test("a person's stop is the one hand-back: nothing more is sent until somebody presses Fix", async () => {
+    const { repair, running, said, told, sentences, settle, failure, failRun } = await harness();
+    await failRun(41);
+    await settle(FIXER, { status: "stopped" });
+    expect((await failure())?.decisions.at(-1)).toMatchObject({ kind: "spent", reason: "stopped", conversationId: FIXER, detail: "Its fix agent was stopped." });
+    expect(told).toEqual(["ci.repair_started", "ci.repair_needs_you"]);
+    expect(sentences.at(-1)).toBe("main of web still fails and waits for you: its fix agent was stopped.");
+    await failRun(42);
+    expect(said).toEqual([]);
+
+    // The press starts its turn, which ends like any other.
+    await fixPressed(repair, run(42, "failed"), [{ runId: 42, jobId: 420 }], async () => ({ kind: "started", conversationId: FIXER, attempt: 1, continued: true }));
+    expect((await failure())?.decisions.at(-1)).toMatchObject({ kind: "fix-up", detail: "A person pressed Fix: the fix agent carries on until main passes." });
+    running.add(FIXER);
     await settle(FIXER, { status: "idle" });
+    await failRun(43);
+    expect(said).toHaveLength(1);
+});
+
+test("a person who stopped the fix agent and then sets it going in its own chat gives the failure back to it", async () => {
+    const { running, said, settle, failure, failRun } = await harness();
+    await failRun(41);
+    await settle(FIXER, { status: "stopped" });
+    expect((await failure())?.decisions.at(-1)?.kind).toBe("spent");
+
+    running.add(FIXER);
+    await settle(FIXER, { status: "idle" });
+    expect((await failure())?.decisions.at(-1)).toMatchObject({ kind: "fix-up", conversationId: FIXER });
+    await failRun(42);
+    expect(said.map((words) => words.turn.conversationId)).toEqual([FIXER]);
+});
+
+test("with pushFixes on the agent is told to push its own commits to the branch; off, its work lands for the owner", async () => {
+    const pushing = await harness();
+    await pushing.failRun(41);
+    const brief = pushing.started[0]!.prompt;
+    expect(brief).toContain("YOU PUSH YOUR FIX TO main YOURSELF");
+    expect(brief).toContain("git rebase --onto origin/main <START>");
+    expect(brief).toContain("git push origin HEAD:main");
+    expect(brief).toContain("Pushed: <the full sha of the commit you pushed last>");
+    expect(brief).toContain("You own main's CI from now until it passes");
+    expect(brief).not.toContain("the owner commits and pushes your landed fix");
+    // Each later failure carries how to push too: an agent briefed before the switch was told never to.
+    pushing.running.delete(FIXER);
+    await pushing.failRun(42);
+    expect(pushing.said[0]?.turn.prompt).toContain("YOU PUSH YOUR FIX TO main YOURSELF");
+
+    resetMainFixer();
+    const landing = await harness();
+    landing.settings.pushFixes = false;
+    await landing.failRun(41);
+    expect(landing.started[0]!.prompt).not.toContain("YOU PUSH YOUR FIX");
+    expect(landing.started[0]!.prompt).toContain("the owner commits and pushes it");
+    expect(landing.started[0]!.prompt).toContain("NEVER RUN CI ON YOUR BRANCH");
+});
+
+test("the commit a turn says it pushed is kept for the board", async () => {
+    const { repair, agents, running, failure, failRun } = await harness();
+    await failRun(41);
+    running.delete(FIXER);
+    agents.set(FIXER, summary(FIXER, { status: "idle" }));
+
+    await fixerSettled(repair, { conversationId: FIXER, closing: "Fixed the parity test and pushed it.\n\nPushed: 0123abcd" });
+
+    expect(await failure()).toMatchObject({ changed: true, pushed: { sha: "0123abcd", at: expect.any(Number) } });
+    expect((await mainFailures(repair))[0]?.pushed).toEqual({ sha: "0123abcd", at: expect.any(Number) });
     expect((await failure())?.decisions.at(-1)?.kind).toBe("fix-up");
 });
 
@@ -498,53 +554,131 @@ test("a busy or refused manual start leaves the parked failures for automatic ha
     expect(said[0]?.turn.prompt).toContain('run 42 failed 1 job: "verify-core"');
 });
 
-test("an agent whose turn failed hands the failure over, and one waiting on a spent allowance is not over yet", async () => {
-    const { repair, agents, running, failure, failRun } = await harness();
+test("a turn that broke off books a retry that sets the agent going again, the wait doubling; a spent allowance's books none", async () => {
+    const { repair, agents, running, said, told, failure, failRun } = await harness();
     await failRun(41);
     running.delete(FIXER);
-    // A turn the sandbox runs again by itself reads as waiting on its card, which hands nothing back.
+    // A turn the sandbox runs again by itself reads as waiting on its card: it is not over.
     agents.set(FIXER, summary(FIXER, { status: "error", failure: "usage limit", failureCode: "rate_limit", limitResetsAt: 9_999_999_999 }));
     await fixerSettled(repair, { conversationId: FIXER });
-    expect((await failure())?.decisions.at(-1)?.kind).toBe("fix-up");
+    expect((await failure())?.retryAt).toBeUndefined();
+
+    const before = Date.now();
     agents.set(FIXER, summary(FIXER, { status: "error", failure: "the harness crashed" }));
     await fixerSettled(repair, { conversationId: FIXER });
-    expect((await failure())?.decisions.at(-1)).toMatchObject({ kind: "spent", reason: "turn-failed", detail: "Its fix agent's turn failed." });
+    const booked = await failure();
+    expect(booked).toMatchObject({ retries: 1, decisions: [expect.objectContaining({ kind: "fix-up" })] });
+    expect(booked?.retryAt).toBeGreaterThanOrEqual(before + RETRY_FIRST_MS);
+    expect((await mainFailures(repair))[0]?.retryAt).toBe(booked?.retryAt);
+    // Read again by an activation, the retry on file is armed again rather than pushed further out.
+    await fixerSettled(repair, { conversationId: FIXER });
+    expect((await failure())?.retryAt).toBe(booked?.retryAt);
+
+    await retryFixer(repair, "web", "main");
+    expect(said.map((words) => words.turn.conversationId)).toEqual([FIXER]);
+    expect(said[0]?.turn.prompt).toContain("Your last turn ended before it finished");
+    expect(said[0]?.turn.prompt).toContain("Failing on main now: CI (\"verify-core\").");
+    expect(said[0]?.turn.prompt).toContain("YOU PUSH YOUR FIX TO main YOURSELF");
+    expect((await failure())?.retryAt).toBeUndefined();
+
+    // It broke off again: the second wait is twice the first.
+    running.delete(FIXER);
+    const again = Date.now();
+    agents.set(FIXER, summary(FIXER, { status: "interrupted" }));
+    await fixerSettled(repair, { conversationId: FIXER });
+    expect((await failure())?.retries).toBe(2);
+    expect((await failure())?.retryAt).toBeGreaterThanOrEqual(again + 2 * RETRY_FIRST_MS);
+    // A clean turn wipes the slate.
+    agents.set(FIXER, summary(FIXER, { status: "idle" }));
+    await fixerSettled(repair, { conversationId: FIXER });
+    expect(await failure()).toMatchObject({ retries: 0 });
+    expect((await failure())?.retryAt).toBeUndefined();
+    expect(told).toEqual(["ci.repair_started"]);
 });
 
-// The turn's own error is the log's: the owner reads one short sentence, and the reason is a word a screen phrases itself.
-test("a failed turn hands the failure over with its reason, and the agent's own error reaches only the log", async () => {
-    const { repair, settle, sentences, logged, failure, failRun } = await harness();
+test("a retry's clock sets the agent going by itself, and a failed turn's own error reaches only the log", async () => {
+    resetMainFixer({ retryFirstMs: 20 });
+    const { repair, settle, said, sentences, failure, failRun } = await harness();
     await failRun(41);
     const error = "Sandbox memory is low: 11.1 GiB resident + 5.0 GiB swapped, against 18.0 GiB";
 
     await settle(FIXER, { status: "error", failure: error });
 
-    expect((await failure())?.decisions.at(-1)).toEqual({
-        kind: "spent",
-        reason: "turn-failed",
-        conversationId: FIXER,
-        at: expect.any(Number),
-        detail: "Its fix agent's turn failed.",
-    });
-    expect(sentences.at(-1)).toBe("main of web still fails and waits for you: its fix agent's turn failed.");
+    await until(() => said.length === 1);
+    expect(said[0]?.turn.prompt).toContain("Your last turn ended before it finished");
+    await waitFor(async () => expect((await failure())?.retryAt).toBeUndefined(), SETTLES);
     expect(JSON.stringify(await mainFailures(repair))).not.toContain("Sandbox memory");
     expect(sentences.join("\n")).not.toContain("Sandbox memory");
-    expect(logged).toContain("ci repair: the failure was handed to the owner");
+    expect(sentences.join("\n")).not.toContain("waits for you");
 });
 
-test("an archived fix agent hands the failure over as gone, in its own words", async () => {
-    const { repair, agents, failure, failRun } = await harness();
+test("an archived fix agent is replaced by a fresh attempt that takes everything failing now", async () => {
+    const { repair, agents, started, failure, failRun } = await harness();
     await failRun(41);
     agents.set(FIXER, summary(FIXER, { status: "idle", archivedAt: 2_000 }));
 
     await fixerSettled(repair, { conversationId: FIXER });
+    expect((await failure())?.retryAt).toEqual(expect.any(Number));
+    await retryFixer(repair, "web", "main");
 
-    expect((await failure())?.decisions.at(-1)).toMatchObject({
-        kind: "spent",
-        reason: "gone",
-        conversationId: FIXER,
-        detail: "Its fix agent was archived.",
-    });
+    const next = fixAttemptId(FIXER, 2);
+    expect(started.map(({ conversationId }) => conversationId)).toEqual([FIXER, next]);
+    expect(started[1]!.prompt).toContain(`The fix agent this failure had (${FIXER}) was archived, so you take it over.`);
+    expect(started[1]!.prompt).toContain("- CI / verify-core (run 41, commit sha41)");
+    expect(await failure()).toMatchObject({ retries: 0, decisions: expect.arrayContaining([expect.objectContaining({ kind: "fix-up", conversationId: next })]) });
+    expect((await failure())?.retryAt).toBeUndefined();
+});
+
+test("an agent that refuses the newest failure is set aside, and a fresh attempt takes the run", async () => {
+    const { running, started, said, refuseWords, failure, failRun } = await harness();
+    await failRun(41);
+    running.delete(FIXER);
+    refuseWords.add(FIXER);
+
+    await failRun(42);
+
+    const next = fixAttemptId(FIXER, 2);
+    expect(said).toEqual([]);
+    expect(started.map(({ conversationId }) => conversationId)).toEqual([FIXER, next]);
+    expect(started[1]!.prompt).toContain(`The fix agent this failure had (${FIXER}) would not take the newest failure, so you take it over.`);
+    expect((await failure())?.heard).toEqual(["41/410", "42/420"]);
+});
+
+// The update of 2026-12-04: a failure its agent handed back for spent turns sat until somebody pressed Continue, while
+// later failures reached nobody. Picked up at activation, it reaches the agent with everything failing now.
+test("a hand-back kept from before is nobody's wait: the board reads its agent, and the activation sets it going again", async () => {
+    const { repair, agents, said, failure } = await harness();
+    agents.set(FIXER, summary(FIXER, { status: "idle" }));
+    const lately = Date.now() - 60_000;
+    await repair.store.failure("web", "main", () => ({
+        since: 1,
+        findings: [{ id: "c", source: "CI", text: "verify-core", runId: 50, errors: ["(fail) adds"] }],
+        decisions: [
+            { kind: "fix-up", conversationId: FIXER, at: 2 },
+            { kind: "spent", reason: "turns", conversationId: FIXER, at: 3, detail: "Its fix agent had its 3 turns and main still fails." },
+        ],
+        firstRunId: 41,
+        runId: 50,
+        count: 9,
+        workflows: { CI: 50 },
+        spans: { CI: { since: lately, failedAt: lately } },
+        heard: ["50/500"],
+        turns: 3,
+        changed: true,
+    }));
+    expect((await mainFailures(repair))[0]?.decision).toMatchObject({ kind: "fix-up", conversationId: FIXER });
+
+    await resumeMainFixer(repair);
+
+    await until(() => said.length === 1);
+    expect(said[0]?.turn.conversationId).toBe(FIXER);
+    expect(said[0]?.turn.prompt).toContain("it is yours again");
+    expect(said[0]?.turn.prompt).toContain("    (fail) adds");
+    await waitFor(
+        async () => expect((await failure())?.decisions.at(-1)).toMatchObject({ kind: "fix-up", detail: "Picked up again: the fix agent owns main's failure until it passes." }),
+        SETTLES,
+    );
+    expect((await failure())?.retryAt).toBeUndefined();
 });
 
 test("with repairs switched off, a failing main is only reported", async () => {

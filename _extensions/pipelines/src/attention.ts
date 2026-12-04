@@ -39,7 +39,8 @@ export interface Owed {
 
 export interface CiAttention {
     readonly owed: readonly Owed[];
-    // Breakages that need nobody right now: a fix agent working or waiting, auto-fix about to start, a run measuring.
+    // Breakages that need nobody right now: a fix agent working or waiting, main's fix agent between its turns, auto-fix
+    // about to start, a run measuring.
     readonly handled: number;
 }
 
@@ -72,16 +73,21 @@ const STORY_OWES = {
     proving: `handled`,
     collecting: `handled`,
     waiting: `handled`,
+    // Main's fix agent owns the failure until the branch passes (since 2026-12-04): between its turns it goes again by
+    // itself after a failed one, waits for the run its own push sets off, or waits for the next failure, which wakes it.
+    retrying: `handled`,
+    pushed: `handled`,
+    ended: `handled`,
     // Auto-fix hands the run over once it finishes: somebody is about to be on it.
     unassigned: `handled`,
-    // Later failures go to the same agent by themselves while it has turns.
+    // Later failures go to the same agent by themselves.
     "failed-again": `handled`,
     needsYou: `answer`,
     ready: `review`,
     landed: `push`,
     stalled: `stalled`,
     outside: `outside`,
-    ended: `handed-back`,
+    // A person stopped the agent (an older daemon also handed it back by itself): it waits for them.
     waits: `handed-back`,
     reported: `unowned`,
 } as const satisfies Readonly<Record<MainFailureStory, OwedKind | `handled`>>;

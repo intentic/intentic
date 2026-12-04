@@ -1,6 +1,5 @@
 import type { CiFailure, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
-import { runningOf } from "./agent-state.js";
-import { fixerOf, isMainsOwn, type WorkflowSpan } from "./main-streak.js";
+import { fixerOf, isMainsOwn, runningOf, type WorkflowSpan } from "./main-streak.js";
 import { opt } from "./opt.js";
 import { type CiProject, orElse, type Repair, tell } from "./repair.js";
 

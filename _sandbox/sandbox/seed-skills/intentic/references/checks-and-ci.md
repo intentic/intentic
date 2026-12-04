@@ -9,8 +9,10 @@ You decide when the work is done: nothing sends you back, and no check holds a l
   as one more prompt): fix what is yours, or say why not. Never after a run that failed or was stopped.
 - After the land only a dependency install runs, when the land moved a manifest.
 - CI checks what the owner commits and pushes, and when main's CI fails one fix agent (the `ci-fix-<repo>-<run>`
-  conversation) is sent every failure until it passes, while **Repair main when its CI fails** (Sandbox ▸ Agent ▸
-  Finishing) is on. The **Pipelines** view shows it (`editor.md`). A job the CI runners failed rather than the code (a
+  conversation) owns it until main passes, while the Pipelines extension's **Repair main's CI** setting is on: it is
+  sent every failure, whatever commit brought it, with no turn limit, is set going again when a turn fails, and hands
+  the failure back only when a person stops it. With **Push main's fixes** on (the default) it pushes its own fixes to
+  main itself. The **Pipelines** view shows it (`editor.md`). A job the CI runners failed rather than the code (a
   self-hosted runner that lost its connection or was shut down, no runner taking the job, a runner-owned step, a full
   disk) starts no agent: a run only they failed has its failed jobs re-run once and the owner is told which runner, on
   which machine, did what; failing on the runners again is left to the owner. A job past its time limit with no step of

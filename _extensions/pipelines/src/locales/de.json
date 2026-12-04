@@ -45,7 +45,7 @@
         "runNotListed": "Älter als diese Liste",
         "since": "seit {when}",
         "story": {
-            "ended": "Der Auto-Reparatur-Agent hat aufgehört, bevor er es behoben hat. Öffnen Sie ihn, um zu sehen, warum.",
+            "ended": "Die Runde des Auto-Reparatur-Agenten ist vorbei. Der nächste Fehler auf {branch} weckt ihn wieder.",
             "landed": "Die Lösung ist in Ihrem Arbeitsbereich. Committen und pushen Sie sie: Der nächste Lauf auf {branch} zeigt, ob sie wirkt.",
             "needsYou": "Der Auto-Reparatur-Agent wartet auf Sie. Öffnen Sie ihn, um zu antworten.",
             "proving": "Die Lösung ist drin. Ein neuer Lauf auf {branch} prüft sie gerade.",
@@ -53,13 +53,16 @@
             "reported": "Die Auto-Reparatur ist aus, daher wurde kein Agent geschickt. Starten Sie einen oder reparieren Sie es von Hand.",
             "unassigned": "Die Auto-Reparatur wartet, bis der Lauf fertig ist, damit ihr Agent alle Fehler auf einmal bekommt. Starten Sie jetzt einen, um nicht zu warten.",
             "waiting": "Der Auto-Reparatur-Agent pausiert, bis sein Kontingent zurück ist.",
-            "waits": "{reason}: Der Auto-Reparatur-Agent hat das zurückgegeben. Fortsetzen gibt ihm weitere Runden.",
+            "waits": "{reason}: Der Auto-Reparatur-Agent wartet auf Sie. „Reparatur fortsetzen“ setzt ihn wieder in Gang.",
             "working": "Der Auto-Reparatur-Agent ist dran. Jeder neue Fehler auf {branch} geht an denselben Agenten, bis ein Lauf grün ist.",
             "collecting": "Einige Jobs eines neueren Laufs sind fehlgeschlagen. Die automatische Fehlerbehebung sammelt die übrigen Ergebnisse. Wähle „Jetzt beheben“, um früher zu beginnen.",
             "failedAgain": "Ein neuerer Lauf auf {branch} hat fehlgeschlagene Jobs. Wähle „Jetzt beheben“, um einen weiteren Versuch zu starten.",
             "stalled": "Der Fix ist gepusht, aber nichts wird {workflows} von selbst erneut ausführen. Seine Zeile unten sagt, wie er sich messen lässt. | Der Fix ist gepusht, aber nichts wird {workflows} von selbst erneut ausführen. Jede Zeile unten sagt, wie er sich messen lässt.",
             "stalledUnnamed": "Der Fix ist gepusht, aber was fehlgeschlagen ist, hat seitdem nicht wieder bestanden. Erst sein eigener nächster Lauf hebt das auf.",
-            "outside": "Kein Commit behebt das. Der Fix-Agent braucht Sie für einen Schritt außerhalb des Repositorys; starten Sie danach neu, was fehlgeschlagen ist:"
+            "outside": "Kein Commit behebt das. Der Fix-Agent braucht Sie für einen Schritt außerhalb des Repositorys; starten Sie danach neu, was fehlgeschlagen ist:",
+            "retrying": "Die letzte Runde des Auto-Reparatur-Agenten ist fehlgeschlagen oder wurde abgebrochen. Er macht um {when} von selbst weiter.",
+            "pushed": "Der Auto-Reparatur-Agent hat {sha} auf {branch} gepusht. Der Lauf, den dieser Push startet, zeigt, ob es wirkt.",
+            "provingPushed": "Der Auto-Reparatur-Agent hat {sha} auf {branch} gepusht, und ein neuer Lauf prüft es gerade."
         },
         "title": "{branch} schlägt fehl",
         "fixNow": "Jetzt beheben",
@@ -81,7 +84,10 @@
         },
         "failingSince": "Fehlgeschlagen seit",
         "showAll": "Alles zeigen",
-        "showLess": "Weniger zeigen"
+        "showLess": "Weniger zeigen",
+        "retriesAt": "Neuer Versuch um {when}",
+        "fixPushed": "Fix gepusht",
+        "standingBy": "In Bereitschaft"
     },
     "pipelineDag": {
         "step": "Schritt {n}"

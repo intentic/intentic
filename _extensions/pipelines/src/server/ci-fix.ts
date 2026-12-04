@@ -1,7 +1,7 @@
 import { errorMessage } from "@intentic/base/errors";
 import type { ExtensionCaller } from "@intentic/extension-api";
 import { ciFixBase, ciFixTitle } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { CI_OWNER_STEP_MARK, type CiFailedStep, isCiInfraStep, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
+import { CI_OWNER_STEP_MARK, CI_PUSHED_MARK, type CiFailedStep, isCiInfraStep, type PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import type { AgentRun } from "./daemon.js";
 import { digestOf, excerptOf } from "./failure-digest.js";
 import { extensionFixAttemptDeps, type FixAttemptOutcome, startFixAttempt } from "./fix-attempts.js";
@@ -151,6 +151,9 @@ export interface CiFixRequest {
     readonly resume?: Parameters<typeof startFixAttempt>[1]["resume"];
     // Said first in the opening prompt, when whoever started it knows something the logs do not.
     readonly preface?: string;
+    // The main-line branch the agent pushes its fix to itself (the `pushFixes` setting), instead of leaving it on its
+    // branch for the owner to land, commit and push. Absent: it goes through review.
+    readonly pushTo?: string | undefined;
 }
 
 // How the forge's API is reached from here. The token variable holds a placeholder that only the credential gateway
@@ -161,14 +164,39 @@ const gatewayNote = (provider: keyof typeof GATEWAY_VARIABLES): string =>
     `Send every API request to the credential gateway's address in \`$${GATEWAY_VARIABLES[provider]}_<CONNECTION>\` (\`env | grep ^${GATEWAY_VARIABLES[provider]}_\` lists them; for a connection named github: \`curl -s -H "Authorization: Bearer $GITHUB_TOKEN_GITHUB" "$GITHUB_API_URL_GITHUB/repos/<owner>/<repo>/actions/runs/<id>/jobs"\`), never to the forge's own host: the token variable holds a placeholder the gateway swaps for the real token, and sent anywhere else it answers 401 Bad credentials.`;
 
 // What no commit fixes (owner-steps.ts): a refusal that names a dashboard, a secret or an account. Said to every attempt,
-// fresh or continued, since a "fix it and commit" ask is what made three agents land a docs line as a store's fix.
-const OUTSIDE_THE_REPO = `IF THE CAUSE IS OUTSIDE THIS REPOSITORY (a field in a store's or vendor's dashboard, a secret's value, an account or billing setting, a service that is down), no commit fixes it, so make none for its sake: a change landed as "the fix" tells the Pipelines board the failure is handled when it is not. Confirm the cause from the logs or the API, change the repository only where that genuinely helps too, then begin your final message with one line \`${CI_OWNER_STEP_MARK} <exactly what the owner has to do, and where>\`, and say how to re-run the failed run afterwards. The board shows that line on the failed run and offers Re-run.`;
+// fresh or continued, since a "fix it and commit" ask is what made three agents land a docs line as a store's fix. A step
+// on one of the owner's own computers is the agent's to take where its tools reach it: a fix agent once handed the owner
+// "on omen, run windows-runner-prune.ps1 -Install" and main sat failing for twelve hours on it (2026-12-04).
+const OUTSIDE_THE_REPO = `IF THE CAUSE IS OUTSIDE THIS REPOSITORY, no commit fixes it, so make none for its sake: a change landed as "the fix" tells the Pipelines board the failure is handled when it is not. Confirm the cause from the logs or the API. What your tools reach is yours to do, not the owner's: a CI runner, a scheduled task or Docker on one of the owner's connected computers (the devices tools: run the command there yourself), a job to re-run once the cause is gone (the API). Only what nothing here reaches (a field in a store's or vendor's dashboard, a secret's value, an account or billing setting, a service that is down) is the owner's: change the repository only where that genuinely helps too, then begin your final message with one line \`${CI_OWNER_STEP_MARK} <exactly what the owner has to do, and where>\`, and say how to re-run the failed run afterwards. The board shows that line on the failed run and offers Re-run.`;
 
 // The main line's next run is the fix's proof. Told to verify by "dispatching the workflow on your own branch", fix agents
 // pushed agent/fix-* and dispatched the whole push pipeline there: a branch dispatch has no base, so every package ran,
 // nothing it proved could release, and the owner's push ran it all again (2026-11-25). The owner chose no branch runs at
 // all: a scheduled tier's fix is proved by its next run on the main line.
 const BRANCH_RUNS = `NEVER RUN CI ON YOUR BRANCH. Do not push your branch and do not dispatch any workflow on it: the owner commits and pushes your landed fix, and the main line's next run is its proof and the only run that can release. A branch run repeats that work with nothing to show for it. For a job you cannot run here, make the change from the logs and the failure's evidence, then end your turn. Say plainly in your summary what you verified here and what only the main line's next run will show (for a scheduled or nightly job, its next run on the main line).`;
+
+// A main-line fix agent pushes its own fix (2026-12-04, the `pushFixes` setting): the owner asked for one agent that owns
+// main's CI from the first failure to the next pass, pushing as it goes, instead of fixes that waited on the owner's
+// land, commit and push while every failed run on a busy main spent one of three turns. Its checkout is the workspace's main
+// tree at the turn's start, which may hold the owner's commits nobody pushed yet: it pushes its own commits alone, rebased
+// onto the remote's branch, and leaves its branch empty after, since the remote is where its work landed and the main
+// tree follows the remote by itself (the sandbox's followOrigin).
+export const pushNote = (repo: string, branch: string): string =>
+    [
+        `YOU PUSH YOUR FIX TO ${branch} YOURSELF. The owner turned this on (the Pipelines "Push main's fixes" setting), so commit and push without asking. Work in the repository "${repo}"'s own checkout, and push only your own commits, never anyone else's: your checkout is the workspace's main tree as it stood when your turn began, which may hold commits nobody has pushed yet.`,
+        `1. As your turn begins, before you commit anything: run \`git rev-parse HEAD\` and note the commit it prints as START (each shell call starts afresh, so keep the sha itself, not a variable), then \`git fetch origin ${branch}\` and read \`git log --oneline HEAD..origin/${branch}\`: what ${branch} already has that your checkout lacks (a push since, your own earlier fix among them), so you do not fix what is fixed.`,
+        `2. Commit your fix, with a conventional commit message; a commit the sandbox made on your branch meanwhile (\`Agent: …\`) is squashed into yours.`,
+        `3. \`git fetch origin ${branch} && git rebase --onto origin/${branch} <START>\`: your commits alone, on top of ${branch} as the remote has it. Resolve any conflict, and run the failing package's checks again if the rebase changed files you touched.`,
+        `4. \`git push origin HEAD:${branch}\`. Refused because ${branch} moved meanwhile: step 3 again, then push. Never force-push, and never push any other branch.`,
+        `5. Once the push went through: \`git reset --hard <START>\`, so nothing is left on your branch to land (the workspace's main tree takes your commit from the remote within minutes), and end your final message with one line \`${CI_PUSHED_MARK} <the full sha of the commit you pushed last>\`.`,
+        `The run your push sets off measures it: do not wait on it or watch it, end your turn. Every later failure on ${branch} is sent to you, and its next pass ends the failure. A failing workflow that a push does not run (a nightly, a scheduled job): after pushing, dispatch it on ${branch} through the API (\`POST /repos/<owner>/<repo>/actions/workflows/<file>/dispatches\` with \`{"ref":"${branch}"}\`), so its run measures your fix now rather than tomorrow. Never run CI on your own branch.`,
+    ].join("\n");
+
+// How the fix reaches the main line: pushed by the agent itself, or landed for the owner's review and push.
+const deliveryOf = (request: CiFixRequest): readonly string[] =>
+    request.pushTo === undefined
+        ? [BRANCH_RUNS]
+        : [pushNote(request.project.repo, request.pushTo)];
 
 const promptOf = (request: CiFixRequest, where: string): string =>
     [
@@ -177,10 +205,10 @@ const promptOf = (request: CiFixRequest, where: string): string =>
         ...(request.evidence.failedJobs.length > 0 ? [`Failed jobs: ${request.evidence.failedJobs.join(", ")}.`] : []),
         `What failed is below, read out of the failed jobs' logs: how failed tasks ended (an exit code that is a signal's, a heap that ran out, a memory ceiling's kill, a timeout), every error once with every job that printed it (one cause often fails several jobs), then each failed step's last lines with the passing tests left out. Read it first; it is usually enough to name each cause. Fix every cause in it, not only the first. Each job's whole log is kept on this machine at the path its \`whole log:\` line names: search that file (\`rg -n 'heap|Killed|exit code|\\(fail\\)' <path>\`) before re-running anything to find out why a task failed.`,
         `REPRODUCE LOCALLY ONLY IF THIS SANDBOX CAN, AND ONLY WHAT FAILED. Re-run the failing job's own step for the package it names (that package's tests or typecheck, the failing test files alone), never the whole repository's suite: this sandbox is shared with other conversations, and a repository-wide run takes the memory they need. Jobs that need Docker, a fresh CI image, a desktop runner, a GPU, Windows or Xcode DO NOT: this sandbox has none of them, and an hour spent standing one up is an hour that ends in a guess anyway.`,
-        BRANCH_RUNS,
+        ...deliveryOf(request),
         `NO \`gh\` OR \`glab\` IS INSTALLED IN THIS SANDBOX — the ${request.project.host} REST API is how you reach a run, and the \`${request.project.host}\` skill carries the connected token and the curl form for it. ${gatewayNote(request.project.host)}`,
         OUTSIDE_THE_REPO,
-        `You are in an isolated worktree: commit your fix and it goes through review.`,
+        ...(request.pushTo === undefined ? [`You are in an isolated worktree: commit your fix and it goes through review.`] : []),
         ...(request.evidence.logs !== "" ? [`--- what failed ---\n${request.evidence.logs}`] : []),
     ].join("\n\n");
 
@@ -224,7 +252,10 @@ export const startCiFix = async (repair: Repair, request: CiFixRequest): Promise
     // A continued attempt also receives this press's evidence: newer failures may never have reached its earlier turn.
     const nudge = [
         `The CI failure on "${project.repo}" ${where} is still open, and this conversation is the attempt at it. Your earlier turn ended without landing a fix.`,
-        `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports. You are in an isolated worktree: commit your fix and it goes through review.`,
+        request.pushTo === undefined
+            ? `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports. You are in an isolated worktree: commit your fix and it goes through review.`
+            : `Carry on from where you left off, using the current failed job evidence below alongside the earlier conversation. Fix every cause it reports, and push your fix to ${request.pushTo} as below.`,
+        ...(request.pushTo === undefined ? [] : [pushNote(project.repo, request.pushTo)]),
         OUTSIDE_THE_REPO,
         ...(request.evidence.failedJobs.length > 0 ? [`Failed jobs: ${request.evidence.failedJobs.join(", ")}.`] : []),
         ...(request.evidence.logs !== "" ? [`--- what failed ---\n${request.evidence.logs}`] : []),

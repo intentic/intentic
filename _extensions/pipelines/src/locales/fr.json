@@ -45,7 +45,7 @@
         "runNotListed": "Antérieure à cette liste",
         "since": "depuis {when}",
         "story": {
-            "ended": "L'agent de correction auto s'est arrêté avant de corriger. Ouvrez-le pour voir pourquoi.",
+            "ended": "Le tour de l'agent de correction auto est terminé. Le prochain échec sur {branch} le réveille.",
             "landed": "La correction est dans votre espace de travail. Committez et poussez-la : la prochaine exécution sur {branch} dira si elle marche.",
             "needsYou": "L'agent de correction auto vous attend. Ouvrez-le pour répondre.",
             "proving": "La correction est intégrée. Une nouvelle exécution sur {branch} la vérifie en ce moment.",
@@ -53,13 +53,16 @@
             "reported": "La correction auto est désactivée, donc aucun agent n'a été envoyé. Lancez-en un ou corrigez à la main.",
             "unassigned": "La correction auto attend la fin de l'exécution, pour que son agent reçoive tous les échecs d'un coup. Lancez-en un maintenant pour ne pas attendre.",
             "waiting": "L'agent de correction auto est en pause jusqu'au retour de son quota.",
-            "waits": "{reason} : l'agent de correction auto l'a rendu. Continuer lui redonne des tours.",
+            "waits": "{reason} : l'agent de correction auto vous attend. « Continuer la correction » le relance.",
             "working": "L'agent de correction auto s'en occupe. Chaque nouvel échec sur {branch} va au même agent jusqu'à ce qu'une exécution réussisse.",
             "collecting": "Certaines tâches d’une exécution plus récente ont échoué. La correction automatique rassemble les résultats restants. Cliquez sur « Corriger maintenant » pour commencer plus tôt.",
             "failedAgain": "Une exécution plus récente sur {branch} comporte des tâches en échec. Cliquez sur « Corriger maintenant » pour lancer une nouvelle tentative.",
             "stalled": "Le correctif est poussé, mais rien ne relancera {workflows} de lui-même. Sa ligne ci-dessous dit comment le mesurer. | Le correctif est poussé, mais rien ne relancera {workflows} d'eux-mêmes. Chaque ligne ci-dessous dit comment le mesurer.",
             "stalledUnnamed": "Le correctif est poussé, mais ce qui a échoué n'est pas repassé depuis. Seule sa propre prochaine exécution lève l'alerte.",
-            "outside": "Aucun commit ne corrige cela. L'agent de correction a besoin d'une étape de votre part hors du dépôt ; relancez ensuite ce qui a échoué :"
+            "outside": "Aucun commit ne corrige cela. L'agent de correction a besoin d'une étape de votre part hors du dépôt ; relancez ensuite ce qui a échoué :",
+            "retrying": "Le dernier tour de l'agent de correction auto a échoué ou a été interrompu. Il repart de lui-même à {when}.",
+            "pushed": "L'agent de correction auto a poussé {sha} sur {branch}. L'exécution que ce push lance dira si cela marche.",
+            "provingPushed": "L'agent de correction auto a poussé {sha} sur {branch}, et une nouvelle exécution le vérifie en ce moment."
         },
         "title": "{branch} échoue",
         "fixNow": "Corriger maintenant",
@@ -81,7 +84,10 @@
         },
         "failingSince": "En échec depuis",
         "showAll": "Tout afficher",
-        "showLess": "Afficher moins"
+        "showLess": "Afficher moins",
+        "retriesAt": "Nouvel essai à {when}",
+        "fixPushed": "Correctif poussé",
+        "standingBy": "En veille"
     },
     "pipelineDag": {
         "step": "Étape {n}"

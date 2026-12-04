@@ -9,7 +9,6 @@ import {
     appLink,
     Button,
     ConfirmDialog,
-    fixStanceLook,
     formatClock,
     formatDate,
     formatDayMonthTime,
@@ -26,6 +25,7 @@ import {
 } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, onUpdated, ref, watch } from "vue";
 import { host } from "../host";
+import { fixerPillOf } from "./fixerPill";
 import {
     dispatchKey,
     type FailingWorkflow,
@@ -75,6 +75,10 @@ const emit = defineEmits<{
 const api = host();
 
 const failure = computed(() => props.view.failure);
+// A wall-clock minute, with its day once it is not today's: "10:20", "Sep 24, 09:10".
+const when = (at: number): string => (formatDate(at) === formatDate(Date.now()) ? formatClock(at) : formatDayMonthTime(at));
+// The commit the fix agent pushed, as short as the forge spells it.
+const pushedSha = computed(() => failure.value.pushed?.sha.slice(0, 7) ?? ``);
 const jobs = computed(() => jobsAtAGlance(failure.value.jobs));
 // A job that ran out of time says so: the forge calls it cancelled, and the reader would otherwise look for a test.
 const jobsLineOf = (names: readonly string[], timedOut: readonly string[] = []): string => {
@@ -122,7 +126,13 @@ const STORY = {
     needsYou: () => t(`mainFailure.story.needsYou`),
     ready: () => t(`mainFailure.story.ready`),
     landed: () => t(`mainFailure.story.landed`, { branch: failure.value.branch }),
-    proving: () => t(`mainFailure.story.proving`, { branch: failure.value.branch }),
+    // A fix the agent pushed itself says which commit, and never "commit and push it".
+    proving: () =>
+        failure.value.pushed === undefined
+            ? t(`mainFailure.story.proving`, { branch: failure.value.branch })
+            : t(`mainFailure.story.provingPushed`, { sha: pushedSha.value, branch: failure.value.branch }),
+    pushed: () => t(`mainFailure.story.pushed`, { sha: pushedSha.value, branch: failure.value.branch }),
+    retrying: () => t(`mainFailure.story.retrying`, { when: when(failure.value.retryAt ?? Date.now()) }),
     collecting: () => t(`mainFailure.story.collecting`),
     "failed-again": () => t(`mainFailure.story.failedAgain`, { branch: failure.value.branch }),
     stalled: () =>
@@ -130,7 +140,7 @@ const STORY = {
             ? t(`mainFailure.story.stalledUnnamed`)
             : t(`mainFailure.story.stalled`, { workflows: stalledNames.value.join(`, `), count: stalledNames.value.length }, stalledNames.value.length),
     waiting: () => t(`mainFailure.story.waiting`),
-    ended: () => t(`mainFailure.story.ended`),
+    ended: () => t(`mainFailure.story.ended`, { branch: failure.value.branch }),
     waits: () => t(`mainFailure.story.waits`, { reason: handBack.value }),
     reported: () => t(`mainFailure.story.reported`),
     unassigned: () => t(`mainFailure.story.unassigned`),
@@ -147,27 +157,11 @@ const attempts = computed(() => {
     const count = failure.value.attempts ?? 0;
     return count > 1 ? t(`mainFailure.attempt`, { count }) : undefined;
 });
-// Who has it, as one pill: the agent's live stance while it works (the run rows' own look), "Needs you" once it is
-// handed back, and the way into the agent whenever there is one. Undefined before anybody is on it.
-const pill = computed<(ReturnType<typeof fixStanceLook> & { label: string; link: boolean }) | undefined>(() => {
-    const view = props.view;
-    if (view.state === `failed-again`) {
-        return { ...fixStanceLook(`ended`), label: t(`mainFailure.newFailures`), link: fixerLink.value !== undefined };
-    }
-    if (view.state === `fixing`) {
-        const look = fixStanceLook(view.stance?.kind ?? `working`);
-        return { label: view.stance?.label ?? t(`mainFailure.fixAgent`), ...look, link: fixerLink.value !== undefined };
-    }
-    if (view.state === `waits` || view.state === `reported`) {
-        const look = fixStanceLook(`ended`);
-        const label = view.state === `waits` ? t(`mainFailure.needsYou`) : t(`mainFailure.repairsOff`);
-        return { label, ...look, link: view.state === `waits` && fixerLink.value !== undefined };
-    }
-    return undefined;
-});
+// Who has it, as one pill (fixerPill.ts), and the way into the agent whenever there is one.
+const pill = computed(() => fixerPillOf(props.view, storyKind.value, fixerLink.value !== undefined, when));
 
 // The one press the block offers (offersFix), on the newest failed run it names. Nothing to press while the agent
-// works, or when the board no longer lists that run. Continue when there is an agent to give its turns back to.
+// owns the failure, or when the board no longer lists that run. Continue when there is an agent to set going again.
 const continues = computed(() => props.view.state === `waits` && fixerId.value !== undefined);
 const press = computed<{ label: string; primary: boolean } | undefined>(() => {
     if (!offersFix(props.view)) {
@@ -176,7 +170,7 @@ const press = computed<{ label: string; primary: boolean } | undefined>(() => {
     if (props.view.state === `failed-again`) {
         return { label: t(`mainFailure.fixNow`), primary: true };
     }
-    // Over a step outside the repository, more turns are the alternative, not the move: the step is.
+    // Over a step outside the repository, carrying on is the alternative, not the move: the step is.
     if (continues.value) {
         return { label: t(`mainFailure.continueFix`), primary: props.view.ownerStep === undefined };
     }
@@ -185,7 +179,7 @@ const press = computed<{ label: string; primary: boolean } | undefined>(() => {
 });
 
 // The agent the caret's panel is about when the press continues one, so its bar ends in Continue / Start over, as the
-// run row's did before the block took the press over. Continuable: the daemon gives that agent its turns back.
+// run row's did before the block took the press over. Continuable: the backend sets that agent going again.
 const attemptOnOffer = computed<AgentRunAttempt | undefined>(() => {
     const fixer = props.view.fixer;
     if (!continues.value || fixer === undefined) {
@@ -221,7 +215,6 @@ const pressFix = (): void => {
 // The wall-clock minute it started failing, with its day once it is not today's: "10:20", "Sep 24, 09:10". The
 // longest-failing workflow's own start, not when the failure first opened (failingSince).
 const sinceAt = computed(() => failingSince(failure.value));
-const when = (at: number): string => (formatDate(at) === formatDate(Date.now()) ? formatClock(at) : formatDayMonthTime(at));
 const since = computed(() => when(sinceAt.value));
 // A workflow's own start, in its run's tip: the header already says the longest-failing one's, and a second date on every
 // row was the same date twice in the common case.

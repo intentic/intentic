@@ -10,19 +10,18 @@ import {
     type CiMainFailure,
     isPipelineInFlight,
     type MainFailureDecision,
-    type MainFailureHandBack,
     type PipelineRun,
 } from "@intentic/sandbox-contract/schemas/ci";
+import type { FixResume } from "@intentic/sandbox-contract/state/fix-attempt-plan";
 import { fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { z } from "zod";
-import { runningOf } from "./agent-state.js";
 import { knownConversationIds, PIPELINE_FIX, startCiFix } from "./ci-fix.js";
 import type { AgentRun } from "./daemon.js";
 import { digestOf, type JobExcerpt } from "./failure-digest.js";
 import type { FixAttemptOutcome } from "./fix-attempts.js";
 import { keepJobLog } from "./job-logs.js";
 import { setDown, timedApart } from "./main-ends.js";
-import { fleetOf, isFleetJob, judgedFleet, leftOut, releaseAmbiguous, rerunFleet, resetMainFleet } from "./main-fleet.js";
+import { isFleetJob, judgedFleet, releaseAmbiguous, rerunFleet, resetMainFleet } from "./main-fleet.js";
 import {
     excerptOfJob,
     type FailedJob,
@@ -31,6 +30,8 @@ import {
     heardOf,
     isMainsOwn,
     mainFailureOf,
+    runningOf,
+    waitsForOwner,
     withFixPressed,
     withHeard,
     withJob,
@@ -41,21 +42,40 @@ import {
     workflowOf,
 } from "./main-streak.js";
 import { opt } from "./opt.js";
+import { pushedShaOf } from "./owner-steps.js";
+import {
+    ASK_MAIN,
+    failingNow,
+    findingsDigest,
+    followUp,
+    type HandOverReason,
+    openingPreface,
+    owns,
+    type Parked,
+    type Replaced,
+    replacedWords,
+    resumeWords,
+} from "./main-words.js";
 import { type CiProject, isMainLine, orElse, projectOf, type Repair, tell } from "./repair.js";
 
 /* One persisted fix conversation per default-branch failure streak; hand a run's failed jobs over HANDOVER_DELAY_MS after the first
  * of them, or when the run finishes, whichever is sooner, and any that fail later in it as they come.
  * Send later failures to the same conversation; end the streak after every affected workflow has a later passing run.
- * Limited turns, no change, failure, stop or archive hand control to the owner. Exclude fleet failures and re-run an all-fleet-failure
+ * The agent owns the failure until then (2026-12-04): no turn budget, and only a person's stop hands it back. A turn that
+ * changed nothing waits for the next news; one that failed or was cut off is set going again after a doubling wait
+ * (RETRY_FIRST_MS..RETRY_MAX_MS); an agent gone, archived or refusing words is replaced by a fresh attempt. With
+ * `pushFixes` on it pushes its own fixes to the branch (ci-fix.ts pushNote). Exclude fleet failures and re-run an all-fleet-failure
  * run's failed jobs once, starting nobody, and a job that only might be the fleet's first too (main-fleet.ts).
  * Persist in this extension's record (repair-store.ts) across restarts. With autoRepair off, report failures without starting
  * repairs. (2026-11-26) The daemon's ci/main-fixer.ts until it moved into the pipelines extension: it hears CI on its event
  * stream (`api.events.onCi`: a run that finished, a job that failed with what the forge said of it), reads the forge through
  * the core's routes, and starts and tells its fix agent through POST /agent. */
 
-// Turns the sandbox starts for the fix agent in one streak; words said into its live turn are none. A run costs one at
-// most, however many of its failures are sent apart, so this is three runs' worth.
-export const TURNS_PER_STREAK = 3;
+// The wait before a fix agent whose turn failed or was cut off is set going again, doubling with each such turn in a row
+// up to the cap. Until 2026-12-04 such a turn handed the failure to the owner, as did a third turn: on a main that failed
+// 129 runs in 14 days it was handed back about twenty times, each time sitting until somebody pressed Continue.
+export const RETRY_FIRST_MS = 2 * 60_000;
+const RETRY_MAX_MS = 60 * 60_000;
 // How long a failed job waits before it is handed over, so the jobs one cause fails at the same moment go as one message
 // (preflight and quick on one finding, the jobs one broken install fails). It used to wait for the whole run, up to 45
 // minutes: across 35 red stretches of main (2026-10-23..11-05) that held the agent back a median 14 minutes after the
@@ -65,11 +85,6 @@ export const HANDOVER_DELAY_MS = 90_000;
 // What became of one failed job: somebody's (sent, recorded, or not main's), or the fleet's.
 type Verdict = "code" | "fleet" | "skipped";
 
-// One failed job parked for its run's handover, with what is kept of its log.
-interface Parked {
-    readonly job: FailedJob;
-    readonly excerpt: JobExcerpt;
-}
 
 // A run's failed jobs heard and not yet handed over, by job id, the clock that hands them over if the run goes on, and the
 // work held meanwhile, so an update waits for the handover rather than lose it (`api.work.hold`).
@@ -79,8 +94,6 @@ interface Batch {
     readonly held: Disposable;
 }
 
-// Why a run's failures are handed over now: the run finished, or it is still going and these are what failed so far.
-type HandOverReason = "finished" | "early";
 
 // What only this process holds: a lock per branch, so one branch's news is decided in the order it arrived, and each
 // run's failed jobs not yet handed over (the fleet's are main-fleet.ts's).
@@ -89,12 +102,14 @@ type HandOverReason = "finished" | "early";
 let serially = keyedLock<string>();
 const batches = new Map<string, Batch>();
 let handoverDelayMs = HANDOVER_DELAY_MS;
+// Each branch's clock that sets its fix agent going again (retryFixer); the time it is due is on file (`retryAt`), so a
+// restart arms it again (resumeMainFixer).
+const retryClocks = new Map<string, ReturnType<typeof setTimeout>>();
+let retryFirstMs = RETRY_FIRST_MS;
 
 const keyOf = (repo: string, branch: string): string => `${repo}\n${branch}`;
 const batchKeyOf = (repo: string, runId: number): string => `${repo}\n${runId}`;
 
-// Whether the failure was handed to the owner since its fix agent was last given it.
-const waitsForOwner = (streak: CiFailure): boolean => streak.decisions.at(-1)?.kind === "spent";
 
 const decided = async (repair: Repair, repo: string, branch: string, decision: MainFailureDecision): Promise<void> => {
     await repair.store.failure(repo, branch, (current) => (current === undefined ? current : { ...current, decisions: [...current.decisions, decision] }));
@@ -106,101 +121,156 @@ const release = (batch: Batch): void => {
     batch.held.dispose();
 };
 
-// Each reason a fix agent hands the failure back for, in the few words the sandbox says it in. The decision carries the
-// reason too, for a screen to word in its own language; what the turn or the delivery said goes to the log only.
-const HAND_BACK = {
-    turns: `its fix agent had its ${TURNS_PER_STREAK} turns and main still fails`,
-    "no-change": "its fix agent finished without changing anything",
-    stopped: "its fix agent was stopped",
-    interrupted: "its fix agent's turn was cut off",
-    "turn-failed": "its fix agent's turn failed",
-    gone: "its fix agent is gone",
-    refused: "its fix agent could not take the newest failure",
-} satisfies Readonly<Record<MainFailureHandBack, string>>;
+// The one hand-back left, in the few words the sandbox says it in. The decision carries the reason too, for a screen to
+// word in its own language.
+const STOPPED = "its fix agent was stopped";
 
-// Why a failure goes back to the owner: the reason, the words for it where they say more than the reason's own, and the
-// raw cause for the log.
-interface HandBack {
-    readonly reason: MainFailureHandBack;
-    readonly words?: string;
-    readonly cause?: string | undefined;
-}
-
-// An archived fix agent is gone like a deleted one, in its own words.
-const ARCHIVED: HandBack = { reason: "gone", words: "its fix agent was archived" };
-
-// The failure handed to the owner: nothing more is sent to its fix agent until a person presses Fix.
-const handOver = async (repair: Repair, repo: string, branch: string, fixer: string | undefined, handBack: HandBack): Promise<void> => {
-    const words = handBack.words ?? HAND_BACK[handBack.reason];
+// A person stopped the fix agent: the failure is theirs, and nothing more is sent to it until somebody presses Fix.
+const handOver = async (repair: Repair, repo: string, branch: string, fixer: string | undefined): Promise<void> => {
+    disarmRetry(keyOf(repo, branch));
+    await repair.store.failure(repo, branch, (current) => (current === undefined ? current : withoutRetry(current)));
     await decided(repair, repo, branch, {
         kind: "spent",
-        reason: handBack.reason,
+        reason: "stopped",
         ...opt("conversationId", fixer),
         at: Date.now(),
-        detail: `${words.charAt(0).toUpperCase()}${words.slice(1)}.`,
+        detail: `${STOPPED.charAt(0).toUpperCase()}${STOPPED.slice(1)}.`,
     });
-    repair.logger.info({ repo, branch, fixer, reason: handBack.reason, ...opt("cause", handBack.cause) }, "ci repair: the failure was handed to the owner");
-    tell(repair, "ci.repair_needs_you", `${branch} of ${repo} still fails and waits for you: ${words}.`, "error", fixer);
+    repair.logger.info({ repo, branch, fixer, reason: "stopped" }, "ci repair: the failure was handed to the owner");
+    tell(repair, "ci.repair_needs_you", `${branch} of ${repo} still fails and waits for you: ${STOPPED}.`, "error", fixer);
 };
 
-// Why a fix agent's ended turn hands the failure over, or undefined when it does not: a turn that changed nothing after
-// the agent had changed something already found nothing left to do, and its turns are counted anyway.
-const endedHandBack = (agent: AgentSummary, streak: CiFailure): HandBack | undefined => {
-    if (fixStance(agent).kind !== "ended") {
+// How a fix agent's turn ended, as the fixer acts on it: still going (working, parked on a person, waiting on its
+// allowance), clean (with a change held or landed, or with none, as a pushed fix leaves it), stopped by a person, or
+// broken off (failed, cut off, turned away), which is set going again after a wait.
+type Ending = "going" | "changed" | "clean" | "stopped" | "broken";
+const endingOf = (agent: AgentSummary): Ending => {
+    const stance = fixStance(agent).kind;
+    if (stance === "ready" || stance === "landed") {
+        return "changed";
+    }
+    if (stance !== "ended") {
+        return "going";
+    }
+    return agent.status === "idle" ? "clean" : agent.status === "stopped" ? "stopped" : "broken";
+};
+
+// The streak with no retry waiting.
+const withoutRetry = (streak: CiFailure): CiFailure => {
+    const { retryAt: _due, ...rest } = streak;
+    return rest;
+};
+
+// A fix agent read off the daemon: `{ agent: undefined }` when no such conversation exists, undefined when the daemon
+// could not be asked, which must not read as gone (a second agent would be started beside the first).
+const readAgent = async (repair: Repair, fixer: string): Promise<{ readonly agent: AgentSummary | undefined } | undefined> => {
+    try {
+        return { agent: await repair.daemon.agent(fixer) };
+    } catch (error) {
+        repair.logger.warn({ fixer, err: errorMessage(error) }, "ci repair: the fix agent could not be read");
         return undefined;
     }
-    switch (agent.status) {
-        case "idle":
-            return streak.changed ? undefined : { reason: "no-change" };
-        case "stopped":
-            return { reason: "stopped" };
-        case "interrupted":
-            return { reason: "interrupted" };
-        default:
-            return { reason: "turn-failed", cause: agent.failure };
+};
+
+const disarmRetry = (key: string): void => {
+    clearTimeout(retryClocks.get(key));
+    retryClocks.delete(key);
+};
+
+// Arms the branch's retry clock for when it is due; a clock already armed is replaced.
+const armRetry = (repair: Repair, repo: string, branch: string, at: number): void => {
+    const key = keyOf(repo, branch);
+    disarmRetry(key);
+    const clock = setTimeout(
+        () => {
+            retryClocks.delete(key);
+            void orElse(repair, retryFixer(repair, repo, branch), undefined, "ci repair: the fix agent could not be set going again", { repo, branch });
+        },
+        Math.max(0, at - Date.now()),
+    );
+    // The clock must not keep a stopping backend alive; the time is on file for the next activation.
+    clock.unref?.();
+    retryClocks.set(key, clock);
+};
+
+// One more turn broken off in a row: the retry is booked after a wait that doubles with each, up to the cap.
+const bookRetry = async (repair: Repair, repo: string, branch: string, why: string): Promise<void> => {
+    const next = await repair.store.failure(repo, branch, (current) =>
+        current === undefined
+            ? current
+            : { ...current, retries: (current.retries ?? 0) + 1, retryAt: Date.now() + Math.min(RETRY_MAX_MS, retryFirstMs * 2 ** (current.retries ?? 0)) },
+    );
+    if (next?.retryAt !== undefined) {
+        armRetry(repair, repo, branch, next.retryAt);
+        repair.logger.info({ repo, branch, why, retries: next.retries, retryAt: next.retryAt }, "ci repair: the fix agent is set going again later");
     }
 };
 
-// A run's failed jobs, in the words a turn reads them by.
-const jobsFailed = (runId: number, parked: readonly Parked[]): string =>
-    `run ${runId} failed ${parked.length === 1 ? "1 job" : `${parked.length} jobs`}: ${parked.map(({ job }) => `"${job.name}"`).join(", ")}`;
+// An attempt to start, whatever brought it: the run its evidence is from, the evidence, the words ahead of it, and what
+// the record and the activity feed say of it.
+interface Opening {
+    readonly runId: number;
+    readonly jobs: readonly string[];
+    readonly jobIds: readonly number[];
+    readonly logs: string;
+    readonly preface: string;
+    readonly detail: string;
+    readonly told: string;
+    readonly resume?: FixResume | undefined;
+}
 
-// What the list is: the run's whole word, or what has failed in it so far.
-const completeness = (reason: HandOverReason): string =>
-    reason === "finished"
-        ? `The run has finished, and every verification job in it ran whatever the others concluded, so this is the whole list of what it found wrong.`
-        : `The run is still going, so these are the jobs that have failed in it so far; any that fails later in it is sent to you as it fails, so start on these now.`;
-
-// What the fix agent is told first, ahead of the failure's evidence.
-const openingPreface = (project: CiProject, branch: string, runId: number, parked: readonly Parked[], reason: HandOverReason): string =>
-    [
-        `Main's CI is failing: ${jobsFailed(runId, parked)}, on ${branch} of "${project.repo}".`,
-        completeness(reason),
-        ...leftOut(fleetOf(project.repo, runId)),
-        `One cause often fails several jobs (a type error fails every group that compiles it), so group what is below by cause and fix every cause in this turn, not only the first.`,
-        `You are the one fix agent for this failure. Every later failure on ${branch} is sent to this conversation until ${branch} passes again, so do not wait on runs or watch them: fix what failed, then end your turn.`,
-        `Your work lands in the main tree like any conversation's; the owner commits and pushes it, and the next run on ${branch} measures it.`,
-    ].join(" ");
-
-// What a later run's failures say to the fix agent already on the streak.
-const followUp = (project: CiProject, streak: CiFailure, branch: string, runId: number, parked: readonly Parked[], reason: HandOverReason): string => {
-    const sha = parked[0]?.job.sha;
-    return [
-        [
-            `More of main's CI failed: ${jobsFailed(runId, parked)}, on ${branch} of "${project.repo}".`,
-            runId === streak.firstRunId
-                ? `It is the run this failure began in.`
-                : `It is a later run${sha === undefined ? "" : `, at commit ${sha.slice(0, 7)}`}.`,
-            completeness(reason),
-            ...leftOut(fleetOf(project.repo, runId)),
-            `If what you already changed covers them (the run's commit predates your change), say so and change nothing; otherwise fix them too, every cause, then end your turn.`,
-        ].join(" "),
-        `--- what failed ---\n${digestOf(parked.map(({ excerpt }) => excerpt))}`,
-    ].join("\n\n");
+// Puts a fix agent on the streak: the next attempt named for the run the streak began in, or the newest one carried on.
+// An attempt already in play is the fix agent, and `onBusy` says what then. Whether the opening reached an agent.
+const startAttempt = async (
+    repair: Repair,
+    project: CiProject,
+    streak: CiFailure,
+    branch: string,
+    opening: Opening,
+    onBusy: () => Promise<boolean>,
+): Promise<boolean> => {
+    const pushTo = (await repair.pushFixes()) ? branch : undefined;
+    const outcome = await orElse(
+        repair,
+        (async () =>
+            startCiFix(repair, {
+                project,
+                runId: opening.runId,
+                base: ciFixBase(project.repo, streak.firstRunId, await knownConversationIds(repair)),
+                evidence: { failedJobs: opening.jobs, failedJobIds: opening.jobIds, logs: opening.logs, infra: false, infraReasons: [] },
+                preface: opening.preface,
+                ...opt("pushTo", pushTo),
+                ...opt("resume", opening.resume),
+            }))(),
+        undefined,
+        "ci repair: the fix agent did not start",
+        { repo: project.repo, runId: opening.runId },
+    );
+    if (outcome === undefined) {
+        return false;
+    }
+    const started = outcome.kind === "started";
+    if (started) {
+        disarmRetry(keyOf(project.repo, branch));
+    }
+    await repair.store.failure(project.repo, branch, (current) =>
+        current === undefined
+            ? current
+            : {
+                  ...(started ? { ...withoutRetry(current), retries: 0 } : current),
+                  turns: current.turns + (started ? 1 : 0),
+                  decisions: [...current.decisions, { kind: "fix-up", conversationId: outcome.conversationId, at: Date.now(), detail: opening.detail }],
+              },
+    );
+    if (started) {
+        tell(repair, "ci.repair_started", opening.told, "ok", outcome.conversationId);
+        return true;
+    }
+    return onBusy();
 };
 
-// Puts the streak's fix agent on it, with every job its first failed run failed: a fresh conversation named for the run
-// the streak began in. Whether the run's jobs reached it, so they are heard.
+// Puts the streak's fix agent on it, with every job its run failed: a fresh conversation named for the run the streak
+// began in, or the one after an agent that is gone (`replaced`). Whether the run's jobs reached it, so they are heard.
 const startFixer = async (
     repair: Repair,
     project: CiProject,
@@ -209,62 +279,85 @@ const startFixer = async (
     runId: number,
     parked: readonly Parked[],
     reason: HandOverReason,
+    replaced?: Replaced,
 ): Promise<boolean> => {
     const names = parked.map(({ job }) => job.name);
-    const outcome = await orElse(
+    const pushTo = (await repair.pushFixes()) ? branch : undefined;
+    return startAttempt(
         repair,
-        (async () =>
-            startCiFix(repair, {
-                project,
-                runId,
-                base: ciFixBase(project.repo, streak.firstRunId, await knownConversationIds(repair)),
-                evidence: {
-                    failedJobs: names,
-                    failedJobIds: parked.map(({ job }) => job.jobId),
-                    logs: digestOf(parked.map(({ excerpt }) => excerpt)),
-                    infra: false,
-                    infraReasons: [],
-                },
-                preface: openingPreface(project, branch, runId, parked, reason),
-            }))(),
-        undefined,
-        "ci repair: the fix agent did not start",
-        { repo: project.repo, runId },
+        project,
+        streak,
+        branch,
+        {
+            runId,
+            jobs: names,
+            jobIds: parked.map(({ job }) => job.jobId),
+            logs: digestOf(parked.map(({ excerpt }) => excerpt)),
+            preface: openingPreface(project, branch, runId, parked, reason, pushTo, replaced),
+            detail:
+                replaced === undefined
+                    ? `Run ${runId} failed ${names.join(", ")}, and put a fix agent on it with all of them; it owns every later failure until main passes.`
+                    : `Run ${runId} failed ${names.join(", ")}, and the fix agent before ${replaced.why}: a fresh one took the failure over.`,
+            told:
+                replaced === undefined
+                    ? `${branch} of ${project.repo} started failing in run ${runId}, at ${names.join(", ")}: a fix agent is on it with all of them, and owns every later failure until it passes.`
+                    : `${branch} of ${project.repo} still fails, at ${names.join(", ")} in run ${runId}; its fix agent ${replaced.why}, so a fresh one took it over.`,
+            ...opt("resume", replaced?.startOver === true ? ("start-over" as const) : undefined),
+        },
+        // An attempt at this streak's id was already in play (a person's press got there first): it is the fix agent, and
+        // hears this run like any later one. Never a second replacement from there.
+        async () => {
+            const current = (await repair.store.failures())[keyOf(project.repo, branch)];
+            return current === undefined ? false : sendOn(repair, project, current, branch, runId, parked, reason, true);
+        },
     );
-    if (outcome === undefined) {
-        return false;
+};
+
+// A fresh attempt with everything failing on the branch now, from the streak's record: what replaces a fix agent that is
+// gone or refuses words when no run's news is at hand (retryFixer).
+const startFresh = (repair: Repair, project: CiProject, streak: CiFailure, branch: string, replaced: Replaced): Promise<boolean> =>
+    startAttempt(
+        repair,
+        project,
+        streak,
+        branch,
+        {
+            runId: streak.runId,
+            jobs: streak.findings.map(({ text }) => text),
+            jobIds: [],
+            logs: findingsDigest(streak),
+            preface: [`Main's CI is failing on ${branch} of "${project.repo}": ${failingNow(streak)}.`, replacedWords(replaced), ASK_MAIN(branch), owns(branch)].join(" "),
+            detail: `The fix agent before ${replaced.why}: a fresh one took the failure over.`,
+            told: `${branch} of ${project.repo} still fails; its fix agent ${replaced.why}, so a fresh one took it over.`,
+            ...opt("resume", replaced.startOver === true ? ("start-over" as const) : undefined),
+        },
+        // The attempt in play is named the fix agent, and hears the next news.
+        async () => true,
+    );
+
+// Words reached the fix agent: a turn they started ends any retry waiting (they are the turn it would have started) and
+// is counted when `counted`, and an agent picked up again after a hand-back kept from before is named on it once more.
+const afterWords = async (repair: Repair, repo: string, branch: string, fixer: string, started: boolean, counted: boolean): Promise<void> => {
+    if (started) {
+        disarmRetry(keyOf(repo, branch));
     }
-    await repair.store.failure(project.repo, branch, (current) =>
-        current === undefined
-            ? current
+    await repair.store.failure(repo, branch, (current) => {
+        if (current === undefined) {
+            return current;
+        }
+        const next = started ? withoutRetry(current) : current;
+        const turns = current.turns + (counted ? 1 : 0);
+        return current.decisions.at(-1)?.kind === "fix-up"
+            ? { ...next, turns }
             : {
-                  ...current,
-                  turns: current.turns + (outcome.kind === "started" ? 1 : 0),
+                  ...next,
+                  turns,
                   decisions: [
                       ...current.decisions,
-                      {
-                          kind: "fix-up",
-                          conversationId: outcome.conversationId,
-                          at: Date.now(),
-                          detail: `Run ${runId} failed ${names.join(", ")}, and put a fix agent on it with all of them; every later run's failures go to the same one.`,
-                      },
+                      { kind: "fix-up", conversationId: fixer, at: Date.now(), detail: "Picked up again: the fix agent owns main's failure until it passes." },
                   ],
-              },
-    );
-    if (outcome.kind === "started") {
-        tell(
-            repair,
-            "ci.repair_started",
-            `${branch} of ${project.repo} started failing in run ${runId}, at ${names.join(", ")}: a fix agent is on it with all of them, and every later failure goes to it.`,
-            "ok",
-            outcome.conversationId,
-        );
-        return true;
-    }
-    // An attempt at this streak's id was already in play (a person's press got there first): it is the fix agent, and
-    // hears this run like any later one.
-    const current = (await repair.store.failures())[keyOf(project.repo, branch)];
-    return current === undefined ? false : sendOn(repair, project, current, branch, runId, parked, reason);
+              };
+    });
 };
 
 // A refusal the daemon answered (a conversation that will not take words), told from a door that never answered.
@@ -295,8 +388,9 @@ const sayTo = async (repair: Repair, agent: AgentSummary, prompt: string): Promi
     }
 };
 
-// Says a run's failures to the streak's fix agent as one message, or hands the failure over when it can take no more.
-// Whether they reached it, so they are heard.
+// Says a run's failures to the streak's fix agent as one message. An agent gone, archived or refusing words is replaced
+// by a fresh attempt (never from inside a replacement: `nested`), and only a person's stop hands the failure over.
+// Whether they reached an agent, so they are heard.
 const sendOn = async (
     repair: Repair,
     project: CiProject,
@@ -305,37 +399,108 @@ const sendOn = async (
     runId: number,
     parked: readonly Parked[],
     reason: HandOverReason,
+    nested = false,
 ): Promise<boolean> => {
     const fixer = fixerOf(streak);
-    const agent = fixer === undefined ? undefined : await orElse(repair, repair.daemon.agent(fixer), undefined, "ci repair: the fix agent could not be read", { fixer });
-    if (fixer === undefined || agent === undefined || agent.archivedAt !== undefined) {
-        await handOver(repair, project.repo, branch, fixer, agent?.archivedAt === undefined ? { reason: "gone" } : ARCHIVED);
+    const read = fixer === undefined ? { agent: undefined } : await readAgent(repair, fixer);
+    if (read === undefined) {
         return false;
     }
-    const handBack = endedHandBack(agent, streak);
-    if (handBack !== undefined) {
-        await handOver(repair, project.repo, branch, fixer, handBack);
+    const { agent } = read;
+    if (agent === undefined || agent.archivedAt !== undefined) {
+        return nested ? false : startFixer(repair, project, streak, branch, runId, parked, reason, { fixer, why: agent === undefined ? "is gone" : "was archived" });
+    }
+    if (endingOf(agent) === "stopped") {
+        await handOver(repair, project.repo, branch, agent.id);
         return false;
     }
-    // Only a turn the sandbox starts is counted: words said into the live one cost it none.
-    if (!runningOf(agent) && streak.turns >= TURNS_PER_STREAK) {
-        await handOver(repair, project.repo, branch, fixer, { reason: "turns" });
-        return false;
-    }
-    const receipt = await sayTo(repair, agent, followUp(project, streak, branch, runId, parked, reason));
+    const pushTo = (await repair.pushFixes()) ? branch : undefined;
+    const receipt = await sayTo(repair, agent, followUp(project, streak, branch, runId, parked, reason, pushTo));
     if (receipt === undefined) {
         return false;
     }
     if ("refused" in receipt) {
-        await handOver(repair, project.repo, branch, fixer, { reason: "refused", cause: receipt.refused });
-        return false;
+        repair.logger.warn({ fixer: agent.id, cause: receipt.refused }, "ci repair: the fix agent would not take the newest failure");
+        return nested
+            ? false
+            : startFixer(repair, project, streak, branch, runId, parked, reason, { fixer: agent.id, why: "would not take the newest failure", startOver: true });
     }
     // A run whose earlier failures were already heard has had its turn: the rest of it is part of the same one.
-    if (receipt.delivered !== "steered" && !streak.heard.some((heard) => heard.startsWith(`${runId}/`))) {
-        await repair.store.failure(project.repo, branch, (current) => (current === undefined ? current : { ...current, turns: current.turns + 1 }));
-    }
+    const started = receipt.delivered !== "steered";
+    await afterWords(repair, project.repo, branch, agent.id, started, started && !streak.heard.some((heard) => heard.startsWith(`${runId}/`)));
     return true;
 };
+
+// What set going again comes to: the agent took the words or is going by itself (`done`), or it will not take them and a
+// fresh attempt replaces it (`replace`).
+type Resumed = "done" | "replace";
+
+// Sets a fix agent still on the roster going again with everything failing now; a person's stop hands the failure over.
+const resumeAgent = async (repair: Repair, project: CiProject, streak: CiFailure, branch: string, agent: AgentSummary): Promise<Resumed> => {
+    const { repo } = project;
+    const ending = endingOf(agent);
+    // Going again by itself already (a person's message, a spent allowance's reopen): nothing to set going.
+    if (ending === "going") {
+        await repair.store.failure(repo, branch, (current) => (current === undefined ? current : withoutRetry(current)));
+        return "done";
+    }
+    if (ending === "stopped") {
+        await handOver(repair, repo, branch, agent.id);
+        return "done";
+    }
+    const pushTo = (await repair.pushFixes()) ? branch : undefined;
+    const receipt = await sayTo(repair, agent, resumeWords(project, streak, branch, ending === "broken", pushTo));
+    if (receipt === undefined) {
+        await bookRetry(repair, repo, branch, "the fix agent could not be reached");
+        return "done";
+    }
+    if ("refused" in receipt) {
+        repair.logger.warn({ fixer: agent.id, cause: receipt.refused }, "ci repair: the fix agent would not be set going again");
+        return "replace";
+    }
+    const started = receipt.delivered !== "steered";
+    await afterWords(repair, repo, branch, agent.id, started, started);
+    repair.logger.info({ repo, branch, fixer: agent.id, ending }, "ci repair: the fix agent was set going again");
+    return "done";
+};
+
+// Why a fresh attempt takes the failure over from the agent it had.
+const replacementFor = (fixer: string | undefined, agent: AgentSummary | undefined): Replaced => {
+    if (agent === undefined) {
+        return { fixer, why: "is gone" };
+    }
+    return agent.archivedAt === undefined ? { fixer, why: "would not take words", startOver: true } : { fixer, why: "was archived" };
+};
+
+/** A branch's retry came due: its fix agent, whose turn broke off (or that a hand-back kept from before left idle), is set
+ *  going again with everything failing now; one gone, archived or refusing words is replaced by a fresh attempt. Nothing
+ *  happens once the failure ended, waits for a person, or has no retry on file. */
+export const retryFixer = (repair: Repair, repo: string, branch: string): Promise<void> =>
+    serially(keyOf(repo, branch), async () => {
+        const streak = (await repair.store.failures())[keyOf(repo, branch)];
+        if (streak?.retryAt === undefined || waitsForOwner(streak)) {
+            return;
+        }
+        const project = await projectOf(repair, repo);
+        if (project === undefined || !(await repair.autoRepair())) {
+            await repair.store.failure(repo, branch, (current) => (current === undefined ? current : withoutRetry(current)));
+            return;
+        }
+        const fixer = fixerOf(streak);
+        const read = fixer === undefined ? { agent: undefined } : await readAgent(repair, fixer);
+        if (read === undefined) {
+            await bookRetry(repair, repo, branch, "the daemon could not be asked");
+            return;
+        }
+        const { agent } = read;
+        const live = agent !== undefined && agent.archivedAt === undefined;
+        if (live && (await resumeAgent(repair, project, streak, branch, agent)) === "done") {
+            return;
+        }
+        if (!(await startFresh(repair, project, streak, branch, replacementFor(fixer, agent)))) {
+            await bookRetry(repair, repo, branch, "no fresh fix agent could be started");
+        }
+    });
 
 // Hands a run's parked jobs over as one: to a fix agent started for them, or to the one already on the streak. Nobody is
 // told when a later pass ended the failure, it waits for the owner, or repairs were switched off meanwhile.
@@ -655,10 +820,41 @@ export const heardCi = async (repair: Repair, event: CiFeedEvent): Promise<void>
     });
 };
 
-/** A turn of a conversation this extension started settled: the fix agent's, it changed something (which is noted) or it
- *  ended in a way that hands the failure to the owner. A turn the sandbox runs again by itself is not over yet: its card
- *  reads as waiting, which hands nothing back. */
-export const fixerSettled = async (repair: Repair, settled: Pick<RunSettled, "conversationId">): Promise<void> => {
+// The commit a fix agent's closing line says it pushed, kept on its failure for the board.
+const keepPushed = async (repair: Repair, repo: string, branch: string, fixer: string, closing: string | undefined): Promise<void> => {
+    const sha = closing === undefined ? undefined : pushedShaOf(closing);
+    if (sha === undefined) {
+        return;
+    }
+    await repair.store.failure(repo, branch, (current) => (current === undefined ? current : { ...current, changed: true, pushed: { sha, at: Date.now() } }));
+    repair.logger.info({ repo, branch, fixer, sha }, "ci repair: the fix agent pushed its fix");
+};
+
+// What a fix agent's ended turn leaves the failure with, under the branch's lock: its retry booked (or, already on file,
+// armed again, since an activation reads every idle fix agent), a clean turn's slate wiped, or a person's stop handed over.
+const settleEnding = async (repair: Repair, repo: string, branch: string, streak: CiFailure, fixer: string, agent: AgentSummary | undefined): Promise<void> => {
+    const ending = agent === undefined || agent.archivedAt !== undefined ? "gone" : endingOf(agent);
+    if (ending === "gone" || ending === "broken") {
+        if (streak.retryAt === undefined) {
+            await bookRetry(repair, repo, branch, ending === "gone" ? "the fix agent is gone or archived" : (agent?.status ?? ending));
+        } else {
+            armRetry(repair, repo, branch, streak.retryAt);
+        }
+    } else if (ending === "changed" || ending === "clean") {
+        disarmRetry(keyOf(repo, branch));
+        await repair.store.failure(repo, branch, (current) =>
+            current === undefined ? current : { ...withoutRetry(current), retries: 0, changed: current.changed || ending === "changed" },
+        );
+    } else if (ending === "stopped") {
+        await handOver(repair, repo, branch, fixer);
+    }
+};
+
+/** A turn of a conversation this extension started settled: the fix agent's. The commit it says it pushed is kept; a turn
+ *  that changed something is noted; one that broke off (failed, cut off) books its retry; an agent gone or archived
+ *  books a fresh attempt the same way; a person's stop hands the failure over. A turn that changed nothing is the end of
+ *  nothing: the next news wakes it. A turn the sandbox runs again by itself is not over yet. */
+export const fixerSettled = async (repair: Repair, settled: Pick<RunSettled, "conversationId"> & Partial<Pick<RunSettled, "closing">>): Promise<void> => {
     // Every fix agent is a CI fix conversation (startCiFix); any other turn is none of this.
     if (!isCiFixConversationId(settled.conversationId)) {
         return;
@@ -671,28 +867,31 @@ export const fixerSettled = async (repair: Repair, settled: Pick<RunSettled, "co
     const [repo = "", branch = ""] = key.split("\n");
     await serially(key, async () => {
         const streak = (await repair.store.failures())[key];
-        const agent = await orElse(repair, repair.daemon.agent(settled.conversationId), undefined, "ci repair: the fix agent could not be read", {
-            fixer: settled.conversationId,
-        });
-        if (streak === undefined || fixerOf(streak) !== settled.conversationId || waitsForOwner(streak) || agent === undefined) {
+        if (streak === undefined || fixerOf(streak) !== settled.conversationId) {
             return;
         }
-        if (agent.archivedAt !== undefined) {
-            await handOver(repair, repo, branch, settled.conversationId, ARCHIVED);
+        await keepPushed(repair, repo, branch, settled.conversationId, settled.closing);
+        const read = await readAgent(repair, settled.conversationId);
+        if (read === undefined) {
             return;
         }
-        const stance = fixStance(agent).kind;
-        if (stance === "ready" || stance === "landed") {
-            if (!streak.changed) {
-                await repair.store.failure(repo, branch, (current) => (current === undefined ? current : { ...current, changed: true }));
-            }
+        if (waitsForOwner(streak)) {
+            await liftedStop(repair, repo, branch, settled.conversationId, read.agent);
             return;
         }
-        const handBack = endedHandBack(agent, streak);
-        if (handBack !== undefined) {
-            await handOver(repair, repo, branch, settled.conversationId, handBack);
-        }
+        await settleEnding(repair, repo, branch, streak, settled.conversationId, read.agent);
     });
+};
+
+// A person stopped the fix agent and later set it going in its own chat: that turn, once it ends any way but stopped,
+// gives the failure back to it, as a Fix press would.
+const liftedStop = async (repair: Repair, repo: string, branch: string, fixer: string, agent: AgentSummary | undefined): Promise<void> => {
+    const ending = agent === undefined || agent.archivedAt !== undefined ? "gone" : endingOf(agent);
+    if (ending === "gone" || ending === "stopped" || ending === "going") {
+        return;
+    }
+    await decided(repair, repo, branch, { kind: "fix-up", conversationId: fixer, at: Date.now(), detail: "A person set the fix agent going again: it carries on until main passes." });
+    repair.logger.info({ repo, branch, fixer }, "ci repair: a person set the stopped fix agent going again");
 };
 
 /** A person pressed Fix on a run of a failing main-line branch: the streak's fix agent is theirs to continue, with its turns
@@ -731,6 +930,7 @@ export const fixPressed = (
             return outcome;
         }
         const press = { jobs, conversationId: outcome.conversationId, at: Date.now() };
+        disarmRetry(keyOf(run.repo, run.branch));
         await repair.store.failure(run.repo, run.branch, (current) => (current === undefined ? current : withFixPressed(current, press)));
         unpark(run.repo, ({ job }) => jobs.some((handed) => handed.runId === job.runId && handed.jobId === job.jobId));
         return outcome;
@@ -767,8 +967,29 @@ const caughtUp = async (repair: Repair, project: CiProject, streaks: Readonly<Re
     }
 };
 
+// A retry on file is armed again for when it is due, and a failure handed back before 2026-12-04 (turns spent, a turn
+// that changed nothing or broke off, an agent gone) is due now: nobody waits on such a hand-back any more, and with no
+// new failure on its way its agent would never hear of it.
+const resumeRetry = async (repair: Repair, repo: string, branch: string): Promise<void> => {
+    const streak = (await repair.store.failures())[keyOf(repo, branch)];
+    if (streak === undefined || waitsForOwner(streak)) {
+        return;
+    }
+    if (streak.retryAt !== undefined) {
+        armRetry(repair, repo, branch, streak.retryAt);
+        return;
+    }
+    if (streak.decisions.at(-1)?.kind === "spent" && (await repair.autoRepair())) {
+        const due = Date.now();
+        await repair.store.failure(repo, branch, (current) => (current === undefined ? current : { ...current, retryAt: due }));
+        armRetry(repair, repo, branch, due);
+        repair.logger.info({ repo, branch }, "ci repair: a failure handed back before its agent owned it is picked up again");
+    }
+};
+
 /** At activation, and after a gap in the event stream: each failure kept, whose fix agent's turn may have ended while
- *  nothing was heard, and each main line's runs since (caughtUp). */
+ *  nothing was heard, its retry on file, and each main line's runs since (caughtUp). */
+
 export const resumeMainFixer = async (repair: Repair): Promise<void> => {
     const streaks = await repair.store.failures();
     const projects = await repair.daemon.mainLines();
@@ -779,6 +1000,7 @@ export const resumeMainFixer = async (repair: Repair): Promise<void> => {
         if (fixer !== undefined && (agent === undefined || !runningOf(agent))) {
             await fixerSettled(repair, { conversationId: fixer });
         }
+        await resumeRetry(repair, repo, branch);
         const project = projects.find((candidate) => candidate.repo === repo);
         if (project === undefined) {
             continue;
@@ -802,12 +1024,17 @@ export const taken = (repair: Pick<Repair, "store">, event: CiFeedEvent): Promis
     event.kind === "run" && !isPipelineInFlight(event.run.status) ? repair.store.catchUp(event.run.repo, event.run.runId) : Promise.resolve();
 
 /** Test seam, and the deactivation's: forget what only this process holds, as a restart does; the failures on file stay. */
-export const resetMainFixer = (options: { readonly handoverDelayMs?: number } = {}): void => {
+export const resetMainFixer = (options: { readonly handoverDelayMs?: number; readonly retryFirstMs?: number } = {}): void => {
     serially = keyedLock<string>();
     resetMainFleet();
     for (const batch of batches.values()) {
         release(batch);
     }
     batches.clear();
+    for (const clock of retryClocks.values()) {
+        clearTimeout(clock);
+    }
+    retryClocks.clear();
     handoverDelayMs = options.handoverDelayMs ?? HANDOVER_DELAY_MS;
+    retryFirstMs = options.retryFirstMs ?? RETRY_FIRST_MS;
 };

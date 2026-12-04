@@ -60,7 +60,14 @@
                 "type": "boolean",
                 "title": "Repair main's CI",
                 "default": true,
-                "description": "Whether main's CI failing is repaired without asking. The first job that fails on main starts one fix agent, without waiting for the rest of the run, and every later failure on main goes to that same agent until a run passes. It gets a few turns; when they are spent, or it finishes without changing anything (a failure that is not in the code), the failure waits for you. A failure on the CI fleet itself is re-run once instead. Off, all of it is only reported."
+                "description": "Whether main's CI failing is repaired without asking. The first job that fails on main starts one fix agent, without waiting for the rest of the run, and that agent owns main's failure until a run passes: every later failure on main goes to it, whatever commit brought it, with no turn limit. A turn that fails or is cut off is set going again by itself, and an agent that is gone is replaced; only stopping it hands the failure to you. A failure on the CI fleet itself is re-run once instead. Off, all of it is only reported."
+            },
+            {
+                "key": "pushFixes",
+                "type": "boolean",
+                "title": "Push main's fixes",
+                "default": true,
+                "description": "Whether main's fix agent commits and pushes its fixes to the main line itself, its own commits alone and never by force, so the run they set off measures them at once. Off, its fixes wait on its branch for you to land, commit and push."
             }
         ],
         "tools": {},

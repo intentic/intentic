@@ -20,6 +20,9 @@ export interface Repair {
     readonly activity: (row: ActivityRow) => Promise<void>;
     // The extension's own `autoRepair` setting: off, main's failure is only reported.
     readonly autoRepair: () => Promise<boolean>;
+    // The extension's own `pushFixes` setting: on, main's fix agent pushes its fixes to the main line itself; off, they
+    // wait on its branch for the owner to land, commit and push.
+    readonly pushFixes: () => Promise<boolean>;
     // A run the CI feed told of, by its repository and id: what a job's own frame does not say of it (what set it off).
     readonly knownRun: (repo: string, runId: number) => PipelineRun | undefined;
     // Work in flight (`api.work.hold`): a run's failures parked for their handover keep the sandbox from an update.

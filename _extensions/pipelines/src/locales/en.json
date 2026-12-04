@@ -45,7 +45,7 @@
         "runNotListed": "Older than this list",
         "since": "since {when}",
         "story": {
-            "ended": "The auto-fix agent stopped before fixing it. Open it to see why.",
+            "ended": "The auto-fix agent's turn is over. The next failure on {branch} wakes it again.",
             "landed": "The fix is in your workspace. Commit and push it: the next run on {branch} shows whether it worked.",
             "needsYou": "The auto-fix agent is waiting on you. Open it to answer.",
             "proving": "The fix is in. A new run on {branch} is checking it now.",
@@ -53,13 +53,16 @@
             "reported": "Auto-fix is off, so no agent was sent. Start one, or fix it by hand.",
             "unassigned": "Auto-fix waits for the run to finish, so its agent gets every failure at once. Start one now to skip the wait.",
             "waiting": "The auto-fix agent is paused until its allowance comes back.",
-            "waits": "{reason}: the auto-fix agent handed this back. Continue gives it more turns.",
+            "waits": "{reason}: the auto-fix agent waits for you. Continue fix sets it going again.",
             "working": "The auto-fix agent is on it. Every new failure on {branch} goes to the same agent until a run passes.",
             "collecting": "Some jobs failed on a newer run. Auto-fix is collecting the remaining results. Fix now to start sooner.",
             "failedAgain": "A newer run on {branch} has failed jobs. Fix now to start another attempt.",
             "stalled": "The fix is pushed, but nothing will run {workflows} again on its own. Its line below says how to measure it. | The fix is pushed, but nothing will run {workflows} again on their own. Each line below says how to measure it.",
             "stalledUnnamed": "The fix is pushed, but what failed has not passed again since. Only its own next run clears this.",
-            "outside": "No commit fixes this. The fix agent needs you to take a step outside the repository, then re-run what failed:"
+            "outside": "No commit fixes this. The fix agent needs you to take a step outside the repository, then re-run what failed:",
+            "retrying": "The auto-fix agent's last turn failed or was cut off. It goes again by itself at {when}.",
+            "pushed": "The auto-fix agent pushed {sha} to {branch}. The run that push starts shows whether it worked.",
+            "provingPushed": "The auto-fix agent pushed {sha} to {branch}, and a new run is checking it now."
         },
         "title": "{branch} is failing",
         "fixNow": "Fix now",
@@ -81,7 +84,10 @@
         },
         "failingSince": "Failing since",
         "showAll": "Show all",
-        "showLess": "Show less"
+        "showLess": "Show less",
+        "retriesAt": "Retries at {when}",
+        "fixPushed": "Fix pushed",
+        "standingBy": "Standing by"
     },
     "pipelineDag": {
         "step": "Step {n}"

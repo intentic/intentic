@@ -9,7 +9,7 @@ import {
     type MainFailureHandBack,
     type PipelineRun,
 } from "@intentic/sandbox-contract/schemas/ci";
-import { type FixStance, fixStance } from "@intentic/sandbox-contract/state/fix-stance";
+import { type FixStance, type FixStanceKind, fixStance } from "@intentic/sandbox-contract/state/fix-stance";
 import { latestFixAttempt } from "@intentic/sandbox-contract/ids/conversation-ids";
 import { ownerStepOf } from "./ciFixes";
 
@@ -25,7 +25,9 @@ export type MainFailureState =
     | `fixing`
     // A run after the last fix landed already has failures, even if the run is still measuring.
     | `failed-again`
-    // Its turns are spent, or it finished without changing anything: the failure is the owner's now.
+    // A person stopped its fix agent: the failure waits for them. Since 2026-12-04 the agent owns the failure until the
+    // branch passes, so that is the only hand-back; an older daemon also handed it back once the agent had spent its
+    // turns, or a turn changed nothing, failed or was cut off.
     | `waits`
     // Repairs are switched off, so nobody was sent: the owner's from the start.
     | `reported`
@@ -292,7 +294,11 @@ export const failingWorkflowsOf = (
 
 // What the block's one sentence says: the state the failure is in, in the reader's terms, and the move it asks for. While
 // the agent has it, its live stance decides, since "an agent is on it" is the wrong sentence once the fix is written or
-// landed. A landed fix is measured by the next push (main-fixer.ts: the owner commits and pushes it), so a run that
+// landed. Between its turns the agent still owns the failure (since 2026-12-04, until the branch passes): a turn that
+// failed or was cut off goes again by itself at `retryAt` (`retrying`); a fix it pushed to the branch itself (`pushed`,
+// the `pushFixes` setting) is measured by the run that push sets off, and its own branch then holds nothing, so its card
+// reads "Nothing changed" over a fix that is out; a turn that changed nothing waits for the next failure (`ended`). None
+// of those is the reader's. A landed fix is measured by the next push (the owner commits and pushes it), so a run that
 // started after it landed is that measurement under way. A run on the branch that started after it landed, with none
 // of the failing workflows going now, means the push happened and nothing on its way will measure what still fails:
 // those workflows were cancelled, run on a schedule, or were not run by that push. That is `stalled`, and its way
@@ -304,41 +310,118 @@ export type MainFailureStory =
     | `needsYou`
     | `ready`
     | `landed`
+    // The fix agent pushed its fix itself, and the run that push sets off has not started yet.
+    | `pushed`
     | `proving`
     | `collecting`
     | `stalled`
     | `waiting`
+    // Its last turn failed or was cut off, and it goes again by itself at the failure's `retryAt`.
+    | `retrying`
+    // Its turn is over with nothing held or pushed: the next failure on the branch wakes it again.
     | `ended`
     // The fix agent says no commit fixes it: a step outside the repository is the reader's (owner-steps.ts).
     | `outside`
     | Exclude<MainFailureState, `fixing`>;
 
-// A landed fix's story: being measured, measured by nothing on its way (`stalled`), or still to be pushed.
-const landedStory = (
+// What happened to a fix once it left the agent, landed in the workspace or pushed by the agent itself: a run of it going
+// (`proving`), runs since and nothing on its way to measure what still fails (`stalled`), or none yet (`unmeasured`).
+// `after` says which runs could carry the fix.
+const measuredStory = (
     failure: Pick<CiMainFailure, "repo" | "branch" | "workflows">,
-    landedAt: number,
+    after: (run: PipelineRun) => boolean,
     covered: readonly PipelineRun[],
     runs: readonly PipelineRun[],
     now: number,
+    unmeasured: `landed` | `pushed`,
 ): MainFailureStory => {
-    if (covered.some((run) => isPipelineInFlight(run.status) && run.createdAt > landedAt)) {
+    if (covered.some((run) => isPipelineInFlight(run.status) && after(run))) {
         return `proving`;
     }
-    const onBranch = runs.filter((run) => run.repo === failure.repo && run.branch === failure.branch && run.createdAt > landedAt);
+    const onBranch = runs.filter((run) => run.repo === failure.repo && run.branch === failure.branch && after(run));
     const workflows = failure.workflows ?? [];
     if (workflows.length === 0) {
         // A daemon that does not tell workflows apart: any pass after the land is the push's word.
-        return onBranch.some((run) => run.status === `success`) ? `stalled` : `landed`;
+        return onBranch.some((run) => run.status === `success`) ? `stalled` : unmeasured;
     }
     const waiting = workflows.some((workflow) => !stalls(blockerOf(failure, workflow, runs, now)));
-    return onBranch.length > 0 && !waiting ? `stalled` : `landed`;
+    return onBranch.length > 0 && !waiting ? `stalled` : unmeasured;
+};
+
+type Pushed = NonNullable<CiMainFailure["pushed"]>;
+
+// Whether a run could carry the commit the fix agent pushed: that commit's own run, which the forge opens as the push
+// lands and so a little before the turn that pushed it ends (`pushed.at`), or any run started after that turn. The agent
+// names its commit short or whole, so either one starting the other is a match.
+const SHORT_SHA = 7;
+export const carriesPush = (run: Pick<PipelineRun, "sha" | "createdAt">, pushed: Pushed): boolean => {
+    const ours = pushed.sha.toLowerCase();
+    const theirs = run.sha.toLowerCase();
+    return (
+        run.createdAt > pushed.at ||
+        (ours.length >= SHORT_SHA && theirs.length >= SHORT_SHA && (theirs.startsWith(ours) || ours.startsWith(theirs)))
+    );
+};
+
+// A fix the agent pushed itself, measured like a landed one from the push on. Undefined once the push has had its word
+// and main still failed on it (the newest failed run carries the push and is over): the agent was told of that failure
+// by itself, so what it did next, its stance, is the story.
+const pushedStory = (
+    view: { readonly failure: Pick<CiMainFailure, "repo" | "branch" | "workflows" | "pushed">; readonly run?: PipelineRun | undefined },
+    covered: readonly PipelineRun[],
+    runs: readonly PipelineRun[],
+    now: number,
+): MainFailureStory | undefined => {
+    const pushed = view.failure.pushed;
+    if (pushed === undefined) {
+        return undefined;
+    }
+    const after = (run: PipelineRun): boolean => carriesPush(run, pushed);
+    const story = measuredStory(view.failure, after, covered, runs, now, `pushed`);
+    if (story === `proving`) {
+        return story;
+    }
+    return view.run !== undefined && after(view.run) && !isPipelineInFlight(view.run.status) ? undefined : story;
+};
+
+// The agent's own word while it has one, whatever it did before: a live turn, a question for the reader, a spent
+// allowance.
+const LIVE_STORY = new Map<FixStanceKind, MainFailureStory>([
+    [`working`, `working`],
+    [`needs-you`, `needsYou`],
+    [`waiting`, `waiting`],
+]);
+
+type StoryView = Pick<MainFailureView, "state" | "stance" | "fixer" | "ownerStep"> & {
+    readonly failure: Pick<CiMainFailure, "repo" | "branch" | "workflows" | "pushed" | "retryAt">;
+    readonly run?: PipelineRun | undefined;
+};
+
+// The story of an agent between turns that still owns the failure.
+const betweenTurns = (view: StoryView, covered: readonly PipelineRun[], runs: readonly PipelineRun[], now: number): MainFailureStory => {
+    // The backend sets a failed or cut-off turn going again by itself: its card reads "Agent failed" meanwhile.
+    if (view.failure.retryAt !== undefined) {
+        return `retrying`;
+    }
+    const stance = view.stance?.kind;
+    // Work held on its branch is newer than any push: a turn that pushes leaves its branch empty.
+    if (stance === `ready`) {
+        return `ready`;
+    }
+    // Never "commit and push it" over a fix the agent pushed itself.
+    const pushed = pushedStory(view, covered, runs, now);
+    if (pushed !== undefined) {
+        return pushed;
+    }
+    if (stance === `landed`) {
+        const landedAt = view.fixer?.updatedAt ?? Number.POSITIVE_INFINITY;
+        return measuredStory(view.failure, (run) => run.createdAt > landedAt, covered, runs, now, `landed`);
+    }
+    return stance === `ended` ? `ended` : `working`;
 };
 
 export const storyOf = (
-    view: Pick<MainFailureView, "state" | "stance" | "fixer" | "ownerStep"> & {
-        readonly failure: Pick<CiMainFailure, "repo" | "branch" | "workflows">;
-        readonly run?: PipelineRun | undefined;
-    },
+    view: StoryView,
     covered: readonly PipelineRun[],
     runs: readonly PipelineRun[] = [],
     now: number = Date.now(),
@@ -355,19 +438,31 @@ export const storyOf = (
     if (view.state !== `fixing`) {
         return view.state;
     }
-    switch (view.stance?.kind) {
-        case `needs-you`:
-            return `needsYou`;
-        case `ready`:
-            return `ready`;
-        case `landed`:
-            return landedStory(view.failure, view.fixer?.updatedAt ?? Number.POSITIVE_INFINITY, covered, runs, now);
-        case `waiting`:
-            return `waiting`;
+    return (view.stance === undefined ? undefined : LIVE_STORY.get(view.stance.kind)) ?? betweenTurns(view, covered, runs, now);
+};
+
+// What the banner's pill says for an agent between turns that still owns the failure, in place of its card's ending
+// ("Agent failed", "Nothing changed"), which reads as the reader's to act on: going again by itself, its fix pushed, or
+// standing by for the next failure. Undefined wherever the agent's own stance is the honest word.
+export type RestingPill = `retrying` | `pushed` | `standingBy`;
+export const restingPillOf = (
+    view: Pick<MainFailureView, "state" | "stance"> & { readonly failure: Pick<CiMainFailure, "pushed"> },
+    story: MainFailureStory,
+): RestingPill | undefined => {
+    if (view.state !== `fixing` || (view.stance !== undefined && view.stance.kind !== `ended`)) {
+        return undefined;
+    }
+    switch (story) {
+        case `retrying`:
+            return `retrying`;
+        case `pushed`:
+        case `proving`:
+        case `stalled`:
+            return view.failure.pushed === undefined ? undefined : `pushed`;
         case `ended`:
-            return `ended`;
+            return `standingBy`;
         default:
-            return `working`;
+            return undefined;
     }
 };
 

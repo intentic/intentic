@@ -1,6 +1,7 @@
 import { oneLine } from "@intentic/base/one-line";
 import { fnvDigest } from "@intentic/sandbox-contract/ids/conversation-ids";
-import { type CiMainFailure, MAIN_FAILURE_STALE_MS,type CiFailure,type CiFinding } from "@intentic/sandbox-contract/schemas/ci";
+import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
+import { type CiFailure, type CiFinding, type CiMainFailure, MAIN_FAILURE_STALE_MS, type MainFailureDecision } from "@intentic/sandbox-contract/schemas/ci";
 import { excerptOf, type JobExcerpt } from "./failure-digest.js";
 import { TIMEOUT_REASONS } from "./fleet-verdict.js";
 import { isReadLog } from "./job-logs.js";
@@ -45,6 +46,11 @@ export interface FailedJob {
     readonly runner?: string | undefined;
 }
 
+// Whether a conversation has a turn live (running, parked on its person, unwinding a stop, or coming back from a repair),
+// read off its card as the daemon serves it: what the fixer asked the daemon's actors while it was the daemon's.
+const IN_FLIGHT: ReadonlySet<AgentSummary["status"]> = new Set(["running", "awaiting", "resuming", "stopping", "dismissing"]);
+export const runningOf = (agent: Pick<AgentSummary, "status">): boolean => IN_FLIGHT.has(agent.status);
+
 // Whether a run set off this way is main's CI at all (NOT_MAINS).
 export const isMainsOwn = (trigger: string | undefined): boolean => trigger === undefined || !NOT_MAINS.has(trigger);
 
@@ -52,6 +58,18 @@ export const heardOf = (job: Pick<FailedJob, "runId" | "jobId">): string => `${j
 export const workflowOf = (workflow: string | undefined): string => (workflow === undefined || workflow === "" ? ONE_PIPELINE : workflow);
 // The one conversation on a streak: the newest a fix-up decision named.
 export const fixerOf = (streak: CiFailure): string | undefined => streak.decisions.findLast((decision) => decision.kind === "fix-up")?.conversationId;
+
+// Whether a decision hands the failure to a person. Since 2026-12-04 main's fix agent owns its failure until main passes,
+// so only a person's stop does; a hand-back kept from before (its turns spent, a turn that changed nothing, failed or was
+// cut off, an agent gone) is nobody's wait, and the next news or the backend's next start picks the failure up again.
+const handsToOwner = (decision: MainFailureDecision | undefined): boolean => decision?.kind === "spent" && decision.reason === "stopped";
+
+// Whether the failure waits for a person: nothing more is sent to its fix agent until somebody presses Fix.
+export const waitsForOwner = (streak: CiFailure): boolean => handsToOwner(streak.decisions.at(-1));
+
+// The decision that stands: the newest, past any hand-back kept from before that no longer holds.
+const standingDecision = (streak: CiFailure): MainFailureDecision | undefined =>
+    streak.decisions.findLast((decision) => decision.kind !== "spent" || handsToOwner(decision));
 
 // The branch's current failure as the Pipelines board reads it, with each workflow's newest failed run.
 export const mainFailureOf = ([key, streak]: readonly [string, CiFailure]): CiMainFailure => {
@@ -78,8 +96,10 @@ export const mainFailureOf = ([key, streak]: readonly [string, CiFailure]): CiMa
             };
         }),
         ...opt("fixer", fixerOf(streak)),
-        ...opt("decision", streak.decisions.at(-1)),
+        ...opt("decision", standingDecision(streak)),
         ...opt("attempts", attempts > 0 ? attempts : undefined),
+        ...opt("pushed", streak.pushed),
+        ...opt("retryAt", streak.retryAt),
     };
 };
 export const findingOf = (workflow: string, job: string): CiFinding => ({
@@ -94,18 +114,22 @@ export const withHeard = (current: CiFailure, jobs: readonly Pick<FailedJob, "ru
     heard: [...new Set([...current.heard, ...jobs.map(heardOf)])].slice(-HEARD_KEPT),
 });
 
-// A successful manual start gives the streak its turns back and acknowledges only the evidence its prompt received.
+// A successful manual start puts the agent it started on the streak, a person's stop lifted with it, ends any retry
+// waiting (the press is the turn it would have started), and acknowledges only the evidence its prompt received.
 export const withFixPressed = (
     current: CiFailure,
     press: { readonly jobs: readonly Pick<FailedJob, "runId" | "jobId">[]; readonly conversationId: string; readonly at: number },
-): CiFailure => ({
-    ...withHeard(current, press.jobs),
-    turns: 0,
-    decisions: [
-        ...current.decisions,
-        { kind: "fix-up", conversationId: press.conversationId, at: press.at, detail: "A person pressed Fix: the fix agent has its turns back." },
-    ],
-});
+): CiFailure => {
+    const { retryAt: _retry, ...rest } = withHeard(current, press.jobs);
+    return {
+        ...rest,
+        retries: 0,
+        decisions: [
+            ...current.decisions,
+            { kind: "fix-up", conversationId: press.conversationId, at: press.at, detail: "A person pressed Fix: the fix agent carries on until main passes." },
+        ],
+    };
+};
 
 // Error lines kept on a failing job, and the length each is cut to: enough to match a failing test by name against
 // main's (`agents ci`), bounded so a job printing hundreds costs the repair record a few kilobytes.
