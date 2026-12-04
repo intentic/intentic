@@ -2025,12 +2025,6 @@ importers:
 
   _extensions/network:
     dependencies:
-      '@dicebear/adventurer':
-        specifier: 'catalog:'
-        version: 9.4.0(@dicebear/core@9.4.0)
-      '@dicebear/core':
-        specifier: 'catalog:'
-        version: 9.4.0
       '@intentic/extension-api':
         specifier: workspace:*
         version: file:_shared/extension-api(@opentelemetry/api@1.10.0)(vue@3.5.44(typescript@6.0.3))
@@ -3467,6 +3461,12 @@ importers:
 
   _shared/sandbox-contract:
     dependencies:
+      '@dicebear/adventurer':
+        specifier: 'catalog:'
+        version: 9.4.0(@dicebear/core@9.4.0)
+      '@dicebear/core':
+        specifier: 'catalog:'
+        version: 9.4.0
       '@intentic/base':
         specifier: workspace:*
         version: link:../../_tools/base
@@ -14384,8 +14384,6 @@ snapshots:
 
   '@intentic/ext-network@file:_extensions/network(@opentelemetry/api@1.10.0)(vue@3.5.44(typescript@6.0.3))':
     dependencies:
-      '@dicebear/adventurer': 9.4.0(@dicebear/core@9.4.0)
-      '@dicebear/core': 9.4.0
       '@intentic/extension-api': file:_shared/extension-api(@opentelemetry/api@1.10.0)(vue@3.5.44(typescript@6.0.3))
       '@intentic/extension-manifest': file:_shared/extension-manifest
       '@intentic/extension-ui': file:_shared/extension-ui(vue@3.5.44(typescript@6.0.3))
@@ -14604,6 +14602,8 @@ snapshots:
 
   '@intentic/sandbox-contract@file:_shared/sandbox-contract(@opentelemetry/api@1.10.0)':
     dependencies:
+      '@dicebear/adventurer': 9.4.0(@dicebear/core@9.4.0)
+      '@dicebear/core': 9.4.0
       '@intentic/base': file:_tools/base
       '@intentic/constants': file:_tools/constants
       '@intentic/extension-manifest': file:_shared/extension-manifest

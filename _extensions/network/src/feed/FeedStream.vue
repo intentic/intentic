@@ -13,7 +13,7 @@ import { type Face, present } from "./envelope";
 import EnvelopePanel from "./EnvelopePanel.vue";
 import FeedSkeleton from "./FeedSkeleton.vue";
 import FeedToolbar from "./FeedToolbar.vue";
-import { faceOfHash } from "./identity";
+import { faceOfHash } from "@intentic/sandbox-contract/ids/key-face";
 import { type FeedSelection, useFeed } from "./useFeed";
 
 const { selection, sources, uncurated, canWrite, reading, curating } = defineProps<{

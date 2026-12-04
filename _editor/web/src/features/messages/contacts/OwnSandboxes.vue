@@ -8,7 +8,7 @@ import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { useTier } from "../../../client/sandbox/useTier";
 import { farSandboxNote, pairableSandboxes } from "../../../components/linkPairing";
 import { pairContact } from "../../../components/contactPairing";
-import { identityHue } from "../../../lib/identityHue";
+import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { ownSandboxRows } from "../../../models/messages/newContact";
 import { useContacts } from "../../../models/messages/useMessages";
@@ -103,7 +103,7 @@ const pair = async (far: { readonly id: string; readonly name: string }): Promis
                 <span v-if="sandbox.image" class="flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-card" :style="{ width: `${mark}px`, height: `${mark}px` }">
                     <SandboxLogo :image="sandbox.image" :name="sandbox.name" />
                 </span>
-                <Avatar v-else :size="mark" :name="sandbox.name" :hue="contact === undefined ? sandboxHue(sandbox) : identityHue(contact.id)" />
+                <Avatar v-else :size="mark" :name="sandbox.name" v-bind="contact === undefined ? { hue: sandboxHue(sandbox) } : { src: sandboxFace(contact.fingerprint) }" />
             </template>
             <template #control>
                 <Button

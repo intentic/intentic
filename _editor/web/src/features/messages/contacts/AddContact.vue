@@ -5,7 +5,7 @@ import { computed, nextTick, onMounted, ref, useTemplateRef } from "vue";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
 import { pairableSandboxes } from "../../../components/linkPairing";
-import { identityHue } from "../../../lib/identityHue";
+import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { directoryServed } from "../../../models/messages/directory";
 import { contactAt, typedAddress } from "../../../models/messages/newContact";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
@@ -110,7 +110,7 @@ const onEnter = (): void => {
             <RowGroup v-if="known">
                 <Row lead="face" :title="known.name" :description="`${known.address} · ${known.state === `blocked` ? t(`sandbox.messages.pair.blocked`) : t(`sandbox.messages.pair.already`)}`" data-add-known>
                     <template #lead="{ mark }">
-                        <Avatar :size="mark" :name="known.name" :hue="identityHue(known.id)" />
+                        <Avatar :size="mark" :name="known.name" :src="sandboxFace(known.fingerprint)" />
                     </template>
                     <template v-if="known.state !== `blocked`" #control>
                         <Button :label="t(`sandbox.messages.pair.open`)" size="small" tier="quiet" @click="emit(`done`, known.id)" />

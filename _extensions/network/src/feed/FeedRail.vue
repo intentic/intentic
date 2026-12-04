@@ -8,7 +8,7 @@ import { computed } from "vue";
 import { t } from "../i18n.js";
 import type { FeedCounts, FeedScope, Source } from "../wire";
 import { pictureOf } from "./envelope";
-import { faceOfHash, identityHash } from "./identity";
+import { faceOfHash, identityHash } from "@intentic/sandbox-contract/ids/key-face";
 
 const { counts, sources } = defineProps<{ counts: FeedCounts; sources: readonly Source[] }>();
 const selected = defineModel<string>({ required: true });

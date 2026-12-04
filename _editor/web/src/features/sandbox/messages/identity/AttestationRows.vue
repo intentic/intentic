@@ -5,7 +5,7 @@ import { noticeFrom } from "@intentic/ui/async";
 import { formatDate } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
-import { identityHue } from "../../../../lib/identityHue";
+import { sandboxAvatar } from "../../../../models/messages/sandboxFace";
 import ClaimsList from "../../../../parts/messages/ClaimsList.vue";
 import { claimValue } from "../../../../models/messages/claimWords";
 import { vouchFacts } from "../../../../models/messages/attestations";
@@ -28,6 +28,8 @@ interface Shown {
     readonly title: string;
     readonly description: string;
     readonly address?: string;
+    // The issuer's key, which its face is drawn from.
+    readonly fingerprint?: string;
     // Why the document does not carry it, when it does not: its lapse on the reader's calendar, else the daemon's words.
     readonly why?: string;
 }
@@ -55,7 +57,7 @@ const shown = computed((): readonly Shown[] =>
         }
         const description = [...subjectOf(facts.claims), t(`sandbox.messages.attestations.until`, { date: formatDate(facts.validUntil) })].join(` · `);
         const why = whyOf(row, facts.validUntil);
-        const each = { row, title: facts.issuer, description, address: facts.address };
+        const each = { row, title: facts.issuer, description, address: facts.address, fingerprint: facts.fingerprint };
         return why === undefined ? each : { ...each, why };
     }),
 );
@@ -113,7 +115,7 @@ const remove = async (): Promise<void> => {
                 @update:open="(open) => (opened = open ? each.row.id : undefined)"
             >
                 <template #lead="{ mark }">
-                    <Avatar :size="mark" :name="each.title" :hue="identityHue(each.address ?? each.title)" />
+                    <Avatar :size="mark" :name="each.title" v-bind="sandboxAvatar(each.fingerprint, each.address ?? each.title)" />
                 </template>
                 <template #control>
                     <Button :label="t(`sandbox.messages.attestations.remove`)" size="small" tier="quiet" tone="danger" :disabled="busy !== undefined" @click="removing = each" />

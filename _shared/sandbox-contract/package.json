@@ -425,6 +425,8 @@
         "lock": "bun --conditions=@intentic/src scripts/write-lock.mjs"
     },
     "dependencies": {
+        "@dicebear/adventurer": "catalog:",
+        "@dicebear/core": "catalog:",
         "@intentic/base": "workspace:*",
         "@intentic/constants": "workspace:*",
         "@intentic/extension-manifest": "workspace:*",

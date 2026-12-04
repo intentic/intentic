@@ -3,11 +3,12 @@ import { createAvatar } from "@dicebear/core";
 import { blake3 } from "@noble/hashes/blake3.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { z } from "zod";
-import { ANIMALS, DESCRIPTORS, QUALIFIERS } from "./identity-words.js";
+import { ANIMALS, DESCRIPTORS, QUALIFIERS } from "./key-face-words.js";
 
 /* WHO A KEY IS, AT A GLANCE: a face and a three-word name drawn from the key's hash, the way Atlas draws its identities
    (@app_/avatars, @app_/names), so the same key wears the same face and name in both, and two names claimed by one key
-   wear one face. Pure and deterministic: nothing is fetched, no picture comes from the network. */
+   wear one face. Pure and deterministic: nothing is fetched, no picture comes from the network. Shared here so the
+   Network feed (a signer's key) and the editor's Messages (a sandbox's fingerprint) draw one sandbox with one face. */
 
 // An Atlas key is hashed as Atlas hashes it (BLAKE3 of the base64-decoded key), a Nostr key as its 32 bytes, anything
 // else (a DID, a fingerprint, a byline) as its UTF-8 text.

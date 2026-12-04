@@ -5,7 +5,7 @@ import { noticeFrom } from "@intentic/ui/async";
 import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { ref, shallowRef } from "vue";
-import { identityHue } from "../../../lib/identityHue";
+import { sandboxFace } from "../../../models/messages/sandboxFace";
 import Fingerprint from "../../../parts/messages/Fingerprint.vue";
 import { grantsLine } from "../../../models/messages/grantWords";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
@@ -69,7 +69,7 @@ const block = async (): Promise<void> => {
             <button v-if="compact" type="button" :class="ui.iconButton({ size: `md` }, `-ml-1 shrink-0`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`closed`)">
                 <Icon name="arrow-left" />
             </button>
-            <Avatar :size="36" :name="contact.name" :hue="identityHue(contact.id)" />
+            <Avatar :size="36" :name="contact.name" :src="sandboxFace(contact.fingerprint)" />
             <div class="min-w-0 flex-1">
                 <h2 class="truncate text-sm font-semibold text-content">{{ contact.name }}</h2>
                 <p class="truncate text-xs text-muted">{{ contact.address }} · {{ t(`sandbox.messages.requests.asked`, { ago: timeAgo(contact.createdAt, { days: true }) }) }}</p>

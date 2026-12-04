@@ -1,7 +1,7 @@
 import type { NetworkRecord, Proof } from "../server/records.js";
 import type { Item, Source } from "../wire.js";
 import { linkLabel, npubOf, openingOf, paragraphsOf, present, segmentsOf } from "./envelope.js";
-import { identityHash, nameOfHash } from "./identity.js";
+import { identityHash, nameOfHash } from "@intentic/sandbox-contract/ids/key-face";
 
 const source = (kind: Source[`kind`], address: string, label: string, icon: string | null = null): Source => ({
     id: `s-${label}`,

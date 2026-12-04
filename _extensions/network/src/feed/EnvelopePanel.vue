@@ -9,7 +9,7 @@ import { computed } from "vue";
 import { t } from "../i18n.js";
 import type { Item, Source } from "../wire";
 import { domainOf, npubOf, present } from "./envelope";
-import { identityHash, nameOfHash } from "./identity";
+import { identityHash, nameOfHash } from "@intentic/sandbox-contract/ids/key-face";
 import SenderFace from "./SenderFace.vue";
 import { useEnvelope, useVerify } from "./useFeed";
 

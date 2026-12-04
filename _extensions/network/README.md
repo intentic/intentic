@@ -34,13 +34,15 @@ The Feed (`src/feed/`) is one reading column of separate cards beside an index:
   key's own name or the publication, and the time), with one ⋯ in the corner holding the card's presses (a menu, a sheet
   on a phone). The body runs the card's full width under that row. A card whose signature failed is headed in red,
   inside that card.
-- **Faces and names come from keys** (`identity.ts`), as Atlas draws them: a signed record wears the face drawn from its
-  signing key's hash, never the profile picture it claims, so two names claimed by one key wear one face. A key with no
-  name, or one shown beside a claimed name, is called by three words from the same hash ("Totally implicit wildfowl"),
-  never by a slice of its base64. An unsigned article's byline gets a face drawn for that person within that source,
-  with the publication's logo on its corner; a publication with no byline wears its logo, or a face drawn for it. An
+- **Faces and names come from keys** (`@intentic/sandbox-contract/ids/key-face`), as Atlas draws them: a signed
+  record wears the face drawn from its signing key's hash, never the profile picture it claims, so two names claimed by
+  one key wear one face. A key with no name, or one shown beside a claimed name, is called by three words from the same
+  hash ("Totally implicit wildfowl"), never by a slice of its base64. An unsigned article's byline gets a face drawn for
+  that person within that source, with the publication's logo on its corner; a publication with no byline wears its logo, or a face drawn for it. An
   Atlas key is hashed as Atlas hashes it (BLAKE3 of its bytes), so the face and the name match Atlas's own, held there
-  by the pinned DiceBear release. Faces are inline SVG: drawing one fetches nothing.
+  by the pinned DiceBear release. Faces are inline SVG: drawing one fetches nothing. The editor's Messages draws a
+  sandbox from its fingerprint with the same code, so a sandbox in the feed and the same sandbox as a contact wear one
+  face.
 - **A run of one sender folds.** Past its first two cards, a run of one key (or one source's byline) becomes a line,
   "18 more from Energy Weekly", that opens it in place; a source picked in the index never folds.
 - **The body is chosen by the record's `@type`** (`variants.ts`, the pattern of Atlas's envelope view variants):
@@ -334,6 +336,6 @@ content means for moderation (the EU Digital Services Act's hosting duties).
 - [src/server/verify/](src/server/verify/): checking ATProto repository proofs, Nostr profiles and NIP-05, and any stored
   original again.
 - [src/NetworkView.vue](src/NetworkView.vue) and [src/feed/](src/feed/): the feed, on the rail; `feed/envelope.ts` is how
-  an envelope reads on a card, `feed/identity.ts` the face and name a key wears, `feed/variants.ts` which body each type
+  an envelope reads on a card, `feed/variants.ts` which body each type
   draws.
 - [src/NetworkSettingsView.vue](src/NetworkSettingsView.vue): sources, peers, publishing and curation, on Settings.

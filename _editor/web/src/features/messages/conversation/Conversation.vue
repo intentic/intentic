@@ -7,7 +7,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, wa
 import { useRoute, useRouter } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useTier } from "../../../client/sandbox/useTier";
-import { identityHue } from "../../../lib/identityHue";
+import { sandboxAvatar } from "../../../models/messages/sandboxFace";
 import { here, page } from "../../../lib/routes/links";
 import { type ByLine, type ChatPartner, replyThread, type TimelineEntry, timelineOf, unreadThreadsOf } from "../../../models/messages/conversations";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
@@ -212,7 +212,7 @@ const sent = async (): Promise<void> => {
             <button v-if="compact" type="button" :class="ui.iconButton({ size: `md` }, `-ml-1 shrink-0`)" :aria-label="t(`sandbox.messages.chat.back`)" @click="emit(`closed`)">
                 <Icon name="arrow-left" />
             </button>
-            <Avatar :size="36" :name="partner.name" :hue="identityHue(partner.id)" />
+            <Avatar :size="36" :name="partner.name" v-bind="sandboxAvatar(partner.contact?.fingerprint, partner.id)" />
             <div class="min-w-0 flex-1">
                 <h2 class="truncate text-sm font-semibold text-content">{{ partner.name }}</h2>
                 <p v-if="subtitle" class="truncate text-xs text-muted">{{ subtitle }}</p>
@@ -263,7 +263,7 @@ const sent = async (): Promise<void> => {
                                 </section>
                                 <!-- Nothing said yet: who it is with, large, where the conversation will be. -->
                                 <div v-if="entries.length === 0" class="flex flex-1 flex-col items-center justify-center gap-3 py-12 text-center" data-conversation-empty>
-                                    <Avatar :size="64" :name="partner.name" :hue="identityHue(partner.id)" />
+                                    <Avatar :size="64" :name="partner.name" v-bind="sandboxAvatar(partner.contact?.fingerprint, partner.id)" />
                                     <div class="flex flex-col gap-0.5">
                                         <p class="text-base font-semibold text-content">{{ partner.name }}</p>
                                         <p v-if="contact?.address" class="text-xs text-subtle">{{ contact.address }}</p>

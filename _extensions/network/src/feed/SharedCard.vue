@@ -5,7 +5,7 @@ import { Avatar, timeAgo, useNow } from "@intentic/extension-ui";
 import { computed } from "vue";
 import type { NetworkRecord } from "../server/records.js";
 import { domainOf, pictureOf } from "./envelope";
-import { faceOfHash, identityHash } from "./identity";
+import { faceOfHash, identityHash } from "@intentic/sandbox-contract/ids/key-face";
 import RichText from "./RichText.vue";
 
 const { shared } = defineProps<{ shared: NonNullable<NetworkRecord[`sharedContent`]> }>();

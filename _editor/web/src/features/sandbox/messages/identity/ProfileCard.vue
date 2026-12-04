@@ -5,7 +5,7 @@ import { useT } from "@intentic/ui/i18n";
 import Checkbox from "primevue/checkbox";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import { identityHue } from "../../../../lib/identityHue";
+import { sandboxFace } from "../../../../models/messages/sandboxFace";
 import GrantFace from "../../../../parts/messages/GrantFace.vue";
 import { draftChanged, draftProblem, type ListingDraft, languageName, listingServed, wordsOf } from "../../../../models/messages/directory";
 import { grantLabel } from "../../../../models/messages/grantWords";
@@ -77,7 +77,7 @@ const left = computed(() => S2S_CARD_DESCRIPTION_MAX - (draft.value?.description
 
         <RowNote variant="block">
             <div class="flex min-w-0 items-center gap-3" data-profile-hero>
-                <Avatar :size="44" :name="name" :hue="identityHue(address)" />
+                <Avatar :size="44" :name="name" :src="sandboxFace(document.fingerprint)" />
                 <div class="flex min-w-0 flex-1 flex-col">
                     <span class="truncate text-base font-medium text-content">{{ name }}</span>
                     <span class="flex min-w-0 items-center gap-1">

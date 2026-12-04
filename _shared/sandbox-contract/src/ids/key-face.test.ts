@@ -1,7 +1,7 @@
 import { blake3 } from "@noble/hashes/blake3.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
-import { faceOfHash, identityHash, nameOfHash } from "./identity.js";
+import { faceOfHash, identityHash, nameOfHash } from "./key-face.js";
 
 // Read off Atlas's own @app_/avatars and @app_/names (DiceBear 9.4.0) for the same hashes: a key wears one face and one
 // name in both, and an edit here that changed either would rename or redraw every key a reader already knows.

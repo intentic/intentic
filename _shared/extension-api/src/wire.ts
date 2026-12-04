@@ -17,6 +17,9 @@ export const EXTENSION_WIRE = [
     "@intentic/sandbox-contract/capability-env",
     "@intentic/sandbox-contract/chores",
     "@intentic/sandbox-contract/ids/conversation-ids",
+    // (2026-12-03, 2.61.0) The face and the three-word name a key wears, so the Network feed draws a signer as the editor
+    // draws the same sandbox in Messages.
+    "@intentic/sandbox-contract/ids/key-face",
     "@intentic/sandbox-contract/message-limits",
     "@intentic/sandbox-contract/models/agent-catalog",
     "@intentic/sandbox-contract/oauth/google-workspace",

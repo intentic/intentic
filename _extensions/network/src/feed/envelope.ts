@@ -1,6 +1,6 @@
 import type { Media, NetworkRecord, Proof } from "../server/records.js";
 import type { Item, Source } from "../wire.js";
-import { identityHash, nameOfHash } from "./identity.js";
+import { identityHash, nameOfHash } from "@intentic/sandbox-contract/ids/key-face";
 
 /* HOW AN ENVELOPE READS ON A CARD: who speaks (face, name, the line under it), what can be proven about it (the seal),
    what shape it is (a post, an article, anything else), and the parts each shape draws. Pure, so every rule here is a
@@ -21,7 +21,7 @@ export interface Face {
     // A picture the source gave for itself (a publication's logo), drawn instead of the derived face. Never a signer's
     // claimed profile picture: the signature does not cover it, and the key's face is what a forger cannot copy.
     readonly image: string | undefined;
-    // The hash the derived face is drawn from (identity.ts): the signing key's, else the byline's within its source,
+    // The hash the derived face is drawn from (sandbox-contract ids/key-face): the signing key's, else the byline's within its source,
     // else the source's. One key, one face, whatever name it claims.
     readonly seed: string;
     // The three-word name the signing key wears in Atlas too, when a key signed it.

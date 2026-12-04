@@ -7,7 +7,7 @@ import { timeAgo } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref } from "vue";
 import { RouterLink } from "vue-router";
-import { identityHue } from "../../../lib/identityHue";
+import { sandboxAvatar, sandboxFace } from "../../../models/messages/sandboxFace";
 import { messagesPath } from "../../../models/sandbox/sandboxNav";
 import { type ChatList, type ChatPartner, findPartners, partnerBadge } from "../../../models/messages/conversations";
 
@@ -87,7 +87,7 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as cons
                     class="rounded-md"
                 >
                     <template #lead="{ mark }">
-                        <Avatar :size="mark" :name="item.contact.name" :hue="identityHue(item.contact.id)" />
+                        <Avatar :size="mark" :name="item.contact.name" :src="sandboxFace(item.contact.fingerprint)" />
                     </template>
                     <template #meta>
                         <span class="inline-flex size-2 rounded-full bg-primary" :aria-label="t(`sandbox.messages.list.waitsOnYou`)" />
@@ -104,7 +104,7 @@ const TONES = { danger: `text-danger`, warning: `text-warning`, "": `` } as cons
                     class="rounded-md"
                 >
                     <template #lead="{ mark }">
-                        <Avatar :size="mark" :name="item.partner.name" :hue="identityHue(item.partner.id)" />
+                        <Avatar :size="mark" :name="item.partner.name" v-bind="sandboxAvatar(item.partner.contact?.fingerprint, item.partner.id)" />
                     </template>
                     <template v-if="partnerBadge(item.partner) > 0" #title>
                         <span class="font-semibold">{{ item.partner.name }}</span>

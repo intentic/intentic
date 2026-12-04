@@ -4,7 +4,7 @@ import { Avatar, Button, Notice, Row, RowGroup, RowNote, StatusBadge } from "@in
 import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
-import { identityHue } from "../../../lib/identityHue";
+import { sandboxFace } from "../../../models/messages/sandboxFace";
 import DirectoryCardBody from "../../../parts/messages/DirectoryCardBody.vue";
 import { SEARCH_MIN, useDirectorySearch, vouchLine } from "../../../models/messages/directory";
 
@@ -47,7 +47,7 @@ const contactLine = (hit: S2sDirectoryHit): string | undefined =>
             :data-confirmed="hit.confirmed"
         >
             <template #lead="{ mark }">
-                <Avatar :size="mark" :name="hit.card.name" :hue="identityHue(hit.contact?.id ?? hit.card.address)" />
+                <Avatar :size="mark" :name="hit.card.name" :src="sandboxFace(hit.card.fingerprint)" />
             </template>
             <template #meta>
                 <StatusBadge

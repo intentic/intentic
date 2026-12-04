@@ -4,7 +4,7 @@ import { noticeFrom } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef } from "vue";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
-import { identityHue } from "../../../lib/identityHue";
+import { sandboxFace } from "../../../models/messages/sandboxFace";
 import { contactSections } from "../../../models/messages/messagesView";
 import { contactsChanged, useContacts } from "../../../models/messages/useMessages";
 
@@ -43,7 +43,7 @@ const unblock = async (id: string): Promise<void> => {
         <template v-if="loaded.state === `ready`">
             <Row v-for="contact in blocked" :key="contact.id" lead="face" :title="contact.name" :description="contact.name === contact.address ? undefined : contact.address">
                 <template #lead="{ mark }">
-                    <Avatar :size="mark" :name="contact.name" :hue="identityHue(contact.id)" idle />
+                    <Avatar :size="mark" :name="contact.name" :src="sandboxFace(contact.fingerprint)" idle />
                 </template>
                 <template #control>
                     <Button
