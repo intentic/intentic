@@ -144,7 +144,11 @@ const LocalChat = defineAsyncComponent(() => loadChunk(loadLocalChat));
 const agentsHost = host.agents;
 // Read as the shell is built rather than once it has mounted: the first screen waits on the answer (below).
 const followed = agentsHost?.follow();
-const chatBeside = computed(() => computerAgents.value && agentsHost?.accepted.value === true);
+// INTENTIC OS'S SCREEN GONE INTO THIS COMPUTER WITH NOTHING OPENED YET (LocalDesktop.vue): the rail over the wallpaper,
+// and no chat beside it until something is opened from the rail, as a sandbox's Space stands (shell/ShellDesktop.vue).
+const nothingOpen = computed(() => route.name === `local-desktop`);
+const chatOn = computed(() => computerAgents.value && agentsHost?.accepted.value === true);
+const chatBeside = computed(() => chatOn.value && !nothingOpen.value);
 
 // THE SCREEN THIS WINDOW IS FIRST SEEN WITH (lib/windows/firstScreenDrawn.ts): the app swaps it in for the workspace once
 // its page says it is drawn, so what would otherwise come in a moment later is waited for first. The rail's sandboxes,
@@ -170,7 +174,7 @@ const sidecarHeard = (): Promise<void> =>
 const chatSettled = async (heard: Promise<void>): Promise<void> => {
     await followed;
     await heard;
-    if (chatBeside.value) {
+    if (chatOn.value) {
         await loadChunk(loadLocalChat);
     }
 };

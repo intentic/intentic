@@ -189,7 +189,9 @@ flowchart LR
   framing `ic`'s screen service shares (`_hosts/ic/sway-ipc`), subscribes to sway’s bindings, workspace focus and
   windows. Super+1–9 opens the account’s roster in order, Super+0 This computer, Super+D the desktop (a Space of its
   own, named `Desktop`, where the workspace face shows the editor's `/home?desktop=1`); the visible face moves into that
-  Space. Sandbox windows are matched only by sway’s `sandbox_engine=dev.intentic.sandbox` and the attested
+  Space. Going into This computer or a sandbox opens nothing in it yet: This computer's face is shown at `/desktop` (its
+  rail over the wallpaper, `windows.rs` `THIS_COMPUTER_DESKTOP_ROUTE`), and a sandbox's `/?sandbox=<id>` lands, in the
+  editor, on its own rail over the wallpaper. Sandbox windows are matched only by sway’s `sandbox_engine=dev.intentic.sandbox` and the attested
   `sandbox_app_id` (the security context’s app id), then the slug’s `ic sandbox list --json` platform id. Unknown ids stay where they opened. Holding those
   windows to their rules (never fullscreen, closed once their sandbox may not draw) is `ic os screen serve`’s, which
   hands out the sockets; This computer’s Sandbox windows card (`device/intenticOs/screen/SandboxWindowsCard.vue`,
@@ -199,8 +201,8 @@ flowchart LR
   `?open=sandbox&id=<id>[&at=agents | &app=<extension>[&view=<key>]]` links only navigate, and a sandbox must still
   belong to the stored roster. This computer's own window, which draws the system bar too, is heard on them; a folder's
   window is not. A `card` opens This device at that card (`/device?card=sound`, `src/device/intenticOs/cardInView.ts`),
-  which the bar asks for only when the app says `osCards`; the bar draws its Desktop press only when the app says
-  `osDesktop`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
+  which the bar asks for only when the app says `osCards`; a bare `open=device` is This computer gone into, at
+  `/desktop`. The bar draws its Desktop corner only when the app says `osDesktop`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
   app tells it so (`osShell` on `__INTENTIC_DESKTOP__`), pushes the machine's network, sound, battery and staged update
   into every face as the `intentic-os-status` event (`shell/status.rs`), and on the page's first
   `intentic://shell?status=hello` pushes it again and hides swaybar, which `kiosk-app` docks again when the app exits.

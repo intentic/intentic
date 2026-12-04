@@ -66,7 +66,7 @@ import SandboxSwitcher from "../features/sandbox/gates/SandboxSwitcher.vue";
 import { useT } from "@intentic/ui/i18n";
 import OsBar from "./os/OsBar.vue";
 import { osShell } from "./os/osShell";
-import { useOsDesktop } from "../features/home/osDesktop";
+import { useOsHome } from "../features/home/osDesktop";
 import { useAuth } from "../client/auth/useAuth";
 import { activeSandboxId } from "../app/storage/activeSandbox";
 
@@ -88,8 +88,11 @@ if (!os) {
 const { user } = useAuth();
 const sandboxApps = computed(() => !os || (user.value !== null && activeSandboxId.value !== undefined));
 // THE DESKTOP (features/home/osDesktop.ts): the bar over the wallpaper and nothing else. No rail, no chat, no column for
-// what was opened beside: those stand only once a sandbox is gone into (2026-12-04, the owner).
-const desktop = useOsDesktop();
+// what was opened beside: the rail stands only once a sandbox is gone into (2026-12-04, the owner), and the rest once
+// something is opened from it. A sandbox's Space with nothing opened yet is its rail over that wallpaper.
+const osHome = useOsHome();
+const desktop = computed(() => osHome.value === `desktop`);
+const nothingOpen = computed(() => osHome.value !== undefined);
 
 // The hover: the name alone, or the name as a card's headline over what the tile is carrying. A warning or danger badge
 // lends the headline its dot, since that tone marks a standing state rather than a count.
@@ -317,7 +320,7 @@ useGettingStarted();
     <div
         ref="shellEl"
         class="shell grid h-screen overflow-hidden bg-canvas text-content"
-        :class="{ 'shell-os': os, 'shell-os-desktop': desktop }"
+        :class="{ 'shell-os': os, 'shell-os-desktop': desktop, 'shell-os-space': osHome === `space` }"
         :style="railStyle"
     >
         <!-- The one rail. Unrolled, its tiles are the sandboxes and its sections are in the bookmark (rail/MasterRail.vue);
@@ -479,7 +482,7 @@ useGettingStarted();
         </OsBar>
 
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->
-        <SidePanel v-if="sideShown && !desktop" v-show="sideColumnShown" />
+        <SidePanel v-if="sideShown && !nothingOpen" v-show="sideColumnShown" />
 
         <!-- Under what was opened while it fills the middle: hidden and inert, but mounted at its own size, so the section
              comes back as it was left, scrolled where it was. -->
@@ -503,7 +506,7 @@ useGettingStarted();
 
         <!-- The tucked chat's scratch pad, floating in the section's own cell: opening it must not reflow the page the reader
              opened it to talk about. Outside the gate, like the chat column: a stalled sandbox is a thing to ask about. -->
-        <ChatQuickBar v-if="sandboxBeside && !desktop" />
+        <ChatQuickBar v-if="sandboxBeside && !nothingOpen" />
 
         <!-- Portals to body, so it overlays the whole shell regardless of where it sits in the grid. -->
         <QuickOpen />
@@ -539,6 +542,14 @@ useGettingStarted();
     grid-template-areas:
         "bar bar bar"
         "rail workspace side";
+}
+
+/* A sandbox's Space with nothing opened in it: the rail beside the wallpaper, and no column for the chat. */
+.shell-os-space {
+    grid-template-columns: var(--icon-rail-width) minmax(0, 1fr);
+    grid-template-areas:
+        "bar bar"
+        "rail workspace";
 }
 
 /* Its desktop: the bar over the page alone, which is the wallpaper (features/home/OsDesktop.vue). */

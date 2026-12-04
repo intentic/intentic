@@ -144,6 +144,8 @@ export const LOCAL_PAGES = {
     agents: `agents`,
     files: `workspace/:path(.*)*`,
     device: `device`,
+    // Intentic OS's screen gone into This computer with nothing opened in it yet: its rail over the wallpaper.
+    desktop: `desktop`,
     passwords: `passwords`,
     repair: `repair`,
     sandboxSetup: `sandbox-setup`,

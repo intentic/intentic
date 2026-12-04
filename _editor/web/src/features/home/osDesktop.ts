@@ -1,9 +1,10 @@
 import { computed, type ComputedRef } from "vue";
-import type { LocationQuery, LocationQueryRaw, RouteLocationRaw } from "vue-router";
+import type { LocationQuery, LocationQueryRaw, RouteLocationRaw, RouteParamsGeneric } from "vue-router";
 import { useRoute } from "vue-router";
 import { desktopApp } from "../../app/environments/desktop";
 import { useSandbox } from "../../client/sandbox/useSandbox";
 import { HOME_PATH } from "../../lib/routes/firstScreens";
+import { toHome } from "../../lib/routes/links";
 import { processAskedBy } from "../../models/processes/processAddress";
 import { switchableSandboxes } from "../../models/sandbox/live/roster";
 import { newSandbox, newSandboxPageShown } from "./newSandbox/newSandbox";
@@ -12,9 +13,14 @@ import { newSandbox, newSandboxPageShown } from "./newSandbox/newSandbox";
 // rail, no page, no chat (OsDesktop.vue, and the shell hides the rest: shell/ShellDesktop.vue). The rail stands only
 // where something was gone into, This computer or a sandbox (2026-12-04, the owner: "left sidebar only should appear
 // when I go into 'this computer' or some of sandboxes"). Home is the desktop before there is any sandbox to open, and
-// Home marked as the desktop (`?desktop=1`) after: the bar's first press and Super+D move the screen to the desktop's
-// own Space, where the app shows this address (its shell/spaces.rs `DESKTOP_PATH`). Only on that screen: in a browser,
-// or in the app anywhere else, the address is Home's as it always was.
+// Home marked as the desktop (`?desktop=1`) after: the bar's corner and Super+D move the screen to the desktop's own
+// Space, where the app shows this address (its shell/spaces.rs `DESKTOP_PATH`).
+// GOING INTO A SANDBOX OPENS NOTHING IN IT YET: its Space shows its rail over the same wallpaper, and the reader picks
+// what to open from the rail (2026-12-04, the owner: a press on a sandbox "should not immediately show us any view").
+// That is Home of the sandbox marked as the desktop (`/home/<sandbox>?desktop=1`), each Space's own desktop, where the
+// app's press on a sandbox lands (router/shellGates.ts `openNamedSandbox`) and Home's bare address of the sandbox open
+// goes (MasterHomeView.vue). Only on that screen: in a browser, or in the app anywhere else, the address is Home's as it
+// always was.
 
 const OS_DESKTOP_QUERY = `desktop`;
 
@@ -23,10 +29,11 @@ export const OS_DESKTOP_PATH = `${HOME_PATH}?${OS_DESKTOP_QUERY}=1`;
 
 interface HomeRoute {
     readonly name?: unknown;
+    readonly params: RouteParamsGeneric;
     readonly query: LocationQuery;
 }
 
-/** What the desktop is read from. */
+/** What Home is read from. */
 export interface DesktopReading {
     /** This page is Intentic OS's screen. */
     readonly os: boolean;
@@ -38,11 +45,32 @@ export interface DesktopReading {
 }
 
 /**
- * Whether Home is the desktop: on Intentic OS's screen, and either marked as the desktop or with no sandbox to open, unless
- * it is showing a page of its own. A dialog over Home (Add a sandbox) leaves the desktop under it. Pure.
+ * What Home is on Intentic OS's screen: the desktop, the wallpaper alone (marked as the desktop, or with no sandbox to
+ * open); a sandbox's Space with nothing opened in it, its rail over the wallpaper (marked, the sandbox named); or neither,
+ * off that screen, off Home, or with Home showing a page of its own. A dialog over Home (Add a sandbox) leaves either
+ * under it. Pure.
  */
-export const osDesktopShown = ({ os, route, noSandbox, elsewhere }: DesktopReading): boolean =>
-    os && route.name === `home` && !elsewhere && (noSandbox || route.query[OS_DESKTOP_QUERY] !== undefined);
+export const osHomeShown = ({ os, route, noSandbox, elsewhere }: DesktopReading): `desktop` | `space` | undefined => {
+    if (!os || route.name !== `home` || elsewhere) {
+        return undefined;
+    }
+    if (noSandbox) {
+        return `desktop`;
+    }
+    if (route.query[OS_DESKTOP_QUERY] === undefined) {
+        return undefined;
+    }
+    return (route.params[`sandbox`]?.length ?? 0) > 0 ? `space` : `desktop`;
+};
+
+/** Whether Home is the desktop, the wallpaper with no rail. Pure. */
+export const osDesktopShown = (reading: DesktopReading): boolean => osHomeShown(reading) === `desktop`;
+
+/** A sandbox's Space with nothing opened in it, by the sandbox's id: Home of it, marked as the desktop. */
+export const osSpacePath = (sandbox: string) => ({
+    path: toHome(sandbox),
+    query: { [OS_DESKTOP_QUERY]: `1` },
+});
 
 /** `to` on Home, kept over the desktop: what the bar's + opens there, its dialog over the wallpaper. Pure. */
 export const onDesktop = (path: string): RouteLocationRaw => {
@@ -51,14 +79,17 @@ export const onDesktop = (path: string): RouteLocationRaw => {
     return { path: url.pathname, query: { ...query, [OS_DESKTOP_QUERY]: `1` } };
 };
 
-/** Whether Home is the desktop now, for the shell around it and the page it draws. */
-export function useOsDesktop(): ComputedRef<boolean> {
+/** Whether this page is Intentic OS's screen, as the app says before the page loads (shell/os/osShell.ts `osShell`). */
+export const onOsScreen = (): boolean => desktopApp()?.osShell === true;
+
+/** What Home is now on Intentic OS's screen (`osHomeShown`), for the shell around it, its bar and the page it draws. */
+export function useOsHome(): ComputedRef<`desktop` | `space` | undefined> {
     const route = useRoute();
     const sandbox = useSandbox();
     // Read once: the app says it is the screen before the page loads.
-    const os = desktopApp()?.osShell === true;
+    const os = onOsScreen();
     return computed(() =>
-        osDesktopShown({
+        osHomeShown({
             os,
             route,
             noSandbox: switchableSandboxes(sandbox.sandboxes.value).length === 0,

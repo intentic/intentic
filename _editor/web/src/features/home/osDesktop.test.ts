@@ -1,6 +1,9 @@
-import { OS_DESKTOP_PATH, onDesktop, osDesktopShown } from "./osDesktop";
+import { OS_DESKTOP_PATH, onDesktop, osDesktopShown, osHomeShown } from "./osDesktop";
 
-const home = (query: Record<string, string> = {}) => ({ name: `home`, query });
+const home = (query: Record<string, string> = {}, sandbox?: string) => {
+    const params: Record<string, string> = sandbox === undefined ? {} : { sandbox };
+    return { name: `home`, params, query };
+};
 
 describe(`osDesktopShown`, () => {
     it(`is Home marked as the desktop, on Intentic OS's screen alone`, () => {
@@ -17,11 +20,26 @@ describe(`osDesktopShown`, () => {
 
     it(`leaves the desktop for a page Home stands in for, and anything off Home`, () => {
         expect(osDesktopShown({ os: true, route: home({ desktop: `1` }), noSandbox: true, elsewhere: true })).toBe(false);
-        expect(osDesktopShown({ os: true, route: { name: `agents`, query: { desktop: `1` } }, noSandbox: true, elsewhere: false })).toBe(false);
+        expect(osDesktopShown({ os: true, route: { name: `agents`, params: {}, query: { desktop: `1` } }, noSandbox: true, elsewhere: false })).toBe(false);
     });
 
     it(`keeps the desktop under a dialog asked over it`, () => {
         expect(osDesktopShown({ os: true, route: home({ desktop: `1`, add: `sandbox` }), noSandbox: false, elsewhere: false })).toBe(true);
+    });
+});
+
+describe(`osHomeShown`, () => {
+    it(`is a sandbox's Space with nothing opened when Home of a sandbox is marked as the desktop`, () => {
+        expect(osHomeShown({ os: true, route: home({ desktop: `1` }, `my-box-ab12`), noSandbox: false, elsewhere: false })).toBe(`space`);
+        expect(osHomeShown({ os: true, route: home({ desktop: `1` }), noSandbox: false, elsewhere: false })).toBe(`desktop`);
+        // An optional parameter left out reads as empty: still the desktop.
+        expect(osHomeShown({ os: true, route: home({ desktop: `1` }, ``), noSandbox: false, elsewhere: false })).toBe(`desktop`);
+    });
+
+    it(`is neither for Home of a sandbox unmarked, or off Intentic OS's screen`, () => {
+        expect(osHomeShown({ os: true, route: home({}, `my-box-ab12`), noSandbox: false, elsewhere: false })).toBeUndefined();
+        expect(osHomeShown({ os: false, route: home({ desktop: `1` }, `my-box-ab12`), noSandbox: false, elsewhere: false })).toBeUndefined();
+        expect(osHomeShown({ os: true, route: home({ desktop: `1` }, `my-box-ab12`), noSandbox: false, elsewhere: true })).toBeUndefined();
     });
 });
 

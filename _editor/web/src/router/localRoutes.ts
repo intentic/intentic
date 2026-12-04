@@ -20,6 +20,16 @@ const requireAccount = async (): Promise<true | RouteLocationRaw> => {
 // The account's settings were at `settings/<section>` until 2026-11-04, when "settings" came to mean a sandbox's alone.
 const ACCOUNT = LOCAL_PAGES.account.split(`/`)[0] ?? ``;
 
+// INTENTIC OS'S SCREEN GONE INTO THIS COMPUTER (local/LocalDesktop.vue): nothing opened in it yet, its rail over the
+// wallpaper, where the app's press on This computer and Super+0 land (its shell/spaces.rs). Routed off that screen too,
+// where nothing asks for it.
+const desktopRoute: RouteRecordRaw = {
+    path: LOCAL_PAGES.desktop,
+    name: `local-desktop`,
+    meta: { title: () => t(`sandbox.sandboxSwitcher.thisComputer`) },
+    component: asyncView(() => import(`../local/LocalDesktop.vue`)),
+};
+
 // A DESKTOP WINDOW ON A FOLDER OF THIS COMPUTER (app/environments/local.ts) has a shell of its own, not a sandbox's: the
 // same rail, holding what needs no sandbox (local/LocalShell.vue). Files is the folder; every other tile is a view the app
 // adds (localHost.ts), This device first; the account's Settings open from the rail's foot, as in the sandbox shell.
@@ -39,6 +49,7 @@ export const localRoutes = (): RouteRecordRaw[] => [
                 meta: { title: () => localFace()?.name ?? t(`shared.files`) },
                 component: asyncView(() => import(`../local/LocalFiles.vue`)),
             },
+            desktopRoute,
             // The agents that run on this computer itself, in the window's folder (local/agents/LocalAgents.vue): this
             // folder's conversations and the chat. Always routed, since the route table is built before the sidecar has
             // said whether it runs any; the page goes back to the folder where it does not, and the rail's tile is drawn

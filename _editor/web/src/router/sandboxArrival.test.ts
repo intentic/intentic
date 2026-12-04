@@ -166,7 +166,7 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
         const select = jest.fn((id: string) => {
             active.value = id;
         });
-        const landing = jest.fn((id: string) => (rows.find((row) => row.id === id)?.tier === `guest` ? `/chat` : `/agents`));
+        const landing = jest.fn((id: string) => ({ path: rows.find((row) => row.id === id)?.tier === `guest` ? `/chat` : `/agents` }));
         const sandbox: SandboxArrivalHost = { list: async () => rows, select, landing };
         const router = createRouter({
             history: createMemoryHistory(),
@@ -202,6 +202,15 @@ describe(`a link naming a sandbox, in a shell whose bare address is Home`, () =>
         await router.push(`/?sandbox=shared`);
 
         expect({ asked: landing.mock.calls, at: router.currentRoute.value.fullPath }).toEqual({ asked: [[`shared`]], at: `/chat` });
+    });
+
+    it(`adds what the landing asks of the address to the link's own query, as Intentic OS's Space does`, async () => {
+        const { router } = homeFirst([MINE, PROJECT]);
+        const space: SandboxArrivalHost = { list: async () => [MINE, PROJECT], select: jest.fn(), landing: () => ({ path: `/home`, query: { desktop: `1` } }) };
+
+        const landed = await arriveOnSandbox(router.resolve(`/?sandbox=project&focus=a1`), space);
+
+        expect(landed).toEqual({ path: `/home`, query: { focus: `a1`, desktop: `1` }, hash: `` });
     });
 
     it(`keeps any other page the link names`, async () => {

@@ -149,7 +149,7 @@ pub(super) fn face_shown(window: &Window) {
     });
 }
 
-/// This computer's Space, at the card of This device the system bar's sign named.
+/// This computer's Space: at the card of This device the system bar's sign named, or with nothing opened in it yet.
 fn activate_device(app: &AppHandle, card: Option<DeviceCard>) {
     activate_with(app, 0, SandboxAt::Home, false, card);
 }
@@ -202,12 +202,18 @@ fn activate_with(
     select_space(app, &space);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
+        let press = crate::windows::present::Press::by(crate::windows::present::Asked::Shell);
         if number == 0 {
-            crate::windows::show_device_card(
-                &handle,
-                crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
-                card,
-            );
+            match card {
+                Some(card) => crate::windows::show_device_card(&handle, press, Some(card)),
+                // Going into This computer opens nothing in it yet: its rail over the wallpaper, as going into a
+                // sandbox does (the web's features/home/osDesktop.ts). The bar's press while there opens Devices.
+                None => crate::windows::show_home_route(
+                    &handle,
+                    press,
+                    crate::windows::THIS_COMPUTER_DESKTOP_ROUTE,
+                ),
+            }
         } else if let Some(sandbox) = roster.sandboxes.get(number - 1) {
             let path = if chat {
                 format!(
@@ -218,11 +224,7 @@ fn activate_with(
             } else {
                 super::sandbox_path(&sandbox.id, &at)
             };
-            crate::windows::show_workspace_at(
-                &handle,
-                crate::windows::present::Press::by(crate::windows::present::Asked::Shell),
-                Some(&path),
-            );
+            crate::windows::show_workspace_at(&handle, press, Some(&path));
         }
     });
 }

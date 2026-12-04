@@ -85,9 +85,14 @@ that would let it read or drive anything else. Its windows wear an amber frame a
 since that would hide both and let it imitate the system; the service that hands out the sockets serves none while it
 cannot enforce that.
 
-The desktop is a Space of its own (Super+D, `features/home/osDesktop.ts`): the wallpaper alone under the bar, with
-no rail, no page and no chat, since the rail belongs only to a place gone into (2026-12-04, the owner: from This
-computer there was no way back to the wallpaper).
+The desktop is a Space of its own (Super+D, or a press in the screen's top-left corner, `features/home/osDesktop.ts`):
+the wallpaper alone under the bar, with no rail, no page and no chat, since the rail belongs only to a place gone into
+(2026-12-04, the owner: from This computer there was no way back to the wallpaper). The corner is the bar's edge before
+its first mark, drawn as nothing until the pointer is on it, as the sliver at the end of Windows' taskbar is; the
+lotus that was the desktop's press until then read as an app's mark that opened no app. Going into This computer or a
+sandbox opens nothing in it yet: its Space shows its rail over the same wallpaper, and the reader picks from the rail
+what to open (2026-12-04, the owner). A press on the place already open opens its own page, a sandbox's settings or
+This computer's Devices.
 
 With no internet the app shows its own copy of the editor and reaches each sandbox on its loopback port with a session
 the machine mints through `docker exec`. The daemon accepts that because whoever holds the machine is root over the

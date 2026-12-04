@@ -382,6 +382,10 @@ pub fn show_device_card(
 /// The route of This device in the local shell (the web's router, from the app's host view `device`).
 pub const DEVICE_ROUTE: &str = "/device";
 
+/// The route of This computer gone into with nothing opened yet, on Intentic OS's screen: its rail over the wallpaper
+/// (the web's local route `desktop`, local/LocalDesktop.vue).
+pub const THIS_COMPUTER_DESKTOP_ROUTE: &str = "/desktop";
+
 /// The route of the folder itself.
 pub const FILES_ROUTE: &str = "/workspace";
 

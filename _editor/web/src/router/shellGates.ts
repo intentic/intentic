@@ -14,6 +14,7 @@ import { routeSegment, segmentOf, toHome, toTop } from "../lib/routes/links";
 import { routeChoosesSandbox, sandboxEntryPath } from "../models/sandbox/sandboxScreen";
 import { useNotifications } from "../workbench/notifications/notifications";
 import { arriveOnSandbox, type SandboxArrivalRoute } from "./sandboxArrival";
+import { onOsScreen, osSpacePath } from "../features/home/osDesktop";
 import { memoryChoice, unavailable } from "./sessionGuard";
 import { readSetupRedirect } from "./setupGate";
 
@@ -87,10 +88,15 @@ const reportMissing = (): void =>
     useNotifications().report({ tone: `info`, title: t(`sandbox.sandboxSwitcher.notOnAccount`), detail: t(`sandbox.sandboxSwitcher.notOnAccountDetail`) });
 
 // A link naming a sandbox (`/?sandbox=<id>`) opens the shell on it, inside it rather than on Home (`landing`);
-// sandboxArrival.ts owns the rule. After the gate, so the list it reads is the one the gate just fetched.
+// sandboxArrival.ts owns the rule. After the gate, so the list it reads is the one the gate just fetched. On Intentic
+// OS's screen the link naming the sandbox alone is the app's press on it (the bar, Super+1–9: its shell.rs
+// `sandbox_path`), which opens nothing in it yet: its Space, its rail over the wallpaper (features/home/osDesktop.ts).
+// One carrying more (a folder's `project`, a first task) is for the screen it names, as anywhere else.
 export const openNamedSandbox = (to: SandboxArrivalRoute): Promise<true | RouteLocationRaw> => {
     const { list, refresh, select } = useSandbox();
-    return arriveOnSandbox(to, { list, refresh, select, missing: reportMissing, scope: openOnProject, landing: sandboxEntryPath });
+    const pressed = onOsScreen() && Object.keys((to.redirectedFrom ?? to).query).every((key) => key === `sandbox`);
+    const landing = pressed ? osSpacePath : (id: string) => ({ path: sandboxEntryPath(id) });
+    return arriveOnSandbox(to, { list, refresh, select, missing: reportMissing, scope: openOnProject, landing });
 };
 
 /**

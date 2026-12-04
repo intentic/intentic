@@ -1,6 +1,6 @@
 import type { SandboxSummary } from "@intentic/api-contract";
 import { isProjectDirName } from "@intentic/sandbox-contract/ids/project-dir";
-import type { RouteLocationNormalized, RouteLocationRaw } from "vue-router";
+import type { LocationQueryRaw, RouteLocationNormalized, RouteLocationRaw } from "vue-router";
 
 // `?sandbox=<id>` on a link into the workspace (`/?sandbox=<id>`): the desktop app opening the workspace on the sandbox
 // it keeps a folder in sync with, or the one picked in a local window's switcher, whichever one this browser had open
@@ -30,9 +30,16 @@ export interface SandboxArrivalHost {
     readonly scope?: (id: string, project: string) => void;
     /**
      * Where a link naming a sandbox and nothing more (`/?sandbox=<id>`) lands once that sandbox is selected: inside it,
-     * since the bare address alone opens Home (lib/routes/firstScreens.ts). Absent, the bare address is replayed as it is.
+     * since the bare address alone opens Home (lib/routes/firstScreens.ts), or on Intentic OS's screen its Space with
+     * nothing opened yet (features/home/osDesktop.ts). Absent, the bare address is replayed as it is.
      */
-    readonly landing?: (id: string) => string;
+    readonly landing?: (id: string) => ArrivalLanding;
+}
+
+/** A landing's address, and what it adds to the link's own query (Intentic OS's `?desktop=1`). */
+export interface ArrivalLanding {
+    readonly path: string;
+    readonly query?: LocationQueryRaw;
 }
 
 /** What the rule reads of a route: a guard's route and one the router resolved for the desktop app alike (index.ts). */
@@ -61,6 +68,6 @@ export const arriveOnSandbox = async (to: SandboxArrivalRoute, sandbox: SandboxA
     }
     const asked = to.redirectedFrom ?? to;
     const { sandbox: _dropped, project: _scoped, ...query } = asked.query;
-    const path = asked.path === `/` && found !== undefined && sandbox.landing !== undefined ? sandbox.landing(found.id) : asked.path;
-    return { path, query, hash: asked.hash };
+    const landing = asked.path === `/` && found !== undefined && sandbox.landing !== undefined ? sandbox.landing(found.id) : { path: asked.path };
+    return { path: landing.path, query: { ...query, ...landing.query }, hash: asked.hash };
 };
