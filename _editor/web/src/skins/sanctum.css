@@ -627,10 +627,12 @@
     --chat-prompt-lift: inset 0 1px 0 rgb(255 246 228 / 0.06);
 }
 
-/* A PICKED SESSION CARD is set apart by a faint wash of gold and the gold's hairline, the one edge on the board. Its lip stays
-   the resting card's: the kit's bright lip over the gold ring read as a shiny rim. */
+/* A PICKED SESSION CARD is a plate lit with gold, warmest at its top-left corner, and lifted a step higher off the canvas
+   by a deeper drop. No hairline: the gold edge, the one edge on the board, read as a brighter rim that spoiled the plate,
+   and the 5% wash inside it was too faint to find the card by (2026-12-04, the owner). */
 [data-skin="sanctum"] .session-card.session-card-on {
-    --card-tint: rgb(201 160 92 / 0.05);
-    --card-ring: inset 0 0 0 1px rgb(201 160 92 / 0.12);
-    --card-ledge: inset 0 1px 0 rgb(255 246 228 / 0.03);
+    --card-tint: rgb(214 172 104 / 0.17);
+    --card-tint-lo: rgb(214 172 104 / 0.07);
+    --card-ledge: inset 0 1px 0 rgb(255 240 210 / 0.06);
+    --card-drop: 0 2px 4px rgb(6 4 2 / 0.45), 0 18px 36px -14px rgb(6 4 2 / 0.85);
 }

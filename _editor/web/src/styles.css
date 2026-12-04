@@ -165,18 +165,19 @@ html[data-os-bar] .window-controls {
         --card-fill: var(--color-overlay);
         transition: none;
     }
-/* A PICKED CARD IS RAISED: a wash of the selection's hue, its lit lip brighter and a hairline of that hue round it; and a
-   blade of light crosses it now and then. Attention is already named by its lane and status. The tint is a layer over the
+/* A PICKED CARD IS LIT, NOT OUTLINED: its face takes a wash of the selection's hue, strongest at the top-left corner where
+   the light falls and fading across it, and a blade of light crosses it now and then. No hairline and no brighter lip: an
+   edge brighter than its neighbours' read as a rim that broke the board's smooth plates, while the wash alone was too faint
+   to find the card by (2026-12-04, the owner). Attention is already named by its lane and status. The tint is a layer over the
    card's own fill, so hovering or pressing an open session moves the fill under it and never replaces its selected
    appearance. A card wears no hatch, unlike a picked row or rail tile (`.ui-row-select-on`, utilities.css): across a
    card's whole face the fine lines read as noise under its words (2026-12-03, the owner). Until 2026-12-03 it was a 7%
-   wash with a 3px capsule at its leading edge. */
+   wash with a 3px capsule at its leading edge; until 2026-12-04 a flat 6% wash with a 16% hairline. */
     .session-card.session-card-on {
         color: var(--color-content);
-        --card-tint: color-mix(in oklab, var(--color-selection-edge) 6%, transparent);
-        --card-ring: inset 0 0 0 1px color-mix(in oklab, var(--color-selection-edge) 16%, transparent);
-        --card-ledge: var(--ui-lip-bright);
-        background-image: linear-gradient(var(--card-tint), var(--card-tint));
+        --card-tint: color-mix(in oklab, var(--color-selection-edge) 13%, transparent);
+        --card-tint-lo: color-mix(in oklab, var(--color-selection-edge) 5%, transparent);
+        background-image: linear-gradient(145deg, var(--card-tint), var(--card-tint-lo, var(--card-tint)));
     }
 /* THE BLADE: a slanted band of the selection's hue sweeps across the card the moment it is selected, then every 8s, so the
    open session catches the eye where the click put it. Drawn like the skeleton's sheen (utilities.css says why): the band
@@ -272,7 +273,7 @@ html[data-os-bar] .window-controls {
 }
 :is(.agents-board, .ground-card, .ground-canvas) .session-card {
     /* The selection's wash (`--card-tint`, transparent at rest) rides over the ground's gradient as its own layer. */
-    --session-card-paint: linear-gradient(var(--card-tint), var(--card-tint)), linear-gradient(145deg, var(--session-card-fill-hi), var(--session-card-fill-lo));
+    --session-card-paint: linear-gradient(145deg, var(--card-tint), var(--card-tint-lo, var(--card-tint))), linear-gradient(145deg, var(--session-card-fill-hi), var(--session-card-fill-lo));
     background-color: transparent;
     background-image: var(--session-card-paint);
     transition:
@@ -331,15 +332,15 @@ html[data-os-bar] .window-controls {
 /* SESSION CARDS AS MENU ROWS (`ground-menu`, the docked switcher's sheet): no paint, ledge or drop at rest, a row's radius
    and padding, so they read as the Past chats rows under them. Unlayered, like the grounds above, so a skin's card paint
    (Silver's glint) does not come back. The fill is still `--card-fill`, so the pointer's wash and the
-   press work as on any card; the selection keeps its tint and edge, over a step of fill since a row has no edge of its
-   own to set it apart. */
+   press work as on any card; the selection keeps its tint, over a step of fill since a row has no edge of its own to set
+   it apart. */
 .ground-menu .session-card {
     border-radius: 10px;
     /* A 36px row: the 24px mark and a breath either side, the height Past chats' rows keep under it (PastChatList). */
     padding: 0.3125rem 0.625rem;
     /* The paint itself, not the property: the panel the sheet hangs in is a card ground, whose (and Sanctum's) rules
        draw `--session-card-paint` with more specificity than this one has. */
-    --session-card-paint: linear-gradient(var(--card-tint), var(--card-tint));
+    --session-card-paint: linear-gradient(145deg, var(--card-tint), var(--card-tint-lo, var(--card-tint)));
     background-image: var(--session-card-paint);
     --card-ledge: inset 0 0 #0000;
     --card-lift: 0 0 #0000;
