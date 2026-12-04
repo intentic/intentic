@@ -372,7 +372,9 @@ onBeforeUnmount(() => {
         <!-- Soft at rest (the bar's quiet ink, regular weight), full ink under the pointer or open: the transcript is what
              the column is for, and its name only has to be findable. The chevron, shown on hover, says it opens a list;
              `pl-5` matches it and the right padding, so the words, not the button, sit on the bar's middle. With the
-             sandbox's logo before the words, the logo and its gap take that same 20px (2 + 14 + 4), and they stay there. -->
+             sandbox's logo before the words, the logo and its gap take that same 20px (2 + 14 + 4), and they stay there. The logo
+             is lifted 2px: centred on the line box it hung to the descenders, a 13px title's capitals sit 2px above
+             that middle, and the picture reads as level with them. -->
         <button
             v-else
             type="button"
@@ -390,7 +392,7 @@ onBeforeUnmount(() => {
                 :size="14"
                 :image="openSandbox.image"
                 :name="openSandbox.name"
-                class="rounded-sm opacity-50"
+                class="-translate-y-0.5 rounded-sm opacity-50"
                 data-chat-sandbox-logo
             />
             <span class="min-w-0 truncate text-[0.8125rem]" v-tooltip.bottom.overflow="tabLabel(active)">{{ tabLabel(active) }}</span>
