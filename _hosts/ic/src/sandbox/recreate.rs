@@ -7,6 +7,7 @@ use crate::docker;
 use crate::health;
 use crate::logfile::Log;
 use crate::record::{self, ChannelRecord, Phase, Pin, Swap};
+use crate::sandbox::build_retry;
 use crate::sandbox::intent::{self, Action};
 use crate::sandbox::labels::{self, Kind as LabelKind};
 use crate::sandbox::lock::{self, Wait};
@@ -1806,7 +1807,16 @@ pub(crate) fn build_overlay(
     } else {
         args.extend_from_slice(&["-t", tag, "-"]);
     }
-    let built = docker::stream(&args, Some(dockerfile.as_bytes()), docker::Shown::Raw, log)?;
+    // A download the network broke is run again from the step that broke (build_retry.rs).
+    let built = build_retry::retrying(
+        &mut || docker::stream(&args, Some(dockerfile.as_bytes()), docker::Shown::Raw, log),
+        &mut |seconds| {
+            std::thread::sleep(std::time::Duration::from_secs(seconds));
+            log.section(&format!(
+                "docker build {tag}, again after a network failure"
+            ));
+        },
+    )?;
     if !built.ok {
         bail!(
             "{}",
