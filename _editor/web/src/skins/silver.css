@@ -492,12 +492,11 @@
     border-radius: 14px;
 }
 
-/* A PICKED PANE CATCHES MORE LIGHT, and stands a step further off the room: the kit's 13% wash of a grey on grey glass
-   left it found only by looking twice. No edge, as on every look (styles.css says why). */
+/* A PICKED PANE CATCHES MORE LIGHT, and stands a step further off the room: the kit's wash of a grey on grey glass
+   left it found only by looking twice. Flat and without an edge, as on every look (styles.css says why). */
 [data-skin="silver"] .session-card.session-card-on {
-    --card-tint: rgb(255 255 255 / 0.11);
-    --card-tint-lo: rgb(255 255 255 / 0.035);
-    --card-drop: 0 2px 4px rgb(0 0 0 / 0.4), 0 18px 34px -14px rgb(0 0 0 / 0.75);
+    --card-tint: rgb(255 255 255 / 0.065);
+    --card-drop: 0 1px 3px rgb(0 0 0 / 0.35), 0 14px 28px -14px rgb(0 0 0 / 0.65);
 }
 
 /* A CARD ON A GROUND KEEPS ITS GLASS UNDER THE POINTER. The plain look swaps the card's gradient for a flat fill on
