@@ -1,8 +1,10 @@
-<!-- THE READING COLUMN: the order and search above, then one card per envelope with air between them, read page by page as
-     the reader nears the end. A run of one sender (one key, or one source's byline) folds after its first two cards into
-     a line that opens it, so a feed that posts thirty times does not bury everyone else; a source picked in the index
-     never folds. What a poll brings while someone reads is counted in a pill at the top instead of pushing the list down
-     under them. j and k move between cards, Enter opens one, `/` searches. -->
+<!-- THE READING COLUMN: the order and search above, then one row per envelope with a hairline between rows, as X and
+     Reddit draw a feed (separate cards spent a gap, a padded surface and a rounded edge on every item and boxed what the
+     post quotes inside the card), read page by page as the reader nears the end. A run of one sender (one key, or one
+     source's byline) folds after its first two rows into a row that opens it, so a feed that posts thirty times does not
+     bury everyone else; a source picked in the index never folds. What a poll brings while someone reads is counted in a
+     pill at the top instead of pushing the list down under them. j and k move between rows, Enter opens one, `/`
+     searches. -->
 <script setup lang="ts">
 import { Avatar, Button, Icon, RowNote } from "@intentic/extension-ui";
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
@@ -102,7 +104,7 @@ watch(end, (element, before) => {
     }
 });
 
-// j / k between cards, as feed readers do; never while typing, and only while focus is on the feed (or nowhere), so the
+// j / k between rows, as feed readers do; never while typing, and only while focus is on the feed (or nowhere), so the
 // keys still reach every other pane of the editor.
 const column = ref<HTMLElement | null>(null);
 const typing = (target: HTMLElement): boolean => target.isContentEditable || target.closest(`input, textarea, select, [role="dialog"], [role="menu"]`) !== null;
@@ -159,7 +161,7 @@ const takeFresh = async (): Promise<void> => {
             <Button :label="t(`stream.rank`)" size="small" tier="boring" :loading="curating" @click="emit(`curate`)" />
         </div>
 
-        <div role="feed" :aria-busy="pages.isFetching.value" :aria-label="t(`feedTitle`)" class="flex flex-col gap-3">
+        <div role="feed" :aria-busy="pages.isFetching.value" :aria-label="t(`feedTitle`)" class="flex flex-col divide-y divide-line">
             <template v-for="entry in stream" :key="entry.key">
                 <EnvelopeCard
                     v-if="entry.kind === `card`"
@@ -170,19 +172,29 @@ const takeFresh = async (): Promise<void> => {
                     @envelope="opened = entry.item"
                     @topic="(label) => emit(`scope`, `topic:${label}`)"
                 />
-                <Button v-else :label="t(`stream.more`, { count: entry.hidden, name: entry.face.name }, entry.hidden)" size="small" tier="quiet" class="self-center" @click="unfold(entry.run)">
-                    <template #icon><Avatar :size="16" :name="entry.face.name" :src="entry.face.image ?? faceOfHash(entry.face.seed)" /></template>
-                </Button>
+                <!-- The fold is a row of its own: the sender's face small in the faces' column, what it opens beside it. -->
+                <button
+                    v-else
+                    type="button"
+                    class="ui-row-select flex w-full items-center gap-3 px-4 py-2 text-left text-xs font-medium text-muted hover:text-content"
+                    @click="unfold(entry.run)"
+                >
+                    <span class="flex w-10 shrink-0 justify-center" aria-hidden="true"
+                        ><Avatar :size="20" :name="entry.face.name" :src="entry.face.image ?? faceOfHash(entry.face.seed)"
+                    /></span>
+                    <span class="min-w-0 truncate">{{ t(`stream.more`, { count: entry.hidden, name: entry.face.name }, entry.hidden) }}</span>
+                </button>
             </template>
+            <FeedSkeleton v-if="pages.isFetchingNextPage.value" :cards="2" />
         </div>
 
         <template v-if="items.length === 0">
             <FeedSkeleton v-if="pages.isPending.value" />
             <template v-else-if="reading">
-                <RowNote role="status" class="rounded-xl border border-line bg-card">{{ t(`stream.reading`, { count: enabled }, enabled) }}</RowNote>
+                <RowNote role="status">{{ t(`stream.reading`, { count: enabled }, enabled) }}</RowNote>
                 <FeedSkeleton :cards="3" />
             </template>
-            <div v-else class="overflow-hidden rounded-xl border border-line bg-card">
+            <div v-else>
                 <RowNote v-if="sources.length === 0" variant="empty" class="flex flex-col items-center gap-2">
                     <span class="text-sm">{{ t(`stream.noSources`) }}</span>
                     <span class="text-2xs text-subtle">{{ t(`sources.starterHint`) }}</span>
@@ -202,8 +214,9 @@ const takeFresh = async (): Promise<void> => {
             </div>
         </template>
 
-        <FeedSkeleton v-if="pages.isFetchingNextPage.value" :cards="2" />
-        <p v-else-if="items.length > 0 && !pages.hasNextPage.value" class="py-2 text-center text-2xs text-subtle">{{ t(`stream.end`) }}</p>
+        <p v-if="items.length > 0 && !pages.hasNextPage.value && !pages.isFetchingNextPage.value" class="py-2 text-center text-2xs text-subtle">
+            {{ t(`stream.end`) }}
+        </p>
         <div ref="end" aria-hidden="true"></div>
 
         <EnvelopePanel v-if="opened !== undefined" v-model:open="panelOpen" :item="opened" :source="byId.get(opened.sourceId)" :can-write="canWrite" @updated="updated" />

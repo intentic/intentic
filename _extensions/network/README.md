@@ -24,16 +24,18 @@ and what to do (`diagnosis.ts` sorts the read's own error into gone, refused, bu
 relays or unknown), then the address, the raw error, how many reads failed in a row and when it is tried again, with
 Try again (bright when waiting is the fix), Turn off and Remove beside it.
 
-The Feed (`src/feed/`) is one reading column of separate cards beside an index:
+The Feed (`src/feed/`) is one reading column of rows, a hairline between each, beside an index:
 - **Index.** Everything, Posts, Articles and Signed; each source with its face, its count and a red point when it
   cannot be read; the curator's topics. On a phone it is a picker.
 - **Above the column.** For you (the curator's best first) or Latest, and a search over the store (`/` reaches it).
   The order, the scope and the search live in the address (`?order=`, `?scope=`, `?q=`).
-- **Every card has one shell** (`EnvelopeCard.vue`), on a soft surface of its own with no border: who reposted it, then
-  a header row of the sender's face and one line beside it (name and proof seal, then their handle, verified domain, the
-  key's own name or the publication, and the time), with one ⋯ in the corner holding the card's presses (a menu, a sheet
-  on a phone). The body runs the card's full width under that row. A card whose signature failed is headed in red,
-  inside that card.
+- **Every row has one shell** (`EnvelopeCard.vue`), drawn as X or Reddit draw a post: no surface of its own, a hairline
+  between it and the next, and the app's row wash (`ui-row-select`) under the pointer. Separate cards spent a gap, a padded
+  surface and a rounded edge on every item, and boxed what a post quotes inside the card. The sender's face stands in a
+  column on the left, so the faces run down the edge and each one starts a new sender. Beside it: who reposted it (its
+  glyph in the faces' column), one line of who and when (name and proof seal, then their handle, verified domain, the
+  key's own name or the publication, and the time) with one ⋯ at its end holding the row's presses (a menu, a sheet on a
+  phone), and the body under that line. A row whose signature failed is headed in red, inside that row.
 - **Faces and names come from keys** (`@intentic/sandbox-contract/ids/key-face`): a signed
   record wears the face drawn from its signing key's hash, never the profile picture it claims, so two names claimed by
   one key wear one face. A key with no name, or one shown beside a claimed name, is called by three words from the same
@@ -44,19 +46,19 @@ The Feed (`src/feed/`) is one reading column of separate cards beside an index:
   face, eyes, brows, nose, mouth, clothing and colours from. Faces are inline SVG: drawing one fetches nothing. The editor's Messages draws a
   sandbox from its fingerprint with the same code, so a sandbox in the feed and the same sandbox as a contact wear one
   face.
-- **A run of one sender folds.** Past its first two cards, a run of one key (or one source's byline) becomes a line,
-  "18 more from Energy Weekly", that opens it in place; a source picked in the index never folds.
+- **A run of one sender folds.** Past its first two rows, a run of one key (or one source's byline) becomes a row of
+  its own, "18 more from Energy Weekly", that opens it in place; a source picked in the index never folds.
 - **The body is chosen by the record's `@type`** (`variants.ts`, the pattern of Atlas's envelope view variants):
   - a post shows its words with their links, its pictures and video stills (sensitive media covered), and the link
     card or post it shares;
   - an article shows its headline, the curator's summary (marked ✦) or its own opening, its picture, its site and a
     Discussion link, with "Read here" for a body the feed carried whole;
   - anything else shows its name, words and pictures.
-- **The envelope panel** (the seal, or ⋯ › Envelope) shows the verdict beside the card's face, each check with its
+- **The envelope panel** (the seal, or ⋯ › Envelope) shows the verdict beside the row's face, each check with its
   result, the facts (hash, signer, a Nostr key as its npub, scheme, what binds the name, who relayed it, when), the signed
   original and the normalized record, and "Verify again".
 - **Reading.** Pages load as the reader scrolls. What a poll brings is counted in a pill at the top instead of moving
-  the list, and j and k move between cards.
+  the list, and j and k move between rows.
 - **Pictures** load straight from their https hosts, with no referrer, which tells those hosts the reader's address as
   opening the original would.
 
