@@ -20,12 +20,12 @@ import { openDocument } from "../../store/open-document.js";
 import { currentKeySetOf } from "./identity-keys.js";
 import type { IdentityCore, IdentityRefusal, S2sIdentity } from "./s2s-identity.js";
 
-// THE ATTESTATIONS this sandbox's identity carries (docs/architecture/messages.md, "Attestations"): each one a contact
-// signed about this sandbox and a person here added, after it verified against this sandbox's own document. The document
-// lists those that hold when it is signed (current, about its key or the one before it), so one that lapses, or one a
-// second rotation left behind, drops out at the next signing by itself; its row stays, listed with why, until a person
-// removes it. One per issuer: a newer one from the same issuer replaces the older. And the other way: a vouch this
-// sandbox signs for a contact, under its current key.
+// THE ATTESTATIONS this sandbox's identity carries: each one a contact signed about this sandbox and a person here
+// added, after it verified against this sandbox's own document. The document lists those that hold when it is signed
+// (current, about its key or the one before it), so one that lapses, or one a second rotation left behind, drops out at
+// the next signing by itself; its row stays, listed with why, until a person removes it. One per issuer: a newer one
+// from the same issuer replaces the older. And the other way: a vouch this sandbox signs for a contact, under its
+// current key.
 
 const AttestationRowSchema = z.object({
     attestation: S2sAttestationSchema,

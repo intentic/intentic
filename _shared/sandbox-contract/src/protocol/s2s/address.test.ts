@@ -46,6 +46,11 @@ describe("an address", () => {
         expect(normalizeAddress(`bücher.example`)).toBe(`xn--bcher-kva.example`);
         expect(normalizeAddress(`ops.acme.example:443`)).toBe(`ops.acme.example`);
         expect(normalizeAddress(`localhost:8443`)).toBe(`localhost:8443`);
+        expect(normalizeAddress(`http://Ops.Acme.Example`)).toBe(`ops.acme.example`);
+    });
+
+    it("drops the path before looking for credentials, so an @ in the path is no user", () => {
+        expect(normalizeAddress(`https://ops.acme.example/u/@ada`)).toBe(`ops.acme.example`);
     });
 
     it("is refused when it is no host", () => {
@@ -103,6 +108,13 @@ describe("a TXT record", () => {
         expect(txtLookupOf([[value], [value]])).toEqual({ kind: `record`, record: { fingerprint: FP, host: HOST } });
         expect(txtLookupOf([[value], [formatTxtRecord({ fingerprint: other.fingerprint, host: HOST })]])).toEqual({ kind: `conflict` });
         expect(txtLookupOf([[value], [`v=isk2 fp=broken`]])).toEqual({ kind: `invalid` });
+        expect(txtLookupOf([[value], [formatTxtRecord({ fingerprint: FP, host: `fedcba987654.sandbox.example` })]])).toEqual({ kind: `conflict` });
+    });
+
+    it("counts an s2s/1 record as ours, and not a word that only ends in the version", () => {
+        const oldFp = keySetV1For(`ops`).fingerprint;
+        expect(txtLookupOf([[formatTxtRecord({ fingerprint: oldFp, host: HOST })]])).toEqual({ kind: `record`, record: { fingerprint: oldFp, host: HOST } });
+        expect(txtLookupOf([[`xv=isk2 fp=${FP} host=${HOST}`]])).toEqual({ kind: `none` });
     });
 });
 

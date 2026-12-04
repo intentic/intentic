@@ -3,7 +3,7 @@ import type { SandboxIdentityV2 } from "@intentic/sandbox-contract/schemas/s2s";
 import { type ContactsCore, keyChangesOf, rotatedDocumentProblem } from "./contacts.js";
 import type { ContactRow } from "./contacts-store.js";
 
-// A CONTACT PINNED UNDER S2S/1 (docs/architecture/messages.md, "Identity"; 2026-12-01): this sandbox seals and signs only
+// A CONTACT PINNED UNDER S2S/1 (2026-12-01): this sandbox seals and signs only
 // under s2s/2, so before anything goes to a contact whose pinned document is still an s2s/1 one, the document its address
 // serves now is fetched and weighed by the rotation table. A sandbox that moved onto s2s/2 serves one whose `prev` its old
 // key signed, which is pinned in place of the old one as any rotation is, with its notice; one still on s2s/1 is refused

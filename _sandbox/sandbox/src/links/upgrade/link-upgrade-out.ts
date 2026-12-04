@@ -11,7 +11,7 @@ import type { ContactsCore } from "../../s2s/contacts/contacts.js";
 import type { S2sFetch } from "../../s2s/messages/outbox.js";
 import type { LinkedChildren } from "../linked-children.js";
 
-// A LINK BECOMES A CONTACT, ON THE ASKING SIDE (docs/architecture/messages.md, "Across versions"; links.md). For a `link`
+// A LINK BECOMES A CONTACT, ON THE ASKING SIDE (links.md). For a `link`
 // card whose far sandbox answers `GET /s2s/identity`, this side posts its own document to `POST /link/upgrade` under the
 // card's token, files the contact from the answer (named as the card was, so `mcp__<card>__…` keeps its name as the
 // contact's tool server), moves every task handed over through the card onto the contact (the far side pushes their

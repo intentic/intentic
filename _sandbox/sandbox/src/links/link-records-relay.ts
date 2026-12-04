@@ -95,7 +95,7 @@ const json = (body: LinkRecordsBody, status: number): Response => new Response(J
 
 const unreachable = (sandbox: string, message: string) => ({ ok: false, message: `"${sandbox}" did not answer: ${message}.` });
 
-// A CONTACT FIRST (2026-11-27, docs/architecture/messages.md "Calls"): `--on <name>` names a contact this caller may use
+// A CONTACT FIRST (2026-11-27): `--on <name>` names a contact this caller may use
 // (by its id, its address, or a name only it and no link card answers to) before a link card or a person route, and the read goes
 // as a `records.*` call over the contact's session. Who may use which is the contacts' rule (s2s/askers.ts): a
 // sandbox-scoped contact for a maintainer or a turn acting for one, a person-scoped one for that person and their turns.

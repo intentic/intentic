@@ -3,7 +3,7 @@ import { opt } from "../../opt.js";
 import { type FarOperate, farOperateTools } from "./far-operate-tools.js";
 import { type FarRecords, farRecordsTools } from "./far-records-tools.js";
 
-// A CONTACT'S CALL TOOLS (2026-11-27, docs/architecture/messages.md "Calls"): the second group of a contact's tool server
+// A CONTACT'S CALL TOOLS (2026-11-27): the second group of a contact's tool server
 // (s2s/contacts/contact-mounts.ts). For a contact that says it gives this sandbox its records, `conversations`,
 // `conversation` and `diagnostics`; for a sandbox-scoped one that says it lets this sandbox operate it, `run_command`,
 // `read_file` and `write_file`, which only a turn that may hand work on may use, exactly as a link card's are. The tools

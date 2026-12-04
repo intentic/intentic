@@ -7,7 +7,7 @@ import { fleetReadAs, recordsDiagnostics, sandboxReader } from "../link-records.
 import { takingCodeOf } from "./contact-tasks.js";
 import { type TakingDeps, watchContactTask } from "./taking.js";
 
-/* WHAT A CONTACT'S CALLS ANSWER, the callee's methods (2026-11-27, docs/architecture/messages.md "Calls"), registered on
+/* WHAT A CONTACT'S CALLS ANSWER, the callee's methods (2026-11-27), registered on
  * the calls door (s2s/calls/call-door.ts), which has already checked the session, the method's grant and, for a
  * person-scoped contact, its person's floor. Each is what the link doors answer, by the same code:
  * - `records.*`: the fleet's reads and a diagnostics query (links/link-records.ts), read as this sandbox's own tools read

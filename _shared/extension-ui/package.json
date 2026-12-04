@@ -62,7 +62,7 @@
     "scripts": {
         "build": "node scripts/build.mjs",
         "prepack": "node scripts/build.mjs",
-        "typecheck": "vue-tsc --noEmit"
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit"
     },
     "dependencies": {
         "primevue": "catalog:"

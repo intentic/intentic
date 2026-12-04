@@ -6,7 +6,7 @@ import { registerAskingKinds } from "../../s2s/tasks/asking.js";
 import { createTaskPusher } from "./task-push.js";
 import { contactStatusOf, contactTaskBook, registerTakingKinds, type TakingDeps } from "./taking.js";
 
-/* TASKS BETWEEN CONTACTS, wired to this daemon (2026-11-27, docs/architecture/messages.md "Tasks"): the taking side's
+/* TASKS BETWEEN CONTACTS, wired to this daemon (2026-11-27): the taking side's
  * kinds (taking.ts) over the contacts' task book and the person tasks', the status each pushes back (task-push.ts), the
  * asking side's `task.update` and late refusals (asking.ts), the turns' own endings moving a contact's task as they move
  * a link's (a person-scoped contact's ride the person tasks' notes, links/person-tasks.ts), and at boot every task filed

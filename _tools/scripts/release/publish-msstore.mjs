@@ -2,7 +2,12 @@
 // Submits the release's immutable, versioned GitHub installer URL to the Microsoft Store; never use the moving download vanity URL.
 // Verify Authenticode first: Microsoft does not sign EXE/MSI submissions. Skip while certification is in flight; reruns resume staged drafts.
 // Requires MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID, MSSTORE_CLIENT_SECRET, MSSTORE_SELLER_ID and MSSTORE_PRODUCT_ID, else skips loudly.
-// docs/ops/microsoft-store.md covers setup. Nothing is built or uploaded here; the Store certifies and serves the existing asset URL.
+// Nothing is built or uploaded here; the Store certifies and serves the existing asset URL.
+// One-time setup: reserve the product name in Partner Center as an EXE app (the product id), fill the listing from
+// _editor/desktop-app/STORE-LISTING.md, create a Microsoft Entra ID application associated with the Partner Center
+// account with a client secret, then add MSSTORE_TENANT_ID, MSSTORE_CLIENT_ID and MSSTORE_CLIENT_SECRET as repository
+// secrets and MSSTORE_SELLER_ID and MSSTORE_PRODUCT_ID as repository variables. Release installers must carry an
+// Authenticode signature.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -142,7 +147,7 @@ const configuration = () => {
         .map(([name]) => name);
     if (missing.length > 0) {
         console.log(`::warning title=Microsoft Store publish skipped::${missing.join(", ")} not set — the listing/API has not been configured yet.`);
-        console.log("skipped: nothing was submitted. docs/ops/microsoft-store.md has the one-time setup.");
+        console.log("skipped: nothing was submitted. publish-msstore.mjs's header has the one-time setup.");
         process.exit(0);
     }
     const productId = credentials.MSSTORE_PRODUCT_ID;

@@ -34,7 +34,7 @@ import { pickAccount, type PlanAccount, type PlannerDeps } from "../../run/spend
    facts. Only Claude's pick and the limit move counted load, so a member held to some accounts was pinned by the
    verdicts alone, a blocked or spent move could land on the account children crowded, and the browser predicted the
    pick from its own rows and was wrong whenever the daemon's differed. Keeping every picker and fixing each in place
-   was rejected for the reason conventions.md "One door per concern" gives: the next fix would again reach only some. */
+   was rejected because a safeguard written twice drifts: the next fix would again reach only some. */
 
 /** What a placement reads: the verdicts, and, where given, what the fan-out planner projects from. */
 export type PlaceDeps = ServiceabilityDeps & Partial<PlannerDeps>;

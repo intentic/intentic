@@ -6,11 +6,10 @@ import { useT } from "@intentic/ui/i18n";
 import { computed, ref, shallowRef, useTemplateRef } from "vue";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 
-// A REQUEST TO SOMEONE ELSE'S SANDBOX, the handshake (docs/architecture/messages.md, "Two ways to make one"), drawn as the
-// first message to them: the address it goes to heads the box as its To line, and the note is written where a message
-// is, in the conversation composer's own frame (ChatComposer.vue), Enter to send. The daemon resolves the address (its
-// domain's record, else the host itself), pins its key provisionally and sends the request with the note; the contact
-// then waits for their accept.
+// A REQUEST TO SOMEONE ELSE'S SANDBOX, the handshake, drawn as the first message to them: the address it goes to heads
+// the box as its To line, and the note is written where a message is, in the conversation composer's own frame
+// (ChatComposer.vue), Enter to send. The daemon resolves the address (its domain's record, else the host itself), pins
+// its key provisionally and sends the request with the note; the contact then waits for their accept.
 
 const props = defineProps<{
     /** Where it goes, in the spelling a contact is filed under (newContact.ts `typedAddress`). */

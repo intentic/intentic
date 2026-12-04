@@ -1,6 +1,6 @@
 import { S2S_OUTBOX_BACKOFF_BASE_MS, S2S_OUTBOX_BACKOFF_MAX_MS, S2S_OUTBOX_KEEP_MS } from "@intentic/sandbox-contract/schemas/s2s";
 
-// WHAT ONE DELIVERY ATTEMPT CAME TO (docs/architecture/messages.md, "The outbox"), as pure rules the outbox applies and
+// WHAT ONE DELIVERY ATTEMPT CAME TO, as pure rules the outbox applies and
 // its tests pin: retried on no answer, 404, 429, 5xx and "too old" (401, a daemon from before the door), honouring the
 // far side's Retry-After, otherwise after `min(30 s · 2^n, 30 min)`, for a week; a refusal in words (400, 403, 409, 413,
 // 422) ends it at once, saying why.

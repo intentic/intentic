@@ -13,7 +13,7 @@ import type { ContactsCore } from "../../s2s/contacts/contacts.js";
 import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
 import { type AdmitRoute, routeAdmissionOf } from "../admit-route.js";
 
-// THE INTRODUCTION (docs/architecture/messages.md, "Reports"): reports between one owner's sandboxes never needed a
+// THE INTRODUCTION: reports between one owner's sandboxes never needed a
 // pairing, since the platform's pass said both were that owner's. They still need none: the first report to a sandbox
 // that holds no contact for the sender comes here first, `POST /account/contact-bootstrap` under a report pass, with the
 // sender's identity document. This side confirms the document the way the handshake confirms a stranger's (fetched from

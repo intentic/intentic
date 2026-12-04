@@ -16,7 +16,7 @@ import type { AskContext, Answerer, Met, NeedKindHandler, Resolved } from "../ne
 // at the target (`POST /account/pairings` there), keeps it here (`POST /account/routes/secret`), then answers the need.
 // Raised by a send that found no secret for (target, person) (account-routing/require-pairing.ts), or by an agent asking
 // ahead (`needs ask route`); met once this sandbox holds a secret for the pair, however it got there, or the person's own
-// contact for the target (2026-11-27, messages.md: the editor pairs a contact there instead once both speak s2s/1).
+// contact for the target (2026-11-27: the editor pairs a contact there instead once both speak s2s/1).
 
 export interface RouteNeedDeps {
     // The one person the raising conversation acts for, or why it cannot route as anyone.

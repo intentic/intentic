@@ -5,7 +5,7 @@ import type { S2sKindOutcome, S2sKinds, S2sReceived } from "./kinds.js";
 import { attachmentsOf, type StoredFile, type ThreadsStore } from "./threads-store.js";
 import { opt } from "../../opt.js";
 
-// A MESSAGE AND ITS RECEIPT, received (docs/architecture/messages.md, "The inbox"): a message is filed into the contact's
+// A MESSAGE AND ITS RECEIPT, received: a message is filed into the contact's
 // thread its envelope names, its files beside it, unread, and then heard by automations; a receipt marks a sent message as
 // read over there.
 

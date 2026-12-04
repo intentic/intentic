@@ -13,7 +13,7 @@ import { openDocument } from "../store/open-document.js";
  * Keyed by (asking sandbox's tunnel id, person), each the SHA-256 of a random 32-byte secret: the secret itself is shown
  * once, to the person's own editor, and never kept here. On the history volume, out of every turn's reach, and not on the
  * member row, since the owner has none.
- * A pairing upgraded into a person-scoped contact (2026-11-27, messages.md "Across versions") is no pairing any more: it
+ * A pairing upgraded into a person-scoped contact (2026-11-27) is no pairing any more: it
  * admits nothing and is listed nowhere. Its row stays as a marker naming the contact and the key it vouched for, so a
  * repeat of the upgrade under the same secret (the asking side never heard the first answer) reads that answer again for
  * fifteen minutes, at the upgrade door alone; after that the secret opens nothing. */

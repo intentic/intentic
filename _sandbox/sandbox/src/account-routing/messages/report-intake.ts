@@ -6,11 +6,11 @@ import type { Services } from "../../composition.js";
 import { type FireDeps, tryFire } from "../../extensions/backend/extension-fires.js";
 import { listenerOwnership } from "../../extensions/listener/listener-state.js";
 
-// WHERE AN ADMITTED REPORT GOES, whichever way it came (docs/architecture/account-routing.md, "The door";
-// docs/architecture/messages.md, "Reports"): the pass-admitted door `POST /account/report` and a `report` message from a
-// contact both hand it to the extension that owns the `issues` listener (intentic.issues), through its `account-report`
-// fire handler, under one UTC-day ceiling. Nothing is kept here: a report the inbox cannot take now (the extension off or
-// not installed, its backend restarting) is answered "later", and the sender keeps it and tries again.
+// WHERE AN ADMITTED REPORT GOES, whichever way it came (account.routes.ts): the pass-admitted door `POST
+// /account/report` and a `report` message from a contact both hand it to the extension that owns the `issues` listener
+// (intentic.issues), through its `account-report` fire handler, under one UTC-day ceiling. Nothing is kept here: a
+// report the inbox cannot take now (the extension off or not installed, its backend restarting) is answered "later",
+// and the sender keeps it and tries again.
 
 // The listener provider whose owner keeps the inbox an account report is filed into, and the handler it serves.
 const REPORT_INBOX_PROVIDER = "issues";

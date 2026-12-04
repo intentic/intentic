@@ -168,7 +168,7 @@ export const CONTROL_TOKENS = family(`control-tokens`);
 export const INBOUND_LINKS = family(`inbound-links`);
 // The projects the active sandbox's repos could claim (GET /account/projects/suggest), for Settings ▸ Projects.
 export const PROJECT_SUGGESTIONS = family(`project-suggestions`);
-// The Messages tab's reads (docs/architecture/messages.md): the threads the daemon shows the reader (GET /s2s/threads,
+// The Messages tab's reads: the threads the daemon shows the reader (GET /s2s/threads,
 // also the tab's badge and a count on the sandbox's attention), one thread's messages, the contacts, this sandbox's own
 // identity, what waits in the outbox, the tasks contacts handed this sandbox (GET /s2s/tasks, also in the badge), this
 // sandbox's directory listing (GET /s2s/me/listing) and one directory search (GET /s2s/directory), by its words.

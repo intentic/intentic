@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The in-sandbox INBOX command, kept as a name for `messages` (2026-11-27, docs/architecture/account-routing.md, "A
-// drop"): what another sandbox drops here arrives as a message in that sender's thread, whichever way it came, so the
+// The in-sandbox INBOX command, kept as a name for `messages` (2026-11-27): what another sandbox drops here
+// (src/account-routing/drop.routes.ts) arrives as a message in that sender's thread, whichever way it came, so the
 // threads are where it is read. `inbox`, `inbox show <thread>` and `inbox take <message> <folder>` run the very same
 // `messages` verbs; a thread is let go on the Messages tab.
 

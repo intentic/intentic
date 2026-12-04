@@ -295,8 +295,7 @@ describe("command gate: verdicts", () => {
         expect((await pending).hookSpecificOutput).toMatchObject({ permissionDecision: "deny" });
     });
 
-    // Nobody watching is not a reason to refuse: the card waits for the owner however long that takes
-    // (docs/architecture/conventions.md, A person's answers).
+    // Nobody watching is not a reason to refuse: the card waits for the owner however long that takes.
     test("an ask on an unattended turn raises a card and waits for the owner, never refusing", async () => {
         const gate = harness({ judge: always("ask"), unattended: true });
         const pending = gate.run(FORCE_PUSH);

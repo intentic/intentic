@@ -9,17 +9,18 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 import { loadOrMintKey } from "../../store/plain-files/minted-key.js";
 
-// THE OWNER'S GUARD ON PREVIEWS (2026-10-27, docs/architecture/sandbox.md). Off by default; on, a panel's preview (and,
+// THE OWNER'S GUARD ON PREVIEWS (2026-10-27). Off by default; on, a panel's preview (and,
 // at `all`, a forwarded port) opens from outside only for a browser holding this sandbox's pass. The daemon decides who
 // gets one and signs it; intentic-netd checks it on every request with the key handed over in its listen config
 // (_sandbox/netd, guard.rs), so no preview request waits on this process.
 //
-// A member gets a pass in two steps. The editor asks `POST /previews/pass` with their session and is answered a link
-// on the preview's own host carrying a one-time ticket, good for a minute; the browser follows it (in the editor's frame,
+// A member gets a pass in two steps. The editor asks `POST /previews/pass` with their session and is answered a link on
+// the preview's own host carrying a one-time ticket, good for a minute; the browser follows it (in the editor's frame,
 // or a tab of its own), netd hands that request back here, and the answer is the pass as a cookie on that host, and a
 // redirect to the path asked for. A cookie set by the host itself, inside the frame when the frame is where it is
 // opened, is the one kind every browser keeps there: Basic auth was rejected because an app's own `Authorization`
-// replaces it, and the desktop and phone webviews cancel its prompt.
+// replaces it, and the desktop and phone webviews cancel its prompt; a token on every URL was rejected because it
+// breaks subresources and HMR.
 
 // Where netd hands the exchange back, reserved beside the probe on every covered host.
 export const PREVIEW_PASS_PATH = "/__intentic/preview-pass";

@@ -2,6 +2,12 @@
 // Refuses a test file that got weaker between two commits, unless the range declares it (`test!:` subject, any scope,
 // or a `Test-Note:` trailer) — the same shape _tools/checks/contract-shrink.mjs asks of a shrinking wire contract.
 // `--since <base>` measures the working tree, committed or not, against `base`.
+//
+// What a declaration may give as its reason: the test measured host speed, source spelling, copied fixture data,
+// obsolete behaviour, a dependency's own implementation, or what a retained test already covers, and the Test-Note says
+// which. A test that shows wrong product behaviour (it runs the switch, the boot script) is worth more than one that
+// searches the source for a helper's name or copies presentation data. A test with no recorded failures is one to
+// examine, not proof that it is useless.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";

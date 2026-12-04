@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { S2S_NOTE_MAX, S2sAddressSchema, S2sGrantsSchema, S2sRefSchema } from "./s2s-identity.js";
 
-// The `contact` need (schemas/needs.ts, docs/architecture/messages.md): an agent never makes or accepts a contact itself,
+// The `contact` need (schemas/needs.ts): an agent never makes or accepts a contact itself,
 // it raises a card a person presses. Its own module, importing only the identity shapes, since needs.ts is imported by
 // modules the s2s wire shapes import in turn. Re-exported from schemas/s2s.ts.
 

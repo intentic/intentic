@@ -6,7 +6,7 @@ import { readBoundedJson } from "../../http/bounded-body.js";
 import { defineRawRoutes } from "../../http/raw-route-server.js";
 import type { CallDoor } from "./call-door.js";
 
-// THE CALLS DOORS (docs/architecture/messages.md, "Calls"): `POST /s2s/session` and `POST /s2s/call/{method}`, each
+// THE CALLS DOORS: `POST /s2s/session` and `POST /s2s/call/{method}`, each
 // checking its own credential (`auth: "door"`): a session request's signature, a call's session key. Everything past the
 // parse is the door's (call-door.ts). Neither ever answers 401, which a caller reads as a daemon too old for the door.
 

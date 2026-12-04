@@ -21,15 +21,15 @@ import { filePairingsStore, type PairingsStore } from "../pairings-store.js";
 import type { RouteAnswer } from "../route-client.js";
 import type { RouteSecretsStore } from "../route-secrets.js";
 
-// A ROUTE PAIRING BECOMES A PERSON-SCOPED CONTACT (docs/architecture/messages.md, "Across versions"; account-routing.md,
-// "The pairing"). A route pairing is one person's leave for one sandbox to act as them in another: the platform's pass
-// says who, the secret they minted there says they allowed it. Once both sandboxes speak s2s/1 that is exactly a
-// person-scoped contact, so the sandbox holding the secret posts its identity document to
-// `POST /account/pairings/upgrade` under a read pass and the secret; the other confirms the document at its own address
-// (the handshake's rule), files the person's contact, and answers its own document, wake secret and grants. The asking
-// side files its half from the answer and forgets the secret; the pairing there admits nothing any more. The old
-// credential vouches for the new key exactly once: a repeat under it, for fifteen minutes and for the same key, reads the
-// answer again and changes nothing; after that the secret opens no door at all.
+// A ROUTE PAIRING BECOMES A PERSON-SCOPED CONTACT (the pairing itself is pairings-store.ts and route-secrets.ts). A
+// route pairing is one person's leave for one sandbox to act as them in another: the platform's pass says who, the
+// secret they minted there says they allowed it. Once both sandboxes speak s2s/1 that is exactly a person-scoped
+// contact, so the sandbox holding the secret posts its identity document to `POST /account/pairings/upgrade` under a
+// read pass and the secret; the other confirms the document at its own address (the handshake's rule), files the
+// person's contact, and answers its own document, wake secret and grants. The asking side files its half from the
+// answer and forgets the secret; the pairing there admits nothing any more. The old credential vouches for the new key
+// exactly once: a repeat under it, for fifteen minutes and for the same key, reads the answer again and changes
+// nothing; after that the secret opens no door at all.
 
 // An identity document (S2S_IDENTITY_V2_MAX_BYTES, since s2s/2's can carry a recovery key's 40 KB vouch) and room around it.
 const BODY_MAX = S2S_IDENTITY_V2_MAX_BYTES + 64 * 1024;

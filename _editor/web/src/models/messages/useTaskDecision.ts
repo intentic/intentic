@@ -5,11 +5,10 @@ import { ref, shallowRef } from "vue";
 import { useMessagesApi } from "./messagesApi";
 import { tasksChanged } from "./useMessages";
 
-// ALLOW OR DECLINE a task a contact handed this sandbox that waits for the owner (docs/architecture/messages.md, "Waiting
-// for the owner"): Allow starts it now, Decline ends it with nothing of it run. Both are the owner's or a maintainer's, as
-// the daemon floors them. One answer at a time per list, the row being answered marked busy, and a refusal said in the
-// daemon's own words under the list. The list is read again once the daemon has answered, so the task leaves the waiting
-// rows and shows its new state on its contact.
+// ALLOW OR DECLINE a task a contact handed this sandbox that waits for the owner: Allow starts it now, Decline ends it
+// with nothing of it run. Both are the owner's or a maintainer's, as the daemon floors them. One answer at a time per
+// list, the row being answered marked busy, and a refusal said in the daemon's own words under the list. The list is
+// read again once the daemon has answered, so the task leaves the waiting rows and shows its new state on its contact.
 
 /** A task's key among every contact's: its contact and the asking side's own id for it. */
 export const taskKey = (task: Pick<S2sContactTask, `contact` | `requestId`>): string => `${task.contact}/${task.requestId}`;

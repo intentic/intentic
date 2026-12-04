@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { S2sAddressSchema, S2sFingerprintV2Schema, S2sRefSchema, S2sSigV2Schema } from "./s2s-identity.js";
 
-/* THE DIRECTORY (docs/architecture/messages.md, "Discovery"): how a sandbox nobody has the address of yet is found. A
+/* THE DIRECTORY: how a sandbox nobody has the address of yet is found. A
    sandbox that chooses to be listed signs a card about itself (who it is, what it is for, what it may grant a stranger
    who asks), serves it at GET /s2s/card, and announces it to the platform's directory. The directory indexes cards and
    answers searches; it can leave a card out or hide it, never write one, since every card is the sandbox's own signature

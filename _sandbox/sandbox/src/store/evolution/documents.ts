@@ -36,7 +36,8 @@ export interface DocumentSpec<
     // file for a directory.
     readonly schema: Schema;
     readonly granularity: Layout;
-    // Append-only: a conversion is never edited or removed once shipped, only followed by another.
+    // Append-only: a conversion is never edited or removed once shipped, only followed by another
+    // (_tools/checks/stored-history.mjs compares it with the last release).
     readonly history: History;
     // Earlier addresses, oldest first, relative to the same root. The boot step copies the newest one present into
     // place when the current path is absent, and deletes it once the grace window has passed.

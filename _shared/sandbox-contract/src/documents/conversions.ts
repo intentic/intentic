@@ -2,10 +2,11 @@ import { errorMessage } from "@intentic/base/errors";
 
 // A stored document's history as data: each conversion is a guarded, pure rewrite of the raw JSON a store reads, run
 // before the schema on every read. The guard makes a conversion a no-op on a document already past it, so running the
-// whole list over a document from any era converges on today's shape without the document carrying a version, and
-// every door old bytes arrive through (an update, a bundle, a git revert, a history restore) is covered by the read.
-// Two rules keep that sound, and the vocabulary below only offers moves that obey them: a change of meaning ships as a
-// rename, never as a new reading of the same key; and a retired key is never reused.
+// whole list over a document from any era converges on today's shape without the document carrying a version, and every
+// door old bytes arrive through (an update, a bundle, a git revert, a history restore) is covered by the read. Two
+// rules keep that sound, and the vocabulary below only offers moves that obey them: a change of meaning ships as a
+// rename, never as a new reading of the same key; and a retired key is never reused. A shipped conversion is never
+// edited or removed either, since a sandbox that skipped any number of releases still reads through it.
 
 // The only thing a conversion rewrites: one JSON object, never mutated, replaced along the branch that changed.
 export type JsonObject = Record<string, unknown>;

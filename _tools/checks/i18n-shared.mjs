@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // The editor catalog's `shared.*` section holds nouns, and states a thing is in, that every feature says with one
-// meaning (docs/architecture/languages.md). Verbs go to the kit's `ui.action.*`; a phrase goes to the feature whose
-// sentence it belongs to. The rule itself, and why each shape is refused, is `lib/shared-nouns.mjs`.
+// meaning: a key's namespace says who owns its meaning, so the same English is no reason to share one. Verbs go to the
+// kit's `ui.action.*`; a phrase goes to the feature whose sentence it belongs to. The rule itself, and why each shape
+// is refused, is `lib/shared-nouns.mjs`.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseCatalog } from "./lib/catalog.mjs";

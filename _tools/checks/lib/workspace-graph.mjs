@@ -39,10 +39,11 @@ const workspaceDeps = (pkg) => {
 const WORKSPACE_FILE = "pnpm-workspace.yaml";
 const LIST_ITEM = /^\s+-\s*["']?([^"'#\s]+)/;
 
-const workspaceGlobs = (root) => {
+/** The `packages:` entries of a pnpm-workspace.yaml's text, in order, a negation keeping its `!`. */
+export const workspaceGlobsOf = (text) => {
     const globs = [];
     let listing = false;
-    for (const line of readFileSync(join(root, WORKSPACE_FILE), "utf8").split("\n")) {
+    for (const line of text.split("\n")) {
         if (/^packages:\s*$/.test(line)) {
             listing = true;
             continue;
@@ -58,6 +59,7 @@ const workspaceGlobs = (root) => {
     }
     return globs;
 };
+const workspaceGlobs = (root) => workspaceGlobsOf(readFileSync(join(root, WORKSPACE_FILE), "utf8"));
 
 // `*` spans one path segment, `**` any number: the subset the workspace file uses.
 const globMatcher = (glob) =>
@@ -74,6 +76,15 @@ const globMatcher = (glob) =>
 const memberTest = (root) => {
     const rules = workspaceGlobs(root).map((glob) => ({ include: !glob.startsWith("!"), match: globMatcher(glob.replace(/^!/, "")) }));
     return (dir) => rules.reduce((member, rule) => (rule.match.test(dir) ? rule.include : member), false);
+};
+
+/**
+ * The package directories (`_area/name`) no entry in `globs` names, as a member or as a negation: ones pnpm neither
+ * installs nor links, with nothing in the workspace file saying that was meant.
+ */
+export const unnamedPackages = (globs, dirs) => {
+    const named = globs.map((glob) => globMatcher(glob.replace(/^!/, "")));
+    return dirs.filter((dir) => !named.some((match) => match.test(dir)));
 };
 
 // Every workspace member's package.json, and the `workspace:` edges between them.

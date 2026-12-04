@@ -12,10 +12,10 @@ import { canonicalBytes } from "./canonical.js";
 import { fingerprintOf, recoveryFingerprintOf, type S2sKeySet, type S2sKeySetV2, type S2sRecoveryKey, secretKeysOf } from "./keys.js";
 import { hybridSign, hybridVerify, rootSign, rootVerify, s2sSign, s2sVerify } from "./sign.js";
 
-// THE IDENTITY DOCUMENT (schemas/s2s-identity.ts SandboxIdentitySchema): made and signed by its own key set, carrying in
-// `prev` the previous key set's (or the recovery key's) vouch for it when the key changed. And what a contact concludes
-// when the document a sandbox now serves is not the one it pinned: the rotation table of docs/architecture/messages.md
-// as one pure function.
+// THE IDENTITY DOCUMENT (schemas/s2s-identity.ts SandboxIdentitySchema): made and signed by its own key set, carrying
+// in `prev` the previous key set's (or the recovery key's) vouch for it when the key changed. And what a contact
+// concludes when the document a sandbox now serves is not the one it pinned: the rotation table
+// (`classifyIdentityChange` below) as one pure function.
 //
 // This build signs s2s/2 documents only (2026-12-01): hsig/1 keys and signature, `protocols: ["s2s/2"]`. It still
 // verifies an s2s/1 one (a contact pinned before keeps it until the sandbox serves a newer one), and an s2s/2 document's
@@ -210,7 +210,7 @@ const continuityOf = (pinned: PinnedIdentity, next: SandboxIdentity): Continuity
     return undefined;
 };
 
-// The rotation table (docs/architecture/messages.md, "Rotation and recovery"). Pure: the caller fetched the document
+// The rotation table: what a contact concludes from a changed document. Pure: the caller fetched the document
 // and the record, and only a document that verifies is weighed.
 export const classifyIdentityChange = ({ pinned, next, address, txt }: IdentityChangeInput): IdentityChange => {
     const check = verifyIdentity(next);

@@ -1,6 +1,7 @@
 // Repository readers used by every check: workspace packages, test files, export-map resolution, a git runner. All work
-// on a bare checkout (no node_modules, no YAML parser), since checks run before `pnpm install`. Resolves imports by
-// file, not package name, so a moved file fails loudly rather than silently.
+// on a bare checkout (no node_modules, no YAML parser), since checks run before `pnpm install`: a check reads the tree
+// by shape (a regex, these readers) and never imports the code it judges. Resolves imports by file, not package name,
+// so a moved file fails loudly rather than silently.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";

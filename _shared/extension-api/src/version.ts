@@ -190,7 +190,7 @@
 // 2.61.0 also lets a card-less tool server name what a turn must hold before its tools mount: the manifest grows an
 // optional `contributes.tools.needs` ("browser", "owner-browser" or one of the extension's own cli cards). Additive: a
 // manifest without it mounts as before. The recorded surface's manifest schema hash moves.
-// 2.61.0 also carries the directory (docs/architecture/messages.md, "Discovery"): `.../schemas/s2s` grows the signed
+// 2.61.0 also carries the directory: `.../schemas/s2s` grows the signed
 // directory card (`S2sDirectoryCardSchema`, the `S2S_CARD_*` bounds and the `S2sCard*Schema` parts), the listing
 // (`S2sListing*Schema`, `S2S_LISTING_STATES`) and a search (`S2sDirectory*Schema`, `S2S_DIRECTORY_LIMIT_MAX`), and
 // `@intentic/sandbox-contract/s2s` grows `signDirectoryCard` and `verifyDirectoryCard`. It also lets a turn and an

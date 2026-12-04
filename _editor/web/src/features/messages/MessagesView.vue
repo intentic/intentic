@@ -12,7 +12,7 @@ import ContactRequest from "./contacts/ContactRequest.vue";
 import Conversation from "./conversation/Conversation.vue";
 import ContactList from "./list/ContactList.vue";
 
-// THE MESSAGES PAGE (docs/architecture/messages.md, "The editor"): a messenger rather than a settings page (2026-11-30,
+// THE MESSAGES PAGE: a messenger rather than a settings page (2026-11-30,
 // the owner's call). The contacts are the split's index, docked beside the shell's rail: sandboxes asking to be one first,
 // then everyone this sandbox talks with, the most recently active first. Picking one opens the conversation with it as
 // the document (`messages/<contact>`, so a link lands on it and Back leaves it), every thread with it as one timeline

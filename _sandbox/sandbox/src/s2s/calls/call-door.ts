@@ -23,7 +23,7 @@ import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import { type CallSessions, callSessions, type HeldSession } from "./call-sessions.js";
 
-/* THE CALLS DOOR, the callee's half (docs/architecture/messages.md, "Calls"): records and operating between contacts, as
+/* THE CALLS DOOR, the callee's half: records and operating between contacts, as
  * request and response under a session key, nothing stored or retried.
  * - A SESSION (`open`): the request's addressee is this sandbox; its contact is found, its signature checked against the
  *   pinned key, a changed key put through the rotation table, as an envelope's are (the one admission's parts,

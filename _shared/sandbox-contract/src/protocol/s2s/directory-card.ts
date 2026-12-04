@@ -5,7 +5,7 @@ import { canonicalBytes } from "./canonical.js";
 import type { S2sKeySetV2 } from "./keys.js";
 import { s2sSign, s2sVerify } from "./sign.js";
 
-// DIRECTORY CARDS (schemas/s2s-directory.ts, docs/architecture/messages.md "Discovery"): a sandbox's signed word about
+// DIRECTORY CARDS (schemas/s2s-directory.ts): a sandbox's signed word about
 // itself, made under its current key set and checked against the identity document served at the card's own address.
 // Pure: no fetch, no clock but the one passed. A check says whether the card is what it says about that document; it
 // says nothing about whether what the card says is true, which nobody but its readers can weigh.

@@ -4,10 +4,9 @@ import type { Context } from "hono";
 import type { AppEnv } from "../app-env.js";
 import { provesOwner } from "../seams/workload-stamp.js";
 
-// WHO ASKS, at the Messages tab's routes and the `messages` command's (docs/architecture/messages.md, "Scope" and "The
-// inbox"): a person signed in, or a turn proving which conversation it is (its people from its principal chain, the
-// owner when it names none, as account-routing/who-asks.ts reads them), or nobody: a shell naming no conversation, which
-// sees nothing. What each may see and use:
+// WHO ASKS, at the Messages tab's routes and the `messages` command's: a person signed in, or a turn proving which
+// conversation it is (its people from its principal chain, the owner when it names none, as account-routing/who-asks.ts
+// reads them), or nobody: a shell naming no conversation, which sees nothing. What each may see and use:
 // - a sandbox-scoped contact, and its threads: the owner and maintainers, and a turn acting for one of them;
 // - a person-scoped contact, and its threads: that person, and a turn acting for them; maintainers read its threads too
 //   (the drops' rule), but list and use only their own person-scoped contacts.

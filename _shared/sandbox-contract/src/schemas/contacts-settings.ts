@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-// (2026-11-27) How this sandbox takes contacts, read by the daemon's contacts (s2s/, docs/architecture/messages.md) when an
+// (2026-11-27) How this sandbox takes contacts, read by the daemon's contacts (s2s/) when an
 // agent accepts a contact request. Off by default: an agent never makes or accepts a contact on its own, it raises a card
 // for a person.
 export const ContactsSettingsSchema = z

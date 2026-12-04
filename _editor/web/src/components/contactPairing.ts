@@ -7,12 +7,12 @@ import { sandboxJsonAt } from "../client/sandbox/sandboxClient";
 import { SandboxHttpError } from "../client/sandbox/sandboxHttpError";
 import { sandboxRaw } from "../client/sandbox/sandboxRaw";
 
-// PAIRING TWO OF THE READER'S SANDBOXES AS CONTACTS (docs/architecture/messages.md, "Two ways to make one"), done by this
-// editor because it is the one party signed in to both. It reads this sandbox's document here, posts it to the other
-// sandbox under the reader's session there (POST /s2s/pairings), which files an accepted contact and answers its own
-// document and grants, and hands that answer back here (POST /s2s/contacts/paired). No message crosses: each side pins
-// the other's key from a document read over the reader's own sessions. Here among the components rather than with the
-// Messages tab, since the link pairing (LinkPairing.vue) and the route card pair contacts too (2026-11-27).
+// PAIRING TWO OF THE READER'S SANDBOXES AS CONTACTS, done by this editor because it is the one party signed in to both.
+// It reads this sandbox's document here, posts it to the other sandbox under the reader's session there (POST
+// /s2s/pairings), which files an accepted contact and answers its own document and grants, and hands that answer back
+// here (POST /s2s/contacts/paired). No message crosses: each side pins the other's key from a document read over the
+// reader's own sessions. Here among the components rather than with the Messages tab, since the link pairing
+// (LinkPairing.vue) and the route card pair contacts too (2026-11-27).
 
 /** The four daemon calls a pairing makes, here and on the other sandbox; the Messages tab's seam carries the same ones. */
 export interface ContactPairingApi {
@@ -92,11 +92,11 @@ export const pairContact = async (
     return api.paired({ answer, scope: ask.scope, grants: ask.here });
 };
 
-/* THE SENDING PREFERENCE (docs/architecture/messages.md, "Across versions"): nothing new is minted as a link token or a
- * route pairing toward a sandbox that speaks s2s/1. The link pairing (components/linkPairing.ts) and the route card
- * (features/needs/routing/NeedRouteBody.vue) make a contact there instead, with the grants the old credential would have
- * carried (the daemon's own upgrade of an existing one files the same, links/upgrade/ and pairing-upgrade.ts), and keep
- * the old way for a daemon from before contacts. */
+/* THE SENDING PREFERENCE: nothing new is minted as a link token or a route pairing toward a sandbox that speaks s2s/1.
+ * The link pairing (components/linkPairing.ts) and the route card (features/needs/routing/NeedRouteBody.vue) make a
+ * contact there instead, with the grants the old credential would have carried (the daemon's own upgrade of an existing
+ * one files the same, links/upgrade/ and pairing-upgrade.ts), and keep the old way for a daemon from before
+ * contacts. */
 
 export type Preferred<Old> = { readonly kind: `contact`; readonly contact: S2sContact } | { readonly kind: `old`; readonly value: Old };
 

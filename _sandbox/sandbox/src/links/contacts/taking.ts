@@ -11,7 +11,7 @@ import type { S2sHearing } from "../../s2s/heard.js";
 import type { S2sKindOutcome, S2sKinds, S2sReceived } from "../../s2s/messages/kinds.js";
 import type { ContactTasksStore } from "./contact-tasks-store.js";
 
-/* THE TAKING SIDE OF A CONTACT'S TASK (2026-11-27, docs/architecture/messages.md "Tasks"): `task.request`, `task.message`,
+/* THE TAKING SIDE OF A CONTACT'S TASK (2026-11-27): `task.request`, `task.message`,
  * `task.answer` and `task.stop`, each admitted already (the contact, its key, its `task` grant, a person-scoped contact's
  * person above the task floor, the hops, the minute), filed and moved exactly as the link doors did, by the same code:
  * - a sandbox-scoped contact's task is a link task (links/link-tasks.ts) whose origin is the contact: the role, approval

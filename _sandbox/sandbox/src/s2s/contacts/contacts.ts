@@ -19,7 +19,7 @@ import { grantsAfter, grantsFor, sameGrants } from "./contact-view.js";
 import type { ContactRow, ContactsStore } from "./contacts-store.js";
 import type { WakeSecrets } from "./s2s-secrets.js";
 
-// WHAT A PERSON DOES TO A CONTACT (docs/architecture/messages.md, "Contacts"): the handshake's first half (add), accepting
+// WHAT A PERSON DOES TO A CONTACT: the handshake's first half (add), accepting
 // a request, blocking, removing, changing grants or a name, and trusting a key that changed with no proof; and what
 // admission does when a key changes (KeyChanges). Every change the far side should know of goes through the one outbox
 // as a `contact.*` message. One wake secret serves every contact granted `wake`, so a contact that was ever handed it

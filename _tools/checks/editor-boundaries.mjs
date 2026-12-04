@@ -2,11 +2,12 @@
 // Web editor import drift in _editor/web/src, read by pattern since this runs pre-install (lib/editor-graph.mjs): a
 // static value import closing a cycle between modules, held at zero, since a cycle hands whichever module the bundler
 // evaluates first its partner's bindings uninitialised; a value import reaching a higher layer than its own
-// (lib/editor-layers.mjs, baselined, may only shrink: baselines/editor-layers.json); and a value import between units of
-// one layer (each features/<x>, each unit the table names) closing a cycle of any length, baselined, may only shrink:
-// baselines/editor-cycles.json; and a value import between subunits of one unit layers.json's `subunits` lists (each
-// immediate subdirectory, and the unit's root files as one more) closing a cycle, baselined, may only shrink:
-// baselines/editor-subunits.json.
+// (lib/editor-layers.mjs, baselined, may only shrink: baselines/editor-layers.json); and a value import between units
+// of one layer (each features/<x>, each unit the table names) closing a cycle of any length, baselined, may only
+// shrink: baselines/editor-cycles.json; and a value import between subunits of one unit layers.json's `subunits` lists
+// (each immediate subdirectory, and the unit's root files as one more) closing a cycle, baselined, may only shrink:
+// baselines/editor-subunits.json. A lower layer that needs what a higher one knows takes it from a registry the higher
+// side fills, or a value main.ts hands in at startup, never by importing upward.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { editorGraphs, editorLayering } from "./lib/editor-graph.mjs";

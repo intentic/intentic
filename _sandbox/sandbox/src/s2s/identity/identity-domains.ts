@@ -6,7 +6,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import type { JsonFile } from "../../store/json-file.js";
 import { openDocument } from "../../store/open-document.js";
 
-// THE OWN DOMAINS this sandbox claims (docs/architecture/messages.md, "Addresses"): each with the result of its last
+// THE OWN DOMAINS this sandbox claims: each with the result of its last
 // TXT check. A domain is in the identity document only while its record, `_intentic.<domain>`, names this sandbox's
 // current key and host, or the key before it that vouched for the current one (2026-12-01: so the automatic move onto
 // s2s/2 drops no domain); a second rotation drops every domain whose record was not updated and checked again.

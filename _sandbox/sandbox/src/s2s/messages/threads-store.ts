@@ -18,7 +18,7 @@ import type { AtRestSealer } from "../../store/encryption/at-rest.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { type S2sDb, sealedFor } from "../store/s2s-db.js";
 
-// THE INBOX'S THREADS (docs/architecture/messages.md, "The inbox"): received and sent messages side by side in s2s.db
+// THE INBOX'S THREADS: received and sent messages side by side in s2s.db
 // (store/s2s-db.ts), each received one read or unread and each sent one with its delivery. What a message says is sealed
 // under the at-rest key and opened when a thread is read; a received message's envelope is kept whole and sealed beside
 // it, and its files are read from it; a sent one's files are kept sealed beside it. A thread's id

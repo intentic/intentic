@@ -41,4 +41,4 @@ signature, a way to make a verifier skip one, or a way to get either key out of 
 
 ## Fixes
 
-Releases are cut only from `main`, and the current `stable` release is the only supported version. A fix ships in the next release and reaches users through the ordinary update; there are no maintenance branches and no backports. A fix that removes something users rely on is marked as breaking before anyone takes the update ([COMPATIBILITY.md](COMPATIBILITY.md)).
+Releases are cut only from `main`, and the current `stable` release is the only supported version. A fix ships in the next release and reaches users through the ordinary update; there are no maintenance branches and no backports. A fix that removes something users rely on is marked as breaking before anyone takes the update.

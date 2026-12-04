@@ -9,11 +9,14 @@ import { searchDirectory } from "./directory-search.js";
 import { prismaCodeAllowances, type CodeAllowances } from "../sign-in.js";
 import { takeHourlyAllowance } from "./hourly-allowance.js";
 
-/* THE PLATFORM'S DIRECTORY (docs/architecture/messages.md, "Discovery"): a directory, not an authority. A listed sandbox
- * announces its signed card with the identity document it is signed under; the platform keeps the card once it verifies
- * against that document and the document is this sandbox's own (its id, its host as the platform knows it), and answers
- * searches with it. It never writes, alters or signs a card and never fetches from a sandbox: every reader checks each
- * card again at the card's own address. It may hide one (admin directoryHide), which a re-announce keeps.
+/* THE PLATFORM'S DIRECTORY: a directory, not an authority. A listed sandbox announces its signed card with the identity
+ * document it is signed under; the platform keeps the card once it verifies against that document and the document is
+ * this sandbox's own (its id, its host as the platform knows it), and answers searches with it. It never writes, alters
+ * or signs a card and never fetches from a sandbox: every reader checks each card again at the card's own address. It
+ * may hide one (admin directoryHide), which a re-announce keeps. (2026-12-01) Gossip, every sandbox indexing others'
+ * cards, was rejected for now: a hosted sandbox is reached through the platform's edge anyway, one index searches
+ * better than several, and abuse needs someone to answer for it. A directory the platform vouched for was rejected too:
+ * a self-signed card each reader checks costs one signature.
  *
  * The connect token is the only word on who is announcing or asking. */
 

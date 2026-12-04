@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { ADOPTING, allowOne, ratchet } from "./lib/ratchet.mjs";
 import { finish } from "./lib/report.mjs";
 import { EXCLUDED, packages, root, SKIP_DIRS, trackedFiles, untrackedFiles } from "./lib/repo.mjs";
+import { unnamedPackages, workspaceGlobsOf } from "./lib/workspace-graph.mjs";
 
 // One directory a change grew on purpose, recorded at what it holds with `--reason`; `` when the flag names nothing, an error.
 const allow = process.argv.includes("--allow") ? (process.argv[process.argv.indexOf("--allow") + 1] ?? "") : undefined;
@@ -193,6 +194,13 @@ const nameMismatches = packages.flatMap(({ name, pkg }) => {
     return basename(name) === expected ? [] : [`${name} is package ${pkg.name}: the directory should be ${dirname(name)}/${expected}`];
 });
 
+// pnpm-workspace.yaml lists areas one by one, while every reader here discovers them from the `_` prefix: an area left
+// out of the list is a set of packages pnpm never installs or links, with nothing failing to say so.
+const unlisted = unnamedPackages(
+    workspaceGlobsOf(readFileSync(join(root, "pnpm-workspace.yaml"), "utf8")),
+    packages.map(({ name }) => name),
+);
+
 // Basename collisions within one package; exemptions are names whose job is to repeat (a barrel, invariant.ts, a
 // manifest, a route/handler file, a test).
 const COLLISION_OK =
@@ -316,7 +324,12 @@ finish(
                 "  rename one, or — if both names are wire groups — the pair is vocabulary and belongs in TOLERATED_TWINS with its reason",
             twins,
         ],
-        ["a package's directory name must be its npm name without the scope (docs/architecture/conventions.md)", nameMismatches],
+        ["a package's directory name must be its npm name without the scope", nameMismatches],
+        [
+            "no `packages:` entry in pnpm-workspace.yaml names these packages, so pnpm installs and links none of them and the workspace silently lacks them: " +
+                "list their area (`- \"_area/*\"`), or hold one out on purpose with `- \"!_area/name\"`",
+            unlisted,
+        ],
         [
             "these packages hold two files with the same name, so a guessed path lands on the wrong one\n" +
                 "  rename by what each one does, or, if both names are right, record it: node _tools/checks/layout.mjs --allow <package> --reason \"<why>\"",
@@ -337,7 +350,7 @@ finish(
         `${ghostCandidates.length} directories at part, package and module level: no ghosts${swept.length > 0 ? ` (${swept.length} swept)` : ""}${
             mirroredGhosts.length > 0 ? ` (${mirroredGhosts.length} unjudgeable here: mirror mounts of a tree this worktree cannot fix)` : ""
         }`,
-        `${packages.length} packages: every directory named after its package, no new over-full directory, no new colliding basename, no twin siblings outside the wire's own vocabulary`,
+        `${packages.length} packages: every directory named after its package and by pnpm-workspace.yaml, no new over-full directory, no new colliding basename, no twin siblings outside the wire's own vocabulary`,
         `${INDEX_DIRS.size} index directories exempt from fan-out by name, every one of them present and still over the limit`,
         `${tracked.length} tracked files: no dead directory name`,
     ],

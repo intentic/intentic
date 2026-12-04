@@ -26,7 +26,7 @@
         }
     },
     "scripts": {
-        "typecheck": "vue-tsc --noEmit",
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit",
         "test": "suites"
     },
     "dependencies": {

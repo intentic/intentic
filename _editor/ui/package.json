@@ -209,7 +209,7 @@
         }
     },
     "scripts": {
-        "typecheck": "vue-tsc --noEmit"
+        "typecheck": "node ../../_tools/scripts/verify/whole-run-guard.mjs vue-typecheck && vue-tsc --noEmit"
     },
     "dependencies": {
         "@dagrejs/dagre": "catalog:",

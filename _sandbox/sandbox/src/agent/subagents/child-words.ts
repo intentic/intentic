@@ -125,9 +125,9 @@ export const nowhereToAsk = (reason: string): string =>
     `Held for the owner: ${reason}. This call arrived outside a live turn, so there was nowhere to ask them. Ask in chat; their guardrails decide this per provider (\`agents.spawnAfterOutside\`).`;
 
 // What a move that went unanswered tells its parent: why the owner was asked, and that it may ask again, which raises a
-// new card; nothing about it was declined. A card lives exactly as long as the parent's turn: no clock ends it
-// (docs/architecture/conventions.md, "A person's answers"). 2026-10-12: it also ended after six hours; dropped, since
-// the turn that holds it is the one bound that means anything to the owner.
+// new card; nothing about it was declined. A card lives exactly as long as the parent's turn: no clock ends it.
+// 2026-10-12: it also ended after six hours; dropped, since the turn that holds it is the one bound that means anything
+// to the owner.
 export const unansweredWords = (move: ChildMove, reason: string): string =>
     `Nobody answered the owner's card to ${move === "spawn" ? "start" : move} this subagent before your turn ended, so it did not run. It was held because ${reason}. Nothing was declined: you may ask again, which raises a new card, and waiting on it keeps your turn (and so the card) open. If the work cannot wait for the owner, say what you left undone.`;
 

@@ -14,38 +14,15 @@ flowchart LR
     tls["TLS"] --> pqtls["X25519MLKEM768 first<br/>(the ecosystem's hybrid)"]
 ```
 
-## The suites
-
-| Use | Suite | Algorithms | Code |
-|---|---|---|---|
-| Encrypt to a public key, agree a key | `hkem/1` | X25519 and ML-KEM-1024, both secrets into one HKDF-SHA256 key, then AES-256-GCM | [`protocol/crypto/hkem.ts`](../../_shared/sandbox-contract/src/protocol/crypto/hkem.ts), [`pq-suite`](../../_shared/pq-suite) |
-| Sign often (tokens, grants, envelopes, identity documents) | `hsig/1` | Ed25519 (RFC 8032, strict) and ML-DSA-87; both must verify | [`protocol/crypto/hsig.ts`](../../_shared/sandbox-contract/src/protocol/crypto/hsig.ts), [`pq-suite`](../../_shared/pq-suite) (verify) |
-| Sign rarely, with a key that anchors others (a recovery key, the release key) | `hsig-root/1` | Ed25519 and SLH-DSA-SHA2-256s; both must verify | [`protocol/crypto/hsig.ts`](../../_shared/sandbox-contract/src/protocol/crypto/hsig.ts), [`pq-suite`](../../_shared/pq-suite) (verify, `root` feature) |
-| TLS | (the ecosystem's) | X25519MLKEM768 offered first: rustls on `aws-lc-rs` with `prefer-post-quantum`; Node 24 (OpenSSL 3.5) and Bun do it by default | each Rust crate's TLS setup |
-| Symmetric | — | AES-256-GCM, HKDF-SHA256 with one key per purpose, HMAC-SHA256, SHA-256, scrypt N=2^17 r=8 p=1 for passphrases | where used |
-
-- **`hkem/1`, byte for byte.** `ikm = ss_mlkem ‖ ss_x25519`;
-  `salt = SHA-256("intentic-hkem/1\0" ‖ ct_x25519 ‖ pk_x25519 ‖ SHA-256(ct_mlkem) ‖ SHA-256(pk_mlkem) ‖ SHA-256(context))`;
-  `key = HKDF-SHA256(ikm, salt, info, 32)`. `context` is the caller's transcript (an envelope's header, a box's
-  purpose), also the AEAD's associated data when sealing, and `info` names the use (`intentic-keyring/seal/v2`). A
-  key is used once, under a random 96-bit nonce.
-- **Signatures** are over `"intentic-sig/1 <domain>\n" ‖ message`, the domain lowercase words, so one made for a grant
-  never verifies as one for a ticket. The post-quantum halves are FIPS 204/205 pure signatures with an empty context,
-  hedged (fresh randomness mixed in).
-- **On the wire** a key, an encapsulation or a signature is one string of bytes, the classical half first; every
-  length is fixed per suite, so it splits without a length prefix.
-- **One set of bytes for every language.** The TypeScript suites run on the `@noble` libraries (the same under Node,
-  Bun and a browser), the Rust ones on `aws-lc-rs`, the phone's on BouncyCastle, and all three are held to
-  [`golden/crypto-suites.json`](../../_shared/sandbox-contract/golden/crypto-suites.json).
-
 ## Rules
 
 1. **Every public-key use is hybrid.** A classical algorithm alone is broken by a quantum computer, and a
    post-quantum one alone rests on younger assumptions; both together hold while either does. New code takes one of
-   the suites above rather than a curve. The [`crypto-primitives`](../../_tools/checks/crypto-primitives.mjs) check
-   holds it there: a raw curve, RSA or post-quantum primitive outside the suites' homes (`protocol/crypto`, `pq-suite`,
-   the phone's `Hkem.kt`), the golden writer and tests is a finding unless the site says why, as a version-1 form an
-   older peer still reads (rules 4 and 5) or as one of rule 7's.
+   the suites ([`suites.ts`](../../_shared/sandbox-contract/src/protocol/crypto/suites.ts)) rather than a curve. The
+   [`crypto-primitives`](../../_tools/checks/crypto-primitives.mjs) check holds it there: a raw curve, RSA or
+   post-quantum primitive outside the suites' homes (`protocol/crypto`, `pq-suite`, the phone's `Hkem.kt`), the golden
+   writer and tests is a finding unless the site says why, as a version-1 form an older peer still reads (rules 4 and
+   5) or as one of rule 7's.
 2. **The highest NIST level each use can afford**: ML-KEM-1024 and ML-DSA-87, not 768 and 65.
 3. **Different foundations for the keys that anchor the rest.** A root key's post-quantum half is SLH-DSA, which rests
    on hash functions alone, so a break in lattices (ML-KEM and ML-DSA are both lattice schemes) does not reach it.
@@ -78,7 +55,7 @@ flowchart LR
   identity across rotations. A sandbox holding an `s2s/1` set moves by itself on first need, its old key vouching for
   the new one through the existing `prev`, so a contact that pinned it can follow; `s2s/1` stays readable only, for
   envelopes stored under a previous key and vouches in a `prev` chain, and a peer speaking only `s2s/1` is refused with
-  words saying it needs an update ([messages.md](messages.md#identity)). A clean step rather than a hybrid of
+  words saying it needs an update. A clean step rather than a hybrid of
   versions, since the protocol was days old and every daemon updates itself.
 - **Releases are signed twice, minisign and the release key on `hsig-root/1`** (2026-12-01). The minisign key (Ed25519,
   id F384CE6F888FF96A) still signs every installer and `SHA256SUMS`, since every installed updater and agent knows only
@@ -93,8 +70,8 @@ flowchart LR
   were chosen over the desktop fetching the sums: the app checks the bytes it holds, with no second download that a
   network failure could turn into a refused update.
 - **Our own combiner over the library's hybrids.** `@noble/post-quantum`'s `hybrid.js` calls itself flawed and offers
-  no X25519 + ML-KEM-1024 pairing; the combiner above binds every ciphertext and key the way X-Wing does and is short
-  enough to port.
+  no X25519 + ML-KEM-1024 pairing; ours ([`hkem.ts`](../../_shared/sandbox-contract/src/protocol/crypto/hkem.ts)) binds
+  every ciphertext and key the way X-Wing does and is short enough to port.
 - **The keyring's sealed boxes go hybrid one receiver at a time** (2026-12-01). A box (`policy/keyring-seal.ts`) keeps
   its classical fields and adds `suite: "hkem/1"` and `kem`; each receiver publishes its hkem/1 key in an optional field
   beside its X25519 key (`sealPq`, `inboxPq`, `keyPq`), which an older reader strips or never receives, so a box goes

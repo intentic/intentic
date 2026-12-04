@@ -92,7 +92,7 @@ export const PortForwardResultSchema = z.object({
 });
 export type PortForwardResult = z.infer<typeof PortForwardResultSchema>;
 
-// THE OWNER'S GUARD ON PREVIEWS (2026-10-27, docs/architecture/sandbox.md). Off, a preview is open to anyone with its
+// THE OWNER'S GUARD ON PREVIEWS (2026-10-27). Off, a preview is open to anyone with its
 // address, as it always was; `panels` asks a visitor of a panel's preview (`preview-<panel>-<id>`) for this sandbox's
 // pass, which only its members get; `all` asks it of forwarded ports (`port-<slot>-<id>`) too. The outbox is public
 // whatever this says. Ports are left out of `panels` because their names are salted already, and they are where a

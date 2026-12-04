@@ -1,0 +1,9 @@
+{
+    "_editor/ui/src/components/primitives/ImageView.vue": 1,
+    "_editor/web/src/features/agents/board/cards/AgentCard.vue": 1,
+    "_editor/web/src/features/agents/board/session/AgentSessionMenu.vue": 6,
+    "_editor/web/src/features/agents/review/AgentDetail.vue": 1,
+    "_editor/web/src/features/auth/LoginConfirm.vue": 1,
+    "_editor/web/src/local/LocalAccountTile.vue": 1,
+    "_editor/web/src/local/LocalFolderMenu.vue": 1
+}

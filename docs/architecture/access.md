@@ -61,57 +61,7 @@ A service always acts for its steward, so the oldest rule here still holds for u
 
 ## Profiles on a person
 
-A member's row holds either answers of its own or `profile: <id>`. A row holding a profile carries that profile's answers written out on it, so every reader of the row (the route floors, the authorizer, the platform's copy of the tier, the presence list) reads one shape. Saving a profile rewrites the rows of everyone who holds it and closes their open sockets, as a re-grade does, and answers with each holder's tier so the editor can bring the platform's copy along. A profile cannot make a maintainer: that tier holds the owner's operating authority and is granted to a person, never through something shared. Rights (below) are not in a profile either, for the same reason: they ride beside it on the person's row.
-
-## Who runs which part
-
-Full access (the maintainer tier) runs the sandbox as the owner does, people and access included, their own row too. Someone with access of their own may be given parts of it one at a time, as `manages` on their row ([`members.ts`](../../_shared/sandbox-contract/src/schemas/members.ts) `ManageRightSchema`):
-
-| Right | What it opens |
-| --- | --- |
-| `people` (People & access) | the roster and the platform's invite records, requests for access, areas, access profiles, who opens previews, another member's passkeys |
-| `secrets` (Secrets) | the Secrets page whole: values, approvers, host and program guards, how a command-line tool's credential reaches the agent |
-| `privacy` (Privacy shield) | what the shield masks, reading masked values back, teaching and forgetting datasets |
-| `ownAccounts` (their own AI accounts) | connecting AI accounts; the ones they connected are theirs to run on whatever their AI accounts list says, and theirs alone to rename or disconnect |
-
-A route that runs one of these parts names it (`right` in its RouteMeta), and `memberRefusal` admits whoever holds it below the route's floor, so the editor and the daemon still answer from one check. People & access below Full access is bounded by `peopleChangeRefusal`, on the daemon and on the platform alike: it never grants Full access, never changes a Full access person's access or its holder's own, and hands out only the rights its holder has. An area its holder is fenced to, and the profile their own access comes from, are changed by the owner or Full access.
-
-Full access also renames the sandbox and changes its logo on the platform. What stays the owner's alone is what is theirs personally: the platform's record of the sandbox (plan, deleting it), adopting it again on the platform, the require-a-passkey switch and its recovery codes, the owner's own passkeys, the owner's computers (typing a secret there, pairing their keyrings, connecting a device) and loosening the network fence, which the machine checks against the owner's passkey.
-
-Who connected each AI account is recorded beside the roster ([`account-connectors.ts`](../../_sandbox/sandbox/src/auth/members/account-connectors.ts)) and shown on every list of accounts, so whoever narrows a person's AI accounts sees whose account each one is.
-
-## Where a person's access ends
-
-A person below the owner opens the same editor, so every place, press and read has to know what they may do before it
-is drawn. One check answers that on both sides: the daemon refuses with it ([`member-reach.ts`](../../_shared/sandbox-contract/src/protocol/member-reach.ts)
-`memberRefusal`: each route's floor, a guest's list, running agents off), and the editor asks the same function over the
-same facts (their tier and `GET /members/self`) through [`useAccess`](../../_editor/web/src/client/sandbox/access/useAccess.ts).
-A route whose handler holds a stricter tier declares it as its floor too (`POST /system/passkeys/policy` is the owner's),
-so the declaration tells the truth.
-
-- **Nothing is sent that would be refused.** The fetch layer asks the check before every request to the active
-  sandbox ([`forecast.ts`](../../_editor/web/src/client/sandbox/access/forecast.ts)) and answers a refusal itself, in the
-  daemon's own body marked `predicted`. A read refused that way is `locked`, not failed: never retried, never logged as
-  a failure, never drawn as "couldn't load", and the background loader counts it as done. A refusal the editor did not
-  foresee asks for the person's access again, since its record is stale, and is reported as `query.refused`.
-- **A refusal is said in the app's words.** Its reason (a tier, agents off, a guest's door, a folder outside the areas,
-  an organisation's lock) reads as one sentence from [`accessWords`](../../_editor/web/src/client/sandbox/access/accessWords.ts),
-  wherever it is drawn, never as "maintainer access required".
-- **What it looks like** depends on what was refused. A place the person can never open is not in the rail, the hub,
-  the palette or search, and a link to it opens a gate saying who it is for (`AccessGate`), never a silent redirect. A
-  place they can read but not change is drawn read-only, its edit controls gone and one quiet line saying why
-  (`AccessNote`). The one press they came for becomes an explained substitute (Request land, a read-only composer, a
-  card saying whom it waits on); every other press they cannot make is not drawn. A tone is never `danger`: being
-  read-only is how the place is for them, not something that broke.
-- **They can ask.** The gate and the line carry "Ask for access" (`POST /members/requests`), which records what stood
-  in the way and where they were ([`access-requests.ts`](../../_sandbox/sandbox/src/auth/members/access-requests.ts)).
-  Whoever runs people and access sees the requests above the roster on Access ▸ People, and the owner sees them counted
-  on the sandbox's attention; granting the
-  person anything answers theirs, and the asker's own answer says they asked. An organisation's lock and the owner's
-  own tier offer no ask: no grant could change them.
-- **Checked by walking it.** The demo's daemon holds `?as=<tier>` to the same floors ([`floors.ts`](../../_site/demo/src/floors.ts)),
-  and [`demo-access.spec.ts`](../../_tools/e2e/access/demo-access.spec.ts) walks every screen as a maintainer,
-  collaborator, viewer and guest, failing on any request the daemon refused and any refusal shown in its words.
+A member's row holds either answers of its own or `profile: <id>`. A row holding a profile carries that profile's answers written out on it, so every reader of the row (the route floors, the authorizer, the platform's copy of the tier, the presence list) reads one shape. Saving a profile rewrites the rows of everyone who holds it and closes their open sockets, as a re-grade does, and answers with each holder's tier so the editor can bring the platform's copy along. A profile cannot make a maintainer: that tier holds the owner's operating authority and is granted to a person, never through something shared. Rights, the parts of running the sandbox a person below Full access may be given one at a time (`manages`, [`members.ts`](../../_shared/sandbox-contract/src/schemas/members.ts) `ManageRightSchema`), are not in a profile either, for the same reason: they ride beside it on the person's row.
 
 ## Private conversations
 
@@ -124,14 +74,6 @@ A conversation's words can be sealed to the people its author names ([`seal.ts`]
 - **A turn reads the fleet as its people** ([`turn-reader.ts`](../../_sandbox/sandbox/src/auth/scope/turn-reader.ts)). Before this, an agent's CLI calls came in with no identity and read every conversation. Now each turn's environment carries an HMAC of its conversation id under a key the daemon holds only in memory (`INTENTIC_TURN_PROOF`, [`workload-stamp.ts`](../../_sandbox/sandbox/src/seams/workload-stamp.ts)). A fleet read counts as that conversation's people only with a valid proof. Without one, the call reads nothing that is a home or private. The doors that act for the turn they are told of believe the name only with its proof too, and refuse one without it (`turnClaimOf`): the `devices` door, the `agents` CLI's children and fleet writes, the `sandboxes`, `wallet`, `secrets`, `needs`, `base`, `extension` and `otp` CLIs (a body naming another conversation is refused the same way; oRPC doors read it through [`proven-turn.ts`](../../_sandbox/sandbox/src/auth/scope/proven-turn.ts)). A shell naming none falls back to the one live turn only where that can only hold it back. A payment no live, proven turn vouches for is never paid unasked, whatever the owner's guardrail for payments allows. 2026-11-24: every turn presents the same agent token, so a bare name let one conversation act as another.
 - **The disk.** While anything may be private, or anything still is ([`seal-jail.ts`](../../_sandbox/sandbox/src/conversations/seal/seal-jail.ts)), every turn runs in the sandbox jail with the history volume out of its reach, since a turn that could read `/history` could read every transcript. A shell on the machine beneath the sandbox can still read its files. On a sandbox the owner runs on their own computer, Access ▸ People says so.
 
-## Where it is stored
-
-Profiles and services are on the history volume beside the roster (`identity/access-profiles.json`, `identity/services.json`), and they do not travel with an export bundle. An automation that arrives in another sandbox naming a service that sandbox lacks is skipped with that reason until someone gives it one there.
-
-## Organisations
-
-A bound sandbox's policy may carry profiles of its own and a ceiling ([`organisation.ts`](../../_shared/sandbox-contract/src/schemas/organisation.ts)). The organisation's profiles are listed beside the sandbox's own as read-only, and a local profile cannot take one of their ids. The ceiling (tool shelves switched off, the AI accounts every turn is held to) is one more limit in every turn's chain, the owner's included. Writing profiles and services counts as a change to the Access section, so locking Access locks them too ([`org-locks.ts`](../../_shared/sandbox-contract/src/policy/org-locks.ts)).
-
 ## Decisions
 
 - **Posture and access are two things** (2026-10-26). Before this, a role was soft for a watched chat and the only boundary for an unattended one, since a run with no person in its conversation reached every credential and every AI account. The same card meant two things depending on whether anyone was watching, and an automation had no owner to answer for it.
@@ -140,14 +82,16 @@ A bound sandbox's policy may carry profiles of its own and a ceiling ([`organisa
 - **Written onto the row** (2026-10-26). Reading a member's profile live at every request was the alternative. Every reader of the roster, the platform's copy of the tier included, would then have had to learn profiles at once, and a profile edit would have moved tiers with nothing telling the platform.
 - **Off the workspace** (2026-10-26), unlike areas, which are tracked so their edits show up in review. A profile bounds unattended runs, and a run that could edit the file bounding it would hold nothing; the roster left the workspace on 2026-10-06 for the same reason.
 - **The built-in roles stay, as postures** (2026-10-26). The first sketch removed Full access and No accounts. Automations and links already name them, and once the ceiling comes from the chain they are exactly the two postures worth having built in. (2026-11-18: Full access is labelled All accounts, since the Full access tier of a person's access shares the name; its stored id stays `full-access`.)
-- **Personas are roles, and a member's access level is a tier** (2026-11-18). "Persona" suggested a personality, and hid that it is the unit a person picks per task: the job a conversation does. Once a role's limits were access, the card was a role in every sense the word has, so it took the name. "Role" then stopped naming a member's access level, which became the tier the docs already called it. What older sandboxes, editors and organisations store or send under the old words is read on purpose: `personas.json` moves to `roles.json` (`roles-store.ts` `movedFrom`) and its kits to `roles/` (`roles-folder-step.ts`), the role routes keep their `/personas` paths, the Roles organisation section keeps the id `personas`, and a chat route asks and answers under both names for a release ([COMPATIBILITY.md](../../COMPATIBILITY.md)).
+- **Personas are roles, and a member's access level is a tier** (2026-11-18). "Persona" suggested a personality, and hid that it is the unit a person picks per task: the job a conversation does. Once a role's limits were access, the card was a role in every sense the word has, so it took the name. "Role" then stopped naming a member's access level, which became the tier the docs already called it. What older sandboxes, editors and organisations store or send under the old words is read on purpose: `personas.json` moves to `roles.json` (`roles-store.ts` `movedFrom`) and its kits to `roles/` (`roles-folder-step.ts`), the role routes keep their `/personas` paths, the Roles organisation section keeps the id `personas`, and a chat route asks and answers under both names for a release.
 - **A role's limits are access** (2026-11-18). A card used to carry shelves, connector lists and folders of its own, a second permission system on top of access that a person could lift for one conversation from a card. A refusal then had two possible sources on two screens, one liftable and one not. Those limits moved into access profiles that list the card (`role-access-step.ts` carried every card's into a profile and an area), so every limit is one vocabulary, read in one chain, and a conversation needing more is switched to a role that has it. The link is on the profile rather than the card, for the reason profiles are off the workspace. What a profile cannot say came out of the move as the connections standing that day: a card's connector list meant "these, and nothing of this kind connected later".
 - **Access is a state, not an error** (2026-10-26). Before this the editor asked first and drew whatever came back: a
   viewer met red "maintainer access required" notices with a Try again that could never work, a composer that looked
   live, cards saying "Waiting on you" for answers the daemon refused them, hub links that bounced to Overview without a
   word, and a guest's shell polled about two refused reads a second. Gating each surface by hand had already been tried
   (159 places, six treatments, about forty-five phrasings); predicting every refusal from the contract in one place is
-  what keeps a new surface from regressing.
+  what keeps a new surface from regressing. The daemon refuses with `memberRefusal`
+  ([`member-reach.ts`](../../_shared/sandbox-contract/src/protocol/member-reach.ts)) and the editor asks the same
+  function before every request, so a route whose handler holds a stricter tier declares it as its floor too.
 - **Managing is not spending** (2026-10-27). Full access (the maintainer tier) used to refuse any list of AI accounts or
   credentials, on the grounds that a person who can open a terminal and reveal secrets would hold a line on a screen
   rather than a boundary. Owners needed people who change every setting, providers included, while their turns run only
@@ -173,17 +117,8 @@ A bound sandbox's policy may carry profiles of its own and a ceiling ([`organisa
   ([`egress/owner-keys.ts`](../../_sandbox/sandbox/src/hosts/egress/owner-keys.ts)), and the machine agent checks the
   signature against the keys it pinned for the sandbox. An owner with no passkey adds one under Access ▸ Sign-in, or
   changes the fence on the machine itself with `ic sandbox egress`.
-- **Previews follow the roster** (2026-10-27). With the preview guard on, a pass goes to the owner and to anyone on the roster above a guest, checked when the editor asks for one. A guest reaches its assistants, not the workspace's apps. A pass does not name its holder, so a change that takes someone's previews away replaces the key, and every member's browser fetches a new pass with its next preview. The alternative was netd asking the daemon about each request, which would have put the daemon on the path of every byte a preview loads ([sandbox.md](sandbox.md#the-process)).
+- **Previews follow the roster** (2026-10-27). With the preview guard on, a pass goes to the owner and to anyone on the roster above a guest, checked when the editor asks for one. A guest reaches its assistants, not the workspace's apps. A pass does not name its holder, so a change that takes someone's previews away replaces the key, and every member's browser fetches a new pass with its next preview. The alternative was netd asking the daemon about each request, which would have put the daemon on the path of every byte a preview loads.
 - **No separate assistant record** (2026-10-26). An outward assistant is already a listener automation (role, `runAs`, sender rules), and an inward one is a role a profile lists. A third record would have said the same thing twice. Under a guest's own authority the guest's fence still has to hold an assistant's starting folder, so a listed assistant must work in the guest's areas.
 
 - **Words are private, work is shared** (2026-11-04). Hiding a private conversation's diff too was the alternative. Then a private conversation's work could not land, since the person landing it has to read what they apply, and the code would be in the shared repository's branches anyway. A seal therefore covers what a conversation said: title, transcript, prompts, subagents' reports. It does not cover what it changed.
 - **The owner is held to a seal too, with one door that leaves a mark** (2026-11-04). Exempting the sandbox's owner was the alternative, since they own the machine. The people who asked for private conversations wanted them private from the owner as well. Pretending nobody could ever open one would have been a promise the machine cannot keep. Opening without asking is the explicit, recorded and told version of what root could do quietly. It is the owner's alone, never Full access's, and never an agent's.
-
-## Key files
-
-- [access-profiles.ts](../../_shared/sandbox-contract/src/schemas/access-profiles.ts): the profile, its tool ceiling, and the roles it holds.
-- [services.ts](../../_shared/sandbox-contract/src/schemas/services.ts): the service principal.
-- [principal-chain.ts](../../_sandbox/sandbox/src/access/principal-chain.ts): who a conversation acts for, resolved to limits.
-- [credential-reach.ts](../../_sandbox/sandbox/src/secrets/credential-reach.ts): credentials and AI accounts within the chain.
-- [service-standing.ts](../../_sandbox/sandbox/src/access/service-standing.ts): whether a service may still run.
-- [member-reach.ts](../../_shared/sandbox-contract/src/protocol/member-reach.ts): the one check a request meets, asked by the daemon and the editor alike.

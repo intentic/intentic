@@ -13,7 +13,7 @@
 // Exits 1 on a finding. Typecheck, build and test are not its to run: the verify groups measure them in CI, and
 // `pnpm verify` runs them all here.
 //
-// IN CI IT RUNS WITH `--report`, and then only a check manifest.mjs lists in CI_BLOCKING (the lockfile, the workflow
+// IN CI IT RUNS WITH `--report`, and then only a check ci-gates.mjs lists in CI_BLOCKING (the lockfile, the workflow
 // policy, the release's inputs, the wire contract, shell quoting and the rest of that list, each with its reason) fails
 // it. Everything else it finds is reported: a tidy or non-blocking check's findings the range added, the assertion
 // ratchet, the linter. Each prints as before and also becomes warning annotations on the lines it names and a block in
@@ -27,7 +27,7 @@ import { repoRoot } from "../../constants/src/node.mjs";
 import { LINTABLE } from "../../oxlint/added.mjs";
 import { changedPaths as treeChangedPaths, git as gitIn } from "../lib/git.mjs";
 import { createSteps } from "../lib/steps.mjs";
-import { blocksCi } from "../../checks/manifest.mjs";
+import { blocksCi } from "../../checks/ci-gates.mjs";
 import { checkVerdicts } from "./check-snapshot.mjs";
 import { rustfmtAvailable, touchedCrates } from "./fixers.mjs";
 import { judgeTidy, LINT_COMMAND, runLint } from "./measure-change.mjs";

@@ -17,13 +17,14 @@ import { type Attempted, expired, verdictOf } from "./outbox-rules.js";
 
 export type { OutboxEntry } from "./outbox-entry.js";
 
-// THE ONE OUTBOX (docs/architecture/messages.md, "Sending" and "The outbox"): everything this sandbox sends another one,
-// a message, a contact's handshake and updates, a rotation notice, waits here, one row per entry in s2s.db with what it
-// carries sealed (outbox-rows.ts), a message's files sealed beside it, until the far side takes it. Sealed afresh at every attempt with this sandbox's current key and the recipient's currently pinned one, so a
-// rotation on either side between attempts still delivers; the envelope id stays the entry's, so a retry of one already
-// taken is answered as a duplicate. Retried as outbox-rules.ts says, with `?wake=` when the contact gave this sandbox its
-// wake secret; held while the contact's key changed with no proof, or while it has not accepted; let go after a week, or
-// at once on a refusal in words, as undelivered, which its thread then shows.
+// THE ONE OUTBOX: everything this sandbox sends another one, a message, a contact's handshake and updates, a rotation
+// notice, waits here, one row per entry in s2s.db with what it carries sealed (outbox-rows.ts), a message's files
+// sealed beside it, until the far side takes it. Sealed afresh at every attempt with this sandbox's current key and the
+// recipient's currently pinned one, so a rotation on either side between attempts still delivers; the envelope id stays
+// the entry's, so a retry of one already taken is answered as a duplicate. Retried as outbox-rules.ts says, with
+// `?wake=` when the contact gave this sandbox its wake secret; held while the contact's key changed with no proof, or
+// while it has not accepted; let go after a week, or at once on a refusal in words, as undelivered, which its thread
+// then shows.
 
 // How many entries may wait at once: a loop sending messages fills a list, never the disk.
 const S2S_OUTBOX_MAX = 1000;

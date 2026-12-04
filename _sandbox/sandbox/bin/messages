@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The in-sandbox MESSAGES command (2026-11-27, docs/architecture/messages.md): messages to and from this sandbox's
+// The in-sandbox MESSAGES command (2026-11-27): messages to and from this sandbox's
 // contacts, other sandboxes of any owner reached by their address, over the daemon's s2s routes. A send files the message
 // in the daemon's outbox, which delivers and retries it by itself; the guard decides it as an outward action, so it may
 // wait on a person's card first. A contact is never made or accepted here: `contacts add` and `contacts accept` raise

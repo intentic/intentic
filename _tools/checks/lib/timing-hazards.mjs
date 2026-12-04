@@ -39,8 +39,10 @@ const LOOP = /^\s*(?:\}\s*)?(?:while\s*\(|for\s*(?:await\s*)?\(|do\s*\{)/u;
 const TRAILING_TIMEOUT = /^\s*\}\s*\)?\s*,\s*(\d[\d_]*)\s*\)/u;
 const OPTION_TIMEOUT = /\btimeout:\s*\d/u;
 const DEFAULT_TIMEOUT = /\b(?:setDefaultTimeout|jest\.setTimeout|vi\.setConfig)\s*\(/u;
-// A module loaded inside a test's body: `await import("…")`, or vitest's importActual.
-const IN_TEST_IMPORT = /\bawait\s+import\s*\(|\b(?:vi|jest)\.(?:importActual|requireActual)\s*[<(]/u;
+// The real module loaded inside a test's body, around a mock: vitest's importActual, jest's requireActual. A plain
+// `await import("…")` there is the test-dynamic-import check's (lib/test-rules.mjs), which also reads hooks and
+// integration suites, so each site is reported once.
+const IN_TEST_IMPORT = /\b(?:vi|jest)\.(?:importActual|requireActual)\s*[<(]/u;
 
 const number = (text) => Number(text.replaceAll("_", ""));
 
@@ -63,7 +65,7 @@ export const RULE_WHY = {
     "real-sleep": "a real wait in a unit test is a guess at the machine's speed; await the event, or use fake timers",
     "wall-clock-assertion": "an assertion on elapsed wall time fails whenever the box is busy; assert on the order of events, or fake the clock",
     "polling-loop": "a hand-rolled loop of sleeps guesses at timing and says nothing about what never became true; use waitFor from @intentic/testing",
-    "in-test-import": "a module loaded inside a unit test's body compiles cold inside its timeout; import it at module scope or in beforeAll",
+    "in-test-import": "the real module loaded inside a unit test's body (importActual, requireActual) compiles cold inside its timeout; load it at module scope or in beforeAll",
     "timeout-without-reason": "a per-test timeout hides a slow or hanging test; say on the line or the one above why this test needs the time",
 };
 

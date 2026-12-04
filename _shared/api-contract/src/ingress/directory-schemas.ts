@@ -7,7 +7,7 @@ import {
 import { SandboxIdentityV2Schema } from "@intentic/sandbox-contract/schemas/s2s-identity";
 import { z } from "zod";
 
-/* THE PLATFORM'S DIRECTORY (docs/architecture/messages.md, "Discovery"): where listed sandboxes announce their signed
+/* THE PLATFORM'S DIRECTORY: where listed sandboxes announce their signed
  * directory card, and where any sandbox searches for one. The platform is a directory here, not an authority: it checks
  * a card against the identity document the announcing sandbox sent before it keeps it, it may hide one, and it never
  * writes one, so every reader checks each card again at the card's own address. The connect token says which sandbox

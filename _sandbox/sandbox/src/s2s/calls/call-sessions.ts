@@ -1,7 +1,7 @@
 import { createReplayWindow, type RandomBytes, type ReplayWindow, type SessionKey } from "@intentic/sandbox-contract/s2s";
 import { S2S_SESSION_TTL_MS } from "@intentic/sandbox-contract/schemas/s2s";
 
-// THE CALLEE'S SESSIONS (docs/architecture/messages.md, "Calls"): in memory only, each for S2S_SESSION_TTL_MS, at most
+// THE CALLEE'S SESSIONS: in memory only, each for S2S_SESSION_TTL_MS, at most
 // SESSIONS_PER_CONTACT a contact (the oldest goes first: a caller keeps one per contact, so more is a restart's or a
 // race's), with its own window of call nonces, and one window of session request nonces for every contact. A restart
 // forgets them all, which a caller meets as a `session` refusal and opens a new one.

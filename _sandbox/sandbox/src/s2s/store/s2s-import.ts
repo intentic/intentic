@@ -13,7 +13,7 @@ import { putImportedThread, s2sThreadsDocument, type StoredFile, type ThreadReco
 import { s2sSeenIdsDocument } from "../seen-ids.js";
 import { openS2sDb, type S2sDb, s2sDbPath } from "./s2s-db.js";
 
-// MOVING THE MESSAGES INTO s2s.db (docs/architecture/messages.md, "Storage"): builds before it kept the threads, the
+// MOVING THE MESSAGES INTO s2s.db: builds before it kept the threads, the
 // outbox and the ids taken as plain files (`s2s-threads/`, `s2s-outbox/`, `s2s/seen-ids.jsonl`), and the files of
 // messages and waiting sends beside them (`s2s-files/`, `s2s-outbox-staged/`). Two boot steps move them, each under the
 // journal, so a rolled-back build gets back exactly the files it knew:

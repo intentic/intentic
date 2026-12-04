@@ -1,8 +1,9 @@
 // The door checks, one entry per manifest id, each run by its own <check>.mjs through lib/doors.mjs. An entry names its
 // subjects (`roots`, `subjects`), what it reads past as prose (`comments`), the shapes that reach past its door
 // (`patterns`, a `find`), the `allow(<id>)` comment that excuses a site, a baseline where it keeps one, and its report.
+import { primitiveTiers } from "./lib/primitive-copies.mjs";
+import { TEST_FILE } from "./lib/repo.mjs";
 import { tags } from "./lib/templates.mjs";
-import { packages, TEST_FILE } from "./lib/repo.mjs";
 
 const SURFACES = /^(?:_editor\/(?:web|desktop-app|share-view)\/src|_extensions\/[^/]+\/src)\//;
 const SOURCE = /\.(?:ts|mts|tsx|js|mjs|vue)$/;
@@ -124,114 +125,6 @@ const formatTiers = {
         baseline: (key, count, allowed) =>
             allowed > 0 ? [`${key}: ${count} by hand, the baseline (_tools/checks/baselines/format-tiers.json) allows ${allowed}`] : [],
         vouched: ({ files }) => `${files} files in the editor's surfaces and the extensions: every number and date formats through the kit`,
-    },
-};
-
-const PRIMITIVE_CODE = /\.(ts|tsx|mts|js|mjs|vue)$/;
-// A suite and its fixtures stand code up by hand on purpose, and a declaration file holds no code. The repository's own
-// scripts, harnesses and test runners run under plain node before anything is built, so the shared doors in
-// @intentic/base are not theirs to reach.
-const PRIMITIVE_EXEMPT = /(\.(test|spec|bench)\.[cm]?[jt]sx?$|(^|\/)testing\.ts$|\.testing\.ts$|\.d\.[cm]?ts$)/;
-// turbo-cache runs under plain node on the CI fleet host, and extension-example's seed is copied out as a repository of
-// its own: neither can reach @intentic/base.
-const TOOLING = /^(_tools\/(checks|scripts|testing|oxlint|e2e|perf|constants|turbo-cache|extension-example)\/|_site\/|_[a-z]+\/[^/]+\/scripts\/)/;
-
-// Workspace packages that depend on @intentic/base at run time: only their code can be told to import its helpers.
-const BASE_USERS = packages.filter(({ pkg }) => pkg.dependencies?.[`@intentic/base`] !== undefined).map(({ name }) => `${name}/`);
-const reachesBase = (path) => BASE_USERS.some((dir) => path.startsWith(dir));
-
-// Each copy: what it matches, where it applies, which file is the door itself, and the door to name in the finding.
-const COPIES = [
-    {
-        id: `header-only body cap`,
-        // A route reading the declared length to cap a body: a chunked request declares none.
-        pattern: /\.header\(\s*["'`]content-length["'`]\s*\)/gi,
-        within: (path) => path.startsWith(`_sandbox/sandbox/src/`),
-        door: `readBoundedJson / readBoundedText / readBoundedBytes (_sandbox/sandbox/src/http/bounded-body.ts)`,
-    },
-    {
-        id: `local hop-by-hop list`,
-        // A list of headers to drop that spells the hop-by-hop ones itself.
-        pattern:
-            /["'`](?:proxy-authorization|transfer-encoding)["'`][^;]{0,400}?["'`]keep-alive["'`]|["'`]keep-alive["'`][^;]{0,400}?["'`](?:proxy-authorization|transfer-encoding)["'`]/gs,
-        within: (path) => path !== `_sandbox/sandbox/src/http/forward-headers.ts`,
-        door: `forwardHeaders (_sandbox/sandbox/src/http/forward-headers.ts)`,
-    },
-    {
-        id: `".." prefix containment`,
-        // `relative(...).startsWith("..")` reads an entry named `..stash` as a climb out of the root.
-        pattern: /\.startsWith\(\s*(["'`])\.\.\1\s*\)/g,
-        within: () => true,
-        door: `isInside / insideRel (@intentic/base/contained), or a segment test`,
-    },
-    {
-        id: `inline sleep`,
-        // A timer promise that ignores abort and holds the process open.
-        pattern: /new Promise(?:<[^>]*>)?\(\s*\(?\s*([\w$]+)\s*\)?\s*=>\s*\{?\s*(?:void\s+)?setTimeout\(\s*\1\b/g,
-        within: () => true,
-        door: `sleep (@intentic/base/async), which resolves on abort and can unref`,
-    },
-    {
-        id: `card deadline`,
-        // A card that refuses when a clock fires instead of waiting for its answer.
-        pattern: /\bdeadlineMs\s*:/g,
-        within: (path, text) => path.startsWith(`_sandbox/sandbox/src/`) && text.includes(`raiseRequest(`),
-        door: `no deadline: a card waits (guard/card-offers.ts), and a call that cannot wait holds it with guard/held-asks.ts`,
-    },
-    {
-        id: `raw browser storage`,
-        // localStorage/sessionStorage throw where site data is off and over quota, and a key outside a declared scope
-        // survives sign-out.
-        pattern: /\b(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem|clear|key)\s*\(/g,
-        within: (path) => (path.startsWith(`_editor/`) || path.startsWith(`_extensions/`)) && path !== `_editor/ui/src/lib/browserStorage.ts`,
-        door: `@intentic/ui/storage, with the key declared device, account or sandbox scope`,
-    },
-    {
-        id: `promisified execFile`,
-        // The daemon has process-tiers; everywhere else the same shape kills only the child and buffers without limit.
-        pattern: /\bpromisify\(\s*execFile\s*\)/g,
-        within: (path) => !path.startsWith(`_sandbox/sandbox/`),
-        door: `runBounded / execBounded (@intentic/base/process)`,
-    },
-    {
-        id: `inline errorMessage`,
-        // The one-line reading of a thrown value, spelled again where it is caught.
-        pattern: /\binstanceof Error\s*\?\s*([\w$]+)\.message\s*:\s*(?:String\(\s*\1\s*\)|`\$\{\s*\1\s*\}`)/g,
-        within: (path) => reachesBase(path) && path !== `_tools/base/src/errors.ts`,
-        door: `errorMessage (@intentic/base/errors)`,
-    },
-    {
-        id: `local isRecord`,
-        // A local guard for a plain object; base's also refuses an array.
-        pattern: /\b(?:const|function)\s+[\w$]+\s*=?\s*\(\s*[\w$]+\s*:\s*unknown\s*\)\s*:\s*[\w$]+\s+is\s+Record<string,\s*unknown>/g,
-        within: (path) => reachesBase(path) && path !== `_tools/base/src/text/escape.ts`,
-        door: `isRecord (@intentic/base/escape)`,
-    },
-    {
-        id: `hand-rolled atomic write`,
-        // A file written under one name and renamed over another: a failure leaves the staging file behind.
-        pattern: /\bwriteFile(?:Sync)?\(\s*([^,]+?)\s*,[\s\S]{0,300}?\brename(?:Sync)?\(\s*\1\s*,/g,
-        within: (path) => reachesBase(path) && path !== `_tools/base/src/node/fs.ts`,
-        door: `writeFileAtomic / writeFileAtomicSync (@intentic/base/fs)`,
-    },
-];
-
-// One door per concern (docs/architecture/conventions.md, "One door per concern"): the hand-rolled shapes that began
-// most of the copies the shared mechanisms replaced, each named with the door to use instead. Read by shape, line by
-// line, like the other tier checks; a comment is not a site. Standing sites are held per file in
-// baselines/primitive-tiers.json, which may only shrink; a site that is right says why with
-// `// allow(primitive-tiers): <reason>` (lib/allow.mjs).
-const primitiveTiers = {
-    roots: [`_*`],
-    subjects: (path) => PRIMITIVE_CODE.test(path) && !PRIMITIVE_EXEMPT.test(path) && !TOOLING.test(path),
-    ratchet: true,
-    // Comments say what a shape is without being one: blank them, keeping offsets so line numbers still match.
-    comments: `code`,
-    patterns: COPIES.map(({ id, pattern, within, door }) => ({ reach: pattern, within, why: () => `${id}: use ${door}` })),
-    report: {
-        heading: `a hand-rolled copy of a job that has one shared door (docs/architecture/conventions.md, "One door per concern"), or say why with // allow(primitive-tiers): <reason>`,
-        baseline: (key, count, allowed) => [`${key}: ${count} hand-rolled site(s), the baseline allows ${allowed}`],
-        vouched: ({ files, standing }) => `${files} source files read: no new hand-rolled copy (${standing} standing, held by the baseline)`,
     },
 };
 

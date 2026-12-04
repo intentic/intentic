@@ -28,7 +28,7 @@ flowchart LR
   hand it measures the branch against its upstream. It runs the checks with a `tidy` finding counted only when the
   range added it, the assertion ratchet over the range's test files and the linter over the files it changed, and by
   hand also the manifest/lockfile lockstep and rustfmt on the crates it touched; it exits non-zero on a finding. CI
-  passes `--report`: only a check in the manifest's `CI_BLOCKING` fails it, and the rest are annotations and a
+  passes `--report`: only a check in `CI_BLOCKING` (`_tools/checks/ci-gates.mjs`) fails it, and the rest are annotations and a
   step-summary block (`verify/report-step.mjs` does the same for the crate jobs' fmt and clippy). `fixers.mjs --only
   format` is the formatters alone, which ci.yml's `autofix` job runs and commits on main.
   `verify/verify-turn.mjs` is the turn check, this repository's `turn` entry in `.intentic/checks.json`: the sandbox runs
@@ -47,6 +47,10 @@ flowchart LR
   the note says why. (2026-10-27)
   What a change brought in is read one way (`verify/measure-change.mjs`: oxlint's lines, and the checks judged against
   the change's base with its `Allow:` trailers, which excuse a tidy finding and never a code one).
+- The root `test`, `typecheck` and `verify` scripts, and the `typecheck` of every package whose check is `vue-tsc`, start
+  with `verify/whole-run-guard.mjs`: from an agent's shell (`INTENTIC_AGENT_SESSION` set) it exits 2 before any work and
+  names the scoped command instead (`pnpm --filter <pkg> test <path>`, `pnpm --filter <pkg> typecheck`, or `lsp diag
+  --changed` for a Vue package). CI, the tasks turbo starts (`TURBO_HASH`) and `INTENTIC_FULL_RUN=1` go ahead.
 - `verify` waits for the sandbox's heavy slot however it is started (`lib/heavy-slot.mjs`), and sizes its workers and
   task counts to the memory free when they start (`verify/test-workers.mjs`). Every bun test process, in `suites` and
   in the re-runs of failures alone, is held under a memory ceiling (`lib/memory-ceiling.mjs`) that kills and names a
@@ -118,7 +122,7 @@ refuse releases signed only by the new one from their cut-over on, so a rotation
 ## Commands
 
 ```sh
-pnpm verify               # the whole repo, the way CI's verify groups measure it
+pnpm verify               # the whole repo, the way CI's verify groups measure it (INTENTIC_FULL_RUN=1 from an agent shell)
 pnpm verify:push          # the push check, the branch against its upstream; CI's quick job runs it with --base
 pnpm build:sandbox        # a local sandbox image, intentic-sandbox:dev (image/build-sandbox-image.sh)
 pnpm try:onboarding       # rehearse the Windows onboarding from this branch

@@ -5,7 +5,7 @@ import { sdk } from "../../engines/claude-sdk.js";
 import { opt } from "../../opt.js";
 import type { ContactToolGroup } from "../contacts/contact-mounts.js";
 
-// A CONTACT'S TASK TOOLS (2026-11-27, docs/architecture/messages.md "Tasks"): the first group of a contact's tool server
+// A CONTACT'S TASK TOOLS (2026-11-27): the first group of a contact's tool server
 // (s2s/contacts/contact-mounts.ts), for a contact that says it gives this sandbox tasks. `delegate` hands it a task as a
 // `task.request`, filed as a `linked` child that `wait`, `send`, `answer` and `cancel` reach like any (links/
 // contact-children.ts). What the contact allows is the server's own `about` (s2s/contacts/contact-mounts.ts).

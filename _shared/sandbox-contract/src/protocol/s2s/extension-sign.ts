@@ -4,7 +4,7 @@ import { canonicalBytes } from "./canonical.js";
 import type { S2sKeySetV2 } from "./keys.js";
 import { s2sSign, s2sVerify } from "./sign.js";
 
-// EXTENSION SIGN DOMAINS (2026-11-28, docs/architecture/messages.md "Identity"): an extension may have this sandbox sign
+// EXTENSION SIGN DOMAINS (2026-11-28): an extension may have this sandbox sign
 // a record as itself (`permissions.identity: ["sign"]`, POST /extension/identity/sign), and never holds the key. Each
 // signature names the extension and what the record is for, `ext:<publisher.name>/<purpose>`. Under s2s/2 (2026-12-01)
 // it is an hsig/1 signature under the suite domain `s2s/2:ext`, its message that domain and a newline, then the payload

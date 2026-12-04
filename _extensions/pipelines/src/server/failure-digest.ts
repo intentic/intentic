@@ -6,7 +6,11 @@
    whichever job came first, and the type errors of a job whose tests ran after its typecheck had scrolled out of every
    tail. So each failed job's whole log is read once, and only what its failed steps printed is kept: the lines that
    name an error, and those steps' own last lines. A run's digest then lists each error once, with every job that
-   printed it, before the steps' own words. Pure, so what a log means can be tested without a forge. */
+   printed it, before the steps' own words. Pure, so what a log means can be tested without a forge.
+
+   A failure is classified by its first failing assertion and the commit the run tested, never by how many jobs failed
+   or by what an earlier repair said it fixed: one cause fails several jobs, and several runs can still be testing a
+   commit from before its repair (2026-11-02). */
 
 import { oneLine } from "@intentic/base/one-line";
 

@@ -24,7 +24,7 @@ import { listingAt, saveListing, searchDirectory } from "./s2sDirectory";
 import { contactTasks, decideTask } from "./s2sTasks";
 import { deleteThread, fileOf, markRead, outbox, send, take, threadOf, threadsList } from "./s2sThreads";
 
-// Contacts and messages (docs/architecture/messages.md), the editor's side of them: this sandbox's identity, its
+// Contacts and messages, the editor's side of them: this sandbox's identity, its
 // domains and what other sandboxes vouched for it, its directory listing and a search of the directory, its contacts and the pairing between two of the owner's sandboxes, the tasks contacts handed it and the owner's
 // Allow or Decline for one that waits, its threads, their files and the outbox,
 // each against the store of the sandbox the call was sent to. Bodies are parsed here, as the daemon's routes parse them,

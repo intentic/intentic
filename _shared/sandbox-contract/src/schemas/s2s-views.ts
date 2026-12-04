@@ -20,7 +20,7 @@ import {
 } from "./s2s-identity.js";
 import { S2S_MESSAGE_FILES_MAX, S2S_MESSAGE_TEXT_MAX, S2S_SUBJECT_MAX, S2sAttachmentSchema, S2sEnvelopeIdSchema, S2sPayloadKindSchema } from "./s2s-wire.js";
 
-// SANDBOX-TO-SANDBOX (docs/architecture/messages.md), what the editor and the `messages` command read and send: the
+// SANDBOX-TO-SANDBOX, what the editor and the `messages` command read and send: the
 // Messages tab's contacts, threads, outbox and identity, and the pairing and upgrade exchanges.
 // Re-exported from schemas/s2s.ts.
 
@@ -164,7 +164,7 @@ export type S2sRecoveryMinted = z.infer<typeof S2sRecoveryMintedSchema>;
 export const S2sRecoverInputSchema = z.object({ secret: z.string().trim().min(1).max(400) });
 export type S2sRecoverInput = z.infer<typeof S2sRecoverInputSchema>;
 
-/* ATTESTATIONS, as the Identity section lists them (messages.md, "Attestations"): what other sandboxes signed about this
+/* ATTESTATIONS, as the Identity section lists them: what other sandboxes signed about this
    one and a person here added to its identity, and the two sends that ask for one and issue one. */
 
 export const S2sAttestationRowSchema = z.object({
@@ -327,7 +327,7 @@ export type S2sOutboxEntry = z.infer<typeof S2sOutboxEntrySchema>;
 export const S2sOutboxSchema = z.object({ entries: z.array(S2sOutboxEntrySchema) });
 export type S2sOutbox = z.infer<typeof S2sOutboxSchema>;
 
-// TASKS CONTACTS HANDED THIS SANDBOX (messages.md, "Tasks"): what `GET /s2s/tasks` lists for the Messages tab, each shown
+// TASKS CONTACTS HANDED THIS SANDBOX: what `GET /s2s/tasks` lists for the Messages tab, each shown
 // to whoever may use its contact, and what `POST /s2s/contacts/{id}/tasks/{request}` answers with. A sandbox-scoped
 // contact's task may wait for the owner (its `task` grant's `approve`); a person-scoped one never does.
 export const S2sContactTaskSchema = z.object({

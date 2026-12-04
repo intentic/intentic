@@ -167,7 +167,7 @@
 
    The rest is a gap between sweeps, not a held value: each sweep is its own 1.296s interval, begun again 0.504s after
    the last ends and frozen off the bar in between, because while any SMIL animation in an image is active the browser
-   redraws it every frame, changed or not (docs/architecture/conventions.md, UI). The band leaves past the bar's right
+   redraws it every frame, changed or not. The band leaves past the bar's right
    edge and comes back from beyond its left, so the jump from one end to the other is never seen.
 
    The mask only weights the bar's own colour, so the hue is the theme's (`--ui-skeleton-ink`, which a skin may

@@ -1,0 +1,13 @@
+{
+    "_editor/web/src/features/chat/panel/pane/composerSend.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/features/sandbox/extensions/ExtensionUpdatesLine.vue": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/features/sandbox/extensions/useManifestProblems.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/features/sandbox/overview/containerHealth.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/features/workspace/home/useTileArt.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/models/conversations/drafts/composerDrafts.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/models/conversations/panel/useChat-view.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/models/conversations/session/queueCalls.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/models/fleet/useAgents-actions.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/models/providers/capacity/daemonPlacement.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds",
+    "_editor/web/src/models/sandbox/live/watchStream.ts": "standing when compat-untagged began reading untagged editor fallbacks (2026-12-04): tag each with the release git finds"
+}

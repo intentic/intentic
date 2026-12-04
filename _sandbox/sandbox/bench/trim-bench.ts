@@ -98,6 +98,7 @@ const filePath = (call: Call | undefined): string | undefined => {
 const legacyTarget = (call: Call): string => {
     const keys = ["file_path", "path", "command", "pattern", "query", "url", "description", "subject", "prompt"] as const;
     const flat = (keys.map((key) => call.input[key]).find((value) => value !== undefined && value !== "") ?? "").replaceAll(/\s+/gu, " ");
+    // allow(primitive-tiers): the policy before, cut exactly as it was, so the bench measures what really ran.
     return flat.length > 120 ? `${flat.slice(0, 120)}…` : flat;
 };
 

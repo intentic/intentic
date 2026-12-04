@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// NO NEW BRANCH ON ANOTHER PROGRAM'S SENTENCE (docs/architecture/conventions.md, "Reading another program's output"). A
-// failure's message and a child's stderr are worded by whoever produced them, and that wording moves: a runtime release
-// (Node's fetch says `fetch failed`, Bun's says `Unable to connect`), a dependency bump (git 2.52's `replay` stopped
-// printing what it moved), a translation (git under pl_PL). Code that branches on one keeps compiling, and its tests keep
-// passing on their hand-written fixtures, while production takes the wrong branch. Read the structure instead: an errno,
-// an exit status, an error's class or code (`@intentic/base/errors`), an HTTP status, a machine output format. Where only
-// words exist, keep them in that dependency's one phrasebook and say at the site which dependency it is and what an
-// unmatched wording falls back to: `// allow(dependency-text): <reason>` (lib/allow.mjs). Standing sites are held per
-// file in baselines/dependency-text.json, which may only shrink.
+// NO NEW BRANCH ON ANOTHER PROGRAM'S SENTENCE. A failure's message and a child's stderr are worded by whoever produced
+// them, and that wording moves: a runtime release (Node's fetch says `fetch failed`, Bun's says `Unable to connect`), a
+// dependency bump (git 2.52's `replay` stopped printing what it moved), a translation (git under pl_PL). Code that
+// branches on one keeps compiling, and its tests keep passing on their hand-written fixtures, while production takes
+// the wrong branch. Read the structure instead: an errno, an exit status, an error's class or code
+// (`@intentic/base/errors`), an HTTP status, a machine output format. Where only words exist, keep them in that
+// dependency's one phrasebook and say at the site which dependency it is and what an unmatched wording falls back to:
+// `// allow(dependency-text): <reason>` (lib/allow.mjs). Standing sites are held per file in
+// baselines/dependency-text.json, which may only shrink.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ADOPTING, ratchet } from "./lib/ratchet.mjs";

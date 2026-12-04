@@ -4,7 +4,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import type { JsonFile } from "../../store/json-file.js";
 import { openDocument } from "../../store/open-document.js";
 
-// THE LISTING as this sandbox keeps it (docs/architecture/messages.md, "Discovery"): whether a person chose to list it in
+// THE LISTING as this sandbox keeps it: whether a person chose to list it in
 // the platform's directory and what its card says, the card signed last and the count its `seq` came from, and where the
 // listing stands with the directory: its last answer, when to announce (or withdraw) next, and how many tries in a row
 // missed. On the history volume beside the contacts, out of every turn's reach: an agent that could edit it could list the

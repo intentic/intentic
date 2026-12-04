@@ -8,7 +8,7 @@ import type { S2s } from "../../s2s/s2s-service.js";
 import { titleOf } from "../report-fingerprint.js";
 import { OVER_DAILY, type ReportIntake } from "./report-intake.js";
 
-// A REPORT AS A MESSAGE, received (docs/architecture/messages.md, "Reports"): a contact holding the `report` grant
+// A REPORT AS A MESSAGE, received: a contact holding the `report` grant
 // (admission checked it, and for a person-scoped contact that person on the roster at the report floor) reports a problem
 // about a project. It goes where `POST /account/report` sends one (report-intake.ts): the issues extension's
 // `account-report` fire, under the same day's ceiling, with the contact as the sender. Nothing is kept here: while no

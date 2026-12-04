@@ -25,7 +25,7 @@ import { sqliteThreadsStore, type ThreadsStore } from "./messages/threads-store.
 import { type SeenIds, sqliteSeenIds } from "./seen-ids.js";
 import { openS2sDb, type S2sDb } from "./store/s2s-db.js";
 
-// THE SANDBOX-TO-SANDBOX SERVICE (docs/architecture/messages.md): the contacts, the one admission, the inbox's kinds and
+// THE SANDBOX-TO-SANDBOX SERVICE: the contacts, the one admission, the inbox's kinds and
 // threads, and the one outbox, composed over this sandbox's identity. Built from plain dependencies so two of them can
 // talk over HTTP in a test exactly as two daemons do (s2s-slice.ts wires the daemon's own). The seams later modules plug
 // into: `kinds.register` (a kind's handler), `admission` (its checks), `contacts` and `core` (the contact rows and what a

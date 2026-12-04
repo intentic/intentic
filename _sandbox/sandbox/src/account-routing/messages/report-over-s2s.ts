@@ -15,13 +15,12 @@ import type { ReportEntry } from "../account-outbox.js";
 import { fingerprintOf } from "../report-fingerprint.js";
 import type { Delivery, RouteTarget } from "../route-client.js";
 
-// A REPORT SENT AS A MESSAGE (docs/architecture/messages.md, "Reports" and "Across versions"): once the platform said
-// which sandbox claims the project (the account outbox's route, as before), a target that serves its identity (speaks
-// s2s/1) is sent the report as a `report` message over a sandbox-scoped contact holding this sandbox's `report` grant
-// there. With no such contact yet, the first report introduces this sandbox (`POST /account/contact-bootstrap` under the
-// report pass) and files the contact from the answer. The message goes into the one outbox, and the account outbox lets
-// its entry go. A target from before, or one that will not take the introduction, gets the report at its account door,
-// as before: `undefined` here says so.
+// A REPORT SENT AS A MESSAGE: once the platform said which sandbox claims the project (the account outbox's route, as
+// before), a target that serves its identity (speaks s2s/1) is sent the report as a `report` message over a
+// sandbox-scoped contact holding this sandbox's `report` grant there. With no such contact yet, the first report
+// introduces this sandbox (`POST /account/contact-bootstrap` under the report pass) and files the contact from the
+// answer. The message goes into the one outbox, and the account outbox lets its entry go. A target from before, or one
+// that will not take the introduction, gets the report at its account door, as before: `undefined` here says so.
 //
 // Folding: a repeated report folds into a count while it waits in the account outbox. Once one is a message waiting in
 // the messages outbox (the target asleep, its issues inbox off), a repeat of the same problem stays in the account

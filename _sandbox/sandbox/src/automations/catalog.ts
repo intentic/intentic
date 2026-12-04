@@ -46,7 +46,7 @@ const CI_SOURCE: TriggerSource = {
         "needed: summarize briefly.",
 };
 
-// Provider name for what other sandboxes send this one (s2s/, docs/architecture/messages.md): narrowed by contact and
+// Provider name for what other sandboxes send this one (s2s/): narrowed by contact and
 // scope. Its event types carry a dot (`contact.request`), as the messages wire names them; an extension's listener could
 // not declare those (its event types are `[a-z0-9_]`), but a core source is checked only against its own list.
 export const S2S_PROVIDER = S2S_LISTENER_PROVIDER;

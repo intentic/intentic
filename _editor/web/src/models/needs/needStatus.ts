@@ -28,7 +28,7 @@ export const NEED_ICONS: Readonly<Record<NeedKind, IconName>> = {
     redirect: `send`,
     // A managed stack let receive its secrets: the rail's own Deployments glyph.
     deploy: `deployments`,
-    // Another sandbox added or accepted as a contact (docs/architecture/messages.md).
+    // Another sandbox added or accepted as a contact.
     contact: `users`,
     // A call the owner's guardrails queued for their yes: the glyph the Guardrails page gives its Queue answer.
     queued: `clock`,

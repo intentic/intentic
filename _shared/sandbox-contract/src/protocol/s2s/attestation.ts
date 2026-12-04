@@ -15,7 +15,7 @@ import { keysOfDocument, verifyIdentity } from "./identity-doc.js";
 import { fingerprintOf, type S2sKeySetV2 } from "./keys.js";
 import { s2sSign, s2sVerify } from "./sign.js";
 
-// ATTESTATIONS (schemas/s2s-identity.ts S2sAttestationSchema, docs/architecture/messages.md "Attestations"): one sandbox's
+// ATTESTATIONS (schemas/s2s-identity.ts S2sAttestationSchema): one sandbox's
 // signed word about another, which the other carries in its own identity document. Pure: making one under a key set,
 // and checking one against the document of the sandbox it is about. A check says whether it is what it says (the
 // issuer's keys, its signature, its dates, its subject), and separately whether the reader trusts its issuer, which only

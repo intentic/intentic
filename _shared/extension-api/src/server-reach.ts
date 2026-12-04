@@ -125,7 +125,7 @@ export interface IdentitySigned {
     readonly document: SandboxIdentity;
 }
 
-// (2026-11-28) `api.identity` (docs/architecture/messages.md, "Identity").
+// (2026-11-28) `api.identity`: this sandbox's identity as an extension's own code reaches it.
 export interface IdentityReach {
     // The sandbox's public identity document, as GET /s2s/identity serves it to anyone. Reached without declaring
     // anything; rejects with the daemon's words when refused (a daemon from before 2.60.0 answers 404).

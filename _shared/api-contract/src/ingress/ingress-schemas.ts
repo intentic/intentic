@@ -7,7 +7,7 @@ import { TrialStatusSchema } from "@intentic/sandbox-contract/contracts/endpoint
 import { z } from "zod";
 
 /* THE SHAPES MACHINES SEND THE PLATFORM AND WHAT IT ANSWERS, declared once for both ends (routes.ts names the route
- * each rides). Machines of every release talk to the platform of every release (COMPATIBILITY.md), so a field the
+ * each rides). Machines of every release talk to the platform of every release, so a field the
  * platform adds to a request is optional, and an answer field a caller reads is optional on the caller's side too. */
 
 // Accept only a valid https origin, so a bogus value can't be stored as a sandbox's address.

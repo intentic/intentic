@@ -1,7 +1,8 @@
 import { compareVersions, DEV_VERSION, parseVersion } from "./versions.js";
 
 // Below this floor, show the update page; above it, use hello route/shape fingerprints to negotiate individual features.
-// Raise deliberately with a dated dependency reason and first supporting release; keep COMPATIBILITY.md aligned.
+// Raise deliberately with a dated dependency reason and first supporting release. Across versions an explicit refusal
+// naming what to update beats a silent fallback to a weaker proof or signature.
 // 2026-10-15: 1.249.0 supplies heartbeat roster rev, avoiding a full agents refetch every two seconds on older streams.
 // daemon-floor.test.ts checks that later frames remain additive.
 export const OLDEST_SUPPORTED_DAEMON = `1.249.0`;

@@ -206,7 +206,7 @@ const what =
 finish(
     [
         [
-            `code that grew past its shape cap or its baseline (${keyOf({ path: `<path>`, symbol: `<name>`, metric: `<metric>` })}): shrink or split what grew. A rename, a move, a git mv or a split carries its allowance (_tools/checks/README.md)`,
+            `code that grew past its shape cap or its baseline (${keyOf({ path: `<path>`, symbol: `<name>`, metric: `<metric>` })}): shrink or split what grew. A rename, a move, a git mv or a split carries its allowance`,
             problems,
         ],
     ],

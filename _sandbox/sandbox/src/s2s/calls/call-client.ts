@@ -19,7 +19,7 @@ import type { ContactRow } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sFetch } from "../messages/outbox.js";
 
-/* THE CALLS CLIENT, the caller's half (docs/architecture/messages.md, "Calls"): one session per contact, opened on first
+/* THE CALLS CLIENT, the caller's half: one session per contact, opened on first
  * need with one hybrid signature and kept until a minute before it expires, so every call after costs a symmetric seal.
  * A session is opened again when the contact's pinned key or this sandbox's own changed (`rotated`), and once, then the
  * call asked again, when the callee says it holds no such session (it restarted, or its key changed). Nothing is

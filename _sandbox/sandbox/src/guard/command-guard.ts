@@ -31,7 +31,7 @@ import type { ProjectInstallGate } from "../agent/providers/project-installs.js"
 // Second layer under the admission floor (guard/actions.ts sessionStart): what an already-running session's commands
 // may do. Four tiers run in `consult`: triage, an un-waivable hard rule, a judge, then a person; only the last
 // interrupts anyone. A card waits for its answer whoever started the turn: an unattended turn's is answered when the
-// owner gets to it, never turned into a refusal (docs/architecture/conventions.md, A person's answers).
+// owner gets to it, never turned into a refusal.
 
 export interface CommandGuardOptions {
     // The owner's policy text, snapshotted once per turn; edits take effect on the next turn, not mid-turn.

@@ -44,7 +44,7 @@ export const refusalOf = (error: AuthClientError): EmailCodeRefusal => {
     }
 };
 
-// Words are built when they are read (docs/architecture/languages.md), so this runs at the refusal, not at import.
+// Words are built when they are read, so this runs at the refusal, not at import.
 const sentenceFor = (refusal: EmailCodeRefusal, error: AuthClientError, fallback: string): string => {
     switch (refusal) {
         case `rate-limited`: {

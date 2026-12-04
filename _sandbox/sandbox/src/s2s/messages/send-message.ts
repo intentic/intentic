@@ -6,7 +6,7 @@ import type { ContactsStore } from "../contacts/contacts-store.js";
 import { personOf, type S2sOutbox, type Settled } from "./outbox.js";
 import { attachmentsOf, type StoredFile, type ThreadsStore } from "./threads-store.js";
 
-// SENDING A MESSAGE (docs/architecture/messages.md, "Sending"): a person in the editor, or an agent through `messages send`
+// SENDING A MESSAGE: a person in the editor, or an agent through `messages send`
 // with its turn proof, over a contact they may use. The message is filed in its thread at once, `queued`, its files
 // staged with the outbox entry, and the answer goes back before any attempt; the outbox's attempts move its delivery to
 // `sent` or `undelivered` (deliveryOf, below). A turn's send has already passed the owner's action rules at the route.

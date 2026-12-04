@@ -14,6 +14,10 @@ import { trackedDefaultBranchOf } from "./ops/publish-file.js";
 // agent guard and the shell's `git` wrapper (bin/guard-shims/git) all read one answer, and a person who means another
 // line sets it there. Resolved once: the branch `origin/HEAD` names when there is a local one, else `main`, else `master`,
 // else the branch checked out now.
+//
+// 2026-10-29: a git `reference-transaction` hook was tried as the lock and rejected: git rewrites the working tree and
+// index before it moves HEAD, so a refused checkout left the main line holding the other branch's files, and the hook
+// could not tell the daemon's own `worktree add` from a switch.
 
 export const MAIN_BRANCH_CONFIG = "intentic.mainBranch";
 

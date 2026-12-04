@@ -1,4 +1,4 @@
-<!-- A contact need's own answer (docs/architecture/messages.md): an agent never makes or accepts a contact itself, it asks,
+<!-- A contact need's own answer: an agent never makes or accepts a contact itself, it asks,
      and a person's press here does it. Add sends the handshake to the address with the grants the agent proposed; Accept
      takes the waiting request with them. Either is a maintainer's, as the daemon floors both, so the press performs it here
      first, then answers the need, which the daemon meets once the contact is there. Anyone else reads whom it waits on. -->

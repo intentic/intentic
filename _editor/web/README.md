@@ -185,7 +185,7 @@ flowchart LR
   rail tile, the page or the control itself, the closest one on screen leading (`features/tour/`). The list is never
   offered on a sandbox where work has already landed, so nobody who is past their first run meets it. `?mode=fresh`
   in `_site/demo` shows it.
-- **Messages.** A page of its own on the rail, `/messages/<contact>` (`features/messages/`, docs/architecture/messages.md),
+- **Messages.** A page of its own on the rail, `/messages/<contact>` (`features/messages/`),
   drawn as a messenger: its tile (`sectionTiles.ts`, always on the rail) is badged with unread threads, waiting contact
   requests and contact tasks waiting for an Allow; the contacts are the split's index, the most recently active first, and
   one opens as a conversation (every thread with it merged into one timeline by `models/messages/conversations.ts`, task

@@ -13,14 +13,14 @@ import { grantsFor } from "./contact-view.js";
 import { cleared, type ContactRefusal, type ContactsCore } from "./contacts.js";
 import type { ContactRow } from "./contacts-store.js";
 
-// PAIRING (docs/architecture/messages.md, "Two ways to make one"): one person signed in to both sandboxes. The editor reads
-// this sandbox's document (GET /s2s/me) and posts it to the other one under the person's session there
-// (POST /s2s/pairings, pairIn below), which files an accepted contact and answers its own document, wake secret and
-// grants; the editor hands that answer back here (POST /s2s/contacts/paired, pairOut). No message crosses and nothing is
-// fetched from an address: each side pins the other's key from a document read over the person's own sessions. A
-// sandbox-scoped pairing is a maintainer's press on both sides; a person-scoped one is that person's own route. The
-// `wake` grant hands over this sandbox's wake secret, so a person below collaborator here pairs without it (the grant is
-// dropped, never refused: the rest of the pairing still holds).
+// PAIRING: one person signed in to both sandboxes. The editor reads this sandbox's document (GET /s2s/me) and posts it
+// to the other one under the person's session there (POST /s2s/pairings, pairIn below), which files an accepted contact
+// and answers its own document, wake secret and grants; the editor hands that answer back here (POST
+// /s2s/contacts/paired, pairOut). No message crosses and nothing is fetched from an address: each side pins the other's
+// key from a document read over the person's own sessions. A sandbox-scoped pairing is a maintainer's press on both
+// sides; a person-scoped one is that person's own route. The `wake` grant hands over this sandbox's wake secret, so a
+// person below collaborator here pairs without it (the grant is dropped, never refused: the rest of the pairing still
+// holds).
 
 // Who may pair in this scope, and the scope the contact is filed under.
 const scopeFor = (asker: S2sAsker, scope: "sandbox" | "person"): S2sContactScope | ContactRefusal => {

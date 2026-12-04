@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { LinkTermsSchema } from "./links.js";
 
-// SANDBOX-TO-SANDBOX (docs/architecture/messages.md), the identity half: what a sandbox is to another one (an address
+// SANDBOX-TO-SANDBOX, the identity half: what a sandbox is to another one (an address
 // and a hybrid post-quantum key set, published as a signed document), and what it lets a contact do here. Re-exported
 // from schemas/s2s.ts with the wire and editor shapes; the primitives that make and check these live in protocol/s2s/.
 
@@ -198,7 +198,7 @@ export const S2sIdentityPrevV2Schema = z.union([
 ]);
 export type S2sIdentityPrevV2 = z.infer<typeof S2sIdentityPrevV2Schema>;
 
-/* ATTESTATIONS (docs/architecture/messages.md, "Attestations"): another sandbox's signed word about this one, carried in
+/* ATTESTATIONS: another sandbox's signed word about this one, carried in
    this one's document. It says who vouched and for what, never that the claim is true; which issuers count is each
    reader's own choice, by fingerprint. Every object in one is loose: the document's signature covers it whole, so a
    field a later build adds must survive this build's parse, or the document would stop verifying here. */

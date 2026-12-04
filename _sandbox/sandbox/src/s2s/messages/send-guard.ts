@@ -7,7 +7,7 @@ import { opt } from "../../opt.js";
 import type { S2sAsker } from "../askers.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 
-// AN AGENT'S SEND IS AN OUTWARD ACTION (docs/architecture/messages.md, "Sending"): the outward gate decides it as it
+// AN AGENT'S SEND IS AN OUTWARD ACTION: the outward gate decides it as it
 // decides a channel message, under the owner's guardrail for `outward.actions` (item `messages.message.send`, or
 // `messages.*`; guard/outbound-guard.ts), and it leaves the same Activity row a channel message does. A person's own send
 // from the editor is theirs, and is neither gated nor recorded.

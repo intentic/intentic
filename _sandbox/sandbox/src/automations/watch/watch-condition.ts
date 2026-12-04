@@ -19,7 +19,9 @@ import { catalogWatchKinds } from "./watch-kinds.js";
 // The check in front of every automation that has one, and the only part of a watch that runs while nothing has
 // happened: a guard command or a ready-made source (contributed-check.ts), never a model. It decides whether this fire
 // goes ahead, remembers what it saw (automations-store.ts recordWatch), and words what it saw for whoever is woken, so
-// "Bun 1.4.3 is out" arrives as that sentence rather than as a bare "your guard passed".
+// "Bun 1.4.3 is out" arrives as that sentence rather than as a bare "your guard passed". 2026-10-07: chosen over a
+// model that checks on every tick, which made a frequent watch the most expensive thing a sandbox could run while
+// nothing happened.
 
 // How long a guard command may run before it counts as failed (skipping the wake).
 const GUARD_TIMEOUT_MS = 60_000;

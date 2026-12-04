@@ -7,7 +7,7 @@ import type { IconName } from "@intentic/ui";
 // three copies of the same switch can no longer drift into three different sentences.
 //
 // The words are built by functions, never a table evaluated at import: `t` reads the active language from a ref, and a
-// table born at module load holds the language it was born with (docs/architecture/languages.md).
+// table born at module load holds the language it was born with.
 
 // Which field holds an ending's answer, on the agent and in the settings alike; the daemon's card keeps the same table
 // (agent-summary.ts postures, from the stored postures keyed by the ending), and the two must not drift. The optimistic

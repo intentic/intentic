@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 
-// THE WAKE SECRETS (docs/architecture/messages.md, "Waking"): this sandbox's one inbound wake secret, which every contact
+// THE WAKE SECRETS: this sandbox's one inbound wake secret, which every contact
 // granted `wake` holds and the edge's wake door for /s2s/inbox matches by its digest, and the wake secret each contact
 // handed this sandbox, carried as `?wake=` on every delivery to it. In the auth root, mode 0600, out of every agent's
 // reach: a turn that read one could start a sleeping sandbox at will.

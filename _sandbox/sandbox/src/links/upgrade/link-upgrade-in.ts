@@ -10,15 +10,15 @@ import type { ContactTasksStore } from "../contacts/contact-tasks-store.js";
 import type { InboundLinks, ResolvedLink } from "../inbound-links.js";
 import { wakeLinkTaskStatus } from "../link-task-status-wait.js";
 
-// A LINK BECOMES A CONTACT, ON THE TAKING SIDE (docs/architecture/messages.md, "Across versions"; links.md). The sandbox
-// holding the link's card posts its identity document to `POST /link/upgrade` under the link's own token. The token says
-// which sandbox asks; the key is the one its own address serves (contact-confirm.ts, the handshake's rule). This side
-// files an accepted sandbox-scoped contact whose grants are the link's terms under their own names, moves every task the
-// link filed onto the contact's book (links/contacts/), where its status is pushed as `task.update` messages from then on,
-// answers its own document, wake secret and grants, and retires the token: the link's record stays, marked with the
-// contact it became and the key it vouched for. The posted document must be the sandbox the link was minted for (its
-// stored peer's id, and its host when the peer's address is known). The upgrade happens once: the retired token resolves
-// at no door but this one, where for fifteen minutes it reads the same answer again for the same key, and changes nothing.
+// A LINK BECOMES A CONTACT, ON THE TAKING SIDE (links.md). The sandbox holding the link's card posts its identity
+// document to `POST /link/upgrade` under the link's own token. The token says which sandbox asks; the key is the one
+// its own address serves (contact-confirm.ts, the handshake's rule). This side files an accepted sandbox-scoped contact
+// whose grants are the link's terms under their own names, moves every task the link filed onto the contact's book
+// (links/contacts/), where its status is pushed as `task.update` messages from then on, answers its own document, wake
+// secret and grants, and retires the token: the link's record stays, marked with the contact it became and the key it
+// vouched for. The posted document must be the sandbox the link was minted for (its stored peer's id, and its host when
+// the peer's address is known). The upgrade happens once: the retired token resolves at no door but this one, where for
+// fifteen minutes it reads the same answer again for the same key, and changes nothing.
 
 /** The grants a link's terms carry, under their own names: what the asking sandbox could do here over the link. */
 export const grantsOfTerms = (terms: LinkTerms): S2sGrants =>

@@ -6,13 +6,13 @@ import { grantsFor } from "./contact-view.js";
 import { cleared, type ContactRefusal, type ContactsCore } from "./contacts.js";
 import type { ContactRow } from "./contacts-store.js";
 
-// A CONTACT AN OLD CREDENTIAL VOUCHED FOR (docs/architecture/messages.md, "Across versions"): a link's token or a route
-// pairing's secret already proves both sides to each other, so when both speak s2s/1 it is turned into a contact without
-// anyone pairing again. Both sides file their half here: the taking side from the asker's confirmed document, the asking
-// side from the answer. The credential vouches for the key once: an existing row for the same sandbox in the same scope
-// is accepted with that key, and its grants keep everything it had plus what the credential carried, so an upgrade never
-// takes away what a person gave. Once is all: the retired credential only reads that answer again (repeatedUpgrade), for
-// a short while and for the very key it vouched for, and never files or changes a contact again.
+// A CONTACT AN OLD CREDENTIAL VOUCHED FOR: a link's token or a route pairing's secret already proves both sides to each
+// other, so when both speak s2s/1 it is turned into a contact without anyone pairing again. Both sides file their half
+// here: the taking side from the asker's confirmed document, the asking side from the answer. The credential vouches
+// for the key once: an existing row for the same sandbox in the same scope is accepted with that key, and its grants
+// keep everything it had plus what the credential carried, so an upgrade never takes away what a person gave. Once is
+// all: the retired credential only reads that answer again (repeatedUpgrade), for a short while and for the very key it
+// vouched for, and never files or changes a contact again.
 
 export interface Vouched {
     readonly address: string;

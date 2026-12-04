@@ -24,11 +24,11 @@ import { sandboxBlob } from "../../client/sandbox/sandboxClient";
 import { sandboxRaw } from "../../client/sandbox/sandboxRaw";
 import { daemonContactPairingApi } from "../../components/contactPairing";
 
-// THE MESSAGES TAB'S ONE SEAM to the daemon (docs/architecture/messages.md, "The editor"): every s2s route the tab
-// calls, by what it does. The real one goes through `sandboxRaw` by the route's contract key, so the path, the body and
-// the answer's schema come from the contract; the one file route answers bytes, read with `sandboxBlob` at the path the
-// route table spells. A pairing's far half is posted on the other sandbox under the reader's session there
-// (components/contactPairing.ts, shared with the link pairing and the route card). Injected through MESSAGES_API so a suite hands a composable its fake.
+// THE MESSAGES TAB'S ONE SEAM to the daemon: every s2s route the tab calls, by what it does. The real one goes through
+// `sandboxRaw` by the route's contract key, so the path, the body and the answer's schema come from the contract; the
+// one file route answers bytes, read with `sandboxBlob` at the path the route table spells. A pairing's far half is
+// posted on the other sandbox under the reader's session there (components/contactPairing.ts, shared with the link
+// pairing and the route card). Injected through MESSAGES_API so a suite hands a composable its fake.
 
 // What each write takes, as the route's own input schema reads it (defaults left to the daemon).
 export type S2sMessageSendInput = RawJsonInput<`POST /s2s/messages`>;

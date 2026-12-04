@@ -13,7 +13,7 @@ watching.
 
 Each piece healed well within one process's memory. None healed what fell outside it. The rules below are what every
 component now follows, so a release brings old installs to the current shape instead of leaving them as they were.
-The audit behind them is `docs/research/self-healing-audit-2026-10.md` in the workspace.
+The audit behind them is `docs/research/self-healing-audit-2026-10.md` in the workspace, outside this repository.
 
 ```mermaid
 flowchart LR
@@ -30,6 +30,7 @@ flowchart LR
 1. **Everything carries its owner.** Each object says who made it and for what, and an unattended actor touches only
    what it owns.
    - Containers: `HOST_PLATFORM` plus `HOST_ENV`, and `dev.intentic.*` labels ([`ic`'s side.rs](../../_hosts/ic/src/sandbox/side.rs), [labels.rs](../../_hosts/ic/src/sandbox/labels.rs)).
+     `ic`'s recreate adds them to a container made before they existed, so every update adopts the old ones.
    - Mutagen sessions: `intentic-owner` labels ([`mutagen.ts`](../../_devices/machine/src/sync/mutagen.ts)).
    - Daemon children: `INTENTIC_DAEMON_GEN` ([`workload-stamp.ts`](../../_sandbox/sandbox/src/seams/workload-stamp.ts)).
    - Tunnels: an instance id ([`identity.rs`](../../_sandbox/netd/crates/tunnel/src/identity.rs)).
@@ -47,7 +48,9 @@ flowchart LR
    - So do the hosted and DNS reapers ([`hosted.ts`](../../_platform/api/src/sandbox/hosted/hosted.ts)).
 4. **Converge on a level, not an event.** Clean-ups run as standing passes that list the live system, not only at
    start or once behind a marker:
-   - the device agent's upkeep pass, every 6 hours ([`upkeep/`](../../_devices/machine/src/upkeep));
+   - the device agent's upkeep pass, every 6 hours ([`upkeep/`](../../_devices/machine/src/upkeep)), over a list of
+     everything intentic ever installed on a machine. An entry done once is done behind a marker of its own, never one
+     for all, so an entry a later release adds still runs on a machine that holds every older marker;
    - the daemon's persistent chore clock ([`boot-chores.ts`](../../_sandbox/sandbox/src/bootstrap/boot-chores.ts)),
      which also holds the retention passes (aged agents, aged state, logs, finished terminals);
    - the daemon's boot pass over `.agents/skills/`, which sets aside a skill a release retired
@@ -62,24 +65,3 @@ flowchart LR
 6. **Destroy only on positive evidence.** A side `ic` cannot read is Unknown, never "mine"
    ([`side.rs`](../../_hosts/ic/src/sandbox/side.rs)). A listing docker would not give is a failure, not an empty
    machine. A hosted app without a tombstone is `forgotten`, reported and left standing.
-
-## Where a release reaches an old install
-
-- **The device agent's upkeep pass** ([`upkeep/manifest.ts`](../../_devices/machine/src/upkeep/manifest.ts)) is a
-  list of everything intentic ever installed on a machine. Each entry carries its own marker, so an entry a later
-  release adds still runs on machines that hold old markers. `intentic-machine doctor` shows what it would do, and
-  `--fix` does it.
-- **`ic`'s recreate** adds the stamps an older container lacks, so every update adopts the containers made before
-  stamps existed.
-- **The keeper** ([`keeper.ts`](../../_devices/machine/src/device/sandbox-rounds/keeper.ts)) runs only for this
-  environment's own sandboxes, and every environment runs its own backups, update downloads and tidy.
-
-## Where convergence shows
-
-- **The device agent:** reports its last upkeep pass in its facts (`DeviceUpkeepSchema`). The Devices view raises what
-  it left for a person.
-- **`ic`:** its reports name what it adopted, archived, trashed and pruned.
-- **The platform:** keeps one host report per reporter, and each report carries the agent's last upkeep counts. The
-  daily sweep sums them by agent version, and the admin digest names machines on the newest agent that still hold
-  leftovers ([`upkeep-convergence.ts`](../../_platform/api/src/admin/upkeep-convergence.ts)). It also flags two copies
-  of one sandbox announcing side by side (`duplicateCopies`), and the overview says which machines run them.

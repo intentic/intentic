@@ -7,11 +7,11 @@ import type { Services } from "../../composition.js";
 import type { UpgradeOutcome } from "../../s2s/contacts/contact-upgrade.js";
 import { type LinkCard, upgradeLinkCard } from "./link-upgrade-out.js";
 
-// THE ASKING SIDES OF BOTH UPGRADES, run by themselves (docs/architecture/messages.md, "Across versions"): every `link`
-// card this sandbox holds, and every route pairing secret, is offered to its far side as a contact, at boot and again
-// on a backoff until it is one, and a card at once when a turn mounts it (its first use since the last try). A far side
-// from before contacts is asked again daily, so one that updates is upgraded then; until then it is left on the old path.
-// What a try came to is kept in memory: a restart tries everything once more, which costs one identity read each.
+// THE ASKING SIDES OF BOTH UPGRADES, run by themselves: every `link` card this sandbox holds, and every route pairing
+// secret, is offered to its far side as a contact, at boot and again on a backoff until it is one, and a card at once
+// when a turn mounts it (its first use since the last try). A far side from before contacts is asked again daily, so
+// one that updates is upgraded then; until then it is left on the old path. What a try came to is kept in memory: a
+// restart tries everything once more, which costs one identity read each.
 
 const SWEEP_MS = 60_000;
 const FIRST_RETRY_MS = 60_000;

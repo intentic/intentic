@@ -3,7 +3,7 @@ import { z } from "zod";
 import { S2sBase64UrlSchema } from "../../schemas/s2s-identity.js";
 import { canonicalBytes, concatBytes, equalBytes, fromBase64Url, fromUtf8, toBase64Url, utf8 } from "./canonical.js";
 
-// A PASSKEY CO-SIGNATURE ON AN APPROVAL (2026-11-28, docs/architecture/messages.md "Identity"): proof that a person
+// A PASSKEY CO-SIGNATURE ON AN APPROVAL (2026-11-28): proof that a person
 // approved one item of the approvals queue with their own passkey, which anyone holding it can check without the
 // sandbox. The daemon runs an ordinary WebAuthn assertion whose challenge is not a random nonce but the digest of what
 // was approved (cosignChallengeBytes), keeps the assertion with the recorded yes, and hands it to the extension carrying

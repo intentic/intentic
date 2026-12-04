@@ -26,7 +26,7 @@ import type { S2sIdentity } from "./identity/s2s-identity.js";
 import type { S2sKinds, S2sReceived } from "./messages/kinds.js";
 import type { SeenIds } from "./seen-ids.js";
 
-// THE ONE ADMISSION (docs/architecture/messages.md, "Receiving"): every envelope at POST /s2s/inbox passes these checks
+// THE ONE ADMISSION: every envelope at POST /s2s/inbox passes these checks
 // in this order, cheapest first, so a refusal costs as little as the earliest check that can say no:
 // 1. parse, recipient (one of this sandbox's addresses, sealed to its current or a kept previous key), a known kind, and
 //    `sentAt` within a day behind and five minutes ahead of this clock (else `replay`, never retried);

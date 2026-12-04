@@ -19,7 +19,7 @@ export const cssAnimations = (text) => linesOf(text, /\banimation\s*:/g);
  * What is wrong with the skeleton placeholder in utilities.css, as sentences; empty when it is a background colour
  * masked by a SMIL sheen, with no CSS animation of its own, and every scheme's sheen loops. A sheen that holds a value
  * inside its interval is wrong too: while any SMIL animation in an image is active the browser redraws the image every
- * frame, so a held stretch repaints every bar on screen for nothing (docs/architecture/conventions.md, UI).
+ * frame, so a held stretch repaints every bar on screen for nothing.
  */
 export const skeletonProblems = (text) => {
     const skeleton = text.match(/\.skeleton\s*\{[^}]*\}/)?.[0];

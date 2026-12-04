@@ -17,9 +17,9 @@ import { readBoundedJson } from "../../http/bounded-body.js";
 // daemon: the door signs through the identity service's own seam (services.s2sIdentity.sign), under a domain naming the
 // extension from its token and the purpose it asked (`ext:<publisher.name>/<purpose>`), so the signature can never pass
 // as one of the core's (an identity document, an envelope, a session). Handing an extension a delegated key instead was
-// rejected: a key once handed out cannot be taken back by the daemon (docs/architecture/messages.md, Decisions).
-// Reached by every extension token undeclared in `permissions.daemon` (extension-manifest's EXTENSION_OWN_ROUTES); the
-// sign door also checks `permissions.identity` declares `sign`.
+// rejected: a key once handed out cannot be taken back by the daemon. Reached by every extension token undeclared in
+// `permissions.daemon` (extension-manifest's EXTENSION_OWN_ROUTES); the sign door also checks `permissions.identity`
+// declares `sign`.
 
 type OwnCaller = (c: Context<AppEnv>) => Promise<InstalledExtension | Response>;
 

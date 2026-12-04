@@ -6,7 +6,7 @@ import { PasskeyError } from "../auth/passkeys/passkey-store.js";
 import type { Services } from "../composition.js";
 import { opt } from "../opt.js";
 
-// (2026-11-28) A PERSON'S YES, CO-SIGNED WITH THEIR PASSKEY (docs/architecture/messages.md, "Identity"). An action whose
+// (2026-11-28) A PERSON'S YES, CO-SIGNED WITH THEIR PASSKEY. An action whose
 // filer marked it `cosign: "offered" | "required"` may be approved with a passkey: the challenge is the approval itself,
 // SHA-256 over this sandbox's id (as its identity document names it), the item's id and its performer's digest
 // (protocol/s2s/passkey-cosign.ts), so the assertion says a person approved exactly what the performer will do. The

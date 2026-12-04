@@ -4,7 +4,7 @@ import { contactServerName } from "../s2s/contacts/contact-mounts.js";
 import { sandboxContactNamed } from "../s2s/contacts/contacts-store.js";
 import type { Met, NeedKindHandler } from "./need-kinds.js";
 
-// A LINKED SANDBOX ASKED FOR, MET BY A CONTACT (2026-11-27, docs/architecture/messages.md "Across versions"): an agent's
+// A LINKED SANDBOX ASKED FOR, MET BY A CONTACT (2026-11-27): an agent's
 // `capabilities request link --target <sandbox>` raises the capability card, whose pairing makes a contact rather than a
 // link card once both sandboxes speak s2s/1 (the editor's components/linkPairing.ts). The card is then met by that
 // contact: what the link would have given, under the name its tools go by. Wrapped around the capability kind rather

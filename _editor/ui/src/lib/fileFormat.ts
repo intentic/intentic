@@ -21,8 +21,7 @@ export interface FileFormat {
 }
 
 // A label is a function wherever it is a word rather than a name: `t` reads the language at the moment it is called, so
-// the table holds what to say and `formatOf` says it when asked (docs/architecture/languages.md, "Words are built when
-// they are read").
+// the table holds what to say and `formatOf` says it when asked.
 type Label = string | (() => string);
 type Entry = Omit<FileFormat, "label"> & { readonly label?: Label };
 

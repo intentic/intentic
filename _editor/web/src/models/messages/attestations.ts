@@ -7,9 +7,9 @@ import {
     S2sSandboxVouchSchema,
 } from "@intentic/sandbox-contract/schemas/s2s";
 
-// ATTESTATIONS as the Messages tab draws and writes them (docs/architecture/messages.md, "Attestations"): what a vouch
-// says (who vouched, for what, until when), the claims form's fields and what they come to, and the valid-until date a
-// person picks turned into the instant the daemon signs. Pure, so the Identity section, a contact and a thread agree.
+// ATTESTATIONS as the Messages tab draws and writes them: what a vouch says (who vouched, for what, until when), the
+// claims form's fields and what they come to, and the valid-until date a person picks turned into the instant the
+// daemon signs. Pure, so the Identity section, a contact and a thread agree.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // A minute short of the year, so a date picked at the limit is still inside it when the daemon checks.

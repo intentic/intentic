@@ -20,16 +20,22 @@ import { type DomainExpected, type DomainRow, openIdentityDomains, verifiedFor }
 import { currentKeySetOf, type IdentityKeys, keySetOf, openIdentityKeys, type StoredKeySet, storedOf, succeeded } from "./identity-keys.js";
 import { domainChanges, keyChanges } from "./identity-changes.js";
 
-// THIS SANDBOX'S S2S IDENTITY (docs/architecture/messages.md, "Identity"): its key set, made on first need; its signed
-// public document, signed again whenever a fact in it changes; its own domains and their TXT checks; rotation and
-// recovery (identity-changes.ts). The one seam the contacts, messages and calls modules reach the keys through: they
-// open and sign with it and never read the key file themselves.
+// THIS SANDBOX'S S2S IDENTITY: its key set, made on first need; its signed public document, signed again whenever a
+// fact in it changes; its own domains and their TXT checks; rotation and recovery (identity-changes.ts). The one seam
+// the contacts, messages and calls modules reach the keys through: they open and sign with it and never read the key
+// file themselves.
+//
+// The sandbox is the identity, not the person (2026-11-27): a person has nowhere to keep a private key but a machine's
+// keychain or the platform, and a sandbox does, so a person speaks as themselves through a sandbox of their own.
+// Person-to-person keys were rejected.
 //
 // The move onto s2s/2 (2026-12-01) is automatic and happens once, on the first need after the update: a sandbox whose
 // current key set is an s2s/1 one makes a fresh s2s/2 set, the s2s/1 set vouching for it (the vouch signed as s2s/1
 // signs, so a contact that pinned the old key follows), retires the old set to `previous` where its seeds keep what was
-// sealed to it, and tells its contacts as any rotation does. Asking a person first was rejected: nothing new may be signed
-// under s2s/1, so a sandbox waiting for a yes could talk to nobody, and the key change is one its contacts accept unasked.
+// sealed to it, and tells its contacts as any rotation does. Asking a person first was rejected: nothing new may be
+// signed under s2s/1, so a sandbox waiting for a yes could talk to nobody, and the key change is one its contacts
+// accept unasked. Keeping s2s/1 beside it as a second protocol was rejected too: a downgrade both ends would have to
+// refuse, for a fleet that updates as one release.
 
 // Who this sandbox is, as the daemon's config says: its id, its name and its host.
 export interface IdentitySelf {

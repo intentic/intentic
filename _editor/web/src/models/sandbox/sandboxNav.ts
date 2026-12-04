@@ -101,7 +101,7 @@ export const sandboxSectionGroups = (): readonly SandboxSectionGroup[] => [
             // Who this box acts as outward; not beside `agent` in Configuration, easy to conflate, opposite in stakes.
             // Devices was the last row here until 2026-10-01; it is a rail view of its own now (/devices).
             { slug: `roles`, label: t(`shared.roles`), icon: `user`, maintainer: true },
-            // This sandbox's identity and whom it blocked (messages.md); the conversations are the rail's Messages page.
+            // This sandbox's identity and whom it blocked; the conversations are the rail's Messages page.
             { slug: `messages`, label: t(`sandbox.sandboxNav.messages`), icon: `envelope`, maintainer: true, route: `GET /s2s/threads` },
             // The whole of the group on one drawing: who gets in, the box, and everything it reaches, each line drawn from
             // what the daemon enforces. Last, not first: it sets nothing, and every line on it is changed on one of the

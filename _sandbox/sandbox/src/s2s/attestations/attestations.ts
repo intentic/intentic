@@ -15,7 +15,7 @@ import { type IdentityRefusal, isIdentityRefusal, type S2sIdentity } from "../id
 import type { S2sOutbox } from "../messages/outbox.js";
 import type { NewMessage, ThreadsStore } from "../messages/threads-store.js";
 
-// ATTESTATIONS, sent and taken (docs/architecture/messages.md, "Attestations"), each a person's press on the Messages tab,
+// ATTESTATIONS, sent and taken, each a person's press on the Messages tab,
 // the owner's or a maintainer's (RAW_ROUTES; no agent token reaches them): asking a contact to vouch for this sandbox,
 // vouching for a contact (a `sandbox-vouch` signed now by this sandbox's key for the key the contact is pinned under), and
 // adding a vouch a contact sent to this sandbox's identity. Each send is filed in the contact's thread at once, `queued`,

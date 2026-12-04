@@ -4,7 +4,7 @@
 // follows each check's `gate`: a `code` failure always fails the run; a `tidy` one does too unless `--tidy=warn`, used
 // where many hands are moving the tree at once.
 //
-// `--report` is what CI runs: only a check manifest.mjs lists in CI_BLOCKING fails the run, and every other finding is
+// `--report` is what CI runs: only a check ci-gates.mjs lists in CI_BLOCKING fails the run, and every other finding is
 // reported, printed as before and also written as warning annotations on the lines it names and a block in the job's
 // step summary (lib/ci-report.mjs), so a style or wording finding stays visible without failing main.
 //
@@ -14,7 +14,8 @@
 // did not read, and no scoped check may write a baseline, since it knows nothing about the files it skipped.
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
-import { blocksCi, CHECKS, CI_REPORTED } from "./manifest.mjs";
+import { blocksCi, CI_REPORTED } from "./ci-gates.mjs";
+import { CHECKS } from "./manifest.mjs";
 import { checkPool, editLane, pooledMap } from "./lib/check-pool.mjs";
 import { createReporter } from "./lib/ci-report.mjs";
 import { cacheCompiles } from "./lib/compile-cache.mjs";

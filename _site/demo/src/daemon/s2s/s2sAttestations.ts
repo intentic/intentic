@@ -14,7 +14,7 @@ import { contactOf } from "./s2sContacts";
 import { fingerprintOf, keysOf, SIG } from "./s2sIdentity";
 import { receivedOf, sendAttestation } from "./s2sThreads";
 
-// What other sandboxes vouched for this one and its identity carries (docs/architecture/messages.md, "Attestations"): a
+// What other sandboxes vouched for this one and its identity carries: a
 // notary's vouch it carries now, and one from a partner that lapsed last month, listed with why. Adding the research
 // sandbox's vouch from its thread, removing one, asking a contact and vouching for one write here and into the threads.
 // Nothing is signed or checked: the keys and signatures only have the shapes the contract parses.

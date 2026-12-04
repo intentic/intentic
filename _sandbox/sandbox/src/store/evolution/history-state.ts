@@ -42,7 +42,7 @@ export const HISTORY_FILES_WITHOUT_DOCUMENT: readonly StateFile[] = [
     // with its manifest. Both carry: a moved sandbox still sends what it owed and still holds what it was handed.
     { path: "account-outbox-staged/", portability: "carry" },
     { path: "account-inbox/", portability: "carry" },
-    // Contacts and messages (docs/architecture/messages.md): the message store, threads, outbox and envelope ids taken,
+    // Contacts and messages: the message store, threads, outbox and envelope ids taken,
     // with what each message says sealed under the at-rest key (s2s/store/s2s-db.ts). Packed as a snapshot with every
     // sealed value opened, since the target has neither this sandbox's at-rest key nor its identity, and landed row by row
     // into the target's own database, sealed again there.

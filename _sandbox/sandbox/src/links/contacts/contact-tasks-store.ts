@@ -4,7 +4,7 @@ import { wakeLinkTaskStatus } from "../link-task-status-wait.js";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 
-/* THE TASKS SANDBOX-SCOPED CONTACTS HANDED THIS ONE (2026-11-27, docs/architecture/messages.md "Tasks"): what a link keeps
+/* THE TASKS SANDBOX-SCOPED CONTACTS HANDED THIS ONE (2026-11-27): what a link keeps
  * for its own tasks (links/inbound-links.ts), keyed by the contact instead of by a link token. A contact's list is the
  * whole of what its `task.*` messages reach here, so one contact never reaches another's task. Each task is a link task's
  * record, moved by the same rules (`filedTask`, `movedTask`, `pruned`), so a status reads the same whichever way it came.

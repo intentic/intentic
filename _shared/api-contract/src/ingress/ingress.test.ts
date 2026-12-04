@@ -23,7 +23,7 @@ import {
 } from "./ingress-schemas.js";
 
 // The bodies machines of earlier releases send, byte for byte as their code builds them: a platform of this release
-// must keep reading every one (COMPATIBILITY.md, "Across versions").
+// must keep reading every one.
 describe("bodies an older machine sends still parse", () => {
     it("an announce from a daemon that names nothing but its address", () => {
         expect(AnnounceBodySchema.parse({ daemonUrl: "https://abc123def456.intentic.dev" })).toEqual({

@@ -3,10 +3,10 @@ import { refuse } from "@intentic/contract-serve";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 import { contactOf } from "./s2sContacts";
 
-// The tasks contacts handed each sandbox of the demo's world, as the daemon's contact task book keeps them
-// (docs/architecture/messages.md, "Tasks"): the research desk, whose `task` grant says to ask first, has one task waiting
-// for the owner's Allow and one running. Allow starts the waiting one and Decline ends it, written here so the list reads
-// what the last press left; GET /s2s/tasks lists waiting ones first, then the newest.
+// The tasks contacts handed each sandbox of the demo's world, as the daemon's contact task book keeps them: the
+// research desk, whose `task` grant says to ask first, has one task waiting for the owner's Allow and one running.
+// Allow starts the waiting one and Decline ends it, written here so the list reads what the last press left; GET
+// /s2s/tasks lists waiting ones first, then the newest.
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

@@ -18,80 +18,21 @@ flowchart LR
 ```
 
 **Contacts first (2026-11-27).** Between two sandboxes that speak `s2s/1` (each answers `GET /s2s/identity`), what a link
-carried is a contact's grants ([messages.md](messages.md)): its terms under their own names, its tasks as `task.*`
-messages with their status pushed, its records and operating as calls. An existing link becomes such a contact by
-itself (below, "Upgraded into a contact"), and the editor's pairing makes a contact instead of minting a link toward such
-a sandbox. The `/link/*` doors are kept only for daemons that do not speak `s2s/1` (2026-11-27).
-
-## The two halves
-
-- **The taking side** holds an *inbound link* ([`inbound-links.ts`](../../_sandbox/sandbox/src/links/inbound-links.ts)): an `ilk_` token stored as its hash, the label of the sandbox that holds it, and its terms. The terms are the role every task wears, whether each new task waits for the owner (`approve`), and how many turns an hour the link may start. The owner mints, re-terms and revokes links on Sandbox ▸ Access ▸ Programs, and answers tasks that wait there; the tab counts them.
-- **The link doors** ([`links.routes.ts`](../../_sandbox/sandbox/src/links/links.routes.ts), `/link/*`) check the token themselves. They answer only for the conversations their own link opened: the link's task list is the whole of its reach. The doors cannot read files, list other conversations or change settings, and they can never land.
-- **A task** ([`link-tasks.ts`](../../_sandbox/sandbox/src/links/link-tasks.ts)) opens a conversation named `link-…`. Its turns are unattended, isolated in their own worktree, wear the link's role, and are drawn as a program's words (`<label> (linked sandbox)`). They also carry `outside` content, so the guard treats them as somebody else's words. A card such a turn raises waits for the taking sandbox's owner, except a plain question, which the asking agent may answer. The closing message of each turn is the task's report. A task keeps its opening words until its first turn is said; one a restart cut between filing and starting is started at boot from them, under the first try's message id, so a turn that did start is not started again (`startUnstartedTasks`). The link's hourly allowance is kept on the history volume, so a restart does not reset it.
-- **The asking side** holds a `link` capability card under Your devices: the far address and the token, kept by the daemon and never put in the agent's environment. Each granted card is mounted on the turn's lease as a tool server named after it ([`link-mounts.ts`](../../_sandbox/sandbox/src/links/link-mounts.ts)): `mcp__<card>__delegate` and `mcp__<card>__about`, reaching every runtime the same way. A hand-over ([`linked-children.ts`](../../_sandbox/sandbox/src/links/linked-children.ts)) files the task as a `linked` subagent on the parent's roster. `wait`, `send`, `answer` and `cancel` reach it there like any child. A follower long-polls the far side (`GET /link/conversations/{id}?after=<version>&wait=25`) and moves the record. The ending wakes the parent the way a spawned child's report does, marked as outside content, since it is another sandbox's agent's account. The follower list is on the history volume, so a restart picks it up again. A hand-over is filed there before the far side is asked, with the ask kept until it is answered: a restart in between asks again under the same request id, which the far side answers with the task it already took, so nothing over there is orphaned and nothing runs twice. A settled task keeps its report on file (the newest 50), so a `wait` after a restart still hands it.
-
-## Upgraded into a contact
-
-A link already proves both sandboxes to each other, so once both speak `s2s/1` it becomes a contact with no pairing again
-([`links/upgrade/`](../../_sandbox/sandbox/src/links/upgrade)). The link's token vouches for the asking side's key once.
-
-- **When.** The asking side offers every `link` card to its far side at boot, again on a backoff (a minute, doubling, at
-  most six hours) until it is a contact, and at once when a turn mounts the card, at most every ten minutes. A far side
-  that does not serve `GET /s2s/identity` (a daemon from before) is asked again daily and left as it is meanwhile: the card
-  and its token keep working.
-- **Asking side.** It stops following the card's tasks, posts its own identity document, its grants and its wake secret to
-  `POST /link/upgrade` under the card's token, and files the far side as an accepted sandbox-scoped contact (origin
-  `link-upgrade`) from the answer, under the card's name, so `mcp__<card>__…` keeps its name as the contact's tool server.
-  It gives the far side `message` and `wake`, so a task's report wakes it. Every task handed over through the card goes on
-  as the contact's (`via: "contact"`), and the card is removed with its vaulted token. A far side that did not take the
-  upgrade leaves the tasks followed again and the card as it was.
-- **Taking side.** The door checks the token as every link door does, then that the document is the sandbox the link was
-  minted for (its stored peer's id, and its host when the peer's address is known), then confirms it at its own address
-  (the same key, the handshake's rule), files an accepted contact (origin `link-upgrade`) whose grants are the link's terms:
-  `task` (`actsAs`, `runAs`, `approve`, `turnsPerHour`) while it takes tasks, `records`, `operate`, `message` and `wake`.
-  Every task the link filed moves onto the contact's task book, where its status is pushed as `task.update` messages, a
-  settled one included, so a report the asking side had not read still reaches it. The link's record stays on Access ▸
-  Programs, marked with the contact it became, and its token opens no door but this one.
-- **Once.** A repeat under the same token (the asking side never heard the first answer) reads the same answer again for
-  fifteen minutes, for the same key, and changes nothing: not the contact's grants, its key, or one since removed or
-  blocked (2026-11-28). After that the token opens no door at all. A contact for that sandbox already there when the
-  link is upgraded keeps its grants, with the link's added; a blocked one is refused.
+carried is a contact's grants: its terms under their own names, its tasks as `task.*`
+messages with their status pushed, its records and operating as calls. A link already proves both sandboxes to each
+other, so an existing one becomes such a contact by itself, with no pairing again
+([`links/upgrade/`](../../_sandbox/sandbox/src/links/upgrade)), and the editor's pairing makes a contact instead of
+minting a link toward such a sandbox. The `/link/*` doors are kept only for daemons that do not speak `s2s/1`
+(2026-11-27).
 
 ## A link, or delegating as yourself
 
-Since 2026-11-24 a task can also go to another sandbox without a link, as the person the asking conversation acts for ([account-routing.md](account-routing.md), "Tasks as a person"). Each is for a different job:
+Since 2026-11-24 a task can also go to another sandbox without a link, as the person the asking conversation acts for ([account-routing.md](account-routing.md), [`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts)). Each is for a different job:
 
 - **A link** is for unattended work under a role the taking sandbox's owner chose, for a sandbox the person is not in, and for operating or reading a sandbox (`operate`, `records`). Its tasks are the taking owner's, held to the link's terms and approval.
 - **A person route** (`agents delegate --to <sandbox>`, `delegate(to, task)` on the `subagents` server) is the person's own work in a sandbox they are already in. It needs no link and waits for no owner's Allow, only the person's one-time pairing. The task runs with their tier, areas, credential reach and model accounts there, and they read it there as theirs. It offers no `operate` and no records.
 
 Both are followed by the same follower on the same roster, and both count toward `LINK_MAX_HOPS`.
-
-## Tasks to a contact
-
-Since 2026-11-27 a task can also go to a contact ([messages.md](messages.md#tasks)): the same work as `task.*` messages
-under the `task` grant the contact gave this sandbox, with no token and no door held open. What carries over, and what
-changes:
-
-- **The same task over there.** The taking side files it with this page's code, its origin the contact rather than a
-  link ([`link-tasks.ts`](../../_sandbox/sandbox/src/links/link-tasks.ts) `TaskOrigin`) for a sandbox-scoped contact,
-  or as a person's routed task ([`person-tasks.ts`](../../_sandbox/sandbox/src/links/person-tasks.ts)) for a
-  person-scoped one. The role, the approval, the hourly allowance (booked under `contact:<id>`), the `requestId` that
-  answers a repeat with the task already taken, restart recovery and the report are a link's. Its words name a contact,
-  which may be another owner's sandbox, not another of the owner's own.
-- **The same record here.** The hand-over is a `linked` child with `via: "contact"`
-  ([`contact-children.ts`](../../_sandbox/sandbox/src/links/contact-children.ts)), and `wait`, `send`, `answer` and
-  `cancel` reach it. Nothing follows it: the far side pushes `task.update` messages, which move the record and wake the
-  parent as the follower's settle does, marked as outside content.
-- **Found first.** `delegate(to)` and `agents delegate [--to] <name>` look for a contact by that name before a person
-  route or a link card, and each contact that gives tasks is a tool server of its own beside the link cards'
-  (`mcp__<contact>__delegate`, `about`).
-- **Allowed on the contact.** A task waiting for this sandbox's owner is allowed on the contact, on the Messages tab, not
-  on Access ▸ Programs.
-
-**What stays for a link not yet upgraded**: everything else on this page. The `ilk_` token, the link doors, the
-follower's long poll (`wait=25`), the link card's tools and Access ▸ Programs keep working for a far sandbox that does not
-speak `s2s/1`, and for daemons from before; a link both ends of which do is turned into a contact by itself
-([messages.md](messages.md#across-versions)), after which its tasks go as messages.
 
 ## What a task costs
 
@@ -109,6 +50,13 @@ A task opens a conversation, and its first turn carries the taking sandbox's who
 - **No model setting of its own.** A task runs on the model the link's role names, else the taking sandbox's default. Everything about what a link's tasks are is set on the link, on Sandbox ▸ Access ▸ Programs, not on a second page.
 - **Unattended on purpose.** Nobody on the taking side is watching, so the task gets no signed-in account unless the link's role carries one, and anything needing consent waits for that sandbox's owner.
 - **Two hops at most** (`LINK_MAX_HOPS`). A task that came in over a link, or routed in as a person, may be handed on once more. Past that, both sides refuse, so two sandboxes cannot pass one task back and forth for ever. The asking side counts hops from the root of the parent's family.
+- **Records and operating, each off until the taking owner turns it on.** Records let a problem the owner met in one
+  sandbox be looked into from another without starting a turn there. They read every conversation but a private one,
+  whoever's it is, since sharing is the owner's choice for the whole sandbox. Operating exists because a delegated task
+  cannot repair the sandbox's own shared state: its turn works in a checkout of its own, so a repair to the shared
+  checkout (a `.git` pointer, a branch the land refuses) lands in the wrong copy, as in targowisko on 2026-11-11, which
+  was finally repaired through the host's `docker exec`. Operating runs where a person's shell runs, and a
+  person-scoped contact never operates.
 - **Speaker, not schema.** A linked task is drawn as the existing `program` speaker, not a new speaker kind. A newer daemon would otherwise send a speaker kind an older editor cannot parse, and the whole transcript would fail with it.
 
 ## Links between owners: not yet
@@ -122,88 +70,3 @@ A link between owners (an agency and its client, one team and another) needs thr
 3. **Money**: whose model allowance a task spends. Today it is the taking sandbox's, which is right for one owner and wrong for two.
 
 Until then, a person in the other organization is reached the way people already are: as a member of the sandbox, with their own reach.
-
-## Records links
-
-A link can also let the asking sandbox read this one's records, so a problem the owner met here can be looked into from
-their other sandbox without starting a turn here. Its `records` term is off unless this sandbox's owner turns on **Share
-records** on the inbound link. While it is on, four read-only doors answer the link token
-([`link-records.ts`](../../_sandbox/sandbox/src/links/link-records.ts)): the roster or a phrase search, one conversation
-with its transcript, one conversation's debug bundle, and one diagnostics query (the daemon log, the editor's reports,
-turns, restarts, slow spans, resources, a conversation's timeline). Each answer is the one this sandbox gives its own
-agents (`agents ls|find|show|bundle`, `diagnostics`), each read is logged with the link's name, and nothing through them
-can change anything. They read as this sandbox's own tools do: every conversation but a private one, whoever's it is,
-since sharing is the owner's choice for the whole sandbox. A link that shares records reaches no task door it did not
-already reach.
-
-On the asking side the agent reads them with `--on <link>` on those commands, which its daemon relays with the card's
-token ([`link-records-relay.ts`](../../_sandbox/sandbox/src/links/link-records-relay.ts)), or with the link's tool server
-(`conversations`, `conversation`, `diagnostics`). A turn reaches only the cards it was granted, the rule a delegated task
-is held to, so a role that leaves a link out leaves its records out too.
-
-**Over a contact** (2026-11-27, [messages.md](messages.md#calls)): the same four reads are `records.*` calls under the
-`records` grant a contact gave this sandbox, answered by the same functions (`fleetReadAs`, `recordsDiagnostics` in
-[`link-records.ts`](../../_sandbox/sandbox/src/links/link-records.ts), through
-[`contact-calls.ts`](../../_sandbox/sandbox/src/links/contacts/contact-calls.ts)) and logged with the contact's name. A
-sandbox-scoped contact reads as a link does; a person-scoped one reads what that person may read here, diagnostics only
-as a maintainer, as a read routed as a person did ([account-routing.md](account-routing.md)). On the asking side `--on
-<name>` names a contact before a link card, and the contact's tool server carries the same `conversations`,
-`conversation` and `diagnostics` tools ([`far-records-tools.ts`](../../_sandbox/sandbox/src/s2s/calls/far-records-tools.ts),
-which the link's server uses too).
-
-Two other ways in, for a sandbox not linked: on one of the owner's computers, the machine agent's `inspect_sandbox` runs
-the sandbox's own `agents` and `diagnostics` read-only through `ic sandbox inspect`, which refuses every other command;
-and anywhere, a conversation's debug bundle (`agents bundle`, or the editor's download) carries the same reads in one
-file.
-
-## Operating links
-
-Records answer what happened; they cannot fix anything. A delegated task cannot either when the fault is the sandbox's
-own shared state: its turn works in a checkout of its own, so `/work/<repo>` in that turn is its worktree, and a repair
-to the shared checkout (a `.git` pointer, a branch the land refuses) lands in the wrong copy. That is what happened in
-targowisko on 2026-11-11, which was finally repaired through the host's `docker exec`.
-
-So a link can also let the asking sandbox **operate** this one as its owner does from their own terminal. The `operate`
-term is off unless this sandbox's owner turns on **Let it operate this sandbox** on the inbound link, or the pairing card
-asks for it. While it is on, the operating doors answer the link token
-([`link-operate.ts`](../../_sandbox/sandbox/src/links/link-operate.ts)): a command started and read again until it ends
-(a long one is never one request held for minutes), a stop, a file's lines or a directory's listing, and a file written.
-Each runs where a person's shell runs: in the main checkout, as root, or, while conversations here can be private, inside
-the same jail every person's terminal gets ([`shell-jail.ts`](../../_sandbox/sandbox/src/terminal/shell-jail.ts)). That
-jail hides the history volume and the workspace's secrets, and still leaves the main checkout and the git directories
-writable. Every answer says which (`jailed`), and every call is logged with the link's name. A link reads and stops only
-the commands it started.
-
-On the asking side the link's tool server carries `run_command`, `read_file` and `write_file`
-([`link-operate-tools.ts`](../../_sandbox/sandbox/src/links/link-operate-tools.ts)). Only a turn that may hand work on may
-use them: a turn started by outside content, or one whose role does not delegate, is refused before anything is asked.
-`delegate`'s own description sends an agent there when the work is the sandbox itself.
-
-**Over a contact** (2026-11-27, [messages.md](messages.md#calls)): the five operations are `operate.*` calls under the
-`operate` grant of a sandbox-scoped contact, run by the same operator (`createOperator` in
-[`link-operate.ts`](../../_sandbox/sandbox/src/links/link-operate.ts)), in the same place, each command read and stopped
-by the contact that started it alone, and logged with the contact's name. A person-scoped contact never operates: its
-calls are refused `grant` whatever its row holds. On the asking side the contact's tool server carries the same
-`run_command`, `read_file` and `write_file` ([`far-operate-tools.ts`](../../_sandbox/sandbox/src/s2s/calls/far-operate-tools.ts),
-which `link-operate-tools.ts` now wraps), gated the same way: only a turn that may hand work on.
-
-A door a far sandbox's build does not have yet is refused by its sign-in check as a bare "unauthorized". The asking side
-reads that as a build too old for the door, not as a dead link
-([`link-client.ts`](../../_sandbox/sandbox/src/sandboxes/link-client.ts) `TOO_OLD_FOR_DOOR`).
-
-## Key files
-
-- [inbound-links.ts](../../_sandbox/sandbox/src/links/inbound-links.ts): the taking side's store.
-- [link-tasks.ts](../../_sandbox/sandbox/src/links/link-tasks.ts): what a task becomes there.
-- [linked-children.ts](../../_sandbox/sandbox/src/links/linked-children.ts): the asking side's follower and roster records; [contact-children.ts](../../_sandbox/sandbox/src/links/contact-children.ts) the same records for a contact's task, moved by pushed updates.
-- [link-mounts.ts](../../_sandbox/sandbox/src/links/link-mounts.ts): each linked sandbox as a turn's tool server.
-- [link-records.ts](../../_sandbox/sandbox/src/links/link-records.ts) and [link-records-relay.ts](../../_sandbox/sandbox/src/links/link-records-relay.ts): a records link's doors, and the asking side's `--on`.
-- [link-records.integration.test.ts](../../_sandbox/sandbox/src/links/tests/link-records.integration.test.ts): records off and on, and the relay between two daemons over HTTP.
-- [link-operate.ts](../../_sandbox/sandbox/src/links/link-operate.ts) and [link-operate-tools.ts](../../_sandbox/sandbox/src/links/link-operate-tools.ts): an operating link's doors, and the asking side's tools.
-- [contact-calls.ts](../../_sandbox/sandbox/src/links/contacts/contact-calls.ts): the records and operating doors' code answering a contact's calls.
-- [link-operate.integration.test.ts](../../_sandbox/sandbox/src/links/tests/link-operate.integration.test.ts): operating off and on, commands, reads and writes over HTTP.
-- [links.ts](../../_shared/sandbox-contract/src/schemas/links.ts): the wire shapes both sides share.
-- [link-e2e.integration.test.ts](../../_sandbox/sandbox/src/links/tests/link-e2e.integration.test.ts): two sandboxes over HTTP, end to end.
-- [link-upgrade-in.ts](../../_sandbox/sandbox/src/links/upgrade/link-upgrade-in.ts), [link-upgrade-out.ts](../../_sandbox/sandbox/src/links/upgrade/link-upgrade-out.ts) and [upgrade-sweep.ts](../../_sandbox/sandbox/src/links/upgrade/upgrade-sweep.ts): a link becoming a contact on each side, and when it is asked.
-- [s2s-upgrades.integration.test.ts](../../_sandbox/sandbox/src/s2s/tests/s2s-upgrades.integration.test.ts): links and route pairings upgraded between two daemons over HTTP, a task in flight carried over, and a daemon from before left as it was.
-- [person-task-e2e.integration.test.ts](../../_sandbox/sandbox/src/links/tests/person-task-e2e.integration.test.ts): a task handed over as a person, end to end: the pairing card, the floor, a revoke, hops and restarts.

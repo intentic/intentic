@@ -1,4 +1,4 @@
-<!-- Pairs this sandbox with another of the reader's: where both speak s2s/1, a contact holding the terms they choose here as its grants (no link is minted toward such a sandbox, docs/architecture/messages.md "Across versions"); otherwise mints the link over there, under their session there, and fills the Linked sandbox form with what it answered. -->
+<!-- Pairs this sandbox with another of the reader's: where both speak s2s/1, a contact holding the terms they choose here as its grants (no link is minted toward such a sandbox); otherwise mints the link over there, under their session there, and fills the Linked sandbox form with what it answered. -->
 <script setup lang="ts">
 import { type NoticeModel, Button, Picker, type PickerOption, RowGroup, RowNote, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";

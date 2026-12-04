@@ -13,7 +13,7 @@ import { defineDocument } from "../../store/evolution/documents.js";
 import type { JsonFile } from "../../store/json-file.js";
 import { openDocument } from "../../store/open-document.js";
 
-// THIS SANDBOX'S KEYS (docs/architecture/messages.md, "Identity"): the current hybrid key set as the seeds it is derived
+// THIS SANDBOX'S KEYS: the current hybrid key set as the seeds it is derived
 // from, up to three before it (so an envelope sealed to a key just rotated away still opens), the vouch that carried the
 // current one over from the one before, and a recovery key's public half. In the auth root, mode 0600, out of every
 // agent's reach, and sealed under the at-rest key when the sandbox has one; a file this build cannot read is refused

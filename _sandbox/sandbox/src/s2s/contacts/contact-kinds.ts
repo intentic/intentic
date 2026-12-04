@@ -7,7 +7,7 @@ import type { S2sKindOutcome, S2sKinds, S2sReceived } from "../messages/kinds.js
 import { cleared, type ContactsCore, keyChangesOf, rotatedDocumentProblem, sameKeyDocumentProblem, sendAccept } from "./contacts.js";
 import type { ContactRow } from "./contacts-store.js";
 
-// THE HANDSHAKE'S KINDS, received (docs/architecture/messages.md, "Two ways to make one" and "Rotation and recovery"):
+// THE HANDSHAKE'S KINDS, received:
 // - contact.request from a stranger files it `pending-in` for a person (admission already confirmed its document against
 //   its address) and tells automations; from a contact already asked, the two asked each other, so it is accepted; from
 //   an accepted contact that forgot this sandbox, the accept is sent again; from one that removed this sandbox, it waits

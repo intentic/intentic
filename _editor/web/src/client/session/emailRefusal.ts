@@ -11,7 +11,7 @@ export const NOT_A_MEMBER = `not-a-member`;
 // refused it bare.
 export type EmailRefusal = typeof EMAIL_SIGN_IN_OFF | typeof PLATFORM_KEY_UNKNOWN | typeof NOT_A_MEMBER | `rejected` | `unavailable`;
 
-// Words are built when read (languages.md), so a refusal is said in the language of the moment it is shown.
+// Words are built when read, so a refusal is said in the language of the moment it is shown.
 export const emailRefusalText = (refusal: EmailRefusal): string => {
     switch (refusal) {
         case EMAIL_SIGN_IN_OFF: {

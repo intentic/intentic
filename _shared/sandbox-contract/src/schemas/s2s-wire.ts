@@ -33,7 +33,7 @@ import {
     SandboxIdentitySchema,
 } from "./s2s-identity.js";
 
-// SANDBOX-TO-SANDBOX (docs/architecture/messages.md), the wire half: the envelope a message travels in, every kind of
+// SANDBOX-TO-SANDBOX, the wire half: the envelope a message travels in, every kind of
 // payload it can carry, what the inbox door answers, and the call sessions records and operating go through.
 // Re-exported from schemas/s2s.ts.
 
@@ -229,10 +229,10 @@ export const S2sReceiptSchema = z.object({
     at: z.number().int().nonnegative(),
 });
 
-// Attestations (docs/architecture/messages.md, "Attestations"), under the contact's `message` grant and between
-// sandbox-scoped contacts only, since each is the sandbox speaking as itself. Neither is acted on when it arrives: it waits
-// in the contact's thread for a person there, who issues a vouch for a request or adds an issued one to the identity.
-// A request: the sandbox asks the contact to vouch for it, with the claims it hopes for. The issuer signs what it decides.
+// Attestations, under the contact's `message` grant and between sandbox-scoped contacts only, since each is the sandbox
+// speaking as itself. Neither is acted on when it arrives: it waits in the contact's thread for a person there, who
+// issues a vouch for a request or adds an issued one to the identity. A request: the sandbox asks the contact to vouch
+// for it, with the claims it hopes for. The issuer signs what it decides.
 export const S2sAttestationRequestSchema = z.object({
     kind: z.literal("attestation.request"),
     claims: S2sClaimsSchema.describe("The claims it asks to be vouched for, in its own words."),

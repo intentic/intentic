@@ -160,7 +160,7 @@ export interface CredentialUseInput {
 // Consulted at every exit a credential can leave through. A hold asks a named approver, not whoever is looking, and
 // waits for them however long that takes, whoever started the turn; the only DENY is no conversation to ask in, never
 // a policy refusal. 2026-09-30: an unattended turn used to be denied here; rejected, a question nobody has answered
-// yet waits (docs/architecture/conventions.md, A person's answers).
+// yet waits.
 export const credentialUse = defineGuardedAction<CredentialUseInput>({
     action: "credential.use",
     decide: ({ gated, granted, canPark }) => {

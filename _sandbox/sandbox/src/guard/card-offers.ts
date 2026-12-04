@@ -11,13 +11,12 @@ import { DAEMON_OWNER, ONE_SHOT_OWNER } from "../seams/workload-stamp.js";
 // Here, below the conversations that implement CardDeps (conversations/actor/card-deps.ts wires the real ones), so a
 // gate in a lower layer (secrets, wallet, sandboxes) raises a card without importing the turn engine.
 
-// A card waits for its answer: no clock turns a question nobody has answered yet into a refusal
-// (docs/architecture/conventions.md, "A person's answers"). It settles unanswered only when what waits on it is gone: the
-// caller's own `signal` (a turn stopped, a call whose card goes with it), or the conversation letting its cards go when it
-// is disposed (conversations/actor/parked-cards.ts). A gate whose call cannot wait that long keeps its card up past the
-// call with guard/held-asks.ts, which also holds the turn's close open on it. 2026-10-12: every gate here passed a
-// ten-minute deadline and refused with "Nobody answered" when it fired; rejected, since an owner back from lunch found
-// the work refused rather than waiting.
+// A card waits for its answer: no clock turns a question nobody has answered yet into a refusal. It settles unanswered
+// only when what waits on it is gone: the caller's own `signal` (a turn stopped, a call whose card goes with it), or
+// the conversation letting its cards go when it is disposed (conversations/actor/parked-cards.ts). A gate whose call
+// cannot wait that long keeps its card up past the call with guard/held-asks.ts, which also holds the turn's close open
+// on it. 2026-10-12: every gate here passed a ten-minute deadline and refused with "Nobody answered" when it fired;
+// rejected, since an owner back from lunch found the work refused rather than waiting.
 
 // Cap on the agent's rationale string on a card: one line of reasoning, not a second request body.
 const WHY_MAX = 280;

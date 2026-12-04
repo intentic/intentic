@@ -1,7 +1,7 @@
 import type { S2sContact, S2sContactTask, S2sThread, S2sThreadMessage, S2sThreadSummary } from "@intentic/sandbox-contract/schemas/s2s";
 import { noticeTone } from "./messagesView";
 
-// THE MESSAGES PAGE AS A MESSENGER (docs/architecture/messages.md, "The editor"): one conversation per contact, the way
+// THE MESSAGES PAGE AS A MESSENGER: one conversation per contact, the way
 // a chat app lists people rather than threads. The daemon keeps threads, each with an optional subject; here every thread
 // with a contact is merged into one timeline, a subject drawn as a topic line where its thread takes over, and the tasks
 // the contact handed this sandbox stand in it as cards at the moment they were asked. Pure, so each rule is tested by

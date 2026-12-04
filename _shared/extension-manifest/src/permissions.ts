@@ -123,8 +123,9 @@ export const EXTENSION_OWN_ROUTES: readonly string[] = [
 ];
 
 // (2026-11-26) What an extension's own code may hear, hold and run beyond its routes, each a power its manifest declares
-// under `permissions` and the daemon refuses undeclared (core-and-extensions.md, the gaps these close). Kept here, free
-// of zod, since the contract's extension protocol and the SDK's runtime read the same words.
+// under `permissions` and the daemon refuses undeclared, each added so a feature that needed it could leave the core
+// (core-and-extensions.md). Kept here, free of zod, since the contract's extension protocol and the SDK's runtime read
+// the same words.
 
 // Events a backend hears only by declaring them (`permissions.events`): `run`, a run ending in a conversation the
 // extension itself started through POST /agent with its own token; `activity`, whether any agent turn runs in the

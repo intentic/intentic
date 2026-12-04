@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { RequestWakeAnswerSchema, RequestWakeBodySchema, WAKE_DIGESTS_MAX, WAKE_DOORS_MAX, WakeAlarmAnswerSchema, WakeAlarmBodySchema, wakeDoorCovers } from "./wake-schemas.js";
 
 // Wake doors ride the alarm a hosted daemon already saves, so every alarm an older daemon sends keeps parsing, and a
-// door list that does not parse costs the doors, never the alarm (COMPATIBILITY.md, "Across versions").
+// door list that does not parse costs the doors, never the alarm.
 
 const digest = (secret: string): string => createHash("sha256").update(secret).digest("hex");
 const door = { path: "/automations/auto-1/fire", digest: digest("fire-token") };

@@ -8,7 +8,7 @@ import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { S2sKinds } from "../messages/kinds.js";
 import type { OutboxEntry, S2sOutbox, Settled } from "../messages/outbox.js";
 
-/* THE ASKING SIDE OF A CONTACT'S TASK, over this daemon's contacts and outbox (2026-11-27, messages.md "Tasks"): which
+/* THE ASKING SIDE OF A CONTACT'S TASK, over this daemon's contacts and outbox (2026-11-27): which
  * contacts a conversation may hand tasks to, each `task.*` message filed in the one outbox with its first attempt waited
  * on, and the `task.update` kind moving the roster record (links/contact-children.ts holds what the asking side does). */
 

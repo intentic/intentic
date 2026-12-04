@@ -6,7 +6,7 @@ import type { Tie } from "./ties";
 import type { StripGroupKey, StripName } from "./tieStrip";
 
 // THE ACCESS MAP IN THE READER'S WORDS. Every function reads the language when it is called, so a label follows a change
-// of language (docs/architecture/languages.md); none is evaluated at import.
+// of language; none is evaluated at import.
 
 /** A tier in the words the Access page uses for it; a tier this build does not know reads as itself. */
 export const tierWord = (tier: MemberTier | undefined): string => {

@@ -326,6 +326,6 @@ describe(`the subject a land commit is written under`, () => {
 
     test(`names no scope when the change spans areas, or sits at the root`, () => {
         expect(subjectFromPaths([`_sandbox/sandbox/a.ts`, `_editor/web/b.ts`, `turbo.json`])).toBe(`chore: update 3 files`);
-        expect(subjectFromPaths([`docs/architecture/sandbox.md`])).toBe(`chore(docs): update sandbox.md`);
+        expect(subjectFromPaths([`docs/architecture/repo.md`])).toBe(`chore(docs): update repo.md`);
     });
 });

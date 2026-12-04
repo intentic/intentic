@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blocksCi, CHECKS, CI_BLOCKING, CI_REPORTED } from "./manifest.mjs";
+import { blocksCi, CI_BLOCKING, CI_REPORTED } from "./ci-gates.mjs";
+import { CHECKS } from "./manifest.mjs";
 
 test("every check is classified for CI exactly once, with a reason", () => {
     const ids = CHECKS.map(({ id }) => id).toSorted();

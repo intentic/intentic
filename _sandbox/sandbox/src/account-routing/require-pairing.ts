@@ -11,7 +11,7 @@ import { routeNeedTitle, routeSubject } from "./route-subject.js";
 // What a drop, a read or a task calls before it sends, and again when the far side refuses with `code: "pairing"` (the
 // person took it back there): `forget` drops the secret here so the card can ask again.
 // A person who already reaches the target through a contact of their own (person-scoped, accepted: a pairing upgraded,
-// or a contact paired in the editor, docs/architecture/messages.md) is asked for nothing: nothing new is minted toward a
+// or a contact paired in the editor) is asked for nothing: nothing new is minted toward a
 // sandbox that speaks s2s/1, and the send is told to go over the contact instead (2026-11-27).
 
 export type Pairing =

@@ -30,8 +30,7 @@ const { settings, patch, refusal } = useSandboxSettings();
 // Keep-warm's rows save through a second instance, so a refused write is said under keep-warm, not the turn breaks.
 const { patch: patchWarm, refusal: keepWarmRefusal } = useSandboxSettings();
 
-// Built in a computed, not a table at import: `t` reads the active language when it is CALLED
-// (docs/architecture/languages.md).
+// Built in a computed, not a table at import: `t` reads the active language when it is CALLED.
 const rowsFor = (ending: TurnBreak) =>
     computed(() =>
         breakAnswers(ending).map((answer) => ({ label: answer.label, value: answer.value, title: { title: answer.label, note: answer.brief } })),

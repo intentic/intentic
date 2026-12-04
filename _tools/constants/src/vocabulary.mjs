@@ -159,6 +159,14 @@ export const RETIRED = [
         became: "failing / passing: a run, job, check, gate or branch fails or passes, never red or green",
         since: "2026-09-28",
     },
+    {
+        // A date left for someone to fill in. Every replicate of one task in the 2026-12-04 instruction ablation (9 of 9,
+        // whichever instructions it had) dated its change with the day as an X: a day it never looked up.
+        id: "placeholder-date",
+        pattern: /\b20\d\d-(?:[01]\d|[xX]{2})-(?:[0-3][xX]|[xX]{2})\b/,
+        became: "the real date (`date -u +%F`), or no date",
+        since: "2026-12-04",
+    },
 ];
 
 /**

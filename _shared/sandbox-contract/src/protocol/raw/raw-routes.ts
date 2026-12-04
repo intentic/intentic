@@ -467,7 +467,7 @@ export const RAW_ROUTES = {
     "POST /link/operate/exec/{id}/stop": { auth: "door", control: "never" },
     "POST /link/operate/read": { auth: "door", control: "never" },
     "POST /link/operate/write": { auth: "door", control: "never" },
-    // SANDBOX-TO-SANDBOX (schemas/s2s.ts, docs/architecture/messages.md). The doors another daemon calls: this one's
+    // SANDBOX-TO-SANDBOX (schemas/s2s.ts). The doors another daemon calls: this one's
     // public identity (no credential: answering at all says it speaks s2s/1), the inbox each signed envelope is admitted
     // at, call sessions and calls, and the one-time upgrades an existing link, route pairing or report pass vouches for.
     "GET /s2s/identity": { auth: "door", control: "never" },

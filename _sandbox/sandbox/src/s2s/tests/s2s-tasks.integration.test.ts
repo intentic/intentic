@@ -30,7 +30,7 @@ import { createTaskPusher, type TaskPusher } from "../../links/contacts/task-pus
 import { contactStatusOf, contactTaskBook, decideContactTask, registerTakingKinds } from "../../links/contacts/taking.js";
 import { taskCallHandlers } from "../../links/contacts/contact-calls.js";
 
-// TASKS BETWEEN TWO SANDBOXES AS MESSAGES (messages.md, "Tasks"), each sandbox its real identity, contacts, admission,
+// TASKS BETWEEN TWO SANDBOXES AS MESSAGES, each sandbox its real identity, contacts, admission,
 // inbox and outbox on a port, its real task books on its history volume, the taking side's kinds and status push, and the
 // asking side's roster records. Only the model turns are the suite's: the taking side records each turn it would start,
 // and the suite ends it as the turn engine announces an end. Proven here: a task handed over runs and its report comes

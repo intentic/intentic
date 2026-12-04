@@ -9,11 +9,11 @@ import type {
 } from "@intentic/sandbox-contract/schemas/s2s";
 import type { ContactRow } from "../contacts/contacts-store.js";
 
-// THE KINDS THE INBOX TAKES (docs/architecture/messages.md, "Receiving", step 8): once admission let an envelope in and
-// opened it, the handler registered for its kind stores it and says what to do after the sender is answered. The
-// contacts module registers the handshake's kinds and `identity.rotated`, the messages module `message` and `receipt`;
-// a later module plugs in `report` and the `task.*` kinds with `register`. A kind nothing registered yet is answered 503
-// `unready`, so its sender keeps it and tries again rather than losing it.
+// THE KINDS THE INBOX TAKES: once admission let an envelope in and opened it, the handler registered for its kind
+// stores it and says what to do after the sender is answered. The contacts module registers the handshake's kinds and
+// `identity.rotated`, the messages module `message` and `receipt`; a later module plugs in `report` and the `task.*`
+// kinds with `register`. A kind nothing registered yet is answered 503 `unready`, so its sender keeps it and tries
+// again rather than losing it.
 
 // One admitted envelope, opened.
 export interface S2sReceived<K extends S2sPayloadKind = S2sPayloadKind> {

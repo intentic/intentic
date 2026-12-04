@@ -14,97 +14,53 @@ flowchart LR
 
 ## As built
 
-Phase 1 (2026-10-13) built the model, the console, delivery and section locks. The governance pass of 2026-10-15 added pinned settings, a member fence for leavers, a fail-closed holder and the ownership guards. Both are described here as one system.
+Phase 1 (2026-10-13) built the model, the console, delivery and section locks. The governance pass of 2026-10-15 added
+pinned settings, a member fence for leavers, a fail-closed holder and the ownership guards. The data is
+[`schema.prisma`](../../_platform/prisma/schema.prisma) (`Organisation`, `OrgMember`, `Sandbox.orgId`), the routes are
+`org.*` in [`api-contract/organisations.ts`](../../_shared/api-contract/src/organisations.ts), the policy is
+[`schemas/organisation.ts`](../../_shared/sandbox-contract/src/schemas/organisation.ts), and the daemon's side is
+[`org/`](../../_sandbox/sandbox/src/org). What the code does not say is why it is shaped so:
 
-### Data model
+- **Binding is the owner's act, releasing an admin's.** Only an admin who owns a sandbox binds it, since binding
+  constrains the owner; only admins release it, since an owner who could unbind alone would make every lock optional.
+  A bound sandbox cannot be deleted, nor its owner's account erased, until an admin releases it: a sandbox restored
+  from the trash comes back personal, which would be a way out of every lock. Deleting an organisation sets its
+  sandboxes back to personal rather than removing them.
+- **Admin changes are taken one at a time.** Every admin change, bind, delete and erasure takes row locks (the
+  organisation's, then the sandbox's), and a database trigger refuses to delete a bound sandbox's row; without them,
+  every race in [`org-concurrency.e2e.test.ts`](../../_platform/api/src/e2e/org-concurrency.e2e.test.ts) failed on its
+  first round. A save names the version it was edited from, so one admin cannot silently undo another's. A caller
+  outside an organisation gets the same `NOT_FOUND` as for one that does not exist, so an id reveals nothing.
+- **Locks are listed route by route** in [`org-locks.ts`](../../_shared/sandbox-contract/src/policy/org-locks.ts), not
+  by contract group: a group mixes the changes a lock is meant to stop with operations it should leave alone (probing a
+  connection, leaving a sandbox). The cost is that a route added later stays open until someone lists it, and that
+  omission shows in the file's diff. `POST /system/access/disable` is refused on every bound sandbox, since deleting an
+  account calls it and on a bound one it would lock a whole department out. A mode a platform does not recognise reads
+  as `locked`, so a newer platform's stricter setting is never read as open.
+- **Hidden controls what people see, not what the sandbox uses**: the agent still uses the secrets of a hidden Secrets
+  section.
+- **A pin holds what the daemon reads, not a page.** People can still change a pinned setting, stricter but never
+  looser. Applying a preset item never loosens anything and applying it twice changes nothing, which is what makes
+  reading through it safe. A daemon skips a group it does not know and reports it `unenforced` rather than refusing the
+  whole policy. A save that would undo a pin is refused (`org-pinned`) rather than stored pinned and left on the page as
+  a value that did not stick, and since pinned values are written into the files, releasing a pin leaves the stricter
+  value in place.
+- **Delivery fails closed.** The policy has a route of its own rather than riding the announce answer, which repeats
+  only every hour and is shared by every daemon release, so a lock reaches every sandbox within five minutes. Only
+  `{ policy: null }` unbinds: a refusal, an unreadable answer or an unreachable platform keeps what is held, so cutting
+  a bound sandbox off from the platform never loosens it. With no held file the daemon cannot tell a bound sandbox from
+  a personal one, so a change to a lockable route before the platform's first answer since boot waits up to five
+  seconds for it, a wait a personal sandbox pays once per boot.
+- **The roster stays the daemon's.** The organisation narrows it at every read, so a person it does not admit is
+  refused on their next request, and a row written into `members.json` by hand is no way back in. The platform's
+  invite routes refuse a sandbox whose organisation holds Access, or the platform's copy of the roster would drift from
+  the daemon's frozen one.
+- **The hub reads the policy from the daemon, not the platform**, so it draws what the daemon will actually refuse. A
+  locked section sits in a disabled `<fieldset>`
+  ([`OrgHeldSection.vue`](../../_editor/web/src/features/organisations/OrgHeldSection.vue)), which disables every
+  control in it at once without each page having to know about organisations.
 
-[`schema.prisma`](../../_platform/prisma/schema.prisma), migrations `20261013120000_organisations`, `20261015120000_org_policy_reset` and `20261015130000_org_bound_sandbox_guard`:
-
-- `Organisation`: a name, the policy rules as JSON (`policy`), and `policyVersion`, which goes up by one on every save.
-- `OrgMember`: a person in an organisation, keyed by lowercased email like `SandboxMember`, so a person can be listed before they ever sign in. `role` is `admin` or `member` (`OrgRoleSchema`, stored as a string, so adding a role needs no migration).
-- `Sandbox.orgId`: the organisation a sandbox belongs to. Null means personal, which is every existing sandbox. If the organisation is deleted, the column is set back to null, so its sandboxes become personal again rather than disappearing. A database trigger (`sandbox_org_bound_guard`) refuses to delete a sandbox row while `orgId` is set, whatever deletes it, including the cascade from deleting its owner's account row. `Sandbox.orgPolicyApplied` records the policy version the sandbox's daemon last reported holding. `Sandbox.orgPolicyResetAt` records when that daemon last came back holding less than it had reported (see Delivery).
-
-The sandbox owner is still a person. An organisation does not own the machine or the connect token. It holds the sandbox to a policy, and the owner is held to that policy like everyone else.
-
-### Who can do what
-
-The routes are `org.*` in [`api-contract/organisations.ts`](../../_shared/api-contract/src/organisations.ts), served by [`org.routes.ts`](../../_platform/api/src/org/org.routes.ts).
-
-| Action | Who |
-| --- | --- |
-| Start an organisation | The deployment's operators (`ADMIN_EMAILS`, proven the way `ADMIN_SIGN_IN` requires), or anyone signed in when `ORGS_CREATION=anyone`. The creator becomes its first admin. |
-| Read the policy | Any member. Only admins also see the member list and the sandboxes. |
-| Save a new policy version | Admins. Each save names the version it was edited from. If someone saved in between, the save is refused with `CONFLICT`, so one admin cannot silently undo another's change. |
-| Add or remove people | Admins. The last admin can be neither removed nor demoted by adding them again as a member. Removing a person also deletes their platform grants (`SandboxMember`) to every sandbox the organisation holds. An admin who removes themselves receives `null` and their console closes. |
-| Add a sandbox (bind) | An admin who owns that sandbox. Binding constrains the owner, so it is never done to a sandbox by someone else. |
-| Release a sandbox (unbind) | Admins. If the owner could unbind alone, every lock would be optional. |
-| Delete a bound sandbox | Nobody until an admin releases it. `sandbox.delete` answers `CONFLICT`, because a deleted sandbox restored from the trash comes back personal, which would be a way out of every lock. |
-| Erase an account that owns a bound sandbox | Nobody until an admin releases it, the owner and the platform's operators alike ([`account-erase.ts`](../../_platform/api/src/account-erase.ts) `OwnsOrganisationSandboxes`). Erasing deletes the account's sandboxes with no recovery window and destroys their hosted apps at once. |
-| Erase an account that is an organisation's only admin | Nobody while other people are in it, the same rule as removing the last admin (`LastOrganisationAdmin`). Otherwise the erase takes the address's seats, grants and pending invites with it, deletes an organisation it leaves empty, and moves a `membersOnly` organisation to a new policy version. |
-
-A caller who is not in an organisation gets the same `NOT_FOUND` as for one that does not exist, so an id reveals nothing.
-
-These rules hold when requests race. Every admin change runs in one transaction that locks the organisation's row first and reads the caller's role under that lock. Two admins removing or demoting each other at the same moment are therefore taken one after the other: the second finds its caller gone or no longer an admin, and the last-admin check counts what the first committed. A bind also takes the sandbox's row lock, after the organisation's. `sandbox.delete` and an account erasure take the same sandbox lock and read `orgId` under it, so a bind and a delete (or an erase) end with exactly one of them done. The trigger above backs this with the database's own refusal. [`e2e/org-concurrency.e2e.test.ts`](../../_platform/api/src/e2e/org-concurrency.e2e.test.ts) races each pair on a real Postgres. Without the locks and the trigger, every case failed on its first round.
-
-### The policy
-
-[`schemas/organisation.ts`](../../_shared/sandbox-contract/src/schemas/organisation.ts) defines the policy. It has three kinds of rule.
-
-**Section locks.** For each lockable part of a sandbox, one mode:
-
-- `open`: works the same as in a personal sandbox. A part the policy leaves out is open.
-- `locked`: anyone can read it, but every change is refused, including the sandbox owner's and the agent's.
-- `hidden`: locked, and also removed from the sandbox hub and the command palette. Reads that would show a value to a person (`secrets.reveal`, `privacy.reveal`) are refused too. Hidden controls what people see, not what the sandbox uses: the agent still uses the secrets of a hidden Secrets section.
-
-The lockable parts are the hub sections `models`, `agent`, `environment`, `secrets` (secrets and connections), `data-protection`, `extensions`, `access`, `areas` and `roles`, plus `updates`, the auto-update switch on Overview. The `agent` lock also holds the hub's Privacy shield, Guardrails and Retention pages: they write the privacy policy, the safety policy and settings, which are the `agent` section's routes, and the editor maps them to it (`useOrgPolicy.ts`). Overview, Usage, Activity and Audit are not lockable: they report on the sandbox and change nothing an organisation needs to hold.
-
-[`policy/org-locks.ts`](../../_shared/sandbox-contract/src/policy/org-locks.ts) lists which daemon routes each part covers, route by route rather than by contract group. A group mixes the changes a lock is meant to stop with operations it should leave alone: probing a connection, asking a named person to release a credential (`secrets.request`), confirming your own AI-literacy notice, leaving a sandbox (`DELETE /members/self`), and teaching the privacy shield more values. The side effect is that a route added later stays open until someone lists it, and that omission shows up in the file's diff. A test checks every listed name against the route tables, so renaming a route cannot leave a lock pointing at nothing. One route is refused on every bound sandbox whatever the sections say (`ORG_BOUND_ROUTES`): `POST /system/access/disable`, which closes the daemon to every browser. Deleting an account calls it on each owned sandbox, and on a bound one it would lock a whole department out.
-
-A platform reads a stored mode it does not recognise as `locked`, so a newer platform's stricter setting is never read as open.
-
-**Pins (`preset`).** The organisation names groups of the public-office preset ([`compliance/preset.ts`](../../_sandbox/sandbox/src/compliance/preset.ts)): `privacy`, `retention`, `audit`, `analytics`, `notice`, `actions`, `admission`, `judge`. Every preset item in a named group holds in every bound sandbox. A pin is not a lock on a page. It is applied to what the daemon reads, so people can still change the settings page, and they can make a pinned setting stricter but never looser. The wire carries group names as plain strings: a daemon skips a group it does not know and reports it as `unenforced` rather than refusing the whole policy, and the platform validates the names an admin saves.
-
-**Members only (`membersOnly`).** The organisation's member list becomes the outer fence of every bound sandbox's roster. The platform sends the members as `people`, each a sha256 of the organisation id and the lowercased address (`orgPersonPreimage`), so a daemon can test an address without being handed the staff list in clear. A policy without `people` fences nothing. When this is on, adding or removing a person raises the policy version, so the console's applied or waiting state shows the change reaching each sandbox.
-
-**Access profiles (`profiles`).** Up to 50 named profiles travel with the policy. Each bound daemon lists them beside its own profiles as read-only, with `origin: org`. People and services can hold them. A local profile cannot take an organisation profile's id. Areas, credentials and assistants name each sandbox's own ids. AI accounts use provider or account keys such as `claude` or `claude:work`.
-
-**Ceiling (`ceiling`).** Tool shelves and AI accounts set one more limit in every turn's chain. No turn in a bound sandbox exceeds it, the owner's included. A field left out adds no limit. An empty AI account list allows none. Local profiles, roles and conversation grants cannot lift the organisation's ceiling.
-
-### Delivery
-
-The policy reaches a sandbox over the same channel as its announce: the sandbox's own connect token, on the ingress route `orgPolicy` (`POST /sandbox/org-policy`). The daemon ([`org/org-policy.ts`](../../_sandbox/sandbox/src/org/org-policy.ts)) asks at boot and every five minutes after, and says which version it already holds. The platform records that in `orgPolicyApplied`, and the console shows each sandbox as "in force" or "waiting". A separate route is used instead of the announce answer because the announce repeats only every hour and is shared by every daemon release. A lock an admin sets reaches every sandbox within five minutes.
-
-- The answer is `{ policy }` or `{ policy: null }`. Null is the platform saying the sandbox belongs to no organisation, and it is the only answer that unbinds one. A refusal, an answer that cannot be read, or a platform that cannot be reached all keep the policy the daemon already holds. Cutting a bound sandbox off from the platform never loosens it.
-- The platform's answer is the policy. It replaces the held one whenever the two differ, including when its version is lower. Refreshes run one at a time, so an older answer never lands after a newer one.
-- The daemon keeps the policy in `org-policy.json` in the auth root and reads it once, at boot. The policy in force is the copy in memory, which no file edit reaches while the daemon runs. A restart while the platform is down still enforces the last version.
-- A held file that exists but does not read is a bound sandbox whose record broke. Until the platform answers, the daemon enforces a provisional policy with every section read-only (`provisional: true` in `GET /org/policy`), and reports no version to the platform.
-- With no held file, the daemon cannot tell a bound sandbox whose file was deleted from a personal one. A change to a lockable route that arrives before the platform's first answer since boot waits up to five seconds for it (`ORG_POLICY_FIRST_ANSWER_MS`). A personal sandbox pays that wait once per boot, and only for the round trip that answers `null`.
-- When a bound daemon asks holding no version, an older one than it last reported, or one the platform never issued, the platform sets `orgPolicyResetAt`, and the console shows "came back without its policy copy on …". Binding resets `orgPolicyApplied`, so a legitimate new binding never counts as a reset. This detects a deleted, broken, restored or renumbered file; it does not prevent one, and an edit that keeps the version number is replaced by the next answer without being recorded.
-
-> 2026-10-15: phase 1 replaced a held policy only with a newer version. A held file edited to a huge version with empty sections then outlived every later answer, and a platform restored from a backup could never govern its sandboxes again. The platform is now authoritative instead.
-
-### Enforcement
-
-Section locks: [`org-locks.middleware.ts`](../../_sandbox/sandbox/src/org/org-locks.middleware.ts) is mounted in the daemon's [`app.ts`](../../_sandbox/sandbox/src/app.ts) after authentication. It applies to every credential the same way: the owner, a member, the agent's token, a panel token, a control token, and a loopback daemon with no sign-in at all. A refused request gets `403 { error, reason: "org-locked", section, org }`. A personal sandbox holds no policy, so the middleware costs it one resolved promise and then passes the request on. The only way to lift a lock is to change the policy on the platform. Nothing inside the sandbox can.
-
-Pins: [`compliance/org-pins.ts`](../../_sandbox/sandbox/src/compliance/org-pins.ts), threaded into the settings store and the privacy shield's policy store by the daemon's composition. Every read of `.intentic/config/settings.json` and of the privacy policy comes back with the pinned items applied, so the agent's turn, the action gate, the audit trail, the retention sweep and the privacy gateway act on the pinned value whatever the file says. Applying a preset item never loosens anything and applying it twice changes nothing, which is what makes reading through it safe. A read that finds the file looser:
-
-- writes the pinned value back, under the file's own write queue, so a program that reads the file itself (an extension's CLI) sees it too. A change to `settings.json` is read once by a file-watcher reaction ([`bootstrap/platform-presence.ts`](../../_sandbox/sandbox/src/bootstrap/platform-presence.ts)), so this happens within the watcher's latency rather than at the next read;
-- records `org.pins.held` in the audit trail, once per change rather than once per read.
-
-Three items are the owner's guardrails, not settings.json, since 2026-12-02 ([guardrails.md](guardrails.md), "Organisation pins and the public-office preset"): `actionRules.agents.spawn` in `actions` (a subagent started after outside content), `admission.strangers` in `admission` (what a website visitor, a bug report or a contact request starts; one item for the three stranger keys settings.json used to hold) and `commandJudge` in `judge`. They are applied to every read of `guardrails.json` the same way, the use case and every looser per-item answer raised to the pin, and recorded once the same way, but never written back: no program reads that file but the daemon, which always reads it through the pins.
-
-A save through `settings.set`, `privacy.setPolicy` or a guardrails write that would undo a pin is refused with `403 { reason: "org-pinned", items }`, rather than stored pinned and left on the page as a value that did not stick. Writes from anywhere else (a `sandbox.toml` definition, a program) are stored with the pins applied. Because pinned values are written into the files, releasing a pin or the sandbox leaves the stricter value in place; the owner can loosen it again from the settings page.
-
-Members only: [`org/org-roster.ts`](../../_sandbox/sandbox/src/org/org-roster.ts). The daemon's roster stays the copy that is enforced; the organisation narrows it in two places. Every read of the roster leaves out a person the policy does not admit, so every sign-in, session and token of theirs is refused on its next request, and a row written into `members.json` by hand is no way back in. Each policy that arrives (and the one read at boot) also takes such people off the roster file, closes their live sockets and tickets, and records `member.revoke` in the audit trail. A grant to someone the organisation does not list is refused with `403 { reason: "org-members-only" }`. The sandbox owner is not on a roster, so none of this reaches them.
-
-The platform enforces the policy in one place of its own. The invite routes (`invite.create`, `resend`, `setRole`, `revoke`) refuse a sandbox whose organisation holds Access. Without that, the platform's copy of the roster could drift away from the daemon's frozen one.
-
-### The editor
-
-- The sandbox hub reads the policy from the daemon (`GET /org/policy`, [`useOrgPolicy.ts`](../../_editor/web/src/features/organisations/useOrgPolicy.ts)) rather than from the platform, so it draws what the daemon will actually refuse. A hidden section is removed from the hub index and the palette. A locked section is wrapped in [`OrgHeldSection.vue`](../../_editor/web/src/features/organisations/OrgHeldSection.vue), which shows "{org} manages this part of the sandbox" and puts the section inside a disabled `<fieldset>`. That disables every control in the section at once, without each page having to know about organisations. A daemon too old to have the route reads as unbound.
-- Settings ▸ Organisation ([`OrgConsole.vue`](../../_editor/web/src/features/organisations/OrgConsole.vue), [`OrgDetailPanel.vue`](../../_editor/web/src/features/organisations/OrgDetailPanel.vue)) is the organisation admin's console. It lists the organisations you are in, lets you start one where the platform allows it, edits the policy (sections, required settings, the members-only switch, access profiles and the ceiling) and saves it as a new version, manages the people, and binds and releases sandboxes with each one's applied or waiting state and any policy reset. A member sees the policy read-only.
-- The `updates` lock has no UI of its own yet. The Overview switch is still drawn, and the daemon refuses the change. A pinned setting is not marked on the settings pages either: the page shows the pinned value, and a save that would loosen it is refused with a message naming the item.
+> 2026-10-15: phase 1 replaced a held policy only with a newer version. A held file edited to a huge version with empty sections then outlived every later answer, and a platform restored from a backup could never govern its sandboxes again. The platform is now authoritative instead: its answer replaces the held policy whenever the two differ, a lower version included.
 
 ### What the protection does not cover
 
@@ -125,6 +81,8 @@ What does not hold:
 - Removing a person from an organisation without `membersOnly` removes their platform grants only. The daemon's roster keeps them until someone in the sandbox removes them, and with Access locked nobody inside can.
 
 ## Later phases
+
+Phases 4 to 6 are not built: each says what it would add.
 
 ### Phase 2: what is left of hardening
 
@@ -159,7 +117,7 @@ Central role cards and kits remain a later phase. They would carry the organisat
 
 ### Phase 6: update control
 
-Policy fields `updates: { channel, freeze, rolloutPercent }`. The daemon's update policy ([`update-policy.ts`](../../_sandbox/sandbox/src/system/updates/update-policy.ts)) reads them before its own switch, and the platform answers `ic` with the pinned image for a frozen organisation. A staged rollout starts with an organisation's pilot sandboxes, chosen by a tag.
+Policy fields `updates: { channel, freeze, rolloutPercent }`, which the daemon's update policy ([`update-policy.ts`](../../_sandbox/sandbox/src/system/updates/update-policy.ts)) would read before its own switch, with the platform answering `ic` with the pinned image for a frozen organisation. A staged rollout would start with an organisation's pilot sandboxes, chosen by a tag.
 
 ## Decisions taken without the owner
 

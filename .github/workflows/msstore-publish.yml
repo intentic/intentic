@@ -1,5 +1,5 @@
 # Dispatch at the release tag; GITHUB_TOKEN tag pushes cannot trigger workflows. Submit the already-tested installer URL without rebuilding.
-# Missing MSSTORE_* settings warn and skip until Partner Center setup is complete; see docs/ops/microsoft-store.md.
+# Missing MSSTORE_* settings warn and skip until the Partner Center setup in publish-msstore.mjs's header is done.
 # An in-flight certification defers submission with a warning; retry this tag manually or let the next release submit when idle.
 name: msstore publish
 

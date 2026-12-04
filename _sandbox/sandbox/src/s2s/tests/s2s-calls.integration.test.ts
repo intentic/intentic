@@ -26,7 +26,7 @@ import { fleetReadAs, sandboxReader } from "../../links/link-records.js";
 import { keysV2Of, type S2sDaemon, s2sDaemon } from "../s2s.testing.js";
 import type { ContactRow } from "../contacts/contacts-store.js";
 
-// CALLS BETWEEN TWO SANDBOXES (messages.md, "Calls"), each its real identity, contacts and calls door on a port. The
+// CALLS BETWEEN TWO SANDBOXES, each its real identity, contacts and calls door on a port. The
 // callee answers records from a whole daemon's fleet reads (two conversations Ada opened there, one of them private to
 // her) and operates in a temp workspace where a person's shell would run; the caller reaches it with its session client,
 // with `agents … --on` and `diagnostics --on` through its own daemon, and by hand where a suite plays the attacker. Proven

@@ -110,7 +110,7 @@ const accessRequestItems = (count: number): SandboxAttentionItem[] =>
         ? []
         : [{ icon: `users`, tone: `info`, message: t(`sandbox.sandboxAttention.peopleAskForAccess`, { count }, count), to: here(page.sandboxSettings(`access`)), kind: `needs`, count }];
 
-// Messages from other sandboxes the reader has not read yet (docs/architecture/messages.md), counted by thread, and the
+// Messages from other sandboxes the reader has not read yet, counted by thread, and the
 // contact requests waiting on a maintainer's answer: errands read on the Messages page, so each may badge, worded as the
 // count of what waits. Drops arrive as messages, which is why the Overview's Received card that held them is gone.
 const messageItems = (unread: number, requests: number): SandboxAttentionItem[] => {

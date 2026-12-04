@@ -43,7 +43,7 @@ import type { ContactRow } from "../contacts/contacts-store.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 import { contactSendsOf, registerAskingKinds } from "../tasks/asking.js";
 
-// LINKS AND ROUTE PAIRINGS BECOME CONTACTS BY THEMSELVES (messages.md, "Across versions"), two daemons over HTTP, each its
+// LINKS AND ROUTE PAIRINGS BECOME CONTACTS BY THEMSELVES, two daemons over HTTP, each its
 // real identity, contacts, admission, inbox and outbox, the taking side its real link doors, link store, contact task book
 // and status push, the asking side its real linked children over the real link wire. Only the model turns are the suite's.
 // Proven here: a link with records, operate and tasks becomes a contact holding exactly those grants on one side and

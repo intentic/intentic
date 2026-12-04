@@ -8,15 +8,14 @@ import { sendMessage } from "../../s2s/messages/send-message.js";
 import type { S2s } from "../../s2s/s2s-service.js";
 import type { RouteTarget } from "../route-client.js";
 
-/* A DROP SENT AS A MESSAGE (docs/architecture/account-routing.md, "A drop"; docs/architecture/messages.md, "Across
- * versions"): `sandboxes send` to a sandbox this one holds an accepted contact for, one that speaks s2s/1 (the person's own
- * route, a person-scoped contact; with no one person, the sandbox's own), goes as a `message`: the note its text, the
- * files its attachments, within the drops' limits, through the one outbox, under the owner's rules for an agent's send.
- * The contact is found by what someone other than the contact vouches for: the platform's answer for the name (asked as
- * the person, or as the owner for a send as no one person), or the exact vouched sandbox id or address the send names;
- * never by a name or a sandbox id the contact gave itself.
- * Without such a contact, or with `--wake`, the drop goes the old way (drop.routes.ts): a message starts and steers no
- * turn over there, only that sandbox's automations decide, so a drop asking to be said into a conversation is a drop. */
+/* A DROP SENT AS A MESSAGE (drop.routes.ts): `sandboxes send` to a sandbox this one holds an accepted contact for, one
+ * that speaks s2s/1 (the person's own route, a person-scoped contact; with no one person, the sandbox's own), goes as a
+ * `message`: the note its text, the files its attachments, within the drops' limits, through the one outbox, under the
+ * owner's rules for an agent's send. The contact is found by what someone other than the contact vouches for: the
+ * platform's answer for the name (asked as the person, or as the owner for a send as no one person), or the exact
+ * vouched sandbox id or address the send names; never by a name or a sandbox id the contact gave itself. Without such a
+ * contact, or with `--wake`, the drop goes the old way (drop.routes.ts): a message starts and steers no turn over
+ * there, only that sandbox's automations decide, so a drop asking to be said into a conversation is a drop. */
 
 // How long the send waits for the message's first attempt, as long as the account door's own try.
 const FIRST_TRY_MS = 15_000;

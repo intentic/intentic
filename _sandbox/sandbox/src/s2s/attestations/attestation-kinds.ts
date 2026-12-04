@@ -6,7 +6,7 @@ import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { S2sKindOutcome, S2sKinds, S2sReceived } from "../messages/kinds.js";
 import type { NewMessage, ThreadsStore } from "../messages/threads-store.js";
 
-// ATTESTATIONS, received (docs/architecture/messages.md, "Attestations"): a contact asking this sandbox to vouch for it
+// ATTESTATIONS, received: a contact asking this sandbox to vouch for it
 // (`attestation.request`), and a contact's signed vouch for this sandbox (`attestation.issued`). Neither is acted on when
 // it arrives, by an automation or anything else: each is filed unread in the contact's thread, where a person here issues
 // a vouch for the request or adds the vouch to this sandbox's identity (attestations.ts), or leaves it. Both are the

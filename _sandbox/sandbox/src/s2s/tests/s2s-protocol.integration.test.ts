@@ -8,7 +8,7 @@ import { openIdentityKeys, storedOf } from "../identity/identity-keys.js";
 import { retryable } from "../messages/outbox-rules.js";
 import { type S2sDaemon, s2sDaemon, until } from "../s2s.testing.js";
 
-// THE MOVE ONTO S2S/2 BETWEEN TWO SANDBOXES (messages.md, "Identity"; 2026-12-01), each its real identity, contacts,
+// THE MOVE ONTO S2S/2 BETWEEN TWO SANDBOXES (2026-12-01), each its real identity, contacts,
 // inbox and outbox on a port: an s2s/1 envelope is refused at the door in words naming the update; a contact still pinned
 // under the s2s/1 key a sandbox moved away from is followed onto its s2s/2 key by that key's vouch before anything is
 // sealed to it; and one whose address still serves an s2s/1 document waits, saying it needs an update.

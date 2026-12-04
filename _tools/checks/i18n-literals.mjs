@@ -7,6 +7,8 @@
 // Best-effort before an install, like vue-templates.mjs: vouches for less when vue/compiler-sfc cannot be resolved.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { allowedAt } from "./lib/allow.mjs";
+import { eagerTranslationsIn } from "./lib/eager-labels.mjs";
 import { finish } from "./lib/report.mjs";
 import { ratchet } from "./lib/ratchet.mjs";
 import { installedModule, packages, root, subjectFiles } from "./lib/repo.mjs";
@@ -100,14 +102,40 @@ const { grown } = ratchet("i18n-literals", "i18n-code-literals", spokenInCode);
 const grownPaths = new Set(grown.map(({ key }) => key));
 const spokenUntranslatable = codeFindings.filter(({ path }) => grownPaths.has(path)).map(({ path, line, text }) => `${path}:${line}: ${text.slice(0, 100)}`);
 
+// A LABEL IS TRANSLATED WHEN IT IS READ (lib/eager-labels.mjs): no `t(…)` that runs once, at module scope or the top of a
+// `<script setup>`. The sites that predate the rule are a backlog in baselines/i18n-eager-labels.json; one that is right
+// where it stands says why with `// allow(i18n-literals): <reason>`.
+const eagerIn = new Map();
+const eagerFindings = [];
+if (parsers !== undefined) {
+    for (const path of [...files, ...codeFiles]) {
+        const source = readFileSync(join(root, path), "utf8");
+        const lines = source.split("\n");
+        for (const { line, text } of eagerTranslationsIn(parsers, source, path)) {
+            if (!allowedAt(lines, line, "i18n-literals")) {
+                eagerIn.set(path, (eagerIn.get(path) ?? 0) + 1);
+                eagerFindings.push({ path, line, text });
+            }
+        }
+    }
+}
+// Unread without the parsers, so the baseline is not consulted: an empty count would read as every entry beaten, and
+// `--tighten` would drop the entries of the files it names.
+const eagerGrown = new Set(parsers === undefined ? [] : ratchet("i18n-literals", "i18n-eager-labels", eagerIn).grown.map(({ key }) => key));
+const eagerLabels = eagerFindings.filter(({ path }) => eagerGrown.has(path)).map(({ path, line, text }) => `${path}:${line}: ${text.slice(0, 100)}`);
+
 finish(
     [
         ["English typed into a template instead of a catalog, so no translation can reach it (move it to the package's locales/en.json and call `t`)", untranslatable],
         ["English handed to a notice, a receipt or a failure line from code, more than the file's baseline allows (move it to the catalog and pass `t(…)`)", spokenUntranslatable],
+        [
+            "a label translated once, at module scope or the top of `<script setup>`, more than the file's baseline allows: it keeps the language it was built in after the reader switches, so call `t` where the label is read (in the function, getter or `computed` that shows it)",
+            eagerLabels,
+        ],
     ],
     [
         parsers === undefined
             ? `i18n literals: ${files.length} templates not read (vue/compiler-sfc needs node_modules, and this ran before the install)`
-            : `i18n literals: all ${files.length} translated-surface templates take their words from a catalog, and ${codeFiles.length} modules add no English to what they say`,
+            : `i18n literals: all ${files.length} translated-surface templates take their words from a catalog, ${codeFiles.length} modules add no English to what they say, and none of them translates a label before it is read beyond its baseline`,
     ],
 );

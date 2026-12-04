@@ -17,9 +17,12 @@ The guardrail posture decides what the sandbox does wherever it would otherwise 
 
 ## Why
 
-2026-12-02: the owner's sandbox kept stopping overnight on cards nobody answered: secret host-guard cards, "Run this on rog?" device cards, "Start a subagent?" holds after outside content, questions asked before night hours began. Two narrow switches had been added that day (a sandbox-wide secret host mode, and a per-device `runUnasked` scope). This model generalises them into one: **Comfort by default**, so nothing waits for a person; **one switch to Secure**; and **an answer per use case and per item**, the way secrets already had one switch plus a list per secret. Existing and new sandboxes start in Comfort. The per-key settings it replaces are not carried over (below).
+2026-12-02: the owner's sandbox kept stopping overnight on cards nobody answered: secret host-guard cards, "Run this on rog?" device cards, "Start a subagent?" holds after outside content, questions asked before night hours began. Two narrow switches had been added that day (a sandbox-wide secret host mode, and a per-device `runUnasked` scope). This model generalises them into one: **Comfort by default**, so nothing waits for a person; **one switch to Secure**; and **an answer per use case and per item**, the way secrets already had one switch plus a list per secret. Existing and new sandboxes start in Comfort.
 
-(2026-12-02) Every gate below reads it, and the settings it replaced are gone (the end of "Use cases").
+(2026-12-02) Every gate that would stop for a person reads it, after its own floor. What it replaced (settings.json's
+`commandJudge`, `projectInstalls`, `proceedWithoutAsking`, the stranger `admission` keys and `actionRules["agents.spawn"]`,
+the Secrets view's host mode, a device's `runUnasked` scope, a wallet's `autoApproveUnderUsd`) was removed and is read
+for no decision rather than carried over, since an agent could have written any of it.
 
 ## Answers
 
@@ -32,21 +35,21 @@ Every use case resolves to one of four answers, loosest first:
 | `ask` | A card, and the turn waits for the answer: what every gate did before. |
 | `never` | Refused. |
 
+Not every use case takes every answer: a gate that cannot hold a call for later takes no `queue`, and one whose card is
+the only safe answer short of running takes no `never`. The use cases, which answers each takes and each posture's
+default are [`schemas/guardrails.ts`](../../_shared/sandbox-contract/src/schemas/guardrails.ts) and
+[`resolve.ts`](../../_shared/sandbox-contract/src/policy/guardrails/resolve.ts).
+
 ### How a gate queues
 
-[`queued-asks.ts`](../../_sandbox/sandbox/src/guard/queue/queued-asks.ts) is the one way a gate queues a call: `createQueuedAsks(deps)` over the needs, then `queue(call, raise)` for a call the guardrails queue and `reattach(call)` for any call that might have been queued before. The four gates that queue use it: a device command ([`host-command-guard.ts`](../../_sandbox/sandbox/src/hosts/host-command-guard.ts)), a secret's send ([`host-guard-gate.ts`](../../_sandbox/sandbox/src/secrets/gates/host-guard-gate.ts)), an outward action ([`outbound-guard.ts`](../../_sandbox/sandbox/src/guard/outbound-guard.ts)) and a payment ([`payment-offer.ts`](../../_sandbox/sandbox/src/wallet/payment-offer.ts)). A queued call takes these steps in order:
-
-1. **The conversation's standing yes.** "Allow everything in this conversation", or the conversation's auto-approve mark for a call whose card would always ask ([`standing-answer.ts`](../../_sandbox/sandbox/src/roles/standing-answer.ts)), runs the call as a yes would, with no need and no wait. It reaches a queued call only where it would have answered the gate's card, so it never reaches a payment, which only the owner answers.
-2. **What stands for the same call.** Each call has an opaque key, a hash of the gate and the exact call, and the conversation's newest need with that key decides. The exact call is everything that runs, not only what reads as the call: a device command's tool and every argument but the agent's `why` (its working directory, WSL distro, phone or window included), a request through the credential gateway's method, path, query and a digest of every byte of its body, a message's words, subject, thread and each file's digest, a payment's request at its price. A need still waiting answers queued again, and no second need is raised, unless a standing yes came since: then the need is withdrawn and the call runs, so the owner's later yes cannot run it a second time. A yes not yet spent runs the call once and records it spent (`usedAt`). A no refuses the call with the owner's note. A yes already spent is passed over, so the call is decided afresh.
-3. **A new need.** The gate raises a `queued` need ([`queued-need.ts`](../../_sandbox/sandbox/src/needs/queued/queued-need.ts)) carrying the exact call, which use case answered `queue`, where that answer came from and why. A device command's call carries the folder and the environment (a WSL distro, or Windows from inside one) wherever the call named them, read by the contract's program table ([`device-programs.ts`](../../_shared/sandbox-contract/src/policy/device-programs.ts)), so the card shows where the yes would let it run. Its title is a question in plain words; an outward action's names what the action does and the service by its card's own name ("Let the agent send a message on Slack?"), never the ids. The call answers with `queuedWords(…)` ([`queued-words.ts`](../../_sandbox/sandbox/src/guard/queue/queued-words.ts)): queued for the owner as a need, nothing ran, the turn may end, do not retry it now or another way.
-
-Nothing a queued call leaves is registered with the turn's close ([`held-cards.ts`](../../_sandbox/sandbox/src/guard/held-cards.ts)), so a turn that queued a call ends when its work does. A card a call stopped waiting on (an asked one) still holds the close, as before. The need outlives the turn and a restart, since it is kept in the needs file and its yes is spent there. The owner's yes meets the need and wakes the conversation in the gate's own words to make exactly the same call again, whatever `continueWhenNeedMet` says: a conversation left asleep would never hear the yes. A no with a note wakes it with the note. Either wake, cut off by a restart before it was said, is said by the next boot. A bare no reaches a live turn only, and wakes nobody. A yes is used once, and anything other than the exact call is decided afresh.
-
-Only a person signed in as the owner or a maintainer answers a queued need. A machine credential the answer route admits (an operator panel's token) does not, and an agent's token or an extension's never reaches the route. A queued payment is answered by the bound owner alone, as its card was. The log line for a raised need reads `need: a call the guardrails queued waits for the owner`, with `queued: true`. For a device command, the safety log records `outcome: "queued"`, which stays `queued` once the owner's answer is written beside it. A declined payment is recorded in the wallet's ledger, as a skipped card was.
-
-(2026-12-02) A queued call used to raise the gate's permission card and answer at once. A permission card cannot outlive its turn, so the turn's close held the turn open until the card settled, and an overnight turn finished its work and then sat waiting on the card. Freezing the card as the turn ended would instead have left the owner nothing to approve.
-
-Not every use case takes every answer: a gate that cannot hold a call for later takes no `queue`, and one whose card is the only safe answer short of running takes no `never`. The table of which answers each use case takes is `GUARDRAIL_ALLOWED_RULES` in [`schemas/guardrails.ts`](../../_shared/sandbox-contract/src/schemas/guardrails.ts). The routes refuse an override its use case does not take, and so does the stored document's schema.
+(2026-12-02) A queued call used to raise the gate's permission card and answer at once. A permission card cannot outlive
+its turn, so the turn's close held the turn open until the card settled, and an overnight turn finished its work and
+then sat waiting on it; freezing the card as the turn ended would instead have left the owner nothing to approve. So a
+queued call raises a need, nothing it leaves holds the turn's close, and the need outlives the turn and a restart. The owner's yes wakes the conversation to
+make exactly the same call again whatever `continueWhenNeedMet` says, since a conversation left asleep would never hear
+it, and is spent on that one call: the key covers everything that runs, not only what reads as the call (a device
+command's folder and environment, every byte of a request's body, a payment's price), so nothing else rides on the yes.
+Every gate that queues goes through [`queued-asks.ts`](../../_sandbox/sandbox/src/guard/queue/queued-asks.ts).
 
 ## Resolution
 
@@ -55,7 +58,7 @@ The resolver is pure and lives in the contract ([`policy/guardrails/resolve.ts`]
 1. **The floor.** It is outside this model and nothing in it is configurable: the hard rule (wiping a block device, deleting under `/history`, wiping a disk or a home folder on a device), steps only a person can do (pasting a value, an OAuth sign-in, a one-time password or passkey), a credential gated to a named approver, and a device's own switches. Each gate checks its own floor before it asks for the posture's answer. An organisation's pins are not a gate's floor but part of the document itself ("Organisation pins and the public-office preset" below).
 2. **The owner's answer for the item**, `items["<useCase>:<item>"]`. An outward action `<provider>.<type>` falls back to `<provider>.*`.
 3. **The owner's answer for the use case**, `useCases[useCase]`.
-4. **The posture's default** (the table below).
+4. **The posture's default**, Comfort's or Secure's, per use case in `resolve.ts`.
 
 Then:
 
@@ -65,43 +68,20 @@ Then:
 
 The answers a person gives for one conversation (its `proceed` override, "Allow everything in this conversation", the auto-approve mark) still apply on top of all of this, since a person gave them. The `proceed` and auto-approve routes take no panel process, agent token or extension token, so code an agent wrote cannot set either.
 
-## Use cases
+Settings the owner makes for one item elsewhere stay where they are (a secret's host list, a connection's method and path
+rules, a gated credential's named approvers, a device's scopes): the guardrails decide only what happens where one of
+them would ask.
 
-| Use case | What it governs | Comfort | Secure | Per item |
-| --- | --- | --- | --- | --- |
-| `sandbox.commands` | the safety judge over flagged sandbox commands | allow | ask | — |
-| `sandbox.installs` | project package installs | allow | ask | — |
-| `devices.commands` | commands, app launches and typed text on the owner's computers | allow | ask | device |
-| `devices.admin` | running as administrator, where the device's own `admin` switch is on | allow | ask | device |
-| `secrets.newHost` | a host-guarded secret going off its list, or where its destination cannot be read | allow (every guard reads as off, lists kept) | ask | secret |
-| `connectors.requests` | credential-gateway method and path rules that say "ask" | allow | ask | connection |
-| `agents.spawnAfterOutside` | a subagent spawned, sent to, answered or failed over after outside content | allow | ask | provider |
-| `outward.actions` | declared outward actions: messages as the owner, posts, extension actions | allow | queue | `<provider>.<type>` or `<provider>.*` |
-| `outside.strangers` | sessions strangers start (web chat, issues, contact) | allow | ask | — |
-| `outside.risky` | the risky three, in a tainted turn only | queue | ask | — |
-| `agents.questions` | an agent stopping to propose or ask for a go-ahead | allow | ask | — |
-| `sandbox.restart` | restarting this sandbox, which stops other conversations' turns | allow (turns resume) | ask | — |
-| `capabilities.proposals` | environment, automation and AGENTS.md instruction needs | allow (applied without a card, logged, undoable) | ask | — |
-| `capabilities.extensions` | a workspace extension's declared powers, Claude Code hook sets | allow | ask | — |
-| `capabilities.deviceDefaults` | the switches pre-ticked when a new computer connects | allow (pre-ticked) | ask (off) | — |
-| `payments` | payments | allow up to the cap, queue above it | ask | — |
+## Where the document lives
 
-Settings the owner makes for one item elsewhere stay where they are: a secret's host list, a per-provider `actionRules` key, a connection's method and path rules, a gated credential's named approvers, a device's scopes. The table only decides what happens where one of them would ask.
-
-What this replaces is removed, read for no decision and not carried over into the guardrails, since an agent could have written any of it:
-
-- settings.json `commandJudge`, `projectInstalls`, `proceedWithoutAsking`, `admission.webchat`, `admission.issues`, `admission.contact` and `actionRules["agents.spawn"]` (with `agents.spawn.<provider>`): gone from the schema, and dropped from a stored file or a definition's settings table by settings.json's conversions ([`settings-history.ts`](../../_shared/sandbox-contract/src/schemas/settings-history.ts)), which also keep the names from being reused.
-- The auth root's secret host mode (`secret-host-mode.json`, the Secrets view's "every secret" switch): no store, route or field any more. A file an older build left is never read, and is left where it is.
-- A device's `runUnasked` scope: gone from the capability card's scopes and from the grant pushed to the device; a card or grant that still names it parses, and the key is ignored.
-- A wallet's `autoApproveUnderUsd`: dropped from the stored card by capabilities.json's conversions ([`capabilities-store.ts`](../../_sandbox/sandbox/src/capabilities/capabilities-store.ts)); `paymentCapUsd` replaces it.
-
-## Storage and routes
-
-One document, `guardrails.json` under the auth root, mode 0600 ([`guardrails-store.ts`](../../_sandbox/sandbox/src/guardrails/guardrails-store.ts)): the posture, the use-case and item overrides, and the payment cap as a decimal string (default `"10"`). It lives off `.intentic/config/`, which is agent-writable, since a turn must not loosen what it stops for. The auth root is still reachable to an agent running as root ([organisations.md](organisations.md) says the same of the organisation's policy), so the daemon does not take a changed file in while it runs: the service holds the document it read as it started and each write through the routes, and a later read that finds the file edited, emptied, unreadable or deleted is answered from what it holds, which it writes back and logs. A file changed while the daemon is down is read as it is at the next start: deleting it then reads as Comfort, the default, which an agent that can restart the sandbox can reach. A missing file reads as Comfort with no overrides. A file that is there but cannot be read reads as Secure with no overrides, the stricter reading, and the routes say so (`unreadable`). The owner's next save sets the unreadable file aside as `guardrails.json.corrupt` and starts again from that stricter reading. An export carries the file (`carry` in [`auth-state.ts`](../../_shared/sandbox-contract/src/state/auth-state.ts)), because a Secure sandbox left without it would arrive in Comfort.
-
-The routes ([`guardrails.contract.ts`](../../_shared/sandbox-contract/src/contracts/guardrails.contract.ts)) read the document together with what every use case answers now, and write the posture, the payment cap, one use case's answer or one item's. Every write answers the whole view again. Only the owner or Full access reaches a write: no panel process, no agent token, no extension's token (the route's `extension: false`, refused in [`grants.ts`](../../_sandbox/sandbox/src/auth/grants.ts), as on the safety policy, settings, secret gates, the needs answers and the approve routes), and no member given only a part of the sandbox such as Secrets. The agent's token reaches the read. Each write is on the audit trail, and an organisation that locks the Agent section locks these writes too.
-
-Gates read the posture through `services.guardrails` ([`guardrails-service.ts`](../../_sandbox/sandbox/src/guardrails/guardrails-service.ts)). `rule(useCase, query)` answers synchronously from a snapshot. That snapshot is read as the daemon starts, replaced by every write the moment it lands, and read again once it is a minute old (or when a route or a turn asks), so a gate on a hot path never waits on a file. Until the first read lands, `rule` answers from the stricter reading. `resolve` gives the same answer for a gate that can wait for that first read. Every read passes through the organisation's pins, if any (below).
+`guardrails.json` is under the auth root ([`guardrails-store.ts`](../../_sandbox/sandbox/src/guardrails/guardrails-store.ts)),
+not in the agent-writable `.intentic/config/`, since a turn must not loosen what it stops for. The auth root is still
+within reach of an agent running as root, so the running daemon answers from what it read at start and wrote since, and
+writes that back over a changed file. A file changed while the daemon is down is read as it is at the next start, so
+deleting it then reads as Comfort, which an agent that can restart the sandbox can reach. A file that is there but
+cannot be read reads as Secure, the stricter reading, and so does every gate until the first read lands; an export
+carries the file, because a Secure sandbox left without it would arrive in Comfort. Only the owner or Full access
+writes it: no panel process, agent token or extension token reaches a write.
 
 ## Organisation pins and the public-office preset
 
@@ -117,18 +97,11 @@ An item reads the use case at its loosest anywhere (its own answer, the posture'
 
 ## Gates on the guardrails
 
-Each gate checks its own floor first, then asks `services.guardrails` (2026-12-02):
-
-- `sandbox.commands`: the safety judge's mode for a turn is snapshotted from it as the turn is planned ([`turn-safety.ts`](../../_sandbox/sandbox/src/agent/run/turn/turn-safety.ts), [`guardrail-gates.ts`](../../_sandbox/sandbox/src/guardrails/guardrail-gates.ts) `judgeModeOf`: allow is off, ask is on), and a device command's judge reads the same answer. The hard rule asks at both. With the judge on and no model chosen for it, a flagged command asks instead of running unjudged ([`command-guard.ts`](../../_sandbox/sandbox/src/guard/command-guard.ts) `unjudgedVerdict`); a judge that is chosen but cannot be reached still lets it run, as before.
-- `sandbox.installs`: the project-install rule, snapshotted with it (`installModeOf`: allow is automatic, ask asks first, never refuses).
-- `devices.commands` and `devices.admin`, per computer by its capability card ([`host-command-guard.ts`](../../_sandbox/sandbox/src/hosts/host-command-guard.ts)): asked only where the judge or the device's delete rule would card the call. The device door's `devices run` and `devices exec`, and the runs started from a computer's Run view, pass the same gate with their program and arguments ([`device-door.routes.ts`](../../_sandbox/sandbox/src/hosts/device-door.routes.ts)). Allowed, it runs and the safety log says which use case let it and where its answer came from. The floor stays: wiping a disk or a home folder asks every time, a device's own switch ("Run destructive commands", "Run commands as administrator") still refuses, and the judge's refusal stands. In a tainted turn a delete there (the device's hard-rule classes) is one of the risky three, which Comfort queues.
-- `secrets.newHost`, per secret ([`host-guard-gate.ts`](../../_sandbox/sandbox/src/secrets/gates/host-guard-gate.ts)): asked only for a use that sends a host-guarded secret off its list, or somewhere its text does not show. Allowed, the secret goes as if its guard were off; queued, the call answers at once and the use waits for the owner as a need, with no card (so neither "Allow anywhere in this conversation" nor "Always allow to this host" is offered for it); never refuses. Each guard and list stays as the owner stored it, so Secure, an item set to ask, and a tainted turn (no looser than `outside.risky`) all find it. A list kept in a computer's keyring still asks whatever the guardrails say, since it is that computer's to change. The credential gateway reads the same answer for a host off a connection's guard: allowed, it attaches the credential, and otherwise it refuses, having no card of its own. The safety judge's facts and the compliance report read the guards as a turn with no outside content meets them (`hostGuardsInForce`). `secrets gates` and `secrets hosts` print the answer per secret, and the agent's `secrets hosts NAME off` (or `add`) raises no card where the guardrails already let that secret go. The Secrets view's mode over every guard, which this use case replaced, is gone.
-- `connectors.requests`, per connection ([`broker-gateway.ts`](../../_sandbox/sandbox/src/capabilities/broker/broker-gateway.ts)): a method and path rule that says ask lets the request through where allowed, and is the card where asked. A rule that says allow or deny is the connection's own, and the guardrails do not move it.
-- `agents.spawnAfterOutside`, per provider ([`child-gates.ts`](../../_sandbox/sandbox/src/agent/subagents/child-gates.ts)): read at every supervisor move (spawn, send, answer, fallback, rehome), and only once the parent's turn has taken in outside content. Allowed, the move goes; asked, it is held on a card in the parent's turn; never refuses it. settings.json `actionRules["agents.spawn"]` is no longer read.
-- `outward.actions`, per `<provider>.<type>`, then `<provider>.*` ([`outbound-guard.ts`](../../_sandbox/sandbox/src/guard/outbound-guard.ts) `createOutwardGate`, one per daemon, since it holds the cards calls left up): the command guard asks it about an extension tool's declared command, the credential gateway about a declared request, the messages door about an agent's message to a contact (a drop sent as a message included), and the outward-action door about what an extension's backend carries out. A settings.json `actionRules` key only tightens it: deny is never, hold is queue. In a live turn an ask raises the card and a queue raises a need, which a runtime that cannot wait on a card still raises, since the call never waits. Where neither can be raised (no live conversation, an ask from a runtime that cannot wait, the backend's door) it is the approvals queue, as a hold always was. What only reads, and a gateway request no declaration names (`api.call`), are not outward actions: only a settings.json rule written for them holds them, so Secure never holds a bot reading its own channel. A declaration's `unruled: "hold"` is no longer read: it stood in for an owner who had written no rule, and the posture now answers for them, so Comfort sends the mail tools' messages and Secure drafts them for approval.
-- `outside.strangers` ([`actions.ts`](../../_sandbox/sandbox/src/guard/actions.ts) `admissionFloorOf`): a session a website visitor, an issue reporter or a sandbox asking to be a contact starts. Allowed, it starts; asked, it is held for a person; never refuses it. settings.json `admission.webchat`, `admission.issues` and `admission.contact` are no longer read; the owner's own sources keep their `admission` key. Such a session is tainted from its first word, since its wake is outside content, so the risky three in it answer no looser than `outside.risky`.
-- `payments` ([`payment-offer.ts`](../../_sandbox/sandbox/src/wallet/payment-offer.ts)): allowed, a payment up to `paymentCapUsd` (one equal to it included) is paid with no card and one above it is queued; queue queues every payment, as a need keyed by the exact request at the exact price, so a yes pays once at the price the owner saw and a price that moved since is decided afresh; ask raises the offer card and waits; never refuses. An allowed payment to a host off the wallet's allow list, or to one no list can name, is queued too. A turn that took in outside content, and a payment no live turn vouches for, are asked at least, as the auto-approve band this replaced was suspended for them. The wallet's per-payment ceiling, daily cap and deny list stay the floor, and its `autoApproveUnderUsd` is no longer read.
-- `sandbox.restart` ([`host-restart-guard.ts`](../../_sandbox/sandbox/src/hosts/host-restart-guard.ts)): allowed, a restart that would stop other work goes ahead with no card, even with nobody in the caller's turn, and the next boot is asked to resume the turns it cuts ([`restart-resume.ts`](../../_sandbox/sandbox/src/system/restart-resume.ts)) whatever `autoResumeOnRestart` says. The device's "Manage sandboxes" switch stays the floor.
+Each gate checks its own floor first, then asks `services.guardrails` (2026-12-02). Two of them hold choices the use
+cases do not show. A secret's host list kept in a computer's keyring still asks whatever the guardrails say, since it
+is that computer's to change. And what only reads, or a gateway request no declaration names (`api.call`), is not an
+outward action, so Secure never holds a bot reading its own channel; a declaration's `unruled: "hold"` stood in for an
+owner who had written no rule, and is no longer read now that the posture answers for them.
 
 ## What agents are told, and what they may propose
 

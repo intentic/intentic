@@ -9,7 +9,7 @@ import type { ContactRow } from "../s2s/contacts/contacts-store.js";
 import { askedOf, type AskedChild, type Live, type StoredChild } from "./linked-children-store.js";
 import { type Destination, isLinkCard, type LinkCard } from "./linked-destinations.js";
 
-/* A TASK HANDED TO A CONTACT (2026-11-27, docs/architecture/messages.md "Tasks"): the asking side of `task.*` messages,
+/* A TASK HANDED TO A CONTACT (2026-11-27): the asking side of `task.*` messages,
  * beside a link's follower (linked-children.ts), on the same roster records. What differs from a link:
  * - nothing is long-polled: the far side pushes `task.update` messages, which move the record (`heard`), and the parent is
  *   woken by the same settle a follower's ending makes;

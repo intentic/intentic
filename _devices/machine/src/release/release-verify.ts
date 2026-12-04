@@ -18,7 +18,8 @@ import { verifySignedSums } from "./release-signature.js";
 /**
  * The release key: the desktop updater's minisign public key, exactly as `plugins.updater.pubkey` in
  * _editor/desktop-app/src-tauri/tauri.conf.json spells it (Tauri's base64 of the key file), held equal to it by a test.
- * Key id F384CE6F888FF96A. Rotating it means a release signed by both, since agents in the field know only this one.
+ * Key id F384CE6F888FF96A. Rotating it means a release signed by both, since agents in the field know only this one:
+ * it stays while any copy that knows only it may still update, so retiring it is a breaking change of its own.
  */
 export const RELEASE_PUBLIC_KEY =
     "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEYzODRDRTZGODg4RkY5NkEKUldScStZK0liODZFODh5UWRTdmhLaCsyK09PS3dlV25XUUdQa0hiY1lUR2NGSGI3Smxaby9zRzYK";

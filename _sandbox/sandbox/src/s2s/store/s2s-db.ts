@@ -5,7 +5,7 @@ import { immediateTransaction, openSqlite } from "@intentic/base/sqlite";
 import { type AtRestSealer, loadAtRestSealer } from "../../store/encryption/at-rest.js";
 import { migrateSqlite, type SqliteStep } from "../../store/evolution/sqlite-migrations.js";
 
-// THE MESSAGE STORE (docs/architecture/messages.md, "Storage"): one SQLite database on the history volume holding the
+// THE MESSAGE STORE: one SQLite database on the history volume holding the
 // threads, their messages and files, the envelopes received, the envelope ids already taken, and the outbox. A column is
 // in the clear only when it is what an envelope's header already shows on the wire (which contact, which thread, which
 // kind, when) or this sandbox's own bookkeeping (read, delivery); everything a message says, its files' names included,

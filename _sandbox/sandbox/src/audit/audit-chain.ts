@@ -5,7 +5,9 @@ import { parseJsonWith } from "@intentic/base/json";
 
 // The hash chain behind the audit trail, kept free of files so it can be checked line by line by anyone holding an
 // export. A record's hash covers its canonical JSON (keys sorted at every depth, `hash` itself left out), and that JSON
-// includes `prevHash`, so changing, removing, inserting or reordering any record breaks every link after it.
+// includes `prevHash`, so changing, removing, inserting or reordering any record breaks every link after it. So a key
+// inside a record is never renamed, since a renamed key would no longer verify (the actor kept `role` when roles became
+// tiers).
 
 // The `prevHash` of the first record a sandbox ever writes.
 export const GENESIS_HASH = "0".repeat(64);

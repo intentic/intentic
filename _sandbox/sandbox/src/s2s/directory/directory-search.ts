@@ -9,7 +9,7 @@ import type { ContactRow, ContactsStore } from "../contacts/contacts-store.js";
 import type { S2sIdentity } from "../identity/s2s-identity.js";
 import type { DirectoryPlatform, PlatformOutcome } from "./directory-platform.js";
 
-// A SEARCH OF THE DIRECTORY (docs/architecture/messages.md, "Discovery"): the platform answers cards, and each is checked
+// A SEARCH OF THE DIRECTORY: the platform answers cards, and each is checked
 // here before anyone sees it, against the identity document its own address serves now, resolved as every address in
 // this layer is (its TXT record, the public-host rule, a verified document). A card that document contradicts (another
 // key, another sandbox, an address it does not stand for, a bad signature) is left out and counted; one whose address

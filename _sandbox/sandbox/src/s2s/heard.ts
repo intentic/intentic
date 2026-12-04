@@ -3,11 +3,11 @@ import type { S2sContactScope } from "@intentic/sandbox-contract/schemas/s2s";
 import { opt } from "../opt.js";
 import type { ContactRow } from "./contacts/contacts-store.js";
 
-// WHAT AUTOMATIONS HEAR (docs/architecture/messages.md, "Automations, and nothing else"): a message, a report, a contact
-// request or a task request, once stored, is handed on as an event of the core listener source `s2s` and nothing else; it
-// starts no agent by itself. The composition root dispatches each through the automations' listener door
-// (bootstrap/boot-schedulers.ts), since automations sit above this module. A report is heard once the issues inbox took
-// it (account-routing/messages/report-kind.ts), a task request once it is filed here (links/contacts/).
+// WHAT AUTOMATIONS HEAR: a message, a report, a contact request or a task request, once stored, is handed on as an
+// event of the core listener source `s2s` and nothing else; it starts no agent by itself. The composition root
+// dispatches each through the automations' listener door (bootstrap/boot-schedulers.ts), since automations sit above
+// this module. A report is heard once the issues inbox took it (account-routing/messages/report-kind.ts), a task
+// request once it is filed here (links/contacts/).
 
 // The listener provider every event here goes out under (automations/catalog.ts declares the source).
 export const S2S_LISTENER_PROVIDER = "s2s";

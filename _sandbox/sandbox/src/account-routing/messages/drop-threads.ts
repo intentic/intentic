@@ -5,12 +5,12 @@ import { type ReceivedDrop, ReceivedDropSchema } from "@intentic/sandbox-contrac
 import { type Filed, type LegacySender, type NewMessage, s2sThreadsDocument, type StoredFile, type ThreadsStore, type Where } from "../../s2s/messages/threads-store.js";
 import { defineStep } from "../../store/evolution/state-steps.js";
 
-/* A DROP AS A MESSAGE, received the old way (docs/architecture/account-routing.md, "A drop"; docs/architecture/messages.md,
- * "Across versions"): a sandbox whose build still drops through `POST /account/drop` has no key, so it is no contact. Its
- * drops are filed as messages all the same, into one thread per (sending sandbox, person) that names the sender itself
- * (threads-store.ts LegacySender), shown on the Messages tab to that person and to maintainers, as the drops were. A drop's
- * message id is derived from the drop's own id, so a retry of one drop, or moving it twice, files it once. Nothing goes
- * back over such a thread: an answer goes the old way, `sandboxes send`, as a drop.
+/* A DROP AS A MESSAGE, received the old way (drop.routes.ts): a sandbox whose build still drops through `POST
+ * /account/drop` has no key, so it is no contact. Its drops are filed as messages all the same, into one thread per
+ * (sending sandbox, person) that names the sender itself (threads-store.ts LegacySender), shown on the Messages tab to
+ * that person and to maintainers, as the drops were. A drop's message id is derived from the drop's own id, so a retry
+ * of one drop, or moving it twice, files it once. Nothing goes back over such a thread: an answer goes the old way,
+ * `sandboxes send`, as a drop.
  *
  * The drops that waited in `account-inbox/` when this build came are moved into those threads once, at boot
  * (dropsIntoThreadsStep): their manifests become messages, their files move under `s2s-files/` as they are, and the

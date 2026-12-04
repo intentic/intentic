@@ -10,20 +10,22 @@
 // a retirement the far end's floor has reached. This half runs everywhere, worktrees included. The tag is read from
 // the checkout, or, in a shallow clone that has none (CI's preflight), the newest one origin lists is fetched alone.
 // INTENTIC_RELEASE_REF names another ref to compare with.
-import { spawnSync } from "node:child_process";
+//
+// Only these surfaces carry a promise across releases, with the extension API and UI kit (surface-guard.test.ts), the
+// platform's ingress routes and stored data; every other @intentic package changes its API without a shim. A key
+// renamed on the wire is sent and accepted under both names for at least one release, and a far end with no floor
+// changes only compatibly: the old shape kept beside the new, a field made optional rather than removed.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { shrunkSurfaces } from "../constants/src/contract-shrink.mjs";
-import { compareReleases, peerFloors } from "./lib/peer-floors.mjs";
+import { lastRelease, RELEASE_REF_ENV } from "./lib/last-release.mjs";
+import { peerFloors } from "./lib/peer-floors.mjs";
 import { doorEntries, LAGGING_DOORS, uncoveredShrinks } from "./lib/release-doors.mjs";
 import { cannotMeasure, finish } from "./lib/report.mjs";
 import { git, root } from "./lib/repo.mjs";
 
 const LOCK_FILE = "_shared/sandbox-contract/contract.lock.json";
 const RAW_JSON_ROUTES = "_shared/sandbox-contract/src/protocol/raw/raw-json-routes.ts";
-const RELEASE_TAG = /^v(\d+\.\d+\.\d+)$/u;
-const RELEASE_REF_ENV = "INTENTIC_RELEASE_REF";
-const NETWORK_MS = 30_000;
 
 const gitDir = git("rev-parse", "--absolute-git-dir")?.trim();
 const gitCommonDir = git("rev-parse", "--path-format=absolute", "--git-common-dir")?.trim();
@@ -58,47 +60,7 @@ if (!conversation && existsSync(join(root, LOCK_FILE))) {
     }
 }
 
-/* THE LAST RELEASE. */
-
-// A network git call with a deadline and no credential prompt; undefined when it fails or runs out.
-const remoteGit = (...args) => {
-    const result = spawnSync("git", args, {
-        cwd: root,
-        encoding: "utf8",
-        timeout: NETWORK_MS,
-        env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
-    });
-    return result.status === 0 ? result.stdout : undefined;
-};
-
-const newestTag = (names) =>
-    names
-        .filter((name) => RELEASE_TAG.test(name))
-        .toSorted((a, b) => compareReleases(RELEASE_TAG.exec(b)[1], RELEASE_TAG.exec(a)[1]))[0];
-
-const present = (ref) => git("rev-parse", "--verify", "--quiet", `${ref}^{commit}`) !== undefined;
-
-// The ref to compare with, or undefined when none can be had. A full history answers with the newest release this
-// commit descends from (a branch cut before a release is not judged against what that release added). A shallow one
-// cannot tell descent, so it takes the newest release origin lists: main is always ahead of its last release.
-const lastRelease = () => {
-    const named = process.env[RELEASE_REF_ENV]?.trim();
-    if (named !== undefined && named !== "") {
-        return present(named) ? named : undefined;
-    }
-    if (git("rev-parse", "--is-shallow-repository")?.trim() !== "true") {
-        const described = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*.[0-9]*.[0-9]*", "HEAD")?.trim();
-        if (described !== undefined && RELEASE_TAG.test(described)) {
-            return described;
-        }
-    }
-    const listed = remoteGit("ls-remote", "--tags", "--refs", "origin", "v*");
-    const remote = newestTag((listed ?? "").split("\n").map((line) => line.split("refs/tags/")[1]?.trim() ?? ""));
-    if (remote !== undefined && (present(remote) || remoteGit("fetch", "--no-tags", "--depth=1", "origin", `refs/tags/${remote}:refs/tags/${remote}`) !== undefined)) {
-        return remote;
-    }
-    return newestTag((git("tag", "--list", "v*") ?? "").split("\n").map((name) => name.trim()));
-};
+/* THE LAST RELEASE (lib/last-release.mjs). */
 
 const laggingShrinks = [];
 let releaseNote;

@@ -15,7 +15,7 @@ import type { DirectoryPlatform } from "./directory-platform.js";
 import type { JsonFile } from "../../store/json-file.js";
 import { type ListingFile, openListingFile } from "./listing-store.js";
 
-// THIS SANDBOX'S LISTING (docs/architecture/messages.md, "Discovery"): off by default and a person's choice. While it is
+// THIS SANDBOX'S LISTING: off by default and a person's choice. While it is
 // on, the daemon keeps a card signed about itself (served at GET /s2s/card), signs it again whenever what it says or the
 // identity under it changes and before it lapses, and announces it to the platform's directory after every new card and
 // at least daily. Turned off, the card stops being served at once and the directory is told to drop it, retried until it

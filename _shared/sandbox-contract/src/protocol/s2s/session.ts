@@ -9,10 +9,11 @@ import { canonicalBytes, equalBytes, fromBase64Url, fromUtf8, toBase64Url, utf8 
 import { fingerprintOf, type RandomBytes, type S2sKeySet, type S2sKeySetV2, suiteKeysOf } from "./keys.js";
 import { s2sSign, s2sVerify } from "./sign.js";
 
-// CALL SESSIONS (docs/architecture/messages.md, "Calls"): records and operating are request and response, so one hybrid
-// key agreement, signed by the caller, opens a session whose key then seals every call and answer for an hour. A call
-// costs a symmetric seal, never a signature, and carries a fresh nonce and a timestamp the callee holds to its replay
-// window, so a call replayed or held back is refused.
+// CALL SESSIONS: records and operating are request and response, so one hybrid key agreement, signed by the caller,
+// opens a session whose key then seals every call and answer for an hour. A call costs a symmetric seal, never a
+// signature, and carries a fresh nonce and a timestamp the callee holds to its replay window, so a call replayed or
+// held back is refused. Calls share messages' identity, contacts and admission, not their transport: a `read_file` put
+// through an inbox would be stored and retried when it must be answered now.
 //
 // Under s2s/2 (2026-12-01) the agreement is hkem/1's to the callee's hkem key, its context the canonical request without
 // `enc` and `sig` (hkem/1's salt binds `enc` itself), its info "intentic-s2s/2 session", and the request is signed with

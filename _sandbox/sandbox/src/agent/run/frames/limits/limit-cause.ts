@@ -27,7 +27,7 @@ import { withClause } from "../frame-clause.js";
      an instant to ask again the provider named past the retry horizon (a Retry-After, the Claude CLI's delay on a
      native turn);
    and otherwise it is a throttle, a word nobody foresaw included: it falls back to the outage's course, which passes,
-   never to a refusal that stands (docs/architecture/conventions.md, "Reading another program's output").
+   never to a refusal that stands.
 
    A runtime decides where its evidence is (error-frames.ts for the Claude CLI and every loop's words, codex-agent.ts,
    opencode-failures.ts, cursor-failures.ts and cursor-agent.ts, muse-stream.ts, claude-code-stream.ts's retries,

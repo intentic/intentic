@@ -8,7 +8,7 @@ import type { S2sOutbox } from "../../s2s/messages/outbox.js";
 import type { ContactTasksStore } from "./contact-tasks-store.js";
 import { CONTACT_ROUTE_PREFIX } from "./taking.js";
 
-/* A CONTACT'S TASK STATUS, PUSHED (2026-11-27, docs/architecture/messages.md "Tasks"): where a link's asker long-polled
+/* A CONTACT'S TASK STATUS, PUSHED (2026-11-27): where a link's asker long-polled
  * (`GET /link/conversations/{id}?after=&wait=`), a contact is sent `task.update` (the `LinkTaskStatus`) whenever its
  * task's version moves, so neither side holds a request open and a hosted asker sleeps through a long task.
  * - Heard off the nudge a held link read waits on (links/link-task-status-wait.ts): every stored move, a run parking on a

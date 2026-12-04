@@ -1017,7 +1017,7 @@ flowchart LR
   acts on one without the pointer, `input` clicks one by its ref (`element`), and `screenshot` with `marks` numbers the
   window's controls on the image with a legend of those refs, all through cua-driver over AT-SPI; where the desktop
   has no reader they say so, and coordinates still work. The owner watches and drives it at `GET /system/desktop-view` (video and XTEST, as the browser view, or
-  castd's media socket for a viewer that asks with `media=1`, docs/architecture/sandbox.md's media plane);
+  castd's media socket for a viewer that asks with `media=1`);
   driving it holds it, and the agent's input is refused until they hand it back or stop for 20 s. `GET /system/desktop`
   says whether it is up and how many windows are open on it, counted off openbox's client list by one `xprop -spy` and
   pushed as the `desktop` runtime domain: the editor tiles it while a window is open, and says an empty desktop is empty
@@ -1106,8 +1106,7 @@ flowchart LR
   with the owner and job its process scan knew, writes it to `/history/logs/memory-kills.jsonl` beside the kills of netd's
   memory guard, and tells the conversation whose process it was (`agent/tools/jobs/memory-kills.ts`). A turn memory
   killed comes back by `memoryKillPolicy`, one conversation at a time once memory has stayed free, and never by itself
-  for the conversation whose process it was (`agent/run/turn/holds/memory-kill.ts`). [When memory runs
-  out](../../docs/architecture/sandbox.md) has the bounds, the guard's rules and the reasons.
+  for the conversation whose process it was (`agent/run/turn/holds/memory-kill.ts`).
 - A heavy program (a build, a test run, a typecheck) is recognised by what it is as it starts, not by the words of
   the line that started it: the daemon hands every agent command the table (`workload/heavy-commands.ts`,
   the shared rules in `@intentic/constants/heavy-rules`), and the program queues itself through `bin/queue-run`.
@@ -1238,7 +1237,9 @@ flowchart LR
   one that does not say whether it travels, as literals.
   `store/shapes/write-state-shapes.ts --freeze` (which the fixers run next, when the change reached a daemon or
   contract source) reads it and records each document's shape in `store/generated/state-shapes.json` by the release
-  that first shipped it. These writers run in the background after landing. Staging landed work and committing wait
+  that first shipped it, and in `store/generated/state-defaults.json` what each top-level key reads as in a file that
+  never wrote it (`store/shapes/default-releases.ts`): `store/released-defaults.test.ts` fails on a default that moved
+  from its newest released value with no `pinDefault` keeping the old one. These writers run in the background after landing. Staging landed work and committing wait
   for them before taking the repository lock, so generated outputs join the source changes in the same commit.
   While they run or wait, `GET /git/changes` names the repository in `deriving`, and their start and end go out on the
   `landings` push, so the Changes panel says what a Stage or Commit is waiting on, and the read after the end lists what
@@ -1807,7 +1808,7 @@ for cards recovered from the run log.
 
 Cold Claude Code follow-ups can resume a trimmed session copy under the `coldTrim` experiment; both eligible arms
 are measured on opening prompt size and failed calls. The cache clock includes keep-warm refreshes, and after a
-daemon restart it is read back off the session file and the usage ledger; unknown clocks leave sessions whole. [The cache and hand-off rules](../../docs/architecture/sandbox.md) describe the boundaries.
+daemon restart it is read back off the session file and the usage ledger; unknown clocks leave sessions whole.
 
 New conversation checkouts reserve room on the history filesystem before any repository is written. The free-space
 floor is 2% of that volume, clamped to 5–20 GiB; the estimated checkout must leave that floor free. Free space is what

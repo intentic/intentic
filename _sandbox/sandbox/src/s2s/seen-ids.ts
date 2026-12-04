@@ -3,10 +3,10 @@ import { z } from "zod";
 import { defineDocument } from "../store/evolution/documents.js";
 import type { S2sDb } from "./store/s2s-db.js";
 
-// THE ENVELOPE IDS ALREADY TAKEN (docs/architecture/messages.md, "Receiving", step 2): a retry of an envelope this sandbox
-// already stored answers 200 and changes nothing. Each id is remembered 30 days, far past the day an envelope's `sentAt`
-// may be behind (admission refuses an older one as a replay), so no id is forgotten while it could still be taken. A row
-// each in s2s.db (store/s2s-db.ts), keyed by the id, so taking one costs one insert and asking costs one lookup.
+// THE ENVELOPE IDS ALREADY TAKEN: a retry of an envelope this sandbox already stored answers 200 and changes nothing.
+// Each id is remembered 30 days, far past the day an envelope's `sentAt` may be behind (admission refuses an older one
+// as a replay), so no id is forgotten while it could still be taken. A row each in s2s.db (store/s2s-db.ts), keyed by
+// the id, so taking one costs one insert and asking costs one lookup.
 
 // The ledger builds before s2s.db kept, one line per id: read only by the step that moves it into the database
 // (store/s2s-import.ts).

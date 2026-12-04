@@ -8,7 +8,7 @@ import { acceptContact, addContact, type ContactRefusal, isContactRefusal } from
 import type { ContactRow } from "../../s2s/contacts/contacts-store.js";
 import type { Answered, AskContext, Met, NeedKindHandler, Resolved } from "../need-kinds.js";
 
-// Another sandbox added or accepted as a contact (docs/architecture/messages.md, "Contacts"): an agent never makes or
+// Another sandbox added or accepted as a contact: an agent never makes or
 // accepts one itself, so `messages contacts add|accept` raises this card and a person's press carries it out, the
 // handshake's request or the accept, under the grants the card shows. One exception, the owner's to make: with
 // `contacts.agentMayAccept` on, an automation's turn accepts a waiting request itself when it gives messages only.

@@ -2,7 +2,8 @@
 // Flaky test cases leave the gate's verdict for a while, in CI only. Between 2026-10-23 and 11-05, 134 of 222 main
 // pipelines failed and 136 of the 255 distinct failing tests failed in exactly one run: a test that fails once and then
 // passes with nothing changed says the box was busy, not that the code broke. Six runner processes share one box
-// (docs/ops/ci-runner.md).
+// (docs/ops/ci-runner.md). The list is a holding pen, not a fix: a passing retry, a low failure count or an overloaded
+// runner never justifies deleting a test, skipping it, widening its matcher or raising its retries.
 //
 // A test case is LISTED when, in a gate job (verify.yml):
 //   - it failed and then passed when re-run alone (flakes.mjs's re-run, the one `pnpm verify` uses by hand), or

@@ -35,7 +35,7 @@ sequenceDiagram
     D-->>E: events, diff, proof
 ```
 
-The turn runs detached from the browser, so closing the tab does not stop it. Nothing checks the turn when it ends or after it lands. Landing writes the agent's changes into the main tree as uncommitted changes, the owner's commit is the review, and CI checks what the owner pushes. [sandbox.md](sandbox.md) has the details.
+The turn runs detached from the browser, so closing the tab does not stop it. A repository's own `turn` checks run once as the turn is about to stop and are said back to the model, which may fix what they find; they refuse nothing, and nothing checks the work after it lands. Landing writes the agent's changes into the main tree as uncommitted changes, the owner's commit is the review, and CI checks what the owner pushes.
 
 ## Where each part runs
 

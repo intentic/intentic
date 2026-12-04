@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// No new handler that throws the error away: `.catch(() => undefined)`, an empty `catch {}`, a `catch` that only returns
-// a literal. Each turns every failure (EACCES, a timeout, a bug's TypeError) into the same quiet "absent", so the one it
-// was written for and the ones nobody foresaw read alike. Narrow instead (`undefinedIfMissing` from @intentic/base/errors,
-// a status check) or log what failed. A discard that is right says why: `// allow(silent-catch): <reason>` in it, on its
-// line, or in the comment above it (lib/allow.mjs).
+// No new handler that throws the error away: `.catch(() => undefined)`, an empty `catch {}`, a `catch` that only
+// returns a literal. Each turns every failure (EACCES, a timeout, a bug's TypeError) into the same quiet "absent", so
+// the one it was written for and the ones nobody foresaw read alike. Narrow instead (`undefinedIfMissing` from
+// @intentic/base/errors, a status check) or log what failed. A read that failed is never written back as a default, and
+// a guard fails closed. A discard that is right says why: `// allow(silent-catch): <reason>` in it, on its line, or in
+// the comment above it (lib/allow.mjs).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { allowedAt, pragmaReason } from "./lib/allow.mjs";

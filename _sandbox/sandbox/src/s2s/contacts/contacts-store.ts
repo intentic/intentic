@@ -15,7 +15,7 @@ import { z } from "zod";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
 
-// THE CONTACTS (docs/architecture/messages.md, "Contacts"): every other sandbox this one knows, each pinned to the key
+// THE CONTACTS: every other sandbox this one knows, each pinned to the key
 // its last verified document showed. A row keeps that whole document (the pinned key, its recovery fingerprint, its host
 // and domains), the scope, the state, what this sandbox grants it and what it said it grants back, notices, and how it
 // was made. Wake secrets are not here: they live in the auth root (s2s-secrets.ts). On the history volume, out of every

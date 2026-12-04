@@ -439,10 +439,10 @@ export const extensionJobsUrl = (): string => rawRouteUrl("POST /extension/jobs"
 export const extensionJobUrl = (id: string): string => rawRouteUrl("POST /extension/jobs/{id}", { id });
 export const extensionActivityUrl = (): string => rawRouteUrl("POST /extension/activity");
 
-/* (2026-11-28) THIS SANDBOX'S IDENTITY, as an extension's own code meets it (`api.identity` in @intentic/extension-api,
- * docs/architecture/messages.md "Identity"). GET /extension/identity answers the sandbox's public identity document, as
- * GET /s2s/identity serves it to anyone; every extension token reaches it undeclared. POST /extension/identity/sign has
- * the daemon sign a record as this sandbox, refused (403) unless the manifest declares `sign` in `permissions.identity`:
+/* (2026-11-28) THIS SANDBOX'S IDENTITY, as an extension's own code meets it (`api.identity` in
+ * @intentic/extension-api). GET /extension/identity answers the sandbox's public identity document, as GET
+ * /s2s/identity serves it to anyone; every extension token reaches it undeclared. POST /extension/identity/sign has the
+ * daemon sign a record as this sandbox, refused (403) unless the manifest declares `sign` in `permissions.identity`:
  * the extension never holds the key. The signature is hybrid (hsig/1 since s2s/2, 2026-12-01), over the payload's
  * canonical JSON, under the domain `ext:<publisher.name>/<purpose>` (protocol/s2s/extension-sign.ts), so anyone holding
  * the document verifies it with `verifyExtensionPayload` and no extension's signature verifies as one of the core's. */

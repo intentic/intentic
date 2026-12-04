@@ -5,6 +5,7 @@
 # A new generator's output joins this list, and its writer joins fixers.mjs's DERIVED table.
 /_shared/sandbox-contract/contract.lock.json merge=derived
 /_sandbox/sandbox/src/store/generated/state-shapes.json merge=derived
+/_sandbox/sandbox/src/store/generated/state-defaults.json merge=derived
 /_sandbox/sandbox/src/bootstrap/state-registry.ts merge=derived
 /_sandbox/sandbox/src/bootstrap/slices/slice-registry.ts merge=derived
 /_sandbox/sandbox/src/app-raw-routes.ts merge=derived

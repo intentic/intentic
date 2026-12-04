@@ -131,7 +131,8 @@ export const DERIVED = [
         wants: under(DAEMON_SOURCES, CONTRACT_SOURCES),
         cwd: "_sandbox/sandbox",
         argv: [...FROM_SOURCE, "src/store/shapes/write-state-shapes.ts", "--freeze"],
-        writes: ["_sandbox/sandbox/src/store/generated/state-shapes.json"],
+        // The shapes and, beside them, the defaults each document's keys read as (store/shapes/default-releases.ts).
+        writes: ["_sandbox/sandbox/src/store/generated/state-shapes.json", "_sandbox/sandbox/src/store/generated/state-defaults.json"],
     },
     // The import map's shims re-export what the host hands an extension bundle, read off the kit's names.mjs and the
     // API's and manifest's own exports. Written by hand until 2026-10-20, and the kit gained `Await`, `Section`,

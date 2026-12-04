@@ -4,7 +4,7 @@ import { DEMO_SANDBOX } from "../../platform";
 import { DEMO_DAEMON_ORIGIN } from "../../transport";
 import { LAPTOP_SANDBOX } from "../../world/sandboxRegistry";
 
-// What each sandbox of the demo's world is to another one (docs/architecture/messages.md): its signed document, the own
+// What each sandbox of the demo's world is to another one: its signed document, the own
 // domains it claimed, its recovery key and how many earlier keys it keeps. Nothing here is real cryptography; the keys,
 // fingerprints and signatures only have the shapes the contract parses, made from a seed so they stay the same across a
 // reload. Every document is an s2s/1 one (`v: 1`), which the contract still reads beside s2s/2's. This sandbox claims one

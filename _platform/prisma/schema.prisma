@@ -198,10 +198,9 @@ model Verification {
 }
 
 // ---------------------------------------------------------------------------
-// Platform domain. The strict, sandbox-centric model (AGENTS.md): the ONLY
-// operational state the platform owns is the user's connection to the sandbox
-// they work from. Everything else — Claude/git credentials and the workspace's
-// repos — lives in the sandbox; the platform proxies to it over the connection below.
+// Platform domain. The strict, sandbox-centric model: the ONLY operational state the platform owns is the user's
+// connection to the sandbox they work from. Everything else — Claude/git credentials and the workspace's repos — lives
+// in the sandbox; the platform proxies to it over the connection below.
 // ---------------------------------------------------------------------------
 
 // A sandbox a user works from. A user can own several. `token` is both the deterministic tunnel-hostname seed
@@ -1133,7 +1132,7 @@ model ProjectClaim {
     @@map("project_claim")
 }
 
-// (2026-12-01) A sandbox's card in the platform's directory (api directory/, docs/architecture/messages.md "Discovery"):
+// (2026-12-01) A sandbox's card in the platform's directory (api directory/):
 // the signed card it announced, kept as it came, checked against the identity document it sent with it. The platform
 // never writes or alters a card, and every reader checks it again at the card's own address; it may hide one, which keeps
 // the row and shows it to nobody, and a re-announce keeps the hiding. The columns beside `card` are copied out of it for

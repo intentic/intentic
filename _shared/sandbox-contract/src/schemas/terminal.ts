@@ -412,7 +412,7 @@ export const SubagentSessionSchema = z.object({
                 .string()
                 .optional()
                 .describe(
-                    "Handed to a contact (messages.md, Tasks), not over a link card: the contact's id here. A task waiting for its owner is allowed on this sandbox's contact over there, on its Messages tab; `conversationId` is empty until the far side says which conversation it opened.",
+                    "Handed to a contact, not over a link card: the contact's id here. A task waiting for its owner is allowed on this sandbox's contact over there, on its Messages tab; `conversationId` is empty until the far side says which conversation it opened.",
                 ),
         })
         .optional()

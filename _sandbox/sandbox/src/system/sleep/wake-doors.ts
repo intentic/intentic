@@ -13,9 +13,8 @@ import type { AutomationRecord } from "../../automations/automations-store.js";
  * - an extension's public route declaring `wakes: true`, while an enabled automation listens on the provider that
  *   extension's listener owns (the one the path names, for an automation's route): `/door/<id>/<path>`, the wake secret
  *   minted for that path the secret (door-tokens.ts `wake`), the one `api.sleep.wakeUrl` hands out.
- * - the sandbox-to-sandbox inbox, while a contact holds this sandbox's one inbound wake secret (docs/architecture/
- *   messages.md, "Waking"): `/s2s/inbox`, that secret (`?wake=`) its secret. One door for every contact, since the edge
- *   takes at most WAKE_DOORS_MAX.
+ * - the sandbox-to-sandbox inbox, while a contact holds this sandbox's one inbound wake secret: `/s2s/inbox`, that
+ *   secret (`?wake=`) its secret. One door for every contact, since the edge takes at most WAKE_DOORS_MAX.
  * The list is rebuilt at every sleep, so a door goes with the automation that opened it; the composition root reads
  * the sources (bootstrap/platform-presence.ts `wakeDoorsFor`). */
 

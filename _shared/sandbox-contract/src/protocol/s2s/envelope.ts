@@ -16,7 +16,7 @@ import { canonicalBytes, fromBase64Url, fromUtf8, toBase64Url, utf8 } from "./ca
 import { fingerprintOf, type RandomBytes, type S2sKeySet, type S2sKeySetV2, suiteKeysOf } from "./keys.js";
 import { s2sSign, s2sVerify } from "./sign.js";
 
-// THE ENVELOPE (docs/architecture/messages.md, "Messages"): a payload sealed to the receiver's key set and signed by the
+// THE ENVELOPE: a payload sealed to the receiver's key set and signed by the
 // sender's. Under s2s/2 (2026-12-01) the body is the payload's JSON under AES-256-GCM, its key hkem/1's
 // (protocol/crypto/hkem.ts) to the receiver's hkem key with the canonical header as its context and
 // "intentic-s2s/2 envelope" as its info, so the key is bound to both encapsulations, the receiver's keys and the header;

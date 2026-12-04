@@ -7,8 +7,8 @@ is the only place most of these can be entered; the automation
 
 Keep this file and the listing in step: a claim that lives only in the dashboard is one nobody reviews.
 
-[docs/ops/microsoft-store.md](../../docs/ops/microsoft-store.md) is how the account, the app and the API
-credentials are set up. This file is what goes in the form once they exist.
+The header of [`publish-msstore.mjs`](../../_tools/scripts/release/publish-msstore.mjs) is how the account, the app and
+the API credentials are set up. This file is what goes in the form once they exist.
 
 ---
 

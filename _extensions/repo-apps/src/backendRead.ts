@@ -8,8 +8,8 @@ import { z } from "zod";
 // or 503 when it runs no backend at all), but still serves the same read at its own route, which that daemon's copy of
 // this manifest grants. So a read the backend did not answer is asked there once. Against a daemon that has the backend,
 // its own manifest no longer grants the old route, the host refuses the call before anything is sent, and the backend's
-// answer is the one said. Not yet tagged as a daemon fallback (docs/architecture/conventions.md, "Version skew"): the
-// first release carrying the backend is not cut yet, and the tag names it.
+// answer is the one said. Not yet tagged as a daemon fallback: the first release carrying the backend is not cut yet,
+// and the tag names it.
 
 // The statuses with which a daemon without this backend answers its namespace.
 const NO_BACKEND = new Set([404, 503]);

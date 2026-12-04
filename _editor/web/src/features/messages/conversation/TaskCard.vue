@@ -9,11 +9,10 @@ import { here, page } from "../../../lib/routes/links";
 import { taskName } from "../../../models/messages/messagesView";
 import { taskKey, useTaskDecision } from "../../../models/messages/useTaskDecision";
 
-// A TASK THE CONTACT HANDED THIS SANDBOX, standing in its conversation at the moment it was asked (docs/architecture/
-// messages.md, "Tasks"): what it is called, how it stands, and the conversation it opened here. One waiting for the owner
-// shows its words as the asker wrote them (plain text, cut by the daemon), since that is what Allow lets run, and asks
-// right here: Allow starts it now, Decline ends it with nothing of it run. Both are a maintainer's, as the daemon floors
-// them; anyone else reads who answers it.
+// A TASK THE CONTACT HANDED THIS SANDBOX, standing in its conversation at the moment it was asked: what it is called,
+// how it stands, and the conversation it opened here. One waiting for the owner shows its words as the asker wrote them
+// (plain text, cut by the daemon), since that is what Allow lets run, and asks right here: Allow starts it now, Decline
+// ends it with nothing of it run. Both are a maintainer's, as the daemon floors them; anyone else reads who answers it.
 
 const props = defineProps<{ task: S2sContactTask; manages: boolean }>();
 

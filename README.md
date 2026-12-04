@@ -188,7 +188,7 @@ It is a working product, and it is new. Start with low-risk work and review the 
 
 Questions go to [Discord](https://discord.gg/3veuzYp32T), bugs to [Issues](https://github.com/intentic/intentic/issues). A star helps other developers find the project.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers setup, builds and checks, and [ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts connect. Coding agents working in this repository start at [AGENTS.md](AGENTS.md).
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts connect. Coding agents working in this repository start at [AGENTS.md](AGENTS.md).
 
 | Area | What lives there |
 | --- | --- |
