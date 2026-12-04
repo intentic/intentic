@@ -211,7 +211,7 @@
 
     /* NO DRAWN EDGES ON THE FRAME. The rail, the file tree and the side panel are set apart by their tone against the
        room; a rule along each one was a second, brighter edge saying the same thing. */
-    [data-skin="silver"] :is(.icon-rail, .os-bar, .side-panel, aside.bg-card) {
+    [data-skin="silver"] :is(.icon-rail, .icon-rail-page, .os-bar, .side-panel, aside.bg-card) {
         border-color: transparent;
     }
 

@@ -316,7 +316,7 @@ onUnmounted(() => stopTaking?.());
         <SkipToContent />
         <nav
             ref="railNav"
-            class="icon-rail flex flex-col items-center border-r border-line bg-card"
+            class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
             :data-rail="localRailUnrolled && !os ? `unrolled` : `folded`"
             style="grid-area: rail"
         >
@@ -369,7 +369,7 @@ onUnmounted(() => stopTaking?.());
             </template>
         </OsBar>
 
-        <main id="main-content" tabindex="-1" class="relative flex min-w-0 flex-col overflow-hidden" style="grid-area: workspace">
+        <main id="main-content" tabindex="-1" class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas" style="grid-area: workspace">
             <div class="min-h-0 flex-1 overflow-auto">
                 <!-- Keyed by the folder: one pointed at in this window's place gets a page of its own, not the last one's
                      search, selection and layout (folderSwitch.ts). -->

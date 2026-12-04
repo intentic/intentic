@@ -22,6 +22,23 @@
     --cluster-d: calc(var(--icon-rail-tile-size) * 0.4);
 }
 
+/* THE PAGE IS LAID INTO THE RAIL'S FRAME (2026-12-04, the owner): where the page meets the rail its corners are rounded,
+   and what shows in the two corners is the rail itself, not a gap of canvas. The rail reaches under the page by the
+   radius (its padding gives the width back, so the tiles stay centred where they were) and the page, painted and
+   positioned, covers all of it but the corners. The edge between them is the page's, so it follows the curve. A rail
+   in its own colour (a skin, the sandbox's tint) shows in the corners by itself, being the same element. The page is
+   the sandbox shell's middle (ShellDesktop.vue, LocalShell.vue), or the side panel while it fills the middle. */
+.icon-rail-frame {
+    margin-inline-end: calc(-1 * var(--icon-rail-round));
+    padding-inline-end: var(--icon-rail-round);
+}
+
+.icon-rail-page {
+    border-inline-start: 1px solid var(--color-line);
+    border-start-start-radius: var(--icon-rail-round);
+    border-end-start-radius: var(--icon-rail-round);
+}
+
 /* flex-shrink: 0 everywhere: with `height` (not min-height) tiles would otherwise compress instead of scrolling. */
 .icon-rail > *,
 .icon-rail-tile,

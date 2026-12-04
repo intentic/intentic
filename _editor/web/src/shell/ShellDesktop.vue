@@ -315,7 +315,7 @@ useGettingStarted();
              folded, the template below: one sandbox's sections, the others in the cluster under its switcher. -->
         <nav
             ref="railNav"
-            class="icon-rail flex flex-col items-center border-r border-line bg-card"
+            class="icon-rail icon-rail-frame flex flex-col items-center bg-card"
             :data-rail="masterRail && !os ? `unrolled` : `folded`"
             style="grid-area: rail"
         >
@@ -475,7 +475,7 @@ useGettingStarted();
         <main
             :id="!onHome && besideFills ? undefined : `main-content`"
             tabindex="-1"
-            class="relative flex min-w-0 flex-col overflow-hidden"
+            class="icon-rail-page relative flex min-w-0 flex-col overflow-hidden bg-canvas"
             :class="{ invisible: !onHome && besideFills }"
             :inert="!onHome && besideFills ? true : undefined"
             style="grid-area: workspace"
