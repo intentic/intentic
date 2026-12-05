@@ -1,24 +1,25 @@
 import { randomInt } from "node:crypto";
 import {
     checkRecord,
-    type EntryChoice,
-    formatRef,
+    formatReference,
     type NetworkRecord,
-    parseRef,
-    type Ref,
+    parseReference,
+    type Reference,
     recordKey,
     RefFieldSchema,
-    refField,
-    refOf,
+    referenceField,
+    referenceOf,
     SCHEMA_ORG,
     SELF,
     targetRkey,
     timeRkey,
 } from "@intentic/network-protocol";
 import { z } from "zod";
+import type { EnvelopeChoice } from "./writer.js";
 
 /* THE RECORDS THIS NODE WRITES, built to their profiles (records.ts in the protocol), and the keys they live at: a like,
-   a share or a follow at the key its target derives, a comment at a time id, the catalog at `DataCatalog/self`. */
+   a share or a follow at the key its target derives, a comment at a time id, the catalog at `DataCatalog/self`. Each
+   names what it is about by an intentic-network/3 reference (refs.ts): an author by its author id, a record by key. */
 
 export const REACTIONS = [`like`, `share`, `follow`] as const;
 export type Reaction = (typeof REACTIONS)[number];
@@ -27,35 +28,35 @@ const TYPE_OF = { like: `LikeAction`, share: `ShareAction`, follow: `FollowActio
 export const CATALOG_KEY = recordKey(`DataCatalog`, SELF);
 
 // A reference from its URI, or why it is none this protocol reads.
-export const refFrom = (uri: string): Ref => {
-    const ref = parseRef(uri.trim());
-    if (ref === undefined) {
-        throw new Error(`"${uri.slice(0, 120)}" is no reference this network reads: inp://<address>/<seq>/<leaf>, inp://<address>/<Type>/<rkey>, inp://<address>, at://, nostr: or https://`);
+export const refFrom = (uri: string): Reference => {
+    const ref = parseReference(uri.trim());
+    if (ref === undefined || ref.kind === `blob`) {
+        throw new Error(`"${uri.slice(0, 120)}" is no reference this network reads: inp://<author id>/<envelope id>, inp://<author id>/<Type>/<rkey>, inp://<author id>, at://, nostr: or https://`);
     }
     return ref;
 };
 
 // What a reaction names: the record itself for a like or a share, its author for a follow.
-export const reactionTarget = (reaction: Reaction, uri: string): Ref => {
+export const reactionTarget = (reaction: Reaction, uri: string): Reference => {
     const ref = refFrom(uri);
     if (reaction === `follow`) {
-        if (ref.kind === `author` || ref.kind === `entry` || ref.kind === `record`) {
-            return { kind: `author`, address: ref.address };
+        if (ref.kind === `author` || ref.kind === `envelope` || ref.kind === `record`) {
+            return { kind: `author`, author: ref.author };
         }
-        throw new Error(`a follow names an author of this network (inp://<address>)`);
+        throw new Error(`a follow names an author of this network (inp://<author id>)`);
     }
     if (ref.kind === `author`) {
-        throw new Error(`a ${reaction} names a record, not an author: inp://<address>/<seq>/<leaf>`);
+        throw new Error(`a ${reaction} names a record, not an author: inp://<author id>/<Type>/<rkey> or inp://<author id>/<envelope id>`);
     }
     return ref;
 };
 
-const reactionKey = (reaction: Reaction, target: Ref): string => recordKey(TYPE_OF[reaction], targetRkey(formatRef(target)));
+const reactionKey = (reaction: Reaction, target: Reference): string => recordKey(TYPE_OF[reaction], targetRkey(formatReference(target)));
 
-export const reactionChoice = (reaction: Reaction, target: Ref): EntryChoice => ({
+export const reactionChoice = (reaction: Reaction, target: Reference): EnvelopeChoice & { readonly record: NetworkRecord } => ({
     op: `put`,
     key: reactionKey(reaction, target),
-    record: { "@context": SCHEMA_ORG, "@type": TYPE_OF[reaction], object: refField(target) },
+    record: { "@context": SCHEMA_ORG, "@type": TYPE_OF[reaction], object: referenceField(target) },
 });
 
 // A comment as it is assembled: its thread and language only when known. A type alias, not an interface, so it reads as
@@ -64,25 +65,25 @@ type CommentDraft = {
     readonly "@context": typeof SCHEMA_ORG;
     readonly "@type": `Comment`;
     readonly text: string;
-    readonly parentItem: ReturnType<typeof refField>;
+    readonly parentItem: ReturnType<typeof referenceField>;
     readonly datePublished: string;
-    isPartOf?: ReturnType<typeof refField>;
+    isPartOf?: ReturnType<typeof referenceField>;
     inLanguage?: string;
 };
 
 export interface CommentInput {
     readonly text: string;
-    readonly parent: Ref;
+    readonly parent: Reference;
     // The thread's first record, when the parent is itself a comment in one.
-    readonly thread?: Ref | undefined;
+    readonly thread?: Reference | undefined;
     readonly inLanguage?: string | undefined;
     readonly now: number;
 }
 
-export const commentChoice = (input: CommentInput): EntryChoice => {
-    const record: CommentDraft = { "@context": SCHEMA_ORG, "@type": `Comment`, text: input.text, parentItem: refField(input.parent), datePublished: new Date(input.now).toISOString() };
+export const commentChoice = (input: CommentInput): EnvelopeChoice => {
+    const record: CommentDraft = { "@context": SCHEMA_ORG, "@type": `Comment`, text: input.text, parentItem: referenceField(input.parent), datePublished: new Date(input.now).toISOString() };
     if (input.thread !== undefined) {
-        record.isPartOf = refField(input.thread);
+        record.isPartOf = referenceField(input.thread);
     }
     if (input.inLanguage !== undefined) {
         record.inLanguage = input.inLanguage;
@@ -90,7 +91,7 @@ export const commentChoice = (input: CommentInput): EntryChoice => {
     return { op: `put`, key: recordKey(`Comment`, timeRkey(input.now, randomInt(1024))), record };
 };
 
-export const postChoice = (text: string, now: number): EntryChoice => ({
+export const postChoice = (text: string, now: number): EnvelopeChoice => ({
     op: `put`,
     key: recordKey(`SocialMediaPosting`, timeRkey(now, randomInt(1024))),
     record: { "@context": SCHEMA_ORG, "@type": `SocialMediaPosting`, text, datePublished: new Date(now).toISOString() },
@@ -130,7 +131,7 @@ const isHttps = (value: string): boolean => URL.canParse(value) && new URL(value
 // A publication as a record of its profile, at a time id: a post keeps its words as `text`, an article or a blog post
 // takes a headline (its first line when none was given) and its words as `articleBody`. A record its profile refuses is
 // refused here, before anyone is asked to approve it.
-export const publicationChoice = (input: Publication, now: number): EntryChoice => {
+export const publicationChoice = (input: Publication, now: number): EnvelopeChoice & { readonly record: NetworkRecord } => {
     const record: PublicationDraft = { "@context": SCHEMA_ORG, "@type": input.type, datePublished: new Date(now).toISOString() };
     if (input.type === `SocialMediaPosting`) {
         record.text = input.text;
@@ -163,8 +164,8 @@ export const headlineOf = (record: NetworkRecord | undefined): string | undefine
     if (named.success) {
         return openingOf(`headline` in named.data ? named.data.headline : `text` in named.data ? named.data.text : named.data.name, 160);
     }
-    const object = refOf(RefFieldSchema.safeParse(record?.[`object`]).data);
-    return object === undefined ? undefined : formatRef(object);
+    const object = referenceOf(RefFieldSchema.safeParse(record?.[`object`]).data);
+    return object === undefined ? undefined : formatReference(object);
 };
 
 const words = (text: string): string[] =>
@@ -190,5 +191,5 @@ export const catalogRecord = (types: readonly string[], keywords: string, langua
 const DatasetSchema = z.array(z.looseObject({ name: z.string() }));
 export const catalogTypes = (record: NetworkRecord | undefined): string[] => (DatasetSchema.safeParse(record?.[`dataset`]).data ?? []).map((each) => each.name).toSorted();
 
-// The URI of one of this log's entries: what another author's record references it by.
-export const entryUri = (address: string, seq: number, leaf: string): string => formatRef({ kind: `entry`, address, seq, leaf });
+// The URI of one of an author's records by key: what a feed item, a like or a comment names it by, whatever its version.
+export const recordUri = (author: string, key: string): string => formatReference({ kind: `record`, author, key });

@@ -1,9 +1,10 @@
-import { BundleSchema, checkBundle } from "@intentic/network-protocol";
-import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
+import { BundleSchema, type CheckpointVerifier, checkBundle, checkEnvelope, EnvelopeSchema, fail, type KeyLog, SIGNING, type Verdict } from "@intentic/network-protocol";
+import { verifyExtensionPayload } from "@intentic/sandbox-contract/s2s";
+import { type SandboxIdentity, S2sSignatureSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
-import { verifierFor } from "../../node/authors.js";
 import { type ServedEntry, ServedEntrySchema, SignedEntrySchema } from "../../log/entry.js";
-import { verifyEntry } from "../../log/verify.js";
+import { keysFor, verifyEntry } from "../../log/verify.js";
+import { suiteVerify } from "../../node/suite-verify.js";
 import { atlasHash, AtlasEnvelopeSchema, contentCid, verifyAtlas } from "../bridges/atlas.js";
 import type { Proof, ProofCheck } from "../records.js";
 import { type AtprotoDeps, pendingPost, reverifyAtproto, type StoredItem, verifyAtprotoPost } from "./atproto.js";
@@ -13,9 +14,11 @@ import { fetchNostrProfile, type NostrProfile, profileBinding, type RelayQuery }
 /* CHECK AN ITEM AGAIN FROM WHAT IT KEPT: the source's own signed payload (`original`), by the scheme its proof names.
    A Nostr event's id and signature; an Atlas envelope's content hash and Falcon-1024 signature; an ATProto record's
    stored CAR against the account's DID document as it is now (a key rotated since fails, and says so); a followed
-   sandbox's signed log entry against the identity document pinned for it, and a followed intentic-network/2 author's
-   bundle (checkpoint, entry, inclusion proof) with the protocol's `checkBundle` against the identity pinned for it. An
-   https item has nothing to check. A Nostr
+   sandbox's signed log entry against the identity document pinned for it, an item read from an intentic-network/2 log
+   before it moved (its bundle: checkpoint, entry, inclusion proof) with the protocol's `checkBundle` against the identity
+   pinned for it, and an intentic-network/3 envelope with `checkEnvelope` against its author's key log as this node holds
+   it now (a key removed since voids what it signed above the counts it left with, and says so). An https item has
+   nothing to check. A Nostr
    key's binding is settled again by its profile's NIP-05 name when relays are handed in; what else is about the binding
    rather than the signature (a relay, a sandbox's address and trust level, a log's inclusion and witnesses, all checked
    when the item was read) is carried over from the proof it had. */
@@ -29,6 +32,8 @@ export interface ReverifyDeps {
     readonly atproto: AtprotoDeps;
     // The identity document pinned for a followed sandbox (peers/peer-store.ts), by the item's source id.
     readonly pinnedIdentity: (sourceId: string) => SandboxIdentity | undefined;
+    // An intentic-network/3 author's key log as this node holds it (node/key-logs.ts heldKeyLog); left out, none is held.
+    readonly keyLog?: ((author: string) => Verdict<KeyLog>) | undefined;
     // The relays a Nostr key's profile is read from (settings), to settle its NIP-05 binding; left out, it is carried.
     readonly nostr?: { readonly relays: readonly string[]; readonly query?: RelayQuery | undefined } | undefined;
     readonly now?: (() => number) | undefined;
@@ -99,6 +104,34 @@ const servedOf = (original: Json | undefined): ServedEntry | undefined => {
     return signed.success ? { seq: signed.data.entry.seq, signed: signed.data } : undefined;
 };
 
+// Whether the author whose identity is `document` signed an intentic-network/2 checkpoint.
+const verifierFor =
+    (document: SandboxIdentity): CheckpointVerifier =>
+    (checkpoint) => {
+        const keys = keysFor(document, checkpoint.fingerprint);
+        const sig = S2sSignatureSchema.safeParse(checkpoint.sig);
+        return keys !== undefined && sig.success && verifyExtensionPayload(SIGNING.extension, SIGNING.purpose, { body: checkpoint.body }, sig.data, keys);
+    };
+
+// An intentic-network/3 envelope: its signature by a device key the author's key log holds in force at its count.
+const envelopeProof = (item: ReverifyItem, deps: ReverifyDeps, now: number): Proof => {
+    const envelope = EnvelopeSchema.safeParse(item.original);
+    if (!envelope.success) {
+        return settled(item.proof, [], UNREADABLE, now);
+    }
+    const { author, signer } = envelope.data.head;
+    const log = deps.keyLog?.(author) ?? fail(`no key log of ${author} is held here`);
+    if (!log.ok) {
+        return settled(item.proof, [{ check: `key-log`, ok: false }], `the author's key log as this sandbox holds it does not verify: ${log.reason}`, now);
+    }
+    const verdict = checkEnvelope(envelope.data, log.value.state, suiteVerify);
+    const checks: ProofCheck[] = [
+        { check: `signature`, ok: verdict.ok, value: signer },
+        { check: `key-log`, ok: true, value: String(log.value.chain.length) },
+    ];
+    return settled({ ...item.proof, signer }, checks, verdict.ok ? undefined : verdict.reason, now);
+};
+
 // A v2 entry's bundle: the checkpoint's signature against the pinned keys, then the entry inside the tree it signed.
 const bundleProof = async (item: ReverifyItem, bundle: z.infer<typeof BundleSchema>, deps: ReverifyDeps, now: number): Promise<Proof> => {
     const identity = deps.pinnedIdentity(item.sourceId);
@@ -165,6 +198,8 @@ export const reverify = async (item: ReverifyItem, deps: ReverifyDeps): Promise<
             return atlasProof(item, now);
         case `intentic-log`:
             return logProof(item, deps, now);
+        case `intentic-envelope`:
+            return envelopeProof(item, deps, now);
         default:
             return { ...(await atprotoProof(item, deps)), checkedAt: now };
     }

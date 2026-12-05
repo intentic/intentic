@@ -101,11 +101,11 @@ export const docsBook: Book = {
                             // as working today, in the protocol only, or planned.
                             id: "network",
                             title: "The network",
-                            blurb: "Signed, sealable records of any kind, relating to anything",
+                            blurb: "Records your keys sign, of any kind, that anyone can hold and check",
                             meta: {
-                                title: "The intentic network: signed, sealed, open records · intentic docs",
+                                title: "The intentic network: keys, envelopes, shelters and registries · intentic docs",
                                 description:
-                                    "How intentic-network/2 works: each author's signed log, records of any schema.org type, open relations, sealed records only recipients can read, threads that gather at the author, and indexes that cannot invent. What runs today, and the roadmap.",
+                                    "How intentic-network/3 works: authors named by keys, envelopes each device signs, gaps that show, shelters, registries and guides. What runs today, and next.",
                                 datePublished: "2026-12-05",
                             },
                         },

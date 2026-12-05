@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/vue-query";
 import { host } from "./host";
-import { type AddSourceSchema, type DiscoverHitView, type PublishRequestSchema, routes, type Snapshot } from "./wire";
+import { type AddSourceSchema, type DiscoverHitView, type PublishRequestSchema, routes, type SheltersRequestSchema, type Snapshot } from "./wire";
 import type { z } from "zod";
 
 /* THE VIEWS' DATA: the backend's snapshot (sources, the curated feed, settings, whether the reader may change things),
@@ -15,7 +15,7 @@ const READING_MS = 3_000;
 const snapshotKey = () => host().sandbox.key(`network`, `snapshot`);
 
 // What a press sends: a source to add, one to read now, or a switch.
-type PressBody = z.input<typeof AddSourceSchema> | z.input<typeof PublishRequestSchema> | { readonly source?: string } | { readonly enabled: boolean };
+type PressBody = z.input<typeof AddSourceSchema> | z.input<typeof PublishRequestSchema> | z.input<typeof SheltersRequestSchema> | { readonly source?: string } | { readonly enabled: boolean };
 const send = <T>(path: string, method: `POST` | `DELETE`, body?: PressBody): Promise<T> =>
     host().backend.json<T>(path, { method, headers: { "content-type": `application/json` }, body: JSON.stringify(body ?? {}) });
 
@@ -42,9 +42,13 @@ export const useNetwork = () => {
     // A publication or a withdrawal goes to Approvals; the snapshot shows it waiting there.
     const afterFiling = (): Promise<void> => client.invalidateQueries({ queryKey: snapshotKey() });
     const publish = useMutation({ mutationFn: (input: z.input<typeof PublishRequestSchema>) => send<{ approval: string }>(routes.publish, `POST`, input), onSuccess: afterFiling });
-    // Taking back an entry of the v1 log (`withdraw`), or of the v2 log (`retract`).
+    // Taking back an entry of the v1 log by its position (`withdraw`), or an envelope of this author's by its envelope id
+    // (`retract`).
     const withdraw = useMutation({ mutationFn: (seq: number) => send<{ approval: string }>(`${routes.withdraw}/${seq}`, `POST`), onSuccess: afterFiling });
-    const retract = useMutation({ mutationFn: (seq: number) => send<{ approval: string }>(`${routes.retract}/${seq}`, `POST`), onSuccess: afterFiling });
+    const retract = useMutation({ mutationFn: (id: string) => send<{ approval: string }>(`${routes.retract}/${encodeURIComponent(id)}`, `POST`), onSuccess: afterFiling });
+    // This author's shelters, filed as its profile for a yes; the roles' work run now, as the Roles tab asks.
+    const shelters = useMutation({ mutationFn: (urls: readonly string[]) => send<{ approval: string }>(routes.shelters, `POST`, { shelters: [...urls] }), onSuccess: afterFiling });
+    const syncRoles = useMutation({ mutationFn: () => send<Snapshot>(routes.roles, `POST`), onSuccess: settle });
     const release = useMutation({ mutationFn: (sourceId: string) => send<Snapshot>(`${routes.peers}/${encodeURIComponent(sourceId)}/release`, `POST`), onSuccess: settle });
     // A search over the guides this sandbox trusts, made on a press: each answer's catalog is verified by the backend.
     const discover = useMutation({
@@ -59,5 +63,5 @@ export const useNetwork = () => {
             return (await host().backend.json<{ hits: DiscoverHitView[] }>(`${routes.discover}?${params}`)).hits;
         },
     });
-    return { snapshot, refresh, add, remove, toggle, curate, starter, publish, withdraw, retract, release, discover };
+    return { snapshot, refresh, add, remove, toggle, curate, starter, publish, withdraw, retract, shelters, syncRoles, release, discover };
 };

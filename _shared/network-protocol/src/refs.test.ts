@@ -1,41 +1,70 @@
-import { canonicalJson, fromBase64, toBase64 } from "./bytes.js";
-import { blobUri, formatRef, parseRef, refField, refOf } from "./refs.js";
+import { canonicalJson, fromBase64, fromBase64Url, toBase64, toBase64Url } from "./bytes.js";
+import { formatRef, parseRef, readRef } from "./log-refs.js";
+import { blobUri, formatReference, parseReference, referenceField, referenceOf } from "./refs.js";
 
-const LEAF = "ab".repeat(32);
+const AUTHOR = `ik${"a".repeat(52)}`;
+const ID = "ab".repeat(32);
 
 describe("references", () => {
-    it("reads each inp: form and spells it back the same", () => {
-        for (const uri of ["inp://alice.example", `inp://alice.example/42/${LEAF}`, "inp://alice.example/Person/self", `inp://box.intentic.dev:8443/0/${LEAF}`]) {
-            const ref = parseRef(uri);
-            expect(ref === undefined ? undefined : formatRef(ref)).toBe(uri);
+    it("reads each inp: form by author id and spells it back the same", () => {
+        for (const uri of [`inp://${AUTHOR}`, `inp://${AUTHOR}/${ID}`, `inp://${AUTHOR}/Person/self`]) {
+            const ref = parseReference(uri);
+            expect(ref === undefined ? undefined : formatReference(ref)).toBe(uri);
         }
-        expect(parseRef(`inp://alice.example/42/${LEAF}`)).toEqual({ kind: "entry", address: "alice.example", seq: 42, leaf: LEAF });
+        expect(parseReference(`inp://${AUTHOR}/${ID}`)).toEqual({ kind: "envelope", author: AUTHOR, id: ID });
+        expect(parseReference(`inp://${AUTHOR}/Comment/3l2a`)).toEqual({ kind: "record", author: AUTHOR, key: "Comment/3l2a" });
     });
 
-    it("refuses what is not a reference", () => {
-        for (const uri of ["inp://Alice.Example", "inp://alice.example/42", `inp://alice.example/042/${LEAF}`, "inp://alice.example/post/1", "http://example.com/", "nostr:xyz", "at://"]) {
-            expect(parseRef(uri)).toBeUndefined();
+    it("never names an author by a host, and refuses what is not a reference", () => {
+        for (const uri of [
+            "inp://alice.example",
+            `inp://alice.example/${ID}`,
+            `inp://${AUTHOR.toUpperCase()}`,
+            `inp://${AUTHOR}/${ID.slice(2)}`,
+            `inp://${AUTHOR}/post/1`,
+            `inp://${AUTHOR}/7/${ID}`,
+            "http://example.com/",
+            "nostr:xyz",
+            "at://",
+        ]) {
+            expect(parseReference(uri)).toBeUndefined();
         }
     });
 
     it("reads other networks' records, an ATProto one with its CID", () => {
         const cid = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
-        expect(parseRef("at://did:plc:abc123/app.bsky.feed.post/3k2a", cid)).toEqual({ kind: "at", uri: "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid });
-        expect(parseRef(`nostr:${LEAF}`)).toEqual({ kind: "nostr", id: LEAF });
-        expect(parseRef("https://example.com/a?b=1")).toEqual({ kind: "web", url: "https://example.com/a?b=1" });
-        expect(refField({ kind: "at", uri: "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid })).toEqual({ "@id": "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid });
+        expect(parseReference("at://did:plc:abc123/app.bsky.feed.post/3k2a", cid)).toEqual({ kind: "at", uri: "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid });
+        expect(parseReference(`nostr:${ID}`)).toEqual({ kind: "nostr", id: ID });
+        expect(parseReference("https://example.com/a?b=1")).toEqual({ kind: "web", url: "https://example.com/a?b=1" });
+        expect(referenceField({ kind: "at", uri: "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid })).toEqual({ "@id": "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid });
     });
 
     it("names a blob by its hash, the same wherever it is stored", () => {
         const uri = blobUri(new Uint8Array([104, 105]));
         expect(uri).toBe("ni:///sha-256;j0NDRmSPa5bfid2pAcUXaxCm2Dlh3TwayItZstwyeqQ");
-        expect(parseRef(uri)).toEqual({ kind: "blob", sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4" });
-        expect(parseRef("ni:///sha-256;short")).toBeUndefined();
+        expect(parseReference(uri)).toEqual({ kind: "blob", sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4" });
+        expect(parseReference("ni:///sha-256;short")).toBeUndefined();
     });
 
     it("takes a reference out of a record field", () => {
-        expect(refOf({ "@id": "inp://alice.example" })).toEqual({ kind: "author", address: "alice.example" });
-        expect(refOf(undefined)).toBeUndefined();
+        expect(referenceOf({ "@id": `inp://${AUTHOR}` })).toEqual({ kind: "author", author: AUTHOR });
+        expect(referenceOf(undefined)).toBeUndefined();
+    });
+});
+
+describe("the strict log's references", () => {
+    it("still reads inp://<host> forms for the parked ledger", () => {
+        const entry = `inp://alice.example/42/${ID}`;
+        expect(parseRef(entry)).toEqual({ kind: "entry", address: "alice.example", seq: 42, leaf: ID });
+        expect(formatRef({ kind: "author", address: "box.intentic.dev:8443" })).toBe("inp://box.intentic.dev:8443");
+        expect(parseRef(`inp://alice.example/042/${ID}`)).toBeUndefined();
+    });
+
+    it("reads either version, saying which spelling names a host", () => {
+        expect(readRef(`inp://${AUTHOR}`)).toEqual({ uri: `inp://${AUTHOR}`, category: "author", strictLog: false });
+        expect(readRef("inp://alice.example")).toEqual({ uri: "inp://alice.example", category: "author", strictLog: true });
+        expect(readRef(`inp://alice.example/1/${ID}`)?.category).toBe("content");
+        expect(readRef(blobUri(new Uint8Array([1])))?.category).toBe("blob");
     });
 });
 
@@ -45,10 +74,13 @@ describe("bytes", () => {
         expect(() => canonicalJson({ a: undefined })).toThrow();
     });
 
-    it("reads only the canonical base64 of a value", () => {
+    it("reads only the canonical base64 and base64url of a value", () => {
         const bytes = Uint8Array.from({ length: 32 }, (_, at) => at * 7);
         expect(fromBase64(toBase64(bytes))).toEqual(bytes);
         expect(fromBase64("AB==")).toBeUndefined();
         expect(fromBase64("not base64")).toBeUndefined();
+        expect(fromBase64Url(toBase64Url(bytes))).toEqual(bytes);
+        expect(fromBase64Url("AB")).toBeUndefined();
+        expect(fromBase64Url("A+==")).toBeUndefined();
     });
 });

@@ -5,6 +5,7 @@
         "sources": "Sources",
         "peers": "Peers",
         "published": "Published",
+        "roles": "Roles",
         "curation": "Curation"
     },
     "view": {
@@ -79,6 +80,7 @@
             "atlas-falcon1024": "Atlas (Falcon-1024)",
             "atproto-repo": "ATProto repository",
             "intentic-log": "Sandbox log",
+            "intentic-envelope": "Signed envelope",
             "https": "HTTPS only"
         },
         "binding": {
@@ -102,6 +104,7 @@
             "signature": "Signature",
             "repo-inclusion": "In the author's repository",
             "log-inclusion": "In the sandbox's log",
+            "key-log": "Author's key log",
             "witnesses": "Witnesses",
             "handle": "Handle points back",
             "domain": "Domain vouches for the key"
@@ -147,7 +150,8 @@
             "nostr": "Nostr",
             "atlas": "Atlas",
             "intentic": "Sandbox",
-            "intentic2": "Sandbox (v2)"
+            "intentic2": "Sandbox (v2)",
+            "intentic3": "Sandbox (v3)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -235,6 +239,7 @@
         "passkeyRequired": "passkey required",
         "title": "Published ({count}) | Published ({count})",
         "publicLink": "public catalog",
+        "author": "Others follow this sandbox by its author id: {author}",
         "withdrawn": "(withdrawn)",
         "tombstone": "(withdrawal)",
         "withdrawNote": "withdrew #{seq} · {when}",
@@ -242,23 +247,47 @@
         "withdraw": "Withdraw",
         "empty": "Nothing published yet. Everything here is signed with this sandbox's key and readable by anyone.",
         "blogPost": "Blog post",
-        "publicLog": "public log",
         "removedNote": "took back {key} · {when}",
         "replaced": "replaced since",
-        "earlier": "Earlier log ({count}) | Earlier log ({count})",
-        "earlierTitle": "The intentic-network/1 log",
-        "earlierNote": "What this sandbox published before it moved to intentic-network/2. It stays readable and verifiable, and an entry can still be withdrawn; nothing new is written to it."
+        "earlier": {
+            "v2": {
+                "label": "Earlier v2 log ({count}) | Earlier v2 log ({count})",
+                "title": "The intentic-network/2 log",
+                "note": "What this sandbox published before it moved to intentic-network/3. It stays readable; nothing new is written to it."
+            },
+            "v1": {
+                "label": "Earlier v1 log ({count}) | Earlier v1 log ({count})",
+                "title": "The intentic-network/1 log",
+                "note": "What this sandbox published before it moved to intentic-network/2. It stays readable and verifiable, and an entry can still be withdrawn; nothing new is written to it."
+            }
+        },
+        "shelters": {
+            "label": "Shelters",
+            "note": "Where what this author publishes is pushed, so it can be read while this sandbox sleeps, and where what it is sent waits until it wakes. Naming them writes the author's profile, which goes to Approvals first.",
+            "holds": "holds {held} of {known}",
+            "notPushed": "not pushed yet",
+            "pushed": "pushed {when}",
+            "pulled": "{count} delivery pulled {when} | {count} deliveries pulled {when}",
+            "upToDate": "up to date",
+            "behind": "behind",
+            "none": "No shelter: readers reach this author only while the sandbox is awake.",
+            "placeholder": "shelter hosts, first preferred",
+            "set": "Set shelters"
+        }
     },
     "peers": {
         "follow": "Follow a sandbox",
         "addressPlaceholder": "its address: a sandbox host or its own domain",
+        "authorPlaceholder": "an author id (ik…), a sandbox host or its own domain",
         "followButton": "Follow",
-        "followHint": "Its key is pinned on first contact; every entry and checkpoint after is checked against it, and a rewritten history is caught.",
         "title": "Followed sandboxes",
         "completeness": "{verified} of {declared} entries verified",
+        "holds": "holds {held} of {known} envelopes",
         "witnessed": "{count} of {of} witnesses cosigned",
         "passkeyShare": "{percent}% approved with a passkey",
         "synced": "read {when}",
+        "holders": "read from {holders}",
+        "keyCoverage": "key {key}: holds {held} of {max}",
         "level": {
             "0": "L0 key",
             "1": "L1 domain",
@@ -267,22 +296,32 @@
         },
         "equivocation": "history rewritten",
         "held": "held",
+        "flagged": "key signed twice",
+        "keyFlagged": "two envelopes at one count: the key was cloned or stolen; both are kept",
         "release": "Trust again",
         "evidenceKept": "Both signed checkpoints are kept as evidence.",
         "empty": "Not following any sandbox yet.",
-        "protocolLabel": "Which log",
+        "protocolLabel": "Which version",
         "protocol": {
-            "2": "v2 log",
-            "1": "v1 log (older)"
+            "1": "v1 log (older)",
+            "3": "v3"
         },
         "protocolHint": {
-            "2": "Its v2 log is read from its own node, entry by entry against the checkpoint it signed.",
-            "1": "For a sandbox that has only published to the older log."
+            "1": "For a sandbox that has only published to the older log. Its key is pinned on first contact; every entry and checkpoint after is checked against it, and a rewritten history is caught.",
+            "3": "Its author's envelopes are read from its own node and the holders it names, each checked against the author's key log."
         },
         "version": {
             "1": "v1",
-            "2": "v2"
-        }
+            "2": "v2 log",
+            "3": "v3"
+        },
+        "rankedHeld": "holds {held} of {known}",
+        "rankedVia": "named by {guide}",
+        "rankedSilent": "did not answer",
+        "rankedLabel": "Holders, best coverage first",
+        "rankedUsed": "read from",
+        "checkPassed": "spot check passed",
+        "checkFailed": "spot check failed: {counts}"
     },
     "discover": {
         "title": "Discover through guides",
@@ -296,6 +335,69 @@
             "posts": "Posts",
             "articles": "Articles",
             "blogPosts": "Blog posts"
+        }
+    },
+    "roles": {
+        "title": "Roles for others",
+        "intro": "A holder keeps and serves other authors' envelopes. Each role is off until you turn it on, and any of them can be on at once. A shelter should be a sandbox that stays awake.",
+        "catalog": "Signed catalog",
+        "never": "not yet",
+        "failedCheck": "failed a spot check",
+        "runNow": "Run now",
+        "awakeNote": "Roles run in the scheduled read and every few minutes while this sandbox is awake.",
+        "guides": "Guides this sandbox asks when it reads (hosts or door addresses)",
+        "refused": "Refused (one per line: author id or inp: reference, a label word, a note)",
+        "refusedPlaceholder": "ik… spam posts the same link everywhere",
+        "shelter": {
+            "name": "Shelter",
+            "what": "takes pushes from the authors it admits and holds their inbox while they sleep",
+            "authors": "Authors it admits (author ids, hosts or domains)",
+            "held": "Sheltered ({count}) | Sheltered ({count})",
+            "row": "{held} envelopes, {mib} of {max} MiB · {author}",
+            "waiting": "{count} delivery waiting | {count} deliveries waiting",
+            "unresolved": "{named} could not be resolved: {problem}",
+            "empty": "No author is admitted yet."
+        },
+        "registry": {
+            "name": "Registry",
+            "what": "keeps the authors in its scope, read from wherever they are held, and signs what it holds",
+            "authors": "Authors it keeps beside those this sandbox follows and shelters (author ids, hosts or domains)",
+            "types": "Record types, found through the guides",
+            "typesPlaceholder": "Article BlogPosting",
+            "languages": "Languages, found through the guides",
+            "languagesPlaceholder": "en pl",
+            "held": "Kept ({count}) | Kept ({count})",
+            "row": "holds {held} of {known} · synced {when}",
+            "gaps": "gaps",
+            "missing": "missing: {gaps}",
+            "holders": "read from: {holders}",
+            "empty": "No author is in scope yet."
+        },
+        "guide": {
+            "name": "Guide",
+            "what": "reads holders' signed catalogs and answers who holds an author or a type",
+            "seeds": "Holders to start from (hosts or door addresses)",
+            "held": "Holders ({holders}) · {authors} authors",
+            "row": "{authors} authors · {roles} · read {when}",
+            "empty": "No holder is known yet: add a seed, or wait for an announcement."
+        },
+        "why": {
+            "follows": "followed",
+            "named": "named",
+            "sheltered": "sheltered",
+            "type": "by type",
+            "language": "by language"
+        },
+        "via": {
+            "seed": "seed",
+            "announce": "announced",
+            "gossip": "gossip"
+        },
+        "holderRole": {
+            "own": "own node",
+            "shelter": "shelter",
+            "registry": "registry",
+            "other": "other"
         }
     },
     "curation": {

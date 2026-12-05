@@ -1,6 +1,7 @@
-<!-- The sandboxes this one follows, by their intentic-network/2 log or their older intentic-network/1 one: how far each
-     is backed (L0–L3), how complete and witnessed what was read is, and any held one with why; follow a new one by
-     address and log, or find one through the guides this sandbox trusts. -->
+<!-- The authors and sandboxes this one follows, by an author's intentic-network/3 envelopes or a sandbox's older
+     intentic-network/1 log (and a v2 log the backend has not moved to v3 yet): how far each is backed (L0–L3), how much
+     of it is held or verified and witnessed, which device keys have gaps or signed twice at one count, and any held one
+     with why; follow a new one by author id or address, or find one through the guides this sandbox trusts. -->
 <script setup lang="ts">
 import { Button, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
 import { computed, ref } from "vue";
@@ -14,17 +15,18 @@ const { peers, canWrite, busy, hits, searching } = defineProps<{
     hits: readonly DiscoverHitView[] | undefined;
     searching: boolean;
 }>();
-// Which log a follow reads: an author's intentic-network/2 log, or a sandbox's intentic-network/1 one.
-type FollowKind = `intentic2` | `intentic`;
+// What a follow reads: an author's intentic-network/3 envelopes, or a sandbox's intentic-network/1 log. Nothing new is
+// followed as `intentic2`: the backend moves those sources to v3 by itself.
+type FollowKind = `intentic3` | `intentic`;
 const emit = defineEmits<{ follow: [address: string, kind: FollowKind]; release: [sourceId: string]; search: [type: string, keyword: string] }>();
 const now = useNow();
 
 const address = ref(``);
 const keyword = ref(``);
 const type = ref(``);
-const kind = ref<FollowKind>(`intentic2`);
+const kind = ref<FollowKind>(`intentic3`);
 const kinds = computed(() => [
-    { value: `intentic2` as const, label: t(`peers.protocol.2`) },
+    { value: `intentic3` as const, label: t(`peers.protocol.3`) },
     { value: `intentic` as const, label: t(`peers.protocol.1`) },
 ]);
 
@@ -38,8 +40,13 @@ const follow = (target: string, as: FollowKind = kind.value): void => {
 
 const levelVariant = (level: PeerView[`level`]): `success` | `info` | `neutral` => (level >= 2 ? `success` : level === 1 ? `info` : `neutral`);
 
+// A v3 author is counted in envelopes: `verified` is how many this node holds, `declared` the sum of each device key's
+// highest count known. A v1 or v2 log is counted in entries verified against the checkpoint it signed.
 const describe = (peer: PeerView): string => {
-    const parts = [peer.address, t(`peers.completeness`, { verified: peer.verified, declared: peer.declared })];
+    const parts = [
+        peer.address,
+        peer.protocol === 3 ? t(`peers.holds`, { held: peer.verified, known: peer.declared }) : t(`peers.completeness`, { verified: peer.verified, declared: peer.declared }),
+    ];
     if (peer.witnesses > 0) {
         parts.push(t(`peers.witnessed`, { count: peer.witnessed, of: peer.witnesses }));
     }
@@ -48,6 +55,28 @@ const describe = (peer: PeerView): string => {
     }
     if (peer.syncedAt !== null) {
         parts.push(t(`peers.synced`, { when: timeAgo(peer.syncedAt, { now: now.value }) }));
+    }
+    return parts.join(` · `);
+};
+
+// A v3 author's device keys worth a line: one with a gap (fewer envelopes held than its highest count) or flagged (two
+// envelopes at one count: a cloned or stolen key; both are kept). Shown, not judged: the author stays followed.
+type CoverageKey = NonNullable<PeerView[`coverage`]>[number];
+const notableKeys = (peer: PeerView): readonly CoverageKey[] => (peer.coverage ?? []).filter((entry) => entry.flagged || entry.held < entry.max);
+const anyFlagged = (peer: PeerView): boolean => (peer.coverage ?? []).some((entry) => entry.flagged);
+const shortKey = (key: string): string => (key.length > 16 ? `${key.slice(0, 12)}…` : key);
+
+// The holders a v3 read weighed, best coverage first: each one's role, what it held of the author, whether the read took
+// anything from it, and a failed spot check (it ranks last here from then on).
+type Ranked = NonNullable<PeerView[`ranked`]>[number];
+const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : url);
+const rankedWords = (holder: Ranked): string => {
+    const parts = [`${hostOf(holder.url)} · ${t(`roles.holderRole.${holder.role}`)}`, t(`peers.rankedHeld`, { held: holder.held, known: holder.known })];
+    if (holder.via !== undefined) {
+        parts.push(t(`peers.rankedVia`, { guide: hostOf(holder.via) }));
+    }
+    if (!holder.answered) {
+        parts.push(t(`peers.rankedSilent`));
     }
     return parts.join(` · `);
 };
@@ -62,10 +91,10 @@ const vouchWords = (peer: PeerView): string =>
             <RowNote variant="block"><div class="flex flex-col gap-2">
                 <SegmentedControl v-model="kind" :options="kinds" size="xs" :aria-label="t(`peers.protocolLabel`)" />
                 <div class="flex flex-wrap gap-2">
-                    <input v-model="address" :class="ui.input({ size: `sm` }, `min-w-64 flex-1`)" :placeholder="t(`peers.addressPlaceholder`)" spellcheck="false" @keydown.enter="follow(address)" />
+                    <input v-model="address" :class="ui.input({ size: `sm` }, `min-w-64 flex-1`)" :placeholder="kind === `intentic3` ? t(`peers.authorPlaceholder`) : t(`peers.addressPlaceholder`)" spellcheck="false" @keydown.enter="follow(address)" />
                     <Button :label="t(`peers.followButton`)" size="small" tier="accent" :loading="busy" :disabled="address.trim() === ``" @click="follow(address)" />
                 </div>
-                <p class="text-2xs text-subtle">{{ t(`peers.followHint`) }} {{ t(`peers.protocolHint.${kind === `intentic2` ? 2 : 1}`) }}</p>
+                <p class="text-2xs text-subtle">{{ t(`peers.protocolHint.${kind === `intentic3` ? 3 : 1}`) }}</p>
             </div></RowNote>
         </RowGroup>
 
@@ -76,12 +105,27 @@ const vouchWords = (peer: PeerView): string =>
                     <StatusBadge :variant="levelVariant(peer.level)" :label="t(`peers.level.${peer.level}`)" size="sm" />
                     <StatusBadge v-if="peer.state === `equivocation`" variant="danger" :label="t(`peers.equivocation`)" size="sm" />
                     <StatusBadge v-else-if="peer.state === `held`" variant="warning" :label="t(`peers.held`)" size="sm" />
+                    <StatusBadge v-if="anyFlagged(peer)" variant="warning" :label="t(`peers.flagged`)" size="sm" />
                 </template>
-                <template v-if="canWrite && peer.state !== `ok`" #control>
+                <template v-if="canWrite && peer.state !== `ok` && peer.protocol !== 3" #control>
                     <Button :label="t(`peers.release`)" size="small" tier="quiet" :disabled="busy" @click="emit(`release`, peer.sourceId)" />
                 </template>
-                <template v-if="peer.problem !== null || peer.vouches.length > 0" #below>
-                    <p v-if="peer.problem !== null" class="text-2xs text-danger">{{ peer.problem.replace(/\.?$/u, `.`) }}{{ peer.hasEvidence ? ` ${t(`peers.evidenceKept`)}` : `` }}</p>
+                <template v-if="peer.problem !== null || peer.vouches.length > 0 || peer.protocol === 3" #below>
+                    <p v-if="peer.problem !== null" :class="[`text-2xs`, peer.state === `ok` ? `text-warning` : `text-danger`]">{{ peer.problem.replace(/\.?$/u, `.`) }}{{ peer.hasEvidence ? ` ${t(`peers.evidenceKept`)}` : `` }}</p>
+                    <template v-if="peer.protocol === 3">
+                        <ul v-if="(peer.ranked ?? []).length > 0" class="flex flex-col gap-0.5" :aria-label="t(`peers.rankedLabel`)">
+                            <li v-for="holder in peer.ranked" :key="holder.url" class="flex flex-wrap items-center gap-1.5 break-all text-2xs text-muted">
+                                <span>{{ rankedWords(holder) }}</span>
+                                <StatusBadge v-if="holder.used" variant="success" :label="t(`peers.rankedUsed`)" size="sm" />
+                                <StatusBadge v-if="holder.check === `passed`" variant="neutral" :label="t(`peers.checkPassed`)" size="sm" />
+                                <StatusBadge v-else-if="holder.check === `failed`" variant="danger" :label="t(`peers.checkFailed`, { counts: (holder.missed ?? []).join(`, `) })" size="sm" />
+                            </li>
+                        </ul>
+                        <p v-else-if="(peer.holders ?? []).length > 0" class="break-all text-2xs text-muted">{{ t(`peers.holders`, { holders: (peer.holders ?? []).join(`, `) }) }}</p>
+                        <p v-for="entry in notableKeys(peer)" :key="entry.key" :class="[`break-all text-2xs`, entry.flagged ? `text-warning` : `text-muted`]" :title="entry.key">
+                            {{ t(`peers.keyCoverage`, { key: shortKey(entry.key), held: entry.held, max: entry.max }) }}{{ entry.flagged ? ` · ${t(`peers.keyFlagged`)}` : `` }}
+                        </p>
+                    </template>
                     <p v-if="peer.vouches.length > 0" class="whitespace-pre-line text-2xs text-muted">{{ vouchWords(peer) }}</p>
                 </template>
             </Row>

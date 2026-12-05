@@ -1,72 +1,64 @@
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import {
-    type Checkpoint,
-    CheckpointSchema,
+    type AuthorHeads,
     canonicalJson,
+    type CheckedEnvelope,
+    clipRanges,
+    CONSENSUS_TIER,
+    type DuplicateCount,
     type Edge,
     type EdgeRel,
-    REL,
-    type Entry,
-    type EntryChoice,
-    EntrySchema,
-    fromHex,
-    type Hash,
+    edgesOf,
+    type Envelope,
+    EnvelopeSchema,
+    type Erased,
+    type Erasure,
+    type KeyStatement,
+    KeyStatementSchema,
+    type Lane,
+    laneOf,
     type NetworkRecord,
-    RecordKeySchema,
-    RecordSchema,
-    type ServedEntry,
+    RANGES_MAX,
+    REL,
+    rangesOf,
+    type ServedEnvelope,
+    isConsensusTier,
+    statementId,
 } from "@intentic/network-protocol";
-import { type SandboxIdentity, SandboxIdentitySchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
+import { wordsOf } from "./record-words.js";
 
-/* THE NODE'S TABLES (schema.ts), behind one class over the extension's database. Every write that spans tables runs in
-   one transaction: an entry and its checkpoint, a foreign entry and its edges, so a crash leaves either both or neither.
-   The edges and words of a key always describe its current record: a put replaces them, a del removes them, and an
-   erased position takes its own with it. */
+/* THE NODE'S TABLES (schema.ts NODE3_MIGRATION), behind one class over the extension's database. Every author's
+   envelopes live in one table, this sandbox's own beside the ones it followed or was delivered: a holder is a holder of
+   whoever it holds. Every write that spans tables runs in one transaction: an envelope, the slots it erases, its head
+   and the index of its record key, so a crash leaves either all or none.
 
-export type CosignMode = `offered` | `required`;
+   What a record key holds now is the rule every reader applies (envelope-state.ts): of its versions not erased, the one
+   with the later signed time, ties to the greater id. The edges and words of a key always describe that version: a put
+   files them, a del or an erasure of it takes them away and the version before it, when one is left, comes back. */
 
-export interface NodeDraft {
+// One envelope as the store keeps it: its place, and the envelope itself while no eraser named its slot.
+export interface HeldEnvelope {
     readonly id: string;
-    readonly choice: EntryChoice;
-    readonly digest: string;
-    readonly cosign: CosignMode;
-    readonly createdAt: number;
-    readonly doneSeq?: number | undefined;
-}
-
-export interface PinnedAuthor {
-    readonly address: string;
-    readonly host: string;
-    readonly document: SandboxIdentity;
-    readonly state: `ok` | `held`;
-    readonly problem: string | null;
-}
-
-// One position of the own log as the store holds it: the entry, absent once erased.
-export interface OwnRow {
-    readonly seq: number;
-    readonly leaf: string;
-    readonly entry?: Entry | undefined;
-}
-
-// A foreign entry with what proved it, as it was verified.
-export interface ForeignRow {
-    readonly address: string;
-    readonly seq: number;
-    readonly leaf: string;
+    readonly author: string;
+    readonly signer: string;
+    readonly lane: Lane;
+    readonly n: number;
     readonly key: string;
-    readonly entry?: Entry | undefined;
-    readonly checkpoint: Checkpoint;
-    readonly proof: readonly string[];
+    readonly type: string;
+    readonly op: `put` | `del`;
+    readonly at: string;
+    readonly via: string;
+    readonly receivedAt: number;
+    readonly envelope?: Envelope | undefined;
 }
 
-// A row of the reverse index or of the words: whose record, at which position, and the page cursor's parts.
+// A row of the reverse index or of the words: whose record, which envelope, and the page cursor's parts.
 export interface IndexRow {
     readonly id: number;
-    readonly address: string;
-    readonly seq: number;
+    readonly author: string;
     readonly key: string;
+    readonly envelope: string;
     readonly at: string;
 }
 
@@ -76,51 +68,63 @@ export interface After {
     readonly id: number;
 }
 
-export interface Words {
-    readonly text: string;
-    readonly type: string;
-    readonly lang?: string | undefined;
+
+// What an accepted envelope changed: whether it was new here, and the edges its record key held before (what a del took
+// away, whom an edit stopped naming).
+export interface Accepted {
+    readonly stored: boolean;
+    readonly replaced: readonly Edge[];
+    // The record keys whose current version changed, its own and any its erasures reached.
+    readonly touched: readonly string[];
 }
 
-// What an accepted entry changes: its edges and words, for a put that is now its key's latest.
-export interface Indexing {
-    readonly edges: readonly Edge[];
-    readonly words?: Words | undefined;
-}
+const HeldRowSchema = z.object({
+    id: z.string(),
+    author: z.string(),
+    signer: z.string(),
+    lane: z.enum([`public`, `sealed`]),
+    n: z.number(),
+    key: z.string(),
+    type: z.string(),
+    op: z.enum([`put`, `del`]),
+    at: z.string(),
+    via: z.string(),
+    receivedAt: z.number(),
+    envelope: z.string().nullable(),
+});
+const IndexRowSchema = z.object({ id: z.number(), author: z.string(), key: z.string(), envelope: z.string(), at: z.string() });
+const SlotRowSchema = z.object({ author: z.string(), signer: z.string(), lane: z.enum([`public`, `sealed`]), n: z.number(), by: z.string() });
+const Count = z.object({ count: z.number() });
+const HELD_COLUMNS = `id, author, signer, lane, n, key, type, op, at, via, receivedAt, envelope`;
 
-// A draft's choice as stored: what entryDigest is recomputed over when the yes arrives.
-const ChoiceSchema = z.object({ op: z.enum([`put`, `del`]), key: RecordKeySchema, record: RecordSchema.optional(), erases: z.array(z.number().int().min(0)).optional() });
-const IndexRowSchema = z.object({ id: z.number(), address: z.string(), seq: z.number(), key: z.string(), at: z.string() });
-const entryOf = (text: string | null): Entry | undefined => (text === null ? undefined : EntrySchema.parse(JSON.parse(text)));
-const hexToHash = (hex: string): Hash => fromHex(hex) ?? new Uint8Array(32);
-
-// The words a record carries, for index/search: every text field the profiles name, and its keywords.
-// A record of a type without a profile may hold anything in these fields: only strings are words.
-const Text = z.string();
-const Keywords = z.array(z.unknown());
-export const wordsOf = (record: NetworkRecord): Words | undefined => {
-    const fields = [`headline`, `name`, `alternateName`, `abstract`, `text`, `articleBody`, `description`].map((field) => record[field]);
-    const keywords = Keywords.safeParse(record[`keywords`]).data ?? [];
-    const text = [...fields, ...keywords].flatMap((value) => Text.safeParse(value).data ?? []).filter((value) => value.trim() !== ``).join(`\n`);
-    return text === `` ? undefined : { text, type: record[`@type`], lang: Text.safeParse(record[`inLanguage`]).data };
-};
+const HeldSchema = HeldRowSchema.transform((row): HeldEnvelope => ({ ...row, envelope: row.envelope === null ? undefined : EnvelopeSchema.parse(JSON.parse(row.envelope)) }));
+const typeOf = (key: string): string => key.slice(0, key.indexOf(`/`));
+// What an erasure may take: never a consensus-tier record (records.ts CONSENSUS_TIER), whichever came first.
+const ERASABLE = `COALESCE(envelope ->> '$.record.additionalType', '') <> '${CONSENSUS_TIER}'`;
+const stubOfSlot = (slot: z.infer<typeof SlotRowSchema>): Erased => ({
+    erased: slot.lane === `sealed` ? { author: slot.author, signer: slot.signer, n: slot.n, lane: `sealed` } : { author: slot.author, signer: slot.signer, n: slot.n },
+    by: slot.by,
+});
 
 export class NodeStore {
+    private readonly envelopeListeners = new Set<(served: ServedEnvelope) => void>();
+    private readonly statementListeners = new Set<(author: string, statement: KeyStatement) => void>();
+
     constructor(
         private readonly db: DatabaseSync,
         readonly fullText: boolean,
     ) {
         if (fullText) {
-            this.db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS node_search USING fts5(text, content='node_texts', content_rowid='id');
-                CREATE TRIGGER IF NOT EXISTS node_texts_insert AFTER INSERT ON node_texts BEGIN
-                    INSERT INTO node_search(rowid, text) VALUES (new.id, new.text); END;
-                CREATE TRIGGER IF NOT EXISTS node_texts_delete AFTER DELETE ON node_texts BEGIN
-                    INSERT INTO node_search(node_search, rowid, text) VALUES ('delete', old.id, old.text); END;
-                CREATE TRIGGER IF NOT EXISTS node_texts_update AFTER UPDATE ON node_texts BEGIN
-                    INSERT INTO node_search(node_search, rowid, text) VALUES ('delete', old.id, old.text);
-                    INSERT INTO node_search(rowid, text) VALUES (new.id, new.text); END;`);
+            this.db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS node3_search USING fts5(text, content='node3_texts', content_rowid='id');
+                CREATE TRIGGER IF NOT EXISTS node3_texts_insert AFTER INSERT ON node3_texts BEGIN
+                    INSERT INTO node3_search(rowid, text) VALUES (new.id, new.text); END;
+                CREATE TRIGGER IF NOT EXISTS node3_texts_delete AFTER DELETE ON node3_texts BEGIN
+                    INSERT INTO node3_search(node3_search, rowid, text) VALUES ('delete', old.id, old.text); END;
+                CREATE TRIGGER IF NOT EXISTS node3_texts_update AFTER UPDATE ON node3_texts BEGIN
+                    INSERT INTO node3_search(node3_search, rowid, text) VALUES ('delete', old.id, old.text);
+                    INSERT INTO node3_search(rowid, text) VALUES (new.id, new.text); END;`);
             // Covers a database first opened on an SQLite build without FTS5.
-            this.db.exec(`INSERT INTO node_search(node_search) VALUES ('rebuild')`);
+            this.db.exec(`INSERT INTO node3_search(node3_search) VALUES ('rebuild')`);
         }
     }
 
@@ -141,193 +145,331 @@ export class NodeStore {
         }
     }
 
-    // ---- the own log
+    // ---- what is told as it arrives (the stream door)
 
-    size(): number {
-        return z.object({ size: z.number() }).parse(this.db.prepare(`SELECT COUNT(*) AS size FROM node_entries`).get()).size;
+    onEnvelope(listener: (served: ServedEnvelope) => void): () => void {
+        this.envelopeListeners.add(listener);
+        return () => this.envelopeListeners.delete(listener);
     }
 
-    leaves(size = this.size()): Hash[] {
-        return this.db
-            .prepare(`SELECT leaf FROM node_entries WHERE seq < ? ORDER BY seq`)
-            .all(size)
-            .map((row) => hexToHash(z.object({ leaf: z.string() }).parse(row).leaf));
+    onStatement(listener: (author: string, statement: KeyStatement) => void): () => void {
+        this.statementListeners.add(listener);
+        return () => this.statementListeners.delete(listener);
     }
 
-    own(seq: number): OwnRow | undefined {
-        const row = this.db.prepare(`SELECT seq, leaf, entry FROM node_entries WHERE seq = ?`).get(seq);
-        if (row === undefined) {
-            return undefined;
+    // ---- envelopes
+
+    has(id: string): boolean {
+        return this.db.prepare(`SELECT 1 FROM node3_envelopes WHERE id = ?`).get(id) !== undefined;
+    }
+
+    held(id: string): HeldEnvelope | undefined {
+        const row = this.db.prepare(`SELECT ${HELD_COLUMNS} FROM node3_envelopes WHERE id = ?`).get(id);
+        return row === undefined ? undefined : HeldSchema.parse(row);
+    }
+
+    // An envelope verified against its author's key log, kept with where it came from; its erasures applied, its head
+    // raised, and the index of every record key it changed brought to what that key holds now. An envelope already held
+    // changes nothing; one whose slot an eraser named before it arrived is kept as erased.
+    accept(checked: CheckedEnvelope, meta: { readonly via: string; readonly receivedAt: number }): Accepted {
+        const { head } = checked.envelope;
+        const lane = laneOf(head);
+        const result = this.transaction((): Accepted => {
+            if (this.has(checked.id)) {
+                return { stored: false, replaced: [], touched: [] };
+            }
+            const replaced = this.edgesAt(head.author, head.key);
+            const erased = this.erasureOf(head.author, head.signer, lane, head.n) !== undefined && !(checked.envelope.record !== undefined && isConsensusTier(checked.envelope.record));
+            this.db
+                .prepare(`INSERT INTO node3_envelopes(${HELD_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .run(checked.id, head.author, head.signer, lane, head.n, head.key, typeOf(head.key), head.op, head.at, meta.via, meta.receivedAt, erased ? null : canonicalJson(checked.envelope));
+            this.raise(head.author, head.signer, lane, head.n);
+            const touched = new Set([head.key, ...this.applyErasures(checked.id, head.author, head.erases ?? [])]);
+            for (const key of touched) {
+                this.reindex(head.author, key);
+            }
+            return { stored: true, replaced, touched: [...touched] };
+        });
+        if (result.stored) {
+            for (const listener of this.envelopeListeners) {
+                listener(checked.envelope);
+            }
         }
-        const parsed = z.object({ seq: z.number(), leaf: z.string(), entry: z.string().nullable() }).parse(row);
-        return { seq: parsed.seq, leaf: parsed.leaf, entry: entryOf(parsed.entry) };
+        return result;
     }
 
-    served(start: number, end: number): ServedEntry[] {
+    // A stub a holder served, whose eraser the caller holds and checked (envelope.ts checkErased): the slot is accounted for.
+    acceptStub(stub: Erased): readonly string[] {
+        const { author, signer, n } = stub.erased;
+        const lane: Lane = stub.erased.lane === `sealed` ? `sealed` : `public`;
+        return this.transaction(() => {
+            this.raise(author, signer, lane, n);
+            const touched = this.applyErasures(stub.by, author, [stub.erased]);
+            for (const key of touched) {
+                this.reindex(author, key);
+            }
+            return touched;
+        });
+    }
+
+    erasureOf(author: string, signer: string, lane: Lane, n: number): string | undefined {
+        const row = this.db.prepare(`SELECT by FROM node3_erasures WHERE author = ? AND signer = ? AND lane = ? AND n = ?`).get(author, signer, lane, n);
+        return row === undefined ? undefined : z.object({ by: z.string() }).parse(row).by;
+    }
+
+    // The slots an eraser names, recorded, and the content of what this node holds there dropped, a shelter's inbox (role-
+    // schema.ts) included; the record keys whose versions that took away.
+    private applyErasures(by: string, author: string, erasures: readonly Erasure[]): string[] {
+        const touched = new Set<string>();
+        for (const erasure of erasures) {
+            const lane: Lane = erasure.lane === `sealed` ? `sealed` : `public`;
+            this.db.prepare(`INSERT OR IGNORE INTO node3_erasures(author, signer, lane, n, by) VALUES (?, ?, ?, ?, ?)`).run(author, erasure.signer, lane, erasure.n, by);
+            const keys = this.db
+                .prepare(`SELECT DISTINCT key FROM node3_envelopes WHERE author = ? AND signer = ? AND lane = ? AND n = ? AND envelope IS NOT NULL AND ${ERASABLE}`)
+                .all(author, erasure.signer, lane, erasure.n)
+                .map((row) => z.object({ key: z.string() }).parse(row).key);
+            this.db.prepare(`UPDATE node3_envelopes SET envelope = NULL WHERE author = ? AND signer = ? AND lane = ? AND n = ? AND ${ERASABLE}`).run(author, erasure.signer, lane, erasure.n);
+            this.db
+                .prepare(`DELETE FROM node3_inbox WHERE envelope ->> '$.head.author' = ? AND envelope ->> '$.head.signer' = ? AND COALESCE(envelope ->> '$.head.lane', 'public') = ? AND envelope ->> '$.head.n' = ? AND ${ERASABLE}`)
+                .run(author, erasure.signer, lane, erasure.n);
+            for (const key of keys) {
+                touched.add(key);
+            }
+        }
+        return [...touched];
+    }
+
+    // The head of a device key: the highest count this node verified on the public lane.
+    private raise(author: string, signer: string, lane: Lane, n: number): void {
+        if (lane === `public`) {
+            this.db.prepare(`INSERT INTO node3_heads(author, signer, max) VALUES (?, ?, ?) ON CONFLICT(author, signer) DO UPDATE SET max = MAX(max, excluded.max)`).run(author, signer, n);
+        }
+    }
+
+    // The version a record key holds now: of those not erased, the later signed time, ties to the greater id.
+    current(author: string, key: string): HeldEnvelope | undefined {
+        const row = this.db
+            .prepare(`SELECT ${HELD_COLUMNS} FROM node3_envelopes WHERE author = ? AND key = ? AND envelope IS NOT NULL ORDER BY at DESC, id DESC LIMIT 1`)
+            .get(author, key);
+        return row === undefined ? undefined : HeldSchema.parse(row);
+    }
+
+    // The record a key holds now: its current version, when that is a public put.
+    currentRecord(author: string, key: string): (HeldEnvelope & { readonly record: NetworkRecord }) | undefined {
+        const current = this.current(author, key);
+        const record = current?.op === `put` ? current.envelope?.record : undefined;
+        return current === undefined || record === undefined ? undefined : { ...current, record };
+    }
+
+    private reindex(author: string, key: string): void {
+        this.db.prepare(`DELETE FROM node3_edges WHERE author = ? AND key = ?`).run(author, key);
+        this.db.prepare(`DELETE FROM node3_texts WHERE author = ? AND key = ?`).run(author, key);
+        const current = this.currentRecord(author, key);
+        if (current === undefined) {
+            return;
+        }
+        for (const edge of edgesOf(current.record)) {
+            this.db.prepare(`INSERT OR REPLACE INTO node3_edges(target, rel, author, key, envelope, at) VALUES (?, ?, ?, ?, ?, ?)`).run(edge.target, edge.rel, author, key, current.id, current.at);
+        }
+        const words = wordsOf(current.record);
+        if (words !== undefined) {
+            this.db.prepare(`INSERT INTO node3_texts(author, key, envelope, type, lang, at, text) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(author, key, current.id, words.type, words.lang ?? null, current.at, words.text);
+        }
+    }
+
+    // The current edges an author's record key holds here (what a del of it takes away, and whom it was delivered to).
+    edgesAt(author: string, key: string): Edge[] {
         return this.db
-            .prepare(`SELECT seq, leaf, entry FROM node_entries WHERE seq >= ? AND seq < ? ORDER BY seq`)
-            .all(start, end)
-            .map((raw) => {
-                const row = z.object({ seq: z.number(), leaf: z.string(), entry: z.string().nullable() }).parse(raw);
-                const entry = entryOf(row.entry);
-                return entry === undefined ? { seq: row.seq, erased: true as const, leaf: row.leaf } : { seq: row.seq, entry };
+            .prepare(`SELECT target, rel FROM node3_edges WHERE author = ? AND key = ?`)
+            .all(author, key)
+            .map((row) => z.object({ target: z.string(), rel: z.string().regex(REL) }).parse(row));
+    }
+
+    // Whether an author's record key holds a record indexed here now.
+    indexed(author: string, key: string): boolean {
+        return this.db.prepare(`SELECT 1 FROM node3_edges WHERE author = ? AND key = ? LIMIT 1`).get(author, key) !== undefined || this.db.prepare(`SELECT 1 FROM node3_texts WHERE author = ? AND key = ?`).get(author, key) !== undefined;
+    }
+
+    // Whether this node ever held a version at an author's record key (what a by-key reference may name).
+    holdsKey(author: string, key: string): boolean {
+        return this.db.prepare(`SELECT 1 FROM node3_envelopes WHERE author = ? AND key = ? LIMIT 1`).get(author, key) !== undefined;
+    }
+
+    // What this node serves for counts from..to of one device key on a lane: every envelope it holds there (two at one
+    // count are both served) and a stub for each erased slot.
+    served(author: string, signer: string, lane: Lane, from: number, to: number): ServedEnvelope[] {
+        const envelopes = this.db
+            .prepare(`SELECT envelope, n FROM node3_envelopes WHERE author = ? AND signer = ? AND lane = ? AND n >= ? AND n <= ? AND envelope IS NOT NULL ORDER BY n, id`)
+            .all(author, signer, lane, from, to)
+            .map((row) => {
+                const parsed = z.object({ envelope: z.string(), n: z.number() }).parse(row);
+                return { n: parsed.n, served: EnvelopeSchema.parse(JSON.parse(parsed.envelope)) satisfies ServedEnvelope };
             });
+        const stubs = this.db
+            .prepare(`SELECT author, signer, lane, n, by FROM node3_erasures WHERE author = ? AND signer = ? AND lane = ? AND n >= ? AND n <= ? ORDER BY n`)
+            .all(author, signer, lane, from, to)
+            .map((row) => {
+                const slot = SlotRowSchema.parse(row);
+                return { n: slot.n, served: stubOfSlot(slot) satisfies ServedEnvelope };
+            });
+        // A slot whose envelope stands though erased (a consensus-tier one, never erased) serves that envelope alone.
+        return [...envelopes, ...stubs.filter((stub) => !envelopes.some((each) => each.n === stub.n))].toSorted((a, b) => a.n - b.n).map((each) => each.served);
     }
 
-    // The record now at a key of the own log: its latest entry, when that is a put whose words are still here.
-    current(key: string): { readonly seq: number; readonly entry: Entry } | undefined {
-        const row = this.db.prepare(`SELECT seq, entry FROM node_entries WHERE key = ? ORDER BY seq DESC LIMIT 1`).get(key);
-        if (row === undefined) {
-            return undefined;
-        }
-        const parsed = z.object({ seq: z.number(), entry: z.string().nullable() }).parse(row);
-        const entry = entryOf(parsed.entry);
-        return entry?.op === `put` ? { seq: parsed.seq, entry } : undefined;
+    // Envelopes by id, whatever their author: a held one, or the stub for it when its slot was erased.
+    byIds(ids: readonly string[]): ServedEnvelope[] {
+        return ids.flatMap((id): ServedEnvelope[] => {
+            const held = this.held(id);
+            if (held === undefined) {
+                return [];
+            }
+            if (held.envelope !== undefined) {
+                return [held.envelope];
+            }
+            const by = this.erasureOf(held.author, held.signer, held.lane, held.n);
+            return by === undefined ? [] : [stubOfSlot({ author: held.author, signer: held.signer, lane: held.lane, n: held.n, by })];
+        });
     }
 
-    // Whether the own log ever held a record at this key (what a by-key reference may name).
-    holdsKey(key: string): boolean {
-        return this.db.prepare(`SELECT 1 FROM node_entries WHERE key = ? LIMIT 1`).get(key) !== undefined;
-    }
-
-    // The types of the records the own log holds now, its catalog left out: what DataCatalog/self lists.
-    currentTypes(): string[] {
+    // The counts held of a device key on the public lane, envelopes and stubs alike.
+    heldCounts(author: string, signer: string): number[] {
         return this.db
-            .prepare(`SELECT e.type AS type FROM node_entries e JOIN (SELECT key, MAX(seq) AS seq FROM node_entries GROUP BY key) latest
-                ON e.key = latest.key AND e.seq = latest.seq WHERE e.op = 'put' AND e.entry IS NOT NULL AND e.type <> 'DataCatalog' GROUP BY e.type ORDER BY e.type`)
+            .prepare(`SELECT n FROM node3_envelopes WHERE author = ? AND signer = ? AND lane = 'public' UNION SELECT n FROM node3_erasures WHERE author = ? AND signer = ? AND lane = 'public' ORDER BY n`)
+            .all(author, signer, author, signer)
+            .map((row) => z.object({ n: z.number() }).parse(row).n);
+    }
+
+    // An author's heads here: per device key, the highest count verified and the counts held up to it (never a stub above).
+    heads(author: string): AuthorHeads {
+        const keys = this.db
+            .prepare(`SELECT signer, max FROM node3_heads WHERE author = ? ORDER BY signer LIMIT 64`)
+            .all(author)
+            .map((row) => {
+                const { signer, max } = z.object({ signer: z.string(), max: z.number() }).parse(row);
+                return { key: signer, max, held: clipRanges(rangesOf(this.heldCounts(author, signer)), max).slice(0, RANGES_MAX) };
+            });
+        return { author, keys };
+    }
+
+    // Every author this node holds envelopes of, own first when given, then by how many it holds.
+    authors(first?: string): string[] {
+        const all = this.db
+            .prepare(`SELECT author, COUNT(*) AS count FROM node3_envelopes GROUP BY author ORDER BY count DESC, author`)
             .all()
+            .map((row) => z.object({ author: z.string() }).parse(row).author);
+        return first === undefined ? all : [first, ...all.filter((author) => author !== first)];
+    }
+
+    // The record types an author's current public records hold here, its catalog left out: what DataCatalog/self lists.
+    // The languages its current public records say they are in, as the index keeps them.
+    currentLanguages(author: string): string[] {
+        return this.db
+            .prepare(`SELECT DISTINCT lang FROM node3_texts WHERE author = ? AND lang IS NOT NULL AND length(lang) BETWEEN 2 AND 35 ORDER BY lang LIMIT 16`)
+            .all(author)
+            .map((row) => z.object({ lang: z.string() }).parse(row).lang);
+    }
+
+    currentTypes(author: string): string[] {
+        return this.db
+            .prepare(`SELECT DISTINCT e.type AS type FROM node3_envelopes e WHERE e.author = ? AND e.envelope IS NOT NULL AND e.op = 'put' AND e.lane = 'public' AND e.type <> 'DataCatalog'
+                AND e.id = (SELECT l.id FROM node3_envelopes l WHERE l.author = e.author AND l.key = e.key AND l.envelope IS NOT NULL ORDER BY l.at DESC, l.id DESC LIMIT 1) ORDER BY e.type`)
+            .all(author)
             .map((row) => z.object({ type: z.string() }).parse(row).type);
     }
 
-    // The positions at a key whose words are still here, oldest first: what withdrawing that record erases (at most the
-    // newest 64, as many as one entry may name).
-    wordsAt(key: string): number[] {
+    // An author's current public records of these types, newest first: what a follower counts co-signatures over.
+    currentPuts(author: string, types: readonly string[], limit: number): HeldEnvelope[] {
         return this.db
-            .prepare(`SELECT seq FROM (SELECT seq FROM node_entries WHERE key = ? AND op = 'put' AND entry IS NOT NULL ORDER BY seq DESC LIMIT 64) ORDER BY seq`)
-            .all(key)
-            .map((row) => z.object({ seq: z.number() }).parse(row).seq);
+            .prepare(`SELECT ${HELD_COLUMNS} FROM node3_envelopes e WHERE e.author = ? AND e.envelope IS NOT NULL AND e.op = 'put' AND e.lane = 'public' AND e.type IN (SELECT value FROM json_each(?))
+                AND e.id = (SELECT l.id FROM node3_envelopes l WHERE l.author = e.author AND l.key = e.key AND l.envelope IS NOT NULL ORDER BY l.at DESC, l.id DESC LIMIT 1) ORDER BY e.at DESC LIMIT ?`)
+            .all(author, JSON.stringify(types), limit)
+            .map((row) => HeldSchema.parse(row));
     }
 
-    // How many entries `newest` can list: the log's size less the catalog entries the node writes by itself.
-    listedCount(): number {
-        return z.object({ count: z.number() }).parse(this.db.prepare(`SELECT COUNT(*) AS count FROM node_entries WHERE type <> 'DataCatalog'`).get()).count;
+    // The next count a device key takes on a lane: one past every count it is known to have used here.
+    nextCount(author: string, signer: string, lane: Lane): number {
+        const row = this.db
+            .prepare(`SELECT MAX(n) AS n FROM (SELECT n FROM node3_envelopes WHERE author = ? AND signer = ? AND lane = ? UNION ALL SELECT n FROM node3_erasures WHERE author = ? AND signer = ? AND lane = ?)`)
+            .get(author, signer, lane, author, signer, lane);
+        return (z.object({ n: z.number().nullable() }).parse(row).n ?? 0) + 1;
     }
 
-    // The newest entries of the own log, the catalog the node keeps by itself left out, each with whether it is still
-    // the record its key holds.
-    newest(limit: number): (OwnRow & { readonly key: string; readonly type: string; readonly op: `put` | `del`; readonly at: string; readonly current: boolean })[] {
+    // The last count a device key used on a lane, 0 for none: what a removal keeps.
+    lastCount(author: string, signer: string, lane: Lane): number {
+        return this.nextCount(author, signer, lane) - 1;
+    }
+
+    // The latest signed time among an author's envelopes, so a device's next one is never earlier.
+    lastAt(author: string): string | undefined {
+        const row = this.db.prepare(`SELECT MAX(at) AS at FROM node3_envelopes WHERE author = ?`).get(author);
+        return z.object({ at: z.string().nullable() }).parse(row).at ?? undefined;
+    }
+
+    // Two different envelopes at one count of one key and lane: both kept, the key flagged (heads.ts duplicateCounts).
+    duplicates(author: string): DuplicateCount[] {
         return this.db
-            .prepare(`SELECT e.seq AS seq, e.leaf AS leaf, e.entry AS entry, e.key AS key, e.type AS type, e.op AS op, e.at AS at,
-                (e.op = 'put' AND e.entry IS NOT NULL AND e.seq = (SELECT MAX(l.seq) FROM node_entries l WHERE l.key = e.key)) AS current
-                FROM node_entries e WHERE e.type <> 'DataCatalog' ORDER BY e.seq DESC LIMIT ?`)
-            .all(limit)
-            .map((raw) => {
-                const row = z.object({ seq: z.number(), leaf: z.string(), entry: z.string().nullable(), key: z.string(), type: z.string(), op: z.enum([`put`, `del`]), at: z.string(), current: z.number() }).parse(raw);
-                return { ...row, entry: entryOf(row.entry), current: row.current === 1 };
+            .prepare(`SELECT signer, lane, n, group_concat(id) AS ids FROM node3_envelopes WHERE author = ? GROUP BY signer, lane, n HAVING COUNT(*) > 1 ORDER BY signer, n LIMIT 256`)
+            .all(author)
+            .map((row) => {
+                const parsed = z.object({ signer: z.string(), lane: z.enum([`public`, `sealed`]), n: z.number(), ids: z.string() }).parse(row);
+                return { author, signer: parsed.signer, lane: parsed.lane, n: parsed.n, ids: parsed.ids.split(`,`).toSorted() };
             });
     }
 
-    // One entry appended with the checkpoint that covers it, the payloads it erases gone, and the index of its key brought
-    // to what the key holds now.
-    appendOwn(address: string, entry: Entry, leaf: string, checkpoint: Checkpoint, signedAt: number, indexing: Indexing): void {
-        const type = entry.key.slice(0, entry.key.indexOf(`/`));
-        this.transaction(() => {
-            this.db
-                .prepare(`INSERT INTO node_entries(seq, leaf, entry, key, type, op, at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
-                .run(entry.seq, leaf, canonicalJson(entry), entry.key, type, entry.op, entry.at);
-            for (const position of entry.erases ?? []) {
-                this.db.prepare(`UPDATE node_entries SET entry = NULL WHERE seq = ?`).run(position);
-            }
-            this.forgetPositions(address, entry.erases ?? []);
-            this.reindex(address, entry, indexing);
-            this.db.prepare(`INSERT OR REPLACE INTO node_checkpoints(size, checkpoint, signedAt) VALUES (?, ?, ?)`).run(entry.seq + 1, JSON.stringify(checkpoint), signedAt);
-        });
+    // The versions of an author's record key whose content is still here, oldest first: what withdrawing it erases.
+    versionsAt(author: string, key: string, limit: number): Erasure[] {
+        return this.db
+            .prepare(`SELECT signer, lane, n FROM (SELECT signer, lane, n, at, id FROM node3_envelopes WHERE author = ? AND key = ? AND op = 'put' AND envelope IS NOT NULL ORDER BY at DESC, id DESC LIMIT ?) ORDER BY at, id`)
+            .all(author, key, limit)
+            .map((row) => {
+                const parsed = z.object({ signer: z.string(), lane: z.enum([`public`, `sealed`]), n: z.number() }).parse(row);
+                return parsed.lane === `sealed` ? { signer: parsed.signer, n: parsed.n, lane: `sealed` as const } : { signer: parsed.signer, n: parsed.n };
+            });
     }
 
-    checkpoint(): Checkpoint | undefined {
-        const row = this.db.prepare(`SELECT checkpoint FROM node_checkpoints ORDER BY size DESC LIMIT 1`).get();
-        return row === undefined ? undefined : CheckpointSchema.parse(JSON.parse(z.object({ checkpoint: z.string() }).parse(row).checkpoint));
+    // How many of an author's envelopes `newest` can list: all but the catalog the node writes by itself.
+    listedCount(author: string): number {
+        return Count.parse(this.db.prepare(`SELECT COUNT(*) AS count FROM node3_envelopes WHERE author = ? AND type <> 'DataCatalog'`).get(author)).count;
     }
 
-    // ---- foreign entries
-
-    foreign(address: string, seq: number): ForeignRow | undefined {
-        const row = this.db.prepare(`SELECT address, seq, leaf, key, entry, checkpoint, proof FROM node_foreign WHERE address = ? AND seq = ?`).get(address, seq);
-        if (row === undefined) {
-            return undefined;
-        }
-        const parsed = z.object({ address: z.string(), seq: z.number(), leaf: z.string(), key: z.string(), entry: z.string().nullable(), checkpoint: z.string(), proof: z.string() }).parse(row);
-        return {
-            address: parsed.address,
-            seq: parsed.seq,
-            leaf: parsed.leaf,
-            key: parsed.key,
-            entry: entryOf(parsed.entry),
-            checkpoint: CheckpointSchema.parse(JSON.parse(parsed.checkpoint)),
-            proof: z.array(z.string()).parse(JSON.parse(parsed.proof)),
-        };
+    // An author's newest envelopes, its catalog left out, each with whether it is the version its key holds now.
+    newest(author: string, limit: number): (HeldEnvelope & { readonly current: boolean })[] {
+        return this.db
+            .prepare(`SELECT ${HELD_COLUMNS} FROM node3_envelopes WHERE author = ? AND type <> 'DataCatalog' ORDER BY receivedAt DESC, at DESC, id DESC LIMIT ?`)
+            .all(author, limit)
+            .map((raw) => {
+                const held = HeldSchema.parse(raw);
+                return { ...held, current: held.op === `put` && held.envelope !== undefined && this.current(author, held.key)?.id === held.id };
+            });
     }
 
-    // The latest position of an author's key this node accepted, and whether that key is indexed here now.
-    foreignLatest(address: string, key: string): { readonly seq: number; readonly indexed: boolean } | undefined {
-        const row = this.db.prepare(`SELECT MAX(seq) AS seq FROM node_foreign WHERE address = ? AND key = ?`).get(address, key);
-        const seq = z.object({ seq: z.number().nullable() }).parse(row).seq;
-        if (seq === null) {
-            return undefined;
-        }
-        return { seq, indexed: this.db.prepare(`SELECT 1 FROM node_edges WHERE address = ? AND key = ? LIMIT 1`).get(address, key) !== undefined };
+    // The envelopes an author holds here received since a time, oldest first: what a follower's read brought in.
+    receivedSince(author: string, since: number): HeldEnvelope[] {
+        return this.db
+            .prepare(`SELECT ${HELD_COLUMNS} FROM node3_envelopes WHERE author = ? AND receivedAt >= ? ORDER BY receivedAt, id`)
+            .all(author, since)
+            .map((row) => HeldSchema.parse(row));
     }
 
-    // A verified foreign entry, stored with its proof. `latest` says whether it is now its key's newest here: only then does
-    // it change the index (an older one arriving late is kept, and indexes nothing).
-    acceptForeign(entry: Entry, accepted: { readonly address: string; readonly leaf: string; readonly checkpoint: Checkpoint; readonly proof: readonly string[]; readonly at: number; readonly latest: boolean; readonly indexing: Indexing }): void {
-        const { address } = accepted;
-        const type = entry.key.slice(0, entry.key.indexOf(`/`));
-        this.transaction(() => {
-            this.db
-                .prepare(`INSERT OR IGNORE INTO node_foreign(address, seq, leaf, entry, key, type, op, at, checkpoint, proof, verifiedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                .run(address, entry.seq, accepted.leaf, canonicalJson(entry), entry.key, type, entry.op, entry.at, JSON.stringify(accepted.checkpoint), JSON.stringify(accepted.proof), accepted.at);
-            for (const position of entry.erases ?? []) {
-                this.db.prepare(`UPDATE node_foreign SET entry = NULL WHERE address = ? AND seq = ?`).run(address, position);
-            }
-            this.forgetPositions(address, entry.erases ?? []);
-            if (accepted.latest) {
-                this.reindex(address, entry, accepted.indexing);
-            }
-        });
+    // The record keys of an author whose current version may have changed since a time: those of envelopes received
+    // since, and those whose versions an envelope received since erased.
+    touchedSince(author: string, since: number): string[] {
+        return this.db
+            .prepare(`SELECT key FROM node3_envelopes WHERE author = ? AND receivedAt >= ?
+                UNION SELECT e.key FROM node3_erasures r JOIN node3_envelopes e ON e.author = r.author AND e.signer = r.signer AND e.lane = r.lane AND e.n = r.n
+                WHERE r.author = ? AND r.by IN (SELECT id FROM node3_envelopes WHERE author = ? AND receivedAt >= ?) ORDER BY key LIMIT 10000`)
+            .all(author, since, author, author, since)
+            .map((row) => z.object({ key: z.string() }).parse(row).key);
+    }
+
+    // What changes when anything is taken: a catalog page signed over an older version is signed again.
+    version(): string {
+        const row = this.db.prepare(`SELECT (SELECT COUNT(*) FROM node3_envelopes) AS envelopes, (SELECT COUNT(*) FROM node3_erasures) AS erasures, (SELECT COUNT(*) FROM node3_statements) AS statements`).get();
+        const counts = z.object({ envelopes: z.number(), erasures: z.number(), statements: z.number() }).parse(row);
+        return `${counts.envelopes}.${counts.erasures}.${counts.statements}`;
     }
 
     // ---- the reverse index and the words
-
-    private forgetPositions(address: string, positions: readonly number[]): void {
-        for (const position of positions) {
-            this.db.prepare(`DELETE FROM node_edges WHERE address = ? AND seq = ?`).run(address, position);
-            this.db.prepare(`DELETE FROM node_texts WHERE address = ? AND seq = ?`).run(address, position);
-        }
-    }
-
-    private reindex(address: string, entry: Entry, indexing: Indexing): void {
-        this.db.prepare(`DELETE FROM node_edges WHERE address = ? AND key = ?`).run(address, entry.key);
-        this.db.prepare(`DELETE FROM node_texts WHERE address = ? AND key = ?`).run(address, entry.key);
-        if (entry.op !== `put`) {
-            return;
-        }
-        for (const edge of indexing.edges) {
-            this.db.prepare(`INSERT OR REPLACE INTO node_edges(target, rel, address, seq, key, at) VALUES (?, ?, ?, ?, ?, ?)`).run(edge.target, edge.rel, address, entry.seq, entry.key, entry.at);
-        }
-        const words = indexing.words;
-        if (words !== undefined) {
-            this.db.prepare(`INSERT INTO node_texts(address, seq, key, type, lang, at, text) VALUES (?, ?, ?, ?, ?, ?, ?)`).run(address, entry.seq, entry.key, words.type, words.lang ?? null, entry.at, words.text);
-        }
-    }
-
-    // The current edges an author's key holds here (what a del of it takes away, and whom it told).
-    edgesOf(address: string, key: string): Edge[] {
-        return this.db
-            .prepare(`SELECT target, rel FROM node_edges WHERE address = ? AND key = ?`)
-            .all(address, key)
-            .map((row) => z.object({ target: z.string(), rel: z.string().regex(REL) }).parse(row));
-    }
 
     refs(target: string, rel: EdgeRel | undefined, after: After | undefined, limit: number): IndexRow[] {
         const where = [`target = ?`];
@@ -341,106 +483,116 @@ export class NodeStore {
             args.push(after.at, after.at, after.id);
         }
         return this.db
-            .prepare(`SELECT id, address, seq, key, at FROM node_edges WHERE ${where.join(` AND `)} ORDER BY at, id LIMIT ?`)
+            .prepare(`SELECT id, author, key, envelope, at FROM node3_edges WHERE ${where.join(` AND `)} ORDER BY at, id LIMIT ?`)
             .all(...args, limit)
             .map((row) => IndexRowSchema.parse(row));
     }
 
     counts(target: string): Partial<Record<EdgeRel, number>> {
-        const rows = this.db.prepare(`SELECT rel, COUNT(*) AS count FROM node_edges WHERE target = ? GROUP BY rel`).all(target);
-        return Object.fromEntries(rows.map((row) => {
-            const parsed = z.object({ rel: z.string(), count: z.number() }).parse(row);
-            return [parsed.rel, parsed.count];
-        }));
+        const rows = this.db.prepare(`SELECT rel, COUNT(*) AS count FROM node3_edges WHERE target = ? GROUP BY rel`).all(target);
+        return Object.fromEntries(
+            rows.map((row) => {
+                const parsed = z.object({ rel: z.string(), count: z.number() }).parse(row);
+                return [parsed.rel, parsed.count];
+            }),
+        );
     }
 
     // Current records whose words hold every word of `query` (FTS5), or the phrase (escaped LIKE), newest first.
-    search(query: string, filter: { readonly type?: string | undefined; readonly lang?: string | undefined }, after: After | undefined, limit: number): IndexRow[] {
+    search(query: string, filter: { readonly type?: string | undefined; readonly lang?: string | undefined; readonly author?: string | undefined }, after: After | undefined, limit: number): IndexRow[] {
         const where: string[] = [];
         const args: SQLInputValue[] = [];
         if (this.fullText) {
-            where.push(`id IN (SELECT rowid FROM node_search WHERE node_search MATCH ?)`);
-            args.push(query.trim().split(/\s+/u).map((word) => `"${word.replaceAll(`"`, `""`)}"`).join(` AND `));
+            where.push(`id IN (SELECT rowid FROM node3_search WHERE node3_search MATCH ?)`);
+            args.push(
+                query
+                    .trim()
+                    .split(/\s+/u)
+                    .map((word) => `"${word.replaceAll(`"`, `""`)}"`)
+                    .join(` AND `),
+            );
         } else {
             where.push(`text LIKE ? ESCAPE '\\'`);
             args.push(`%${query.trim().replaceAll(/[%_\\]/gu, `\\$&`)}%`);
         }
-        if (filter.type !== undefined) {
-            where.push(`type = ?`);
-            args.push(filter.type);
-        }
-        if (filter.lang !== undefined) {
-            where.push(`lang = ?`);
-            args.push(filter.lang);
+        for (const [column, value] of [[`type`, filter.type], [`lang`, filter.lang], [`author`, filter.author]] as const) {
+            if (value !== undefined) {
+                where.push(`${column} = ?`);
+                args.push(value);
+            }
         }
         if (after !== undefined) {
             where.push(`(at < ? OR (at = ? AND id < ?))`);
             args.push(after.at, after.at, after.id);
         }
         return this.db
-            .prepare(`SELECT id, address, seq, key, at FROM node_texts WHERE ${where.join(` AND `)} ORDER BY at DESC, id DESC LIMIT ?`)
+            .prepare(`SELECT id, author, key, envelope, at FROM node3_texts WHERE ${where.join(` AND `)} ORDER BY at DESC, id DESC LIMIT ?`)
             .all(...args, limit)
             .map((row) => IndexRowSchema.parse(row));
     }
 
-    // ---- drafts waiting for a yes
+    // ---- key logs
 
-    saveDraft(draft: NodeDraft): void {
-        this.db.prepare(`INSERT INTO node_drafts(id, choice, digest, cosign, createdAt) VALUES (?, ?, ?, ?, ?)`).run(draft.id, canonicalJson(draft.choice), draft.digest, draft.cosign, draft.createdAt);
-    }
-
-    draft(id: string): NodeDraft | undefined {
-        const row = this.db.prepare(`SELECT * FROM node_drafts WHERE id = ?`).get(id);
-        if (row === undefined) {
-            return undefined;
-        }
-        const parsed = z.object({ id: z.string(), choice: z.string(), digest: z.string(), cosign: z.enum([`offered`, `required`]), createdAt: z.number(), doneSeq: z.number().nullable() }).parse(row);
-        const choice = ChoiceSchema.parse(JSON.parse(parsed.choice));
-        return { id: parsed.id, choice, digest: parsed.digest, cosign: parsed.cosign, createdAt: parsed.createdAt, doneSeq: parsed.doneSeq ?? undefined };
-    }
-
-    // The drafts still waiting for a yes, newest first.
-    waiting(): NodeDraft[] {
+    statements(author: string): KeyStatement[] {
         return this.db
-            .prepare(`SELECT id FROM node_drafts WHERE doneSeq IS NULL ORDER BY createdAt DESC, id LIMIT 100`)
-            .all()
-            .flatMap((row) => this.draft(z.object({ id: z.string() }).parse(row).id) ?? []);
+            .prepare(`SELECT statement FROM node3_statements WHERE author = ? ORDER BY n, id LIMIT 1024`)
+            .all(author)
+            .map((row) => KeyStatementSchema.parse(JSON.parse(z.object({ statement: z.string() }).parse(row).statement)));
     }
 
-    markDone(id: string, seq: number): void {
-        this.db.prepare(`UPDATE node_drafts SET doneSeq = ? WHERE id = ?`).run(seq, id);
+    // The genesis of an author's key log this node took first: the one a second genesis never displaces here.
+    genesisOf(author: string): string | undefined {
+        const row = this.db.prepare(`SELECT id FROM node3_statements WHERE author = ? AND n = 0 ORDER BY receivedAt, id LIMIT 1`).get(author);
+        return row === undefined ? undefined : z.object({ id: z.string() }).parse(row).id;
     }
 
-    // ---- pinned authors
-
-    author(address: string): PinnedAuthor | undefined {
-        const row = this.db.prepare(`SELECT address, host, document, state, problem FROM node_authors WHERE address = ?`).get(address);
-        if (row === undefined) {
-            return undefined;
+    // Statements of an author's key log kept, each once; those new here are told to the stream. A whole chain from genesis
+    // (what a check of the log settled on) replaces what was held of the author, so a holder keeps one chain, as `GET keys`
+    // serves it (at most 256), and a sender cannot pile up branches that lost for every later check to verify again.
+    addStatements(author: string, statements: readonly KeyStatement[], at: number): number {
+        const added = this.transaction(() => {
+            if (statements[0]?.statement.n === 0) {
+                this.db.prepare(`DELETE FROM node3_statements WHERE author = ? AND id NOT IN (SELECT value FROM json_each(?))`).run(author, JSON.stringify(statements.map(statementId)));
+            }
+            return statements.filter((statement) => {
+                const result = this.db
+                    .prepare(`INSERT OR IGNORE INTO node3_statements(author, id, n, statement, receivedAt) VALUES (?, ?, ?, ?, ?)`)
+                    .run(author, statementId(statement), statement.statement.n, canonicalJson(statement), at);
+                return result.changes > 0;
+            });
+        });
+        for (const statement of added) {
+            for (const listener of this.statementListeners) {
+                listener(author, statement);
+            }
         }
-        const parsed = z.object({ address: z.string(), host: z.string(), document: z.string(), state: z.enum([`ok`, `held`]), problem: z.string().nullable() }).parse(row);
-        return { ...parsed, document: SandboxIdentitySchema.parse(JSON.parse(parsed.document)) };
+        return added.length;
     }
 
-    pin(address: string, host: string, document: SandboxIdentity, at: number): void {
-        this.db
-            .prepare(`INSERT INTO node_authors(address, host, document, state, pinnedAt, seenAt) VALUES (?, ?, ?, 'ok', ?, ?)
-                ON CONFLICT(address) DO UPDATE SET host = excluded.host, document = excluded.document, seenAt = excluded.seenAt`)
-            .run(address, host, JSON.stringify(document), at, at);
+    // ---- this sandbox's own author
+
+    selfAuthor(): string | undefined {
+        const row = this.db.prepare(`SELECT author FROM node3_self WHERE id = 1`).get();
+        return row === undefined ? undefined : z.object({ author: z.string() }).parse(row).author;
     }
 
-    holdAuthor(address: string, problem: string): void {
-        this.db.prepare(`UPDATE node_authors SET state = 'held', problem = ? WHERE address = ?`).run(problem, address);
+    setSelf(author: string, genesis: KeyStatement, at: number): void {
+        this.transaction(() => {
+            this.db.prepare(`INSERT INTO node3_self(id, author, createdAt) VALUES (1, ?, ?)`).run(author, at);
+            this.addStatements(author, [genesis], at);
+        });
     }
 
-    // The last checkpoint of an author's log this node verified.
-    authorCheckpoint(address: string): Checkpoint | undefined {
-        const row = this.db.prepare(`SELECT checkpoint FROM node_authors WHERE address = ?`).get(address);
-        const text = row === undefined ? null : z.object({ checkpoint: z.string().nullable() }).parse(row).checkpoint;
-        return text === null ? undefined : CheckpointSchema.parse(JSON.parse(text));
+    // ---- where an author's own node answers
+
+    bindLocator(author: string, host: string, at: number): void {
+        this.db.prepare(`INSERT INTO node3_locators(author, host, boundAt) VALUES (?, ?, ?) ON CONFLICT(author, host) DO UPDATE SET boundAt = excluded.boundAt`).run(author, host, at);
     }
 
-    setAuthorCheckpoint(address: string, checkpoint: Checkpoint): void {
-        this.db.prepare(`UPDATE node_authors SET checkpoint = ? WHERE address = ?`).run(JSON.stringify(checkpoint), address);
+    locators(author: string): string[] {
+        return this.db
+            .prepare(`SELECT host FROM node3_locators WHERE author = ? ORDER BY boundAt DESC LIMIT 8`)
+            .all(author)
+            .map((row) => z.object({ host: z.string() }).parse(row).host);
     }
 }

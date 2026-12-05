@@ -1,8 +1,9 @@
 // The Network feed's envelopes for acme-shop's demo (the extension's server/records.ts shapes): one of every state a card
 // can be in. A Bluesky repost with a picture, a post with a link card, a quote not checked yet, covered sensitive media;
-// a Nostr note signed and bound to its NIP-05 domain; a sandbox's signed article with the curator's summary and a body to
-// read in place; a link post with its discussion; an Atlas work that verified and one whose signature failed; plain
-// unsigned RSS. Pictures are inline SVG (the demo reaches no other host); a real record only ever carries https ones.
+// a Nostr note signed and bound to its NIP-05 domain; a cooperative's intentic-network/3 envelope checked against its
+// author's key log; a sandbox's signed article with the curator's summary and a body to read in place; a link post with
+// its discussion; an Atlas work that verified and one whose signature failed; plain unsigned RSS. Pictures are inline
+// SVG (the demo reaches no other host); a real record only ever carries https ones.
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -80,13 +81,13 @@ interface DemoRecord extends Fields {
     readonly image: readonly string[];
 }
 interface Check {
-    readonly check: `content-hash` | `signature` | `repo-inclusion` | `log-inclusion` | `witnesses` | `handle` | `domain`;
+    readonly check: `content-hash` | `signature` | `repo-inclusion` | `log-inclusion` | `key-log` | `witnesses` | `handle` | `domain`;
     readonly ok: boolean;
     readonly value?: string;
 }
 interface Proof {
     readonly status: `verified` | `failed` | `pending` | `unsigned`;
-    readonly scheme: `nostr-schnorr` | `atlas-falcon1024` | `atproto-repo` | `intentic-log` | `https`;
+    readonly scheme: `nostr-schnorr` | `atlas-falcon1024` | `atproto-repo` | `intentic-log` | `intentic-envelope` | `https`;
     readonly signer?: string;
     readonly binding?: { readonly kind: `key` | `domain` | `handle` | `sandbox`; readonly value: string; readonly verified: boolean; readonly level?: number };
     readonly via?: string;
@@ -118,6 +119,13 @@ const record = (via: string, fields: Fields): DemoRecord => ({
 const BSKY_DID = `did:plc:z72i7hdynmk6r22z27h6tvur`;
 const GRID_DID = `did:plc:4grd5xpl0r3r7nqk2v1c9wqe`;
 const FIATJAF = `3bf0c63fcb93463407af97a5e5ee64fa883d107ef9e558472c4eb9aaaefa459d`;
+// The cooperative followed as an intentic-network/3 author (network.backend.ts's peer): its author id and the device key
+// its phone signs with.
+export const COOP_AUTHOR = `iksqwxbgsb57rdkrqpvs23cwhszo6ul2z2ytldph7jdplpndqfjen6`;
+export const COOP_PHONE = `ikqn4lxas7cx4eygd5ufhiu4xkpzump2n7afzr2ortcrpltvmbh5i3`;
+// The envelope the card below was read from, and where.
+const COOP_ENVELOPE = `5d1c0e7a9b3f48e2a6c4d8b0f1e3a5c7d9b2f4e6a8c0d2b4f6e8a0c2d4b6f8e0`;
+const COOP_HOLDER = `https://coop.energy.example/door/intentic.network/v3/`;
 const ATLAS_KEY = `CQkF7gq2ZJ1t0uUm5n8s4yqk3Lr0X9p2Vd6Wb1Hc7Ae4Fg8Ij2Kl5Mn0Op3Qr6St9Uv2Wx5Yz8Ab1Cd4Ef7Gh0`;
 
 const atprotoProof = (did: string, handle: string, status: `verified` | `pending`, at: number): Proof =>
@@ -393,6 +401,49 @@ const works = (now: number): Envelope[] => [
     },
 ];
 
+// A v3 author's envelope: signed by one of its device keys, that key checked against the author's key log; the original is
+// the envelope itself, which "Verify again" checks against the key log as this sandbox holds it then.
+const cooperative = (now: number): Envelope[] => {
+    const text = `Members' battery pool passed 2 MWh this week. 41 homes now share their storage through the cooperative; the dispatch log is public.`;
+    const posted = {
+        "@context": `https://schema.org` as const,
+        "@type": `SocialMediaPosting` as const,
+        headline: `Members' battery pool passed 2 MWh this week`,
+        text,
+        datePublished: iso(now, 4 * HOUR),
+    };
+    return [
+        {
+            id: `n-coop`,
+            sourceId: `s-coop`,
+            ago: 4 * HOUR,
+            record: {
+                ...record(`3`, { ...posted, author: { "@type": `Person`, name: `Energy cooperative`, identifier: COOP_AUTHOR } }),
+                isBasedOn: [`inp://${COOP_AUTHOR}/${COOP_ENVELOPE}`],
+            },
+            proof: {
+                status: `verified`,
+                scheme: `intentic-envelope`,
+                signer: COOP_PHONE,
+                binding: { kind: `key`, value: COOP_AUTHOR, verified: true },
+                via: COOP_HOLDER,
+                checks: [
+                    { check: `signature`, ok: true, value: COOP_PHONE },
+                    { check: `key-log`, ok: true, value: `2` },
+                ],
+                checkedAt: now - 4 * HOUR,
+            },
+            original: {
+                head: { v: 3, author: COOP_AUTHOR, signer: COOP_PHONE, n: 11, at: iso(now, 4 * HOUR), key: `SocialMediaPosting/3mc4k2pq7x2c`, op: `put`, body: `bea51d3b18c8796d600493f832af15a28c28a612ac1cc075b86c89c4a4c4fc6b` },
+                sig: `hsig1:Zm9y…`,
+                record: posted,
+            },
+            score: 74,
+            labels: [`energy`, `storage`],
+        },
+    ];
+};
+
 // Older notes, enough of them that the feed reads in pages.
 const notes = (now: number): Envelope[] => Array.from({ length: 28 }, (_, index): Envelope => ({
         id: `n-note-${index}`,
@@ -409,7 +460,7 @@ const notes = (now: number): Envelope[] => Array.from({ length: 28 }, (_, index)
         proof: { status: `unsigned`, scheme: `https`, via: `energy-weekly.example`, checks: [] },
     }));
 
-const envelopes = (now: number): Envelope[] => [...posts(now), ...articles(now), ...works(now), ...notes(now)];
+const envelopes = (now: number): Envelope[] => [...posts(now), ...articles(now), ...works(now), ...cooperative(now), ...notes(now)];
 
 export interface FeedEnvelope {
     readonly id: string;

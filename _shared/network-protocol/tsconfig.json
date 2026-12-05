@@ -10,7 +10,8 @@
         "./src/**/*"
     ],
     "exclude": [
-        "./src/**/*.test.ts"
+        "./src/**/*.test.ts",
+        "./src/**/*.testing.ts"
     ],
     "extends": "@intentic/tsconfig/tsconfig.base.json"
 }

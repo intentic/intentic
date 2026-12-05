@@ -1,19 +1,11 @@
-import {
-    hkemDecapsulate,
-    hkemEncapsulate,
-    hkemEncFromBytes,
-    hkemEncToBytes,
-    type HkemKeyPair,
-    hkemKeyPairFromSeed,
-    hkemPublicFromBytes,
-    hkemPublicToBytes,
-    hkemSeed,
-} from "@intentic/sandbox-contract/crypto";
-import { toHex } from "./bytes.js";
-import { entryLeaf, EntrySchema } from "./log-entry.js";
-import { checkServedEntry } from "./log-verify.js";
+import { hkemDecapsulate, hkemEncapsulate, hkemEncFromBytes, hkemEncToBytes, type HkemKeyPair, hkemPublicFromBytes } from "@intentic/sandbox-contract/crypto";
+import { suiteKeysOf } from "@intentic/sandbox-contract/s2s";
+import { keyIdOf } from "./author-id.js";
+import { fromBase64Url } from "./bytes.js";
+import { buildEnvelope, checkEnvelope, EnvelopeSchema } from "./envelope.js";
+import { at, authorFor, keySetFor, signerFor, verify } from "./identity.testing.js";
 import { targetRkey } from "./record-key.js";
-import { type OpenKem, openSealed, type SealKem, sealRecord } from "./sealed.js";
+import { type OpenKem, openSealed, recipientsOf, type SealKem, sealRecord } from "./sealed.js";
 
 // The host's side, as a sandbox wires it: hkem/1 from the contract, over the bytes this package passes. The protocol never
 // sees a curve or a private key; these two functions are all it is handed.
@@ -31,67 +23,71 @@ const openKemFor =
         const parsed = hkemEncFromBytes(enc);
         return parsed === undefined ? undefined : hkemDecapsulate(parsed, keys, context, info);
     };
-const person = () => {
-    const keys = hkemKeyPairFromSeed(hkemSeed());
-    return { keys, publicKey: hkemPublicToBytes(keys.public), open: openKemFor(keys) };
-};
 
-const AUTHOR = "alice.example";
+const alice = keySetFor("alice");
+const bob = keySetFor("bob");
+const carol = keySetFor("carol");
+const mallory = keySetFor("mallory");
+const AUTHOR = keyIdOf(alice.public.hsig) ?? "";
+// A recipient's side: its KEM and its public key, which finds its hinted slot.
+const reader = (keySet: typeof bob) => ({ open: openKemFor(suiteKeysOf(keySet.secret).kem), publicKey: fromBase64Url(keySet.public.hkem) ?? new Uint8Array() });
+const { log: aliceLog } = await authorFor(alice);
+const { log: bobLog } = await authorFor(bob);
+const { log: carolLog } = await authorFor(carol);
+const toBobAndCarol = [...recipientsOf(bobLog.state), ...recipientsOf(carolLog.state)];
+
 const note = { "@context": "https://schema.org", "@type": "Message", text: "the draft budget is attached" } as const;
 
 describe("sealed records", () => {
     it("never seals a consensus-tier record, which the ledger must read", () => {
         const burn = { "@context": "https://schema.org", "@type": "BurnAction", additionalType: "intentic-ledger/1", amount: { value: 1 } } as const;
-        expect(() => sealRecord({ record: burn, author: AUTHOR, key: "BurnAction/3l2a", recipients: [{ publicKey: person().publicKey }], kem: sealKem })).toThrow("never sealed");
+        expect(() => sealRecord({ record: burn, author: AUTHOR, key: "BurnAction/3l2a", recipients: toBobAndCarol, kem: sealKem })).toThrow("never sealed");
     });
 
-    it("opens for each recipient and no one else", () => {
-        const bob = person();
-        const carol = person();
-        const mallory = person();
-        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Message/3l2a", recipients: [{ publicKey: bob.publicKey }, { publicKey: carol.publicKey }], kem: sealKem });
-        for (const reader of [bob, carol]) {
-            expect(openSealed({ sealed, author: AUTHOR, key: "Message/3l2a", open: reader.open, publicKey: reader.publicKey })).toEqual({ ok: true, value: note });
+    it("reaches an author through each device key in its key log, and opens for no one else", () => {
+        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Message/3l2a", recipients: toBobAndCarol, kem: sealKem });
+        for (const recipient of [bob, carol]) {
+            expect(openSealed({ sealed, author: AUTHOR, key: "Message/3l2a", ...reader(recipient) })).toEqual({ ok: true, value: note });
         }
-        expect(openSealed({ sealed, author: AUTHOR, key: "Message/3l2a", open: mallory.open, publicKey: mallory.publicKey }).ok).toBe(false);
+        expect(openSealed({ sealed, author: AUTHOR, key: "Message/3l2a", ...reader(mallory) }).ok).toBe(false);
     });
 
     it("finds a hidden recipient's slot by trying, and says nothing of who it is for", () => {
-        const bob = person();
-        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Sealed/3l2a", recipients: [{ publicKey: bob.publicKey, hidden: true }], kem: sealKem });
+        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Sealed/3l2a", recipients: recipientsOf(bobLog.state, true), kem: sealKem });
         expect(sealed.recipients[0]).not.toHaveProperty("to");
-        expect(openSealed({ sealed, author: AUTHOR, key: "Sealed/3l2a", open: bob.open })).toEqual({ ok: true, value: note });
+        expect(openSealed({ sealed, author: AUTHOR, key: "Sealed/3l2a", open: reader(bob).open })).toEqual({ ok: true, value: note });
     });
 
-    it("does not open when copied to another author's log or another key", () => {
-        const bob = person();
-        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Message/3l2a", recipients: [{ publicKey: bob.publicKey }], kem: sealKem });
-        expect(openSealed({ sealed, author: "mallory.example", key: "Message/3l2a", open: bob.open, publicKey: bob.publicKey }).ok).toBe(false);
-        expect(openSealed({ sealed, author: AUTHOR, key: "Message/3l2b", open: bob.open, publicKey: bob.publicKey }).ok).toBe(false);
+    it("does not open when copied to another author's envelope or another key", () => {
+        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Message/3l2a", recipients: toBobAndCarol, kem: sealKem });
+        expect(openSealed({ sealed, author: keyIdOf(mallory.public.hsig) ?? "", key: "Message/3l2a", ...reader(bob) }).ok).toBe(false);
+        expect(openSealed({ sealed, author: AUTHOR, key: "Message/3l2b", ...reader(bob) }).ok).toBe(false);
     });
 
     it("holds the opened record to its key, so a public type cannot hide another", () => {
-        const bob = person();
-        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Comment/3l2a", recipients: [{ publicKey: bob.publicKey }], kem: sealKem });
-        expect(openSealed({ sealed, author: AUTHOR, key: "Comment/3l2a", open: bob.open, publicKey: bob.publicKey })).toEqual({ ok: false, reason: "a Message cannot live at Comment/3l2a" });
+        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Comment/3l2a", recipients: toBobAndCarol, kem: sealKem });
+        expect(openSealed({ sealed, author: AUTHOR, key: "Comment/3l2a", ...reader(bob) })).toEqual({ ok: false, reason: "a Message cannot live at Comment/3l2a" });
     });
 
     it("keeps a sealed vote to one per question once opened", () => {
-        const bob = person();
-        const question = "inp://council.example/Question/3l2a";
+        const question = `inp://${AUTHOR}/Question/3l2a`;
         const vote = { "@context": "https://schema.org", "@type": "VoteAction", object: { "@id": question }, actionOption: "no" } as const;
         const key = `Sealed/${targetRkey(question)}`;
-        const sealed = sealRecord({ record: vote, author: AUTHOR, key, recipients: [{ publicKey: bob.publicKey }], kem: sealKem });
-        expect(openSealed({ sealed, author: AUTHOR, key, open: bob.open, publicKey: bob.publicKey }).ok).toBe(true);
+        const sealed = sealRecord({ record: vote, author: AUTHOR, key, recipients: toBobAndCarol, kem: sealKem });
+        expect(openSealed({ sealed, author: AUTHOR, key, ...reader(bob) }).ok).toBe(true);
     });
+});
 
-    it("sits in a log like any entry: verified, hashed and proven without being opened", () => {
-        const bob = person();
-        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Sealed/3l2a", recipients: [{ publicKey: bob.publicKey }], kem: sealKem });
-        const entry = { v: 2 as const, seq: 0, at: "2026-12-04T10:00:00.000Z", op: "put" as const, key: "Sealed/3l2a", sealed };
-        const checked = checkServedEntry({ seq: 0, entry });
-        expect(checked.ok && toHex(checked.value.leaf)).toBe(toHex(entryLeaf(entry)));
-        expect(EntrySchema.safeParse({ ...entry, record: note }).success).toBe(false);
-        expect(EntrySchema.safeParse(entry).success).toBe(true);
+describe("a sealed envelope", () => {
+    it("rides the sealed lane, and verifies, hashes and is held without being opened", async () => {
+        const sealed = sealRecord({ record: note, author: AUTHOR, key: "Sealed/3l2a", recipients: toBobAndCarol, kem: sealKem });
+        const envelope = await buildEnvelope({ author: AUTHOR, signer: AUTHOR, n: 1, at: at(1), op: "put", key: "Sealed/3l2a", sealed }, signerFor(alice));
+        expect(envelope.head.lane).toBe("sealed");
+        const checked = checkEnvelope(envelope, aliceLog.state, verify);
+        expect(checked.ok && checked.value.lane).toBe("sealed");
+        expect(EnvelopeSchema.safeParse({ ...envelope, head: { ...envelope.head, lane: undefined } }).success).toBe(false);
+        expect(EnvelopeSchema.safeParse({ ...envelope, record: note }).success).toBe(false);
+        const opened = checked.ok && checked.value.envelope.sealed !== undefined ? openSealed({ sealed: checked.value.envelope.sealed, author: AUTHOR, key: "Sealed/3l2a", ...reader(carol) }) : undefined;
+        expect(opened).toEqual({ ok: true, value: note });
     });
 });

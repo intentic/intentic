@@ -1,14 +1,16 @@
-import { type Checkpoint, STREAM_EVENT } from "@intentic/network-protocol";
+import { type KeyStatement, type ServedEnvelope, STREAM_EVENTS } from "@intentic/network-protocol";
 
-/* GET v2/log/stream: server-sent events, one `event: checkpoint` with the checkpoint as its data when the stream opens
-   (when the log has one) and again each time the log grows. The sandbox's public door hands the backend's answer on as
-   it is written (the daemon's proxy forwards the response body as a stream), so the events reach the reader as they
-   happen. Bounded: a stream lasts ten minutes, then the reader reconnects (EventSource does by itself); a comment line
-   every 25 seconds keeps idle proxies from cutting it; at most 32 at once, the next answered 503. */
+/* GET v3/stream: server-sent events as this node takes them, `event: envelope` with the envelope as its data and
+   `event: keys` with `{ author, statement }` for a statement of a key log, for the authors asked (`authors=a,b`) or
+   every author it holds. Nothing is replayed on open: a reader compares heads first, then listens. The sandbox's public
+   door hands the backend's answer on as it is written (the daemon's proxy forwards the response body as a stream), so
+   the events reach the reader as they happen. Bounded: a stream lasts ten minutes, then the reader reconnects
+   (EventSource does by itself); a comment line every 25 seconds keeps idle proxies from cutting it; at most 32 at once,
+   the next answered 503. */
 
 export interface StreamDeps {
-    readonly latest: () => Checkpoint | undefined;
-    readonly onCheckpoint: (listener: (checkpoint: Checkpoint) => void) => () => void;
+    readonly onEnvelope: (listener: (served: ServedEnvelope) => void) => () => void;
+    readonly onStatement: (listener: (author: string, statement: KeyStatement) => void) => () => void;
     readonly lifetimeMs?: number;
     readonly keepaliveMs?: number;
     readonly maxOpen?: number;
@@ -16,16 +18,20 @@ export interface StreamDeps {
 
 const HEADERS = { "content-type": `text/event-stream; charset=utf-8`, "cache-control": `no-store`, "access-control-allow-origin": `*`, "x-accel-buffering": `no` };
 
-export const streamDoor = ({ latest, onCheckpoint, lifetimeMs = 10 * 60_000, keepaliveMs = 25_000, maxOpen = 32 }: StreamDeps) => {
+const authorOf = (served: ServedEnvelope): string => (`head` in served ? served.head.author : served.erased.author);
+
+export const streamDoor = ({ onEnvelope, onStatement, lifetimeMs = 10 * 60_000, keepaliveMs = 25_000, maxOpen = 32 }: StreamDeps) => {
     let open = 0;
     const encoder = new TextEncoder();
-    return (): Response => {
+    // `authors` undefined streams every author.
+    return (authors: ReadonlySet<string> | undefined): Response => {
         if (open >= maxOpen) {
-            return Response.json({ error: `too many readers are streaming this log; try again shortly` }, { status: 503, headers: { "retry-after": `30` } });
+            return Response.json({ error: `too many readers are streaming this node; try again shortly` }, { status: 503, headers: { "retry-after": `30` } });
         }
         open += 1;
         let closed = false;
         let stop = (): void => undefined;
+        const wanted = (author: string): boolean => authors === undefined || authors.has(author);
         const body = new ReadableStream<Uint8Array>({
             start: (controller) => {
                 const write = (text: string): void => {
@@ -36,12 +42,16 @@ export const streamDoor = ({ latest, onCheckpoint, lifetimeMs = 10 * 60_000, kee
                         stop();
                     }
                 };
-                const send = (checkpoint: Checkpoint): void => write(`event: ${STREAM_EVENT}\ndata: ${JSON.stringify(checkpoint)}\n\n`);
-                const current = latest();
-                if (current !== undefined) {
-                    send(current);
-                }
-                const dispose = onCheckpoint(send);
+                const disposeEnvelopes = onEnvelope((served) => {
+                    if (wanted(authorOf(served))) {
+                        write(`event: ${STREAM_EVENTS.envelope}\ndata: ${JSON.stringify(served)}\n\n`);
+                    }
+                });
+                const disposeStatements = onStatement((author, statement) => {
+                    if (wanted(author)) {
+                        write(`event: ${STREAM_EVENTS.keys}\ndata: ${JSON.stringify({ author, statement })}\n\n`);
+                    }
+                });
                 const keepalive = setInterval(() => write(`: keepalive\n\n`), keepaliveMs);
                 const lifetime = setTimeout(() => {
                     stop();
@@ -55,7 +65,8 @@ export const streamDoor = ({ latest, onCheckpoint, lifetimeMs = 10 * 60_000, kee
                     }
                     closed = true;
                     open -= 1;
-                    dispose();
+                    disposeEnvelopes();
+                    disposeStatements();
                     clearInterval(keepalive);
                     clearTimeout(lifetime);
                 };

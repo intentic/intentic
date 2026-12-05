@@ -4,7 +4,7 @@ import { z } from "zod";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionCaller, ToolCallContext } from "@intentic/extension-api";
-import { SettingsSchema } from "../wire.js";
+import { type RolesView, SettingsSchema } from "../wire.js";
 import { fencedItems } from "./fence.js";
 import { testIdentity } from "./identity.testing.js";
 import { LogStore } from "./log-store.js";
@@ -19,6 +19,15 @@ import { seedStarter, STARTER_SOURCES } from "./starter.js";
 import { NetworkStore } from "./store.js";
 import { toolsOf } from "./tools.js";
 import type { HttpRead, Transport } from "./transport.js";
+
+// The Roles tab of a sandbox that plays none.
+const NO_ROLES: RolesView = {
+    shelter: { on: false, authors: [], unresolved: [], limits: { authorBytes: 0, inboxCount: 0, inboxBytes: 0 } },
+    registry: { on: false, types: [], languages: [], authors: [], syncedAt: null },
+    guide: { on: false, holders: [], authors: 0, pages: 0, crawledAt: null },
+    guides: [],
+    refused: [],
+};
 
 const NOW = Date.parse(`2026-11-28T03:00:00Z`);
 
@@ -59,7 +68,7 @@ const harness = (verify?: VerifyItem): Harness => {
         poller,
         publisher,
         // These suites read; the v2 log they would publish to is node/'s suites' to cover.
-        node: { publish: async () => ({ kind: `unchanged`, reason: `not here` }), retract: async () => ({ kind: `unchanged`, reason: `not here` }), overview: async () => ({ size: 0, published: [], waiting: [] }) },
+        node: { publish: async () => ({ kind: `unchanged`, reason: `not here` }), retract: async () => ({ kind: `unchanged`, reason: `not here` }), overview: async () => ({ size: 0, published: [], shelters: [], waiting: [] }), earlier: () => ({ size: 0, published: [] }), setShelters: async () => ({ kind: `unchanged`, reason: `not here` }), roles: async () => NO_ROLES, rolesPoll: async () => {} },
         peers: { views: () => [], release: () => undefined, discover: async () => [] },
         settings,
         startCurator: async () => {

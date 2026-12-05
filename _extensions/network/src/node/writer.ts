@@ -1,120 +1,119 @@
+import type { IdentityReach } from "@intentic/extension-api";
 import {
-    type Checkpoint,
-    type CheckpointSigner,
+    APPROVAL_FIELD,
+    type CheckedEnvelope,
+    checkEnvelope,
+    checkEnvelopeErasures,
     checkRecord,
-    type Edge,
-    edgesOf,
-    type Entry,
-    type EntryChoice,
-    entryLeaf,
-    EntrySchema,
+    type Envelope,
+    envelopeHead,
+    type Erasure,
     type Json,
+    laneOf,
     type NetworkRecord,
-    originOf,
-    rootOf,
-    signCheckpoint,
-    toHex,
+    SIGN_PURPOSES,
 } from "@intentic/network-protocol";
-import { type NodeStore, wordsOf } from "./node-store.js";
+import type { Accepted, NodeStore } from "./node-store.js";
+import { deviceSigner, RotatedError, type SelfAuthor } from "./self.js";
+import { suiteVerify } from "./suite-verify.js";
 
-/* THE NODE'S OWN LOG, WRITTEN ONE ENTRY AT A TIME. Behind one lock, so an entry's seq is the log's size when it is
-   signed: the entry is built and checked (its shape, its record against its profile), its leaf computed, the tree's new
-   root signed as a checkpoint through the host's signer (`api.identity.sign("log.checkpoint", { body })`), and only then
-   are the entry, the erasures it names and the checkpoint written, together. A signer that fails leaves the log as it
-   was. Each new checkpoint is told to whoever listens (the log/stream door). */
+/* THIS SANDBOX'S ENVELOPES, WRITTEN ONE AT A TIME. Behind one lock, so the device key's count is one past every count it
+   used: the head is built from the choice (its count, a signed time never earlier than the author's last), the record
+   checked against its profile, the head signed through `api.identity.sign("envelope", head)`, the envelope checked as any
+   reader checks it (against this author's own key log), and only then kept, with its erasures and index, in one
+   transaction. A signer that fails writes nothing. A signature that came back from another key (the sandbox rotated its
+   s2s key between reading its document and signing) is thrown away and the envelope written again under the new key,
+   once the key log has followed. */
 
 export interface WriterDeps {
     readonly store: NodeStore;
-    readonly sign: CheckpointSigner;
-    // This node's address: its log's origin is originOf(address), and its own records are indexed under it.
-    readonly address: () => Promise<string>;
+    readonly self: SelfAuthor;
+    readonly identity: IdentityReach;
     readonly now: () => number;
 }
 
-// What one append wrote, and the edges its key held before it (what a del took away, whom an edit stopped naming).
-export interface Appended {
-    readonly entry: Entry;
-    readonly leaf: string;
-    readonly checkpoint: Checkpoint;
-    readonly replaced: readonly Edge[];
-}
-
-export type Choice = EntryChoice & { readonly cosign?: Json | undefined };
-
-// An entry as it is assembled, before the schema checks it.
-interface EntryDraft {
-    readonly v: 2;
-    readonly seq: number;
-    readonly at: string;
-    readonly op: Entry[`op`];
+// What a write chooses; the device adds its key, count and clock.
+export interface EnvelopeChoice {
+    readonly op: `put` | `del`;
     readonly key: string;
-    record?: NetworkRecord;
-    erases?: number[];
-    cosign?: Json;
+    readonly record?: NetworkRecord | undefined;
+    readonly erases?: readonly Erasure[] | undefined;
+    // The host's proof of a person's yes, carried in the head (envelope.ts APPROVAL).
+    readonly cosign?: Json | undefined;
 }
 
-// The entry for a choice at `seq`, every absent field left out (canonical JSON refuses an undefined member).
-const entryOf = (choice: Choice, seq: number, at: string): Entry => {
-    const entry: EntryDraft = { v: 2, seq, at, op: choice.op, key: choice.key };
-    if (choice.record !== undefined) {
-        entry.record = choice.record;
-    }
-    if (choice.erases !== undefined) {
-        entry.erases = [...choice.erases];
-    }
-    if (choice.cosign !== undefined) {
-        entry.cosign = choice.cosign;
-    }
-    const parsed = EntrySchema.safeParse(entry);
-    if (!parsed.success) {
-        throw new Error(`not a log entry: ${parsed.error.issues[0]?.message ?? `malformed`}`);
-    }
-    if (choice.op === `put` && choice.record !== undefined) {
-        const record = checkRecord(choice.key, choice.record);
-        if (!record.ok) {
-            throw new Error(record.reason);
-        }
-    }
-    return parsed.data;
+export interface Written extends Accepted {
+    readonly checked: CheckedEnvelope;
+}
+
+const isoOf = (at: number): string => new Date(at).toISOString();
+
+// A signed time no earlier than the author's last, so a later write is a later version.
+const nextAt = (now: number, last: string | undefined): string => {
+    const at = isoOf(now);
+    return last === undefined || at > last ? at : isoOf(Date.parse(last) + 1);
 };
 
 export const createWriter = (deps: WriterDeps) => {
     const { store } = deps;
-    const listeners = new Set<(checkpoint: Checkpoint) => void>();
     let chain: Promise<unknown> = Promise.resolve();
     const serial = <T>(run: () => Promise<T>): Promise<T> => {
         const next = chain.then(run, run);
-        // allow(silent-catch): the caller of `next` hears its failure; the chain only orders the appends after it
+        // allow(silent-catch): the caller of `next` hears its failure; the chain only orders the writes after it
         chain = next.catch(() => undefined);
         return next;
     };
 
-    const append = (choice: Choice): Promise<Appended> =>
-        serial(async () => {
-            const address = await deps.address();
-            const seq = store.size();
-            const now = deps.now();
-            const entry = entryOf(choice, seq, new Date(now).toISOString());
-            const leaf = entryLeaf(entry);
-            const root = rootOf([...store.leaves(seq), leaf]);
-            const checkpoint = await signCheckpoint({ origin: originOf(address), size: seq + 1, root, publishedAt: new Date(now).toISOString() }, deps.sign);
-            const replaced = store.edgesOf(address, entry.key);
-            const record = entry.op === `put` ? entry.record : undefined;
-            store.appendOwn(address, entry, toHex(leaf), checkpoint, now, { edges: record === undefined ? [] : edgesOf(record), words: record === undefined ? undefined : wordsOf(record) });
-            for (const listener of listeners) {
-                listener(checkpoint);
+    const attempt = async (choice: EnvelopeChoice, fresh: boolean): Promise<Written> => {
+        const self = await deps.self.ensure(fresh);
+        if (choice.op === `put`) {
+            const record = choice.record === undefined ? { ok: false as const, reason: `a put carries a record` } : checkRecord(choice.key, choice.record);
+            if (!record.ok) {
+                throw new Error(record.reason);
             }
-            return { entry, leaf: toHex(leaf), checkpoint, replaced };
+        }
+        const head = envelopeHead({
+            author: self.author,
+            signer: self.signer,
+            n: store.nextCount(self.author, self.signer, `public`),
+            at: nextAt(deps.now(), store.lastAt(self.author)),
+            key: choice.key,
+            op: choice.op,
+            record: choice.record,
+            erases: choice.erases,
+        });
+        if (choice.cosign !== undefined) {
+            head[APPROVAL_FIELD] = choice.cosign;
+        }
+        const sig = await deviceSigner(deps.identity, self.signer)(SIGN_PURPOSES.envelope, head);
+        const envelope: Envelope = choice.op === `del` ? { head, sig } : { head, sig, record: choice.record };
+        const checked = checkEnvelope(envelope, self.state, suiteVerify);
+        if (!checked.ok) {
+            throw new Error(`the envelope this sandbox signed does not verify: ${checked.reason}`);
+        }
+        const erasable = checkEnvelopeErasures(envelope, (erasure) =>
+            store.served(self.author, erasure.signer, erasure.lane === `sealed` ? `sealed` : `public`, erasure.n, erasure.n).flatMap((served) => (`head` in served ? [served] : [])),
+        );
+        if (!erasable.ok) {
+            throw new Error(erasable.reason);
+        }
+        const accepted = store.accept(checked.value, { via: `self`, receivedAt: deps.now() });
+        return { ...accepted, checked: checked.value };
+    };
+
+    const append = (choice: EnvelopeChoice): Promise<Written> =>
+        serial(async () => {
+            try {
+                return await attempt(choice, false);
+            } catch (error) {
+                if (!(error instanceof RotatedError)) {
+                    throw error;
+                }
+                return attempt(choice, true);
+            }
         });
 
-    return {
-        append,
-        // Each checkpoint signed from now on; disposing stops hearing.
-        onCheckpoint: (listener: (checkpoint: Checkpoint) => void): (() => void) => {
-            listeners.add(listener);
-            return () => listeners.delete(listener);
-        },
-    };
+    return { append, laneOf };
 };
 
 export type Writer = ReturnType<typeof createWriter>;

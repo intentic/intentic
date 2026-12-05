@@ -1,6 +1,6 @@
 import { edgesOf } from "./record-edges.js";
 import { parseRecordKey, targetRkey, timeRkey } from "./record-key.js";
-import { checkRecord, type NetworkRecord } from "./records.js";
+import { checkRecord, type NetworkRecord, sheltersOf } from "./records.js";
 import { blobUri } from "./refs.js";
 
 const LEAF = "cd".repeat(32);
@@ -51,6 +51,32 @@ describe("records", () => {
         expect(checkRecord("Person/self", record("Person", { name: "Alice" })).ok).toBe(true);
         expect(checkRecord("Person/alice", record("Person", { name: "Alice" })).ok).toBe(false);
         expect(checkRecord("SocialMediaPosting/self", record("SocialMediaPosting", { text: "x" })).ok).toBe(false);
+    });
+
+    it("takes intentic-network/3's references: an envelope to answer, an author id to follow", () => {
+        const author = `ik${"a".repeat(52)}`;
+        const envelope = `inp://${author}/${LEAF}`;
+        expect(checkRecord("Comment/abc", record("Comment", { text: "agreed", parentItem: { "@id": envelope } })).ok).toBe(true);
+        expect(checkRecord(`FollowAction/${targetRkey(`inp://${author}`)}`, record("FollowAction", { object: { "@id": `inp://${author}` } })).ok).toBe(true);
+        expect(checkRecord(`FollowAction/${targetRkey(envelope)}`, record("FollowAction", { object: { "@id": envelope } }))).toEqual({
+            ok: false,
+            reason: "the FollowAction is malformed: its object is not a reference to an author",
+        });
+    });
+
+    it("lists an author's shelters on its profile, in order, as https locators", () => {
+        const person = record("Person", {
+            name: "Alice",
+            contactPoint: [
+                { "@type": "ContactPoint", contactType: "shelter", url: "https://shelter.example/door/intentic.network/v3/" },
+                { "@type": "ContactPoint", contactType: "customer support", url: "https://alice.example/help" },
+                { "@type": "ContactPoint", contactType: "shelter", url: "https://backup.example/v3/" },
+            ],
+        });
+        expect(checkRecord("Person/self", person).ok).toBe(true);
+        expect(sheltersOf(person)).toEqual(["https://shelter.example/door/intentic.network/v3/", "https://backup.example/v3/"]);
+        const insecure = record("Person", { name: "Alice", contactPoint: [{ "@type": "ContactPoint", contactType: "shelter", url: "http://shelter.example/" }] });
+        expect(checkRecord("Person/self", insecure).ok).toBe(false);
     });
 
     it("refuses a record over the size limit", () => {

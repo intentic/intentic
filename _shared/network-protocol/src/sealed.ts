@@ -2,18 +2,20 @@ import { gcm } from "@noble/ciphers/aes.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
 import { z } from "zod";
-import { canonicalBytes, concatBytes, fromBase64, toBase64, toHex, utf8 } from "./bytes.js";
+import { canonicalBytes, concatBytes, fromBase64, fromBase64Url, toBase64, toHex, utf8 } from "./bytes.js";
+import { type KeyLogState, keysInForce } from "./key-log.js";
 import { parseRecordKey, recordKey } from "./record-key.js";
 import { checkRecord, isConsensusTier, type NetworkRecord, RecordSchema } from "./records.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
-/* A SEALED RECORD: a record only its recipients can read, carried in a public log, relayed, mirrored and stored by any
-   node, none of which can open it (Atlas's encrypted envelope, kept, and made multi-recipient).
+/* A SEALED RECORD: a record only its recipients can read, carried in an envelope that any holder relays, mirrors and
+   stores, none of which can open it (Atlas's encrypted envelope, kept, and made multi-recipient).
 
    KEM-DEM. A fresh 32-byte content key encrypts the record's canonical JSON under AES-256-GCM. For each recipient the
    host's KEM (hkem/1: X25519 and ML-KEM-1024 together) makes a one-time key, which wraps the content key. Both the body
-   and every wrap are bound to the context `{ protocol, author, key }`, so a sealed record copied into another author's
-   log, or to another key, does not open.
+   and every wrap are bound to the context `{ protocol, author, key }` (the author id and the record key), so a sealed
+   record copied into another author's envelope, or to another key, does not open. An author is reached through every
+   device key in force that names an hkem/1 key (`recipientsOf`).
 
    Who it is for may be hidden. A recipient slot may carry `to`, a hint derived from the recipient's public key, so the
    recipient finds its slot at once. Anyone who holds that public key can compute the hint too, so a sender who must
@@ -21,8 +23,9 @@ import { fail, pass, type Verdict } from "./verdict.js";
    well: under the key `Sealed/<rkey>` nobody but a recipient learns what the record is. Under any other key the type
    is public and the opened record must be of it.
 
-   What stays public either way: that the author wrote something, when, how large, and to how many. A log is public;
-   traffic that must hide even that goes on the direct plane (the README).
+   What stays public either way: that the author wrote something, when, how large, and to how many. Sealed envelopes are
+   counted on their own lane, so the public count never shows them. Traffic that must hide even that goes on the direct
+   plane (the README).
 
    The KEM is the host's (`SealKem`, `OpenKem`): this package never holds a private key nor a curve. */
 
@@ -30,8 +33,8 @@ export const SEAL_SUITE = "hkem/1";
 export const SEALED_TYPE = "Sealed";
 // Past this many recipients, seal a group key to the members once and seal records to the group (the README).
 export const RECIPIENTS_MAX = 64;
-const SEAL_INFO = "intentic-network/2 seal";
-const HINT_LABEL = "intentic-network/2 recipient\u0000";
+const SEAL_INFO = "intentic-network/3 seal";
+const HINT_LABEL = "intentic-network/3 recipient\u0000";
 const KEY_BYTES = 32;
 const NONCE_BYTES = 12;
 // Each wrapping key is used once, for one 32-byte content key, so its nonce may be fixed.
@@ -67,8 +70,15 @@ export interface SealRecipient {
     readonly hidden?: boolean;
 }
 
-// What a sealed record is bound to: this protocol, the author whose log holds it, and the key it sits at.
-const contextOf = (author: string, key: string): Uint8Array => canonicalBytes({ protocol: "intentic-network/2", author, key });
+// What a sealed record is bound to: this protocol, the author whose envelope carries it, and the record key it sits at.
+const contextOf = (author: string, key: string): Uint8Array => canonicalBytes({ protocol: "intentic-network/3", author, key });
+
+// The recipients that reach an author: each of its device keys in force that names an hkem/1 key, hint hidden or not.
+export const recipientsOf = (state: KeyLogState, hidden = false): readonly SealRecipient[] =>
+    keysInForce(state).flatMap((record) => {
+        const publicKey = record.key.hkem === undefined ? undefined : fromBase64Url(record.key.hkem);
+        return publicKey === undefined ? [] : [{ publicKey, hidden }];
+    });
 
 // The hint a recipient's slot carries: 128 bits of SHA-256 over a label and the recipient's public key.
 export const recipientHint = (publicKey: Uint8Array): string => toHex(sha256(concatBytes(utf8(HINT_LABEL), publicKey))).slice(0, 32);

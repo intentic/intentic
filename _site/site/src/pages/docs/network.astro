@@ -7,8 +7,8 @@ import NetworkTag from "../../components/figures/NetworkTag.astro";
 
 /* THE INTENTIC NETWORK, in pictures: each section is one drawing and one line under its heading, and a mark saying
    whether it works in a sandbox's node today, is defined by the protocol but not done by nodes yet, or is planned.
-   The source is _shared/network-protocol/README.md; what a node runs today is the "intentic-network/2 node" section of
-   _extensions/network/README.md. */
+   The source is _shared/network-protocol/README.md (intentic-network/3); what a node runs today is the
+   "intentic-network/3 node" section of _extensions/network/README.md. */
 
 const words = network;
 ---
@@ -24,11 +24,32 @@ const words = network;
         <Figure part="status" />
     </div>
 
-    <h2>{words.signed.title}</h2>
-    <NetworkTag tags={[words.signed.tag]} />
-    <p>{words.signed.line}</p>
+    <h2>{words.identity.title}</h2>
+    <NetworkTag tags={[words.identity.tag, words.identity.tagLater]} />
+    <p>{words.identity.line}</p>
     <div class="docs-embed my-6">
-        <Figure part="signed" />
+        <Figure part="identity" />
+    </div>
+
+    <h2>{words.envelope.title}</h2>
+    <NetworkTag tags={[words.envelope.tag]} />
+    <p>{words.envelope.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="envelope" />
+    </div>
+
+    <h2>{words.counts.title}</h2>
+    <NetworkTag tags={[words.counts.tag, words.counts.tagLater]} />
+    <p>{words.counts.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="counts" />
+    </div>
+
+    <h2>{words.roles.title}</h2>
+    <NetworkTag tags={[words.roles.tag, words.roles.tagLater]} />
+    <p>{words.roles.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="roles" />
     </div>
 
     <h2>{words.content.title}</h2>
@@ -45,6 +66,21 @@ const words = network;
         <Figure part="relations" />
     </div>
 
+    <h2>{words.threads.title}</h2>
+    <NetworkTag tags={[words.threads.tag, words.threads.tagLater]} />
+    <p>{words.threads.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="threads" />
+    </div>
+
+    <h2>{words.indexes.title}</h2>
+    <NetworkTag tags={[words.indexes.tag]} />
+    <p>{words.indexes.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="indexes" />
+    </div>
+    <p>{words.indexes.counts}</p>
+
     <h2>{words.sealed.title}</h2>
     <NetworkTag tags={[words.sealed.tag]} />
     <p>{words.sealed.line}</p>
@@ -52,21 +88,7 @@ const words = network;
         <Figure part="sealed" />
     </div>
     <p>{words.sealed.groups}</p>
-
-    <h2>{words.threads.title}</h2>
-    <NetworkTag tags={[words.threads.tag]} />
-    <p>{words.threads.line}</p>
-    <div class="docs-embed my-6">
-        <Figure part="threads" />
-    </div>
-
-    <h2>{words.indexes.title}</h2>
-    <NetworkTag tags={[words.indexes.tag, words.indexes.tagLater]} />
-    <p>{words.indexes.line}</p>
-    <div class="docs-embed my-6">
-        <Figure part="indexes" />
-    </div>
-    <p>{words.indexes.counts}</p>
+    <p>{words.sealed.lane}</p>
 
     <h2>{words.planes.title}</h2>
     <p>{words.planes.line}</p>
@@ -110,7 +132,7 @@ const words = network;
 
     <DocsRelated
         links={[
-            { href: NETWORK_SPEC_URL, title: "The protocol", why: "every wire shape, record profile and check a reader runs, on GitHub." },
+            { href: NETWORK_SPEC_URL, title: "The protocol", why: "intentic-network/3 in full: every wire shape, record profile and check a reader runs, on GitHub." },
             { href: "/docs/between-sandboxes/", title: "Between your sandboxes", why: "what your own agents carry from one of your sandboxes to another." },
             { href: "/docs/big-picture/", title: "The big picture", why: "your account and every sandbox you are in, each a possible author here." },
             { href: "/docs/architecture/", title: "Architecture", why: "where identity, code and state live in a sandbox." },

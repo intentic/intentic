@@ -2,7 +2,7 @@ import type { ExtensionCaller } from "@intentic/extension-api";
 import type { z } from "zod";
 import type { Publication } from "../node/build.js";
 import type { Filed } from "../node/publishing.js";
-import type { AddSourceSchema, CurateSchema, DiscoverHitView, FeedPage, FeedQuery, Item, PeerView, Publishing, Search, Settings, Snapshot, Source } from "../wire.js";
+import type { AddSourceSchema, CurateSchema, DiscoverHitView, FeedPage, FeedQuery, Item, PeerView, Publishing, RolesView, Search, Settings, Snapshot, Source } from "../wire.js";
 import type { Poller } from "./poller.js";
 import { type DraftInput, DraftInputSchema, type Publisher } from "./publisher.js";
 import type { Proof } from "./records.js";
@@ -23,12 +23,19 @@ export interface PeerAccess {
     readonly discover: (settings: Settings, query: { readonly type?: string | undefined; readonly keyword?: string | undefined }, signal: AbortSignal) => Promise<DiscoverHitView[]>;
 }
 
-// This sandbox's intentic-network/2 log, as the composer, `network_publish` and the Published tab reach it
-// (node/node-service.ts): every write filed through the node's policy, so a post waits for a person's yes.
+// This sandbox's intentic-network/3 author, as the composer, `network_publish` and the Published tab reach it
+// (node/node-service.ts): every write filed through the node's policy, so a post waits for a person's yes. `earlier` is
+// the intentic-network/2 log it published to before, read-only (node/earlier-v2.ts).
 export interface NodeAccess {
     readonly publish: (input: Publication) => Promise<Filed>;
-    readonly retract: (seq: number) => Promise<Filed>;
-    readonly overview: () => Promise<Omit<Publishing, `earlier`>>;
+    readonly retract: (id: string) => Promise<Filed>;
+    readonly overview: () => Omit<Publishing, `earlier`> | Promise<Omit<Publishing, `earlier`>>;
+    readonly earlier: () => Publishing[`earlier`][`v2`];
+    // The author's shelters set (door addresses), as a `Person/self` filed for a yes.
+    readonly setShelters: (urls: readonly string[]) => Promise<Filed>;
+    // The Roles tab, and the roles' work (node/roles/roles.ts), run in the poll.
+    readonly roles: () => Promise<RolesView>;
+    readonly rolesPoll: (signal: AbortSignal) => Promise<void>;
 }
 
 export interface NetworkServiceDeps {
@@ -46,11 +53,12 @@ export interface NetworkServiceDeps {
     readonly verify?: VerifyItem | undefined;
 }
 
-// The Published tab's view: the v2 log, what waits for a yes on either log, and the v1 log published to before.
+// The Published tab's view: this author's envelopes, what waits for a yes (for either), and what it published before: the
+// v2 log, read-only, and the v1 log.
 const publishingOf = async (deps: Pick<NetworkServiceDeps, `publisher` | `node`>): Promise<Publishing> => {
     const [current, earlier] = await Promise.all([deps.node.overview(), deps.publisher.overview()]);
     const { waiting, ...v1 } = earlier;
-    return { ...current, waiting: [...current.waiting, ...waiting], earlier: v1 };
+    return { ...current, waiting: [...current.waiting, ...waiting], earlier: { v2: deps.node.earlier(), v1 } };
 };
 
 export const createService = (deps: NetworkServiceDeps) => {
@@ -67,6 +75,7 @@ export const createService = (deps: NetworkServiceDeps) => {
                 uncurated: store.uncuratedCount(),
                 publishing: await publishingOf(deps),
                 peers: deps.peers.views(settings),
+                roles: await deps.node.roles(),
                 reading: poller.reading(),
             };
         },
@@ -112,21 +121,26 @@ export const createService = (deps: NetworkServiceDeps) => {
             return store.source(source.id) ?? source;
         },
         removeSource: (id: string): void => store.remove(id),
-        // A publication to the v2 log, or the withdrawal of an entry of either log, filed in the approvals queue: nothing is
-        // published or taken back until a person approves it.
+        // A publication as an intentic-network/3 envelope, the withdrawal of one, or of an entry of the v1 log, filed in the
+        // approvals queue: nothing is published or taken back until a person approves it.
         draftPublish: async (input: DraftInput): Promise<Filed> => {
             const { type, text, headline, url, inLanguage, keywords } = DraftInputSchema.parse(input);
             return deps.node.publish({ type, text, headline, url, inLanguage, keywords });
         },
-        draftRetract: (seq: number): Promise<Filed> => deps.node.retract(seq),
+        draftRetract: (id: string): Promise<Filed> => deps.node.retract(id),
+        setShelters: (urls: readonly string[]): Promise<Filed> => deps.node.setShelters(urls),
+        // The roles' work now, as a person asked from the Roles tab.
+        syncRoles: (signal: AbortSignal): Promise<void> => deps.node.rolesPoll(signal),
         draftWithdraw: (seq: number) => deps.publisher.draftWithdraw(seq),
         enableSource: (id: string, enabled: boolean): void => store.enable(id, enabled),
         curate: (entries: readonly z.infer<typeof CurateSchema>[]): void => store.curate(entries, deps.now()),
         refresh: (source?: string, signal?: AbortSignal): Promise<void> => poller.refresh(true, source, signal),
-        // The scheduled poll: due sources only, then a curator run when the owner asked for one after new items.
+        // The scheduled poll: due sources only, the roles' work (this author's shelters pushed to and their inboxes pulled,
+        // the guide's and the registry's passes), then a curator run when the owner asked for one after new items.
         poll: async (signal: AbortSignal): Promise<void> => {
             const before = store.uncuratedCount();
             await poller.refresh(false, undefined, signal);
+            await deps.node.rolesPoll(signal).catch((error: Error) => deps.log(`the roles' pass failed: ${error.message}`));
             const settings = await deps.settings();
             if (settings.autoCurate && store.uncuratedCount() > before) {
                 await service.curateNow(undefined).catch((error: Error) => deps.log(`curator run did not start: ${error.message}`));

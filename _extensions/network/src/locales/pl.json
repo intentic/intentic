@@ -5,6 +5,7 @@
         "sources": "Źródła",
         "peers": "Sieć",
         "published": "Opublikowane",
+        "roles": "Role",
         "curation": "Kurator"
     },
     "view": {
@@ -79,6 +80,7 @@
             "atlas-falcon1024": "Atlas (Falcon-1024)",
             "atproto-repo": "Repozytorium ATProto",
             "intentic-log": "Dziennik sandboxa",
+            "intentic-envelope": "Podpisana koperta",
             "https": "Tylko HTTPS"
         },
         "binding": {
@@ -102,6 +104,7 @@
             "signature": "Podpis",
             "repo-inclusion": "W repozytorium autora",
             "log-inclusion": "W dzienniku sandboxa",
+            "key-log": "Log kluczy autora",
             "witnesses": "Świadkowie",
             "handle": "Nazwa konta wskazuje z powrotem",
             "domain": "Domena poświadcza klucz"
@@ -147,7 +150,8 @@
             "nostr": "Nostr",
             "atlas": "Atlas",
             "intentic": "Sandbox",
-            "intentic2": "Sandbox (v2)"
+            "intentic2": "Sandbox (v2)",
+            "intentic3": "Sandbox (v3)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -235,6 +239,7 @@
         "passkeyRequired": "wymagany passkey",
         "title": "Opublikowane ({count}) | Opublikowane ({count}) | Opublikowane ({count})",
         "publicLink": "publiczny katalog",
+        "author": "Inni obserwują ten sandbox po jego identyfikatorze autora: {author}",
         "withdrawn": "(wycofane)",
         "tombstone": "(wycofanie)",
         "withdrawNote": "wycofano #{seq} · {when}",
@@ -242,23 +247,47 @@
         "withdraw": "Wycofaj",
         "empty": "Nic jeszcze nie opublikowano. Wszystko tutaj jest podpisane kluczem tego sandboxa i każdy może to przeczytać.",
         "blogPost": "Wpis na blogu",
-        "publicLog": "publiczny log",
         "removedNote": "cofnięto {key} · {when}",
         "replaced": "później zastąpione",
-        "earlier": "Wcześniejszy log ({count}) | Wcześniejszy log ({count}) | Wcześniejszy log ({count})",
-        "earlierTitle": "Log intentic-network/1",
-        "earlierNote": "To, co ten sandbox opublikował przed przejściem na intentic-network/2. Pozostaje czytelny i weryfikowalny, a wpis nadal można wycofać; nic nowego nie jest w nim zapisywane."
+        "earlier": {
+            "v2": {
+                "label": "Wcześniejszy log v2 ({count}) | Wcześniejszy log v2 ({count}) | Wcześniejszy log v2 ({count})",
+                "title": "Log intentic-network/2",
+                "note": "To, co ten sandbox opublikował przed przejściem na intentic-network/3. Pozostaje czytelny; nic nowego nie jest w nim zapisywane."
+            },
+            "v1": {
+                "label": "Wcześniejszy log v1 ({count}) | Wcześniejszy log v1 ({count}) | Wcześniejszy log v1 ({count})",
+                "title": "Log intentic-network/1",
+                "note": "To, co ten sandbox opublikował przed przejściem na intentic-network/2. Pozostaje czytelny i weryfikowalny, a wpis nadal można wycofać; nic nowego nie jest w nim zapisywane."
+            }
+        },
+        "shelters": {
+            "label": "Schronienia",
+            "note": "Dokąd trafia to, co publikuje ten autor, żeby dało się to czytać, gdy sandbox śpi, i gdzie czeka to, co mu wysłano, aż się obudzi. Wskazanie ich zapisuje profil autora, który najpierw trafia do Zatwierdzeń.",
+            "holds": "ma {held} z {known}",
+            "notPushed": "jeszcze nie wysłano",
+            "pushed": "wysłano {when}",
+            "pulled": "{count} doręczenie odebrane {when} | {count} doręczeń odebranych {when}",
+            "upToDate": "aktualne",
+            "behind": "zaległe",
+            "none": "Bez schronienia: czytelnicy docierają do tego autora tylko wtedy, gdy sandbox nie śpi.",
+            "placeholder": "hosty schronień, preferowane pierwsze",
+            "set": "Ustaw schronienia"
+        }
     },
     "peers": {
         "follow": "Obserwuj sandbox",
         "addressPlaceholder": "jego adres: host sandboxa lub jego własna domena",
+        "authorPlaceholder": "identyfikator autora (ik…), host sandboxa lub jego własna domena",
         "followButton": "Obserwuj",
-        "followHint": "Jego klucz jest przypinany przy pierwszym kontakcie; każdy kolejny wpis i checkpoint jest z nim sprawdzany, a przepisana historia zostaje wykryta.",
         "title": "Obserwowane sandboxy",
         "completeness": "zweryfikowano {verified} z {declared} wpisów",
+        "holds": "przechowuje {held} z {known} kopert",
         "witnessed": "{count} z {of} świadków podpisało",
         "passkeyShare": "{percent}% zatwierdzonych passkeyem",
         "synced": "odczytano {when}",
+        "holders": "czytane z: {holders}",
+        "keyCoverage": "klucz {key}: {held} z {max}",
         "level": {
             "0": "L0 klucz",
             "1": "L1 domena",
@@ -267,22 +296,32 @@
         },
         "equivocation": "historia przepisana",
         "held": "wstrzymany",
+        "flagged": "klucz podpisał dwa razy",
+        "keyFlagged": "dwie koperty pod jednym licznikiem: klucz sklonowano lub skradziono; obie są zachowane",
         "release": "Zaufaj ponownie",
         "evidenceKept": "Oba podpisane checkpointy są zachowane jako dowód.",
         "empty": "Nie obserwujesz jeszcze żadnego sandboxa.",
-        "protocolLabel": "Który log",
+        "protocolLabel": "Która wersja",
         "protocol": {
             "1": "log v1 (starszy)",
-            "2": "log v2"
+            "3": "v3"
         },
         "protocolHint": {
-            "1": "Dla sandboxa, który publikował tylko w starszym logu.",
-            "2": "Jego log v2 jest czytany z jego własnego węzła, wpis po wpisie, względem podpisanego przez niego checkpointu."
+            "1": "Dla sandboxa, który publikował tylko w starszym logu. Jego klucz jest przypinany przy pierwszym kontakcie; każdy kolejny wpis i checkpoint jest z nim sprawdzany, a przepisana historia zostaje wykryta.",
+            "3": "Koperty autora są czytane z jego własnego węzła i z węzłów, które je przechowują, a każda jest sprawdzana z logiem kluczy autora."
         },
         "version": {
             "1": "v1",
-            "2": "v2"
-        }
+            "2": "log v2",
+            "3": "v3"
+        },
+        "rankedHeld": "ma {held} z {known}",
+        "rankedVia": "wskazany przez {guide}",
+        "rankedSilent": "nie odpowiedział",
+        "rankedLabel": "Przechowawcy, najlepsze pokrycie pierwsze",
+        "rankedUsed": "czytano",
+        "checkPassed": "kontrola zaliczona",
+        "checkFailed": "kontrola oblana: {counts}"
     },
     "discover": {
         "title": "Odkrywaj przez przewodniki",
@@ -296,6 +335,69 @@
             "posts": "Wpisy",
             "articles": "Artykuły",
             "blogPosts": "Wpisy blogowe"
+        }
+    },
+    "roles": {
+        "title": "Role dla innych",
+        "intro": "Przechowawca trzyma i udostępnia koperty innych autorów. Każda rola jest wyłączona, dopóki jej nie włączysz, a kilka może działać naraz. Schronienie powinno być sandboksem, który nie zasypia.",
+        "catalog": "Podpisany katalog",
+        "never": "jeszcze nie",
+        "failedCheck": "oblał wyrywkową kontrolę",
+        "runNow": "Uruchom teraz",
+        "awakeNote": "Role działają przy zaplanowanym odczycie i co kilka minut, dopóki ten sandbox nie śpi.",
+        "guides": "Przewodniki, które ten sandbox pyta przy czytaniu (hosty lub adresy drzwi)",
+        "refused": "Odrzuceni (jeden w wierszu: id autora lub odnośnik inp:, słowo etykiety, notatka)",
+        "refusedPlaceholder": "ik… spam wszędzie wkleja ten sam link",
+        "shelter": {
+            "name": "Schronienie",
+            "what": "przyjmuje wysyłki od dopuszczonych autorów i trzyma ich skrzynkę, gdy śpią",
+            "authors": "Dopuszczeni autorzy (id autorów, hosty lub domeny)",
+            "held": "Pod schronieniem ({count}) | Pod schronieniem ({count})",
+            "row": "{held} kopert, {mib} z {max} MiB · {author}",
+            "waiting": "{count} doręczenie czeka | {count} doręczeń czeka",
+            "unresolved": "Nie udało się ustalić {named}: {problem}",
+            "empty": "Nie dopuszczono jeszcze żadnego autora."
+        },
+        "registry": {
+            "name": "Rejestr",
+            "what": "trzyma autorów ze swojego zakresu, czytanych stamtąd, gdzie są przechowywani, i podpisuje to, co ma",
+            "authors": "Autorzy trzymani obok obserwowanych i schronionych (id autorów, hosty lub domeny)",
+            "types": "Typy rekordów, znalezione przez przewodniki",
+            "typesPlaceholder": "Article BlogPosting",
+            "languages": "Języki, znalezione przez przewodniki",
+            "languagesPlaceholder": "pl en",
+            "held": "Trzymani ({count}) | Trzymani ({count})",
+            "row": "ma {held} z {known} · zsynchronizowano {when}",
+            "gaps": "luki",
+            "missing": "brakuje: {gaps}",
+            "holders": "czytano z: {holders}",
+            "empty": "Żaden autor nie jest jeszcze w zakresie."
+        },
+        "guide": {
+            "name": "Przewodnik",
+            "what": "czyta podpisane katalogi przechowawców i odpowiada, kto trzyma autora lub typ",
+            "seeds": "Przechowawcy na start (hosty lub adresy drzwi)",
+            "held": "Przechowawcy ({holders}) · {authors} autorów",
+            "row": "{authors} autorów · {roles} · czytano {when}",
+            "empty": "Nie znamy jeszcze żadnego przechowawcy: dodaj punkt startowy albo poczekaj na ogłoszenie."
+        },
+        "why": {
+            "follows": "obserwowany",
+            "named": "wskazany",
+            "sheltered": "schroniony",
+            "type": "wg typu",
+            "language": "wg języka"
+        },
+        "via": {
+            "seed": "start",
+            "announce": "ogłoszony",
+            "gossip": "z polecenia"
+        },
+        "holderRole": {
+            "own": "własny węzeł",
+            "shelter": "schronienie",
+            "registry": "rejestr",
+            "other": "inny"
         }
     },
     "curation": {

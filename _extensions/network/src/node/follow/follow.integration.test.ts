@@ -1,281 +1,207 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import type { ApprovedAction, ToolCallContext } from "@intentic/extension-api";
-import { BundleSchema, checkBundle, checkCheckpoint, CheckpointSchema, SIGNING } from "@intentic/network-protocol";
-import { z } from "zod";
-import type { PeerNet } from "../../peers/net.js";
-import { peerDoorOf } from "../../peers/peer-doors.js";
-import { PeerStore } from "../../peers/peer-store.js";
-import { askWitnesses } from "../../peers/sync.js";
-import { testIdentity } from "../../server/identity.testing.js";
-import { LogStore } from "../../server/log-store.js";
-import { createPoller } from "../../server/poller.js";
-import { type ApprovalItem, createPublisher } from "../../server/publisher.js";
-import { createService, type NetworkService } from "../../server/service.js";
-import { NetworkStore } from "../../server/store.js";
-import { toolsOf } from "../../server/tools.js";
+import { checkEnvelope, checkKeyLog, envelopeHead, EnvelopeSchema, EnvelopesPageSchema, type NetworkRecord, SCHEMA_ORG, SIGN_PURPOSES } from "@intentic/network-protocol";
+import { createFollowing } from "../../server/following.js";
+import { memoryIdentityCache } from "../../server/verify/identity-cache.js";
 import { reverify } from "../../server/verify/reverify.js";
-import { type Item, SettingsSchema, type Source } from "../../wire.js";
-import { verifierFor } from "../authors.js";
-import { DOOR, fakeNet, type Host } from "../fake-door.testing.js";
-import type { NodeNet } from "../node-net.js";
-import { createNode, type Node } from "../node.js";
-import { nodeSettingsOf } from "../policy.js";
-import type { Filed } from "../publishing.js";
-import { createWriter } from "../writer.js";
-import { followAuthor } from "./follow.js";
-import { FollowStore } from "./follow-store.js";
+import { SettingsSchema } from "../../wire.js";
+import { holderAt } from "../authors.js";
+import { heldKeyLog } from "../key-logs.js";
+import { DOOR, fakeInternet, type Host } from "../fake-door.testing.js";
+import { approve, cleanUp, clock, followIn, itemsOf, readSource, type Sandbox, sandboxAt } from "../sandbox.testing.js";
+import { deviceSigner } from "../self.js";
+import { suiteVerify } from "../suite-verify.js";
 
-/* TWO intentic-network/2 NODES AND A WITNESS ON ONE FAKE INTERNET (fake-door.testing.ts: only the routes the manifest
-   declares get through). A's agent proposes a post with `network_publish`; a person's yes writes it to A's v2 log. B
-   follows A as a source of kind `intentic2`, reads it through its poller from A's own doors, verifies it, and the post
-   is in B's feed with a proof that verifies again from its original, cosigned by the witness. A withdraws the post on
-   another yes; B's next read takes it out of its feed and erases its copy. Then A's address serves a log with a
-   rewritten history, signed with A's own key: B holds A with both signed checkpoints kept as evidence, and the witness
-   refuses to cosign it. */
+/* FOLLOWING AN intentic-network/3 AUTHOR ACROSS HOLDERS, on one fake internet (fake-door.testing.ts). A is the author, C
+   another node that holds A's envelopes (it followed A), B the reader. A's own node withholds a count: B fills the gap
+   from C. C serves a second envelope at a count B already holds, signed with A's key: B's spot check keeps it beside the
+   first and flags the key, and the source is not held. A's sandbox rotates its s2s key: its next post is signed by the
+   new key, which the old one vouched for, and B follows the same author through both. A's owner recovers the sandbox
+   through its recovery key, which A's key log names by fingerprint: the same author again, B verifying the envelopes
+   of the lost key and of the new one. And a source of kind `intentic2`
+   moves to `intentic3` under its id when its address proves an author, or stays, saying why, when it does not. */
 
-const dirs: string[] = [];
-afterAll(() => {
-    for (const dir of dirs) {
-        rmSync(dir, { recursive: true, force: true });
-    }
-});
+afterAll(cleanUp);
 
-let clock = Date.parse(`2026-12-05T09:00:00Z`);
-const now = (): number => (clock += 1000);
-const context: ToolCallContext = { signal: new AbortController().signal };
-
-interface Sandbox {
-    readonly identity: ReturnType<typeof testIdentity>;
-    readonly store: NetworkStore;
-    readonly node: Node;
-    readonly service: NetworkService;
-    readonly follows: FollowStore;
-    readonly filed: Map<string, ApprovalItem>;
-}
-
-// The fake internet as a v1 peer's network: the witness's reads and a reader's cosign requests go through it.
-const peerNetOf = (net: NodeNet): PeerNet => ({ resolve: net.resolve, get: net.get, post: (host, path, body, signal) => net.post(host, path, body, {}, signal) });
-
-// A sandbox as the backend builds it, on the fake internet: its node, its v1 publisher, a poller that reads an
-// `intentic2` source with the follower (asking the witness at w.test), and the service the tools and views share.
-const sandboxAt = (host: string, hosts: Map<string, Host>, net: NodeNet, identity = testIdentity(host, host.split(`.`)[0])): Sandbox => {
-    const dir = mkdtempSync(join(tmpdir(), `network-follow-`));
-    dirs.push(dir);
-    const store = new NetworkStore(join(dir, `network.sqlite`));
-    const filed = new Map<string, ApprovalItem>();
-    const fileApproval = async (item: ApprovalItem): Promise<void> => {
-        filed.set(item.id, item);
-    };
-    const settings = async () => SettingsSchema.parse({ witnesses: `w.test` });
-    const node = createNode({ db: store.db, fullText: store.fullText, identity, settings: async () => nodeSettingsOf({}), fileApproval, net, now, log: () => undefined });
-    const follows = new FollowStore(store.db);
-    const witnessNet = peerNetOf(net);
-    const read = (source: Source, signal: AbortSignal) =>
-        followAuthor(
-            {
-                store,
-                follows,
-                net,
-                witnesses: async (address, checkpoint, facts, asked) => ({ kept: await askWitnesses({ net: witnessNet, witnesses: async () => [`w.test`] }, address, checkpoint, facts, asked), of: 1 }),
-                now,
-            },
-            source,
-            signal,
-        );
-    const noTransport = { http: async () => { throw new Error(`no feeds here`); }, nostr: async () => [] };
-    const poller = createPoller(store, noTransport, settings, now, read);
-    const publisher = createPublisher({ logs: new LogStore(store.db), identity, fileApproval, cosignMode: async () => `offered`, authorName: async () => host, now });
-    const service = createService({
-        store,
-        poller,
-        publisher,
-        node: node.service,
-        peers: { views: () => [], release: (sourceId) => follows.release(sourceId), discover: async () => [] },
-        settings,
-        startCurator: async () => `network-curate-x`,
-        now,
-        log: () => undefined,
-    });
-    hosts.set(host, { identity, handler: node.door });
-    return { identity, store, node, service, follows, filed };
+const ROOT = `${DOOR}/v3/`;
+const internetOf = () => {
+    const hosts = new Map<string, Host>();
+    const internet = fakeInternet(hosts);
+    return { hosts, internet, net: internet.net, at: (host: string) => sandboxAt(host, hosts, internet.net) };
 };
 
-// A person's yes on a filed v2 draft, carried out as the approvals queue hands it over.
-const approve = async (sandbox: Sandbox, filed: Filed): Promise<void> => {
-    if (filed.kind !== `filed`) {
-        throw new Error(`expected a draft filed for approval, got ${JSON.stringify(filed)}`);
-    }
-    const yes: ApprovedAction = { id: filed.id, digest: filed.digest, summary: ``, details: ``, approvedAt: clock, actionRules: {} };
-    expect(await sandbox.node.perform(yes)).toMatchObject({ outcome: `done` });
+const authorOf = (sandbox: Sandbox): string => sandbox.node.self.author() ?? ``;
+
+// The envelope a sandbox holds at a count of its genesis key.
+const atCount = (sandbox: Sandbox, author: string, n: number) => {
+    const [served] = sandbox.node.store.served(author, author, `public`, n, n);
+    return EnvelopeSchema.parse(served);
 };
 
-const feedOf = (sandbox: Sandbox): Item[] => sandbox.store.feed({ order: `latest` }).items;
+describe(`following an intentic-network/3 author across holders`, () => {
+    it(`fills a count the author's own node withholds from another holder`, async () => {
+        const { internet, net, at } = internetOf();
+        const [a, b, c] = [at(`a.test`), at(`b.test`), at(`c.test`)];
+        await approve(a, await a.node.service.post(`First`));
+        const second = await approve(a, await a.node.service.post(`Second`));
+        const author = authorOf(a);
+        // Counts 1 and 3 are the posts, 2 the catalog that names their type.
+        expect(a.node.store.held(second)).toMatchObject({ author, n: 3 });
+        await readSource(c, net, followIn(c, `a.test`));
+        expect(c.node.store.heldCounts(author, author)).toEqual([1, 2, 3]);
 
-describe(`following an intentic-network/2 author`, () => {
-    it(`reads, verifies and witnesses A's posts in B's feed, drops what A withdraws, and holds a rewritten history with its evidence`, async () => {
-        const hosts = new Map<string, Host>();
-        const net = fakeNet(hosts);
-        const a = sandboxAt(`a.test`, hosts, net);
-        const b = sandboxAt(`b.test`, hosts, net);
-        const wIdentity = testIdentity(`w.test`, `w`);
-        const wPeers = new PeerStore(sandboxAt(`w-store.test`, hosts, net).store.db);
-        const witness = peerDoorOf({ peers: wPeers, witness: { net: peerNetOf(net), peers: wPeers, identity: wIdentity, enabled: async () => true, now }, mirror: async () => false, guide: async () => false });
-        hosts.set(`w.test`, { identity: wIdentity, handler: witness });
-
-        // A's agent proposes a post; nothing is written until a person says yes in Approvals.
-        const publish = toolsOf(a.service).find((tool) => tool.name === `network_publish`);
-        const answer = z.string().parse(await publish?.call({ text: `Tidal power, measured\nA year of readings.` }, context));
-        const [item] = [...a.filed.values()];
-        expect(answer).toContain(`Filed for the owner's approval as ${item?.id}`);
-        expect(a.node.store.size()).toBe(0);
-        expect(item).toMatchObject({ status: `proposed`, cosign: `offered`, performer: { extension: `intentic.network` } });
-        await approve(a, { kind: `filed`, id: item?.id ?? ``, digest: item?.kind === `action` ? (item.performer?.digest ?? ``) : `` });
-        expect(a.node.store.own(0)?.entry).toMatchObject({ op: `put`, key: expect.stringMatching(/^SocialMediaPosting\//u), record: { text: `Tidal power, measured\nA year of readings.` } });
-        // The v1 log stays as it was: the post went to v2.
-        // The tab counts what it lists: the post, not the catalog entry the node wrote beside it.
-        expect(a.node.store.size()).toBe(2);
-        expect((await a.service.snapshot()).publishing).toMatchObject({ size: 1, earlier: { size: 0 }, published: [{ seq: 0, current: true, headline: `Tidal power, measured` }] });
-
-        // B follows A's v2 log and reads it through its poller.
-        const source = b.store.add({ kind: `intentic2`, address: `a.test` }, clock);
-        await b.service.refresh(source.id);
-        expect(b.store.source(source.id)).toMatchObject({ failures: 0, lastError: null });
-        expect(b.follows.followed(source.id)).toMatchObject({ state: `ok`, size: 2, address: `a.test` });
-        const [shown] = feedOf(b);
-        expect(feedOf(b)).toHaveLength(1);
-        expect(shown).toMatchObject({
-            record: { "@type": `SocialMediaPosting`, headline: `Tidal power, measured`, text: `Tidal power, measured\nA year of readings.`, sdPublisher: { name: `intentic.network/2` }, author: { name: `Sandbox a` } },
-            proof: { status: `verified`, scheme: `intentic-log`, signer: a.identity.current().fingerprint, binding: { kind: `sandbox`, value: `a.test` }, via: `a.test` },
+        // A's node says it holds 1..3 but leaves count 3 out of every page it serves.
+        internet.overrides.set(`a.test`, async (request) => {
+            if (new URL(request.url).pathname !== `/v3/envelopes`) {
+                return undefined;
+            }
+            const answer = await a.node.door(request, { route: `v3/envelopes`, at: Date.now(), proofOfWork: undefined });
+            const page = EnvelopesPageSchema.parse(await answer?.json());
+            return Response.json({ envelopes: page.envelopes.filter((each) => !(`head` in each) || each.head.n !== 3) });
         });
-        expect(shown?.proof.checks).toEqual([
-            { check: `signature`, ok: true, value: a.identity.current().fingerprint },
-            { check: `log-inclusion`, ok: true, value: `2` },
-            { check: `witnesses`, ok: true, value: `1/1` },
+        const source = followIn(b, `a.test`);
+        const read = await readSource(b, net, source, [holderAt(`c.test`)]);
+        expect(read.items).toHaveLength(2);
+        expect(b.node.store.held(second)).toMatchObject({ n: 3, via: `https://c.test${ROOT}` });
+        expect(b.follows.followed(source.id)).toMatchObject({
+            author,
+            problem: null,
+            holders: [`https://a.test${ROOT}`, `https://c.test${ROOT}`],
+            coverage: [{ key: author, held: 3, max: 3, flagged: false }],
+        });
+        expect(itemsOf(b, source.id).map((item) => item.record[`text`] ?? item.record[`articleBody`]).length).toBe(2);
+    });
+
+    it(`flags a key a duplicate count shows, and does not hold the source`, async () => {
+        const { net, at } = internetOf();
+        const [a, b, c] = [at(`a.test`), at(`b.test`), at(`c.test`)];
+        await approve(a, await a.node.service.post(`The real one`));
+        const author = authorOf(a);
+        await readSource(c, net, followIn(c, `a.test`));
+
+        // A second envelope at count 1, signed with A's own key (a device that reused its count), reaches C.
+        const genuine = atCount(a, author, 1);
+        const record = { ...genuine.record, "@context": SCHEMA_ORG, "@type": `SocialMediaPosting`, text: `Another one at the same count` } satisfies NetworkRecord;
+        const head = envelopeHead({ author, signer: author, n: 1, at: new Date(clock.at).toISOString(), key: genuine.head.key, op: `put`, record });
+        const forged = { head, sig: await deviceSigner(a.identity, author)(SIGN_PURPOSES.envelope, head), record };
+        const log = checkKeyLog(author, a.node.store.statements(author), suiteVerify);
+        const checked = log.ok ? checkEnvelope(forged, log.value.state, suiteVerify) : log;
+        if (!checked.ok) {
+            throw new Error(checked.reason);
+        }
+        expect(c.node.store.accept(checked.value, { via: `test`, receivedAt: clock.at }).stored).toBe(true);
+        expect(c.node.store.served(author, author, `public`, 1, 1)).toHaveLength(2);
+
+        // B reads A first (one envelope at count 1), then C: the spot check asks count 1 again and C serves both.
+        const source = followIn(b, `a.test`);
+        await readSource(b, net, source, [holderAt(`c.test`)]);
+        expect(b.node.store.duplicates(author)).toEqual([expect.objectContaining({ signer: author, n: 1 })]);
+        expect(b.follows.followed(source.id)?.coverage).toEqual([{ key: author, held: 2, max: 2, flagged: true }]);
+        // Nothing holds the source: it stays on, its feed keeps the post, and it is read again as before.
+        expect(b.store.source(source.id)?.enabled).toBe(true);
+        expect(itemsOf(b, source.id)).toHaveLength(1);
+        await readSource(b, net, source, [holderAt(`c.test`)]);
+        expect(b.follows.followed(source.id)).toMatchObject({ problem: null, coverage: [{ key: author, flagged: true }] });
+    });
+
+    it(`keeps the author when its sandbox rotates its s2s key`, async () => {
+        const { net, at } = internetOf();
+        const [a, b] = [at(`a.test`), at(`b.test`)];
+        await approve(a, await a.node.service.post(`Before the rotation`));
+        const author = authorOf(a);
+        const source = followIn(b, `a.test`);
+        await readSource(b, net, source);
+
+        // The sandbox moves to a new s2s key the old one vouches for; the next envelope is signed by the new key.
+        a.identity.rotate();
+        const after = await approve(a, await a.node.service.post(`After the rotation`));
+        expect(authorOf(a)).toBe(author);
+        const statements = a.node.store.statements(author);
+        expect(statements).toHaveLength(2);
+        const signer = a.node.store.held(after)?.signer ?? ``;
+        expect(signer).not.toBe(author);
+        expect(a.node.store.held(after)).toMatchObject({ author, n: 1 });
+
+        // B checks the key log's second statement and takes the new key's envelope under the same author.
+        const read = await readSource(b, net, source);
+        expect(read.items).toHaveLength(1);
+        expect(read.items[0]?.record).toMatchObject({ text: `After the rotation` });
+        expect(b.follows.followed(source.id)).toMatchObject({ author, problem: null });
+        expect(b.follows.followed(source.id)?.coverage).toEqual([
+            { key: author, held: 2, max: 2, flagged: false },
+            { key: signer, held: 1, max: 1, flagged: false },
         ]);
-        // Its original is the entry's bundle, which any reader checks against A's identity, and Verify again agrees.
-        const stored = b.store.item(shown?.id ?? ``);
-        const bundle = BundleSchema.parse(stored?.original);
-        expect((await checkBundle(bundle, verifierFor(a.identity.current()))).ok).toBe(true);
-        const noAtproto = { get: async (): Promise<never> => { throw new Error(`no network here`); }, txt: async () => ({ kind: `missing` as const }), cache: b.store, now, signal: AbortSignal.timeout(5000) };
-        const again = stored === undefined ? undefined : await reverify(stored, { atproto: noAtproto, pinnedIdentity: (id) => b.follows.followed(id)?.document, now });
-        expect(again).toMatchObject({ status: `verified`, checks: [{ check: `signature`, ok: true }, { check: `log-inclusion`, ok: true, value: `2` }, { check: `witnesses`, ok: true }] });
+        expect(itemsOf(b, source.id).map((item) => item.proof[`status`])).toEqual([`verified`, `verified`]);
 
-        // A writes an article and withdraws the post, each on a yes; B's next read shows the one and drops the other.
-        await approve(a, await a.service.draftPublish({ type: `Article`, headline: `Second thoughts`, text: `On tidal power, a year on.` }));
-        await approve(a, await a.service.draftRetract(0));
-        expect(a.node.store.own(0)?.entry).toBeUndefined();
-        await b.service.refresh(source.id);
-        expect(b.store.source(source.id)).toMatchObject({ lastError: null });
-        expect(feedOf(b).map((each) => each.record.headline)).toEqual([`Second thoughts`]);
-        expect(b.store.item(shown?.id ?? ``)).toBeUndefined();
-        expect(z.object({ entry: z.string().nullable() }).parse(b.store.db.prepare(`SELECT entry FROM follow_entries WHERE sourceId = ? AND seq = 0`).get(source.id)).entry).toBeNull();
-        const verified = b.follows.followed(source.id);
-        expect(verified).toMatchObject({ state: `ok`, size: a.node.store.size(), witnessed: [{ witness: `w.test`, size: a.node.store.size() }] });
-
-        // A's address now serves another history, signed with A's own key: longer, but not an extension of what B verified.
-        const forged = sandboxAt(`a.test`, hosts, net, a.identity);
-        for (const text of [`Rewritten one`, `Rewritten two`, `Rewritten three`, `Rewritten four`, `Rewritten five`, `Rewritten six`, `Rewritten seven`]) {
-            await approve(forged, await forged.node.service.post(text));
-        }
-        expect(forged.node.store.size()).toBeGreaterThan(a.node.store.size());
-        await b.service.refresh(source.id);
-        const held = b.follows.followed(source.id);
-        expect(held).toMatchObject({ state: `equivocation`, problem: expect.stringContaining(`rewritten`), size: verified?.size });
-        expect(held?.evidence?.earlier.body).toBe(verified?.checkpoint?.body);
-        expect(held?.evidence?.later.body).toBe(forged.node.store.checkpoint()?.body);
-        // Both checkpoints are A's signature: the evidence stands on its own.
-        for (const checkpoint of [held?.evidence?.earlier, held?.evidence?.later]) {
-            expect((await checkCheckpoint([`a.test`], CheckpointSchema.parse(checkpoint), verifierFor(a.identity.current()))).ok).toBe(true);
-        }
-        // Nothing of the forged log reached B's feed, and a held source is not read again until a person trusts it.
-        expect(feedOf(b).map((each) => each.record.headline)).toEqual([`Second thoughts`]);
-        await b.service.refresh(source.id);
-        expect(b.follows.followed(source.id)?.checkpoint?.body).toBe(verified?.checkpoint?.body);
-        // The witness, which cosigned A's real log, will not cosign the rewritten one.
-        const refused = await net.post(`w.test`, `${DOOR}/witness/cosign`, { address: `a.test`, checkpoint: forged.node.store.checkpoint() ?? null }, {}, AbortSignal.timeout(5000));
-        expect(refused).toMatchObject({ status: 409, body: { error: `this log does not extend the history this witness cosigned` } });
-    });
-
-    it(`holds an author that signs another log of the same size`, async () => {
-        const hosts = new Map<string, Host>();
-        const net = fakeNet(hosts);
-        const a = sandboxAt(`c.test`, hosts, net);
-        const b = sandboxAt(`d.test`, hosts, net);
-        await approve(a, await a.service.draftPublish({ text: `The one true post` }));
-        const source = b.store.add({ kind: `intentic2`, address: `c.test` }, clock);
-        await b.service.refresh(source.id);
-        expect(b.follows.followed(source.id)).toMatchObject({ state: `ok`, size: 2 });
-
-        const forged = sandboxAt(`c.test`, hosts, net, a.identity);
-        await approve(forged, await forged.service.draftPublish({ text: `Another post at the same place` }));
-        expect(forged.node.store.size()).toBe(2);
-        await b.service.refresh(source.id);
-        expect(b.follows.followed(source.id)).toMatchObject({ state: `equivocation`, problem: `it signed two different logs of 2 entries` });
-        expect(feedOf(b).map((each) => each.record.text)).toEqual([`The one true post`]);
-    });
-
-    it(`reads on, rather than holding the author, when an entry is erased between its checkpoint and its entries`, async () => {
-        const hosts = new Map<string, Host>();
-        const net = fakeNet(hosts);
-        const a = sandboxAt(`e.test`, hosts, net);
-        await approve(a, await a.service.draftPublish({ text: `Kept` }));
-        await approve(a, await a.service.draftPublish({ text: `Gone` }));
-        const gone = a.node.store.size() - 1;
-        expect(a.node.store.own(gone)?.entry).toMatchObject({ op: `put`, record: { text: `Gone` } });
-        // B reads A's checkpoint; before it asks for the entries, A withdraws the second post (a del past that checkpoint
-        // erasing a position inside it).
-        let raced = false;
-        const racing: NodeNet = {
-            ...net,
-            get: async (host, path, signal) => {
-                if (!raced && path.includes(`/v2/log/entries`)) {
-                    raced = true;
-                    await approve(a, await a.service.draftRetract(gone));
-                }
-                return net.get(host, path, signal);
-            },
+        // Verify again checks each item's envelope against the key log as B holds it now, both keys in it.
+        const offline = async (): Promise<never> => {
+            throw new Error(`nothing here is read from ATProto`);
         };
-        const b = sandboxAt(`f.test`, hosts, racing);
-        const source = b.store.add({ kind: `intentic2`, address: `e.test` }, clock);
-        await b.service.refresh(source.id);
-        expect(raced).toBe(true);
-        expect(b.follows.followed(source.id)).toMatchObject({ state: `ok`, problem: null, size: a.node.store.size() });
-        expect(feedOf(b).map((each) => each.record.text)).toEqual([`Kept`]);
-        expect(z.object({ entry: z.string().nullable() }).parse(b.store.db.prepare(`SELECT entry FROM follow_entries WHERE sourceId = ? AND seq = ?`).get(source.id, gone)).entry).toBeNull();
+        const again = { atproto: { get: offline, txt: offline, cache: memoryIdentityCache() }, pinnedIdentity: () => undefined, keyLog: (who: string) => heldKeyLog(b.node.store, who) };
+        for (const { id } of itemsOf(b, source.id)) {
+            const item = b.store.item(id);
+            expect(item === undefined ? undefined : await reverify(item, again)).toMatchObject({ status: `verified`, checks: [{ check: `signature`, ok: true }, { check: `key-log`, ok: true, value: `2` }] });
+        }
     });
 
-    it(`drops a record from the feed when its author replaces it with a version the feed does not draw`, async () => {
-        const hosts = new Map<string, Host>();
-        const net = fakeNet(hosts);
-        const a = sandboxAt(`g.test`, hosts, net);
-        const b = sandboxAt(`h.test`, hosts, net);
-        await approve(a, await a.service.draftPublish({ text: `Words I take back` }));
-        const source = b.store.add({ kind: `intentic2`, address: `g.test` }, clock);
-        await b.service.refresh(source.id);
-        const [shown] = feedOf(b);
-        expect(shown?.record.text).toBe(`Words I take back`);
+    it(`keeps the author when the owner recovers its sandbox through its recovery key`, async () => {
+        const { hosts, net, at } = internetOf();
+        const a = sandboxAt(`a.test`, hosts, net, {}, { recovery: true });
+        const b = at(`b.test`);
+        const before = await approve(a, await a.node.service.post(`Before the recovery`));
+        const author = authorOf(a);
+        // A's genesis names the recovery key by the fingerprint its s2s document publishes, all the document says of it.
+        const fingerprint = a.identity.current().recovery;
+        expect(fingerprint).toMatch(/^isr2:/u);
+        expect(a.node.store.statements(author)[0]?.statement).toMatchObject({ op: `genesis`, recovery: fingerprint });
+        const source = followIn(b, `a.test`);
+        await readSource(b, net, source);
 
-        // A blanks the post in place and erases the version before: the profile takes blank words, the feed draws none.
-        const first = a.node.store.own(0)?.entry;
-        if (first?.op !== `put` || first.record === undefined) {
-            throw new Error(`entry 0 is not the post`);
+        // The sandbox's key is lost; the owner pastes the recovery secret and the daemon moves to a new key set the
+        // recovery key vouches for. A's node carries the author onto it and retires the lost key at its last count.
+        a.identity.recover();
+        const after = await approve(a, await a.node.service.post(`After the recovery`));
+        expect(authorOf(a)).toBe(author);
+        const statements = a.node.store.statements(author);
+        expect(statements.map((each) => each.statement.op)).toEqual([`genesis`, `vouch`]);
+        expect(statements[1]?.statement).toMatchObject({ vouch: { by: `recovery`, fingerprint }, removes: [{ key: author, upTo: 2 }] });
+        const signer = a.node.store.held(after)?.signer ?? ``;
+        expect(signer).not.toBe(author);
+
+        // B follows the same author through the recovery, and checks both keys' envelopes against the key log it holds.
+        const read = await readSource(b, net, source);
+        expect(read.items.map((item) => item.record)).toEqual([expect.objectContaining({ text: `After the recovery` })]);
+        expect(b.follows.followed(source.id)).toMatchObject({ author, problem: null });
+        expect(itemsOf(b, source.id).map((item) => item.proof[`status`])).toEqual([`verified`, `verified`]);
+        const log = checkKeyLog(author, b.node.store.statements(author), suiteVerify);
+        expect(log.ok && log.value.state.recovery?.fingerprint).toBe(fingerprint);
+        for (const id of [before, after]) {
+            const envelope = EnvelopeSchema.parse(b.node.store.held(id)?.envelope);
+            expect(log.ok && checkEnvelope(envelope, log.value.state, suiteVerify).ok).toBe(true);
         }
-        const writer = createWriter({
-            store: a.node.store,
-            address: async () => `g.test`,
-            now,
-            sign: async ({ body }) => {
-                const signed = await a.identity.sign(SIGNING.purpose, { body });
-                return { sig: z.json().parse(JSON.parse(JSON.stringify(signed.sig))), fingerprint: signed.fingerprint };
-            },
-        });
-        await writer.append({ op: `put`, key: first.key, record: { ...first.record, text: ` ` }, erases: [0] });
-        await b.service.refresh(source.id);
-        expect(b.follows.followed(source.id)).toMatchObject({ state: `ok`, size: a.node.store.size() });
-        expect(b.store.item(shown?.id ?? ``)).toBeUndefined();
-        expect(feedOf(b)).toEqual([]);
-        expect(JSON.stringify(b.store.db.prepare(`SELECT record, original FROM items`).all())).not.toContain(`Words I take back`);
+        // The recovery key's vouch is an hsig-root/1 signature: seconds of work.
+    }, 60_000);
+
+    it(`moves an intentic-network/2 source to intentic-network/3, or keeps it saying why`, async () => {
+        const { net, at } = internetOf();
+        const [a, b] = [at(`a.test`), at(`b.test`)];
+        await approve(a, await a.node.service.post(`Still here after the move`));
+        const following = createFollowing(b.store, async () => SettingsSchema.parse({}), { node: b.node.store, net });
+
+        // A source added when A served intentic-network/2: same id, now of kind intentic3, its feed read the v3 way.
+        const old = b.store.add({ kind: `intentic2`, address: `a.test`, label: `A` }, clock.at);
+        const read = await following.read(old, AbortSignal.timeout(20_000));
+        expect(read.items).toHaveLength(1);
+        expect(b.store.source(old.id)).toMatchObject({ id: old.id, kind: `intentic3`, address: `a.test`, label: `A` });
+        expect(b.follows.followed(old.id)).toMatchObject({ author: authorOf(a), problem: null });
+        expect(itemsOf(b, old.id)).toHaveLength(1);
+
+        // An address that proves no author stays an intentic2 source, its read failing with why.
+        const gone = b.store.add({ kind: `intentic2`, address: `gone.test`, label: `` }, clock.at);
+        await expect(following.read(gone, AbortSignal.timeout(20_000))).rejects.toThrow(/cannot move to intentic-network\/3 yet/u);
+        expect(b.store.source(gone.id)?.kind).toBe(`intentic2`);
+
+        // So does one whose author this sandbox already follows under the new kind.
+        const twice = b.store.add({ kind: `intentic2`, address: `a.test`, label: `` }, clock.at);
+        await expect(following.read(twice, AbortSignal.timeout(20_000))).rejects.toThrow(/already follows a\.test/u);
+        expect(b.store.source(twice.id)?.kind).toBe(`intentic2`);
     });
 });

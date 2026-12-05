@@ -8,13 +8,14 @@ import { parseAtlas } from "./bridges/atlas.js";
 import type { NetworkStore } from "./store.js";
 import { relayUrls, type Transport } from "./transport.js";
 import { normalizeAddress, type TxtAnswer } from "@intentic/sandbox-contract/s2s";
+import { KEY_ID } from "@intentic/network-protocol";
 import type { GuardedGet } from "../net/public.js";
 import { pendingPost, verifyAtprotoPost } from "./verify/atproto.js";
 import { fetchNostrProfile, type NostrProfile, type RelayQuery, withProfile } from "./verify/nostr-profile.js";
 
-// How a source of kind `intentic` or `intentic2` (another sandbox's v1 log, an author's v2 log) is read: peers/sync.ts and
-// node/follow/follow.ts, handed in so the poller needs no network of its own. Each commits its feed changes with the
-// checkpoint it verified.
+// How a source of kind `intentic` or `intentic3` (another sandbox's v1 log, an intentic-network/3 author) is read, and an
+// `intentic2` one moved to `intentic3` first: peers/sync.ts and node/follow/, handed in so the poller needs no network of
+// its own. Each commits its feed changes with what it verified.
 export type PeerReader = (source: Source, signal: AbortSignal) => Promise<{ readonly items: readonly BridgeItem[] }>;
 
 // What a read verifies with (server/verify/): the public-host guarded reader, DNS TXT lookups and, for Nostr profiles, a
@@ -32,7 +33,15 @@ const VERIFY_DEADLINE_MS = 90_000;
 export const sourceInput = (input: z.input<typeof AddSourceSchema>): z.infer<typeof AddSourceSchema> => {
     const source = AddSourceSchema.parse(input);
     if (source.kind === "nostr") {return { ...source, address: nostrAuthor(source.address) };}
-    if (source.kind === "intentic" || source.kind === "intentic2") {
+    // An author of intentic-network/3 by its author id, or by a host or domain it is found at; a v2 log is followed as one.
+    if (source.kind === "intentic3" || source.kind === "intentic2") {
+        const id = source.address.trim().replace(/^inp:\/\//u, "");
+        if (KEY_ID.test(id)) {return { ...source, kind: "intentic3", address: id };}
+        const address = normalizeAddress(source.address);
+        if (address === undefined) {throw new Error("Expected an author id (ik…), or a sandbox's host or its own domain");}
+        return { ...source, kind: "intentic3", address };
+    }
+    if (source.kind === "intentic") {
         const address = normalizeAddress(source.address);
         if (address === undefined) {throw new Error("Expected a sandbox's host or its own domain");}
         return { ...source, address };
@@ -89,7 +98,7 @@ const iconOf = (source: Source, items: readonly BridgeItem[]): string | undefine
 
 // One source read through its bridge; a 304 keeps the validators it had when the server sends none.
 const readSource = async (transport: Transport, source: Source, settings: Settings, signal: AbortSignal, peerRead: PeerReader | undefined): Promise<SourceRead> => {
-    if (source.kind === "intentic" || source.kind === "intentic2") {
+    if (source.kind === "intentic" || source.kind === "intentic2" || source.kind === "intentic3") {
         if (peerRead === undefined) {throw new Error("Following other sandboxes is not wired here");}
         // The peer reader commits feed changes with the verified checkpoint.
         await peerRead(source, signal);

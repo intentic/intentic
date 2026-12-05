@@ -8,6 +8,9 @@ import { LogStore } from "./log-store.js";
 import { createPoller, settingsOf } from "./poller.js";
 import { createPublisher } from "./publisher.js";
 import { createNode } from "../node/node.js";
+import { createNodeNet } from "../node/node-net.js";
+import { earlierV2 } from "../node/earlier-v2.js";
+import { heldKeyLog } from "../node/key-logs.js";
 import { nodeSettingsOf } from "../node/policy.js";
 import { peerDoorOf } from "../peers/peer-doors.js";
 import { createFollowing } from "./following.js";
@@ -47,7 +50,22 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     }
     const settings = async () => settingsOf(await api.settings.get());
     const list = (text: string): readonly string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
-    const following = createFollowing(store, settings);
+    const nodeNet = createNodeNet();
+    // The intentic-network/3 node (src/node/), beside v1 and apart from it: its own tables, its doors under v3/, its tools
+    // and its drafts, which the shared tool list, approvals hand-over and public doors below reach first.
+    const node = createNode({
+        db: store.db,
+        fullText: store.fullText,
+        identity: api.identity,
+        settings: async () => nodeSettingsOf(await api.settings.get()),
+        fileApproval: async (item) => {
+            await api.daemon.rpc.approvals.upsert(item);
+        },
+        net: nodeNet,
+        now: Date.now,
+        log: api.log,
+    });
+    const following = createFollowing(store, settings, { node: node.store, net: nodeNet, finder: node.roles.finder, roles: node.roles.roles });
     // The verifiers' network (server/verify/): one guarded reader and DNS TXT, the store as their identity cache.
     const checkNet = { get: createGuardedGet(), txt: txtOf };
     const poller = createPoller(store, createTransport(), settings, Date.now, following.read, checkNet);
@@ -57,6 +75,7 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         verifyStored(item, {
             atproto: { ...checkNet, cache: store, now: Date.now, signal },
             pinnedIdentity: following.pinnedIdentity,
+            keyLog: (author) => heldKeyLog(node.store, author),
             nostr: { relays: relaysOf((await settings()).nostrRelays) },
             now: Date.now,
         });
@@ -71,25 +90,11 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         authorName: async () => (await settings()).authorName || (await api.identity.document()).name,
         now: Date.now,
     });
-    // The intentic-network/2 node (src/node/), beside v1 and apart from it: its own tables, its doors under v2/, its tools
-    // and its drafts, which the shared tool list, approvals hand-over and public doors below reach first.
-    const node = createNode({
-        db: store.db,
-        fullText: store.fullText,
-        identity: api.identity,
-        settings: async () => nodeSettingsOf(await api.settings.get()),
-        fileApproval: async (item) => {
-            await api.daemon.rpc.approvals.upsert(item);
-        },
-        net: following.nodeNet,
-        now: Date.now,
-        log: api.log,
-    });
     const service = createService({
         store,
         poller,
         publisher,
-        node: node.service,
+        node: { ...node.service, ...node.access, earlier: () => earlierV2(store.db) },
         peers: following.access,
         settings,
         startCurator: (current, caller) => startCurator(api.daemon, current, caller),
@@ -110,9 +115,15 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     });
     api.publicRoutes.serve(async (request, verified) => (await node.door(request, verified)) ?? (await logDoor(request, verified)) ?? peerDoor(request, verified));
     const fires = api.automations.onFire(`poll`, (_fire, { signal }) => service.poll(signal));
+    // Right before a hosted sandbox sleeps, what this author's shelters lack is pushed, so readers can read it meanwhile.
+    const sleeping = api.sleep.beforeSleep(({ deadline }) => node.roles.beforeSleep(deadline));
+    // Deliveries of this author's envelopes are tried in the background, again until they land.
+    node.start();
     return {
         deactivate: async () => {
             fires.dispose();
+            sleeping.dispose();
+            node.stop();
             await poller.stop();
             store.close();
         },

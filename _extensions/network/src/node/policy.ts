@@ -1,25 +1,28 @@
-import { type EntryChoice, parseRecordKey } from "@intentic/network-protocol";
+import { parseRecordKey } from "@intentic/network-protocol";
 import { z } from "zod";
+import { ROLE_SETTING_FIELDS } from "./roles/role-settings.js";
 
-/* WHAT GOES INTO THE LOG HOW. Three kinds of entry, by the type their key names:
+/* WHAT IS PUBLISHED HOW. Three kinds of envelope, by the type their record key names:
    - authored content (a post, an article, a comment, the profile): only on a person's yes in the approvals queue, as v1
      publishing, with a passkey co-signature offered, or required when the owner's `requirePasskey` says so;
    - interactions (a like, a share, a follow, and taking one back): as the owner's `interactions` setting says, through
      the approvals queue (`approve`, the default) or at once (`auto`);
    - the catalog (`DataCatalog/self`): the node's own, written by itself whenever the types it holds change, never asked
      for by anyone.
-   Any other type is filed for a yes too: nothing reaches the log by default. */
+   Any other type is filed for a yes too: nothing is published by default. */
 
 const AUTHORED_TYPES: ReadonlySet<string> = new Set([`SocialMediaPosting`, `Article`, `BlogPosting`, `Comment`, `Person`]);
 const INTERACTION_TYPES: ReadonlySet<string> = new Set([`LikeAction`, `ShareAction`, `FollowAction`]);
 const CATALOG_TYPE = `DataCatalog`;
 
-// The node's settings among the extension's (`contributes.settings`): a value the owner set wrong reads as its default.
+// The node's settings among the extension's (`contributes.settings`), with the roles it plays for others
+// (roles/role-settings.ts): a value the owner set wrong reads as its default.
 export const NodeSettingsSchema = z.object({
     interactions: z.enum([`approve`, `auto`]).catch(`approve`).default(`approve`),
     requirePasskey: z.boolean().catch(false).default(false),
     catalogKeywords: z.string().max(1000).catch(``).default(``),
     catalogLanguages: z.string().max(200).catch(``).default(``),
+    ...ROLE_SETTING_FIELDS,
 });
 export type NodeSettings = z.infer<typeof NodeSettingsSchema>;
 export const nodeSettingsOf = (values: Readonly<Record<string, string | number | boolean>>): NodeSettings => NodeSettingsSchema.parse(values);
@@ -37,10 +40,10 @@ export const kindOf = (key: string): EntryKind => {
     return type === CATALOG_TYPE ? `catalog` : `other`;
 };
 
-// How a choice reaches the log: filed for a person's yes, appended at once, or refused as the node's own to write.
+// How a choice is published: filed for a person's yes, written at once, or refused as the node's own to write.
 export type Route = `approve` | `auto` | `node-only`;
 
-export const routeOf = (choice: Pick<EntryChoice, `key`>, settings: Pick<NodeSettings, `interactions`>): Route => {
+export const routeOf = (choice: { readonly key: string }, settings: Pick<NodeSettings, `interactions`>): Route => {
     const kind = kindOf(choice.key);
     if (kind === `catalog`) {
         return `node-only`;

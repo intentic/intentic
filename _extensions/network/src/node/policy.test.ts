@@ -1,6 +1,6 @@
 import { kindOf, nodeSettingsOf, routeOf } from "./policy.js";
 
-/* WHICH WAY EACH ENTRY REACHES THE LOG: authored content on a person's yes whatever the settings; a reaction as the
+/* WHICH WAY EACH RECORD BECOMES AN ENVELOPE: authored content on a person's yes whatever the settings; a reaction as the
    owner's `interactions` says, a yes by default; the catalog only by the node itself; anything else on a yes. */
 
 const LIKE = `LikeAction/${`a`.repeat(32)}`;
@@ -26,6 +26,6 @@ test(`the catalog is the node's own, and an unknown type waits for a yes`, () =>
 });
 
 test(`settings the owner set wrong read as their defaults`, () => {
-    expect(nodeSettingsOf({ interactions: `sometimes`, requirePasskey: `yes`, catalogKeywords: 3 })).toEqual({ interactions: `approve`, requirePasskey: false, catalogKeywords: ``, catalogLanguages: `` });
+    expect(nodeSettingsOf({ interactions: `sometimes`, requirePasskey: `yes`, catalogKeywords: 3, roleShelter: `on` })).toMatchObject({ interactions: `approve`, requirePasskey: false, catalogKeywords: ``, catalogLanguages: ``, roleShelter: false, roleRegistry: false, roleGuide: false, guides: `` });
     expect(nodeSettingsOf({ interactions: `auto`, requirePasskey: true })).toMatchObject({ interactions: `auto`, requirePasskey: true });
 });

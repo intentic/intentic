@@ -1014,6 +1014,8 @@ entry with 7 witnesses and 8.7 KB with 21 at batches of 1,000.
   certified entry ids alone may be enough.
 - **Eager decay** touches every account every close; a lazy form (`asOf` epochs, computed on use) would change the leaf.
 - **Light-client sync** walks a close certificate per epoch; skipping needs sets that sign their successors.
+- **Log accounts after intentic-network/3:** when the ledger resumes, its log accounts move from host-addressed strict
+  logs to envelope key chains (an author id and its key log, per [network-protocol](../network-protocol/README.md)).
 
 ## Key files
 

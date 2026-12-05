@@ -7,7 +7,7 @@ import type { TxtAnswer } from "@intentic/sandbox-contract/s2s";
 import { schnorr } from "@noble/curves/secp256k1.js";
 import { z } from "zod";
 import type { GuardedAnswer, GuardedGet } from "../../net/public.js";
-import { type Item, SettingsSchema } from "../../wire.js";
+import { type Item, SettingsSchema,type RolesView } from "../../wire.js";
 import { parseNostr } from "../bridges/nostr.js";
 import { LogStore } from "../log-store.js";
 import { testIdentity } from "../identity.testing.js";
@@ -22,6 +22,15 @@ import { cidString } from "./cid.js";
 import type { AnyNostrEvent } from "./nostr-event.js";
 import { buildRepo, didDocument, layerOf, postRecord, repoCar, testKey } from "./repo.testing.js";
 import { verifyStored } from "./reverify.js";
+
+// The Roles tab of a sandbox that plays none.
+const NO_ROLES: RolesView = {
+    shelter: { on: false, authors: [], unresolved: [], limits: { authorBytes: 0, inboxCount: 0, inboxBytes: 0 } },
+    registry: { on: false, types: [], languages: [], authors: [], syncedAt: null },
+    guide: { on: false, holders: [], authors: 0, pages: 0, crawledAt: null },
+    guides: [],
+    refused: [],
+};
 
 /* THE VERIFIERS WIRED INTO A READ AND INTO VERIFY: a store, the poller and the service on a fake network. A Bluesky post
    arrives pending from the AppView and leaves the same poll verified against its author's repository; a stored proof
@@ -83,7 +92,7 @@ const world = ({ http = ``, notes = [], profiles = [], routes = new Map(), txt =
         poller,
         publisher: createPublisher({ logs: new LogStore(store.db), identity: testIdentity(), fileApproval: async () => undefined, cosignMode: async () => `offered`, authorName: async () => `A`, now: () => NOW }),
         // These suites read; the v2 log they would publish to is node/'s suites' to cover.
-        node: { publish: async () => ({ kind: `unchanged`, reason: `not here` }), retract: async () => ({ kind: `unchanged`, reason: `not here` }), overview: async () => ({ size: 0, published: [], waiting: [] }) },
+        node: { publish: async () => ({ kind: `unchanged`, reason: `not here` }), retract: async () => ({ kind: `unchanged`, reason: `not here` }), overview: async () => ({ size: 0, published: [], shelters: [], waiting: [] }), earlier: () => ({ size: 0, published: [] }), setShelters: async () => ({ kind: `unchanged`, reason: `not here` }), roles: async () => NO_ROLES, rolesPoll: async () => {} },
         peers: { views: () => [], release: () => undefined, discover: async () => [] },
         settings,
         startCurator: async () => `network-curate-x`,

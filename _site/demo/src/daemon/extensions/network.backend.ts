@@ -1,19 +1,34 @@
 import type { RawContext } from "@intentic/contract-serve";
 import { json } from "../../transport";
-import { FEED_IDS, type FeedEnvelope, feedEnvelopes, verifiedAgain } from "./network.feed";
+import { COOP_AUTHOR, COOP_PHONE, FEED_IDS, type FeedEnvelope, feedEnvelopes, verifiedAgain } from "./network.feed";
 
 // The Network extension's backend namespace (its src/server/routes.ts): acme-shop reads Bluesky, Lobsters, a few feeds,
 // an Atlas registry, a Nostr key, two other sandboxes' intentic-network/1 logs, one of which was caught rewriting its
-// history, and a cooperative's intentic-network/2 log, and has published to its own v2 log (an article it edited, a
-// post approved with a passkey, a post it withdrew), after one post to its older v1 log. The feed's envelopes, one of
-// every state a card can be in, are network.feed.ts's. Adding a source, refreshing, paging the feed, opening an envelope,
-// checking one again, publishing or withdrawing answers as the backend would.
+// history, a cooperative's intentic-network/3 envelopes (read from two holders, one device key with a gap), and a depot's
+// intentic-network/2 log the backend could not move to v3 yet, so it is no longer read. It publishes as its own v3
+// author (an article it edited, a post approved with a passkey, a post it withdrew), after two entries to its v2 log and
+// one post to its v1 log. The feed's envelopes, one of every state a card can be in, are network.feed.ts's. Adding a
+// source, refreshing, paging the feed, opening an envelope, checking one again, publishing or withdrawing answers as the
+// backend would.
 const NETWORK = `/x/intentic.network`;
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const now = (): number => Date.now();
 const iso = (ago: number): string => new Date(now() - ago).toISOString();
+
+// acme-shop's own author id (`ik` and 52 base32 characters), and the cooperative's second device key.
+const ACME_AUTHOR = `ikiobepcnf27kps7izanqpygtfzmpo3bnaguwmnvywvof4ugxfjyvl`;
+const COOP_LAPTOP = `ikli5fmafef4ek32pa75vqjcq3hc2r7s2u3fab6oh6t3bk6frmkyy4`;
+// The authors the Roles tab shows: a shelter acme-shop pushes to, its staff and a heat cooperative it holds for others,
+// and one it refused.
+const SHELTER_AUTHOR = `ik6lzo3aryrii6gpibv7lhqwjmywkwa3ywfsmunjergemrkrvbsmrr`;
+const STAFF_AUTHOR = `ikvo2mfy6upmzih3naakotb7smwlc7u2apcuylljhvnscgegxypgsd`;
+const HEAT_AUTHOR = `ikbgi3cjxgghi32o55t73eg6f4rfbqbjyzd7admb4cgli737vni42x`;
+const SPAM_AUTHOR = `iketxxco2illgptyikwdsrwpw5rdyimeinaqicmo7i55tvnhmrzreg`;
+
+// Why the depot's v2 source has not moved to v3, as the backend says it (node/follow/migrate.ts).
+const DEPOT_WAITING = `this intentic-network/2 source cannot move to intentic-network/3 yet: depot.energy.example serves no intentic-network/3 catalog (no such door)`;
 
 const source = (id: string, kind: string, address: string, label: string, polledAgo: number, lastError: string | null = null, icon: string | null = null) => ({
     id,
@@ -41,7 +56,16 @@ let sources = [
     source(`s-nostr`, `nostr`, `7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e`, `fiatjaf`, 12 * MINUTE),
     source(`s-mirror`, `intentic`, `sandbox-k3v9.sbx.example`, `Grid watch`, 40 * MINUTE),
     source(`s-blog`, `rss`, `https://old-blog.example/rss`, `Old blog`, 2 * HOUR, `Source returned HTTP 404`),
-    source(`s-coop`, `intentic2`, `coop.energy.example`, `Energy cooperative`, 7 * MINUTE),
+    source(`s-coop`, `intentic3`, `coop.energy.example`, `Energy cooperative`, 7 * MINUTE),
+    source(`s-depot`, `intentic2`, `depot.energy.example`, `Energy depot`, 25 * MINUTE, DEPOT_WAITING),
+];
+
+// Every holder the last read of the cooperative weighed, best coverage first: its own node, a registry the guide named
+// (spot check passed), and one that claimed a count it could not back, ranked last.
+const COOP_RANKED = [
+    { url: `https://coop.energy.example/door/intentic.network/v3/`, role: `own`, held: 17, known: 18, answered: true, used: true },
+    { url: `https://mirror.coop.example/door/intentic.network/v3/`, role: `registry`, via: `https://guide.coop.example/door/intentic.network/v3/`, held: 16, known: 18, answered: true, used: true, check: `passed` },
+    { url: `https://cheap-index.example/door/intentic.network/v3/`, role: `registry`, via: `https://guide.coop.example/door/intentic.network/v3/`, held: 18, known: 18, answered: true, used: false, check: `failed`, missed: [12] },
 ];
 
 const peers = () => [
@@ -63,6 +87,8 @@ const peers = () => [
         witnesses: 2,
         hasEvidence: false,
         syncedAt: now() - 6 * MINUTE,
+        coverage: [],
+        holders: [],
     },
     {
         sourceId: `s-mirror`,
@@ -82,13 +108,17 @@ const peers = () => [
         witnesses: 2,
         hasEvidence: true,
         syncedAt: now() - 40 * MINUTE,
+        coverage: [],
+        holders: [],
     },
+    // A v3 author: `declared` is the sum of its device keys' highest counts known, `verified` the envelopes held; its
+    // phone's twelfth envelope is not held yet (a gap, shown, not judged).
     {
         sourceId: `s-coop`,
-        protocol: 2,
+        protocol: 3,
         address: `coop.energy.example`,
         name: `Energy cooperative`,
-        fingerprint: `isk2:5c7e9g2j4l6n8q2s4u6w8y2a4c6e8g2j4l6n8q2s4u6w8y2a4c6e`,
+        fingerprint: COOP_AUTHOR,
         state: `ok`,
         problem: null,
         domainVerified: true,
@@ -96,36 +126,122 @@ const peers = () => [
         vouches: [],
         level: 2,
         declared: 18,
-        verified: 18,
+        verified: 17,
+        witnessed: 0,
+        witnesses: 0,
+        hasEvidence: false,
+        syncedAt: now() - 7 * MINUTE,
+        coverage: [
+            { key: COOP_PHONE, held: 11, max: 12, flagged: false },
+            { key: COOP_LAPTOP, held: 6, max: 6, flagged: false },
+        ],
+        holders: [`https://coop.energy.example/door/intentic.network/v3/`, `https://mirror.coop.example/door/intentic.network/v3/`],
+        // Every holder the last read weighed, best coverage first.
+        ranked: COOP_RANKED,
+    },
+    // A v2 source the backend could not move to v3 yet: no longer read, listed as its last v2 read left it, with why it
+    // has not moved (its source's last error).
+    {
+        sourceId: `s-depot`,
+        protocol: 2,
+        address: `depot.energy.example`,
+        name: `Energy depot`,
+        fingerprint: `isk2:trctfpo5oejel4tr55dcy4wlbtyymaady3whqhjd56jo36zootvp`,
+        state: `ok`,
+        problem: DEPOT_WAITING,
+        domainVerified: true,
+        passkeyShare: 0,
+        vouches: [],
+        level: 1,
+        declared: 9,
+        verified: 9,
         witnessed: 1,
         witnesses: 2,
         hasEvidence: false,
-        syncedAt: now() - 7 * MINUTE,
+        syncedAt: now() - 25 * MINUTE,
+        coverage: [],
+        holders: [],
     },
 ];
 
 let waiting: { id: string; kind: string; headline: string; createdAt: number; cosign: string }[] = [];
 
-// The v2 log as the Published tab lists it (its catalog entries, seq 1 and 3, left out): the article edited once, a post
-// approved with a passkey, and a post withdrawn (its words erased, the del that took it back after it).
+// acme-shop's v3 envelopes as the Published tab lists them, newest first, by envelope id and count on its device key
+// (the catalog the node keeps by itself left out): the article edited once, a post approved with a passkey, and a post
+// withdrawn (its words erased, the del that took it back after it).
 const published = [
-    { seq: 6, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `del`, headline: null, at: iso(2 * HOUR), erased: false, current: false, cosigned: false },
-    { seq: 5, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `put`, headline: null, at: iso(5 * HOUR), erased: true, current: false, cosigned: false },
-    { seq: 4, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its supplier audits`, at: iso(20 * HOUR), erased: false, current: true, cosigned: false },
-    { seq: 2, key: `SocialMediaPosting/3mbx7q2kz4a2c`, type: `SocialMediaPosting`, op: `put`, headline: `Our storage spec is open: read it and tell us what breaks`, at: iso(26 * HOUR), erased: false, current: true, cosigned: true },
-    { seq: 0, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its audits`, at: iso(9 * 24 * HOUR), erased: false, current: false, cosigned: false },
+    { id: `d7646be87d2738f48fe1c09af719ef8653ecc050503931c79f0d461c8eba401d`, n: 5, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `del`, headline: null, at: iso(2 * HOUR), erased: false, current: false, cosigned: false },
+    { id: `109103fdff6106c54eba93df8febe0999994d52bd5ba84215c8d79c34fa02da7`, n: 4, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `put`, headline: null, at: iso(5 * HOUR), erased: true, current: false, cosigned: false },
+    { id: `92611c8d66290045e3dfccfe82123ab09c3c6aa61cdbc77f34822373a9cef575`, n: 3, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its supplier audits`, at: iso(20 * HOUR), erased: false, current: true, cosigned: false },
+    { id: `223393339629f2e7bb7db3656264f9362fb39b51765e2b14f2e1229f599ac27c`, n: 2, key: `SocialMediaPosting/3mbx7q2kz4a2c`, type: `SocialMediaPosting`, op: `put`, headline: `Our storage spec is open: read it and tell us what breaks`, at: iso(26 * HOUR), erased: false, current: true, cosigned: true },
+    { id: `9baf5ad99770cec0828e64de23e200f229b7f9d632899d1231a0cde98e743d23`, n: 1, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its audits`, at: iso(4 * 24 * HOUR), erased: false, current: false, cosigned: false },
 ];
-const earlier = [{ seq: 0, type: `SocialMediaPosting`, headline: `acme-shop is on the Network`, publishedAt: iso(20 * 24 * HOUR), tombstoneOf: null, withdrawn: false, cosigned: false }];
+// The v2 log it published to before (its catalog entry, seq 1, left out), read-only now, and the v1 log before that.
+const earlierV2 = [
+    { seq: 2, key: `SocialMediaPosting/3m9z4kq2wv7c`, type: `SocialMediaPosting`, op: `put`, headline: `Supplier audit, first round: what we found`, at: iso(12 * 24 * HOUR), erased: false, current: true, cosigned: true },
+    { seq: 0, key: `Person/acme-shop`, type: `Person`, op: `put`, headline: `acme-shop`, at: iso(15 * 24 * HOUR), erased: false, current: true, cosigned: false },
+];
+const earlierV1 = [{ seq: 0, type: `SocialMediaPosting`, headline: `acme-shop is on the Network`, publishedAt: iso(20 * 24 * HOUR), tombstoneOf: null, withdrawn: false, cosigned: false }];
+
+// The shelters acme-shop's profile names, first preferred: one up to date, one that refused the last push.
+const shelters = [
+    { url: `https://shelter.coop.example/door/intentic.network/v3/`, holder: SHELTER_AUTHOR, held: 6, known: 6, pushedAt: now() - 3 * MINUTE, pulledAt: now() - 30 * MINUTE, pulled: 2, error: null },
+    { url: `https://backup-shelter.example/door/intentic.network/v3/`, holder: null, held: 4, known: 6, pushedAt: now() - 2 * HOUR, pulledAt: null, pulled: 0, error: `https://backup-shelter.example/door/intentic.network/v3/push refused: this shelter does not admit ${ACME_AUTHOR}` },
+];
+
+// The roles acme-shop plays for others: a shelter for two authors, a registry keeping the cooperative (one gap) and the
+// authors the guide lists in Polish. Its guide role is off.
+const roles = () => ({
+    catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/v3/catalog`,
+    shelter: {
+        on: settings.roleShelter,
+        authors: [
+            { author: STAFF_AUTHOR, named: `staff.acme-shop.example`, name: `acme-shop staff`, held: 42, bytes: 1_800_000, waiting: 3 },
+            { author: COOP_AUTHOR, named: COOP_AUTHOR, name: `Energy cooperative`, held: 18, bytes: 620_000, waiting: 0 },
+        ],
+        unresolved: [{ named: `old-laptop.acme-shop.example`, problem: `old-laptop.acme-shop.example did not answer` }],
+        limits: { authorBytes: 64 * 1024 * 1024, inboxCount: 1000, inboxBytes: 16 * 1024 * 1024 },
+    },
+    registry: {
+        on: settings.roleRegistry,
+        types: [`Article`],
+        languages: [`pl`],
+        authors: [
+            {
+                author: COOP_AUTHOR,
+                name: `Energy cooperative`,
+                why: `follows`,
+                held: 17,
+                known: 18,
+                gaps: [{ key: COOP_PHONE, ranges: [[9, 9]] }],
+                syncedAt: now() - 7 * MINUTE,
+                holders: COOP_RANKED,
+                problem: null,
+            },
+            { author: HEAT_AUTHOR, name: `Heat cooperative`, why: `language`, held: 8, known: 8, gaps: [], syncedAt: now() - 12 * MINUTE, holders: [{ url: `https://heat.coop.example/door/intentic.network/v3/`, role: `own`, held: 8, known: 8, answered: true, used: true }], problem: null },
+        ],
+        syncedAt: now() - 7 * MINUTE,
+    },
+    guide: { on: settings.roleGuide, holders: [], authors: 0, pages: 0, crawledAt: null },
+    guides: [`https://guide.coop.example/door/intentic.network/v3/`],
+    refused: [{ subject: `inp://${SPAM_AUTHOR}`, value: `spam`, note: `posts the same link everywhere` }],
+});
 
 const publishing = () => ({
     size: published.length,
-    logUrl: `https://acme-shop.sbx.example/door/intentic.network/v2/log/checkpoint`,
+    author: ACME_AUTHOR,
+    catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/v3/catalog`,
     published,
+    shelters,
     waiting,
-    earlier: { size: earlier.length, catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/catalog`, published: earlier },
+    earlier: {
+        v2: { size: earlierV2.length, published: earlierV2 },
+        v1: { size: earlierV1.length, catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/catalog`, published: earlierV1 },
+    },
 });
 
-// Withdrawing an entry, of the v2 log (`retract`) or the v1 one (`withdraw`): filed for a yes, as the backend files it.
+// Withdrawing an envelope by its id (`retract`) or a v1 entry by its position (`withdraw`): filed for a yes, as the
+// backend files it.
 const withdrawal = (headline: string) => () => {
     const id = `network-demo-${waiting.length + 1}`;
     waiting = [...waiting, { id, kind: `withdraw`, headline, createdAt: now(), cosign: `offered` }];
@@ -150,6 +266,15 @@ const settings = {
     witnessMode: false,
     mirrorMode: false,
     guideMode: false,
+    roleShelter: true,
+    shelterAuthors: `staff.acme-shop.example\n${COOP_AUTHOR}\nold-laptop.acme-shop.example`,
+    roleRegistry: true,
+    registryAuthors: ``,
+    registryTypes: `Article`,
+    registryLanguages: `pl`,
+    roleGuide: false,
+    guideSeeds: ``,
+    refused: `${SPAM_AUTHOR} spam posts the same link everywhere`,
 };
 
 // The starters' first read, as the backend does it on the feed's open: a few seconds of "reading", then what it brought.
@@ -211,7 +336,7 @@ const feedPage = ({ url }: RawContext): Response => {
     return json({ items, next: offset + limit < matching.length ? String(offset + limit) : null });
 };
 
-const snapshot = () => ({ sources, counts: counts(), settings, canWrite: true, uncurated: kept().filter((entry) => entry.score === null).length, publishing: publishing(), peers: peers(), reading: now() < readingUntil });
+const snapshot = () => ({ sources, counts: counts(), settings, canWrite: true, uncurated: kept().filter((entry) => entry.score === null).length, publishing: publishing(), peers: peers(), roles: roles(), reading: now() < readingUntil });
 
 export const networkBackend = {
     [`GET ${NETWORK}/snapshot`]: () => json(snapshot()),
@@ -270,11 +395,18 @@ export const networkBackend = {
         waiting = [...waiting, { id, kind: `publish`, headline: body.headline || (body.text ?? ``).slice(0, 160), createdAt: now(), cosign: `offered` }];
         return json({ approval: id });
     },
-    // The demo routes by exact path, so each entry that can be withdrawn is a route of its own.
+    // The demo routes by exact path, so each envelope or entry that can be withdrawn is a route of its own.
     ...Object.fromEntries([
-        ...published.filter((row) => row.current).map((row) => [`POST ${NETWORK}/retract/${row.seq}`, withdrawal(row.headline ?? row.key)]),
-        ...earlier.map((row) => [`POST ${NETWORK}/withdraw/${row.seq}`, withdrawal(row.headline)]),
+        ...published.filter((row) => row.current).map((row) => [`POST ${NETWORK}/retract/${row.id}`, withdrawal(row.headline ?? row.key)]),
+        ...earlierV1.map((row) => [`POST ${NETWORK}/withdraw/${row.seq}`, withdrawal(row.headline)]),
     ]),
+    // Naming shelters files the profile for a yes, as the backend does; running the roles' work answers the snapshot.
+    [`POST ${NETWORK}/shelters`]: () => {
+        const id = `network-demo-${waiting.length + 1}`;
+        waiting = [...waiting, { id, kind: `publish`, headline: `Set this author's shelters`, createdAt: now(), cosign: `offered` }];
+        return json({ approval: id });
+    },
+    [`POST ${NETWORK}/roles`]: () => json(snapshot()),
     [`GET ${NETWORK}/discover`]: () =>
         json({ hits: [{ address: `heat.coop.example`, name: `Heat cooperative`, types: [`Article`], keywords: [`energy`, `heat pumps`], languages: [`pl`], via: `guide.coop.example` }] }),
 } satisfies Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>>;

@@ -1,7 +1,7 @@
 {
     "name": "@intentic/network-protocol",
     "version": "0.0.0",
-    "description": "intentic-network/2: signed per-author logs of schema.org records, strong references between them, and what any reader verifies without trusting who served it",
+    "description": "intentic-network/3: schema.org records in envelopes each signed on its own by an author's device key, key logs that name authors by public key, and the doors shelters, registries and guides serve them through",
     "license": "MIT",
     "type": "module",
     "repository": {

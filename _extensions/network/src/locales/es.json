@@ -5,6 +5,7 @@
         "sources": "Fuentes",
         "peers": "Pares",
         "published": "Publicado",
+        "roles": "Roles",
         "curation": "Curación"
     },
     "view": {
@@ -79,6 +80,7 @@
             "atlas-falcon1024": "Atlas (Falcon-1024)",
             "atproto-repo": "Repositorio ATProto",
             "intentic-log": "Registro de la sandbox",
+            "intentic-envelope": "Sobre firmado",
             "https": "Solo HTTPS"
         },
         "binding": {
@@ -102,6 +104,7 @@
             "signature": "Firma",
             "repo-inclusion": "En el repositorio del autor",
             "log-inclusion": "En el registro de la sandbox",
+            "key-log": "Registro de claves del autor",
             "witnesses": "Testigos",
             "handle": "El usuario apunta de vuelta",
             "domain": "El dominio respalda la clave"
@@ -147,7 +150,8 @@
             "nostr": "Nostr",
             "atlas": "Atlas",
             "intentic": "Sandbox",
-            "intentic2": "Sandbox (v2)"
+            "intentic2": "Sandbox (v2)",
+            "intentic3": "Sandbox (v3)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -235,6 +239,7 @@
         "passkeyRequired": "passkey obligatoria",
         "title": "Publicado ({count}) | Publicado ({count})",
         "publicLink": "catálogo público",
+        "author": "Otros siguen este sandbox por su id de autor: {author}",
         "withdrawn": "(retirado)",
         "tombstone": "(retirada)",
         "withdrawNote": "retiró #{seq} · {when}",
@@ -242,23 +247,47 @@
         "withdraw": "Retirar",
         "empty": "Aún no hay nada publicado. Todo aquí va firmado con la clave de este sandbox y cualquiera puede leerlo.",
         "blogPost": "Entrada de blog",
-        "publicLog": "registro público",
         "removedNote": "retiró {key} · {when}",
         "replaced": "reemplazado después",
-        "earlier": "Registro anterior ({count}) | Registro anterior ({count})",
-        "earlierTitle": "El registro intentic-network/1",
-        "earlierNote": "Lo que este sandbox publicó antes de pasar a intentic-network/2. Sigue siendo legible y verificable, y aún se puede retirar una entrada; ya no se escribe nada nuevo en él."
+        "earlier": {
+            "v2": {
+                "label": "Registro v2 anterior ({count}) | Registro v2 anterior ({count})",
+                "title": "El registro intentic-network/2",
+                "note": "Lo que este sandbox publicó antes de pasar a intentic-network/3. Sigue siendo legible; ya no se escribe nada nuevo en él."
+            },
+            "v1": {
+                "label": "Registro v1 anterior ({count}) | Registro v1 anterior ({count})",
+                "title": "El registro intentic-network/1",
+                "note": "Lo que este sandbox publicó antes de pasar a intentic-network/2. Sigue siendo legible y verificable, y aún se puede retirar una entrada; ya no se escribe nada nuevo en él."
+            }
+        },
+        "shelters": {
+            "label": "Refugios",
+            "note": "Adonde se envía lo que publica este autor, para que se pueda leer mientras este sandbox duerme, y donde espera lo que le envían hasta que despierte. Nombrarlos escribe el perfil del autor, que pasa primero por Aprobaciones.",
+            "holds": "guarda {held} de {known}",
+            "notPushed": "aún no enviado",
+            "pushed": "enviado {when}",
+            "pulled": "{count} entrega recogida {when} | {count} entregas recogidas {when}",
+            "upToDate": "al día",
+            "behind": "atrasado",
+            "none": "Sin refugio: los lectores llegan a este autor solo mientras el sandbox está despierto.",
+            "placeholder": "hosts de refugio, el preferido primero",
+            "set": "Fijar refugios"
+        }
     },
     "peers": {
         "follow": "Seguir un sandbox",
         "addressPlaceholder": "su dirección: un host de sandbox o su propio dominio",
+        "authorPlaceholder": "un id de autor (ik…), un host de sandbox o su propio dominio",
         "followButton": "Seguir",
-        "followHint": "Su clave se fija en el primer contacto; cada entrada y checkpoint posterior se comprueba con ella, y una historia reescrita se detecta.",
         "title": "Sandboxes seguidos",
         "completeness": "{verified} de {declared} entradas verificadas",
+        "holds": "guarda {held} de {known} sobres",
         "witnessed": "{count} de {of} testigos firmaron",
         "passkeyShare": "{percent}% aprobado con passkey",
         "synced": "leído {when}",
+        "holders": "leído de {holders}",
+        "keyCoverage": "clave {key}: {held} de {max}",
         "level": {
             "0": "L0 clave",
             "1": "L1 dominio",
@@ -267,22 +296,32 @@
         },
         "equivocation": "historia reescrita",
         "held": "retenido",
+        "flagged": "clave firmó dos veces",
+        "keyFlagged": "dos sobres en un mismo contador: la clave se clonó o se robó; se guardan ambos",
         "release": "Confiar de nuevo",
         "evidenceKept": "Ambos checkpoints firmados se guardan como prueba.",
         "empty": "Aún no sigues ningún sandbox.",
-        "protocolLabel": "Qué registro",
+        "protocolLabel": "Qué versión",
         "protocol": {
             "1": "registro v1 (anterior)",
-            "2": "registro v2"
+            "3": "v3"
         },
         "protocolHint": {
-            "1": "Para un sandbox que solo ha publicado en el registro anterior.",
-            "2": "Su registro v2 se lee desde su propio nodo, entrada a entrada, contra el checkpoint que firmó."
+            "1": "Para un sandbox que solo ha publicado en el registro anterior. Su clave se fija en el primer contacto; cada entrada y checkpoint posterior se comprueba con ella, y una historia reescrita se detecta.",
+            "3": "Los sobres del autor se leen de su propio nodo y de los nodos que los guardan, y cada uno se comprueba con el registro de claves del autor."
         },
         "version": {
             "1": "v1",
-            "2": "v2"
-        }
+            "2": "registro v2",
+            "3": "v3"
+        },
+        "rankedHeld": "guarda {held} de {known}",
+        "rankedVia": "nombrado por {guide}",
+        "rankedSilent": "no respondió",
+        "rankedLabel": "Custodios, mejor cobertura primero",
+        "rankedUsed": "leído",
+        "checkPassed": "comprobación superada",
+        "checkFailed": "comprobación fallida: {counts}"
     },
     "discover": {
         "title": "Descubrir con guías",
@@ -296,6 +335,69 @@
             "posts": "Publicaciones",
             "articles": "Artículos",
             "blogPosts": "Entradas de blog"
+        }
+    },
+    "roles": {
+        "title": "Roles para otros",
+        "intro": "Un custodio guarda y sirve los sobres de otros autores. Cada rol está apagado hasta que lo enciendas, y varios pueden estar encendidos a la vez. Un refugio debería ser un sandbox que siga despierto.",
+        "catalog": "Catálogo firmado",
+        "never": "aún no",
+        "failedCheck": "falló una comprobación",
+        "runNow": "Ejecutar ahora",
+        "awakeNote": "Los roles se ejecutan en la lectura programada y cada pocos minutos mientras este sandbox está despierto.",
+        "guides": "Guías a las que este sandbox pregunta al leer (hosts o direcciones de puertas)",
+        "refused": "Rechazados (uno por línea: id de autor o referencia inp:, una etiqueta, una nota)",
+        "refusedPlaceholder": "ik… spam publica el mismo enlace en todas partes",
+        "shelter": {
+            "name": "Refugio",
+            "what": "acepta los envíos de los autores que admite y guarda su bandeja mientras duermen",
+            "authors": "Autores que admite (ids de autor, hosts o dominios)",
+            "held": "Refugiados ({count}) | Refugiados ({count})",
+            "row": "{held} sobres, {mib} de {max} MiB · {author}",
+            "waiting": "{count} entrega esperando | {count} entregas esperando",
+            "unresolved": "No se pudo resolver {named}: {problem}",
+            "empty": "Aún no se admite a ningún autor."
+        },
+        "registry": {
+            "name": "Registro",
+            "what": "guarda los autores de su ámbito, leídos de donde estén, y firma lo que guarda",
+            "authors": "Autores que guarda además de los seguidos y refugiados (ids de autor, hosts o dominios)",
+            "types": "Tipos de registro, encontrados a través de las guías",
+            "typesPlaceholder": "Article BlogPosting",
+            "languages": "Idiomas, encontrados a través de las guías",
+            "languagesPlaceholder": "es en",
+            "held": "Guardados ({count}) | Guardados ({count})",
+            "row": "guarda {held} de {known} · sincronizado {when}",
+            "gaps": "huecos",
+            "missing": "faltan: {gaps}",
+            "holders": "leído de: {holders}",
+            "empty": "Aún no hay autores en su ámbito."
+        },
+        "guide": {
+            "name": "Guía",
+            "what": "lee los catálogos firmados de los custodios y responde quién guarda un autor o un tipo",
+            "seeds": "Custodios de partida (hosts o direcciones de puertas)",
+            "held": "Custodios ({holders}) · {authors} autores",
+            "row": "{authors} autores · {roles} · leído {when}",
+            "empty": "Aún no se conoce ningún custodio: añade uno de partida o espera un anuncio."
+        },
+        "why": {
+            "follows": "seguido",
+            "named": "nombrado",
+            "sheltered": "refugiado",
+            "type": "por tipo",
+            "language": "por idioma"
+        },
+        "via": {
+            "seed": "de partida",
+            "announce": "anunciado",
+            "gossip": "de boca en boca"
+        },
+        "holderRole": {
+            "own": "nodo propio",
+            "shelter": "refugio",
+            "registry": "registro",
+            "other": "otro"
         }
     },
     "curation": {

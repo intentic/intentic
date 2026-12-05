@@ -5,8 +5,9 @@ import { AddSourceSchema, CurateSchema, FeedQuerySchema, ItemSchema, SearchSchem
 import { afterClause, type Clause, cursorAfter, KIND_COUNTS, orderClause, scopeClause } from "./feed-query.js";
 import { BridgeItemSchema, OriginalSchema, ProofSchema, type BridgeItem, type NetworkRecord, type Proof } from "./records.js";
 import { IDENTITY_KEPT_LONGEST_MS, IDENTITY_KEPT_MS } from "./verify/identity-cache.js";
-import { NODE_MIGRATION } from "../node/schema.js";
-import { FOLLOW_MIGRATION } from "../node/follow/follow-store.js";
+import { NODE3_MIGRATION, NODE_MIGRATION } from "../node/schema.js";
+import { FOLLOW3_MIGRATION, FOLLOW_MIGRATION } from "../node/follow/follow-store.js";
+import { ROLES_MIGRATION } from "../node/roles/role-schema.js";
 
 // Each migration once, in order (`PRAGMA user_version` counts them); store.test.ts opens a database at an earlier version.
 export const MIGRATIONS = [
@@ -73,6 +74,14 @@ export const MIGRATIONS = [
     // 2026-12-05: the intentic-network/2 authors this sandbox follows (node/follow/follow-store.ts): the identity pinned for
     // each, the last checkpoint verified, every leaf with its key and entry, and the evidence when one signed two histories.
     FOLLOW_MIGRATION,
+    // 2026-12-05: the intentic-network/3 node (node/schema.ts): every author's envelopes it holds, key logs, heads, the
+    // index, its drafts, its own author and its outbox. The v2 tables above stay, read-only.
+    NODE3_MIGRATION,
+    // 2026-12-05: the intentic-network/3 authors this sandbox follows (node/follow/follow-store.ts).
+    FOLLOW3_MIGRATION,
+    // 2026-12-05: what this sandbox keeps as a shelter, a registry or a guide, and as a client of theirs
+    // (node/roles/role-schema.ts).
+    ROLES_MIGRATION,
 ] as const;
 
 type Row = Record<string, SQLOutputValue>;

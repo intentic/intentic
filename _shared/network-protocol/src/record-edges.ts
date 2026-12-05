@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Json } from "./bytes.js";
-import type { NetworkRecord } from "./records.js";
-import { formatRef, RefFieldSchema, refOf } from "./refs.js";
+import { type NetworkRecord, refOfField } from "./records.js";
+import { RefFieldSchema } from "./refs.js";
 
 /* WHAT AN INDEXER FILES A RECORD UNDER: every reference the record makes, whatever its type and whatever the property.
    A relation is not a list this protocol keeps. It is any schema.org property whose value is a reference, so a reply
@@ -11,15 +11,15 @@ import { formatRef, RefFieldSchema, refOf } from "./refs.js";
 
    An edge's `rel` is `<Type>.<property>`: the record's type and the property holding the reference (the nearest one, for
    a reference inside a nested object). That is precise enough to count ("how many LikeAction.object point at this
-   post") and needs no table of names. Every indexer derives the same edges, so two that saw the same entries agree, and
-   a reader can recompute any answer from the bundles it is handed. */
+   post") and needs no table of names. Every index derives the same edges, so two that saw the same envelopes agree, and
+   a reader can recompute any answer from the envelopes it is handed. */
 
 // A relation's name: `<Type>.<property>`, e.g. `Comment.parentItem`, matching REL.
 export type EdgeRel = string;
 
 export interface Edge {
     readonly rel: EdgeRel;
-    // The target's reference URI, as formatRef spells it.
+    // The target's reference URI, in its one spelling (formatReference, or the strict log's formatRef).
     readonly target: string;
 }
 
@@ -31,11 +31,10 @@ const PROPERTY = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
 
 const isObject = (value: Json | undefined): value is { readonly [key: string]: Json } => typeof value === "object" && value !== null && !Array.isArray(value);
 
-// The reference a value is, when it is one: `{ "@id": uri }` with an inp:, at:, nostr: or https: URI.
+// The reference a value is, when it is one: `{ "@id": uri }` with an inp:, at:, nostr: or https: URI, in its one spelling.
 const referenceIn = (value: Json): string | undefined => {
-    const field = RefFieldSchema.safeParse(value);
-    const ref = field.success ? refOf(field.data) : undefined;
-    return ref === undefined || ref.kind === "blob" ? undefined : formatRef(ref);
+    const ref = refOfField(RefFieldSchema.safeParse(value).data);
+    return ref === undefined || ref.category === "blob" ? undefined : ref.uri;
 };
 
 const collect = (value: Json, type: string, property: string, depth: number, into: Map<string, Edge>): void => {

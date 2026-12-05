@@ -1,6 +1,7 @@
 import type { ExtensionCaller } from "@intentic/extension-api";
-import { AddSourceSchema, type DiscoverHitView, type FeedPage, FeedQuerySchema, type Item, PublishRequestSchema, RefreshSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
+import { AddSourceSchema, type DiscoverHitView, type FeedPage, FeedQuerySchema, type Item, PublishRequestSchema, RefreshSchema, SheltersRequestSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
 import type { Filed } from "../node/publishing.js";
+import { doorUrlOf } from "../node/roles/role-settings.js";
 import type { NetworkService } from "./service.js";
 
 /* THE VIEW'S DOORS, under /x/<id>: the snapshot, the feed's pages and one item whole are reads anyone who reaches the view
@@ -78,7 +79,7 @@ const pressesOf = (service: NetworkService) =>
             const item = id === undefined ? undefined : await service.verifyItem(id, request.signal);
             return item === undefined ? json({ error: `no item with that id` }, 404) : json(item);
         },
-        // Files the draft for the v2 log in the approvals queue and answers its id: the person approves it there.
+        // Files the draft of an intentic-network/3 envelope in the approvals queue and answers its id: the person approves it there.
         "POST publish": async ({ request }) => {
             const input = PublishRequestSchema.safeParse(await bodyOf(request));
             if (!input.success) {
@@ -86,10 +87,22 @@ const pressesOf = (service: NetworkService) =>
             }
             return filedAnswer(await service.draftPublish(input.data));
         },
-        // Files the withdrawal of an entry of the v2 log, for a yes.
-        "POST retract/": async ({ id }) => {
-            const seq = Number(id);
-            return Number.isSafeInteger(seq) && seq >= 0 ? filedAnswer(await service.draftRetract(seq)) : json({ error: `name an entry by its number` }, 400);
+        // Files the withdrawal of one of this author's records, named by the envelope that holds it now, for a yes.
+        "POST retract/": async ({ id }) =>
+            id !== undefined && /^[0-9a-f]{64}$/u.test(id) ? filedAnswer(await service.draftRetract(id)) : json({ error: `name a record by its envelope's id` }, 400),
+        // Files this author's `Person/self` naming the shelters given (first preferred), for a yes.
+        "POST shelters": async ({ request }) => {
+            const input = SheltersRequestSchema.safeParse(await bodyOf(request));
+            const urls = input.success ? input.data.shelters.map(doorUrlOf) : [];
+            if (!input.success || urls.some((url) => url === undefined)) {
+                return json({ error: input.error?.issues[0]?.message ?? `name each shelter by its host or the https address of its doors` }, 400);
+            }
+            return filedAnswer(await service.setShelters(urls.flatMap((url) => url ?? [])));
+        },
+        // Runs the roles' work now and answers the snapshot after.
+        "POST roles": async ({ request }) => {
+            await service.syncRoles(request.signal);
+            return json(await service.snapshot(true));
         },
         "POST peers/release": async ({ id }) => {
             if (id !== undefined) {

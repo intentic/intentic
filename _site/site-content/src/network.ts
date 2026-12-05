@@ -1,15 +1,15 @@
 // The words of /docs/network/: the intentic-network protocol, told in pictures (site/src/components/figures/
 // NetworkFigure.astro draws every part). Short on purpose: each picture carries the idea, and these are its labels.
 //
-// THE SOURCE is the protocol's own page, _shared/network-protocol/README.md, and what one sandbox runs today is the
-// "intentic-network/2 node" section of _extensions/network/README.md with its "Not built yet" list. Change a claim here
-// only with those two in hand. The page keeps three states apart and every part says which one it is in: what a
-// sandbox's node does today, what the protocol defines that nodes do not do yet, and the roadmap.
+// THE SOURCE is the protocol's own page, _shared/network-protocol/README.md (intentic-network/3), and what one sandbox
+// runs today is the "intentic-network/3 node" section of _extensions/network/README.md with its "Not built yet" list.
+// Change a claim here only with those two in hand. The page keeps three states apart and every part says which one it
+// is in: what a sandbox's node does today, what the protocol defines that nodes do not do yet, and the roadmap.
 
 export type NetworkState = "today" | "protocol" | "planned";
 
 /** The roadmap's layers, from the ground up; the figure places each one by this id. */
-export type NetworkLayerId = "logs" | "identity" | "trust" | "postage" | "fairshares" | "loudness" | "governance";
+export type NetworkLayerId = "envelopes" | "roles" | "identity" | "witnessing" | "fairshares" | "ranking" | "governance";
 
 /** A part's state, with what exactly is in it when a part spans two. */
 export interface NetworkTag {
@@ -26,96 +26,191 @@ export const networkStates = {
 /** The spec's public home. The page links nowhere else into the code. */
 export const NETWORK_SPEC_URL = "https://github.com/intentic/intentic/tree/main/_shared/network-protocol";
 
+/* Illustrative author ids, shortened. A real one is `ik` and 52 more characters of a-z2-7. */
+const ADA = "ik5qmr…";
+const BEN = "ikb7wd…";
+
 export const network = {
-    lead: "intentic-network/2 is how sandboxes publish to each other without a central server. Every entry is signed, any record can be sealed to its recipients, and a record can be anything and point at anything.",
+    lead: "intentic-network/3 is how sandboxes publish to each other without a central server. An author is a public key, every record travels in an envelope one of its devices signed on its own, and shelters, registries and guides hold and find them.",
 
     hero: {
-        label: "Two authors each keep a signed log of entries. Any node relays them. A reader checks every record against its author's signature, without trusting whoever served it.",
+        label: "Ada's sandbox and phone each sign envelopes and number them with their own counts. Ben's sandbox does the same. Shelters and registries hold them. A reader checks each envelope against its author's key log, without trusting whoever served it.",
         authors: [
-            { name: "Ada", address: "ada.example", entries: ["put SocialMediaPosting", "put Comment", "del LikeAction"] },
-            { name: "Ben", address: "ben.example", entries: ["put Comment", "put LikeAction", "put Legislation"] },
-        ],
-        checkpoint: "signed checkpoint",
-        relay: "Any node carries it",
+            {
+                name: "Ada",
+                id: `inp://${ADA}`,
+                keys: "key log: 2 device keys",
+                envelopes: [
+                    { device: "sandbox", n: 41, op: "put", type: "SocialMediaPosting" },
+                    { device: "phone", n: 12, op: "put", type: "Comment" },
+                    { device: "sandbox", n: 42, op: "del", type: "LikeAction" },
+                ],
+            },
+            {
+                name: "Ben",
+                id: `inp://${BEN}`,
+                keys: "key log: 1 device key",
+                envelopes: [
+                    { device: "sandbox", n: 7, op: "put", type: "Comment" },
+                    { device: "sandbox", n: 8, op: "put", type: "LikeAction" },
+                    { device: "sandbox", n: 9, op: "put", type: "Legislation" },
+                ],
+            },
+        ] satisfies readonly {
+            name: "Ada" | "Ben";
+            id: string;
+            keys: string;
+            envelopes: readonly { device: string; n: number; op: "put" | "del"; type: string }[];
+        }[],
+        relay: "Shelters and registries hold them",
         reader: "Any reader",
-        checks: ["signature", "proof", "record"],
+        checks: ["key log", "signature", "record"],
     },
 
     status: {
         title: "What runs today",
         line: "The protocol is ahead of the nodes. Every part of this page carries one of these marks.",
-        label: "Three columns. Works today: signed logs, comments, likes, shares and follows, notify, refs, counts and search. Not in nodes yet: sealing, blobs, v2 posts, reading other logs, v2 witnesses. Planned: identity verification, allocated trust, postage, FairShares, loudness, governance.",
+        label: "Three columns. Works today: envelopes and key logs that follow a rotation or a recovery, posts and reactions, delivery to the author's node or its shelter, refs, counts and search, following an author across its holders, shelters, registries and guides, ranking holders by coverage with spot checks, messages between sandboxes. Not in nodes yet: more device keys, sealing, blobs and labels. Planned: identity verification, witnessing, FairShares, ranking registries by burn, governance.",
         columns: [
             {
                 state: "today",
                 items: [
-                    "Signed logs and checkpoints",
-                    "Comments, likes, shares, follows",
-                    "Notify, and threads at the author",
+                    "Envelopes signed by the sandbox's key, and its key log through rotations and recovery",
+                    "Posts, comments, likes, shares, follows",
+                    "Replies delivered to the author's own node",
                     "Refs, counts and search over what a node holds",
+                    "Following an author across its holders, gaps filled and shown",
+                    "Shelters, registries and guides, each off until the owner turns it on",
+                    "Ranking holders by coverage, with spot checks",
                     "Contacts and messages between sandboxes",
                 ],
             },
             {
                 state: "protocol",
                 items: [
+                    "More device keys per author",
                     "Sealing and opening records (nodes already relay them)",
-                    "Blobs",
-                    "Posts and profiles on v2 (posts still use v1)",
-                    "Reading other authors' logs",
-                    "Witnesses for v2 checkpoints",
+                    "Blobs and labels",
                 ],
             },
             {
                 state: "planned",
-                items: ["Identity verification", "Allocated trust", "Postage", "FairShares", "Loudness", "Governance"],
+                items: ["Identity verification", "Witnessing", "FairShares", "Ranking registries by burn", "Governance"],
             },
         ] satisfies readonly { state: NetworkState; items: readonly string[] }[],
     },
 
-    signed: {
-        title: "Every entry is signed",
-        line: "An author's log is a list of put and del entries. One signature over the tree's root covers them all, and a short proof ties any one record to it.",
+    identity: {
+        title: "A key is the identity",
+        line: "An author is named by its first device key and keeps that name whatever keys come and go. Its key log adds and removes device keys, every change authorised by a key already in force or by an offline recovery key. A host is only where an author can be found.",
+        tag: { state: "today", text: "Works today: a sandbox's own key, its rotations, and a recovery by its recovery key" } satisfies NetworkTag,
+        tagLater: { state: "protocol", text: "Not in nodes yet: more devices" } satisfies NetworkTag,
+        label: "Ada's key log. Genesis names her sandbox's key, and its id becomes her author id for good. Her phone is added, then removed at count 17, and a rotation of her sandbox's key is vouched in. Her name stays the same; the hosts that serve her are only locators.",
+        author: "Ada",
+        id: `inp://${ADA}`,
+        idNote: "her genesis key's id, for good",
+        logTitle: "Ada's key log",
+        statements: [
+            { op: "genesis", key: "sandbox key", by: "signed by itself" },
+            { op: "add", key: "phone key", by: "signed by the sandbox key" },
+            { op: "remove", key: "phone key", by: "signed by the sandbox key", bound: "keeps counts 1 to 17" },
+            { op: "vouch", key: "new sandbox key", by: "an s2s rotation", bound: "retires the old one at its last count" },
+        ] satisfies readonly { op: "genesis" | "add" | "remove" | "vouch"; key: string; by: string; bound?: string }[],
+        inForce: { title: "In force now", keys: ["new sandbox key"] },
+        locators: {
+            title: "Where to find her",
+            rows: ["ada.example", "her shelter", "any registry holding her"],
+            line: "Locators, not identities: moving host changes none of this.",
+        },
+        cutoff: {
+            title: "A removed key is cut off by count",
+            key: "phone key",
+            /** The removal's upTo: what the key signed at these counts stands. */
+            upTo: 17,
+            /** What the key had signed by the time a thief used it. */
+            signed: 20,
+            kept: "1 to 17 stand",
+            void: "18 on are void",
+            line: "A removed key keeps what it signed up to its count, and anything above is void, so a stolen key is cut off without a clock it could lie about.",
+        },
+        conflict: "Where two statements claim one place, the recovery key's wins, then a removal, so a thief racing the owner loses.",
+    },
+
+    envelope: {
+        title: "Every envelope is signed on its own",
+        line: "An envelope carries one record, or its deletion, signed by one of the author's device keys. Anyone holding it and the author's key log can check it, with no checkpoint, no proof and no trust in whoever served it.",
         tag: { state: "today" } satisfies NetworkTag,
-        label: "Eight entries of Ada's log are the leaves of a hash tree. One signed checkpoint holds its root. Entry 2's inclusion proof is three hashes, enough to check it on its own.",
-        logTitle: "Ada's log",
-        entries: [
-            { op: "put", type: "Person" },
-            { op: "put", type: "SocialMediaPosting" },
-            { op: "put", type: "Comment" },
-            { op: "put", type: "LikeAction" },
-            { op: "put", type: "Comment", note: "an edit" },
-            { op: "del", type: "LikeAction" },
-            { op: "put", type: "Legislation" },
-            { op: "put", type: "VoteAction" },
-        ] satisfies readonly { op: "put" | "del"; type: string; note?: string }[],
-        /** The entry whose proof the drawing lights. */
-        proven: 2,
-        checkpoint: {
-            title: "Checkpoint",
-            origin: "ada.example/intentic.network/2",
-            root: "q3Jv0pX…",
-            published: "published 2026-12-04T10:12:00Z",
-            signature: "one signature (hsig/1)",
+        label: "An envelope. Its head names the author, the device key that signed it, that key's count, the time, the operation, the record key and the record's hash. Then the signature, then the record. A reader checks that the signer was in force at that count, the signature, and that the record matches the hash and fits its type.",
+        head: {
+            title: "head",
+            seal: "signed by one device key",
+            rows: [
+                { field: "author", value: ADA, note: "who" },
+                { field: "signer", value: "ikd2xa…", note: "which device key" },
+                { field: "n", value: "42", note: "that key's count" },
+                { field: "at", value: "2026-12-05T10:12:00.000Z", note: "orders versions" },
+                { field: "op", value: "put" },
+                { field: "key", value: "SocialMediaPosting/3m2…", note: "the record key" },
+                { field: "body", note: "the record's hash" },
+            ] satisfies readonly { field: string; value?: string; note?: string }[],
         },
-        proofTitle: "Inclusion proof for #2",
-        proofLine: "three hashes; with the checkpoint, enough to check it alone",
+        sig: { title: "sig", value: "hsig/1: Ed25519 + ML-DSA-87" },
+        record: {
+            title: "record",
+            fields: { "@context": "https://schema.org", "@type": "SocialMediaPosting", text: "First light on the ridge." },
+        },
+        checks: {
+            title: "A reader checks",
+            items: [
+                "The signer is in force at count 42, in Ada's key log",
+                "The signature covers the head",
+                "The record hashes to body and fits its type",
+            ],
+        },
+        id: "Its id is the hash of head and signature, the same wherever it is held.",
         weigh: {
-            title: "Why one signature",
-            atlas: { name: "A signature on every like", note: "Atlas, under hsig/1" },
-            proof: { name: "A proof for one record", note: "in a log of a million entries" },
-            /** Bytes per signed envelope under hsig/1, as the protocol's comparison states it. */
-            signatureBytes: 4700,
-            /** An RFC 6962 inclusion proof adds one SHA-256 hash per doubling of the log. */
-            hashBytes: 32,
-            logSize: 1_000_000,
-            shared: "plus one checkpoint signature the whole log shares",
+            title: "What a like weighs",
+            line: "A post-quantum signature on every envelope, a like included. That is the price of each envelope standing alone: a holder can keep part of an author and drop the rest.",
+            record: "The like",
+            head: "Its head",
+            signature: "Its signature",
+            signatureNote: "hsig/1",
+            /** Bytes of an hsig/1 signature, as the protocol states it. */
+            signatureBytes: 4691,
         },
-        caught: {
-            title: "Rewritten history gets caught",
-            grows: { name: "Checkpoint 8 → 12", verdict: "extends it" },
-            forks: { name: "Checkpoint 8 → a rewrite", verdict: "two signed histories: kept as evidence" },
+        versions: {
+            title: "One current version per record",
+            line: "Of every version signed at one record key, from any device, the later signed time wins. A del means there is none. An erasure asks holders to delete earlier envelopes, and leaves a stub in their place.",
+            rows: [
+                { device: "phone", n: 12, op: "put", at: "10:02", verdict: "older version" },
+                { device: "sandbox", n: 43, op: "put", at: "10:05", verdict: "current", current: true },
+            ] satisfies readonly { device: string; n: number; op: "put" | "del"; at: string; verdict: string; current?: true }[],
         },
+    },
+
+    counts: {
+        title: "Gaps show, and readers pick the fullest holder",
+        line: "Each device key numbers its envelopes 1, 2, 3… on its own, so devices never coordinate. Registries may drop data. A count no holder has shown is a gap: a reason to ask another holder, never to refuse an envelope. Readers prefer the holders that cover the most.",
+        tag: { state: "today", text: "Works today: gaps filled from other holders, duplicates flagged" } satisfies NetworkTag,
+        tagLater: { state: "today", text: "Works today: ranking holders by coverage, spot checks" } satisfies NetworkTag,
+        label: "Counts 1 to 12 of Ada's sandbox key at three holders. The shelter holds all twelve, registry A lacks 5 and 6, registry B stops at 8. Count 3 was erased and counts as held. Merged, a reader has every count. Ranked by coverage, the shelter comes first.",
+        keyName: "Ada's sandbox key, counts 1 to 12",
+        max: 12,
+        erased: [3],
+        holders: [
+            { name: "Shelter", held: [[1, 12]] },
+            { name: "Registry A", held: [[1, 4], [7, 12]] },
+            { name: "Registry B", held: [[1, 8]] },
+        ] satisfies readonly { name: string; held: readonly (readonly [number, number])[] }[],
+        merged: "Merged",
+        mergedNote: "every count, from any holder",
+        legend: { held: "held", gap: "gap", erased: "erased: a stub, counted" },
+        rank: { title: "Ranked by coverage", later: "Burn weighting comes later." },
+        notes: [
+            "A holder's highest count is believed only once some holder has served the envelope at it, so nobody can make the rest look incomplete.",
+            "A reader spot-checks counts a holder's signed catalog claims. One it cannot produce is a signed lie.",
+            "Two envelopes at one count are both kept, and the key is flagged: an honest device never signs twice at a count.",
+        ],
     },
 
     content: {
@@ -139,7 +234,7 @@ export const network = {
             file: "statute-scan.pdf",
             size: "212 MB",
             uri: "ni:///sha-256;Xr4u…",
-            serve: "Any node may serve it",
+            serve: "Any holder may serve it",
             check: "The reader hashes what arrives",
             private: "A private file is encrypted before it is hashed. Its key travels in a sealed record.",
         },
@@ -163,15 +258,15 @@ export const network = {
             title: "Inside the signed record",
             type: "Comment",
             text: "Which ridge?",
-            target: "inp://ada.example/12/9c4e…",
+            target: `inp://${ADA}/SocialMediaPosting/3m2…`,
             line: "The reference is signed with the rest of the record.",
         },
         targets: {
             title: "A reference can name",
             rows: [
-                { uri: "inp://ada.example", names: "an author" },
-                { uri: "inp://ada.example/12/9c4e…", names: "one exact entry" },
-                { uri: "inp://ada.example/Comment/3m2…", names: "a record, latest version" },
+                { uri: `inp://${ADA}`, names: "an author" },
+                { uri: `inp://${ADA}/9c4e…`, names: "one exact envelope" },
+                { uri: `inp://${ADA}/Comment/3m2…`, names: "a record, latest version" },
                 { uri: "at://… + cid", names: "an ATProto record" },
                 { uri: "nostr:…", names: "a Nostr event" },
                 { uri: "https://…", names: "a web page" },
@@ -181,7 +276,7 @@ export const network = {
         once: {
             title: "Likes and votes count once",
             line: "The key comes from the target, so a second like lands on the first and a changed vote replaces the old one.",
-            target: "inp://ada.example/1/5b0d…",
+            target: `inp://${ADA}/SocialMediaPosting/3m2…`,
             likes: ["Like", "Like again"],
             result: "one like",
         },
@@ -189,17 +284,22 @@ export const network = {
 
     sealed: {
         title: "Sealed records",
-        line: "A record can be encrypted to up to 64 recipients. Any node relays it. Only a recipient can open it.",
-        tag: { state: "protocol", text: "Not in nodes yet: they relay sealed entries, but cannot seal or open one" } satisfies NetworkTag,
-        label: "Ada seals a record: a fresh key encrypts it, and that key is wrapped once for Ben and once for Cleo. The sealed record sits in her public log, any node relays it, Ben and Cleo open it, everyone else sees ciphertext.",
+        line: "A record can be encrypted to its recipients' devices. Any holder relays it. Only a recipient can open it.",
+        tag: { state: "protocol", text: "Not in nodes yet: they relay sealed envelopes, but cannot seal or open one" } satisfies NetworkTag,
+        label: "Ada seals a record: a fresh key encrypts it, and that key is wrapped once for each of Ben's two devices and once for Cleo's. The sealed envelope sits with her public ones, any holder relays it, Ben and Cleo open it, everyone else sees ciphertext.",
         author: "Ada",
         steps: [
             { name: "Encrypt", line: "a fresh content key", how: "AES-256-GCM" },
-            { name: "Wrap the key", line: "one slot per recipient", how: "hkem/1: X25519 + ML-KEM-1024" },
-            { name: "Bind it", line: "to its author and key, so a copy elsewhere won't open" },
+            { name: "Wrap the key", line: "one slot per recipient device, up to 64", how: "hkem/1: X25519 + ML-KEM-1024" },
+            { name: "Bind it", line: "to its author and record key, so a copy elsewhere won't open" },
         ],
+        slots: [
+            { name: "Ben", device: "sandbox" },
+            { name: "Ben", device: "phone" },
+            { name: "Cleo", device: "sandbox" },
+        ] satisfies readonly { name: "Ben" | "Cleo"; device: string }[],
         recipients: ["Ben", "Cleo"],
-        relay: "Any node relays it",
+        relay: "Any holder relays it",
         opens: "opens it",
         others: "Everyone else",
         ciphertext: "ciphertext",
@@ -211,38 +311,75 @@ export const network = {
             title: "Still public",
             items: ["That the author wrote something", "When", "How big", "To how many"],
         },
-        groups: "More than 64? A group key is sealed to the members once, and records are sealed to the group.",
+        groups: "More than 64 devices? A group key is sealed to the members once, and records are sealed to the group.",
+        lane: "Sealed envelopes ride a lane of their own, with their own count, so a private message leaves no gap in the public count. A removed key's sealed work is cut off by that count too.",
+    },
+
+    roles: {
+        title: "Shelters, registries and guides",
+        line: "Three roles, from Atlas, and one node may play several. A guide answers with registries' own signed catalog pages, which a reader checks against each registry's key log, so a guide can leave a registry out but never speak for one.",
+        tag: { state: "today", text: "Registry: each node, for the authors it follows" } satisfies NetworkTag,
+        tagLater: { state: "today", text: "Shelters and guides: work today, off until the owner turns them on" } satisfies NetworkTag,
+        label: "Three roles. A shelter takes an author's own pushes and holds deliveries in its inbox. A registry pulls authors from shelters and other registries, indexes them and signs a catalog. A guide indexes those catalogs. A reader asks a guide, checks the signed pages it gets, and reads from the registry with the best coverage.",
+        cards: [
+            {
+                id: "shelter",
+                name: "Shelter",
+                does: "An author's write target and inbox, listed in its profile. Its devices push to it; anyone may deliver to it.",
+                doors: ["push", "deliver", "inbox"],
+                tag: { state: "today" },
+            },
+            {
+                id: "registry",
+                name: "Registry",
+                does: "Holds the authors and types it chooses, pulls them from shelters and other registries, indexes them, and signs a catalog of what it holds.",
+                doors: ["heads", "envelopes", "stream", "index", "catalog"],
+                tag: { state: "today", text: "Works today: each node, and a role for the authors it chooses" },
+            },
+            {
+                id: "guide",
+                name: "Guide",
+                does: "Indexes registries' signed catalogs, and answers who holds an author, a type or a word with those signed pages.",
+                doors: ["guide/search", "guide/announce"],
+                tag: { state: "today" },
+            },
+        ] satisfies readonly { id: "shelter" | "registry" | "guide"; name: string; does: string; doors: readonly string[]; tag: NetworkTag }[],
+        ask: {
+            title: "A reader looking for Ada",
+            steps: ["asks a guide", "gets registries' own signed catalog pages", "checks each against that registry's key log", "reads from the best coverage, and spot-checks"],
+        },
     },
 
     threads: {
-        title: "Threads gather at the author",
-        line: "A reply lives in its writer's log. A notify tells the post's author, whose node checks it before keeping anything, the way Webmention works.",
-        tag: { state: "today" } satisfies NetworkTag,
-        label: "Ben writes a comment in his own log and notifies Ada. Ada's node fetches the entry and its proof from Ben's log, checks them, and only then keeps it in the thread under her post.",
+        title: "Replies reach the author",
+        line: "A reply is an envelope its writer signs. It is delivered to the post's author, whose node checks it before keeping anything, the way Webmention works.",
+        tag: { state: "today", text: "Works today: delivered to the author's own node" } satisfies NetworkTag,
+        tagLater: { state: "today", text: "Works today: the inbox at a shelter" } satisfies NetworkTag,
+        label: "Ben signs a comment on Ada's post and delivers it to Ada's inbox, or to her node. It is checked against Ben's key log before anything is kept, and the thread under her post is Ada's.",
         steps: [
-            { who: "ben", name: "Ben replies", line: "A Comment in his own log, pointing at Ada's post." },
-            { who: "ben", name: "His node notifies Ada", line: "A hint, not trust, with a small proof of work.", code: "POST notify { from, seq, leaf }" },
-            { who: "ada", name: "Ada's node checks", line: "Fetches entry and proof from Ben's own log. Checks the signature, the leaf, and the reference." },
+            { who: "ben", name: "Ben replies", line: "A Comment in an envelope his own device signs, pointing at Ada's post." },
+            { who: "ben", name: "It is delivered", line: "To Ada's inbox at her shelter, or to her node, with his key log and a small proof of work.", code: "POST deliver { to, envelope, statements, pow }" },
+            { who: "ada", name: "It is checked", line: "Against Ben's key log: the signer, the signature, and a reference to one of Ada's records." },
             { who: "ada", name: "The thread is Ada's", line: "Her node holds it and can show it. No global index needed." },
         ] satisfies readonly { who: "ada" | "ben"; name: string; line: string; code?: string }[],
-        refused: "A notify that does not verify, or names none of her records, leaves nothing behind.",
+        checks: ["key log", "signature", "reference"],
+        refused: "A delivery that does not verify, or names none of her records, leaves nothing behind.",
     },
 
     indexes: {
         title: "Indexes find and count",
-        line: "An index gathers records across authors to find, count and search. It hands out bundles that verify, so it can leave things out but cannot invent them.",
-        tag: { state: "today", text: "Today: each node's refs, counts and search over what it holds" } satisfies NetworkTag,
-        tagLater: { state: "protocol", text: "Not yet: an index that reads other authors' logs" } satisfies NetworkTag,
-        label: "Three authors' logs feed an index, which reads only the types it serves. It answers refs, counts and search with bundles. The reader checks each bundle against its author: one left out goes unseen, one invented fails.",
+        line: "An index gathers envelopes across authors to find, count and search. Every answer is a list of envelopes, each checked against its own author's key log, so an index can leave things out but cannot invent them.",
+        tag: { state: "today", text: "Works today: each node, over every author it holds" } satisfies NetworkTag,
+        label: "Three authors' envelopes feed an index. It answers refs, counts and search with envelopes. The reader checks each against its author's key log: one left out goes unseen, one invented fails.",
         authors: ["Ada", "Ben", "Cleo"],
-        catalog: "reads the types it serves, from each author's catalog",
+        catalog: "holds the authors and types it chooses",
         index: "Index",
         doors: [
             { door: "refs", query: "?target=&rel=", gives: "records pointing at a target" },
             { door: "counts", query: "?target=", gives: "counts per relation" },
             { door: "search", query: "?q=&type=&lang=", gives: "records by words" },
         ],
-        bundle: { title: "Each answer is a bundle", parts: ["entry", "inclusion proof", "signed checkpoint"] },
+        answer: { title: "Each item is an envelope", parts: ["head", "signature", "record"], line: "no proof beside it" },
         verdicts: [
             { kind: "ok", name: "A real record", verdict: "verifies" },
             { kind: "missing", name: "One left out", verdict: "possible: the index's choice" },
@@ -252,103 +389,108 @@ export const network = {
     },
 
     planes: {
-        title: "Two ways to carry a sealed record",
-        line: "A sealed record looks the same either way. The log plane keeps it where anyone can carry it; the direct plane hands it straight over.",
-        label: "From Ada to Ben, two lanes. The log plane: in Ada's public log, carried by any node, fetched by Ben. The direct plane: straight to Ben's inbox.",
+        title: "Three ways to carry a sealed record",
+        line: "A sealed record looks the same any way it travels. The public plane keeps it where any holder can carry it, the inbox holds it for one author, and the direct plane hands it straight over.",
+        label: "From Ada to Ben, three lanes. Public: pushed to Ada's shelter, held by registries, fetched by Ben. Inbox: delivered to Ben's shelter and held until he takes it. Direct: straight to Ben's sandbox.",
         from: "Ada",
         to: "Ben",
         lanes: [
             {
-                id: "log",
-                name: "Log plane",
-                how: "In the author's public log, relayed and mirrored by any node, fetched by the recipient or pushed with notify.",
-                uses: ["messages that outlive an offline recipient", "group posts", "private votes"],
+                id: "public",
+                name: "Public",
+                how: "In envelopes pushed to the author's shelter and held by registries, on the sealed lane.",
+                uses: ["group posts", "private votes", "what must outlive an offline recipient"],
+                tag: { state: "protocol" },
+            },
+            {
+                id: "inbox",
+                name: "Inbox",
+                how: "Delivered to the recipient's shelter, and held there until the recipient acknowledges it.",
+                uses: ["replies", "messages meant for one author"],
                 tag: { state: "protocol" },
             },
             {
                 id: "direct",
-                name: "Direct plane",
-                how: "Point to point to the recipient's inbox, in today's s2s/2 envelope, sealed and signed the same way.",
+                name: "Direct",
+                how: "Today's s2s/2 messages between sandboxes, outside this protocol, so not even a count shows.",
                 uses: ["contacts", "chat", "calls"],
                 tag: { state: "today", text: "Works today, between sandboxes" },
             },
-        ] satisfies readonly { id: "log" | "direct"; name: string; how: string; uses: readonly string[]; tag: NetworkTag }[],
-        next: {
-            tag: { state: "planned", text: "Next" } satisfies NetworkTag,
-            line: "The identity document and the envelope move into the protocol, and a contact becomes an author both sides pinned.",
-        },
+        ] satisfies readonly { id: "public" | "inbox" | "direct"; name: string; how: string; uses: readonly string[]; tag: NetworkTag }[],
     },
 
     origins: {
         title: "Where it comes from",
-        line: "It keeps what held up in Atlas, ATProto and Certificate Transparency, and drops what each has had to pay for since.",
-        label: "What the protocol takes from Atlas, from ATProto and from Certificate Transparency, and the four things it drops.",
+        line: "It keeps what held up in Atlas, in ATProto and in its own earlier versions, and drops what each has had to pay for since.",
+        label: "What the protocol takes from Atlas, from ATProto and from intentic-network/1 and /2, and the six things it drops.",
         sources: [
             {
                 id: "atlas",
                 name: "Atlas",
                 took: [
                     "schema.org as the vocabulary",
-                    "records that verify away from their server",
-                    "discovery by type, from each author's catalog",
+                    "envelopes that verify away from their server",
+                    "shelters, registries and guides",
                     "post-quantum signatures from the start",
-                    "sealed records any node carries",
+                    "sealed records any holder carries",
                     "any content",
                 ],
-                later: "allocated trust and FairShares, rethought",
+                later: "ranking registries by burn, and FairShares",
             },
             {
                 id: "atproto",
                 name: "ATProto",
                 took: [
-                    "one ordered history per author",
                     "record keys, so records edit and delete",
                     "references that pin the exact version",
                     "an index that computes threads and counts",
-                    "domain names bound to keys",
+                    "moving host without changing who you are",
                 ],
             },
             {
-                id: "ct",
-                name: "Certificate Transparency",
-                took: ["an RFC 6962 tree", "rewrites caught from two checkpoints", "witnesses that co-sign"],
+                id: "earlier",
+                name: "intentic-network/1 and /2",
+                took: ["records of any type, and open relations", "references inside the signed record", "sealed records bound to their place"],
+                later: "the strict log's checkpoints and witnesses, parked with the ledger",
             },
         ] satisfies readonly { id: string; name: string; took: readonly string[]; later?: string }[],
         took: "Taken",
         later: "Later",
+        name: "intentic-network/3",
         dropped: {
             title: "Dropped",
             items: [
                 { from: "Atlas", what: "links outside the signed record, which let a registry add or remove a reply" },
-                { from: "Atlas", what: "a signature on every envelope, which with our post-quantum keys is 4.7 KB per like" },
+                { from: "Atlas", what: "guides trusted on their word, which could steer every pull" },
+                { from: "Atlas", what: "bridges that re-sign what they import as their own" },
                 { from: "ATProto", what: "a relay that carries the whole network" },
                 { from: "ATProto", what: "one directory for every identity" },
+                { from: "v2", what: "one signed log per author, which two devices writing at once would fork" },
             ],
         },
     },
 
     roadmap: {
         title: "Roadmap",
-        line: "None of this is built. Each layer is made of records in logs. Trust and rankings anyone can recompute; money, personhood and law sit on one consensus tier that witnesses certify and close once a day, with no blockchain.",
-        tag: { state: "planned", text: "Planned: everything above the logs" } satisfies NetworkTag,
-        label: "Layers from the bottom: logs, which work today; then identity verification, allocated trust, postage and FairShares, and on FairShares loudness and governance, all planned.",
+        line: "Registries come first, then identity verification, then witnessing and FairShares. Money, personhood and law wait for one consensus tier that witnesses certify, with no blockchain: specified, and parked until identity verification is done.",
+        tag: { state: "planned", text: "Parked: the ledger, witnessing, FairShares, identity verification" } satisfies NetworkTag,
+        label: "Layers from the bottom: envelopes and key logs, and on them shelters, registries and guides, which work today; then identity verification, witnessing, and on it FairShares, ranking by burn and governance, all planned.",
         layers: [
-            { id: "logs", name: "Logs", as: "signed and ordered", state: "today" },
-            { id: "identity", name: "Identity verification", as: "a listed verifier attests a unique person, with no personal data", state: "planned" },
-            { id: "trust", name: "Allocated trust", as: "TrustAllocation records, per topic", state: "planned" },
-            { id: "postage", name: "Postage", as: "a price on notify, storage, indexing", state: "planned" },
-            { id: "fairshares", name: "FairShares", as: "certified entries in each account's chain", state: "planned" },
-            { id: "loudness", name: "Loudness", as: "public burns rank reach", state: "planned" },
+            { id: "envelopes", name: "Envelopes and key logs", as: "signed one by one, checked with the key log", state: "today" },
+            { id: "roles", name: "Shelters, registries, guides", as: "hold, sync, index and find", state: "today" },
+            { id: "identity", name: "Identity verification", as: "a listed verifier attests one unique person, with no personal data", state: "planned" },
+            { id: "witnessing", name: "Witnessing", as: "registries certify each account's entries, so none has two histories", state: "planned" },
+            { id: "fairshares", name: "FairShares", as: "issued to verified people, spent on burns", state: "planned" },
+            { id: "ranking", name: "Ranking by burn", as: "registries ranked by the burns they carry", state: "planned" },
             { id: "governance", name: "Governance", as: "Legislation + VoteAction", state: "planned" },
         ] satisfies readonly { id: NetworkLayerId; name: string; as: string; state: NetworkState }[],
         better: {
             title: "Doing better than Atlas",
             rows: [
                 { layer: "Identity verification", line: "Which verifiers count is a law everyone shares. One person counts once, and the ledger holds no name, birth date or document." },
-                { layer: "Allocated trust", line: "Any index computes it from public records, and its ranking can be inspected." },
-                { layer: "Postage", line: "Priced by the sender's trust: proof of work for strangers, near free for trusted senders." },
+                { layer: "Witnessing", line: "Registries weighted by the burns they received certify each account's entries one by one. More than two thirds of the weight must sign, and none signs two entries at one place." },
                 { layer: "FairShares", line: "Issued only to verified unique people, with decay, and spent only on burns until a law allows transfers. Atlas pays every key, so a thousand keys earn a thousand times." },
-                { layer: "Loudness", line: "A burn destroys shares for reach: every promoted item shows who paid and how much, and everyone reads the same totals." },
+                { layer: "Ranking by burn", line: "Everyone reads the same burn totals from one agreed state. Atlas let each guide measure burns from its own view." },
                 { layer: "Governance", line: "Rules are Legislation, votes are VoteAction: one verified person, one vote. A community that disagrees can fork to a new ledger." },
             ],
         },

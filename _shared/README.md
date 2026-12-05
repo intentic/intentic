@@ -28,7 +28,7 @@ flowchart LR
 | [extension-manifest](extension-manifest) | Schema of `intentic-extension.json`, what an extension declares. |
 | [extension-ui](extension-ui) | Host-provided UI kit extensions render with. |
 | [network-ledger](network-ledger) | intentic-ledger/1: the network's consensus tier, accounts certified by witness quorums and closed once a day. |
-| [network-protocol](network-protocol) | intentic-network/2: signed per-author logs of schema.org records, strong references, and what any reader verifies. |
+| [network-protocol](network-protocol) | intentic-network/3: authors named by their public keys, records in envelopes their devices sign, and the doors that hold and find them. |
 | [registry](registry) | Extension registry file format: sha-pinned pointers, trust, scan facts. |
 | [relay](relay) | How the edge and the sandbox's netd relay HTTP over a tunnel's streams (Rust). |
 | [sandbox-contract](sandbox-contract) | Wire contract between the editor and the sandbox daemon. |

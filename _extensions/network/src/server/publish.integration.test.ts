@@ -1,31 +1,44 @@
 import type { ApprovedAction } from "@intentic/extension-api";
 import { fakeExtensionApi } from "@intentic/extension-api/testing";
+import {
+    CatalogAnswerSchema,
+    checkEnvelope,
+    checkErased,
+    checkKeyLog,
+    EnvelopeSchema,
+    EnvelopesPageSchema,
+    HeadsAnswerSchema,
+    KeysAnswerSchema,
+    RecordAnswerSchema,
+    type ServedEnvelope,
+} from "@intentic/network-protocol";
 import { type ApprovalSchema, ApprovalSummarySchema } from "@intentic/sandbox-contract/schemas/approvals";
 import { z } from "zod";
-import { BundleSchema, checkBundle, checkCheckpoint, CheckpointSchema, checkRange, EntriesPageSchema, fromBase64, ProofSchema } from "@intentic/network-protocol";
 import { manifest } from "../manifest.js";
-import { verifierFor } from "../node/authors.js";
+import { suiteVerify } from "../node/suite-verify.js";
 import * as server from "./server.js";
 
 /* THE PUBLISHING ROUND TRIP, on the real API against a fake daemon whose `api.identity` signs with a real key set: the
-   composer's draft goes to the approvals queue, a person's yes reaches `perform`, the entry is written to the
-   intentic-network/2 log under a checkpoint the sandbox signed, and a far reader verifies the whole log from the public
-   doors alone. Then a withdrawal, proofs, the catalog, an altered approval and a forged co-signature. The v1 log is no
-   longer written from the composer; peers/peers.integration.test.ts covers its publisher, doors and readers. */
+   composer's draft goes to the approvals queue, a person's yes reaches `perform`, the record is written as an
+   intentic-network/3 envelope the sandbox's s2s/2 key signed, and a far reader verifies everything this author holds
+   from the public doors alone: its key log, its heads, every envelope and every stub. Then a withdrawal, the catalog,
+   an altered approval, a forged co-signature and a required passkey. The v1 log is no longer written from the composer;
+   peers/peers.integration.test.ts covers its publisher, doors and readers. */
 
 // What the backend filed in the approvals queue (POST /approvals on the fake daemon), by item id.
 type Filed = Map<string, z.infer<typeof ApprovalSchema>>;
-const approvalOf = async (filed: Filed, id: string) => {
+const digestOf = (filed: Filed, id: string): string => {
     const item = filed.get(id);
-    if (item === undefined) {
-        throw new Error(`nothing was filed as ${id}`);
+    if (item?.kind !== `action` || item.performer === undefined) {
+        throw new Error(`${id} was not filed as a performer action`);
     }
-    return item;
+    return item.performer.digest;
 };
 
 const yes = (id: string, digest: string, extra: Partial<ApprovedAction> = {}): ApprovedAction => ({ id, digest, summary: ``, details: ``, approvedAt: Date.now(), actionRules: {}, ...extra });
 
 const ApprovalAnswerSchema = z.object({ approval: z.string() });
+const ENVELOPE_RESULT = /^envelope ([0-9a-f]{64})$/u;
 
 const setup = async () => {
     const filed: Filed = new Map();
@@ -41,92 +54,91 @@ const setup = async () => {
         },
     });
     await fake.activate(server);
+    const door = async <T extends z.ZodType>(path: string, schema: T): Promise<z.infer<T>> => schema.parse(await (await fake.publicRoute(`v3/${path}`)).json());
+    const author = (await door(`catalog`, CatalogAnswerSchema)).page.catalog.holder;
     const publish = async (text: string): Promise<string> => {
         const answer = await fake.route(`/publish`, { method: `POST`, headers: { "content-type": `application/json` }, body: JSON.stringify({ text, keywords: [`ai`] }) });
         expect(answer.status).toBe(200);
         return ApprovalAnswerSchema.parse(await answer.json()).approval;
     };
-    // The v2 log as a far reader reads it from the public doors, checked against the sandbox's identity.
-    const readLog = async () => {
-        const checkpoint = CheckpointSchema.parse(await (await fake.publicRoute(`v2/log/checkpoint`)).json());
-        const document = fake.identity.document();
-        const head = await checkCheckpoint([document.host], checkpoint, verifierFor(document));
-        if (!head.ok) {
-            throw new Error(head.reason);
-        }
-        const { entries } = EntriesPageSchema.parse(await (await fake.publicRoute(`v2/log/entries?start=0&end=${head.value.size}`)).json());
-        return { checkpoint, facts: head.value, entries, range: checkRange(head.value, [], entries) };
+    // A draft approved as filed; the envelope it wrote.
+    const approve = async (id: string): Promise<string> => {
+        const outcome = await fake.perform(yes(id, digestOf(filed, id)));
+        return ENVELOPE_RESULT.exec(outcome?.outcome === `done` ? (outcome.result ?? ``) : ``)?.[1] ?? ``;
     };
-    return { fake, publish, readLog, workspaceRoot: filed };
+    // Everything this author holds, as a far reader reads it from the public doors, each item checked against the key log.
+    const readAll = async () => {
+        const keys = await door(`keys?author=${author}`, KeysAnswerSchema);
+        const log = checkKeyLog(author, keys.statements, suiteVerify);
+        if (!log.ok) {
+            throw new Error(log.reason);
+        }
+        const heads = (await door(`heads?authors=${author}`, HeadsAnswerSchema)).heads.find((each) => each.author === author)?.keys ?? [];
+        const served: ServedEnvelope[] = [];
+        for (const head of heads) {
+            served.push(...(await door(`envelopes?author=${author}&key=${head.key}&from=1&to=${head.max}`, EnvelopesPageSchema)).envelopes);
+        }
+        const whole = served.flatMap((each) => (`head` in each ? [each] : []));
+        const checked = whole.map((envelope) => checkEnvelope(envelope, log.value.state, suiteVerify));
+        const stubs = served.flatMap((each) => (`erased` in each ? [each] : []));
+        const explained = stubs.map((stub) => {
+            const eraser = checked.find((each) => each.ok && each.value.id === stub.by);
+            return eraser?.ok === true && checkErased(stub, eraser.value).ok;
+        });
+        return { served, whole, verified: checked.every((each) => each.ok) && explained.every(Boolean) };
+    };
+    return { fake, filed, author, door, publish, approve, readAll };
 };
 
-describe(`publishing to the Network log`, () => {
-    it(`publishes only on a yes, and a far reader verifies the log from the public doors`, async () => {
-        const { fake, publish, readLog, workspaceRoot } = await setup();
+describe(`publishing as an intentic-network/3 author`, () => {
+    it(`publishes only on a yes, and a far reader verifies all of it from the public doors`, async () => {
+        const { fake, filed, author, door, publish, approve, readAll } = await setup();
         const id = await publish(`Hello, Network.`);
-        const approval = await approvalOf(workspaceRoot, id);
-        if (approval.kind !== `action` || approval.performer === undefined) {
-            throw new Error(`the draft was not filed as a performer action`);
-        }
-        expect(approval).toMatchObject({ status: `proposed`, cosign: `offered`, performer: { extension: `intentic.network` } });
-        expect((await fake.publicRoute(`v2/log/checkpoint`)).status).toBe(404);
+        expect(filed.get(id)).toMatchObject({ status: `proposed`, cosign: `offered`, performer: { extension: `intentic.network` } });
+        expect((await readAll()).served).toEqual([]);
 
-        expect(await fake.perform(yes(id, approval.performer.digest))).toEqual({ outcome: `done`, result: `v2 entry 0` });
+        const envelope = await approve(id);
+        expect(envelope).toMatch(/^[0-9a-f]{64}$/u);
         // Carrying the same yes out again changes nothing.
-        expect(await fake.perform(yes(id, approval.performer.digest))).toEqual({ outcome: `done`, result: `v2 entry 0` });
+        expect(await fake.perform(yes(id, digestOf(filed, id)))).toEqual({ outcome: `done`, result: `envelope ${envelope}` });
 
-        const { checkpoint, entries, range } = await readLog();
-        expect(range.ok).toBe(true);
-        expect(entries[0]).toMatchObject({ seq: 0, entry: { op: `put`, record: { "@type": `SocialMediaPosting`, text: `Hello, Network.`, keywords: [`ai`] } } });
-        expect(checkpoint.body.startsWith(`sandbox-fake.sbx.test/intentic.network/2\n2\n`)).toBe(true);
+        const { whole, verified } = await readAll();
+        expect(verified).toBe(true);
+        expect(whole.map((each) => [each.head.n, each.head.key.split(`/`)[0]])).toEqual([
+            [1, `SocialMediaPosting`],
+            [2, `DataCatalog`],
+        ]);
+        expect(whole[0]).toMatchObject({ head: { author, signer: author, op: `put` }, record: { "@type": `SocialMediaPosting`, text: `Hello, Network.`, keywords: [`ai`] } });
+        // The same envelope by its id, and as the record at its key.
+        const [post] = whole;
+        if (post === undefined) {
+            throw new Error(`the post was not served`);
+        }
+        expect((await door(`envelopes/ids?ids=${envelope}`, EnvelopesPageSchema)).envelopes).toEqual([post]);
+        expect((await door(`record?author=${author}&key=${post.head.key}`, RecordAnswerSchema)).envelope).toEqual(post);
         // Nothing went to the v1 log.
         expect((await fake.publicRoute(`log/checkpoint`)).status).toBe(404);
     });
 
-    it(`withdraws an entry: its text leaves, its leaf stays, and the log still verifies`, async () => {
-        const { fake, publish, readLog, workspaceRoot } = await setup();
-        for (const text of [`First`, `Second`]) {
-            const id = await publish(text);
-            const approval = await approvalOf(workspaceRoot, id);
-            await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``));
-        }
-        const withdraw = ApprovalAnswerSchema.parse(await (await fake.route(`/retract/0`, { method: `POST` })).json()).approval;
-        const approval = await approvalOf(workspaceRoot, withdraw);
-        expect(await fake.perform(yes(withdraw, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``))).toEqual({ outcome: `done`, result: `v2 entry 3` });
+    it(`withdraws a record: its words leave, a stub stays at its count, and it all still verifies`, async () => {
+        const { fake, publish, approve, readAll } = await setup();
+        const first = await approve(await publish(`First`));
+        await approve(await publish(`Second`));
+        const withdraw = ApprovalAnswerSchema.parse(await (await fake.route(`/retract/${first}`, { method: `POST` })).json()).approval;
+        expect(await approve(withdraw)).toMatch(/^[0-9a-f]{64}$/u);
 
-        const { entries, range } = await readLog();
-        expect(entries.map((served) => (`erased` in served ? `erased` : served.entry.op))).toEqual([`erased`, `put`, `put`, `del`]);
-        expect(JSON.stringify(entries)).not.toContain(`First`);
-        expect(range.ok).toBe(true);
-        // Only what this log holds now can be withdrawn.
-        expect((await fake.route(`/retract/0`, { method: `POST` })).status).toBe(500);
-    });
-
-    it(`serves proofs a reader checks against the signed root`, async () => {
-        const { fake, publish, readLog, workspaceRoot } = await setup();
-        for (const text of [`a`, `b`, `c`]) {
-            const id = await publish(text);
-            const approval = await approvalOf(workspaceRoot, id);
-            await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``));
-        }
-        const { checkpoint, facts, entries } = await readLog();
-        expect(facts.size).toBe(4);
-        const served = entries[2];
-        const inclusion = ProofSchema.parse(await (await fake.publicRoute(`v2/log/proof/inclusion?index=2&size=4`)).json());
-        if (served === undefined || !(`entry` in served)) {
-            throw new Error(`entry 2 was not served whole`);
-        }
-        const bundle = { address: fake.identity.document().host, checkpoint, seq: 2, entry: served.entry, proof: inclusion.proof };
-        expect((await checkBundle(bundle, verifierFor(fake.identity.document()))).ok).toBe(true);
-        const consistency = ProofSchema.parse(await (await fake.publicRoute(`v2/log/proof/consistency?from=1&to=4`)).json());
-        expect(consistency.proof.map((hash) => fromBase64(hash)?.length)).toEqual([32, 32]);
+        const { served, verified } = await readAll();
+        expect(served.map((each) => (`erased` in each ? `erased` : `${each.head.op} ${each.head.key.split(`/`)[0]}`))).toEqual([`erased`, `put DataCatalog`, `put SocialMediaPosting`, `del SocialMediaPosting`]);
+        expect(JSON.stringify(served)).not.toContain(`First`);
+        expect(verified).toBe(true);
+        // Only what this author holds now can be withdrawn.
+        expect((await fake.route(`/retract/${first}`, { method: `POST` })).status).toBe(500);
     });
 
     it(`refuses an approval for other words, and a co-signature that does not verify`, async () => {
-        const { fake, publish, workspaceRoot } = await setup();
+        const { fake, filed, publish, readAll } = await setup();
         const id = await publish(`Exact words`);
-        const approval = await approvalOf(workspaceRoot, id);
-        const digest = approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``;
+        const digest = digestOf(filed, id);
         expect(await fake.perform(yes(id, `0`.repeat(64)))).toMatchObject({ outcome: `refused` });
         const forged = {
             v: 1 as const,
@@ -139,26 +151,24 @@ describe(`publishing to the Network log`, () => {
             signature: `AAAA`,
         };
         expect(await fake.perform(yes(id, digest, { cosign: forged }))).toMatchObject({ outcome: `refused` });
-        expect((await fake.publicRoute(`v2/log/checkpoint`)).status).toBe(404);
+        expect((await readAll()).served).toEqual([]);
     });
 
     it(`requires a passkey when the owner says so`, async () => {
-        const { fake, publish, workspaceRoot } = await setup();
+        const { fake, filed, publish } = await setup();
         fake.setSettings({ requirePasskey: true });
         const id = await publish(`Needs a passkey`);
-        const approval = await approvalOf(workspaceRoot, id);
-        expect(approval).toMatchObject({ cosign: `required` });
-        expect(await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``))).toMatchObject({ outcome: `refused`, error: `this needs approving with a passkey` });
+        expect(filed.get(id)).toMatchObject({ cosign: `required` });
+        expect(await fake.perform(yes(id, digestOf(filed, id)))).toMatchObject({ outcome: `refused`, error: `this needs approving with a passkey` });
     });
 
-    it(`keeps a catalog of what the log holds, which a reader verifies on its own`, async () => {
-        const { fake, publish, workspaceRoot } = await setup();
+    it(`keeps a catalog record of what this author holds, which a reader verifies on its own`, async () => {
+        const { fake, author, door, publish, approve } = await setup();
         fake.setSettings({ catalogKeywords: `ai, energy`, catalogLanguages: `pl` });
-        const id = await publish(`Catalogued`);
-        const approval = await approvalOf(workspaceRoot, id);
-        await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``));
-        const bundle = BundleSchema.parse(await (await fake.publicRoute(`v2/record?key=DataCatalog/self`)).json());
-        expect(bundle.entry.record).toMatchObject({ "@type": `DataCatalog`, keywords: [`ai`, `energy`], inLanguage: [`pl`], dataset: [{ name: `SocialMediaPosting` }] });
-        expect((await checkBundle(bundle, verifierFor(fake.identity.document()))).ok).toBe(true);
+        await approve(await publish(`Catalogued`));
+        const { envelope } = await door(`record?author=${author}&key=DataCatalog/self`, RecordAnswerSchema);
+        expect(envelope.record).toMatchObject({ "@type": `DataCatalog`, keywords: [`ai`, `energy`], inLanguage: [`pl`], dataset: [{ name: `SocialMediaPosting` }] });
+        const log = checkKeyLog(author, (await door(`keys?author=${author}`, KeysAnswerSchema)).statements, suiteVerify);
+        expect(log.ok && checkEnvelope(EnvelopeSchema.parse(envelope), log.value.state, suiteVerify).ok).toBe(true);
     });
 });

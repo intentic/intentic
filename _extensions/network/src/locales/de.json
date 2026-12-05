@@ -5,6 +5,7 @@
         "sources": "Quellen",
         "peers": "Peers",
         "published": "Veröffentlicht",
+        "roles": "Rollen",
         "curation": "Kuration"
     },
     "view": {
@@ -79,6 +80,7 @@
             "atlas-falcon1024": "Atlas (Falcon-1024)",
             "atproto-repo": "ATProto-Repository",
             "intentic-log": "Sandbox-Log",
+            "intentic-envelope": "Signierter Umschlag",
             "https": "Nur HTTPS"
         },
         "binding": {
@@ -102,6 +104,7 @@
             "signature": "Signatur",
             "repo-inclusion": "Im Repository des Autors",
             "log-inclusion": "Im Log der Sandbox",
+            "key-log": "Schlüssel-Log des Autors",
             "witnesses": "Zeugen",
             "handle": "Handle verweist zurück",
             "domain": "Domain bürgt für den Schlüssel"
@@ -147,7 +150,8 @@
             "nostr": "Nostr",
             "atlas": "Atlas",
             "intentic": "Sandbox",
-            "intentic2": "Sandbox (v2)"
+            "intentic2": "Sandbox (v2)",
+            "intentic3": "Sandbox (v3)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -235,6 +239,7 @@
         "passkeyRequired": "Passkey nötig",
         "title": "Veröffentlicht ({count}) | Veröffentlicht ({count})",
         "publicLink": "öffentlicher Katalog",
+        "author": "Andere folgen dieser Sandbox über ihre Autoren-ID: {author}",
         "withdrawn": "(zurückgezogen)",
         "tombstone": "(Rückzug)",
         "withdrawNote": "#{seq} zurückgezogen · {when}",
@@ -242,23 +247,47 @@
         "withdraw": "Zurückziehen",
         "empty": "Noch nichts veröffentlicht. Alles hier ist mit dem Schlüssel dieser Sandbox signiert und für alle lesbar.",
         "blogPost": "Blogbeitrag",
-        "publicLog": "öffentliches Log",
         "removedNote": "{key} zurückgenommen · {when}",
         "replaced": "inzwischen ersetzt",
-        "earlier": "Früheres Log ({count}) | Früheres Log ({count})",
-        "earlierTitle": "Das intentic-network/1-Log",
-        "earlierNote": "Was diese Sandbox veröffentlicht hat, bevor sie zu intentic-network/2 wechselte. Es bleibt lesbar und prüfbar, und ein Eintrag lässt sich weiterhin zurückziehen; Neues wird dort nicht mehr geschrieben."
+        "earlier": {
+            "v2": {
+                "label": "Früheres v2-Log ({count}) | Früheres v2-Log ({count})",
+                "title": "Das intentic-network/2-Log",
+                "note": "Was diese Sandbox veröffentlicht hat, bevor sie zu intentic-network/3 wechselte. Es bleibt lesbar; Neues wird dort nicht mehr geschrieben."
+            },
+            "v1": {
+                "label": "Früheres v1-Log ({count}) | Früheres v1-Log ({count})",
+                "title": "Das intentic-network/1-Log",
+                "note": "Was diese Sandbox veröffentlicht hat, bevor sie zu intentic-network/2 wechselte. Es bleibt lesbar und prüfbar, und ein Eintrag lässt sich weiterhin zurückziehen; Neues wird dort nicht mehr geschrieben."
+            }
+        },
+        "shelters": {
+            "label": "Shelter",
+            "note": "Wohin veröffentlichte Inhalte dieses Autors gepusht werden, damit man sie lesen kann, während diese Sandbox schläft, und wo Zusendungen warten, bis sie aufwacht. Sie zu nennen schreibt das Profil des Autors, das zuerst zu den Freigaben geht.",
+            "holds": "hält {held} von {known}",
+            "notPushed": "noch nicht gepusht",
+            "pushed": "gepusht {when}",
+            "pulled": "{count} Zustellung abgeholt {when} | {count} Zustellungen abgeholt {when}",
+            "upToDate": "aktuell",
+            "behind": "im Rückstand",
+            "none": "Kein Shelter: Leser erreichen diesen Autor nur, solange die Sandbox wach ist.",
+            "placeholder": "Shelter-Hosts, bevorzugter zuerst",
+            "set": "Shelter festlegen"
+        }
     },
     "peers": {
         "follow": "Einer Sandbox folgen",
         "addressPlaceholder": "ihre Adresse: ein Sandbox-Host oder ihre eigene Domain",
+        "authorPlaceholder": "eine Autoren-ID (ik…), ein Sandbox-Host oder ihre eigene Domain",
         "followButton": "Folgen",
-        "followHint": "Ihr Schlüssel wird beim ersten Kontakt festgehalten; jeder Eintrag und Checkpoint danach wird damit geprüft, und eine umgeschriebene Geschichte fällt auf.",
         "title": "Gefolgte Sandboxen",
         "completeness": "{verified} von {declared} Einträgen geprüft",
+        "holds": "hält {held} von {known} Umschlägen",
         "witnessed": "{count} von {of} Zeugen haben mitsigniert",
         "passkeyShare": "{percent}% mit Passkey freigegeben",
         "synced": "gelesen {when}",
+        "holders": "gelesen von {holders}",
+        "keyCoverage": "Schlüssel {key}: {held} von {max}",
         "level": {
             "0": "L0 Schlüssel",
             "1": "L1 Domain",
@@ -267,22 +296,32 @@
         },
         "equivocation": "Geschichte umgeschrieben",
         "held": "angehalten",
+        "flagged": "Schlüssel doppelt signiert",
+        "keyFlagged": "zwei Umschläge beim selben Zählerstand: der Schlüssel wurde kopiert oder gestohlen; beide bleiben erhalten",
         "release": "Wieder vertrauen",
         "evidenceKept": "Beide signierten Checkpoints bleiben als Beweis erhalten.",
         "empty": "Du folgst noch keiner Sandbox.",
-        "protocolLabel": "Welches Log",
+        "protocolLabel": "Welche Version",
         "protocol": {
             "1": "v1-Log (älter)",
-            "2": "v2-Log"
+            "3": "v3"
         },
         "protocolHint": {
-            "1": "Für eine Sandbox, die nur im älteren Log veröffentlicht hat.",
-            "2": "Ihr v2-Log wird von ihrem eigenen Knoten gelesen, Eintrag für Eintrag gegen den Checkpoint, den sie signiert hat."
+            "1": "Für eine Sandbox, die nur im älteren Log veröffentlicht hat. Ihr Schlüssel wird beim ersten Kontakt festgehalten; jeder Eintrag und Checkpoint danach wird damit geprüft, und eine umgeschriebene Geschichte fällt auf.",
+            "3": "Die Umschläge des Autors werden von seinem eigenen Knoten und den Knoten gelesen, die sie halten, und jeder wird gegen das Schlüssel-Log des Autors geprüft."
         },
         "version": {
             "1": "v1",
-            "2": "v2"
-        }
+            "2": "v2-Log",
+            "3": "v3"
+        },
+        "rankedHeld": "hält {held} von {known}",
+        "rankedVia": "genannt von {guide}",
+        "rankedSilent": "hat nicht geantwortet",
+        "rankedLabel": "Halter, beste Abdeckung zuerst",
+        "rankedUsed": "gelesen",
+        "checkPassed": "Stichprobe bestanden",
+        "checkFailed": "Stichprobe nicht bestanden: {counts}"
     },
     "discover": {
         "title": "Über Guides entdecken",
@@ -296,6 +335,69 @@
             "posts": "Beiträge",
             "articles": "Artikel",
             "blogPosts": "Blogbeiträge"
+        }
+    },
+    "roles": {
+        "title": "Rollen für andere",
+        "intro": "Ein Halter bewahrt die Umschläge anderer Autoren auf und stellt sie bereit. Jede Rolle ist aus, bis du sie einschaltest, und mehrere können zugleich an sein. Ein Shelter sollte eine Sandbox sein, die wach bleibt.",
+        "catalog": "Signierter Katalog",
+        "never": "noch nicht",
+        "failedCheck": "Stichprobe nicht bestanden",
+        "runNow": "Jetzt ausführen",
+        "awakeNote": "Rollen laufen beim geplanten Lesen und alle paar Minuten, solange diese Sandbox wach ist.",
+        "guides": "Guides, die diese Sandbox beim Lesen fragt (Hosts oder Türadressen)",
+        "refused": "Abgelehnt (eine pro Zeile: Autor-ID oder inp:-Referenz, ein Label-Wort, eine Notiz)",
+        "refusedPlaceholder": "ik… spam postet überall denselben Link",
+        "shelter": {
+            "name": "Shelter",
+            "what": "nimmt Pushes der zugelassenen Autoren an und hält ihren Posteingang, während sie schlafen",
+            "authors": "Zugelassene Autoren (Autor-IDs, Hosts oder Domains)",
+            "held": "Beherbergt ({count}) | Beherbergt ({count})",
+            "row": "{held} Umschläge, {mib} von {max} MiB · {author}",
+            "waiting": "{count} Zustellung wartet | {count} Zustellungen warten",
+            "unresolved": "{named} ließ sich nicht auflösen: {problem}",
+            "empty": "Noch kein Autor zugelassen."
+        },
+        "registry": {
+            "name": "Registry",
+            "what": "bewahrt die Autoren in ihrem Umfang auf, liest sie von überall, wo sie liegen, und signiert, was sie hält",
+            "authors": "Autoren, die sie neben den gefolgten und beherbergten aufbewahrt (Autor-IDs, Hosts oder Domains)",
+            "types": "Datensatztypen, über die Guides gefunden",
+            "typesPlaceholder": "Article BlogPosting",
+            "languages": "Sprachen, über die Guides gefunden",
+            "languagesPlaceholder": "de en",
+            "held": "Aufbewahrt ({count}) | Aufbewahrt ({count})",
+            "row": "hält {held} von {known} · abgeglichen {when}",
+            "gaps": "Lücken",
+            "missing": "fehlt: {gaps}",
+            "holders": "gelesen von: {holders}",
+            "empty": "Noch kein Autor im Umfang."
+        },
+        "guide": {
+            "name": "Guide",
+            "what": "liest die signierten Kataloge der Halter und beantwortet, wer einen Autor oder einen Typ hält",
+            "seeds": "Halter für den Anfang (Hosts oder Türadressen)",
+            "held": "Halter ({holders}) · {authors} Autoren",
+            "row": "{authors} Autoren · {roles} · gelesen {when}",
+            "empty": "Noch kein Halter bekannt: füge einen Startpunkt hinzu oder warte auf eine Ankündigung."
+        },
+        "why": {
+            "follows": "gefolgt",
+            "named": "genannt",
+            "sheltered": "beherbergt",
+            "type": "nach Typ",
+            "language": "nach Sprache"
+        },
+        "via": {
+            "seed": "Startpunkt",
+            "announce": "angekündigt",
+            "gossip": "weitergesagt"
+        },
+        "holderRole": {
+            "own": "eigener Knoten",
+            "shelter": "Shelter",
+            "registry": "Registry",
+            "other": "anderer"
         }
     },
     "curation": {

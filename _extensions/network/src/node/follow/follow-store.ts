@@ -1,16 +1,20 @@
 import type { DatabaseSync, SQLOutputValue } from "node:sqlite";
-import { type Checkpoint, CheckpointSchema, type CheckedEntry, canonicalJson, type Entry, EntrySchema, fromHex, type Hash, toHex } from "@intentic/network-protocol";
-import { type SandboxIdentity, SandboxIdentitySchema } from "@intentic/sandbox-contract/schemas/s2s";
+import { CheckpointSchema } from "@intentic/network-protocol";
+import { type SandboxIdentity, SandboxIdentitySchema, type SandboxIdentityV2, SandboxIdentityV2Schema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
-import { PeerStateSchema, type PeerState, type Witnessed, WitnessedSchema } from "../../peers/peer-store.js";
+import { PeerStateSchema, WitnessedSchema } from "../../peers/peer-store.js";
+import { type CoverageKey, CoverageKeySchema, type HolderView, HolderViewSchema } from "../../wire.js";
+import type { FollowedLog } from "../../peers/peer-view.js";
 
-/* THE intentic-network/2 AUTHORS THIS SANDBOX FOLLOWS, ON DISK (migration 7 of server/store.ts). Each is a source of kind
-   `intentic2`, and its row holds what peers/peer-store.ts holds for a v1 peer: the identity pinned on first contact, the
-   last checkpoint verified and its size, how many entries carried a passkey co-signature that verified, which witnesses
-   cosigned that checkpoint, and, when it was caught signing two histories, the two checkpoints that prove it. Every leaf
-   is kept, with its key and the entry's canonical JSON (NULL once a later entry erased it), so the next range is checked
-   against the whole history already verified, an erasure finds the record it takes away, and a later mirror door can
-   serve exactly what was verified. */
+/* THE AUTHORS THIS SANDBOX FOLLOWS, ON DISK. An intentic-network/3 author is a source of kind `intentic3`; its row
+   (follow3_authors, migration 9 of server/store.ts) holds the author id, the locator it was found at with the s2s
+   identity document served there when it was followed by one, why the last read fell short, the coverage per device key
+   and the holders the last read heard from, how many of its records carry a passkey co-signature that verifies, and the
+   time its last read started (what the next one counts changes from). Its envelopes are the node's
+   (node3_envelopes), kept as any holder keeps them.
+
+   The intentic-network/2 rows (follow_authors, follow_entries, migration 7) are no longer written: a v2 source moves to
+   v3 (migrate.ts), and one that cannot stays listed from what its row last said. Nothing is deleted. */
 
 export const FOLLOW_MIGRATION = `CREATE TABLE follow_authors (
         sourceId TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE, address TEXT NOT NULL, host TEXT NOT NULL,
@@ -24,31 +28,79 @@ export const FOLLOW_MIGRATION = `CREATE TABLE follow_authors (
     );
     CREATE INDEX follow_entries_key ON follow_entries(sourceId, key, seq);`;
 
-type Row = Record<string, SQLOutputValue>;
+export const FOLLOW3_MIGRATION = `CREATE TABLE follow3_authors (
+        sourceId TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE, author TEXT NOT NULL, host TEXT, document TEXT,
+        name TEXT, problem TEXT, coverage TEXT NOT NULL DEFAULT '[]', holders TEXT NOT NULL DEFAULT '[]',
+        cosigned INTEGER NOT NULL DEFAULT 0, records INTEGER NOT NULL DEFAULT 0, readFrom INTEGER NOT NULL DEFAULT 0, syncedAt INTEGER
+    );
+    CREATE INDEX follow3_authors_author ON follow3_authors(author);`;
 
-// What proves an equivocation: the checkpoint verified before, and the signed one that cannot follow it.
-export const FollowEvidenceSchema = z.object({ earlier: CheckpointSchema, later: CheckpointSchema, why: z.string() });
-export type FollowEvidence = z.infer<typeof FollowEvidenceSchema>;
+type Row = Record<string, SQLOutputValue>;
 
 export interface Followed {
     readonly sourceId: string;
+    // What the source follows: the author id, or the host or domain it was found at.
     readonly address: string;
-    readonly host: string;
-    readonly document: SandboxIdentity;
-    readonly state: PeerState;
+    readonly author: string;
+    readonly host: string | null;
+    readonly document: SandboxIdentityV2 | null;
+    readonly name: string | null;
     readonly problem: string | null;
-    readonly checkpoint: Checkpoint | null;
-    readonly size: number;
+    readonly coverage: readonly CoverageKey[];
+    readonly holders: readonly string[];
+    // Every holder the last read weighed, best coverage first (roles-schema.ts adds the column).
+    readonly ranked: readonly HolderView[];
     readonly cosigned: number;
-    readonly witnessed: readonly Witnessed[];
-    readonly evidence: FollowEvidence | null;
+    // Its current records the feed draws, of which `cosigned` carry a passkey co-signature.
+    readonly records: number;
+    readonly readFrom: number;
     readonly syncedAt: number | null;
+}
+
+// What one read found, kept with its time.
+export interface FollowSync {
+    readonly coverage: readonly CoverageKey[];
+    readonly holders: readonly string[];
+    readonly ranked: readonly HolderView[];
+    readonly problem: string | null;
+    readonly name: string | null;
+    readonly cosigned: number;
+    readonly records: number;
+    readonly readFrom: number;
 }
 
 const FollowedRowSchema = z.object({
     sourceId: z.string(),
     address: z.string(),
-    host: z.string(),
+    author: z.string(),
+    host: z.string().nullable(),
+    document: z.string().nullable(),
+    name: z.string().nullable(),
+    problem: z.string().nullable(),
+    coverage: z.string(),
+    holders: z.string(),
+    ranked: z.string(),
+    cosigned: z.number(),
+    records: z.number(),
+    readFrom: z.number(),
+    syncedAt: z.number().nullable(),
+});
+
+const followedOf = (raw: Row): Followed => {
+    const row = FollowedRowSchema.parse(raw);
+    return {
+        ...row,
+        document: row.document === null ? null : (SandboxIdentityV2Schema.safeParse(JSON.parse(row.document)).data ?? null),
+        coverage: z.array(CoverageKeySchema).parse(JSON.parse(row.coverage)),
+        holders: z.array(z.string()).parse(JSON.parse(row.holders)),
+        ranked: z.array(HolderViewSchema).catch([]).parse(JSON.parse(row.ranked)),
+    };
+};
+
+// A v2 source not moved yet, as its row last said (its pinned identity, its checkpoint): what the Peers tab lists.
+const V2RowSchema = z.object({
+    sourceId: z.string(),
+    address: z.string(),
     document: z.string(),
     state: PeerStateSchema,
     problem: z.string().nullable(),
@@ -58,100 +110,77 @@ const FollowedRowSchema = z.object({
     witnessed: z.string(),
     evidence: z.string().nullable(),
     syncedAt: z.number().nullable(),
+    lastError: z.string().nullable(),
 });
-
-const followedOf = (raw: Row): Followed => {
-    const row = FollowedRowSchema.parse(raw);
-    return {
-        ...row,
-        document: SandboxIdentitySchema.parse(JSON.parse(row.document)),
-        checkpoint: row.checkpoint === null ? null : CheckpointSchema.parse(JSON.parse(row.checkpoint)),
-        witnessed: z.array(WitnessedSchema).parse(JSON.parse(row.witnessed)),
-        evidence: row.evidence === null ? null : FollowEvidenceSchema.parse(JSON.parse(row.evidence)),
-    };
-};
-
-// One range verified against a checkpoint (log-verify.ts checkRange): its entries, the positions it erased, and how many
-// of its entries carried a passkey co-signature that verified.
-export interface FollowAppend {
-    readonly checkpoint: Checkpoint;
-    readonly size: number;
-    readonly entries: readonly CheckedEntry[];
-    readonly erased: readonly number[];
-    readonly cosigned: number;
-}
-
-const entryOf = (text: string | null): Entry | undefined => (text === null ? undefined : EntrySchema.parse(JSON.parse(text)));
 
 export class FollowStore {
     constructor(private readonly db: DatabaseSync) {}
 
     followed(sourceId: string): Followed | undefined {
-        const row = this.db.prepare(`SELECT * FROM follow_authors WHERE sourceId = ?`).get(sourceId);
+        const row = this.db.prepare(`SELECT f.*, s.address FROM follow3_authors f JOIN sources s ON s.id = f.sourceId WHERE f.sourceId = ?`).get(sourceId);
         return row === undefined ? undefined : followedOf(row);
     }
 
     all(): Followed[] {
-        return this.db.prepare(`SELECT * FROM follow_authors ORDER BY address`).all().map(followedOf);
+        return this.db.prepare(`SELECT f.*, s.address FROM follow3_authors f JOIN sources s ON s.id = f.sourceId WHERE s.kind = 'intentic3' ORDER BY s.address`).all().map(followedOf);
     }
 
-    pin(sourceId: string, address: string, host: string, document: SandboxIdentity): void {
+    // The author a source follows, and where it was found when that was by a locator.
+    pin(sourceId: string, author: string, located?: { readonly host: string; readonly document: SandboxIdentityV2 }): void {
         this.db
-            .prepare(`INSERT INTO follow_authors(sourceId, address, host, document, state) VALUES (?, ?, ?, ?, 'ok') ON CONFLICT(sourceId) DO UPDATE SET address = excluded.address, host = excluded.host, document = excluded.document`)
-            .run(sourceId, address, host, JSON.stringify(document));
+            .prepare(`INSERT INTO follow3_authors(sourceId, author, host, document) VALUES (?, ?, ?, ?)
+                ON CONFLICT(sourceId) DO UPDATE SET author = excluded.author, host = COALESCE(excluded.host, host), document = COALESCE(excluded.document, document)`)
+            .run(sourceId, author, located?.host ?? null, located === undefined ? null : JSON.stringify(located.document));
     }
 
-    hold(sourceId: string, state: Exclude<PeerState, `ok`>, problem: string, evidence?: FollowEvidence): void {
-        this.db.prepare(`UPDATE follow_authors SET state = ?, problem = ?, evidence = COALESCE(?, evidence) WHERE sourceId = ?`).run(state, problem, evidence === undefined ? null : JSON.stringify(evidence), sourceId);
+    synced(sourceId: string, sync: FollowSync, at: number): void {
+        this.db
+            .prepare(`UPDATE follow3_authors SET coverage = ?, holders = ?, ranked = ?, problem = ?, name = COALESCE(?, name), cosigned = ?, records = ?, readFrom = ?, syncedAt = ? WHERE sourceId = ?`)
+            .run(JSON.stringify(sync.coverage), JSON.stringify(sync.holders), JSON.stringify(sync.ranked), sync.problem, sync.name, sync.cosigned, sync.records, sync.readFrom, at, sourceId);
     }
 
-    // A person looked and lets it run again: the evidence stays on record until the source is removed.
-    release(sourceId: string): void {
-        this.db.prepare(`UPDATE follow_authors SET state = 'ok', problem = NULL WHERE sourceId = ?`).run(sourceId);
+    setProblem(sourceId: string, problem: string | null): void {
+        this.db.prepare(`UPDATE follow3_authors SET problem = ? WHERE sourceId = ?`).run(problem, sourceId);
     }
 
-    leaves(sourceId: string, size: number): Hash[] {
+    // The pinned s2s identity of a source of either version, for a press of Verify.
+    document(sourceId: string): SandboxIdentity | undefined {
+        const v3 = this.followed(sourceId)?.document;
+        if (v3 !== undefined && v3 !== null) {
+            return v3;
+        }
+        const row = this.db.prepare(`SELECT document FROM follow_authors WHERE sourceId = ?`).get(sourceId);
+        return row === undefined ? undefined : SandboxIdentitySchema.safeParse(JSON.parse(z.object({ document: z.string() }).parse(row).document)).data;
+    }
+
+    // The v2 sources still waiting to move, as their rows last said; the source's last error says why one did not.
+    waitingV2(): FollowedLog[] {
         return this.db
-            .prepare(`SELECT leaf FROM follow_entries WHERE sourceId = ? AND seq < ? ORDER BY seq`)
-            .all(sourceId, size)
-            .map((row) => fromHex(z.object({ leaf: z.string() }).parse(row).leaf) ?? new Uint8Array(32));
-    }
-
-    // The key an earlier position wrote, when it was served whole at least once.
-    keyAt(sourceId: string, seq: number): string | undefined {
-        const row = this.db.prepare(`SELECT key FROM follow_entries WHERE sourceId = ? AND seq = ?`).get(sourceId, seq);
-        return row === undefined ? undefined : (z.object({ key: z.string().nullable() }).parse(row).key ?? undefined);
-    }
-
-    // The latest position at a key, and its entry while it is not erased.
-    latest(sourceId: string, key: string): { readonly seq: number; readonly entry?: Entry | undefined } | undefined {
-        const row = this.db.prepare(`SELECT seq, entry FROM follow_entries WHERE sourceId = ? AND key = ? ORDER BY seq DESC LIMIT 1`).get(sourceId, key);
-        if (row === undefined) {
-            return undefined;
-        }
-        const parsed = z.object({ seq: z.number(), entry: z.string().nullable() }).parse(row);
-        return { seq: parsed.seq, entry: entryOf(parsed.entry) };
-    }
-
-    appendVerified(sourceId: string, append: FollowAppend, at: number): void {
-        for (const checked of append.entries) {
-            this.db
-                .prepare(`INSERT OR REPLACE INTO follow_entries(sourceId, seq, leaf, key, entry) VALUES (?, ?, ?, ?, ?)`)
-                .run(sourceId, checked.seq, toHex(checked.leaf), checked.entry?.key ?? null, checked.entry === undefined ? null : canonicalJson(checked.entry));
-        }
-        for (const seq of append.erased) {
-            this.db.prepare(`UPDATE follow_entries SET entry = NULL WHERE sourceId = ? AND seq = ?`).run(sourceId, seq);
-        }
-        this.db
-            .prepare(`UPDATE follow_authors SET checkpoint = ?, size = ?, cosigned = cosigned + ?, syncedAt = ?, problem = NULL WHERE sourceId = ?`)
-            .run(JSON.stringify(append.checkpoint), append.size, append.cosigned, at, sourceId);
-    }
-
-    synced(sourceId: string, at: number): void {
-        this.db.prepare(`UPDATE follow_authors SET syncedAt = ? WHERE sourceId = ?`).run(at, sourceId);
-    }
-
-    witnessed(sourceId: string, witnessed: readonly Witnessed[]): void {
-        this.db.prepare(`UPDATE follow_authors SET witnessed = ? WHERE sourceId = ?`).run(JSON.stringify(witnessed), sourceId);
+            .prepare(`SELECT a.sourceId, a.address, a.document, a.state, a.problem, a.checkpoint, a.size, a.cosigned, a.witnessed, a.evidence, a.syncedAt, s.lastError
+                FROM follow_authors a JOIN sources s ON s.id = a.sourceId WHERE s.kind = 'intentic2' ORDER BY a.address`)
+            .all()
+            .flatMap((raw): FollowedLog[] => {
+                const row = V2RowSchema.parse(raw);
+                const document = SandboxIdentitySchema.safeParse(JSON.parse(row.document));
+                const checkpoint = row.checkpoint === null ? null : (CheckpointSchema.safeParse(JSON.parse(row.checkpoint)).data ?? null);
+                if (!document.success) {
+                    return [];
+                }
+                return [
+                    {
+                        sourceId: row.sourceId,
+                        address: row.address,
+                        document: document.data,
+                        state: row.state,
+                        problem: row.lastError ?? row.problem,
+                        size: row.size,
+                        cosigned: row.cosigned,
+                        witnessed: z.array(WitnessedSchema).catch([]).parse(JSON.parse(row.witnessed)),
+                        syncedAt: row.syncedAt,
+                        checkpoint,
+                        evidence: row.evidence === null ? null : {},
+                    },
+                ];
+            });
     }
 }

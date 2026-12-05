@@ -5,6 +5,7 @@
         "sources": "Sources",
         "peers": "Pairs",
         "published": "Publié",
+        "roles": "Rôles",
         "curation": "Curation"
     },
     "view": {
@@ -79,6 +80,7 @@
             "atlas-falcon1024": "Atlas (Falcon-1024)",
             "atproto-repo": "Dépôt ATProto",
             "intentic-log": "Journal de la sandbox",
+            "intentic-envelope": "Enveloppe signée",
             "https": "HTTPS seulement"
         },
         "binding": {
@@ -102,6 +104,7 @@
             "signature": "Signature",
             "repo-inclusion": "Dans le dépôt de l’auteur",
             "log-inclusion": "Dans le journal de la sandbox",
+            "key-log": "Journal des clés de l’auteur",
             "witnesses": "Témoins",
             "handle": "L’identifiant renvoie au signataire",
             "domain": "Le domaine garantit la clé"
@@ -147,7 +150,8 @@
             "nostr": "Nostr",
             "atlas": "Atlas",
             "intentic": "Sandbox",
-            "intentic2": "Sandbox (v2)"
+            "intentic2": "Sandbox (v2)",
+            "intentic3": "Sandbox (v3)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -235,6 +239,7 @@
         "passkeyRequired": "passkey requise",
         "title": "Publié ({count}) | Publiés ({count})",
         "publicLink": "catalogue public",
+        "author": "D’autres suivent ce sandbox par son identifiant d’auteur : {author}",
         "withdrawn": "(retiré)",
         "tombstone": "(retrait)",
         "withdrawNote": "a retiré #{seq} · {when}",
@@ -242,23 +247,47 @@
         "withdraw": "Retirer",
         "empty": "Rien de publié pour l'instant. Tout ici est signé avec la clé de ce sandbox et lisible par tous.",
         "blogPost": "Billet de blog",
-        "publicLog": "journal public",
         "removedNote": "a retiré {key} · {when}",
         "replaced": "remplacé depuis",
-        "earlier": "Ancien journal ({count}) | Ancien journal ({count})",
-        "earlierTitle": "Le journal intentic-network/1",
-        "earlierNote": "Ce que ce sandbox a publié avant de passer à intentic-network/2. Il reste lisible et vérifiable, et une entrée peut encore être retirée ; rien de nouveau n’y est écrit."
+        "earlier": {
+            "v2": {
+                "label": "Ancien journal v2 ({count}) | Ancien journal v2 ({count})",
+                "title": "Le journal intentic-network/2",
+                "note": "Ce que ce sandbox a publié avant de passer à intentic-network/3. Il reste lisible ; rien de nouveau n’y est écrit."
+            },
+            "v1": {
+                "label": "Ancien journal v1 ({count}) | Ancien journal v1 ({count})",
+                "title": "Le journal intentic-network/1",
+                "note": "Ce que ce sandbox a publié avant de passer à intentic-network/2. Il reste lisible et vérifiable, et une entrée peut encore être retirée ; rien de nouveau n’y est écrit."
+            }
+        },
+        "shelters": {
+            "label": "Abris",
+            "note": "Là où ce que publie cet auteur est envoyé, pour qu’on puisse le lire pendant que ce sandbox dort, et où ce qu’on lui envoie attend son réveil. Les nommer écrit le profil de l’auteur, qui passe d’abord par les Approbations.",
+            "holds": "détient {held} sur {known}",
+            "notPushed": "pas encore envoyé",
+            "pushed": "envoyé {when}",
+            "pulled": "{count} livraison récupérée {when} | {count} livraisons récupérées {when}",
+            "upToDate": "à jour",
+            "behind": "en retard",
+            "none": "Aucun abri : les lecteurs n’atteignent cet auteur que pendant que le sandbox est éveillé.",
+            "placeholder": "hôtes d’abri, le préféré d’abord",
+            "set": "Définir les abris"
+        }
     },
     "peers": {
         "follow": "Suivre un sandbox",
         "addressPlaceholder": "son adresse : un hôte de sandbox ou son propre domaine",
+        "authorPlaceholder": "un identifiant d’auteur (ik…), un hôte de sandbox ou son propre domaine",
         "followButton": "Suivre",
-        "followHint": "Sa clé est épinglée au premier contact ; chaque entrée et checkpoint ensuite est vérifié avec elle, et une histoire réécrite est détectée.",
         "title": "Sandboxes suivis",
         "completeness": "{verified} entrées sur {declared} vérifiées",
+        "holds": "détient {held} enveloppes sur {known}",
         "witnessed": "{count} témoins sur {of} ont cosigné",
         "passkeyShare": "{percent} % approuvés avec une passkey",
         "synced": "lu {when}",
+        "holders": "lu depuis {holders}",
+        "keyCoverage": "clé {key} : {held} sur {max}",
         "level": {
             "0": "L0 clé",
             "1": "L1 domaine",
@@ -267,22 +296,32 @@
         },
         "equivocation": "histoire réécrite",
         "held": "suspendu",
+        "flagged": "clé signée deux fois",
+        "keyFlagged": "deux enveloppes au même compteur : la clé a été clonée ou volée ; les deux sont conservées",
         "release": "Faire confiance à nouveau",
         "evidenceKept": "Les deux checkpoints signés sont conservés comme preuve.",
         "empty": "Vous ne suivez encore aucun sandbox.",
-        "protocolLabel": "Quel journal",
+        "protocolLabel": "Quelle version",
         "protocol": {
             "1": "journal v1 (ancien)",
-            "2": "journal v2"
+            "3": "v3"
         },
         "protocolHint": {
-            "1": "Pour un sandbox qui n’a publié que dans l’ancien journal.",
-            "2": "Son journal v2 est lu depuis son propre nœud, entrée par entrée, contre le checkpoint qu’il a signé."
+            "1": "Pour un sandbox qui n’a publié que dans l’ancien journal. Sa clé est épinglée au premier contact ; chaque entrée et checkpoint ensuite est vérifié avec elle, et une histoire réécrite est détectée.",
+            "3": "Les enveloppes de l’auteur sont lues depuis son propre nœud et les nœuds qui les gardent, chacune vérifiée avec le journal des clés de l’auteur."
         },
         "version": {
             "1": "v1",
-            "2": "v2"
-        }
+            "2": "journal v2",
+            "3": "v3"
+        },
+        "rankedHeld": "détient {held} sur {known}",
+        "rankedVia": "nommé par {guide}",
+        "rankedSilent": "n’a pas répondu",
+        "rankedLabel": "Détenteurs, meilleure couverture d’abord",
+        "rankedUsed": "lu",
+        "checkPassed": "contrôle réussi",
+        "checkFailed": "contrôle échoué : {counts}"
     },
     "discover": {
         "title": "Découvrir via des guides",
@@ -296,6 +335,69 @@
             "posts": "Messages",
             "articles": "Articles",
             "blogPosts": "Billets de blog"
+        }
+    },
+    "roles": {
+        "title": "Rôles pour les autres",
+        "intro": "Un détenteur garde et sert les enveloppes d’autres auteurs. Chaque rôle est éteint tant que vous ne l’allumez pas, et plusieurs peuvent être allumés à la fois. Un abri devrait être un sandbox qui reste éveillé.",
+        "catalog": "Catalogue signé",
+        "never": "pas encore",
+        "failedCheck": "a échoué à un contrôle",
+        "runNow": "Lancer maintenant",
+        "awakeNote": "Les rôles tournent lors de la lecture programmée et toutes les quelques minutes tant que ce sandbox est éveillé.",
+        "guides": "Guides que ce sandbox interroge quand il lit (hôtes ou adresses de portes)",
+        "refused": "Refusés (un par ligne : id d’auteur ou référence inp:, un mot d’étiquette, une note)",
+        "refusedPlaceholder": "ik… spam publie le même lien partout",
+        "shelter": {
+            "name": "Abri",
+            "what": "accepte les envois des auteurs qu’il admet et garde leur boîte de réception pendant qu’ils dorment",
+            "authors": "Auteurs admis (ids d’auteur, hôtes ou domaines)",
+            "held": "Abrités ({count}) | Abrités ({count})",
+            "row": "{held} enveloppes, {mib} sur {max} Mio · {author}",
+            "waiting": "{count} livraison en attente | {count} livraisons en attente",
+            "unresolved": "{named} n’a pas pu être résolu : {problem}",
+            "empty": "Aucun auteur n’est encore admis."
+        },
+        "registry": {
+            "name": "Registre",
+            "what": "garde les auteurs de son périmètre, lus là où ils sont détenus, et signe ce qu’il détient",
+            "authors": "Auteurs qu’il garde en plus de ceux suivis et abrités (ids d’auteur, hôtes ou domaines)",
+            "types": "Types d’enregistrement, trouvés par les guides",
+            "typesPlaceholder": "Article BlogPosting",
+            "languages": "Langues, trouvées par les guides",
+            "languagesPlaceholder": "fr en",
+            "held": "Gardés ({count}) | Gardés ({count})",
+            "row": "détient {held} sur {known} · synchronisé {when}",
+            "gaps": "trous",
+            "missing": "manque : {gaps}",
+            "holders": "lu chez : {holders}",
+            "empty": "Aucun auteur n’est encore dans son périmètre."
+        },
+        "guide": {
+            "name": "Guide",
+            "what": "lit les catalogues signés des détenteurs et répond qui détient un auteur ou un type",
+            "seeds": "Détenteurs de départ (hôtes ou adresses de portes)",
+            "held": "Détenteurs ({holders}) · {authors} auteurs",
+            "row": "{authors} auteurs · {roles} · lu {when}",
+            "empty": "Aucun détenteur connu : ajoutez un point de départ ou attendez une annonce."
+        },
+        "why": {
+            "follows": "suivi",
+            "named": "nommé",
+            "sheltered": "abrité",
+            "type": "par type",
+            "language": "par langue"
+        },
+        "via": {
+            "seed": "départ",
+            "announce": "annoncé",
+            "gossip": "de proche en proche"
+        },
+        "holderRole": {
+            "own": "nœud propre",
+            "shelter": "abri",
+            "registry": "registre",
+            "other": "autre"
         }
     },
     "curation": {

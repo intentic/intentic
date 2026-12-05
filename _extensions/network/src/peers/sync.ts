@@ -144,9 +144,8 @@ const readOf = (signer: Signer, verified: Verified): PeerRead & { readonly posit
     return { items, withdrawn: positions.map((seq) => nativeIdOf(signer.address, seq)), positions };
 };
 
-// Each trusted witness asked to cosign the checkpoint of the log at `log` (a v1 log's, or a v2 one's: the witness tells
-// them apart by the origin the checkpoint names); only cosignatures that verify are kept.
-export const askWitnesses = async (
+// Each trusted witness asked to cosign the checkpoint of the v1 log at `log`; only cosignatures that verify are kept.
+const askWitnesses = async (
     deps: Pick<SyncDeps, `net` | `witnesses`>,
     log: string,
     checkpoint: z.core.util.JSONType,

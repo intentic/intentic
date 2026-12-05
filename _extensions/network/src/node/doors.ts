@@ -1,63 +1,56 @@
-import type { PublicRouteHandler, PublicRouteVerification } from "@intentic/extension-api";
+import type { PublicRouteHandler } from "@intentic/extension-api";
 import {
-    type Bundle,
-    type Checkpoint,
-    ConsistencyQuerySchema,
-    consistencyProof,
+    CatalogQuerySchema,
     CountsQuerySchema,
+    DeliverBodySchema,
     DOORS,
-    type EdgeRel,
-    ENTRIES_PAGE_MAX,
-    EntriesQuerySchema,
-    formatRef,
-    InclusionQuerySchema,
-    inclusionProof,
+    type Envelope,
+    EnvelopesByIdQuerySchema,
+    EnvelopesQuerySchema,
+    formatReference,
+    HeadsQuerySchema,
     INDEX_PAGE_MAX,
-    NotifySchema,
-    parseRef,
+    KeysQuerySchema,
+    LabelsQuerySchema,
+    parseReference,
     RecordQuerySchema,
     RefsQuerySchema,
     SearchQuerySchema,
-    type ServedEntry,
-    toBase64,
+    StreamQuerySchema,
 } from "@intentic/network-protocol";
-import type { z } from "zod";
-import { afterOf, bundlerFor, pageOf } from "./bundles.js";
-import type { IntakeOutcome } from "./intake.js";
-import type { NodeStore } from "./node-store.js";
+import { z } from "zod";
+import type { Catalog } from "./catalog.js";
+import type { DeliverBody, DeliverOutcome } from "./deliver.js";
+import type { After, IndexRow, NodeStore } from "./node-store.js";
+import type { RoleDoors } from "./roles/roles.js";
+import type { DoorAnswer } from "./roles/shelter.js";
 
-/* THE NODE'S PUBLIC DOORS, every door of the protocol's `DOORS` under `v2/` (`contributes.publicRoutes`, served at
-   /door/intentic.network/v2/<door> to anyone, behind the sandbox's own per-minute window): the log's checkpoint, its
-   entries, inclusion and consistency proofs, the stream of new checkpoints, one record with its proof, the notify door,
-   and the index over what references this node's records (refs, counts, search). Every query is read with the
-   protocol's own schema and every answer is in its shape; nothing here writes but notify, which verifies before it
-   stores anything (intake.ts). */
+/* THE NODE'S PUBLIC DOORS, every read door of the protocol's `DOORS` and `deliver`, under `v3/`
+   (`contributes.publicRoutes`, served at /door/intentic.network/v3/<door> to anyone, behind the sandbox's own window):
+   key logs, envelopes by count range and by id, heads, the live stream, a record by key, the index over what references
+   a target (refs, counts, search), the signed catalog and the labels it publishes about what the owner refused. They
+   answer over every author this node holds, its own and those it followed or was delivered, so it is a holder like any
+   other. Every query is read with the protocol's own schema and every answer is in its shape. The roles add `push` and
+   `inbox` (a shelter's, roles/shelter.ts) and `guide/search` and `guide/announce` (a guide's, roles/guide.ts), each
+   refusing with 404 while its role is off. What writes verifies before it keeps anything. `blob` is not served yet. */
 
-const V2 = `v2`;
+const V3 = `v3`;
+const CORS = { "access-control-allow-origin": `*` };
 
 export interface DoorDeps {
     readonly store: NodeStore;
-    readonly ownAddresses: () => Promise<readonly string[]>;
-    readonly stream: () => Response;
-    readonly notify: (notify: z.infer<typeof NotifySchema>, verified: PublicRouteVerification) => Promise<IntakeOutcome | { readonly ok: false; readonly status: number; readonly error: string }>;
+    readonly catalog: Catalog;
+    readonly stream: (authors: ReadonlySet<string> | undefined) => Response;
+    readonly deliver: (body: DeliverBody) => Promise<DeliverOutcome>;
+    // The roles' doors; left out, those doors answer that this node plays no such role.
+    readonly roles?: RoleDoors | undefined;
 }
 
-const CORS = { "access-control-allow-origin": `*` };
-// A checkpoint changes with every append, so it is never kept; a page of entries can change once (an erasure); a proof
-// for a given size never does.
-// Everything a door answers, in the protocol's shapes (node-wire.ts).
-type DoorAnswer =
-    | Checkpoint
-    | Bundle
-    | { readonly entries: readonly ServedEntry[] }
-    | { readonly proof: readonly string[] }
-    | { readonly items: readonly Bundle[]; readonly cursor?: string }
-    | { readonly target: string; readonly counts: Partial<Record<EdgeRel, number>> }
-    | { readonly accepted: true; readonly stored: boolean }
-    | { readonly error: string };
-const json = (body: DoorAnswer, status = 200, maxAge = 0): Response =>
-    Response.json(body, { status, headers: { ...CORS, "cache-control": status === 200 && maxAge > 0 ? `public, max-age=${maxAge}` : `no-store` } });
-const problem = (status: number, error: string): Response => json({ error }, status);
+type Json = z.core.util.JSONType;
+const asJson = <T>(value: T): Json => z.json().parse(JSON.parse(JSON.stringify(value)));
+const json = (body: Json, status = 200, maxAge = 0, headers: Readonly<Record<string, string>> = {}): Response =>
+    Response.json(body, { status, headers: { ...CORS, ...headers, "cache-control": status === 200 && maxAge > 0 ? `public, max-age=${maxAge}` : `no-store` } });
+const problem = (status: number, error: string, extra: Readonly<Record<string, string>> = {}): Response => json({ error }, status, 0, extra);
 
 // A query read with its schema; a parameter sent empty is one left out.
 const queryOf = <T>(request: Request, schema: z.ZodType<T>): { readonly ok: true; readonly value: T } | { readonly ok: false; readonly response: Response } => {
@@ -66,85 +59,128 @@ const queryOf = <T>(request: Request, schema: z.ZodType<T>): { readonly ok: true
     return parsed.success ? { ok: true, value: parsed.data } : { ok: false, response: problem(400, parsed.error.issues[0]?.message ?? `not a query this door reads`) };
 };
 
-// The one spelling an index keys a target by (refs.ts formatRef), or the text as given when it is no reference.
+// The one spelling an index keys a target by (refs.ts formatReference), or the text as given when it is no reference.
 const targetKey = (target: string): string => {
-    const ref = parseRef(target);
-    return ref === undefined ? target : formatRef(ref);
+    const ref = parseReference(target);
+    return ref === undefined ? target : formatReference(ref);
 };
 
-type Door = (request: Request, verified: PublicRouteVerification) => Promise<Response> | Response;
+// A page cursor: the last row's time and id.
+const AfterSchema = z.object({ at: z.string().min(1).max(64), id: z.coerce.number().int().min(0) });
+const afterOf = (cursor: string | undefined): After | undefined => {
+    const split = cursor?.lastIndexOf(`_`) ?? -1;
+    return cursor === undefined || split < 0 ? undefined : AfterSchema.safeParse({ at: cursor.slice(0, split), id: cursor.slice(split + 1) }).data;
+};
+// A page of index rows as the envelopes they name, with the cursor after the last when more were found.
+const pageOf = (store: NodeStore, rows: readonly IndexRow[], limit: number): Json => {
+    const shown = rows.slice(0, limit);
+    const items = shown.flatMap((row): Envelope[] => {
+        const envelope = store.held(row.envelope)?.envelope;
+        return envelope === undefined ? [] : [envelope];
+    });
+    const last = shown.at(-1);
+    return asJson(rows.length > limit && last !== undefined ? { items, cursor: `${last.at}_${last.id}` } : { items });
+};
 
-const logDoors = (deps: DoorDeps) =>
+type Door = (request: Request) => Promise<Response> | Response;
+
+const answered = (answer: DoorAnswer): Response => json(answer.body, answer.status, 0, answer.headers);
+// A JSON body for a role's door; a body that is not JSON is handed on as null, which the door's schema refuses.
+const bodyOf = async (request: Request): Promise<Json> =>
+    // allow(silent-catch): a body that is not JSON is no push, pull or announcement, which the door's schema refuses
+    z.json().catch(null).parse(await request.json().catch(() => null));
+
+const roleDoors = (roles: RoleDoors | undefined) =>
     ({
-    [`GET ${DOORS.checkpoint}`]: () => {
-        const checkpoint = deps.store.checkpoint();
-        return checkpoint === undefined ? problem(404, `this log has no entries yet`) : json(checkpoint);
-    },
-    [`GET ${DOORS.entries}`]: (request) => {
-        const query = queryOf(request, EntriesQuerySchema);
+    [`POST ${DOORS.push}`]: async (request) => (roles === undefined ? problem(404, `this node is not a shelter`) : answered(await roles.push(await bodyOf(request)))),
+    [`POST ${DOORS.inbox}`]: async (request) => (roles === undefined ? problem(404, `this node is not a shelter`) : answered(await roles.inbox(await bodyOf(request)))),
+    [`GET ${DOORS.guideSearch}`]: async (request) => (roles === undefined ? problem(404, `this node is not a guide`) : answered(await roles.guideSearch(request))),
+    [`POST ${DOORS.announce}`]: async (request) => (roles === undefined ? problem(404, `this node is not a guide`) : answered(await roles.announce(await bodyOf(request)))),
+    }) satisfies Record<string, Door>;
+
+const holderDoors = (deps: DoorDeps) =>
+    ({
+    [`GET ${DOORS.keys}`]: (request) => {
+        const query = queryOf(request, KeysQuerySchema);
         if (!query.ok) {
             return query.response;
         }
-        const size = deps.store.size();
-        if (query.value.start >= size) {
-            return problem(404, `this log holds ${size} entries`);
-        }
-        return json({ entries: deps.store.served(query.value.start, Math.min(query.value.end, size, query.value.start + ENTRIES_PAGE_MAX)) }, 200, 30);
+        const statements = deps.store.statements(query.value.author);
+        return statements.length === 0 ? problem(404, `this node holds no key log of ${query.value.author}`) : json(asJson({ author: query.value.author, statements }), 200, 30);
     },
-    [`GET ${DOORS.inclusion}`]: (request) => {
-        const query = queryOf(request, InclusionQuerySchema);
+    [`GET ${DOORS.envelopes}`]: (request) => {
+        const query = queryOf(request, EnvelopesQuerySchema);
         if (!query.ok) {
             return query.response;
         }
-        const { index, size } = query.value;
-        if (index >= size || size > deps.store.size()) {
-            return problem(400, `ask for index < size <= the log's ${deps.store.size()}`);
-        }
-        return json({ proof: inclusionProof(index, deps.store.leaves(size)).map((hash) => toBase64(hash)) }, 200, 3600);
+        const { author, key, lane, from, to } = query.value;
+        return json(asJson({ envelopes: deps.store.served(author, key, lane, from, to) }), 200, 30);
     },
-    [`GET ${DOORS.consistency}`]: (request) => {
-        const query = queryOf(request, ConsistencyQuerySchema);
-        if (!query.ok) {
-            return query.response;
-        }
-        const { from, to } = query.value;
-        if (from > to || to > deps.store.size()) {
-            return problem(400, `ask for from <= to <= the log's ${deps.store.size()}`);
-        }
-        return json({ proof: consistencyProof(from, deps.store.leaves(to)).map((hash) => toBase64(hash)) }, 200, 3600);
+    [`GET ${DOORS.envelopesById}`]: (request) => {
+        const query = queryOf(request, EnvelopesByIdQuerySchema);
+        return query.ok ? json(asJson({ envelopes: deps.store.byIds(query.value.ids) }), 200, 30) : query.response;
     },
-    [`GET ${DOORS.stream}`]: () => deps.stream(),
-    [`GET ${DOORS.record}`]: async (request) => {
+    [`GET ${DOORS.heads}`]: (request) => {
+        const query = queryOf(request, HeadsQuerySchema);
+        return query.ok ? json(asJson({ heads: query.value.authors.map((author) => deps.store.heads(author)) })) : query.response;
+    },
+    [`GET ${DOORS.stream}`]: (request) => {
+        const query = queryOf(request, StreamQuerySchema);
+        return query.ok ? deps.stream(query.value.authors === undefined ? undefined : new Set(query.value.authors)) : query.response;
+    },
+    [`GET ${DOORS.record}`]: (request) => {
         const query = queryOf(request, RecordQuerySchema);
         if (!query.ok) {
             return query.response;
         }
-        const own = await deps.ownAddresses();
-        const current = deps.store.current(query.value.key);
-        const bundle = current === undefined ? undefined : bundlerFor(deps.store, own)(own[0] ?? ``, current.seq);
-        return bundle === undefined ? problem(404, `no record is at ${query.value.key}`) : json(bundle);
+        const envelope = deps.store.current(query.value.author, query.value.key)?.envelope;
+        return envelope === undefined ? problem(404, `no record is at ${query.value.key}`) : json(asJson({ envelope }));
     },
-    [`POST ${DOORS.notify}`]: async (request, verified) => {
-        // allow(silent-catch): a body that is not JSON is no notify, which the schema refuses
-        const notify = NotifySchema.safeParse(await request.json().catch(() => undefined));
-        if (!notify.success) {
-            return problem(400, `a notify is { from, seq, leaf }: ${notify.error.issues[0]?.message ?? `malformed`}`);
+    [`GET ${DOORS.blob}`]: () => problem(404, `this node keeps no blobs yet`),
+    [`GET ${DOORS.catalog}`]: async (request) => {
+        const query = queryOf(request, CatalogQuerySchema);
+        if (!query.ok) {
+            return query.response;
         }
-        const outcome = await deps.notify(notify.data, verified);
-        return outcome.ok ? json({ accepted: true, stored: outcome.stored }, 202) : problem(outcome.status, outcome.error);
+        const page = await deps.catalog.page(query.value.cursor, query.value.author).catch((error: Error) => error);
+        if (page instanceof Error) {
+            return problem(503, `this node cannot sign its catalog now: ${page.message}`);
+        }
+        return page === undefined ? problem(404, `no such catalog page`) : json(asJson({ page }), 200, 60);
+    },
+    [`GET ${DOORS.labels}`]: async (request) => {
+        const query = queryOf(request, LabelsQuerySchema);
+        if (!query.ok) {
+            return query.response;
+        }
+        const labels = (await deps.roles?.labels(query.value.subject).catch((error: Error) => error)) ?? [];
+        return labels instanceof Error ? problem(503, `this node cannot sign its labels now: ${labels.message}`) : json(asJson({ labels }), 200, 300);
+    },
+    [`POST ${DOORS.deliver}`]: async (request) => {
+        // allow(silent-catch): a body that is not JSON is no delivery, which the schema refuses
+        const body = DeliverBodySchema.safeParse(await request.json().catch(() => undefined));
+        if (!body.success) {
+            return problem(400, `a delivery is { to, envelope, statements?, pow }: ${body.error.issues[0]?.message ?? `malformed`}`);
+        }
+        const outcome = await deps.deliver(body.data);
+        if (outcome.ok) {
+            return json({ id: outcome.id });
+        }
+        const refusal = asJson(outcome.pow === undefined ? { error: outcome.error } : { error: outcome.error, pow: outcome.pow });
+        return json(refusal, outcome.status, 0, outcome.retryAfterS === undefined ? {} : { "retry-after": String(outcome.retryAfterS) });
     },
     }) satisfies Record<string, Door>;
 
 const indexDoors = (deps: DoorDeps) =>
     ({
-    [`GET ${DOORS.refs}`]: async (request) => {
+    [`GET ${DOORS.refs}`]: (request) => {
         const query = queryOf(request, RefsQuerySchema);
         if (!query.ok) {
             return query.response;
         }
         const { target, rel, cursor, limit } = query.value;
-        const rows = deps.store.refs(targetKey(target), rel, afterOf(cursor), Math.min(limit, INDEX_PAGE_MAX) + 1);
-        return json(pageOf(rows, limit, bundlerFor(deps.store, await deps.ownAddresses())));
+        const capped = Math.min(limit, INDEX_PAGE_MAX);
+        return json(pageOf(deps.store, deps.store.refs(targetKey(target), rel, afterOf(cursor), capped + 1), capped));
     },
     [`GET ${DOORS.counts}`]: (request) => {
         const query = queryOf(request, CountsQuerySchema);
@@ -152,27 +188,27 @@ const indexDoors = (deps: DoorDeps) =>
             return query.response;
         }
         const target = targetKey(query.value.target);
-        return json({ target, counts: deps.store.counts(target) });
+        return json(asJson({ target, counts: deps.store.counts(target) }));
     },
-    [`GET ${DOORS.search}`]: async (request) => {
+    [`GET ${DOORS.search}`]: (request) => {
         const query = queryOf(request, SearchQuerySchema);
         if (!query.ok) {
             return query.response;
         }
-        const { q, type, lang, cursor, limit } = query.value;
-        const rows = deps.store.search(q, { type, lang }, afterOf(cursor), Math.min(limit, INDEX_PAGE_MAX) + 1);
-        return json(pageOf(rows, limit, bundlerFor(deps.store, await deps.ownAddresses())));
+        const { q, type, lang, author, cursor, limit } = query.value;
+        const capped = Math.min(limit, INDEX_PAGE_MAX);
+        return json(pageOf(deps.store, deps.store.search(q, { type, lang, author }, afterOf(cursor), capped + 1), capped));
     },
     }) satisfies Record<string, Door>;
 
 export const nodeDoorOf = (deps: DoorDeps): PublicRouteHandler => {
-    const doors = new Map(Object.entries({ ...logDoors(deps), ...indexDoors(deps) }));
-    return async (request, verified) => {
+    const doors = new Map(Object.entries({ ...holderDoors(deps), ...indexDoors(deps), ...roleDoors(deps.roles) }));
+    return async (request) => {
         const path = new URL(request.url).pathname.replace(/^\/+/u, ``);
-        if (!path.startsWith(`${V2}/`)) {
+        if (!path.startsWith(`${V3}/`)) {
             return undefined;
         }
-        const door = doors.get(`${request.method} ${path.slice(V2.length + 1)}`);
-        return door === undefined ? undefined : door(request, verified);
+        const door = doors.get(`${request.method} ${path.slice(V3.length + 1)}`);
+        return door === undefined ? undefined : door(request);
     };
 };

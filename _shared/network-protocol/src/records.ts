@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { canonicalBytes } from "./bytes.js";
 import { isTargetKeyed, parseRecordKey, SELF, SINGLETONS, TARGET_KEYED, targetRkey, TYPE_NAME } from "./record-key.js";
-import { formatRef, parseRef, type Ref, RefFieldSchema, refOf } from "./refs.js";
+import { type ReadRef, readRef, type RefCategory } from "./log-refs.js";
+import { parseExternal, type RefField, RefFieldSchema } from "./refs.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
 /* WHAT A RECORD IS: a schema.org JSON-LD object, Atlas's choice over a vocabulary of our own, so a record reads in any
@@ -11,8 +12,8 @@ import { fail, pass, type Verdict } from "./verdict.js";
    carried, hashed and verified like the rest, and an indexer that does not know its type stores it unread.
 
    Profiles evolve by adding optional fields only. Every profile is a loose object, so a reader keeps the fields it does
-   not know (they are inside what the checkpoint committed to and must hash the same), and a record from a newer writer
-   is never refused for having more. */
+   not know (they are inside what the author signed and must hash the same), and a record from a newer writer is never
+   refused for having more. */
 
 export const SCHEMA_ORG = "https://schema.org";
 // The most canonical-JSON bytes one record may take: a long article fits, a video does not (media are referenced).
@@ -26,8 +27,9 @@ export type NetworkRecord = z.infer<typeof RecordSchema>;
 
 /* THE CONSENSUS TIER (`@intentic/network-ledger`). A record whose `additionalType` is this marker is an entry of an
    account's chain on the ledger: witnesses certify it and the agreed state applies it, so a log may never take it back.
-   It is never sealed (sealRecord throws, openSealed refuses one) and never erased (checkErasures, checkRange); a `del` of
-   its key hides it from the social tier and undoes nothing on the ledger. */
+   It is never sealed (sealRecord throws, openSealed refuses one) and never erased (checkEnvelopeErasures, and the strict
+   log's checkErasures and checkRange); a `del` of its key hides it from the social tier and undoes nothing on the
+   ledger. */
 export const CONSENSUS_TIER = "intentic-ledger/1";
 export const isConsensusTier = (record: NetworkRecord): boolean => record["additionalType"] === CONSENSUS_TIER;
 
@@ -36,7 +38,7 @@ const text = (max: number) => z.string().min(1).max(max);
 const isHttps = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === "https:";
 const HttpsUrl = z.string().max(2048).refine(isHttps, { message: "an https address" });
 // Where media's bytes are: an https address, or a blob by its hash (refs.ts), which any node may serve.
-const ContentUrl = z.string().max(2048).refine((value) => isHttps(value) || parseRef(value)?.kind === "blob", { message: "an https address or an ni: blob" });
+const ContentUrl = z.string().max(2048).refine((value) => isHttps(value) || parseExternal(value)?.kind === "blob", { message: "an https address or an ni: blob" });
 
 const MediaSchema = z.looseObject({
     "@type": z.enum(["ImageObject", "VideoObject", "AudioObject", "MediaObject"]),
@@ -86,6 +88,12 @@ export const CommentSchema = RecordSchema.extend({
 
 const ActionSchema = RecordSchema.extend({ object: RefFieldSchema });
 
+// Where an author can be reached. `contactType: "shelter"` names one of the author's shelters by the https address its
+// doors are mounted at (Atlas's Person lists its shelters the same way): where to write to it and where its envelopes
+// are while its own sandbox sleeps. A locator only: whoever answers there proves nothing by it.
+export const SHELTER_CONTACT = "shelter";
+const ContactPointSchema = z.looseObject({ "@type": z.literal("ContactPoint"), contactType: text(64), url: HttpsUrl });
+
 export const PersonSchema = RecordSchema.extend({
     name: text(100),
     alternateName: text(100).optional(),
@@ -93,23 +101,28 @@ export const PersonSchema = RecordSchema.extend({
     image: HttpsUrl.optional(),
     url: HttpsUrl.optional(),
     sameAs: z.array(HttpsUrl).max(8).optional(),
+    contactPoint: z.array(ContactPointSchema).max(8).optional().describe("Its shelters (contactType shelter), first preferred, and any other contact points."),
 });
 
-// What an author publishes, so a guide and an indexer can choose its log by type without reading it (Atlas's
-// DataCatalog announcement, kept as a record in the log, so the checkpoint signs it and no second signature is needed).
+// The shelters an author's profile lists, in its order of preference.
+export const sheltersOf = (person: NetworkRecord): readonly string[] =>
+    (PersonSchema.safeParse(person).data?.contactPoint ?? []).filter((point) => point.contactType === SHELTER_CONTACT).map((point) => point.url);
+
+// What an author says it publishes, so a registry can choose it by type without reading everything (Atlas's DataCatalog
+// announcement, as a record of the author's own). A holder's catalog of what it holds is catalog.ts.
 export const DataCatalogSchema = RecordSchema.extend({
     dataset: z.array(z.looseObject({ "@type": z.literal("Dataset"), name: z.string().regex(TYPE_NAME) })).max(64),
     keywords: z.array(text(64)).max(32).optional(),
     inLanguage: z.array(z.string().min(2).max(35)).max(16).optional(),
 });
 
-// The profiled types, and the reference fields each must hold a readable reference in, with the kinds each allows.
-type RefKind = Ref["kind"];
-const CONTENT: readonly RefKind[] = ["entry", "record", "at", "nostr", "web"];
-const ANYONE: readonly RefKind[] = ["author", ...CONTENT];
+// The profiled types, and the reference fields each must hold a readable reference in, with what each may name: an
+// author, or content (an envelope, a record by key, another network's post, a web page).
+const CONTENT: readonly RefCategory[] = ["content"];
+const ANYONE: readonly RefCategory[] = ["author", "content"];
 interface Profile {
     readonly schema: z.ZodType;
-    readonly refs: Readonly<Record<string, readonly RefKind[]>>;
+    readonly refs: Readonly<Record<string, readonly RefCategory[]>>;
 }
 export const PROFILES = {
     SocialMediaPosting: { schema: SocialMediaPostingSchema, refs: {} },
@@ -131,29 +144,31 @@ export const PROFILES = {
 const profileByType: ReadonlyMap<string, Profile> = new Map(Object.entries(PROFILES));
 const profileOf = (type: string): Profile | undefined => profileByType.get(type);
 
+// The reference a record field holds, in either version's spelling, or undefined.
+export const refOfField = (field: RefField | undefined): ReadRef | undefined => (field === undefined ? undefined : readRef(field["@id"], field.cid));
+
 // What a record's field holds as a reference: nothing, something unreadable, or a reference.
 interface FieldRef {
     readonly present: boolean;
-    readonly ref?: Ref | undefined;
+    readonly ref?: ReadRef | undefined;
 }
 const fieldRef = (record: NetworkRecord, field: string): FieldRef => {
     const value = record[field];
-    if (value === undefined) {
-        return { present: false } satisfies FieldRef;
-    }
-    const parsed = RefFieldSchema.safeParse(value);
-    return { present: true, ref: parsed.success ? refOf(parsed.data) : undefined } satisfies FieldRef;
+    return value === undefined ? ({ present: false } satisfies FieldRef) : ({ present: true, ref: refOfField(RefFieldSchema.safeParse(value).data) } satisfies FieldRef);
 };
 
+const whatItNames = (categories: readonly RefCategory[]): string =>
+    categories.includes("author") ? (categories.includes("content") ? "an author or a record" : "an author") : "a record";
+
 const refsProblem = (record: NetworkRecord, profile: Profile): string | undefined => {
-    for (const [field, kinds] of Object.entries(profile.refs)) {
+    for (const [field, categories] of Object.entries(profile.refs)) {
         const { present, ref } = fieldRef(record, field);
-        if (present && (ref === undefined || !kinds.includes(ref.kind))) {
-            return `its ${field} is not a reference to ${kinds.length === 1 ? "an author" : kinds.includes("author") ? "an author or a record" : "a record"}`;
+        if (present && (ref === undefined || !categories.includes(ref.category))) {
+            return `its ${field} is not a reference to ${whatItNames(categories)}`;
         }
     }
     const mentions = record["mentions"];
-    if (Array.isArray(mentions) && mentions.some((field) => refOf(RefFieldSchema.safeParse(field).data)?.kind !== "author")) {
+    if (Array.isArray(mentions) && mentions.some((field) => refOfField(RefFieldSchema.safeParse(field).data)?.category !== "author")) {
         return "a mention is not an author reference";
     }
     return undefined;
@@ -169,7 +184,7 @@ const keyProblem = (type: string, rkey: string, record: NetworkRecord): string |
     }
     if (isTargetKeyed(type)) {
         const ref = fieldRef(record, TARGET_KEYED[type]).ref;
-        const expected = ref === undefined ? undefined : targetRkey(formatRef(ref));
+        const expected = ref === undefined ? undefined : targetRkey(ref.uri);
         return rkey === expected ? undefined : `a ${type} lives at the key its target derives (${type}/${expected ?? "?"})`;
     }
     return undefined;

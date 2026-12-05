@@ -87,4 +87,16 @@ export const fromBase64 = (text: string): Uint8Array | undefined => {
     return toBase64(bytes) === text ? bytes : undefined;
 };
 
+// Base64url without padding, the encoding s2s/2 writes keys and signatures in (RFC 4648 §5).
+export const toBase64Url = (bytes: Uint8Array): string => toBase64(bytes).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+// Only the one canonical spelling of the bytes, or undefined.
+export const fromBase64Url = (text: string): Uint8Array | undefined => {
+    if (!/^[A-Za-z0-9_-]*$/u.test(text) || text.length % 4 === 1) {
+        return undefined;
+    }
+    const padded = `${text.replaceAll("-", "+").replaceAll("_", "/")}${"=".repeat((4 - (text.length % 4)) % 4)}`;
+    const bytes = fromBase64(padded);
+    return bytes !== undefined && toBase64Url(bytes) === text ? bytes : undefined;
+};
+
 export const HEX32 = /^[0-9a-f]{64}$/u;

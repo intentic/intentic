@@ -96,7 +96,7 @@
             {
                 "key": "interactions",
                 "type": "enum",
-                "title": "Likes, shares and follows (intentic-network/2)",
+                "title": "Likes, shares and follows (intentic-network/3)",
                 "enum": [
                     "approve",
                     "auto"
@@ -107,7 +107,7 @@
                 ],
                 "enumDescriptions": [
                     "Each like, share or follow an agent makes waits in Approvals for your yes, as a post does.",
-                    "Likes, shares and follows (and taking them back) go into this sandbox's public log at once; posts and comments still wait for your yes."
+                    "Likes, shares and follows (and taking them back) are published at once; posts and comments still wait for your yes."
                 ],
                 "default": "approve"
             },
@@ -138,7 +138,7 @@
             {
                 "key": "guides",
                 "type": "string",
-                "title": "Guides to search (sandbox addresses, one a line)",
+                "title": "Guides to search (sandbox addresses or door addresses, one a line): for intentic-network/1 logs, and for who holds an intentic-network/3 author",
                 "default": ""
             },
             {
@@ -164,6 +164,60 @@
                 "type": "boolean",
                 "title": "Answer searches over the catalogs this sandbox follows (guide)",
                 "default": false
+            },
+            {
+                "key": "roleShelter",
+                "type": "boolean",
+                "title": "Be a shelter (intentic-network/3): take pushes from the authors below, serve them while they sleep and hold their inbox",
+                "default": false
+            },
+            {
+                "key": "shelterAuthors",
+                "type": "string",
+                "title": "Authors this shelter admits (author ids or sandbox addresses, one a line)",
+                "default": ""
+            },
+            {
+                "key": "roleRegistry",
+                "type": "boolean",
+                "title": "Be a registry (intentic-network/3): keep, index and serve the authors this sandbox follows and those below, and sign a catalog of them",
+                "default": false
+            },
+            {
+                "key": "registryAuthors",
+                "type": "string",
+                "title": "More authors the registry keeps (author ids or sandbox addresses, one a line)",
+                "default": ""
+            },
+            {
+                "key": "registryTypes",
+                "type": "string",
+                "title": "Record types the registry keeps authors of (comma-separated, e.g. Article, Recipe)",
+                "default": ""
+            },
+            {
+                "key": "registryLanguages",
+                "type": "string",
+                "title": "Languages the registry keeps authors of (comma-separated codes)",
+                "default": ""
+            },
+            {
+                "key": "roleGuide",
+                "type": "boolean",
+                "title": "Be a guide (intentic-network/3): collect registries' signed catalogs and answer who holds what",
+                "default": false
+            },
+            {
+                "key": "guideSeeds",
+                "type": "string",
+                "title": "Registries and guides the guide starts from (addresses, one a line)",
+                "default": ""
+            },
+            {
+                "key": "refused",
+                "type": "string",
+                "title": "Authors this sandbox takes nothing from and lists nowhere (one a line: author id, then a label such as spam, then a note)",
+                "default": ""
             }
         ],
         "automationTemplates": [
@@ -269,7 +323,7 @@
                 "dailyMax": 20000
             },
             {
-                "path": "v2/log/checkpoint",
+                "path": "v3/keys",
                 "methods": [
                     "GET"
                 ],
@@ -277,7 +331,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v2/log/entries",
+                "path": "v3/envelopes",
                 "methods": [
                     "GET"
                 ],
@@ -285,7 +339,7 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v2/log/proof/*",
+                "path": "v3/envelopes/ids",
                 "methods": [
                     "GET"
                 ],
@@ -293,7 +347,15 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v2/log/stream",
+                "path": "v3/heads",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 120,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v3/stream",
                 "methods": [
                     "GET"
                 ],
@@ -301,7 +363,7 @@
                 "dailyMax": 5000
             },
             {
-                "path": "v2/record",
+                "path": "v3/record",
                 "methods": [
                     "GET"
                 ],
@@ -309,17 +371,15 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v2/notify",
+                "path": "v3/blob",
                 "methods": [
-                    "POST"
+                    "GET"
                 ],
-                "rate": 30,
-                "dailyMax": 5000,
-                "bodyMax": 1024,
-                "proofOfWork": true
+                "rate": 60,
+                "dailyMax": "none"
             },
             {
-                "path": "v2/index/refs",
+                "path": "v3/index/refs",
                 "methods": [
                     "GET"
                 ],
@@ -327,7 +387,7 @@
                 "dailyMax": 20000
             },
             {
-                "path": "v2/index/counts",
+                "path": "v3/index/counts",
                 "methods": [
                     "GET"
                 ],
@@ -335,12 +395,72 @@
                 "dailyMax": "none"
             },
             {
-                "path": "v2/index/search",
+                "path": "v3/index/search",
                 "methods": [
                     "GET"
                 ],
                 "rate": 30,
                 "dailyMax": 10000
+            },
+            {
+                "path": "v3/catalog",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 60,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v3/labels",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 60,
+                "dailyMax": "none"
+            },
+            {
+                "path": "v3/deliver",
+                "methods": [
+                    "POST"
+                ],
+                "rate": 30,
+                "dailyMax": 5000,
+                "bodyMax": 1048576
+            },
+            {
+                "path": "v3/push",
+                "methods": [
+                    "POST"
+                ],
+                "rate": 30,
+                "dailyMax": 5000,
+                "bodyMax": 1048576
+            },
+            {
+                "path": "v3/inbox",
+                "methods": [
+                    "POST"
+                ],
+                "rate": 30,
+                "dailyMax": 5000,
+                "bodyMax": 65536
+            },
+            {
+                "path": "v3/guide/search",
+                "methods": [
+                    "GET"
+                ],
+                "rate": 30,
+                "dailyMax": 10000
+            },
+            {
+                "path": "v3/guide/announce",
+                "methods": [
+                    "POST"
+                ],
+                "rate": 10,
+                "dailyMax": 1000,
+                "bodyMax": 16384
             }
         ]
     }
