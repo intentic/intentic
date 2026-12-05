@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type FakeExtension, fakeExtensionApi } from "@intentic/extension-api/testing";
+import { type FakeExtension, fakeExtensionApi, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { ToolCard, ToolResult } from "@intentic/extension-api";
 import { imapBackend } from "./server.js";
 
@@ -171,6 +171,17 @@ test("a draft that cannot go out is refused before anything is put before the ow
         await expect(Promise.resolve(extension.callTool("send", { ...DRAFT, to: ["not an address"] }, CARD))).rejects.toThrow("invalid mail address");
         await expect(Promise.resolve(extension.callTool("send", DRAFT, { id: "office", config: { ...CONFIG, smtpHost: "" } }))).rejects.toThrow("set the SMTP host");
         expect(asks).toEqual([]);
+    } finally {
+        await extension.dispose();
+    }
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test("every tool is listed to a local model inside what llama.cpp reads", async () => {
+    const { extension } = await harness(() => ({ verdict: "allow" }));
+    try {
+        expect(projectedOutsideSubset(await extension.tools(CARD))).toEqual([]);
     } finally {
         await extension.dispose();
     }

@@ -14,7 +14,7 @@ import { loadAttachments } from "../../agent/prompt/attachment-images.js";
 import { vendorShellEnv } from "../../agent/run/vendor-shell-env.js";
 import { workloadStamp } from "../../seams/workload-stamp.js";
 import { type EmulatedPlan, PLAN_PREAMBLE, planMode } from "../decorators/plan-mode.js";
-import { DEFAULT_TURN_TIMEOUTS, EXPIRED, expiredFrame, type TurnTimeouts, type TurnWatchdog, turnWatchdog, withTurnCap } from "../decorators/turn-watchdog.js";
+import { DEFAULT_TURN_TIMEOUTS, EXPIRED, expiredFrame, type TurnLimits, turnLimitsOf, type TurnTimeouts, type TurnWatchdog, turnTimeoutsFor, turnWatchdog } from "../decorators/turn-watchdog.js";
 import { modelUnavailableFrame } from "../../agent/run/frames/error-frames.js";
 import type { CommandGuard } from "../../guard/command-guard.js";
 import type { TurnTaint } from "../../guard/turn-taint.js";
@@ -102,8 +102,9 @@ export interface OpenCodeTurn {
     // A turn in `default` mode: who answers the per-tool card for an edit, a fetch or a command the rulebook let through.
     readonly approve?: TurnApprove;
     // The turn's tool list (TurnPolicy.allowedTools): its session offered only the listed tools (allowlist/opencode-allowlist.ts),
-    // and every command its shell runs checked against the list's shell entries.
+    // and every command its shell runs checked against the list's shell entries. A lean profile's turn has a list of its own.
     readonly allowedTools?: readonly string[];
+    readonly harnessProfile?: NonNullable<AgentRequest["spec"]["harnessProfile"]>;
     readonly role?: SessionJudge["role"];
     // How a command its sessions' shell runs is routed (shell/opencode-shell.ts), for the session it is created on, a card for
     // the panel going to `push`: in the conversation's terminal pane, its secret references resolved, its output masked.
@@ -135,8 +136,8 @@ export interface OpenCodeTurn {
     // A sealed request (agent-request.ts `policy.sealed`): every tool denied, and its session deleted once it answered,
     // since nothing resumes it.
     readonly sealed?: true;
-    // The turn's hard cap in place of the runner's default (TurnSpec.turnCapMs, the owner's setting).
-    readonly capMs?: number;
+    // The turn's hard cap in place of the runner's default (the owner's setting), and a local server's longer waits.
+    readonly limits?: TurnLimits;
     readonly signal: AbortSignal;
 }
 
@@ -470,8 +471,7 @@ const instruct = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn
     }
 };
 
-// Sends the turn's message: as the command it names, its notes first as context the command's execution takes in, or
-// as a prompt.
+// Sends the turn's message: as the command it names, its notes first as context its execution takes in, or as a prompt.
 const sendPrompt = async (c: OpenCodeClient, sessionID: string, turn: OpenCodeTurn, commands: readonly AgentCommand[]): Promise<void> => {
     const files = turn.images === undefined || turn.images.length === 0 ? undefined : [...turn.images];
     const command = commandIn(turn.prompt, commands);
@@ -516,7 +516,6 @@ const judgeOf = (turn: OpenCodeTurn, sessionId: string, queue: TurnQueue, clock:
     };
 };
 
-
 // Runs on a leased client; even setup before the session has a judge belongs to this turn's server lifetime.
 async function* runOpenCodeTurn(
     openCode: OpenCodeService,
@@ -555,7 +554,7 @@ async function* runOpenCodeTurn(
         if (turn.env !== undefined && turn.sealed !== true) {
             await c.session.environment({ sessionID: sessionId, variables: { ...turn.env } });
         }
-        const clock = turnWatchdog(withTurnCap(timeouts, turn.capMs));
+        const clock = turnWatchdog(turnTimeoutsFor(timeouts, turn.limits ?? {}));
         detachRelay = attachRelay(turn, queue, clock);
         const judge = judgeOf(turn, sessionId, queue, clock);
         route = judge?.shell;
@@ -958,6 +957,7 @@ const openCodeTurnOf =
             taint: base.taint,
             ...opt("approve", !sealed && request.policy.permissionMode === "default" ? approveVia(request) : undefined),
             ...opt("allowedTools", request.policy.allowedTools),
+            ...opt("harnessProfile", request.spec.harnessProfile),
             ...opt("role", roleLimitsOf(request.policy)),
             ...opt("shell", sealed ? undefined : base.shell),
             ...opt("ask", sealed ? undefined : askVia(request)),
@@ -971,7 +971,7 @@ const openCodeTurnOf =
             mounts: base.mounts,
             ...opt("system", systemOf(request)),
             ...(sealed ? { sealed: true as const } : {}),
-            ...opt("capMs", request.spec.turnCapMs),
+            ...opt("limits", turnLimitsOf(request.spec)),
             signal: request.signal,
         };
     };

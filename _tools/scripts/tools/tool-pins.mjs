@@ -1,5 +1,5 @@
 // Shared tool-pin sites for the bumper and check; derive checksums/image digests with each version update, never independently.
-// Read local files until derive needs the network. Engine pins belong to engines.json, except Pi baked into an extension Dockerfile.
+// Read local files until derive needs the network. Engine pins belong to engines.json, except Pi baked into an extension Dockerfile and its image pack.
 // Leave Debian packages floating within trixie for security revisions; node-gyp moves with Node headers.
 // Keep @posthog/cli manual because skill command names depend on it and tests do not cover that interface.
 
@@ -235,7 +235,11 @@ export const TOOL_PINS = [
         // below a new major, because the daemon drives Pi over its RPC protocol and a major is where that would change.
         upstream: { kind: "npm", package: "@earendil-works/pi-coding-agent" },
         withinMajor: true,
-        sites: [site("_extensions/pi-agent/env/pi.Dockerfile", /@earendil-works\/pi-coding-agent@(\S+)$/gm, 1)],
+        // Two sites, one version: the capability's fragment, and the image pack a lean endpoint turn runs on.
+        sites: [
+            site("_extensions/pi-agent/env/pi.Dockerfile", /@earendil-works\/pi-coding-agent@(\S+)$/gm, 1),
+            site(pack("pi"), /@earendil-works\/pi-coding-agent@(\d+\.\d+\.\d+)/gm, 1),
+        ],
     },
 ];
 

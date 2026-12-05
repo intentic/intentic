@@ -13,6 +13,7 @@ What follows is the change each runtime still has to make.
 | Policy | `runtimes/daemon-tools/policy-gate.ts` | `consultPolicy(turn, {tool, input})` and `createPolicyGate()` (key → turn). Fails closed. |
 | Gate server | `runtimes/daemon-tools/policy-gate-server.ts` | `pre_tool_use`, `post_tool_use` and `stop` on the door, answering Claude-shaped hook-decision JSON. |
 | Hook socket | `runtimes/daemon-tools/hook-socket.ts` | The 0600 Unix socket a runtime's hook script posts to (Cursor's uses it). |
+| Schema dialect | `agent/tools/dialect/listing-dialect.ts` | Answers every `tools/list` at the door in the turn's dialect (section 4). Nothing for a runtime to wire. |
 
 ## 1. Planner (every runtime with an MCP client)
 
@@ -87,3 +88,28 @@ exception: with no turn live at all, it allows (`noLiveTurn: "allow"`), because 
 Pi has no approval channel; the daemon's own Pi extension (`runtimes/pi/pi-extension.ts`) asks before every tool runs and
 after every result, over a per-turn hook socket (`runtimes/pi/pi-hooks.ts`, `createHookSocket` with a one-turn
 `createPolicyGate`).
+
+## 4. Tool schemas on a local model
+
+A local model's server (llama.cpp, and Ollama, LM Studio and the sandbox's own llama-server on top of it) turns every
+tool's input schema into a grammar and reads only a subset of JSON Schema. One schema outside it fails the request with
+a 400, for the turn's whole tool set. So a turn has a schema dialect, `"as-is"` or `"grammar-safe"`, and every
+`tools/list` the daemon answers for that turn is written in it.
+
+| Step | Where | What happens |
+| --- | --- | --- |
+| Decide | `toolSchemaDialectOf(provider)` in the contract's `protocol/tool-schemas/tool-schema-dialect.ts`, called once in `turn-plan.ts` `planTurn` | An endpoint provider's turn is `"grammar-safe"`, every other `"as-is"`. This is the one condition to change when the dialect comes from somewhere else. |
+| Carry | `turnMounts.listIn(conversationId, dialect)` and `request.tools.schemaDialect` | Every lease the conversation takes from then on is stamped with it, so no planner passes it along. |
+| Rewrite at the door | `agent/tools/dialect/listing-dialect.ts`, from `turn-mounts.routes.ts` | `listedIn` for every mount the daemon answers as JSON-RPC (`daemon`, `browser`, `device`, `devices`, `webext`, `phone` and an extension's `tools`), `forwardedIn` for the two it forwards as HTTP (`extension` and `remote`, a JSON body or an SSE stream). Only a `tools/list` answer changes. |
+| Rewrite in process | `agent/tools/dialect/sdk-listing-dialect.ts` `serversIn`, from `claude-code-runner.ts` | The Claude Code loop mounts the daemon's servers in-process, past the door, so their listings are rewritten on the way out of each server. |
+
+The rewrite is `grammarSafeSchema` (`protocol/tool-schemas/grammar-safe-schema.ts`). It keeps what the subset can say,
+moves the rest into the parameter's description, and answers with an object of any arguments only when it cannot hold
+a schema at all. A call's arguments are still checked by the tool's own schema, which is unchanged.
+
+A loop's built-in tools (Claude Code's `Read`, `Bash` and the rest) are not listed by the daemon and are not rewritten.
+The translator in front of an endpoint (CLIProxyAPI) passes schemas through and has no setting that rewrites one.
+
+`agent/tools/dialect/served-tool-schemas.test.ts` builds every server the daemon makes and holds each tool's rewritten schema to the
+subset (`grammar-subset.ts`, written from llama.cpp's converter). It fails when a file that builds a server is not in
+its table. Each extension and device package that serves tools has the same check in its own suite.

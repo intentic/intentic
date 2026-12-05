@@ -812,6 +812,9 @@ const messages: TranscriptRow[] = [
         ].join(`\n\n`),
         sentAt: Date.now() - 46 * 60_000,
     },
+    // A turn that ran on a harness profile short of the full one: the turn's receipt says "Ran as Lean", its row what
+    // Lean left out (ContextTrim.profile, sandboxNotice.ts harnessLine).
+    startingRow({ kind: `context_trim`, window: 40_000, omitted: [`Working in this sandbox`], base: true, profile: `lean` }),
     { role: `assistant`, text: ``, tools: [grep] },
     // Two subagents one runner turned away with the agent working between them (2026-12-01): a block each.
     {

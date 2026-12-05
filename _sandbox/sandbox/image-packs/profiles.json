@@ -1,6 +1,6 @@
 {
     "profiles": {
         "core": [],
-        "standard": ["docker", "browser", "castd", "codex", "opencode", "translator", "messaging", "speech", "llamacpp", "python"]
+        "standard": ["docker", "browser", "castd", "codex", "opencode", "pi", "translator", "messaging", "speech", "llamacpp", "python"]
     }
 }

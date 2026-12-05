@@ -1,5 +1,6 @@
 import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
-import { noticeFailure } from "./sandboxNotice";
+import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { noticeFailure, ranProfileOf } from "./sandboxNotice";
 import type { ChatMessage, ChatTurn } from "./transcript";
 
 /* WHERE A NOTICE IS DRAWN, by what it asks of the reader (2026-11-25; the owner's pick of "Live, then receipt").
@@ -34,6 +35,8 @@ export interface TurnReceipt {
     readonly durationMs: number | undefined;
     // A person stopped it.
     readonly stopped: boolean;
+    // The harness profile it ran on where that was not the full one (a contextTrim row's), said on the line itself.
+    readonly profile: Exclude<HarnessProfile, `strong`> | undefined;
 }
 
 /** Reports, or news about subagents, that arrived back to back: drawn as one at the first. */
@@ -132,6 +135,7 @@ const receiptOf = (turn: ChatTurn, rows: readonly ChatMessage[]): TurnReceipt =>
         land,
         durationMs: durations.length === 0 ? undefined : durations.reduce((sum, ms) => sum + ms, 0),
         stopped: rows.some((row) => sandboxNoticeOf(row)?.code === `stopped`),
+        profile: rows.map(ranProfileOf).findLast((profile) => profile !== undefined),
     };
 };
 

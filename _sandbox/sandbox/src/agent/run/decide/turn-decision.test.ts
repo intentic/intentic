@@ -40,6 +40,7 @@ const FACTS: AdmittedTurnFacts = {
     roles: [],
     areas: [],
     profiles: [],
+    harness: {},
     skillCatalog: undefined,
     contextNote: undefined,
     gates: [],
@@ -570,7 +571,7 @@ test.each([
     const decision = decided({ ...FACTS, declared }, turn({ agent: "endpoint/tiny", model: "llama" }));
 
     expect(decision.context.base.spec.contextTrim).toEqual(trim);
-    expect(decision.contextTrim?.trim).toEqual(trim === undefined ? undefined : { window: 40_000, base: false });
+    expect(decision.contextTrim?.trim).toEqual(trim === undefined ? undefined : { window: 40_000, notes: true, guidance: true, base: false });
 });
 
 // the experiments' arms: one per salt, the same on every turn of a conversation

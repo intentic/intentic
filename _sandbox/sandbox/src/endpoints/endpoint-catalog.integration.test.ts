@@ -3,7 +3,8 @@ import { link, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCAL_MODEL_INSTANT } from "@intentic/sandbox-contract/schemas/capabilities";
-import { createEndpointCatalog } from "./endpoint-catalog.js";
+import { z } from "zod";
+import { createEndpointCatalog, servedWindowFix } from "./endpoint-catalog.js";
 
 // The id is the routing key, never rewritten; a local model's id is often the weights file's absolute path, which the
 // label must not be.
@@ -55,6 +56,8 @@ test("llama.cpp's served window is read off /props and stands for every row that
         default_generation_settings: { n_ctx: 16_384 },
     });
     expect(catalog.models[0]?.contextWindow).toBe(16_384);
+    // The server said so, which is what separates it from a default assumed for a model not loaded yet.
+    expect(catalog.models[0]?.contextWindowSource).toBe("reported");
 });
 
 test("a row's own max_model_len beats the server-wide probe: one vLLM can serve several models", async () => {
@@ -71,45 +74,141 @@ test("a server that publishes no window says nothing, and nothing is invented fo
     expect(catalog.models[0]?.contextWindow).toBeUndefined();
 });
 
-// Ollama and LM Studio say a loaded model's window only on their own APIs; a turn measured against nothing would be
-// silently cut at their few-thousand-token defaults.
-const nativeCatalog = async (data: readonly { id: string }[], routes: Readonly<Record<string, unknown>>) => {
+// Ollama and LM Studio say a model's window only on their own APIs, and choose it per model when they load it. A turn
+// measured against nothing was silently cut at their few-thousand-token defaults, so a model not loaded yet is measured
+// against what its server will give it: what the server says it will, or else the default, marked as assumed.
+const jsonOf = (body: unknown): Response => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+
+// A server answering its native routes: `routes` by path, and Ollama's /api/show by the model the request names.
+const nativeFetch = (data: readonly { id: string }[], routes: Readonly<Record<string, unknown>>, shows: Readonly<Record<string, unknown>> = {}): typeof fetch =>
+    Object.assign(
+        async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+            const path = new URL(String(url)).pathname;
+            if (path === "/api/show") {
+                const show = shows[z.object({ model: z.string() }).parse(JSON.parse(String(init?.body))).model];
+                return show === undefined ? new Response(JSON.stringify({ error: "model not found" }), { status: 404 }) : jsonOf(show);
+            }
+            if (path in routes) {
+                return jsonOf(routes[path]);
+            }
+            return path === "/v1/models" ? jsonOf({ data }) : new Response("not found", { status: 404 });
+        },
+        { preconnect: () => undefined },
+    );
+
+const nativeCatalog = async (data: readonly { id: string }[], routes: Readonly<Record<string, unknown>>, shows: Readonly<Record<string, unknown>> = {}) => {
     const dir = await mkdtemp(join(tmpdir(), "endpoint-catalog-"));
-    const fetchImpl = (async (url: string) => {
-        const path = new URL(String(url)).pathname;
-        if (path in routes) {
-            return new Response(JSON.stringify(routes[path]), { headers: { "content-type": "application/json" } });
-        }
-        return path === "/v1/models"
-            ? new Response(JSON.stringify({ data }), { headers: { "content-type": "application/json" } })
-            : new Response("not found", { status: 404 });
-    }) as unknown as typeof fetch;
-    return createEndpointCatalog(dir, fetchImpl).models("host", { baseUrl: "http://host.docker.internal:11434/v1", protocol: "openai" });
+    const catalog = await createEndpointCatalog(dir, nativeFetch(data, routes, shows)).models("host", {
+        baseUrl: "http://host.docker.internal:11434/v1",
+        protocol: "openai",
+    });
+    return Object.fromEntries(catalog.models.map(({ id, label: _label, ...window }) => [id, window]));
 };
 
-test("Ollama's running models carry their window, and a model not loaded yet stays unknown", async () => {
-    const catalog = await nativeCatalog([{ id: "qwen3:32b" }, { id: "llama3.2:latest" }], {
-        "/api/ps": { models: [{ name: "qwen3:32b", model: "qwen3:32b", size: 1, context_length: 4_096 }] },
-    });
-    const windows = Object.fromEntries(catalog.models.map((model) => [model.id, model.contextWindow]));
-    expect(windows).toEqual({ "qwen3:32b": 4_096, "llama3.2:latest": undefined });
+// /api/show as Ollama v0.40.21 answers it for a pulled model nobody configured: the Modelfile's parameters as text, the
+// weights' own metadata, and no `serving_context_length`, since the window is only chosen at load.
+const QWEN_SHOW = {
+    parameters: 'stop                           "<|im_start|>"\nstop                           "<|im_end|>"',
+    model_info: { "general.architecture": "qwen3", "qwen3.context_length": 40_960, "qwen3.embedding_length": 5_120 },
+    capabilities: ["completion", "tools", "thinking"],
+};
+
+test("an Ollama model not loaded yet is measured against Ollama's default, said to be an assumption", async () => {
+    const windows = await nativeCatalog([{ id: "qwen3:32b" }], { "/api/ps": { models: [] } }, { "qwen3:32b": QWEN_SHOW });
+    // 4,096 is what it would be served with, 40,960 what a larger window can be raised to.
+    expect(windows["qwen3:32b"]).toEqual({ contextWindow: 4_096, contextWindowSource: "assumed", contextWindowMax: 40_960, servedBy: "ollama" });
 });
 
-test("LM Studio's loaded instance carries its window, by the model's key", async () => {
-    const catalog = await nativeCatalog([{ id: "google/gemma-4-26b-a4b" }, { id: "deepseek-r1" }], {
+test("a window written into the model is what an unloaded one will get, and is reported", async () => {
+    const windows = await nativeCatalog(
+        [{ id: "qwen3:32b-intentic-32k" }, { id: "old-ollama:latest" }, { id: "greedy:latest" }, { id: "env-sized:latest" }],
+        { "/api/ps": { models: [] } },
+        {
+            // A current Ollama says the window outright, already clamped.
+            "qwen3:32b-intentic-32k": { ...QWEN_SHOW, parameters: `num_ctx                        32768\n${QWEN_SHOW.parameters}`, serving_context_length: 32_768 },
+            // An older one only prints the Modelfile.
+            "old-ollama:latest": { ...QWEN_SHOW, parameters: `${QWEN_SHOW.parameters}\nnum_ctx                        16384` },
+            // A num_ctx above what the weights take is served clamped to them.
+            "greedy:latest": { ...QWEN_SHOW, parameters: "num_ctx                        262144" },
+            // OLLAMA_CONTEXT_LENGTH shows up the same way, with no Modelfile line.
+            "env-sized:latest": { ...QWEN_SHOW, serving_context_length: 40_960 },
+        },
+    );
+    expect(Object.fromEntries(Object.entries(windows).map(([id, row]) => [id, [row.contextWindow, row.contextWindowSource]]))).toEqual({
+        "qwen3:32b-intentic-32k": [32_768, "reported"],
+        "old-ollama:latest": [16_384, "reported"],
+        "greedy:latest": [40_960, "reported"],
+        "env-sized:latest": [40_960, "reported"],
+    });
+});
+
+test("a loaded Ollama model's window is the one it runs with, whatever its Modelfile or the default says", async () => {
+    const windows = await nativeCatalog(
+        [{ id: "qwen3:32b" }, { id: "llama3.2:latest" }],
+        { "/api/ps": { models: [{ name: "qwen3:32b", model: "qwen3:32b", size: 1, context_length: 8_192 }] } },
+        { "qwen3:32b": { ...QWEN_SHOW, serving_context_length: 32_768 }, "llama3.2:latest": { model_info: { "general.architecture": "llama", "llama.context_length": 131_072 } } },
+    );
+    expect(windows).toEqual({
+        "qwen3:32b": { contextWindow: 8_192, contextWindowSource: "reported", contextWindowMax: 40_960, servedBy: "ollama" },
+        "llama3.2:latest": { contextWindow: 4_096, contextWindowSource: "assumed", contextWindowMax: 131_072, servedBy: "ollama" },
+    });
+});
+
+test("nothing is assumed of a model Ollama's cloud runs, or of one it would not describe", async () => {
+    const windows = await nativeCatalog(
+        [{ id: "gpt-oss:120b-cloud" }, { id: "quiet:latest" }, { id: "tiny:latest" }],
+        { "/api/ps": { models: [] } },
+        {
+            "gpt-oss:120b-cloud": { remote_host: "https://ollama.com:443", remote_model: "gpt-oss:120b", model_info: { "general.architecture": "gptoss", "gptoss.context_length": 131_072 } },
+            // Weights trained under the default are served at their own length, not above it.
+            "tiny:latest": { model_info: { "general.architecture": "bert", "bert.context_length": 2_048 } },
+        },
+    );
+    expect(windows["gpt-oss:120b-cloud"]).toEqual({ contextWindow: 131_072, contextWindowSource: "reported", contextWindowMax: 131_072, servedBy: "ollama" });
+    expect(windows["quiet:latest"]).toEqual({ servedBy: "ollama" });
+    expect(windows["tiny:latest"]?.contextWindow).toBe(2_048);
+});
+
+test("LM Studio's loaded instance carries its window, and a model not loaded yet its default, capped at what it takes", async () => {
+    const windows = await nativeCatalog([{ id: "google/gemma-4-26b-a4b" }, { id: "deepseek-r1" }, { id: "small-one" }], {
         "/api/v1/models": {
             models: [
                 {
                     type: "llm",
                     key: "google/gemma-4-26b-a4b",
+                    max_context_length: 131_072,
                     loaded_instances: [{ id: "google/gemma-4-26b-a4b", config: { context_length: 32_768 } }],
                 },
-                { type: "llm", key: "deepseek-r1", loaded_instances: [] },
+                { type: "llm", key: "deepseek-r1", max_context_length: 65_536, loaded_instances: [] },
+                { type: "llm", key: "small-one", max_context_length: 2_048, loaded_instances: [] },
             ],
         },
     });
-    const windows = Object.fromEntries(catalog.models.map((model) => [model.id, model.contextWindow]));
-    expect(windows).toEqual({ "google/gemma-4-26b-a4b": 32_768, "deepseek-r1": undefined });
+    expect(windows).toEqual({
+        "google/gemma-4-26b-a4b": { contextWindow: 32_768, contextWindowSource: "reported", contextWindowMax: 131_072, servedBy: "lmstudio" },
+        "deepseek-r1": { contextWindow: 4_096, contextWindowSource: "assumed", contextWindowMax: 65_536, servedBy: "lmstudio" },
+        "small-one": { contextWindow: 2_048, contextWindowSource: "assumed", contextWindowMax: 2_048, servedBy: "lmstudio" },
+    });
+});
+
+// The refusal has already said the two numbers; this is the part that says what to press or set, and it has to say an
+// assumed window is one, since the owner never typed 4,096 anywhere.
+test("a refusal on an assumed window names the fixes for the server that serves it", () => {
+    const ollama = servedWindowFix({ id: "qwen3:32b", label: "qwen3:32b", contextWindow: 4_096, contextWindowSource: "assumed", servedBy: "ollama" });
+    expect(ollama).toContain("has not loaded qwen3:32b yet");
+    // An owner whose GPU would have been given more is told how to have the real window read.
+    expect(ollama).toContain("ollama run qwen3:32b");
+    expect(ollama).toContain("OLLAMA_CONTEXT_LENGTH");
+    expect(ollama).toContain("Sandbox ▸ Models ▸ Local models");
+    const lmStudio = servedWindowFix({ id: "deepseek-r1", label: "deepseek-r1", contextWindow: 4_096, contextWindowSource: "assumed", servedBy: "lmstudio" });
+    expect(lmStudio).toContain("Context Length slider");
+    expect(lmStudio).not.toContain("OLLAMA_CONTEXT_LENGTH");
+    // A window the server reported is not called an assumption, and still names the same fixes.
+    const loaded = servedWindowFix({ id: "qwen3:32b", label: "qwen3:32b", contextWindow: 8_192, contextWindowSource: "reported", servedBy: "ollama" });
+    expect(loaded).not.toContain("assumed");
+    expect(loaded).toContain("OLLAMA_CONTEXT_LENGTH");
+    // Any other server keeps the general advice.
+    expect(servedWindowFix({ id: "qwen", label: "qwen", contextWindow: 8_192, contextWindowSource: "reported" })).toBeUndefined();
 });
 
 test("a /props answer in a shape we don't know leaves the window unknown rather than mangled", async () => {
@@ -125,7 +224,13 @@ test("a server whose chat template cannot call tools marks its model as helper-o
         chat_template_caps: { supports_tools: false, supports_tool_calls: false, supports_system_role: true },
     });
     expect(catalog.models).toEqual([
-        { id: "/cache/gemma-3-4b-it-Q4_K_M.gguf", label: "gemma-3-4b-it-Q4_K_M", contextWindow: 32_768, helperOnly: "no-tool-calls" },
+        {
+            id: "/cache/gemma-3-4b-it-Q4_K_M.gguf",
+            label: "gemma-3-4b-it-Q4_K_M",
+            contextWindow: 32_768,
+            contextWindowSource: "reported",
+            helperOnly: "no-tool-calls",
+        },
     ]);
 });
 
@@ -134,7 +239,7 @@ test("a server that says it can call tools, or says nothing about it, leaves the
     const able = await catalogOf([{ id: "qwen" }], { chat_template_caps: { supports_tools: true, supports_tool_calls: true } });
     expect(able.models[0]).toEqual({ id: "qwen", label: "qwen" });
     const silent = await catalogOf([{ id: "qwen" }], { default_generation_settings: { n_ctx: 8_192 } });
-    expect(silent.models[0]).toEqual({ id: "qwen", label: "qwen", contextWindow: 8_192 });
+    expect(silent.models[0]).toEqual({ id: "qwen", label: "qwen", contextWindow: 8_192, contextWindowSource: "reported" });
     const noProps = await catalogOf([{ id: "qwen" }]);
     expect(noProps.models[0]).toEqual({ id: "qwen", label: "qwen" });
 });
@@ -142,7 +247,7 @@ test("a server that says it can call tools, or says nothing about it, leaves the
 // Each fact is read on its own, so one in a shape we don't know does not take the other with it.
 test("caps in a shape we don't know leave the window standing, and the model usable", async () => {
     const catalog = await catalogOf([{ id: "qwen" }], { default_generation_settings: { n_ctx: 16_384 }, chat_template_caps: "yes" });
-    expect(catalog.models[0]).toEqual({ id: "qwen", label: "qwen", contextWindow: 16_384 });
+    expect(catalog.models[0]).toEqual({ id: "qwen", label: "qwen", contextWindow: 16_384, contextWindowSource: "reported" });
 });
 
 // The instant rung is sold as too small for a turn, so it is enforced like one that cannot call tools, whichever card

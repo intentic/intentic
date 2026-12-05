@@ -5,13 +5,16 @@ import { reactive, type Ref } from "vue";
 import { type StandIn, standInOf } from "../../../models/capabilities/fieldStandIn";
 import type { FormValues, StoredSecrets } from "../../../models/capabilities/form";
 import { signsInToMcp, useMcpAuth } from "../../../models/capabilities/signIn/mcpSignIn";
+import { type HarnessField, harnessFieldOf } from "../../../models/harness/harnessProfile";
 import { readsWithConnection } from "./gitConnection";
 
 // WHICH ROW STANDS IN FOR A FIELD'S BOX on the capability form (FieldStandIn.vue), and everything that row is handed: the
 // GitHub or GitLab card a private repository is read with, a key or a sign-in the field declares (fieldStandIn.ts), or
-// an MCP server's own OAuth sign-in, which only the address typed so far can tell (mcpSignIn.ts). Undefined: a plain box.
+// an MCP server's own OAuth sign-in, which only the address typed so far can tell (mcpSignIn.ts), or the harness profile
+// an endpoint's or a local model's turns run on, picked rather than spelled (models/harness/harnessProfile.ts). Undefined:
+// a plain box.
 
-export type FormStandIn = StandIn | `gitConnection` | `mcpSignIn`;
+export type FormStandIn = StandIn | `gitConnection` | `mcpSignIn` | HarnessField;
 
 export interface StandInContext {
     readonly selected: Ref<CapabilityCatalogEntry | undefined>;
@@ -28,6 +31,10 @@ export const useFieldStandIns = ({ selected, editing, values, kept, alarm }: Sta
     const kindOf = (tile: CapabilityCatalogEntry, field: CapabilityField): FormStandIn | undefined => {
         if (readsWithConnection(tile, field)) {
             return `gitConnection`;
+        }
+        const harness = harnessFieldOf(tile.kind, field.key);
+        if (harness !== undefined) {
+            return harness;
         }
         return standInOf(tile, field, values) ?? (signsInToMcp(tile, field, mcpAuth, editing.value) ? `mcpSignIn` : undefined);
     };

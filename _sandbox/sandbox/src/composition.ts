@@ -15,7 +15,7 @@ import { PROVIDER_MODULES, RUNTIME_ADAPTERS } from "./runtimes/runtime-table.js"
 import { createAcpConnections } from "./runtimes/acp/acp-connection.js";
 import { createPiAgent } from "./runtimes/pi/pi-agent.js";
 import { piSpawner } from "./runtimes/pi/pi-rpc.js";
-import { probePiAgent } from "./runtimes/pi/pi-probe.js";
+import { createPiVersionProbe, probePiAgent } from "./runtimes/pi/pi-probe.js";
 import { activityLogDocument, type ActivityStore, fileActivityStore } from "./activity/activity-store.js";
 import { type AuditService, auditServiceOf } from "./audit/audit-service.js";
 import { cliProxyAuthDir, cliProxyConfigPath, cliProxyManagementKey, cliProxyManagementUrl, createCliProxyClient, openCodeGeminiReach } from "./agent/providers/translator.js";
@@ -205,6 +205,8 @@ export interface Services
     // Agent capability probes, owned by their runtimes and passed to capabilities/ through these ports.
     readonly probeAcpAgent: typeof probeAcpAgent;
     readonly probePiAgent: typeof probePiAgent;
+    // The version of the Pi an endpoint turn would run, given what is installed; undefined for none or one too old (pi-probe.ts).
+    readonly piVersion: ReturnType<typeof createPiVersionProbe>;
     // Every live turn's MCP mounts, reached at /mcp/<name> with the turn's own bearer.
     readonly turnMounts: TurnMounts;
     // This sandbox's identity for the Connections card; undefined means /info returns {} (loopback/test).
@@ -500,6 +502,7 @@ const createDaemonMembers = (
         desktopServers: desktopServersOf,
         probeAcpAgent,
         probePiAgent,
+        piVersion: createPiVersionProbe(),
         turnMounts: createTurnMounts({ baseUrl: () => `http://127.0.0.1:${config.sandbox.port}${TURN_MOUNT_BASE}` }),
         info: sandboxInfoOf(config),
         presentation: presentation.mirror,

@@ -1819,6 +1819,20 @@
             "tooBig": "{fileName} jest o wiele za duży, żeby być konfiguracją FortiClient: to chyba nie ten plik.",
             "youllNeedToEnter": "Trzeba będzie wpisać: {needs}"
         },
+        "endpointToolCalls": {
+            "title": "Wywołania narzędzi",
+            "info": "Każdy model dostaje raz, w tle, jedno zapytanie z jednym prostym narzędziem. Model, który nie wywoła go poprawnie, prowadzi czaty w trybie Lean: krótkie instrukcje i tylko podstawowe narzędzia.",
+            "verified": "Wywołuje narzędzia",
+            "failed": "Nie wywołuje narzędzi, działa jako Lean",
+            "testing": "Testowanie…",
+            "queued": "Czeka na poprzedni test",
+            "untested": "Jeszcze nie testowany",
+            "helper": "Tylko szybkie zadania",
+            "unreachable": "Ostatnia próba nic nie osiągnęła: {reason}",
+            "test": "Testuj",
+            "testAgain": "Testuj ponownie",
+            "showAll": "Pokaż wszystkie ({count})"
+        },
         "gitRefField": {
             "addRepositoryAboveVersions": "Dodaj repozytorium powyżej, a wersje, które oferuje, pojawią się tutaj.",
             "full40CharacterCommit": "Pełny, 40-znakowy sha commita",
@@ -2678,6 +2692,10 @@
                         "hint": "Puste też jest w porządku: większość serwerów hostowanych samodzielnie nie ma uwierzytelniania.",
                         "label": "Klucz API"
                     },
+                    "harness": {
+                        "hint": "Na jakim profilu harnessu działają jego tury, jako JSON: profile (strong, standard albo lean) dla każdego modelu, a models z dokładnym id modelu jako kluczem dla pojedynczych. Puste zostawia to sandboxowi: Lekki dla serwera na Twoim komputerze albo w Twojej sieci, w przeciwnym razie Standardowy.",
+                        "label": "Działa jako"
+                    },
                     "baseUrl": {
                         "label": "Bazowy URL API"
                     },
@@ -2719,6 +2737,15 @@
                     "contextTokens": {
                         "hint": "Od 2048 do 1 048 576, około 1 GB RAM na każde 16k.",
                         "label": "Okno w tokenach"
+                    },
+                    "profile": {
+                        "hint": "Puste uruchamia go jako Lekki, jak każdy model na CPU tego sandboxa: krótkie instrukcje i tylko podstawowe narzędzia.",
+                        "label": "Działa jako",
+                        "options": {
+                            "strong": "Pełny",
+                            "standard": "Standardowy",
+                            "lean": "Lekki"
+                        }
                     },
                     "model": {
                         "hint": "Pobiera się raz do workspace’u, a potem działa z tego sandboxa.",
@@ -3751,6 +3778,21 @@
             "contextTrimOmitted": "Wysłano odchudzone dla okna {window}, bez: {omitted}",
             "contextTrimBase": "; skrócono podstawowy prompt",
             "contextTrimKept": "; reguły przestrzeni roboczej zachowane.",
+            "harness": {
+                "lean": "Działało jako Lekki: krótkie instrukcje, tylko podstawowe narzędzia",
+                "leanWindow": "Działało jako Lekki dla okna {window}: krótkie instrukcje, tylko podstawowe narzędzia",
+                "standard": "Działało jako Standardowy: krótsze instrukcje",
+                "standardWindow": "Działało jako Standardowy dla okna {window}: krótsze instrukcje",
+                "notSent": "Nie wysłano: {omitted}.",
+                "base": "Podstawowy prompt zastąpiony krótkim.",
+                "kept": "Reguły przestrzeni roboczej zachowane.",
+                "pieces": {
+                    "orchestration": "Bez podagentów i trybu planowania.",
+                    "reach": "Tylko przeglądarki i konta, które wymienia jego rola.",
+                    "tools": "Narzędzia: pliki, powłoka i pytania; reszta przez polecenia powłoki.",
+                    "toolSearch": "Bez wyszukiwania narzędzi: każde narzędzie jest dostępne od początku."
+                }
+            },
             "installingOwn": "Instalacja pakietów we własnej kopii tej rozmowy.",
             "installingOwnIn": "Instalacja pakietów w {where} we własnej kopii tej rozmowy.",
             "installingMain": "Instalacja pakietów w głównym drzewie.",
@@ -5599,7 +5641,8 @@
                     "intoParent": "W szkicu asystenta nadrzędnego",
                     "intoParentClash": "Kolizja z asystentem nadrzędnym"
                 }
-            }
+            },
+            "ranAs": "Działało jako {profile}"
         },
         "noticeStrip": {
             "details": "Szczegóły"
@@ -6014,6 +6057,17 @@
             "adding": "Dodawanie {server} jako punktu końcowego modelu",
             "couldntAdd": "Nie udało się dodać {server}.",
             "noneFound": "Do GPU uruchom Ollamę albo LM Studio na komputerze, na którym działa ten sandbox, a pojawi się tutaj. Na Linuksie uruchom Ollamę z OLLAMA_HOST=0.0.0.0; w LM Studio włącz serwowanie w sieci lokalnej."
+        },
+        "largerWindow": {
+            "why": "{count} model ma tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej. | {count} modele mają tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej. | {count} modeli ma tu okno za małe na turę agenta: Ollama daje modelowi 4k, jeśli nie ustawiono inaczej.",
+            "copyHint": "Wybierz większe okno, a powstanie kopia modelu z takim oknem. Kopia korzysta z tych samych wag, więc nic się nie pobiera, ale w trakcie pracy zajmuje więcej pamięci.",
+            "window": "okno {size}",
+            "copyWith": "Kopia z oknem",
+            "make": "Utwórz kopię {model} z oknem {size}",
+            "making": "Tworzenie kopii {model} z oknem {size}",
+            "couldntMake": "Nie udało się utworzyć kopii {model} z oknem {size}.",
+            "copies": "Utworzono: {copies}. Wybierz ją na liście modeli czatu. | Utworzono: {copies}. Wybierz jedną z nich na liście modeli czatu. | Utworzono: {copies}. Wybierz jedną z nich na liście modeli czatu.",
+            "showAll": "Pokaż wszystkie ({count})"
         },
         "apiKey": {
             "offer": "Użyj zamiast tego klucza API {vendor}",
@@ -8382,6 +8436,31 @@
             "wholeWorkspace": "Cała przestrzeń robocza",
             "wholeWorkspaceChatNo": "Cała przestrzeń robocza, tak jak widzi ją czat bez roli.",
             "workspaceNoNestedRepositories": "Ta przestrzeń robocza nie ma zagnieżdżonych repozytoriów, więc repozytorium przestrzeni roboczej jest wszystkim, co sesja i tak niesie."
+        },
+        "harnessProfile": {
+            "runsAs": "Działa jako",
+            "choices": {
+                "auto": "Auto",
+                "strong": "Pełny",
+                "standard": "Standardowy",
+                "lean": "Lekki"
+            },
+            "what": {
+                "strong": "Cały harness: długie instrukcje, każde narzędzie, podagenci i przeglądarki. Dla czołowych modeli.",
+                "standard": "Krótsze instrukcje i bez wyszukiwania narzędzi; wszystkie narzędzia i podagenci zostają. Dla hostowanych modeli otwartych.",
+                "lean": "Pomija podagentów, przeglądarki, większość narzędzi i długie instrukcje: małe modele lepiej trzymają się krótkich instrukcji i kilku narzędzi."
+            },
+            "auto": {
+                "local": "Auto uruchamia go jako Lekki, jak każdy model na Twoim własnym sprzęcie: krótkie instrukcje i tylko podstawowe narzędzia, których małe modele lepiej się trzymają.",
+                "endpoint": "Auto uruchamia go jako Standardowy, a jako Lekki model z oknem poniżej {window} albo taki, który nie przejdzie testu wywołania narzędzia.",
+                "role": "Auto zostawia to modelowi: wyborowi na karcie jego endpointu albo modelu lokalnego, a bez niego temu, co ustali sandbox."
+            },
+            "perModel": "Dla poszczególnych modeli",
+            "asEndpoint": "Jak endpoint",
+            "asEndpointHint": "Tak jak endpoint powyżej.",
+            "modelAria": "Działa jako, dla {model}",
+            "notListed": "teraz nie na liście",
+            "showAll": "Pokaż wszystkie ({count})"
         },
         "roleKitFields": {
             "builtInPromptRole": "Wbudowany prompt, tylko dla tej roli.",

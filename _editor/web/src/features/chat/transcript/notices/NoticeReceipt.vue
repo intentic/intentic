@@ -7,6 +7,7 @@ import { useAudience } from "../../../../app/useAudience";
 import type { ChatIncident } from "../../../../models/conversations/transcript/chatIncidents";
 import type { TurnReceipt } from "../../../../models/conversations/transcript/noticeLayout";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
+import { choiceName } from "../../../../models/harness/harnessProfile";
 import { noticePartsOf } from "./noticeParts";
 import NoticeRow from "./NoticeRow.vue";
 
@@ -81,6 +82,9 @@ const land = computed(() => {
     return row === undefined || words === undefined ? undefined : { words, tone: noticePartsOf(row, audience.value).tone };
 });
 
+// Which harness the turn ran on, where it was not the full one: a quiet word on the line, its account in the list.
+const ranAs = computed(() => (props.receipt.profile === undefined ? undefined : t(`chat.noticeReceipt.ranAs`, { profile: choiceName(props.receipt.profile) })));
+
 const count = computed(() => props.receipt.rows.length);
 const mark = computed(() => (props.receipt.problems > 0 ? `danger` : props.receipt.warnings > 0 ? `warning` : undefined));
 const marked = computed(() => {
@@ -103,6 +107,11 @@ const listId = useId();
             <template v-if="land">
                 <span v-if="ending" aria-hidden="true">·</span>
                 <span class="min-w-0 truncate font-medium" :class="toneInk(land.tone)" data-notice-receipt-land>{{ land.words }}</span>
+            </template>
+            <template v-if="ranAs">
+                <span v-if="ending || land" aria-hidden="true">·</span>
+                <!-- Two short words in every language: kept whole, so a narrow chat cuts the land's line before it. -->
+                <span class="shrink-0" data-notice-receipt-profile>{{ ranAs }}</span>
             </template>
             <span class="min-w-1 flex-1" />
             <button

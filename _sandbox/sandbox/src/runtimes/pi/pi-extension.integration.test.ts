@@ -26,6 +26,7 @@ type Handler = (event: object, ctx: object) => Promise<object | undefined> | obj
 interface FakePi {
     readonly registerTool: (tool: Registered) => void;
     readonly on: (event: string, handler: Handler) => void;
+    readonly getActiveTools: () => readonly string[];
     registerMcpServer?: (name: string, config: object) => void;
 }
 
@@ -42,8 +43,9 @@ afterEach(() => {
     Reflect.deleteProperty(process.env, PI_TURN_ENV);
 });
 
-// Loads a fresh copy of the extension against a fake Pi; `mcp` is false for a Pi with no registerMcpServer.
-const load = async (mcp: boolean) => {
+// Loads a fresh copy of the extension against a fake Pi; `mcp` is false for a Pi with no registerMcpServer, `active` the
+// tools Pi declares to the model.
+const load = async (mcp: boolean, active: readonly string[] = []) => {
     const file = join(dir, `extension-${String(Math.random()).slice(2)}.mjs`);
     writeFileSync(file, PI_EXTENSION_SOURCE);
     // SAFETY: the module's default export is the extension factory the source text declares.
@@ -58,6 +60,7 @@ const load = async (mcp: boolean) => {
         on: (event, handler) => {
             handlers.set(event, handler);
         },
+        getActiveTools: () => active,
     };
     if (mcp) {
         pi.registerMcpServer = (name, config) => {
@@ -68,12 +71,12 @@ const load = async (mcp: boolean) => {
     return { tools, servers, handlers };
 };
 
-// A turn file naming a live hook socket with these endpoints, as pi-rpc.ts writes it.
-const withSocket = async (endpoints: Record<string, HookEndpoint>): Promise<HookSocket> => {
+// A turn file naming a live hook socket with these endpoints, as pi-rpc.ts writes it, with the rest of the file's fields.
+const withSocket = async (endpoints: Record<string, HookEndpoint>, fields: object = {}): Promise<HookSocket> => {
     const socket = createHookSocket(join(dir, "hooks.sock"), endpoints);
     await socket.listen();
     const file = join(dir, "turn.json");
-    writeFileSync(file, JSON.stringify({ mcp: [], hooks: join(dir, "hooks.sock") }));
+    writeFileSync(file, JSON.stringify({ mcp: [], hooks: join(dir, "hooks.sock"), ...fields }));
     process.env[PI_TURN_ENV] = file;
     return socket;
 };
@@ -163,4 +166,52 @@ test("a Pi with no built-in MCP still gets the ask tool", async () => {
     const { tools, servers } = await load(false);
     expect(tools.map((tool) => tool.name)).toEqual([PI_ASK_TOOL]);
     expect(servers).toEqual([]);
+});
+
+// The weak-model repairs (pi-output.ts) ride Pi's hooks on a turn whose profile asks for them, each one counted on the
+// turn's socket, and none does otherwise, so a first-party turn's messages reach Pi as the model wrote them.
+test("a lean turn's repairs run on Pi's own hooks and are counted on the socket; a turn left to the loop gets none", async () => {
+    const counted: unknown[] = [];
+    const socket = await withSocket(
+        {
+            "/ready": { answer: () => ({}), unreadable: {} },
+            "/repair": {
+                answer: (payload) => {
+                    counted.push(payload);
+                    return {};
+                },
+                unreadable: {},
+            },
+        },
+        { outputRepair: "full" },
+    );
+    try {
+        const { handlers } = await load(false, ["read", "bash", "ask_user"]);
+        // A misspelt call goes back to Pi under the tool's real name, which is the one Pi runs.
+        const call = { type: "toolCall", id: "c1", name: "Bash", arguments: { command: "ls" } };
+        const misspelt = { role: "assistant", content: [call], stopReason: "toolUse" };
+        expect(await handlers.get("message_end")?.({ message: misspelt }, {})).toEqual({ message: { ...misspelt, content: [{ ...call, name: "bash" }] } });
+        // An answer as it should be is left as it came.
+        expect(await handlers.get("message_end")?.({ message: { role: "assistant", content: [{ type: "text", text: "8123" }], stopReason: "stop" } }, {})).toBeUndefined();
+        // An empty reply after the tools ran is taken out and nudged, which asks Pi for one more request.
+        const empty = { role: "assistant", content: [], stopReason: "stop" };
+        await handlers.get("message_end")?.({ message: empty }, {});
+        expect(await handlers.get("turn_end")?.({ message: empty, outcome: "completed", entries: [], messageEntryId: "m1", toolResults: [], toolResultEntryIds: [] }, {})).toEqual({
+            entries: [
+                { type: "context_edit", targetId: "m1", replacement: null },
+                { type: "custom_message", customType: "intentic-nudge", content: "Answer the person now, or call the next tool.", display: false },
+            ],
+            continue: true,
+        });
+        expect(counted).toEqual([{ kind: "toolNameFixed" }, { kind: "emptyNudged" }]);
+    } finally {
+        await socket.close();
+    }
+
+    const file = join(dir, "turn.json");
+    writeFileSync(file, JSON.stringify({ mcp: [], outputRepair: "loop" }));
+    process.env[PI_TURN_ENV] = file;
+    Reflect.deleteProperty(globalThis, "__intenticPiTurn");
+    const loop = await load(false, ["read"]);
+    expect(["message_end", "turn_end", "message_update"].filter((event) => loop.handlers.has(event))).toEqual([]);
 });

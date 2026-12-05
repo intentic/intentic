@@ -2,6 +2,10 @@
 // Load before discovery, reject project trust, and fail closed on hook-socket errors for every tool call and result, including MCP.
 // Hooks enforce policy/input rewrites and mask/seal results; /ready must arrive before any prompt starts.
 // Read PI_TURN_ENV's per-turn file once and unlink it so MCP bearers remain on disk only until loading finishes.
+// On a turn whose profile asks for it, pi-output.ts repairs what the model writes and guards its loops, the one place that happens.
+
+import type { HarnessProfileSettings } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { PI_OUTPUT_SOURCE } from "./pi-output.js";
 
 // Names the per-turn file to the extension.
 export const PI_TURN_ENV = "INTENTIC_PI_TURN";
@@ -11,6 +15,8 @@ export interface PiTurnFile {
     readonly mcp: readonly { readonly name: string; readonly url: string; readonly token?: string; readonly timeoutMs?: number }[];
     // The turn's hook socket (pi-hooks.ts); absent, every call is refused, since none can be asked about.
     readonly hooks?: string;
+    // How much the model's output is repaired (pi-output.ts), its harness profile's `outputRepair`; absent leaves it to Pi.
+    readonly outputRepair?: HarnessProfileSettings["outputRepair"];
 }
 
 // The tool's name, as the model calls it.
@@ -83,6 +89,8 @@ export const PI_EXTENSION_SOURCE = [
     ``,
     `const reasonOf = (error) => String(error && error.message ? error.message : error);`,
     ``,
+    PI_OUTPUT_SOURCE,
+    ``,
     `const UNCHECKED = (error) =>`,
     `    "The sandbox could not check this call against your owner's rules (" + reasonOf(error) + "), so it did not run. " +`,
     `    "Do not retry it: carry on with what you can do without it, and say plainly what you left undone.";`,
@@ -143,6 +151,7 @@ export const PI_EXTENSION_SOURCE = [
     `    // First, so no tool runs on a Pi whose calls nobody checks; said to the daemon only once it is in place.`,
     `    if (typeof pi.on === "function") {`,
     `        guard(pi);`,
+    `        mendOutput(pi);`,
     `        ask("/ready", {}).catch(`,
     `            // allow(silent-catch): a Pi that cannot say it is ready gets no prompt from the daemon, which is the answer`,
     `            () => {},`,

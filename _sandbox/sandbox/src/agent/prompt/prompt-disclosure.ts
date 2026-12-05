@@ -45,7 +45,7 @@ export interface DisclosureInput {
     readonly at: number;
 }
 
-// The owner's text under `custom`, or the small-window paragraph (context-trim.ts), stands in the base's place.
+// The owner's text under `custom`, or the lean prompt (context-trim.ts: a small window, a lean profile), stands in the base's place.
 const baseReplaced = (request: PromptRequest, mode: SystemPromptMode): boolean => mode === "custom" || request.spec.contextTrim?.base === true;
 
 // The Claude Code loop composes its guidance outside the append (harnessGuidance); unheaded append text is also ours.
@@ -54,7 +54,7 @@ const guidanceOf = ({ capabilities, request }: DisclosureInput, leading: string,
         ? ""
         : [
               ...(capabilities.runtime === "claude-code"
-                  ? harnessGuidance({ ...promptInputOf(request, terminalMounted(tmuxRunEnabled())), append: undefined })
+                  ? harnessGuidance({ ...promptInputOf(request, terminalMounted(tmuxRunEnabled(), request.spec.harnessProfile)), append: undefined })
                   : []),
               ...(leading === "" ? [] : [leading]),
           ].join("\n\n");

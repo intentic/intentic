@@ -164,3 +164,15 @@ test("the extension's word that its hooks are in place settles `ready`", async (
     await Promise.resolve();
     expect(ready).toBe(true);
 });
+
+test("each intervention the output repair posts is tallied, and a prompt's frame takes the tally", async () => {
+    const hooks = createPiHooks(request(), { tmux: false, sealedAtDoor: new Set() });
+    const repair = hooks.endpoints["/repair"];
+    expect(hooks.repairs()).toBeUndefined();
+    for (const kind of ["toolNameFixed", "toolNameFixed", "emptyNudged", "not-a-kind"]) {
+        expect(await repair?.answer({ kind })).toEqual({});
+    }
+    expect(await repair?.answer(42)).toEqual({});
+    expect(hooks.repairs()).toEqual({ toolNameFixed: 2, emptyNudged: 1 });
+    expect(hooks.repairs()).toBeUndefined();
+});

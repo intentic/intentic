@@ -1,10 +1,16 @@
-import { open, readdir, readFile, readlink } from "node:fs/promises";
+import { open, readdir, readFile, readlink, statfs } from "node:fs/promises";
 import { type ExecResult, runProcess } from "../sync/exec.js";
 
 /* THE SEAM between the fleet's decisions and the computer: every program it runs and every file it reads goes through
    one of these, so discovery, the keeper, the janitor and the slot holder are each tested against a fake computer
    (ci-fleet-testing.ts) rather than a real systemd. What a module writes and removes it does with node:fs on paths a test
    points at a temp folder, so those stay real. */
+
+// How much room a filesystem has, as `df` reads it: free to an unprivileged writer, and its whole size.
+export interface DiskSpace {
+    readonly freeBytes: number;
+    readonly totalBytes: number;
+}
 
 export interface FleetSys {
     readonly run: (command: string, args: readonly string[], options?: { readonly timeoutMs?: number; readonly cwd?: string }) => Promise<ExecResult>;
@@ -16,6 +22,8 @@ export interface FleetSys {
     readonly list: (path: string) => Promise<string[] | undefined>;
     // A symlink's target, or undefined when the path is not a link.
     readonly readLink: (path: string) => Promise<string | undefined>;
+    // The filesystem a path is on, by statfs, or undefined when it cannot be read (a drive WSL did not mount).
+    readonly diskSpace: (path: string) => Promise<DiskSpace | undefined>;
     readonly now: () => number;
 }
 
@@ -44,6 +52,11 @@ export const machineSys: FleetSys = {
         }),
     list: async (path) => await orUndefined(() => readdir(path)),
     readLink: async (path) => await orUndefined(() => readlink(path)),
+    diskSpace: async (path) =>
+        await orUndefined(async () => {
+            const fs = await statfs(path);
+            return { freeBytes: fs.bavail * fs.bsize, totalBytes: fs.blocks * fs.bsize };
+        }),
     now: () => Date.now(),
 };
 

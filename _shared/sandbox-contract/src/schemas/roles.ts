@@ -6,6 +6,7 @@ import { type ModelPin, ModelPinSchema } from "./agent.js";
 import { entryId } from "./internal.js";
 import { SkillDraftSchema, SkillNameSchema, SYSTEM_PROMPT_MAX, SystemPromptModeSchema } from "./settings.js";
 import { ceilingWords, ExtensionIdSchema, intersectCeilings, type ToolCeiling } from "./tool-ceiling.js";
+import { HarnessProfileSchema } from "../models/harness/harness-profile.js";
 // THE SHELVES A TURN HOLDS, fully resolved: no card carries them any more. A card's limits are an access profile that
 // lists it (schemas/access-profiles.ts `roles`), held like every other limit in the principal chain, so a turn's shelves
 // are the full toolbox under the ceiling of everything it acts for, its role's profile included (roles.ts
@@ -222,6 +223,12 @@ export const RoleSchema = z.object({
     // `PROMPT.md` in the card's kit folder, not here; "custom" with no file yet still falls back to the sandbox's own
     // prompt.
     systemPromptMode: SystemPromptModeSchema.optional(),
+    // Wins over what the sandbox works out from the model and over the endpoint card's own override
+    // (models/harness/harness-profile.ts): a card for a job a local model does well can run it lean on any model, and one that
+    // needs its accounts and subagents can keep the whole harness on a local one.
+    harnessProfile: HarnessProfileSchema.optional().describe(
+        "The harness profile a conversation wearing it runs on, whatever model serves it. Absent leaves it to the model's endpoint card and the sandbox.",
+    ),
 });
 export type Role = z.infer<typeof RoleSchema>;
 // Ladder filtered to connected providers, deduplicated. Empty (absent, or every provider disconnected) means the card

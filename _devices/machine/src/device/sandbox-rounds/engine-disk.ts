@@ -23,7 +23,11 @@ import { runIcRead } from "../tools/ic-serve/ic-read.js";
      is. Docker takes minutes to size every volume (more than ten on rog), so the line names the last measurement ic kept
      (`--kept`) and a fresh one is made in the background; when the line had none young enough, the fresh one is said
      when it lands. Back to ok is said once, and the next crossing is told again: a disk that hovers is said once per
-     stretch, not every minute, as the sandboxes' own disk watch does. */
+     stretch, not every minute, as the sandboxes' own disk watch does.
+   (2026-12-05) Docker Desktop's disk too, and the Windows drive under either: until then ic answered `notOurs` on a PC
+   whose sandboxes run on Docker Desktop, and omen's C: went from 30 GB free to none while this logged "not watched"
+   every ten minutes. ic's level is now the worse of the disk's and the drive's, since the drive is shared with every
+   other distro and program on it. */
 
 const FIRST_MS = 2 * 60_000;
 const EVERY_MS = 60_000;
@@ -64,6 +68,8 @@ const worse = (a: DiskLevel, b: DiskLevel): DiskLevel => (rank(a) >= rank(b) ? a
 // What `ic engine disk --json` answers. `state` is ic's word (measured, notOurs, stopped, unreadable), read as a string so
 // a new one is still said.
 const DiskAnswerSchema = z.object({
+    // Whose disk: "intentic" or "dockerDesktop" (since 2026-12-05 ic reads Docker Desktop's too); absent from an older ic.
+    engine: z.string().optional(),
     state: z.string(),
     reason: z.string().optional(),
     level: z.enum(LEVELS).optional(),
@@ -112,11 +118,20 @@ const spaceOf = (answer: DiskAnswer | undefined): Space | undefined =>
 const leftText = (available: number, total: number): string =>
     `${sizeLabel(available)} of ${sizeLabel(total)} left to write (${Math.floor((available * 100) / Math.max(total, 1))}%)`;
 
+// Whose disk, as the owner reads it.
+const diskName = (answer: DiskAnswer | undefined): string => (answer?.engine === "dockerDesktop" ? "Docker Desktop's disk" : "the engine's disk");
+
+// The drive's own share when ic gave its size: the drive is shared with every other distro and program on it, and ic's
+// level is the worse of the drive's and the disk's. Pure.
+const driveShare = (free: number, total: number | undefined): string =>
+    total === undefined || total <= 0 ? "" : ` of ${sizeLabel(total)} (${Math.floor((free * 100) / total)}%)`;
+
 const spaceText = (read: Space, answer: DiskAnswer | undefined): string => {
     const host = answer?.host;
     if (answer?.limitedBy === "drive" && host?.drive !== undefined) {
         const drive = host.drive.endsWith("\\") ? host.drive : `${host.drive}\\`;
-        return `Windows drive ${drive} has ${sizeLabel(host.freeBytes ?? read.availableBytes)} free under the engine's disk (${sizeLabel(host.backingBytes ?? read.totalBytes)})`;
+        const free = host.freeBytes ?? read.availableBytes;
+        return `Windows drive ${drive} has ${sizeLabel(free)} free${driveShare(free, host.totalBytes)} under ${diskName(answer)} (${sizeLabel(host.backingBytes ?? read.totalBytes)})`;
     }
     return leftText(read.availableBytes, read.totalBytes);
 };
@@ -312,8 +327,12 @@ const compactableBytes = (answer: DiskAnswer | undefined): number | undefined =>
     return backingBytes - (diskTotalBytes - diskAvailableBytes);
 };
 
-const compactLine = (bytes: number): string =>
-    `engine disk: ic engine compact could give back about ${sizeLabel(bytes)} from the engine's VHDX (one UAC prompt; sandboxes on the engine stop for a few minutes).`;
+// `ic engine compact` compacts the intentic engine's VHDX alone; Docker Desktop's is compacted by an elevated
+// Optimize-VHD, which wsl-maintenance.ps1's scheduled task runs in its quiet hours where it is installed.
+const compactLine = (bytes: number, answer: DiskAnswer | undefined): string =>
+    answer?.engine === "dockerDesktop"
+        ? `engine disk: Docker Desktop's VHDX holds about ${sizeLabel(bytes)} more on the drive than it uses; only an elevated compaction gives it back (wsl-maintenance.ps1's quiet-hours pass, or Optimize-VHD -Mode Full on docker_data.vhdx with Docker Desktop quit).`
+        : `engine disk: ic engine compact could give back about ${sizeLabel(bytes)} from the engine's VHDX (one UAC prompt; sandboxes on the engine stop for a few minutes).`;
 
 const BROKEN_ENGINE_DISK = /(?:EIO|failed 5|getpwnam\(root\) failed 5|I\/O error|E_FAIL|can't open blockdev)/i;
 
@@ -346,7 +365,7 @@ const tellCompact = (state: DiskWatchState, deps: DiskWatchDeps, read: Space, an
         return;
     }
     state.compactTold = true;
-    deps.log(compactLine(reclaimable));
+    deps.log(compactLine(reclaimable, answer));
 };
 
 // A level short of ok: cleared and told as due, in one ic run.

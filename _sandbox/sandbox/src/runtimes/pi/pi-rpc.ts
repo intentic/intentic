@@ -1,10 +1,11 @@
 import type { ChildProcessByStdio } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { whenAborted } from "@intentic/base/async";
+import { PI_MCP_SINCE } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { AcpAgentConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { AgentTool } from "../../agent/tools/agent-tools.js";
 import type { NamespaceEntryReference } from "../../workload/namespace-entry.js";
@@ -17,6 +18,7 @@ import { stopTree } from "../../workload/process-group.js";
 import { DAEMON_OWNER, workloadStamp } from "../../seams/workload-stamp.js";
 import { jsonLines, outputTail } from "../stdio/child-output.js";
 import { createHookSocket, type HookEndpoint } from "../daemon-tools/hook-socket.js";
+import type { PiAgentDir } from "./pi-endpoint.js";
 import { PI_EXTENSION_SOURCE, PI_TURN_ENV, type PiTurnFile } from "./pi-extension.js";
 import { parseJsonOr } from "@intentic/base/json";
 
@@ -82,6 +84,15 @@ export interface PiLaunch {
     // What the turn's hook socket answers (pi-hooks.ts): opened in the turn's directory before Pi starts and closed with
     // the process. Absent opens none, and the extension refuses every call it cannot ask about.
     readonly hooks?: Readonly<Record<string, HookEndpoint>>;
+    // An endpoint turn's own config directory (pi-endpoint.ts): models.json and settings.json, written into the turn's
+    // directory and named to Pi as PI_CODING_AGENT_DIR in place of the owner's ~/.pi. Absent, Pi reads its own.
+    readonly agentDir?: PiAgentDir;
+    // The tools Pi lists (`--tools`), MCP tools kept whatever it names; absent, Pi's own defaults.
+    readonly allowTools?: readonly string[];
+    // No startup network operation (`--offline`): an endpoint turn's Pi asks pi.dev for no catalog and no update.
+    readonly offline?: boolean;
+    // How much the extension mends what the model writes (pi-output.ts); absent leaves it to Pi.
+    readonly outputRepair?: PiTurnFile["outputRepair"];
     // An anchored turn's namespace: Pi is entered into it, so its shell and edits see the worktree at /work.
     readonly anchor?: {
         readonly pid: number;
@@ -103,8 +114,6 @@ export interface PiStarted {
 // The seam tests inject through: production is piSpawner below, a fixture is a scripted object.
 export type PiSpawn = (config: AcpAgentConfig, launch: PiLaunch, handlers: PiProcessHandlers) => (PiProcess & Partial<PiStarted>) | Promise<PiProcess & Partial<PiStarted>>;
 
-// The first Pi with built-in MCP and `pi.registerMcpServer` (upstream 0.99).
-const MCP_SINCE = [0, 99, 0] as const;
 
 const VERSION = /(\d+)\.(\d+)\.(\d+)/;
 
@@ -170,20 +179,44 @@ const turnFlags = async (
     for (const skill of launch.skills ?? []) {
         args.push("--skill", skill);
     }
+    if (launch.allowTools !== undefined) {
+        args.push("--tools", launch.allowTools.join(","));
+    }
+    if (launch.offline === true) {
+        args.push("--offline");
+    }
     const servers = mcp ? (launch.tools ?? []) : [];
     const turnFile: PiTurnFile = {
         mcp: servers.map((tool) => ({ name: tool.name, url: tool.url, ...opt("token", tool.token), ...opt("timeoutMs", tool.timeoutMs) })),
         ...opt("hooks", hooks),
+        ...opt("outputRepair", launch.outputRepair),
     };
     await writeFile(join(dir, "turn.json"), JSON.stringify(turnFile), { mode: 0o600 });
     await writeFile(join(dir, "intentic-extension.ts"), PI_EXTENSION_SOURCE, { mode: 0o600 });
     args.push("-e", join(dir, "intentic-extension.ts"));
-    return { args, env: { [PI_TURN_ENV]: join(dir, "turn.json") } };
+    return { args, env: { [PI_TURN_ENV]: join(dir, "turn.json"), ...(await agentDirEnv(dir, launch.agentDir)) } };
 };
+
+// The turn's own Pi config directory, inside the turn's directory (so an anchored turn's Pi reads it at the same path,
+// and it goes with the process), named as Pi's PI_CODING_AGENT_DIR. Its models.json holds the endpoint's key, so both
+// files are the daemon's user's alone, as turn.json is.
+const agentDirEnv = async (dir: string, files: PiAgentDir | undefined): Promise<Record<string, string>> => {
+    if (files === undefined) {
+        return {};
+    }
+    const agent = join(dir, "agent");
+    await mkdir(agent, { mode: 0o700 });
+    await writeFile(join(agent, "models.json"), JSON.stringify(files.models, null, 2), { mode: 0o600 });
+    await writeFile(join(agent, "settings.json"), JSON.stringify(files.settings, null, 2), { mode: 0o600 });
+    return { [PI_AGENT_DIR_ENV]: agent };
+};
+
+// Pi's config directory variable (its config.ts ENV_AGENT_DIR).
+const PI_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
 
 // Where Pi keeps its login and settings, named outright for a process entered into a namespace: an agent domain's
 // entrant gets a HOME of its own (namespace-entry.ts), where Pi would find no sign-in.
-const piAgentDir = (): string => process.env["PI_CODING_AGENT_DIR"] ?? join(homedir(), ".pi", "agent");
+const piAgentDir = (): string => process.env[PI_AGENT_DIR_ENV] ?? join(homedir(), ".pi", "agent");
 
 // Starts one turn's Pi: the version asked, the turn's files written, the process spawned, entered into the turn's
 // namespace when it is anchored, as Codex's app-server and Cursor's runtime are (nsenter execs it there and stays a
@@ -197,7 +230,7 @@ const startPi = async (
     const [head = "pi", ...rest] = splitCommand(config.command);
     const cardEnv = parseEnvBlock(config.env);
     const version = await versionOf([head, ...rest], cardEnv);
-    const mcpMounted = (launch.tools ?? []).length > 0 && versionAtLeast(version, MCP_SINCE);
+    const mcpMounted = (launch.tools ?? []).length > 0 && versionAtLeast(version, PI_MCP_SINCE);
     const dir = await mkdtemp(join(launch.anchor?.handoff ?? tmpdir(), "intentic-pi-"));
     // In the turn's directory, which an anchored turn's Pi reads at the same path; listening before Pi starts, so its
     // first call finds it, and closed with the process.
@@ -214,7 +247,7 @@ const startPi = async (
     const entry = anchor === undefined ? { command: head, args } : nsenterArgv(namespaceTargetOf(anchor), anchor.cwd, head, args);
     const env: NodeJS.ProcessEnv = { ...process.env };
     if (anchor !== undefined) {
-        env["PI_CODING_AGENT_DIR"] = piAgentDir();
+        env[PI_AGENT_DIR_ENV] = piAgentDir();
     }
     // Ranked like the ACP agents, at the top of the spawn tree.
     const proc: ChildProcessByStdio<Writable, Readable, Readable> = spawnAs({ class: "agentRuntime", spawnDepth: launch.spawnDepth ?? 0 }, entry.command, entry.args, {

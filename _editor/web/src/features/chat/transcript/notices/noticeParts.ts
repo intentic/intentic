@@ -2,7 +2,7 @@ import { sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notic
 import type { IconName, Tone } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import type { Audience } from "../../../../app/useAudience";
-import { noticeFailure, noticeLine, type NoticePlace } from "../../../../models/conversations/transcript/sandboxNotice";
+import { harnessSubject, noticeFailure, noticeLine, type NoticePlace } from "../../../../models/conversations/transcript/sandboxNotice";
 import type { ChatMessage } from "../../../../models/conversations/transcript/transcript";
 import { agentNoticeLookOf, isTurnChecks, noticeIconOf } from "./noticeLook";
 
@@ -86,6 +86,11 @@ export const noticePartsOf = (row: ChatMessage, audience: Audience, place: Notic
     const spoken = arrivalParts(row) ?? runtimeParts(row, line) ?? needParts(row);
     if (spoken !== undefined) {
         return spoken;
+    }
+    // Which harness profile a turn ran as: one quiet line, what it went without behind the row's press (its whole line).
+    const harness = harnessSubject(row);
+    if (harness !== undefined) {
+        return parts(harness, `neutral`, `sliders-h`);
     }
     const code = sandboxNoticeOf(row)?.code;
     if (noticeFailure(row) !== undefined) {

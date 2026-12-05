@@ -32,6 +32,22 @@ test("a plan mapper holds text back instead of streaming it", () => {
     expect(mapper.capture().planText).toBe("1. Do the thing");
 });
 
+test("on a turn whose output is repaired in full, reasoning a server left in the prose streams as thinking", () => {
+    const mapper = createPiEventMapper(CWD, false, true);
+    const text = (delta: string) => mapper.map({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta } });
+
+    expect(text("<think>The config")).toEqual([{ kind: "thinking", text: "The config" }]);
+    expect(text(" says 8123.</think>\n\n8123")).toEqual([
+        { kind: "thinking", text: " says 8123." },
+        { kind: "delta", text: "8123" },
+    ]);
+    expect(mapper.map({ type: "message_update", assistantMessageEvent: { type: "text_end" } })).toEqual([{ kind: "text_end" }]);
+    // Without the repair, the tags are prose like any other.
+    expect(createPiEventMapper(CWD).map({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "<think>x</think>" } })).toEqual([
+        { kind: "delta", text: "<think>x</think>" },
+    ]);
+});
+
 test("a tool call maps start → streamed output → completion, deriving the edit diff from its args", () => {
     const mapper = createPiEventMapper(CWD);
 

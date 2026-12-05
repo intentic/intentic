@@ -26,6 +26,10 @@ flowchart LR
   billed per token, rather than the plan's included allowance. API keys can instead go in the card's environment field.
 - Pi keeps its own credentials and settings in `~/.pi/agent` (or `PI_CODING_AGENT_DIR`). A chat uses that same directory
   inside its isolated namespace; it does not import the sandbox's Claude Code or Codex account credentials.
+- This card is only needed to run Pi on your own Pi sign-in. The standard image already carries the same `pi`
+  (`_sandbox/sandbox/image-packs/pi.Dockerfile`, with the same pin as this fragment; `tool-pins.mjs` moves both
+  together). A model endpoint's turns run on that `pi` with a config directory of their own, never `~/.pi/agent`. Where
+  this card is installed, those turns use its `command`.
 
 ## Key files
 

@@ -1,4 +1,5 @@
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
 import { expiredFrame, type TurnWatchdog, turnWatchdog } from "./turn-watchdog.js";
 
 // A loop that drives its own vendor stream end to end (the Claude Code SDK, Codex's app-server) has no watchdog of its
@@ -71,6 +72,9 @@ const openings = (clock: TurnWatchdog) => {
 
 export interface StallGuardOptions {
     readonly silenceMs?: number;
+    // The turn runs on a local server's timeouts (TurnSpec.timeouts): silence of at least LOCAL_SILENCE_MS, past the
+    // loop's own request timeouts, and a stall past it left uncoded rather than an outage (turn-watchdog.ts expiredFrame).
+    readonly local?: boolean;
     // The loop's own words around why it stopped, as expiredFrame takes them.
     readonly said: (why: string) => string;
 }
@@ -85,8 +89,9 @@ export async function* stallGuarded<R extends { readonly signal: AbortSignal }>(
     run: (request: R) => AsyncIterable<AgentEvent>,
     options: StallGuardOptions,
 ): AsyncGenerator<AgentEvent> {
-    const silenceMs = options.silenceMs ?? STALL_SILENCE_MS;
-    const clock = turnWatchdog({ inactivityMs: silenceMs, maxTurnMs: Number.POSITIVE_INFINITY });
+    const local = options.local === true;
+    const silenceMs = local ? Math.max(options.silenceMs ?? STALL_SILENCE_MS, LOCAL_SILENCE_MS) : (options.silenceMs ?? STALL_SILENCE_MS);
+    const clock = turnWatchdog({ inactivityMs: silenceMs, maxTurnMs: Number.POSITIVE_INFINITY, local });
     const opened = openings(clock);
     const stalled = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;

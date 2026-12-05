@@ -4,7 +4,10 @@ import type { Rounds } from "../../device/sandbox-rounds/ic-rounds.js";
 import { startRounds } from "../../device/sandbox-rounds/ic-rounds.js";
 import { runnerRetryMs } from "../../device/sandbox-rounds/runner-keeper.js";
 import { type FleetContext, keptPass } from "../context.js";
+import { readWorkers } from "../discover.js";
+import { DISK_HOLD_FLAG } from "../paths.js";
 import { systemctl } from "../units.js";
+import { type DiskHoldState, type DiskRound, diskBusy, diskLeftStopped, diskRound, type HoldActs, holdSummary, newDiskHoldState } from "./disk-hold.js";
 
 /* THE KEEPER: every minute, a runner unit that is down (`inactive` or `failed`) and that nobody holds down is started.
    The runner units carry no Restart=, so a listener that exited (a crash, a network drop it gave up on, a self-update
@@ -16,7 +19,9 @@ import { systemctl } from "../units.js";
      back, so it is said once a stretch, never retried.
    A start that does not bring the runner back makes the next wait longer, ten minutes doubling to four hours as the
    sandbox runners' keeper waits (runner-keeper.ts), so a runner broken for good costs a start every few hours, not a
-   storm. Each standing verdict is said to the log once, when it changes; the status keeps every runner's current one. */
+   storm. Each standing verdict is said to the log once, when it changes; the status keeps every runner's current one.
+   While the host drive is under its floor (disk-hold.ts) the keeper starts nothing and stops every idle runner that is
+   up, so none takes a new job; a busy one is stopped on the round after its job ends. */
 
 const KEEPER_EVERY_MS = 60_000;
 // The first round after the service starts: past the runners' own start at boot.
@@ -32,12 +37,21 @@ export interface KeeperState {
     readonly watches: Map<string, KeeperWatch>;
     // The verdict last said per runner, so a standing one is said once.
     readonly said: Map<string, string>;
+    readonly disk: DiskHoldState;
 }
 
-export const newKeeperState = (): KeeperState => ({ watches: new Map(), said: new Map() });
+// `diskFlag` is where the disk hold is written while it stands; a test points it at a temp folder.
+export const newKeeperState = (diskFlag: string = DISK_HOLD_FLAG): KeeperState => ({ watches: new Map(), said: new Map(), disk: newDiskHoldState(diskFlag) });
 
 // What one round decides for one runner.
-export type KeeperVerdict = { readonly kind: "up" } | { readonly kind: "leave"; readonly why: string } | { readonly kind: "start" } | { readonly kind: "wait"; readonly until: number };
+export type KeeperVerdict =
+    | { readonly kind: "up" }
+    | { readonly kind: "leave"; readonly why: string }
+    | { readonly kind: "start" }
+    | { readonly kind: "wait"; readonly until: number }
+    // The host drive is under its floor: an idle runner that is up is stopped, and one down or busy is left as it is.
+    | { readonly kind: "stop"; readonly drive: string }
+    | { readonly kind: "disk"; readonly why: string; readonly busy: boolean };
 
 const DOWN = new Set(["inactive", "failed"]);
 
@@ -60,11 +74,18 @@ const leftAlone = (runner: CiRunner): string | undefined => {
     return undefined;
 };
 
-/** One runner's verdict, pure over what discovery read and what the keeper remembers. */
-export const keeperVerdict = (runner: CiRunner, watch: KeeperWatch | undefined, now: number): KeeperVerdict => {
+/** One runner's verdict, pure over what discovery read, what the keeper remembers and, while the disk hold stands, the
+ *  drive it stands for. */
+export const keeperVerdict = (runner: CiRunner, watch: KeeperWatch | undefined, now: number, diskHeld?: string): KeeperVerdict => {
     const why = leftAlone(runner);
     if (why !== undefined) {
         return { kind: "leave", why };
+    }
+    if (diskHeld !== undefined) {
+        if (runner.busy) {
+            return { kind: "disk", why: diskBusy(runner.name, diskHeld), busy: true };
+        }
+        return DOWN.has(runner.state) ? { kind: "disk", why: diskLeftStopped(runner.name, diskHeld), busy: false } : { kind: "stop", drive: diskHeld };
     }
     if (runner.busy || !DOWN.has(runner.state)) {
         return { kind: "up" };
@@ -97,9 +118,34 @@ const startOne = async (context: FleetContext, state: KeeperState, runner: CiRun
     }
 };
 
+// An idle runner stopped for the disk, asked once more whether a job reached it since discovery: a stop under a job
+// cancels it.
+const stopOne = async (context: FleetContext, state: KeeperState, runner: CiRunner, drive: string, acts: HoldActs): Promise<string> => {
+    state.watches.delete(runner.name);
+    const release = context.busy.hold();
+    try {
+        if ((await readWorkers(context.sys)).has(runner.dir)) {
+            state.said.set(runner.name, diskBusy(runner.name, drive));
+            acts.busy.push(runner.name);
+            return diskBusy(runner.name, drive);
+        }
+        await systemctl(context, "stop", runner.unit);
+        // its next round's verdict, said here in the hold's summary instead
+        state.said.set(runner.name, diskLeftStopped(runner.name, drive));
+        acts.stopped.push(runner.name);
+        return `stopped ${runner.name} so it takes no new job while ${drive} is low on free space`;
+    } catch (error) {
+        const line = `could not stop ${runner.name} while ${drive} is low on free space (again next round): ${errorMessage(error)}`;
+        sayOnce(context, state, runner.name, line);
+        return line;
+    } finally {
+        release();
+    }
+};
+
 // One runner: its line for the pass, or undefined for one that is up and has nothing to say.
-const keepOne = async (context: FleetContext, state: KeeperState, runner: CiRunner, now: number): Promise<string | undefined> => {
-    const verdict = keeperVerdict(runner, state.watches.get(runner.name), now);
+const keepOne = async (context: FleetContext, state: KeeperState, runner: CiRunner, now: number, disk: DiskRound, acts: HoldActs): Promise<string | undefined> => {
+    const verdict = keeperVerdict(runner, state.watches.get(runner.name), now, disk.holding);
     switch (verdict.kind) {
         case "up": {
             const watched = state.watches.delete(runner.name);
@@ -123,6 +169,15 @@ const keepOne = async (context: FleetContext, state: KeeperState, runner: CiRunn
             context.log(`keeper: ${line}`);
             return line;
         }
+        case "stop":
+            return await stopOne(context, state, runner, verdict.drive, acts);
+        case "disk":
+            // a change goes into the hold's summary line, said once for the round
+            if (state.said.get(runner.name) !== verdict.why) {
+                state.said.set(runner.name, verdict.why);
+                (verdict.busy ? acts.busy : acts.down).push(runner.name);
+            }
+            return verdict.why;
     }
 };
 
@@ -138,13 +193,18 @@ export const keeperRound = async (context: FleetContext, state: KeeperState): Pr
             state.said.delete(name);
         }
     }
-    const lines: string[] = [];
+    const disk = await diskRound(context, state.disk);
+    const acts: HoldActs = { stopped: [], busy: [], down: [] };
+    const lines: string[] = disk.line === undefined ? [] : [disk.line];
     for (const runner of runners) {
-        // one systemctl at a time: each start is systemd's own, and a round is a handful of runners
-        const line = await keepOne(context, state, runner, now);
+        // one systemctl at a time: each start and stop is systemd's own, and a round is a handful of runners
+        const line = await keepOne(context, state, runner, now, disk, acts);
         if (line !== undefined) {
             lines.push(line);
         }
+    }
+    if (disk.holding !== undefined && (disk.began || acts.stopped.length + acts.busy.length + acts.down.length > 0)) {
+        context.log(`keeper: ${holdSummary(disk, acts)}`);
     }
     const pass: CiFleetPass = { at: new Date(now).toISOString(), dryRun: false, freedBytes: 0, lines };
     await context.status.update({ keeper: keptPass(pass) });

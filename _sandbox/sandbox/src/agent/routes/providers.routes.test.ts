@@ -97,7 +97,7 @@ test("advertises the loops each provider runs on here, its default first", async
     expect(loops?.["meta"]).toEqual(["muse", "claude-code"]);
     expect(loops?.["claude"]).toEqual(["claude-code"]);
     expect(loops?.["goose"]).toEqual(["vendor"]);
-    expect(loops?.["endpoint/together"]).toEqual(["claude-code", "codex", "opencode", "muse"]);
+    expect(loops?.["endpoint/together"]).toEqual(["claude-code", "codex", "opencode", "pi", "muse"]);
 });
 
 // The whole reason this route names the fixed list at all: a tier that drives turns cannot read /accounts, so without

@@ -16,6 +16,9 @@ export const FLEET_SOCKET = `${FLEET_RUN_DIR}/fleet.sock`;
 // What wsl-workers.sh writes while it pauses the workers for a Windows smoke job (and the drop-in it puts on each).
 export const SMOKE_PAUSE_FLAG = `${FLEET_RUN_DIR}/workers-paused`;
 export const SMOKE_PAUSE_DROPIN = "intentic-paused.conf";
+// What the keeper writes while it holds the runners down for a nearly full host drive (keeper/disk-hold.ts), so
+// setup-wsl-fleet.ps1's reconciler, which starts runner units while the service is down, leaves them stopped too.
+export const DISK_HOLD_FLAG = `${FLEET_RUN_DIR}/disk-held`;
 
 // The root units the service replaces; `ci-fleet install` disables them.
 export const RETIRED_UNITS: readonly string[] = ["intentic-ci-janitor.timer", "intentic-ci-janitor.service", "intentic-ci-prune.timer", "intentic-ci-prune.service", "intentic-ci-test-slots.service"];

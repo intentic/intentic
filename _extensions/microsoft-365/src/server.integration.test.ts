@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type FakeExtension, fakeExtensionApi } from "@intentic/extension-api/testing";
+import { type FakeExtension, fakeExtensionApi, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { ToolCard } from "@intentic/extension-api";
 import type { Verdict } from "./actions.js";
 import { createServer } from "./server.js";
@@ -154,4 +154,11 @@ test("a device sign-in runs in the backend and stores its token on the card agai
     expect(JSON.parse(String(await extension.callTool("sign_in_wait", {}, card)))).toMatchObject({ state: "done" });
     const stored = daemon.find((call) => call.path === "/capabilities/office/oauth-token");
     expect(stored?.body).toMatchObject({ previous: "initial", refreshToken: "signed-in", login: true });
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test("every tool is listed to a local model inside what llama.cpp reads", async () => {
+    const { extension } = await start([]);
+    expect(projectedOutsideSubset(await extension.tools(card))).toEqual([]);
 });

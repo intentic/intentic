@@ -83,17 +83,19 @@ export const PI_PROVIDER = "pi";
 
 // The loops of everything that is not a spec row, said once: an `endpoint/<id>` defaults to Claude Code (the loop that
 // speaks Anthropic Messages to any base) and also runs on Codex (Responses, through the translator's entry for it),
-// OpenCode (straight at the endpoint, in its own protocol) and Muse Code (whose provider speaks Responses, which the
-// translator serves for an OpenAI-protocol endpoint); the owner's own key, so no vendor terms. The free trial is the
-// exception, fixed to Claude Code: its one model id is the translator's, its disclosure is that loop's, and its pool
-// refuses a replayed tool call without its own reasoning signature. `pi` runs on its own RPC runtime, and any other id
-// is an installed ACP agent's own.
+// OpenCode (straight at the endpoint, in its own protocol), Pi (straight at the endpoint, from a models.json the daemon
+// writes for the turn: the loop a lean turn runs on where the image carries it, harness-profile.ts) and Muse Code (whose
+// provider speaks Responses, which the translator serves for an OpenAI-protocol endpoint); the owner's own key, so no
+// vendor terms. The free trial is the exception, fixed to Claude Code: its one model id is the translator's, its
+// disclosure is that loop's, and its pool refuses a replayed tool call without its own reasoning signature. `pi` runs
+// on its own RPC runtime, and any other id is an installed ACP agent's own.
 const ENDPOINT_LOOPS: ProviderLoops = {
     default: "claude-code",
     offered: {
         "claude-code": { capabilities: CLAUDE_CODE },
         codex: { capabilities: CODEX },
         opencode: { capabilities: OPENCODE },
+        pi: { capabilities: PI },
         muse: { capabilities: MUSE },
     },
 };

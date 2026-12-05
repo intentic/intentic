@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { ModelPin } from "@intentic/sandbox-contract/schemas/agent";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnBriefingNoteId } from "@intentic/sandbox-contract/schemas/roles";
 import { BrandMark, Notice, type NoticeModel, SearchBar, SegmentedControl, ui } from "@intentic/ui";
 import ToggleSwitch from "primevue/toggleswitch";
 import { computed, ref, shallowRef } from "vue";
+import HarnessProfileChoice from "../../../parts/harness/HarnessProfileChoice.vue";
 import AddModelButton from "../agent-settings/models/AddModelButton.vue";
 import { pinKnobSummary, pinnedList } from "../agent-settings/models/modelPinList";
 import ModelPinList from "../agent-settings/models/ModelPinList.vue";
@@ -44,6 +46,9 @@ export interface RoleDraft {
     // Which of the notes the sandbox prepends to each message this role does without (Role.briefing.omit). Empty is
     // stored as absent: a role that dropped nothing says nothing.
     omitNotes: TurnBriefingNoteId[];
+    // Which harness profile its conversations run on whatever model serves them (Role.harnessProfile); undefined (Auto)
+    // leaves it to the model's own card and the sandbox, and is stored as absent.
+    harnessProfile: HarnessProfile | undefined;
 }
 
 const { draft, accounts, connected, error, showRepositories } = defineProps<{
@@ -297,6 +302,10 @@ const configure = (pin: ModelPin): void => {
                     />
                 </div>
             </div>
+
+            <!-- Wins over the model's own card: a job a small model does well can run lean on any model, and one that needs
+                 its accounts and subagents can keep the whole harness on a local one. -->
+            <HarnessProfileChoice v-model="draft.harnessProfile" :place="{ kind: `role` }" />
 
             <div class="ui-field">
                 <span class="ui-field-label">{{ t(`sandbox.roleForm.carries`) }}</span>

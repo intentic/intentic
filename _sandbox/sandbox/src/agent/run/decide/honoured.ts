@@ -32,6 +32,8 @@ import {
     worktreeReminder,
 } from "../../prompt/turn-preamble.js";
 import { promptTrim } from "../../prompt/window/context-trim.js";
+import { skillIndexCut } from "./harness-profile.js";
+import { turnTimeoutsOf } from "./turn-timeouts.js";
 import { rememberNoteFor } from "../../prompt/remember-note.js";
 import { WORKSPACE_MAP_NOTE_TITLE } from "@intentic/agent-context/workspace-map";
 import type { TurnBase, TurnPolicy, TurnSpec, TurnTools } from "../../providers/agent-request.js";
@@ -158,7 +160,9 @@ const workspaceNotes = (
 ): TurnNote[] => {
     const setupNotice = setupNoticeFor(facts.setup, installReachOf(isolated, capabilities, canInstall));
     const skillCatalogNote =
-        facts.skillCatalog === undefined ? undefined : skillCatalogNoteOf(catalogFor(facts.skillCatalog, access.role), deniedSkillNames(access.denied));
+        facts.skillCatalog === undefined
+            ? undefined
+            : skillCatalogNoteOf(catalogFor(facts.skillCatalog, access.role), deniedSkillNames(access.denied), skillIndexCut(context.harnessProfile, facts.declared?.window));
     return [
         ...treeNotes(facts, context, capabilities, isolated),
         ...(send.map && facts.mapNote !== undefined ? [{ title: WORKSPACE_MAP_NOTE_TITLE, text: facts.mapNote }] : []),
@@ -280,6 +284,10 @@ export const honoured = (
             ...opt("systemAppend", placement.systemAppend),
             ...opt("stablePrompt", premise.stablePrompt),
             ...opt("guidanceOnDemand", premise.guidanceOnDemand),
+            harnessProfile: premise.harnessProfile,
+            ...opt("declaredWindow", facts.declared?.window),
+            // A server on the owner's own hardware may take minutes to its first token: every loop waits for it.
+            ...opt("timeouts", turnTimeoutsOf(premise.harnessProfile, facts.harness.endpoint)),
             ...opt("reviewScope", facts.fresh?.review),
             sessionStore: facts.sessionStore,
             turnCapMs: settings.turnCapMinutes * 60_000,

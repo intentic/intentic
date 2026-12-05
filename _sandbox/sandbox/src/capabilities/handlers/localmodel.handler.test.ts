@@ -34,12 +34,13 @@ test("llama-server serves on the CPU with no GPU flags and no load log", () => {
 // a manifest entry that can never validate again.
 test("the echo carries every field", () => {
     expect(
-        registry.localmodel.echo({ model: "custom", url: "https://example.com/m.gguf", context: "custom", contextTokens: 98_304 }, new Map()),
+        registry.localmodel.echo({ model: "custom", url: "https://example.com/m.gguf", context: "custom", contextTokens: 98_304, profile: "standard" }, new Map()),
     ).toEqual({
         model: "custom",
         url: "https://example.com/m.gguf",
         context: "custom",
         contextTokens: 98_304,
+        profile: "standard",
     });
     expect(registry.localmodel.echo({ model: "owner/repo/m.gguf", context: "65536" }, new Map())).toEqual({
         model: "owner/repo/m.gguf",

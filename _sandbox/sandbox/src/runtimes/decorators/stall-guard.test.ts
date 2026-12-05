@@ -1,5 +1,7 @@
 import { sleep } from "@intentic/base/async";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
+import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
 import { stallGuarded } from "./stall-guard.js";
 
 // A loop that shows `before`, then sends nothing until it is stopped or `quietMs` passes, then shows `after`. Stopped,
@@ -63,4 +65,41 @@ test("a person's stop passes through as the loop says it, with no stall said", a
     const turn = collect(stallGuarded({ signal: stop.signal }, loop([], 60_000, []), { silenceMs: 60_000, said }));
     setTimeout(() => stop.abort(), 20);
     expect(await turn).toEqual([{ kind: "error", message: "Claude Code process aborted by user" }, { kind: "done" }]);
+});
+
+describe("a model server on the owner's own hardware", () => {
+    afterEach(() => {
+        jest.useRealTimers();
+    });
+
+    // Eighteen minutes reading a prompt before the first word: past the fifteen a cloud turn's guard allows.
+    const SLOW_FIRST_TOKEN_MS = 18 * 60_000;
+    const answer: AgentEvent = { kind: "delta", text: "hi" };
+
+    test("is waited for through a prefill a cloud turn's guard would have ended as an outage", async () => {
+        jest.useFakeTimers();
+        const signal = new AbortController().signal;
+        const local = collect(stallGuarded({ signal }, loop([], SLOW_FIRST_TOKEN_MS, [answer]), { local: true, said }));
+        const cloud = collect(stallGuarded({ signal }, loop([], SLOW_FIRST_TOKEN_MS, [answer]), { said }));
+        await advanceTimersByTimeAsync(SLOW_FIRST_TOKEN_MS + 1_000);
+        expect(await local).toEqual([answer, { kind: "done" }]);
+        expect((await cloud).find((event) => event.kind === "error")).toMatchObject({ code: "provider-outage" });
+    });
+
+    test("silent past the local window is stopped, uncoded, so nothing re-runs it into the same wait", async () => {
+        jest.useFakeTimers();
+        const events = collect(
+            stallGuarded({ signal: new AbortController().signal }, loop([], 2 * LOCAL_SILENCE_MS, [answer]), { local: true, said }),
+        );
+        await advanceTimersByTimeAsync(LOCAL_SILENCE_MS + 2_000);
+        const failure = (await events).find((event) => event.kind === "error");
+        expect(failure).toMatchObject({ own: true, message: expect.stringContaining("own hardware") });
+        expect(failure).not.toHaveProperty("code");
+    });
+
+    test("that refuses the connection fails at once, in the loop's own words and code", async () => {
+        const refused: AgentEvent = { kind: "error", code: "provider-outage", message: "connect ECONNREFUSED 127.0.0.1:8080" };
+        const events = await collect(stallGuarded({ signal: new AbortController().signal }, loop([refused], 0, []), { local: true, said }));
+        expect(events).toEqual([refused, { kind: "done" }]);
+    });
 });

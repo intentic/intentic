@@ -650,7 +650,7 @@ test("the smallest window swaps the base, carrying the role and the owner's rule
         trim: MINIMAL,
     });
 
-    expect(placement.systemPrompt).toContain("context window is small");
+    expect(placement.systemPrompt).toContain("Keep your context small");
     expect(placement.systemPrompt).toContain(ROLE);
     expect(placement.systemPrompt).toContain(MEMORY);
     expect(placement.systemPrompt).not.toContain(INTENTIC);
@@ -672,5 +672,5 @@ test("a custom prompt is untouched by the smallest window", () => {
     });
 
     expect(placement.systemPrompt).toContain(CUSTOM);
-    expect(placement.systemPrompt).not.toContain("context window is small");
+    expect(placement.systemPrompt).not.toContain("Keep your context small");
 });

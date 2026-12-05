@@ -1,6 +1,7 @@
 <!-- A field the form answers by doing rather than typing (model/fieldStandIns.ts): a key the sandbox makes, a sign-in
      with the field's provider (Google through the platform's own client, Microsoft or an MCP server through the sandbox),
-     or the GitHub or GitLab card a private repository is read with. One element in the form's field loop, whichever. -->
+     the GitHub or GitLab card a private repository is read with, or the harness profile a model card's turns run on,
+     picked rather than spelled. One element in the form's field loop, whichever. -->
 <script setup lang="ts">
 import type { CapabilityCatalogEntry } from "@intentic/capability-catalog";
 import type { CapabilityField } from "@intentic/extension-manifest";
@@ -10,6 +11,7 @@ import type { StoredSecrets } from "../../../models/capabilities/form";
 import type { FormStandIn } from "../model/fieldStandIns";
 import SshKeyField from "../../../parts/capabilities/SshKeyField.vue";
 import CertificateRequestField from "../../../parts/capabilities/CertificateRequestField.vue";
+import HarnessProfileField from "../../../parts/harness/HarnessProfileField.vue";
 import GitConnectionField from "./GitConnectionField.vue";
 import GoogleSignInField from "./GoogleSignInField.vue";
 import McpSignInField from "./McpSignInField.vue";
@@ -88,5 +90,13 @@ const stored = computed(() => kept.has(field.key));
         :stored="stored"
         :alarm="alarm"
         @left="emit(`left`)"
+    />
+    <!-- Which harness profile an endpoint's or a local model's turns run on: Auto, Full, Standard or Lean. -->
+    <HarnessProfileField
+        v-else-if="kind === `endpointHarness` || kind === `localModelProfile`"
+        :kind="kind === `endpointHarness` ? `endpoint` : `localmodel`"
+        :field-key="field.key"
+        :values="values"
+        :connection="connection"
     />
 </template>

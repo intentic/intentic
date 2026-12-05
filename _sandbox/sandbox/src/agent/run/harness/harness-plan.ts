@@ -37,6 +37,7 @@ import { surroundingsNote } from "../../prompt/surroundings.js";
 import { claudeCodeRuntime } from "../../prompt/guidance.js";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import { pageMediaKeyPath } from "../../../workspace/files/stored/stored-page-media.js";
+import { profileSettings } from "../decide/harness-profile.js";
 
 // The Claude Code loop's own arm: the request no single provider owns, built for native Claude and every provider routed
 // through the harness. Everything it reads of the daemon is named in HarnessPlanDeps; the planner never imports it.
@@ -176,13 +177,14 @@ const shellTools = (deps: HarnessPlanDeps, settings: SandboxSettings): Pick<Turn
 });
 
 // Under a stable prompt, who is watching and what of the owner's is online ride the message, and only when they moved.
+// They are the guidance's moving half, so a profile that sends no guidance (the lean one) sends neither.
 const surroundingsOf = (
     deps: HarnessPlanDeps,
     input: RoutedAgentTurn,
     context: TurnContext,
     tools: Pick<TurnTools, "hostDevices" | "ownBrowsers" | "ownPhones" | "fleetPressure">,
 ): TurnNote | undefined =>
-    context.base.spec.stablePrompt === true
+    context.base.spec.stablePrompt === true && profileSettings(context.harnessProfile).guidance !== "none"
         ? surroundingsNote(
               deps.conversations,
               input.conversationId,

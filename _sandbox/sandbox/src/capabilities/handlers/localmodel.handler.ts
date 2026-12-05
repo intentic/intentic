@@ -4,6 +4,7 @@ import { sleep } from "@intentic/base/async";
 import { errorMessage } from "@intentic/base/errors";
 import type { Capability, LocalModelConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import { packFragment } from "../../image/packs.js";
+import { opt } from "../../opt.js";
 import { estimatedModelMemory, fitsBudget, llamaServerMissing, localModelBudget } from "../../endpoints/local-model-fit.js";
 import { llamaServerProcesses } from "../../endpoints/local-model-load.js";
 import {
@@ -18,6 +19,7 @@ import {
 } from "../../endpoints/local-model-weights.js";
 import {
     fitsAgentTurn,
+    localModelEndpointConfig,
     localModelLabel,
     localModelPort,
     localModelSource,
@@ -137,6 +139,9 @@ const syncWhenServing = (ctx: CapabilityCtx, id: string): void => {
         .then(async (serving) => {
             if (serving && !abort.signal.aborted) {
                 await ctx.syncEndpoints();
+                // Read once it serves, which queues its tool-call test (endpoint-tool-calls.ts) whether or not a
+                // translator sync read it just now.
+                await ctx.endpointModels.models(id, localModelEndpointConfig(id));
             }
         })
         .catch((error: unknown) => {
@@ -231,6 +236,7 @@ export const localModelHandler: CapabilityHandler = {
             ...(model.url !== undefined ? { url: model.url } : {}),
             context: model.context,
             ...(model.contextTokens !== undefined ? { contextTokens: model.contextTokens } : {}),
+            ...opt("profile", model.profile),
         };
     },
     // Engine pack composes to nothing on a standard image (already baked), the install itself on a core image.

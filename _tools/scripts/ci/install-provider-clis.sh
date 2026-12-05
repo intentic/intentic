@@ -57,6 +57,10 @@ install_npm() {
         esac
         extra=(--omit=optional "${name}-${platform}@${spec##*@}")
     fi
+    # As the pack installs it: nothing in Pi's package needs a postinstall.
+    if [ "${name}" = "@earendil-works/pi-coding-agent" ]; then
+        extra=(--ignore-scripts)
+    fi
     for try in 1 2 3; do
         echo "==> ${spec}$([ "${try}" -gt 1 ] && echo " (try ${try} of 3)")"
         if npm install -g --foreground-scripts "${extra[@]}" "${spec}"; then
@@ -72,6 +76,8 @@ install_npm "@openai/codex" "$(pin_from "${packs}/codex.Dockerfile" '@openai/cod
 install_npm "@opencode/cli" "$(pin_from "${packs}/opencode.Dockerfile" '@opencode/cli@[0-9][0-9.]*')"
 # Postinstall links the platform build into the launcher's bin; drop its source package, as the pack does.
 rm -rf "$(npm root -g)"/@opencode/cli/node_modules/@opencode/cli-* "$(npm root -g)"/@opencode/cli-*
+# Pi, which a lean endpoint turn runs on (image-packs/pi.Dockerfile).
+install_npm "@earendil-works/pi-coding-agent" "$(pin_from "${packs}/pi.Dockerfile" '@earendil-works/pi-coding-agent@[0-9][0-9.]*')"
 
 # @cursor/sdk is a MODULE the daemon imports, not a CLI on PATH, and its licence grants no redistribution, so it
 # is installed into the prefix the daemon resolves from (cursor-sdk.ts, INTENTIC_CURSOR_SDK_DIR) exactly as the
@@ -84,4 +90,5 @@ npm install --prefix "${INTENTIC_CURSOR_SDK_DIR:-/opt/cursor-sdk}" --no-save --n
 echo "==> installed:"
 codex --version || true
 opencode --version || true
+pi --version || true
 node -e "console.log('@cursor/sdk', require('${INTENTIC_CURSOR_SDK_DIR:-/opt/cursor-sdk}/node_modules/@cursor/sdk/package.json').version)" || true

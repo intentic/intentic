@@ -3,6 +3,7 @@ import { AccountUsageSchema } from "./plan-limits.js";
 import { SignInCatcherSchema } from "../loopback-catch.js";
 import { KeyedProviderSchema } from "./provider-subscriptions.js";
 import { ResolvedReasoningSchema } from "../endpoint-reasoning.js";
+import { ToolCallsVerdictSchema } from "../../models/harness/harness-profile.js";
 // Claude uses PKCE paste-back (start → exchange); Codex uses OpenAI's device-code flow (start → poll). A sandbox can
 // hold several accounts per provider; `id` is the store key, `label` the display name. Tokens never ride this shape —
 // connection is existence in the list.
@@ -200,11 +201,34 @@ export const ModelSchema = z.object({
     // The served window, not the training length — memory can clamp it lower. Turns are refused against this. Absent
     // means unknown, never unlimited.
     contextWindow: z.number().optional().describe("How many tokens this model will accept in one request, where the server publishes it."),
+    // Ollama and LM Studio choose a model's window when they load it and publish nothing before; what they will choose
+    // by default is small and known, so it is published as the window, marked as ours rather than theirs. Absent beside
+    // a window (a list an older daemon persisted) reads as reported.
+    contextWindowSource: z
+        .enum(["reported", "assumed"])
+        .optional()
+        .describe(
+            "Where contextWindow came from. reported: the server said this is what it serves. assumed: the model is not loaded yet and its server publishes no window for it, so this is that server's default for a model nobody configured; the real figure is read once the model loads.",
+        ),
+    contextWindowMax: z
+        .number()
+        .optional()
+        .describe(
+            "The most these weights were trained to take, where the server says. It is what a larger window can be raised to, never what a turn is measured against.",
+        ),
+    servedBy: z
+        .enum(["ollama", "lmstudio"])
+        .optional()
+        .describe("Which program serves this model, where its own API answered. It decides how the model's window is changed. Absent for any other server."),
     helperOnly: HelperOnlySchema.optional().describe(
         "Set where this model may write commit messages, titles and other one-shot jobs but never run a chat turn, and why: its server says it cannot call tools, or it is the small local model kept for quick jobs. Absent means nothing has said it cannot.",
     ),
     // Stamped by the daemon from the endpoint's Reasoning field when it is read, never stored with the probed catalog.
     reasoning: ResolvedReasoningSchema.optional(),
+    // A model that failed runs lean whatever serves it (models/harness/harness-profile.ts); one nothing has tested says nothing.
+    toolCalls: ToolCallsVerdictSchema.optional().describe(
+        "How this model did on the sandbox's tool-call smoke test: `verified` it called a tool as asked, `failed` it did not. Absent where no test has run.",
+    ),
 });
 export type Model = z.infer<typeof ModelSchema>;
 export const ModelsSchema = z.object({

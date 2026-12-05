@@ -2,6 +2,7 @@ import { isAbsolute, resolve } from "node:path";
 import type { HookCallback, HookJSONOutput, PostToolUseHookInput } from "@anthropic-ai/claude-agent-sdk";
 import type { JsonValue } from "@intentic/base/fetch-json";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import { type OutputRepairs, OutputRepairKindSchema } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { z } from "zod";
 import type { AgentRequest } from "../../agent/providers/agent-request.js";
 import { WITHHELD, redactionHooks, withheld } from "../../agent/tools/agent-redaction.js";
@@ -20,7 +21,8 @@ import { createPolicyGate, guardFailed, policyLimitsOf } from "../daemon-tools/p
 // the conversation's terminal panel, its `{{secret:name}}` references resolved on the way. After a result: every stored
 // secret masked to its reference (agent-redaction.ts), outside content sealed and marked (outside-results.ts), and the
 // owner's `file.edited` checks run on a file an edit or write tool changed. Every answer the daemon cannot give is a
-// refusal or a withheld result, never a call let through unchecked.
+// refusal or a withheld result, never a call let through unchecked. The extension's output repair (pi-output.ts) also
+// posts each intervention it makes, which is tallied here for the turn's usage row.
 
 // The one key the turn's calls are placed under: the socket is this turn's alone, so nothing else can be asking.
 const TURN_KEY = "turn";
@@ -60,6 +62,9 @@ const ToolResultSchema = z.object({
     isError: z.boolean().optional(),
     cwd: z.string().optional(),
 });
+
+// One intervention the output repair made (pi-output.ts); a kind this daemon does not know is not counted.
+const RepairSchema = z.object({ kind: OutputRepairKindSchema });
 
 // The fields of a call's input this module reads.
 const CommandSchema = z.object({ command: z.string() });
@@ -103,6 +108,8 @@ export interface PiHooks {
     // Names the Pi session the turn runs, whose id names the terminal panel's tmux session.
     readonly session: (sessionFile: string) => void;
     readonly attach: (turn: PiHookTurn) => () => void;
+    // What the output repair did since the last call, for a prompt's usage frame; undefined when it did nothing.
+    readonly repairs: () => OutputRepairs | undefined;
 }
 
 export interface PiHooksOptions {
@@ -139,6 +146,27 @@ const postToolUse = (tool: string, input: ToolInput, response: Content, cwd: str
 // What a hook said, or undefined for an answer that changes nothing or that this reading does not recognise.
 const saidBy = (output: HookJSONOutput): HookSaid | undefined => HookSaidSchema.safeParse(output).data?.hookSpecificOutput;
 
+// The output repair's interventions as the socket tallies them, taken by each prompt's usage frame.
+const repairTally = () => {
+    let repaired: OutputRepairs = {};
+    const endpoint: HookEndpoint = {
+        answer: (payload) => {
+            const kind = RepairSchema.safeParse(payload).data?.kind;
+            if (kind !== undefined) {
+                repaired[kind] = (repaired[kind] ?? 0) + 1;
+            }
+            return {};
+        },
+        unreadable: {},
+    };
+    const take = (): OutputRepairs | undefined => {
+        const taken = repaired;
+        repaired = {};
+        return Object.keys(taken).length === 0 ? undefined : taken;
+    };
+    return { endpoint, take };
+};
+
 export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): PiHooks => {
     const policy = createPolicyGate();
     let live: PiHookTurn | undefined;
@@ -152,6 +180,7 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
         }
         live.taint.mark(source);
     };
+    const tally = repairTally();
     let settleReady: () => void = () => {};
     const ready = new Promise<void>((settle) => {
         settleReady = settle;
@@ -285,11 +314,14 @@ export const createPiHooks = (request: AgentRequest, options: PiHooksOptions): P
                 unreadable: { content: [textBlock(WITHHELD)] },
                 failed: (error) => ({ content: [textBlock(withheld(error))] }),
             },
+            // allow(route-literal): a path on the turn's own hook socket, which the extension posts to, not an app route
+            "/repair": tally.endpoint,
         },
         ready,
         session: (sessionFile) => {
             sessionKey = piSessionKey(sessionFile);
         },
+        repairs: tally.take,
         attach: (turn) => {
             live = turn;
             for (const source of marks.splice(0)) {

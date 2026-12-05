@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { HarnessProfileSchema } from "../models/harness/harness-profile.js";
 
 // When the daemon rebased a conversation's branch onto the main line: as its turn opened (`turn-open`), after the person
 // answered a card it waited on (`answer`), or mid-turn between two of the agent's tool calls (`between-tools`), which the
@@ -114,8 +115,12 @@ export const SandboxNoticeSchema = z.discriminatedUnion("code", [
     // keptCold sent again, after `span` ("2h 5m") and `refreshes` refreshes.
     z.object({ code: z.literal("keptWarm"), params: z.object({ tokens: z.string(), span: z.string(), refreshes: count }) }),
     z.object({ code: z.literal("keptCold"), params: z.object({ tokens: z.string(), span: z.string(), refreshes: count }) }),
-    // A turn sent thin for a small window ("16k"): what was left out, and whether the base instructions were swapped too.
-    z.object({ code: z.literal("contextTrim"), params: z.object({ window: z.string(), omitted: z.string().optional(), base: z.boolean() }) }),
+    // A turn sent thin for a small window ("16k") or on a harness profile that carries less than the full one: what was
+    // left out, and whether the base instructions were swapped too. `window` is absent where the profile alone decided.
+    z.object({
+        code: z.literal("contextTrim"),
+        params: z.object({ window: z.string().optional(), omitted: z.string().optional(), base: z.boolean(), profile: HarnessProfileSchema.optional() }),
+    }),
     z.object({ code: z.literal("resumed"), params: z.object({ reason: ResumeNoticeReasonSchema }) }),
     // A Continue somebody scheduled, gone out by itself when its time came (the daemon's continuation.ts): `waited` how
     // long ago it was scheduled, already worded ("41h 3m"). The turn's own rows follow, whatever became of it.

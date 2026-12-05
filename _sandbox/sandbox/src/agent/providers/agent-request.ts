@@ -5,10 +5,12 @@ import type { McpServerConfig } from "@anthropic-ai/claude-agent-sdk";
 import type { PermissionMode } from "@intentic/sandbox-contract/schemas/agent";
 import type { DeclaredCommand } from "../../activity/outbound.js";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { CommandJudgeMode } from "@intentic/sandbox-contract/policy/safety-policy";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
+import type { ToolSchemaDialect } from "@intentic/sandbox-contract/protocol/tool-schemas/tool-schema-dialect";
 import type { TurnPlacement } from "../../conversations/worktrees/isolation.js";
 import type { AccountsServerFactory } from "../../browser/tools/accounts-tools.js";
 import type { ClassifiedInstall } from "../../environment/runtime-installs.js";
@@ -96,6 +98,16 @@ export interface TurnSpec {
     // What the model's declared window would not pay for, already applied to the prompt fields above, so the adapter
     // sheds the same guidance the planner did and the disclosure shows the prompt that was actually sent.
     readonly contextTrim?: PromptTrim;
+    // How much harness the turn gets (contract models/harness/harness-profile.ts), resolved once by planning (turn-premise.ts):
+    // the loop's own built-ins, its skill index, its compaction and its side calls follow it. Absent reads as the full one.
+    readonly harnessProfile?: HarnessProfile;
+    // The window the model's server declared, where it declared one: what a profile scales the loop's compaction and
+    // its per-tool-result caps to. Absent for every native provider and an endpoint model whose catalog publishes none.
+    readonly declaredWindow?: number;
+    // `local` where the model's server may take minutes to read a prompt before its first token (a server on the owner's
+    // own hardware, or a profile that says so; decide/turn-timeouts.ts): every loop and watchdog then waits as long as
+    // such a server needs. Absent is a cloud API's timeouts.
+    readonly timeouts?: "local";
     // The guidance that moves between turns (who is watching, which of the owner's machines are online) rides the
     // message as a note sent when it changed, so the system block stays the same for the whole session.
     readonly stablePrompt?: boolean;
@@ -179,6 +191,9 @@ export interface TurnTools {
     // In-process SDK MCP servers whose handlers run in the daemon itself, merged into mcpServers alongside `remote`;
     // only the Claude Code loop can reach a live object.
     readonly sdkServers?: Record<string, McpServerConfig>;
+    // What the turn's tool listings are written in (tool-schema-dialect.ts), stamped by planning for the servers that
+    // never pass the daemon's MCP door, the Claude Code loop's in-process ones; absent, as each server published them.
+    readonly schemaDialect?: ToolSchemaDialect;
     // Accounts tools as a factory rather than a built server, closed over this turn's event stream and abort signal.
     readonly accountsServer?: AccountsServerFactory;
     // Absolute plugin checkout dirs; the SDK's loader parses their skills/agents/hooks/commands/.mcp.json.

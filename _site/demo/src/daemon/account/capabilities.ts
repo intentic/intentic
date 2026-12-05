@@ -12,6 +12,7 @@ import type { RemoteRefs } from "@intentic/sandbox-contract/schemas/git/remote-r
 import { Frames, refuse } from "@intentic/contract-serve";
 import { endpointProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import { keyProviderFor } from "@intentic/sandbox-contract/models/key-providers";
+import { derivedModelId } from "@intentic/sandbox-contract/models/endpoints/window-rungs";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { demoCapabilities } from "../../fixture/sandbox";
 import { demoMode } from "../../mode";
@@ -306,6 +307,25 @@ const VENDOR_MODELS = new Map<string, readonly { id: string; label: string }[]>(
     ],
 ]);
 
+// The laptop's Ollama as the daemon reads it (endpoints/native-windows.ts): one model it has loaded, at the 4k Ollama
+// gives a model nobody configured, and one it has not, assumed to get the same. Neither holds an agent turn, which is
+// the state Local models has the most to say about. A copy the Larger window press makes joins them for this page load.
+type ServedModel = SandboxHandlerOutput<`endpoints`, `models`>[`models`][number];
+const OLLAMA_MODELS: readonly ServedModel[] = [
+    { id: `qwen3:32b`, label: `qwen3:32b`, contextWindow: 4_096, contextWindowSource: `assumed`, contextWindowMax: 40_960, servedBy: `ollama` },
+    { id: `llama3.2:latest`, label: `llama3.2:latest`, contextWindow: 4_096, contextWindowSource: `reported`, contextWindowMax: 131_072, servedBy: `ollama` },
+];
+const ollamaCopies: ServedModel[] = [];
+const ollamaModels = (): SandboxHandlerOutput<`endpoints`, `models`> => ({
+    models: [...OLLAMA_MODELS, ...ollamaCopies].toSorted((left, right) => left.id.localeCompare(right.id)),
+    default: OLLAMA_MODELS[0]!.id,
+});
+
+const servesOllama = (endpoint: CapabilitySummary): boolean => endpoint.kind === `endpoint` && String(endpoint.config[`baseUrl`] ?? ``).includes(`11434`);
+
+/** The connection already pointed at the laptop's Ollama, if one is: what the host-servers scan names beside it. */
+export const ollamaConnection = (): string | undefined => connections().find(servesOllama)?.id;
+
 // What a connected model server lists when asked: a local model serves the one it runs, an Ollama the laptop's two, and
 // any other OpenAI-compatible server the open-weights pair a shop would point one at.
 export const endpointModels = (id: string): SandboxHandlerOutput<`endpoints`, `models`> => {
@@ -317,14 +337,29 @@ export const endpointModels = (id: string): SandboxHandlerOutput<`endpoints`, `m
     if (endpoint.kind === `endpoint` && vendor !== undefined) {
         return { models: [...vendor], default: vendor[0]?.id ?? `` };
     }
-    const listed =
-        endpoint.kind === `localmodel`
-            ? [String(endpoint.config[`model`] ?? `qwen3-coder-30b`)]
-            : String(endpoint.config[`baseUrl`] ?? ``).includes(`11434`)
-              ? [`qwen3:32b`, `llama3.2:latest`]
-              : [`gpt-oss-120b`, `qwen3-coder-480b`];
+    if (servesOllama(endpoint)) {
+        return ollamaModels();
+    }
+    const listed = endpoint.kind === `localmodel` ? [String(endpoint.config[`model`] ?? `qwen3-coder-30b`)] : [`gpt-oss-120b`, `qwen3-coder-480b`];
     const models = listed.map((model) => ({ id: model, label: model }));
     return { models, default: listed[0] ?? `` };
+};
+
+// The Larger window press, as the daemon answers it (endpoints/larger-window.ts): the copy joins the server's list with
+// the window it was given, which that server then reports, and a server that is not Ollama is refused in the daemon's
+// words. The laptop's Ollama has its two models whether or not a connection points at it yet, so an id nothing holds
+// is answered as that server: the id its Use it press files it under, asked before the press (scripts/samples).
+export const endpointLargerWindow = (id: string, model: string, tokens: number): SandboxHandlerOutput<`endpoints`, `largerWindow`> => {
+    const endpoint = connections().find((row) => row.id === id);
+    if (endpoint !== undefined && !servesOllama(endpoint)) {
+        refuse(`A copy with a larger window can only be made on Ollama. Change ${model}'s context size where its server runs.`, 400);
+    }
+    const base = ollamaModels().models.find((row) => row.id === model) ?? refuse(`This connection no longer lists ${model}.`, 404);
+    const copy = derivedModelId(base.id, tokens);
+    if (!ollamaCopies.some((row) => row.id === copy)) {
+        ollamaCopies.push({ ...base, id: copy, label: copy, contextWindow: tokens, contextWindowSource: `reported` });
+    }
+    return { model: copy, catalog: ollamaModels() };
 };
 
 // What a key's vendor tells it about its credit, as the daemon reads it (endpoints/key-balance.ts): Moonshot its account's

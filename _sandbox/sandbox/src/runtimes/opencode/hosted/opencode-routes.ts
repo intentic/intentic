@@ -4,6 +4,8 @@ import { endpointIdOf, endpointProvider, PROVIDER_VENDOR, providerLabel, TRIAL_E
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import { profileEfforts, type ResolvedReasoning, templateArgsToSend } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
 import { NATIVE_PROVIDERS } from "@intentic/sandbox-contract/models/provider-specs";
+import { isLocalModelServer } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { LOCAL_FIRST_TOKEN_MS } from "../../../agent/run/decide/turn-timeouts.js";
 import { endpointConfigOf, mintsEndpointProvider } from "../../../endpoints/local-model.js";
 import { opt } from "../../../opt.js";
 import { type ModelRoute, resolveRoute, type RouteDeps, routeSlug, routeUrl, type RouteWire } from "../../../agent/providers/routes/model-routes.js";
@@ -77,6 +79,14 @@ const PACKAGE = {
 const ROUTE_HEADER_TIMEOUT_MS = 100_000;
 const ROUTE_CHUNK_TIMEOUT_MS = 100_000;
 
+// An endpoint on the owner's own hardware (isLocalModelServer: the sandbox's own llama-server, Ollama, LM Studio) may
+// read a long prompt for minutes before its first token, and sends nothing meanwhile (Ollama sends not even its headers),
+// so both waits are a local server's (decide/turn-timeouts.ts); the turn's watchdog stands back past them.
+const routeTimeouts = (entry: Pick<OpenCodeRouteEntry, "provider" | "base">): { readonly headerTimeout: number; readonly chunkTimeout: number } =>
+    endpointIdOf(entry.provider) !== undefined && isLocalModelServer(entry.base)
+        ? { headerTimeout: LOCAL_FIRST_TOKEN_MS, chunkTimeout: LOCAL_FIRST_TOKEN_MS }
+        : { headerTimeout: ROUTE_HEADER_TIMEOUT_MS, chunkTimeout: ROUTE_CHUNK_TIMEOUT_MS };
+
 type ProviderConfigs = NonNullable<OpenCodeConfig["providers"]>;
 type ModelConfig = NonNullable<ProviderConfigs[string]["models"]>[string];
 
@@ -148,8 +158,7 @@ export const routeProviderConfig = (entries: readonly (OpenCodeRouteEntry & { re
                     settings: {
                         baseURL: routeUrl(entry, entry.gateway),
                         apiKey: entry.token,
-                        headerTimeout: ROUTE_HEADER_TIMEOUT_MS,
-                        chunkTimeout: ROUTE_CHUNK_TIMEOUT_MS,
+                        ...routeTimeouts(entry),
                     },
                     ...opt("headers", entry.headers === undefined ? undefined : { ...entry.headers }),
                     models: Object.fromEntries(entry.models.map((model) => [model.id, modelConfig(entry, model)])),

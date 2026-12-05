@@ -1,4 +1,4 @@
-import { type FakeExtension, fakeExtensionApi, type FakeManifest } from "@intentic/extension-api/testing";
+import { type FakeExtension, fakeExtensionApi, type FakeManifest, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import manifestFile from "../../intentic-extension.json";
 import { z } from "zod";
@@ -210,6 +210,17 @@ test(`the alert door takes only this backend's token, and never reads the body`,
     try {
         const stranger = await world.fake.publicRoute(`hook/guessed`, { method: `POST`, body: `{"x":1}` });
         expect(stranger.status).toBe(404);
+    } finally {
+        await done(world);
+    }
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test(`every tool is listed to a local model inside what llama.cpp reads`, async () => {
+    const world = await ready();
+    try {
+        expect(projectedOutsideSubset(await world.fake.tools())).toEqual([]);
     } finally {
         await done(world);
     }

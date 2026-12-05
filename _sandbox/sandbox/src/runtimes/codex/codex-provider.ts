@@ -56,7 +56,10 @@ export interface CodexSlice {
 const guardedCodex =
     (agent: (request: AgentRequest<CodexCredential>) => AsyncGenerator<AgentEvent>) =>
     (request: AgentRequest<CodexCredential>): AsyncGenerator<AgentEvent> =>
-        stallGuarded(request, agent, { said: (why) => `Codex stopped responding: ${why}. It was stopped; send again to retry.` });
+        stallGuarded(request, agent, {
+            local: request.spec.timeouts === "local",
+            said: (why) => `Codex stopped responding: ${why}. It was stopped; send again to retry.`,
+        });
 
 export const createCodexSlice = (input: {
     readonly config: Config;

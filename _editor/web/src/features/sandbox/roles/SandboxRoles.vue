@@ -79,6 +79,7 @@ const draftOf = (role: Role): RoleDraft => ({
     carries: role.context === undefined ? undefined : [...role.context.repos],
     models: [...(role.models ?? [])],
     omitNotes: omittedNotesOf(role),
+    harnessProfile: role.harnessProfile,
 });
 
 // Marks a draft change as not-an-edit (opening a role, or writing back a committed rename), so the autosave watcher
@@ -220,14 +221,20 @@ const cardFrom = (state: RoleDraft): Role => {
     };
 };
 
-// The fifth question's half of the role, same rule: an unset brief, full-carry, empty ladder, or a role that drops no
-// preamble note each store nothing.
-const runsOn = (state: RoleDraft): Pick<Role, "brief" | "context" | "models" | "briefing"> => ({
-    ...(state.brief.trim() !== `` ? { brief: state.brief.trim() } : {}),
-    ...(state.carries !== undefined ? { context: { repos: [...state.carries] } } : {}),
-    ...(state.models.length > 0 ? { models: [...state.models] } : {}),
-    ...(state.omitNotes.length > 0 ? { briefing: { omit: [...state.omitNotes] } } : {}),
-});
+// The fifth question's half of the role, same rule: an unset brief, full-carry, empty ladder, a role that drops no
+// preamble note, or one that runs as its model does (Auto) each store nothing.
+const runsOn = (state: RoleDraft): Pick<Role, "brief" | "context" | "models" | "briefing" | "harnessProfile"> => {
+    const card: Pick<Role, "brief" | "context" | "models" | "briefing" | "harnessProfile"> = {
+        ...(state.brief.trim() !== `` ? { brief: state.brief.trim() } : {}),
+        ...(state.carries !== undefined ? { context: { repos: [...state.carries] } } : {}),
+        ...(state.models.length > 0 ? { models: [...state.models] } : {}),
+        ...(state.omitNotes.length > 0 ? { briefing: { omit: [...state.omitNotes] } } : {}),
+    };
+    if (state.harnessProfile !== undefined) {
+        card.harnessProfile = state.harnessProfile;
+    }
+    return card;
+};
 
 // Writes the role with just its name and an empty account list; every other field is a default the schema already
 // means. Then opens the new role, since "made a role" and "now set it up" are one errand.

@@ -42,6 +42,11 @@ export const textResult = (text: string, isError = false): Record<string, unknow
 // the conversion of the WHOLE tool set, not just its own tool. Length is what closes a tuple, and `maxItems` still says
 // it, so no other reader sees a different shape. Applied again by the daemon's bridge, whose peers are separately
 // installed software that can be any age.
+//
+// This is the one construct a peer rewrites for EVERY reader, where it publishes. Everything else llama.cpp refuses or
+// misreads is the daemon's to rewrite, and only for a turn on a local model: `tools/list` in the "grammar-safe" dialect
+// (tool-schemas/tool-schema-dialect.ts), which takes this form too and gives it the same result as the tuple it came
+// from. That module is not imported here: this file is in the browser extension's bundle, which has a size budget.
 export const converterReadable = (value: unknown): unknown => {
     if (Array.isArray(value)) {
         return value.map(converterReadable);

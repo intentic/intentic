@@ -31,6 +31,7 @@ import GpuHostedNote from "../GpuHostedNote.vue";
 import { type ContributionOf, contributionFor } from "../model/effects";
 import { hostPresets, localModelMemorySummary, matchHostPreset, walletPolicySummary } from "../model/previews";
 import { pushWalletPolicy } from "../model/walletPolicy";
+import EndpointToolCalls from "./EndpointToolCalls.vue";
 
 // A component and what it is drawn with, listeners included (`onPick`, `onNotice`), for a `<component :is v-bind>`:
 // each slot below builds the props its own component declares.
@@ -145,6 +146,9 @@ const proveGpu = async (input: AddCapabilityInput, { hosted, preflight, capture 
     }
 };
 
+// Whether each model an open endpoint or local model card serves can call tools, and a press to test it again.
+const toolCallsTail: FormPart = ({ editing }) => (editing === undefined ? undefined : { is: EndpointToolCalls, props: { endpoint: editing.id } });
+
 // In CapabilityKindSchema's own order.
 export const KIND_SLOTS = {
     mcp: { inlineInNeed: true },
@@ -233,8 +237,8 @@ export const KIND_SLOTS = {
     },
     // An ACP agent with a loginCommand signs in interactively: the daemon starts it and the terminal panel opens on it.
     agent: { signsInByCommand: (instance) => instance.config[`loginCommand`] !== undefined },
-    endpoint: { inlineInNeed: true },
-    localmodel: { answersSummary: localModelMemorySummary },
+    endpoint: { inlineInNeed: true, formTail: toolCallsTail },
+    localmodel: { answersSummary: localModelMemorySummary, formTail: toolCallsTail },
     wallet: {
         answersSummary: walletPolicySummary,
         // The signer spends the OWNER's wallet, so a member's save would cap a wallet of their own that pays for nothing here.

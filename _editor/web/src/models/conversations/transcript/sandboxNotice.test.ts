@@ -8,7 +8,7 @@ import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
 import { foldTurn, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { accountMovedRow } from "@intentic/sandbox-contract/text/notice-rows";
 import { setLocale } from "@intentic/ui/i18n";
-import { noticeFailure, noticeLine, refusalWords } from "./sandboxNotice";
+import { harnessSubject, noticeFailure, noticeLine, refusalWords } from "./sandboxNotice";
 
 // The sandbox writes its notices in English with a code beside them; the chat says them in the reader's language and
 // words. The rows here come from the sandbox's own fold and prompt readers, never typed by hand, so a sentence the
@@ -65,6 +65,9 @@ const FOLDED: readonly TranscriptRow[] = [
     ...turn([{ kind: `prompt_cache`, readTokens: 0, writtenTokens: 310_000, kept: { forMs: 7 * 60_000, refreshes: 3 } }]),
     ...turn([{ kind: `context_trim`, window: 16_384, omitted: [`Working in this sandbox`, `Skills`], base: true }]),
     ...turn([{ kind: `context_trim`, window: 32_768, omitted: [], base: false }]),
+    // A turn on a harness profile other than the full one: with the window that also thinned it, and with none.
+    ...turn([{ kind: `context_trim`, window: 40_000, omitted: [`Working in this sandbox`], base: true, profile: `lean` }]),
+    ...turn([{ kind: `context_trim`, omitted: [], base: false, profile: `standard` }]),
     ...turn([{ kind: `install`, reach: `own-copy`, projects: [`video`] }]),
     ...turn([{ kind: `install`, reach: `own-copy`, projects: [] }]),
     ...turn([{ kind: `install`, reach: `main-tree`, projects: [``] }]),
@@ -99,6 +102,14 @@ const FOLDED: readonly TranscriptRow[] = [
     ...turn([{ kind: `workspace_repaired`, layers: 1 }]),
     ...turn([{ kind: `workspace_repaired`, layers: 3 }]),
 ];
+
+// The chat's account of the two harness rows above (harnessLine), which is not the sandbox's sentence.
+const HARNESS_LINES = {
+    lean:
+        `Ran as Lean for the 40,000 window: short instructions, core tools only. No subagents or plan mode. Only the browsers and accounts its role names. ` +
+        `Tools: files, the shell and questions; the rest through shell commands. Not sent: Working in this sandbox. Workspace rules kept.`,
+    standard: `Ran as Standard: shorter instructions. No tool search: every tool is offered up front. Workspace rules kept.`,
+} as const;
 
 // What the daemon writes outside the fold, each as it writes it.
 const DAEMON: readonly TranscriptRow[] = [
@@ -160,8 +171,13 @@ describe(`a sandbox notice, as the chat says it`, () => {
             rows.map((row) => {
                 const failure = noticeFailure(row);
                 const said = failure?.said === undefined ? row.text : row.text.replace(failure.said, failure.line);
-                // The other exception: a child's report names it by its title alone, without its id, and where it ran.
+                // Another: a child's report names it by its title alone, without its id, and where it ran.
                 const words = row.agentWords;
+                // And the last: a turn's harness profile is the chat's own account of it (harnessLine), led by the one line
+                // its row shows, where the sandbox's sentence is the window's with the profile's name in it.
+                if (row.noticeCode?.code === `contextTrim` && row.noticeCode.params?.[`profile`] !== undefined) {
+                    return row.noticeCode.params[`profile`] === `lean` ? HARNESS_LINES.lean : HARNESS_LINES.standard;
+                }
                 return words?.kind === `child` && words.title !== undefined ? said.replace(` (${words.from})`, ``) : said;
             }),
         );
@@ -266,6 +282,26 @@ describe(`a sandbox notice, as the chat says it`, () => {
         );
         expect(line(coded(`contextTrim`))).toBe(
             `Wysłano odchudzone dla okna 16k, bez: Working in this sandbox, Skills; skrócono podstawowy prompt; reguły przestrzeni roboczej zachowane.`,
+        );
+        await setLocale(`en`);
+    });
+
+    // Which harness a turn ran as: one line for its row (harnessSubject), and behind it how the profile differs from a full
+    // turn, read off the contract's table, with the notes it was not sent; a base prompt the profile swaps anyway is not
+    // said twice.
+    it(`says which harness profile a turn ran on, in one line and the account behind it`, async () => {
+        const profiled = FOLDED.filter((row) => row.noticeCode?.code === `contextTrim` && row.noticeCode.params?.[`profile`] !== undefined);
+        expect(profiled.map((row) => noticeLine(row, `developer`))).toEqual([HARNESS_LINES.lean, HARNESS_LINES.standard]);
+        expect(profiled.map(harnessSubject)).toEqual([`Ran as Lean for the 40,000 window: short instructions, core tools only`, `Ran as Standard: shorter instructions`]);
+        // A turn only its window thinned has no profile to name.
+        expect(harnessSubject(FOLDED.find((row) => row.noticeCode?.code === `contextTrim`)!)).toBeUndefined();
+        await setLocale(`pl`);
+        expect(profiled.map(harnessSubject)).toEqual([
+            `Działało jako Lekki dla okna 40,000: krótkie instrukcje, tylko podstawowe narzędzia`,
+            `Działało jako Standardowy: krótsze instrukcje`,
+        ]);
+        expect(noticeLine(profiled[1]!, `developer`)).toBe(
+            `Działało jako Standardowy: krótsze instrukcje. Bez wyszukiwania narzędzi: każde narzędzie jest dostępne od początku. Reguły przestrzeni roboczej zachowane.`,
         );
         await setLocale(`en`);
     });

@@ -4,6 +4,7 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
 import type { AgentRequest, ContainerCredential, TurnPolicy, TurnSpec } from "../../agent/providers/agent-request.js";
 import { SteeringQueue } from "../../agent/checkpoints/agent-steering.js";
+import { piEndpointFiles } from "./pi-endpoint.js";
 import { createPiAgent } from "./pi-agent.js";
 import type { TurnTimeouts } from "../decorators/turn-watchdog.js";
 import type { PiEvent, PiLaunch, PiProcessHandlers, PiResponse, PiSpawn, PiStarted } from "./pi-rpc.js";
@@ -445,6 +446,23 @@ test("a silent agent trips the inactivity watchdog: the process is killed and th
     }
 });
 
+test("on local timeouts the silence a model server takes to read its prompt is not a hang", async () => {
+    jest.useFakeTimers();
+    try {
+        const timeouts: TurnTimeouts = { inactivityMs: 50, maxTurnMs: 10_000 };
+        const pi = fakePi([[]]);
+        const turn = request();
+        const done = collect(createPiAgent(pi.spawn, timeouts)(CONFIG, { ...turn, spec: { ...turn.spec, timeouts: "local" } }));
+        await advanceTimersByTimeAsync(200);
+        expect(pi.killed()).toBe(false);
+        pi.emit({ type: "agent_settled" });
+        jest.useRealTimers();
+        expect((await done).some((event) => event.kind === "error")).toBe(false);
+    } finally {
+        jest.useRealTimers();
+    }
+});
+
 test("an abort sends Pi's abort and ends the turn without a spurious error", async () => {
     const controller = new AbortController();
     const pi = fakePi([[]], {
@@ -529,6 +547,34 @@ test("a turn starts Pi with its instructions, skills and MCP servers", async () 
             hooks: expect.objectContaining({ "/ready": expect.anything(), "/tool-call": expect.anything(), "/tool-result": expect.anything() }),
         },
     ]);
+});
+
+// An endpoint turn (pi-endpoint-plan.ts): Pi reaches the server through the agent dir the daemon wrote, pinned to the
+// model it names whatever the spec's model id looks like, with the profile's tools and the skill index after the append.
+test("an endpoint turn starts Pi on its own config, offline, on the tools it was given, and pins the endpoint's model", async () => {
+    const pi = fakePi([[{ type: "agent_settled" }]]);
+    const turn = request({ spec: { model: "library/qwen3.5:9b" } });
+    const agentDir = piEndpointFiles({
+        config: { baseUrl: "http://127.0.0.1:11434", protocol: "openai" },
+        row: { id: "library/qwen3.5:9b", label: "Qwen 3.5 9B", contextWindow: 32_768 },
+        server: { kind: "ollama" },
+        profile: "lean",
+    });
+    await collect(
+        createPiAgent(pi.spawn)(CONFIG, { ...turn, spec: { ...turn.spec, systemPrompt: "Lean.", systemAppend: "Role." } }, {
+            outputRepair: "full",
+            endpoint: { agentDir, model: { provider: "intentic", id: "library/qwen3.5:9b" }, tools: ["read", "bash"], skillNote: "## Skills" },
+        }),
+    );
+    expect(pi.launches[0]).toMatchObject({
+        instructions: { replace: "Lean.", append: "Role.\n\n## Skills" },
+        agentDir,
+        allowTools: ["read", "bash"],
+        offline: true,
+        outputRepair: "full",
+    });
+    // The whole id, slash and all, under the endpoint's provider; never split as `provider/model-id`.
+    expect(pi.sent).toContainEqual({ type: "set_model", provider: "intentic", modelId: "library/qwen3.5:9b" });
 });
 
 test("a Pi that could not mount the turn's MCP servers says so in the turn", async () => {

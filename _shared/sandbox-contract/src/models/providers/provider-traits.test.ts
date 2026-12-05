@@ -63,6 +63,12 @@ test("translator-only traits sit on translator providers alone", () => {
     }
 });
 
+// The hosted open-weight providers are the ones a turn runs the standard harness profile for (models/harness/harness-profile.ts):
+// a provider added to this list changes what every one of its turns is sent.
+test("the open-weight providers are Kimi and Z.ai", () => {
+    expect(where((t) => t.openWeight)).toEqual(["kimi", "zai"]);
+});
+
 test("a string no native provider answers to has no traits", () => {
     expect(providerTraits("endpoint/acme")).toBeUndefined();
     expect(providerHas("endpoint/acme", "firstPartyAnthropic")).toBe(false);

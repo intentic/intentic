@@ -2,6 +2,7 @@ import type { FleetPressure } from "@intentic/sandbox-contract/schemas/offload";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import type { SystemPromptMode } from "@intentic/sandbox-contract/schemas/settings";
+import { HARNESS_PROFILE_SETTINGS, type HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { TurnNote } from "@intentic/sandbox-contract/events/transcript";
 import type { HostDeviceReach } from "../../hosts/self-host.js";
 import type { OwnBrowserReach } from "../../webext/webext-peer.js";
@@ -13,6 +14,7 @@ import { intenticSystemPrompt } from "./intentic-prompt.js";
 import type { TurnPolicy, TurnSpec, TurnTools } from "../providers/agent-request.js";
 import { MEMORY_NOTE_TITLE } from "../../sessions/vocabulary/prompt-envelope.js";
 import { opt } from "../../opt.js";
+import { BUILTIN_SKILLS_ROOT } from "../../store/loaded-skills.js";
 import type { NightNow } from "../night/night-hours.js";
 import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardrails";
 
@@ -21,14 +23,36 @@ import type { GuardrailPosture } from "@intentic/sandbox-contract/schemas/guardr
 // runtimes takes what is composed here. Appends are most-stable-first, so the cached system+tools prefix survives a
 // session. The guidance itself is written in guidance.ts; this module only places it.
 
-// One paragraph in place of a base prompt, for a window that cannot afford one (context-trim.ts decides when). Says
-// only what a turn cannot work out from its own tools: where it is, that a person reads the reply, and that a small
-// window is the constraint it is working under. Everything above is written for a model that can hold it.
-export const SMALL_WINDOW_PROMPT =
-    "You are a coding agent working in a sandboxed checkout of this workspace, on your own git branch. Use your " +
-    "tools to read and change files rather than guessing at their contents, do what was asked and nothing beyond " +
-    "it, and answer the person in a few sentences. Your context window is small: keep what you read narrow, and " +
-    "do not re-read a file you have already seen.";
+// The whole base prompt of a turn that cannot carry the loop's own: a harness profile that runs lean (contract
+// models/harness/harness-profile.ts), or a window too small for the instructions (window/context-trim.ts decides when). Short
+// imperative lines, since the models that get it follow a rule better than a paragraph, and held under 600 tokens
+// (window/lean-prompt.test.ts). It says what a turn cannot work out from its own tools: where it is, that a person reads the
+// reply, how to use its tools without wasting its window, and that anything past files and the shell is a shell CLI.
+// Each CLI it names is in the image (the same test reads bin/), and it stands in for this product's guidance, which
+// such a turn is not sent: the last line is where the rest is read when a task needs it.
+export const LEAN_PROMPT = [
+    "You are a coding agent working in a sandbox, on the files of this workspace. A person reads your reply.",
+    [
+        "Rules:",
+        "- Act with your tools. Read a file before you change it. Never guess at what a file holds or what a command printed.",
+        "- Do what was asked and nothing beyond it, with the smallest change that does it.",
+        "- Call one tool at a time and wait for its result. Give each tool exactly the arguments it names, as valid JSON.",
+        "- Keep your context small. Search with `rg`, read only the part of a file you need, and do not re-read what you have already seen.",
+        "- After a change, run the command that proves it (a test, a build) and read what it printed. If it fails, fix it or say so.",
+        "- Do not commit, push, publish, send, pay or delete anything unless the person asked for exactly that.",
+        "- Ask the person only for a decision that is theirs to make, in one short question. Otherwise carry on until the work is done.",
+        "- Finish with a few plain sentences: what you changed, what you checked, what is left.",
+    ].join("\n"),
+    [
+        "Everything past files and the shell is a shell command. Run one with `--help` before its first use:",
+        "- `agents`: the other conversations in this workspace.",
+        "- `secrets`: stored credentials, by name. Never ask for a secret's value in the chat.",
+        "- `capabilities`: ask the owner to connect an account, a tool or a machine the task needs.",
+        "- `environment`: ask for a system package the sandbox lacks.",
+        "- `diagnostics`: the sandbox's own records, for when the sandbox itself misbehaves.",
+    ].join("\n"),
+    `For a question about Intentic itself (a panel, a setting, how this sandbox works), read ${BUILTIN_SKILLS_ROOT}/intentic/SKILL.md first.`,
+].join("\n\n");
 
 export interface TurnPromptInput {
     // `instructions` decides what may be placed; `runtime` decides if harness guidance already wraps it.
@@ -56,7 +80,8 @@ export interface TurnPromptInput {
 export interface PromptTrim {
     // This product's own guidance paragraphs, both where the harness composes them and where they ride the append.
     readonly guidance: boolean;
-    // The base prompt itself, swapped for SMALL_WINDOW_PROMPT. Only ever true on a runtime that replaces.
+    // The base prompt itself, swapped for LEAN_PROMPT: for a small window only on a runtime that replaces, for a lean
+    // profile appended where the runtime cannot (in place of the guidance it goes without).
     readonly base: boolean;
 }
 
@@ -94,15 +119,15 @@ const messageNotes = (roleNote: string | undefined, memoryNote: string | undefin
 // chain per piece.
 const TAKES_NOTHING: PromptTrim = { guidance: false, base: false };
 
-// The whole prompt, where something replaces the composed one: the owner's own text under `custom`, or the one
-// paragraph a window too small for the loop's instructions leaves room for. `custom` is tested first and wins over a
+// The whole prompt, where something replaces the composed one: the owner's own text under `custom`, or the lean prompt
+// a window too small for the loop's instructions, or a profile that runs lean, leaves room for. `custom` is tested first and wins over a
 // trim, because the owner's words are not this product's to shorten — a small window still takes the guidance and the
 // optional notes around it, just never the text the owner typed.
 //
 // The two pieces riding on the trimmed prompt, and why they survive a trim that takes everything else: the role
 // decides what the turn may DO, and the owner's rules are the owner's own words.
 const ownPrompt = ({ mode, systemPrompt, roleNote, memoryNote }: TurnPromptInput): string =>
-    mode === "custom" ? joined([systemPrompt, memoryNote]) : joined([SMALL_WINDOW_PROMPT, roleNote, memoryNote]);
+    mode === "custom" ? joined([systemPrompt, memoryNote]) : joined([LEAN_PROMPT, roleNote, memoryNote]);
 
 // Where that replacement can go. On a runtime that can only add, it is appended since the base can't be dropped
 // anyway; "" with no memory on a replacing runtime is a legal, deliberate empty prompt.
@@ -120,8 +145,9 @@ export const turnPromptPlacement = (input: TurnPromptInput): TurnPromptPlacement
         return messageNotes(roleNote, memoryNote);
     }
 
-    // `trim.base` is only ever set for a replacing runtime, since on one that can only append there is no base to
-    // swap — which is why a trimmed turn and a custom prompt take the same exit.
+    // A small window sets `trim.base` only for a replacing runtime, since on one that can only append there is no base
+    // to swap; a lean profile sets it for both, and `replacing` appends where it cannot replace. Which is why a trimmed
+    // turn and a custom prompt take the same exit.
     if (mode === "custom" || trim.base) {
         return replacing(ownPrompt(input), instructions);
     }
@@ -207,7 +233,7 @@ export interface SdkSystemPromptInput {
 export interface PromptRequest {
     readonly spec: Pick<
         TurnSpec,
-        "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt" | "guidanceOnDemand" | "spawnDepth"
+        "model" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "stablePrompt" | "guidanceOnDemand" | "spawnDepth" | "harnessProfile"
     >;
     readonly policy: Pick<TurnPolicy, "unattended" | "night" | "proceed" | "posture" | "toolSearch">;
     readonly tools: Pick<
@@ -220,8 +246,10 @@ export interface PromptRequest {
 const holdsBrowserAccounts = (accounts: Record<string, string> | undefined): boolean => Object.keys(accounts ?? {}).length > 0;
 
 // Whether the terminal hand-off server is mounted, kept as one predicate so the mount and its prompt sentence never
-// drift; off only without the tmux wrapper. An unattended turn keeps it: the hand-off waits for the owner like a card.
-export const terminalMounted = (tmuxEnabled: boolean): boolean => tmuxEnabled;
+// drift; off without the tmux wrapper, and on a harness profile that offers the core tools alone (contract
+// models/harness/harness-profile.ts). An unattended turn keeps it: the hand-off waits for the owner like a card.
+export const terminalMounted = (tmuxEnabled: boolean, profile?: HarnessProfile): boolean =>
+    tmuxEnabled && HARNESS_PROFILE_SETTINGS[profile ?? "strong"].tools !== "core";
 
 // One request, one prompt input: the mapping every caller shares, so a field read differently by two of them can't
 // make the prompt shown disagree with the prompt sent.

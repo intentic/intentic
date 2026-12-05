@@ -739,6 +739,25 @@ it(`saves an open role as soon as a switch is flipped, with no Save button`, asy
     expect(save.mock.calls[0]![0].context).toEqual({ repos: [] });
 });
 
+// A role card's Runs as wins over its model's own card, so a job a small model does well can run lean on any model; Auto
+// stores nothing, as a role written before the question existed.
+it(`runs a role on the harness profile picked on Runs on, and stores nothing for Auto`, async () => {
+    roles.value = [{ id: `work`, capabilities: [], harnessProfile: `lean` }];
+    const el = mount();
+    await openRole(el, `work`);
+    await openTab(el, `Runs on`);
+    expect(text(el)).toContain(`Drops subagents, browsers, most tools and the long instructions`);
+
+    await openTab(el, `Standard`);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1), { timeout: 2000 });
+    expect(save.mock.calls[0]![0].harnessProfile).toBe(`standard`);
+
+    await openTab(el, `Auto`);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 2000 });
+    expect(save.mock.calls[1]![0]).not.toHaveProperty(`harnessProfile`);
+    expect(text(el)).toContain(`Auto leaves it to the model`);
+});
+
 it(`writes nothing when a role is only opened`, async () => {
     roles.value = [{ id: `work`, capabilities: [`reddit-work`] }];
     const el = mount();

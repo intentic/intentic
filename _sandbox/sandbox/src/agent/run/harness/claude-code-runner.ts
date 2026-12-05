@@ -50,6 +50,7 @@ import { jsExecutionServer } from "../../../execution/js-tool.js";
 import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import { JS_TOOL_ALIAS, JS_TOOL_NAME } from "../../../seams/js-tool-names.js";
 import { mcpServersOf } from "../../tools/agent-tools.js";
+import { serversIn } from "../../tools/dialect/sdk-listing-dialect.js";
 import { devicesOnDemand, sessionHandle } from "./devices-on-demand.js";
 import { agentShellBusy, bashTmuxHooks, tmuxRunEnabled, withTerminalHandoff } from "../../tools/agent-terminals.js";
 import { sessionOfShell, terminalHelpServer } from "../../../terminal/terminal-help.js";
@@ -60,6 +61,8 @@ import { planApprovalDecision } from "./planning/plan-decision.js";
 import { trialUnavailableFrame } from "../frames/error-frames.js";
 import type { AgentRequest, HarnessCredential } from "../../providers/agent-request.js";
 import { harnessEnv } from "../../providers/harness-credentials.js";
+import { loopToolLists, loopTurnOf, profileLoopEnv, profileLoopSettings } from "../decide/profile-loop.js";
+import { localTimeoutEnv } from "../decide/turn-timeouts.js";
 import { ONE_SHOT_OWNER, workloadStamp } from "../../../seams/workload-stamp.js";
 import { opt } from "../../../opt.js";
 import { routedEndpointOf } from "../../providers/routed-refusal.js";
@@ -266,6 +269,7 @@ const turnSettings = (request: HarnessRequest): Exclude<NonNullable<Options["set
     // own AGENTS.md loader stays out of a turn the daemon composes AGENTS.md for (claude-builtins.ts).
     skillOverrides: skillOverridesOf(seededSkillsDenied(request.policy.disallowedTools)),
     ...CLAUDE_INSTRUCTION_FILES,
+    ...profileLoopSettings(request.spec.harnessProfile),
     ...pinnedRouting(turnEnv(request)),
     ...(request.spec.fast === true ? { fastMode: true, fastModePerSessionOptIn: true } : {}),
     ...(request.policy.settingsHooks?.held === true ? { disableAllHooks: true } : {}),
@@ -480,7 +484,7 @@ const baseOptions = (
         // Forwards a subagent's prose and thinking, not just tool calls, so it renders as a conversation.
         forwardSubagentText: true,
         permissionMode,
-        ...opt("allowedTools", request.policy.allowedTools?.slice()),
+        ...loopToolLists(request, permissionMode),
         abortController,
         // Loads the workspace's .claude/ config: skills, subagents, settings, hooks, .mcp.json; else none. Not the
         // owner's standing rules — those are composed for every runtime alike (workspace-memory.ts), so a CLAUDE.md
@@ -488,7 +492,7 @@ const baseOptions = (
         // approved them (guard/hook-approvals.ts).
         settingSources: ["user", "project"],
         settings: turnSettings(request),
-        env: turnEnv(request),
+        env: { ...turnEnv(request), ...profileLoopEnv(loopTurnOf(request)), ...localTimeoutEnv(request.spec.timeouts) },
         // Hooks fire under bypassPermissions and for subagents: tmux wraps every Bash command, installs redirect to the
         // approved overlay, diagnostics type-checks native edits.
         // Each callback timed for perf.jsonl and its git counted under its set's name here (hook-timing.ts namedHooks).
@@ -528,7 +532,7 @@ const baseOptions = (
                           request.tools.secrets,
                           request.tools.heavyCommands,
                           request.tools.offloadCommands,
-                          withTerminalHandoff(request.hooks.backgroundJobs, terminalMounted(tmuxEnabled), request.policy.toolSearch === true),
+                          withTerminalHandoff(request.hooks.backgroundJobs, terminalMounted(tmuxEnabled, request.spec.harnessProfile), request.policy.toolSearch === true),
                           request.tools.learnedPeaks,
                       )
                     : request.tools.secrets !== undefined
@@ -663,7 +667,7 @@ const askServer = (
                       signal: request.signal,
                       answered: (answered) => syncOnAnswer(conversations, request, push, shell, answered),
                   },
-        loading: toolLoadingOf(request.policy.toolHotSet),
+        loading: toolLoadingOf(request.policy.toolHotSet, request.spec.harnessProfile),
         ask: {
             cards: request.hooks.cards,
             conversationId: request.spec.conversationId,
@@ -889,7 +893,7 @@ export async function* runAgent(
     const posture: TurnPosture & { approval: PlanApprovalContext } = { mode: permissionMode, approval: planApprovalContext() };
     const tmuxEnabled = tmuxRunEnabled();
     // Read after the SDK copy is pinned, since the intentic base is cut from that copy's own preset.
-    const systemPrompt = await sdkSystemPrompt(promptInputOf(request, terminalMounted(tmuxEnabled)), request.spec.cwd);
+    const systemPrompt = await sdkSystemPrompt(promptInputOf(request, terminalMounted(tmuxEnabled, request.spec.harnessProfile)), request.spec.cwd);
     // Shared handle for every agent this turn starts; no conversation means nothing to file children under.
     const subagents: SubagentTurn | undefined =
         request.spec.conversationId === undefined
@@ -917,7 +921,7 @@ export async function* runAgent(
         spawnClaudeCodeProcess: runtimeSpawn(request.spec.isolation?.anchor, request.spec.spawnDepth ?? 0, stderr.append),
         // The question card on every turn, standing in for the withheld AskUserQuestion (withheld-tools.ts): a question
         // an unattended turn asks waits for the owner's answer.
-        mcpServers: {
+        mcpServers: serversIn(request.tools.schemaDialect, {
             // External MCP capabilities first, so every daemon-owned server below wins a name collision: a capability
             // whose id is `ui`, `code` or a browser router can't replace the real one. The capability routes refuse
             // those ids (reserved-servers.ts), and this last-wins order is the structural backstop behind that refusal.
@@ -927,7 +931,7 @@ export async function* runAgent(
             ...(request.tools.accountsServer === undefined ? {} : { accounts: request.tools.accountsServer(push, request.signal) }),
             // Hands the terminal to the owner with the same handles plus `shell`, naming which tmux session commands
             // run in.
-            ...(!terminalMounted(tmuxEnabled)
+            ...(!terminalMounted(tmuxEnabled, request.spec.harnessProfile)
                 ? {}
                 : {
                       terminal: terminalHelpServer({
@@ -952,7 +956,7 @@ export async function* runAgent(
                       }, toolLoadingOf(request.policy.toolHotSet)),
                   }),
             ...request.tools.sdkServers,
-        },
+        }),
         // The withheld AskUserQuestion's name routes to the card, since the guidance, skills and the CLI's plan-mode
         // reminder all still name it; `Code` beside the built-in, so skills/prompts address the execution backend the
         // way they address Bash.

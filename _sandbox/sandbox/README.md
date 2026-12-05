@@ -27,6 +27,7 @@ word “agent” in the UI.
 | Change conversation state or cards | [registry/agents-registry.ts](src/conversations/registry/agents-registry.ts) | [actor decisions](src/conversations/actor/conversation-decide.ts), [title policy](src/conversations/registry/naming/title-policy.ts), [summary projection](src/conversations/registry/projection/agent-summary.ts) |
 | Page or reconstruct a transcript | [conversations/transcript-page-answer.ts](src/conversations/transcript-page-answer.ts) | [session storage](src/sessions/session-store.ts), [session readers](src/sessions/sessions.ts) |
 | Change a turn's prompt | [agent/prompt/system-prompt.ts](src/agent/prompt/system-prompt.ts) | [guidance assembly](src/agent/prompt/guidance.ts) and the selected runtime's prompt adapter |
+| Change what a weaker or local model is sent and holds | The contract's `HARNESS_PROFILE_SETTINGS` (`models/harness/harness-profile.ts`: the table and the rule that picks a row) | [the facts it is asked with and the role it narrows](src/agent/run/decide/harness-profile.ts), [where a turn resolves it](src/agent/run/decide/turn-premise.ts), [what the window sheds](src/agent/prompt/window/context-trim.ts), [the window it refuses under](src/agent/prompt/window/context-budget.ts), [the Claude Code loop's tools, env and settings](src/agent/run/decide/profile-loop.ts), [how long a local server is waited for](src/agent/run/decide/turn-timeouts.ts), [the loop a lean endpoint turn moves to](src/agent/run/decide/turn-loop.ts), [Pi's config straight at the endpoint](src/runtimes/pi/pi-endpoint.ts), [where weak-model output is repaired](src/runtimes/pi/pi-output.ts) |
 | Create a worktree or land work | [worktrees/worktrees.ts](src/conversations/worktrees/worktrees.ts) | [landing](src/conversations/land/land.ts) and [turn placement](src/agent/run/placement/turn-placement.ts) |
 | Know who else changes a file, or held work the main line moved under | [files-in-flight.ts](src/conversations/files-in-flight.ts) | [drift](src/conversations/overlap/branch-drift.ts), [who is told](src/conversations/overlap/branch-drift-news.ts), [the fleet's view](src/conversations/recall/fleet-overlap.ts) |
 | Carry a conversation on by itself: a loop's rounds, or a turn stopped on a large context | [loops/loop-runner.ts](src/loops/loop-runner.ts) | [context stops](src/loops/context-continue.ts), [`agents loop` and `agents continue`](src/loops/fleet-loop.routes.ts), [what a round is told](src/loops/loop-brief.ts) |
@@ -485,6 +486,26 @@ flowchart LR
 - The Pi capability uses its own RPC probe (`runtimes/pi/pi-probe.ts`), shared by the card's status and runtime
   health. A missing CLI stays pending so adding the card can save its image fragment before the install rebuild;
   an installed Pi with no configured models asks for sign-in. The probe sends no model prompt and creates no session.
+- Pi is also a loop for `endpoint/<id>` turns (2026-12-05). The image carries the `pi` CLI (`image-packs/pi.Dockerfile`,
+  standard profile, the same pin as the capability's fragment), and an endpoint turn needs no Pi card. A lean turn on
+  the default loop moves to Pi before preflight (`agent/run/decide/turn-loop.ts`) when Pi at the 0.99 floor answers
+  `--version` (`piVersion`, cached per command) and the privacy shield allows Pi's route; otherwise it stays on Claude
+  Code. `runtimes/pi/pi-endpoint-plan.ts` reads the card, the model's catalog row and the serving program (a llama.cpp
+  `/props` probe). `pi-endpoint.ts` renders a `models.json` and `settings.json` from them into a config directory inside
+  the turn's own directory (`PI_CODING_AGENT_DIR`, never `~/.pi`). That config holds one provider, `intentic`: the
+  model id as the server lists it, `openai-completions` (or `anthropic-messages`), compat flags by server kind, the
+  endpoint's reasoning profile, compaction scaled to the window, and on local timeouts a 15-minute first-token wait. A
+  lean turn starts with `--tools read,bash,edit,write,ask_user,mcp__*` and `--offline`, and gets a names-only skill
+  index in its appended prompt instead of `--skill` folders. The daemon's extension repairs weak-model output on Pi's
+  own hooks (`runtimes/pi/pi-output.ts`, with `pi-output-text.ts` and `pi-output-loops.ts`), as far as the turn's
+  profile asks. A lean turn (`full`) gets every repair. A misspelt tool name is fixed to the real tool; an unknown
+  one is answered with the tools that exist, and the third strike ends the turn. A call written as text is promoted
+  to a real call when its name and JSON are exact, and nudged otherwise. Leaked `<think>` reasoning is moved out of
+  the answer, in the stream too (`pi-think.ts`). An empty reply, or one that announces a call without making it, is
+  nudged at most twice. A call that fails the same way gets a note from its third time and stops the turn at its
+  sixth (cycles up to four calls long). A reply that loops on itself is cut. A standard turn (`light`) gets the name
+  fixing and the text-call nudge only. Each repair is counted on the `/repair` hook and reaches the usage row as
+  `outputRepairs`.
 - A conversation's results, the documents its calls recorded writing (Word, OpenDocument, RTF, PDF, decks, sheets, web
   pages), are listed at `GET /agents/{id}/documents` and served as bytes at `GET /agents/{id}/documents/raw?path=`
   (`conversations/produced-files.ts`, 2026-10-13). Both are on a guest's list, which has no Files: a guest takes the

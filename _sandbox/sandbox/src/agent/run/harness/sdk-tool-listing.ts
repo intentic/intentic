@@ -32,7 +32,8 @@ const jsonSchemaOf = (schema: z.ZodType | undefined): z.core.JSONSchema.BaseSche
     }
 };
 
-const listingOf = (config: McpServerConfig): ToolListing | undefined => {
+/** One in-process server's tools as it answers tools/list; undefined for a server that is not the SDK's own. */
+export const sdkToolListing = (config: McpServerConfig): ToolListing | undefined => {
     if (config.type !== "sdk" || !("instance" in config)) {
         return undefined;
     }
@@ -52,7 +53,7 @@ export const recordSdkToolSchemas = async (logsDir: string | undefined, conversa
         return;
     }
     for (const [server, config] of Object.entries(servers)) {
-        const listing = listingOf(config);
+        const listing = sdkToolListing(config);
         if (listing !== undefined) {
             await recordToolSchemas(logsDir, { server, kind: "sdk", conversationId, listing });
         }

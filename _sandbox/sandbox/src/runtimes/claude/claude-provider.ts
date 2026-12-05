@@ -65,7 +65,10 @@ export type ClaudeCodeDeps = HarnessPlanDeps & Pick<Services, "claudeStore" | "c
 const stallGuardedLoop = <T extends Pick<Services, "agent">>(services: T): T => ({
     ...services,
     agent: (request: Parameters<Services["agent"]>[0]) =>
-        stallGuarded(request, services.agent, { said: (why) => `Claude Code stopped responding: ${why}. It was stopped; send again to retry.` }),
+        stallGuarded(request, services.agent, {
+            local: request.spec.timeouts === "local",
+            said: (why) => `Claude Code stopped responding: ${why}. It was stopped; send again to retry.`,
+        }),
 });
 
 const CLAUDE_CODE_ADAPTER: AgentAdapter<"claude-code", ClaudeCodeDeps> = {

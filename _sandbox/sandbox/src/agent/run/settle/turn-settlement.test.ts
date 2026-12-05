@@ -8,6 +8,7 @@ import { createTurnFrames } from "../frames/frame-reducers.js";
 import type { RoutedTurn } from "../../../seams/turn-starter.js";
 import type { HeldTurn } from "../turn/holds/held-turn.js";
 import { costOf, settleTurn, type TurnEnd } from "./turn-settlement.js";
+import { sumUsage } from "../turn/turn-usage.js";
 import { parkedCards } from "../../../conversations/actor/parked-cards.js";
 import { memoryFleet } from "../../../conversations/registry/agents-registry.testing.js";
 
@@ -318,6 +319,13 @@ describe("costOf", () => {
         expect(cost.costUsd).toBe(0);
         // The key distinction: unpriced is not the same as free.
         expect(cost.costKnown).toBe(false);
+    });
+
+    test("the output repairs of every frame reach the row, summed counter by counter", () => {
+        const first = sumUsage(undefined, { kind: "usage", outputRepairs: { toolNameFixed: 1 } });
+        const turn = sumUsage(first, { kind: "usage", outputRepairs: { toolNameFixed: 2, emptyNudged: 1 } });
+        expect(costOf(turn).outputRepairs).toEqual({ toolNameFixed: 3, emptyNudged: 1 });
+        expect(costOf({ kind: "usage", inputTokens: 1 })).not.toHaveProperty("outputRepairs");
     });
 
     test("no usage at all records zero cost and no costKnown marker", () => {

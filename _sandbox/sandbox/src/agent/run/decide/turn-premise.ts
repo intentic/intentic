@@ -13,6 +13,8 @@ import { capRole, roleFence, type TurnRole, turnRole } from "../../../roles/role
 import type { ToolCeiling } from "@intentic/sandbox-contract/schemas/tool-ceiling";
 import { type TurnBriefing, briefingOf } from "../../prompt/turn-briefing.js";
 import { armOf, EXPERIMENTS } from "./experiments.js";
+import { type HarnessProfile, type HarnessProfileFacts, resolveHarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { profileRole, profileSettings } from "./harness-profile.js";
 
 // What the rest of a turn is premised on, settled from its first reads: who it acts as, the arms it drew, where it
 // starts and which say-once notes it owes. Pure; the facts choose their later reads by it and the decision re-derives it.
@@ -50,10 +52,19 @@ export interface PremiseFacts {
     readonly ceiling?: ToolCeiling | undefined;
     // The conversation its prompt experiments' arms are drawn for (armKeyOf); absent, its own.
     readonly armKey?: string | undefined;
+    // What the turn's harness profile is resolved from, but for its role's override (harness-profile.ts harnessFactsOf);
+    // absent is a first-party turn, which runs the full one.
+    readonly harness?: HarnessProfileFacts | undefined;
 }
 
 export interface TurnPremise {
+    // The role as the turn runs it: what it wears, with what its harness profile leaves it (harness-profile.ts profileRole).
     readonly role: TurnRole;
+    // The role as worn, before the profile: the limits a runtime must be able to hold the turn to (role-limits.ts).
+    readonly wornRole: TurnRole;
+    // How much harness the turn gets (contract models/harness/harness-profile.ts): resolved here, once, from the model's facts
+    // and the owner's overrides, and read by everything that composes or mounts for it.
+    readonly harnessProfile: HarnessProfile;
     // Which of the sandbox's own preamble notes the card still wants; all of them for a turn wearing no card.
     readonly briefing: TurnBriefing;
     // Each experiment's arm for this conversation; undefined where it is not measuring (armOf).
@@ -139,14 +150,34 @@ export const armKeyOf = (
     return key;
 };
 
+type Loading = Omit<TurnPremise["arms"], "map"> & { readonly switches: Pick<TurnPremise, "toolSearch" | "stablePrompt" | "toolHotSet" | "guidanceOnDemand"> };
+
+// A profile that carries less than the full harness draws no arm: its switches are its table row's, the same on every
+// turn, so such a conversation is out of each experiment rather than in a control group. Said only on the Claude Code
+// loop, the one that reads them. No tool search, so nothing is deferred and the hot set has nothing to decide; the
+// guidance that moves rides the message, which keeps the system block byte-stable for a server's prompt cache.
+const profileLoading = (profile: HarnessProfile, runtime: TurnRuntime): Loading => {
+    const loop = runtime.capabilities.runtime === "claude-code";
+    const row = profileSettings(profile);
+    return {
+        toolSearch: undefined,
+        stablePrompt: undefined,
+        toolHotSet: undefined,
+        guidanceOnDemand: undefined,
+        switches: {
+            toolSearch: loop ? false : undefined,
+            stablePrompt: loop ? row.stablePrompt === "on" : undefined,
+            toolHotSet: undefined,
+            guidanceOnDemand: loop ? row.guidance === "on-demand" : undefined,
+        },
+    };
+};
+
 // The prompt and tool-loading experiments' arms for one conversation on one runtime, and the switch each decides: a
 // conversation a switch never reaches is out of its experiment, not in its control group. `conversationId` is the one
-// they are drawn for (armKeyOf), a spawned child's root rather than its own.
-const loadingOf = (
-    settings: SandboxSettings,
-    conversationId: string | undefined,
-    runtime: TurnRuntime,
-): Omit<TurnPremise["arms"], "map"> & { readonly switches: Pick<TurnPremise, "toolSearch" | "stablePrompt" | "toolHotSet" | "guidanceOnDemand"> } => {
+// they are drawn for (armKeyOf), a spawned child's root rather than its own. A turn on the full harness only: any other
+// profile sets the switches by its row (profileLoading).
+const loadingOf = (settings: SandboxSettings, conversationId: string | undefined, runtime: TurnRuntime): Loading => {
     const reaches = toolSearchReaches(runtime);
     const toolSearchArm = reaches ? armOf(EXPERIMENTS.toolSearch, settings, conversationId) : undefined;
     const loop = runtime.capabilities.runtime === "claude-code";
@@ -174,7 +205,7 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
     const { settings, entry } = facts;
     // The fence goes through the area manifest every turn, not frozen at birth, so editing an area moves its conversations.
     // The card decides its accounts; everything else is the ceiling of everything the turn acts for (access.md).
-    const role = capRole(
+    const wornRole = capRole(
         turnRole({
             roles: facts.roles,
             actsAs: input.actsAs,
@@ -184,13 +215,20 @@ export const premiseOf = (facts: PremiseFacts, input: AgentTurn, runtime: TurnRu
         }),
         facts.ceiling,
     );
-    const briefing = briefingOf(role.role);
+    // The card's own override wins over the model's and the endpoint's, which the facts already carry.
+    const harnessProfile = resolveHarnessProfile({ ...facts.harness, overrides: { ...facts.harness?.overrides, role: wornRole.role?.harnessProfile } });
+    const role = profileRole(wornRole, harnessProfile);
+    // The card's briefing with the notes the profile does without: a note either drops is not composed at all.
+    const briefing = briefingOf(role.role, profileSettings(harnessProfile).briefingOmit);
     // A conversation the map never reaches is out of the experiment, not in its control group.
     const sendsMap = mapped(briefing, entry);
     const map = sendsMap ? armOf(EXPERIMENTS.workspaceMap, settings, input.conversationId) : undefined;
-    const { switches, ...arms } = loadingOf(settings, facts.armKey ?? input.conversationId, runtime);
+    const { switches, ...arms } =
+        harnessProfile === "strong" ? loadingOf(settings, facts.armKey ?? input.conversationId, runtime) : profileLoading(harnessProfile, runtime);
     return {
         role,
+        wornRole,
+        harnessProfile,
         briefing,
         arms: { map, ...arms },
         ...switches,

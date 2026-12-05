@@ -30,6 +30,7 @@ import { watchServer } from "../../verification/watch-server.js";
 import { toolLoadingOf } from "../../../engines/tool-loading.js";
 import type { WatchPlacement } from "../../verification/watchers.js";
 import { opt } from "../../../opt.js";
+import { profileSettings } from "../decide/harness-profile.js";
 
 // The daemon's own servers a harness turn mounts in-process, the secret seam behind them, and the accounts tools. Each is
 // withheld where the role's powers or the turn's own facts say it would reach past them.
@@ -225,7 +226,7 @@ const conditionWatchServer = (
         // A check's /work must be this conversation's tree, fence and all.
         ...watchPlacementOf(context.base.spec.isolation),
         profile: profileOf(input),
-        loading: toolLoadingOf(context.toolHotSet),
+        loading: toolLoadingOf(context.toolHotSet, context.harnessProfile),
     });
 
 // Dependency readiness asked of the main checkout: an isolated turn reads the main tree's dependencies through its own
@@ -257,6 +258,13 @@ export const secretsServerFor = (deps: HarnessServersDeps, turn: TypistTurn): Mc
     turn.browser.servers.length > 0 || turn.desktop || turn.granted.some((capability) => isKindOf(capability, TYPED_PEERS))
         ? typistServer(deps, turn)
         : undefined;
+
+// What the turn's harness profile says of the daemon's own servers (contract models/harness/harness-profile.ts): one that offers
+// the core tools alone (the lean one) mounts none that is a convenience over the shell (dependency readiness, the
+// daemon's records, the terminal hand-off), and one without orchestration none that serves a watcher (a watch, pages).
+// A budget, said here once for both loops' mounts; what a role may reach is still its powers' to say.
+const coreToolsOnly = (context: Pick<TurnContext, "harnessProfile">): boolean => profileSettings(context.harnessProfile).tools === "core";
+const orchestrates = (context: Pick<TurnContext, "harnessProfile">): boolean => profileSettings(context.harnessProfile).orchestration;
 
 // A turn of a conversation another one spawned (TurnSpec.spawnDepth). Nobody watches it and its parent waits on its end,
 // so what serves only a watcher is not offered it: pages drawn in the chat, and a watch that wakes it after its turn. Nor
@@ -293,7 +301,7 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, r
             ...opt("extraTools", context.workflows !== undefined && mayDelegate(role) && !spawned ? workflowTools(context.workflows, context.base.signal) : undefined),
             // A spawned child its parent gave a result schema hands its value back here, whatever its role's shelves.
             ...opt("result", childResultDoor(deps, conversationId)),
-            loading: toolLoadingOf(context.toolHotSet),
+            loading: toolLoadingOf(context.toolHotSet, context.harnessProfile),
             // What a child naming no provider or model runs on, as the spawn's words name it.
             lane: conversationId === undefined ? ownLaneOf(input) : parentLaneOf(deps.agents, conversationId, ownLaneOf(input)),
         },
@@ -303,21 +311,27 @@ export const subagentsServerFor = (deps: HarnessServersDeps, { input, context, r
 
 // Whether the `ui` server carries the page tools beside `ask`: where the owner leaves them on (settings `chatPages`), for
 // a turn somebody may watch. One answer for both loops' mounts and the guidance that names the tools.
-export const pagesOffered = (chatPages: boolean, context: Pick<TurnContext, "base">): boolean => chatPages && !spawnedTurn(context);
+export const pagesOffered = (chatPages: boolean, context: Pick<TurnContext, "base" | "harnessProfile">): boolean =>
+    chatPages && !spawnedTurn(context) && orchestrates(context);
 
-// Withheld without shell power, a conversation to wake, or anybody to watch it wake.
+// Withheld without shell power, a conversation to wake, or anybody to watch it wake; and from a profile without
+// orchestration, whose turn ends when its work does.
 export const watchServerFor = (
     deps: HarnessServersDeps,
     { input, context, role }: DaemonServerTurn,
 ): McpSdkServerConfigWithInstance | undefined =>
-    role.powers.shell && input.conversationId !== undefined && !spawnedTurn(context) ? conditionWatchServer(deps, input.conversationId, input, context) : undefined;
+    role.powers.shell && input.conversationId !== undefined && !spawnedTurn(context) && orchestrates(context)
+        ? conditionWatchServer(deps, input.conversationId, input, context)
+        : undefined;
 
-export const depsServerFor = (deps: HarnessServersDeps, { input, context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance =>
-    dependencyServer(deps, input, context, role);
+// Withheld from a core-tools turn, which installs from its shell like any other command.
+export const depsServerFor = (deps: HarnessServersDeps, { input, context, role }: DaemonServerTurn): McpSdkServerConfigWithInstance | undefined =>
+    coreToolsOnly(context) ? undefined : dependencyServer(deps, input, context, role);
 
-// The daemon's own records, read-only; gated on `files` rather than its own power, and withheld from a `none` card.
-export const diagnosticsServerFor = (deps: HarnessServersDeps, { role }: DaemonServerTurn): McpSdkServerConfigWithInstance | undefined =>
-    role.powers.files === "none" ? undefined : createDiagnosticsServer({ historyRoot: deps.config.historyRoot, usage: deps.usage });
+// The daemon's own records, read-only; gated on `files` rather than its own power, and withheld from a `none` card and
+// from a core-tools turn, which has the `diagnostics` CLI.
+export const diagnosticsServerFor = (deps: HarnessServersDeps, { role, context }: DaemonServerTurn): McpSdkServerConfigWithInstance | undefined =>
+    role.powers.files === "none" || coreToolsOnly(context) ? undefined : createDiagnosticsServer({ historyRoot: deps.config.historyRoot, usage: deps.usage });
 
 // The owner's computers' sound as words (hosts/audio/audio-tools.ts): only where a computer this turn may reach has an
 // agent that can be heard, judged from the facts it last gave, so building the turn waits on no laptop; withheld from a
@@ -377,6 +391,7 @@ export const harnessServers = (
 ): Record<string, McpServerConfig> => {
     const typist = secretsServerFor(deps, { ...turn, conversationId: turn.input.conversationId, signal: turn.context.base.signal });
     const watcher = watchServerFor(deps, turn);
+    const dependencies = depsServerFor(deps, turn);
     const records = diagnosticsServerFor(deps, turn);
     const sound = audioServerFor(deps, turn);
     const sight = cameraServerFor(deps, turn);
@@ -387,7 +402,7 @@ export const harnessServers = (
         ...(turn.hashlineEdits && turn.role.powers.files === "write" ? { hashline: createHashlineServer(turn.context.localCwd) } : {}),
         subagents: subagentsServerFor(deps, turn),
         ...(watcher === undefined ? {} : { watch: watcher }),
-        deps: depsServerFor(deps, turn),
+        ...opt("deps", dependencies),
         ...(records === undefined ? {} : { diagnostics: records }),
         ...(sound === undefined ? undefined : { audio: sound }),
         ...(sight === undefined ? undefined : { camera: sight }),

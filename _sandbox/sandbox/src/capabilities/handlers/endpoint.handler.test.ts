@@ -26,3 +26,11 @@ test("the Reasoning field travels back as it was typed, and is left out when the
     expect(endpointHandler.echo({ baseUrl: `http://localhost:8000/v1`, protocol: `openai`, reasoning }, new Map())).toMatchObject({ reasoning });
     expect(echo()).not.toHaveProperty(`reasoning`);
 });
+
+// A field the echo leaves out is a credential to the vault (credentials/secret-fields.ts): the override would be stored as
+// the vault's marker, and the turn that reads the card for its profile would find no override at all.
+test("the harness override travels back as it was typed, and is left out when there is none", () => {
+    const harness = `{"profile": "standard", "models": {"qwen3": "lean"}}`;
+    expect(endpointHandler.echo({ baseUrl: `http://localhost:8000/v1`, protocol: `openai`, harness }, new Map())).toMatchObject({ harness });
+    expect(echo()).not.toHaveProperty(`harness`);
+});

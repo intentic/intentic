@@ -171,6 +171,28 @@ test("when the Windows drive is limiting space, the line names it and reports th
     expect(disk.lines[0]).toContain("engine disk: low — Windows drive C:\\ has 18.5 GB free under the engine's disk (376.0 GB).");
 });
 
+test("on Docker Desktop the line names its disk and the drive's share, and the compaction hint is the elevated one", async () => {
+    // omen, 2026-12-05: C: is the limit, shared with the CI distro, not Docker Desktop's 1 TB virtual disk.
+    const dockerDesktop = {
+        engine: "dockerDesktop",
+        limitedBy: "drive",
+        diskTotalBytes: TOTAL,
+        diskAvailableBytes: 950 * GIB,
+        host: { drive: "C:", freeBytes: 30 * GIB, totalBytes: 953 * GIB, backingBytes: 376 * GIB },
+    };
+    const disk = watch({
+        [READ]: measured("critical", 56, dockerDesktop),
+        [RELIEVE_AND_TELL]: measured("critical", 56, dockerDesktop),
+    });
+    await disk.round();
+    expect(disk.lines.find((line) => line.startsWith("engine disk: critical"))).toContain(
+        "engine disk: critical — Windows drive C:\\ has 30.0 GB free of 953.0 GB (3%) under Docker Desktop's disk (376.0 GB).",
+    );
+    expect(disk.lines.filter((line) => line.includes("compaction"))).toEqual([
+        "engine disk: Docker Desktop's VHDX holds about 326.0 GB more on the drive than it uses; only an elevated compaction gives it back (wsl-maintenance.ps1's quiet-hours pass, or Optimize-VHD -Mode Full on docker_data.vhdx with Docker Desktop quit).",
+    ]);
+});
+
 test("an unreadable engine disk explains the repair once until a successful read", async () => {
     const disk = watch({
         [READ]: said({ state: "unreadable", reason: "getpwnam(root) failed 5" }),

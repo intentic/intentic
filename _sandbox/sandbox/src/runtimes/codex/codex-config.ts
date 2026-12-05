@@ -1,5 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { CodexCredential, CodexHostedProvider, TurnSpec } from "../../agent/providers/agent-request.js";
+import { LOCAL_FIRST_TOKEN_MS } from "../../agent/run/decide/turn-timeouts.js";
+import { opt } from "../../opt.js";
+import type { CodexTurn } from "./codex-app-server.js";
 
 // Codex CLI config for the sandbox's single CODEX_HOME. Every turn authenticates via the bundled translator on the
 // subscription, or the container's OPENAI_API_KEY with no translator. Writes config.toml: privacy hardening, plus a
@@ -47,3 +51,56 @@ export const writeCodexConfig = async (home: string, translatorUrl: string): Pro
     await mkdir(home, { recursive: true });
     await writeFile(join(home, "config.toml"), codexConfigToml(translatorUrl), { mode: 0o600 });
 };
+
+// The provider blocks a turn on a URL the daemon names rides, said per thread over the home's config.toml (codex-agent.ts).
+const translatorProvider = (baseUrl: string): Pick<CodexTurn, "modelProvider" | "config"> => ({
+    modelProvider: "translator",
+    config: {
+        "model_providers.translator": {
+            name: "translator",
+            base_url: `${baseUrl.replace(/\/$/, "")}/v1`,
+            wire_api: "responses",
+            env_key: "CODEX_API_KEY",
+            // Non-secret marker Codex's image extension expects; the translator drops it and authenticates itself.
+            http_headers: { "x-openai-actor-authorization": "intentic" },
+            supports_websockets: false,
+        },
+    },
+});
+
+// Another provider's route as its own provider block (codex-endpoint `hosted`): the same Responses wire and bearer seam as
+// the translator's, with what Codex can't know of a model outside OpenAI's catalog said per thread. Its window, where
+// the route's catalog publishes one (else Codex assumes 272k, and compacts by that); hosted web search and image
+// generation off, since only OpenAI serves those tools and every other provider refuses a request naming them. A custom
+// provider is never OpenAI's own, so Codex compacts a long thread locally rather than through OpenAI's endpoint. On a
+// local server's timeouts (TurnSpec.timeouts) its stream may stay silent as long as such a server reads a prompt
+// (decide/turn-timeouts.ts), where Codex's own idle limit is five minutes; Codex sets none on the wait for the response's
+// headers, which the translator holds until the first token.
+const hostedProvider = (
+    baseUrl: string,
+    hosted: CodexHostedProvider,
+    timeouts: TurnSpec["timeouts"],
+): Pick<CodexTurn, "modelProvider" | "config"> => ({
+    modelProvider: hosted.id,
+    config: {
+        [`model_providers.${hosted.id}`]: {
+            name: hosted.id,
+            base_url: `${baseUrl.replace(/\/$/, "")}${hosted.path}`,
+            wire_api: "responses",
+            env_key: "CODEX_API_KEY",
+            ...opt("http_headers", hosted.headers === undefined ? undefined : { ...hosted.headers }),
+            supports_websockets: false,
+            ...opt("stream_idle_timeout_ms", timeouts === "local" ? LOCAL_FIRST_TOKEN_MS : undefined),
+        },
+        web_search: "disabled",
+        "features.image_generation": false,
+        ...opt("model_context_window", hosted.contextWindow),
+    },
+});
+
+// The provider block a turn on a URL the daemon names rides: the translator's for the ChatGPT plan, else the route's own.
+export const endpointProvider = (
+    credential: Extract<CodexCredential, { kind: "codex-endpoint" }>,
+    timeouts: TurnSpec["timeouts"],
+): Pick<CodexTurn, "modelProvider" | "config"> =>
+    credential.hosted === undefined ? translatorProvider(credential.baseUrl) : hostedProvider(credential.baseUrl, credential.hosted, timeouts);

@@ -100,7 +100,9 @@ On Windows, `ic engine disk` also checks the drive containing `ext4.vhdx`. The W
 `%USERPROFILE%\.intentic\host\disk-intentic.json`, and ic bind-mounts the hint directory read-only into each sandbox
 at `/run/intentic/host`. The effective Available count is the smaller of ext4's Available and the drive's free space
 plus space the already allocated VHDX can reuse; this prevents a dense VHDX from appearing to have more writable space
-than its Windows drive does. The same hint is written for Docker Desktop when one of its supported VHDX paths exists.
+than its Windows drive does, and the level is the worse of the disk's and the drive's own. The same hint is written for
+Docker Desktop when one of its supported VHDX paths exists, and since 2026-12-05 `ic engine disk` reads and relieves
+Docker Desktop's disk too, on a PC whose sandboxes run there.
 The VHDX counts by what it takes on the drive (its allocated clusters, `GetCompressedFileSizeW`), not its length
 (2026-11-24): a sparse VHDX's length includes its holes, and refilling a hole takes new space from the drive. On omen
 Docker Desktop's `docker_data.vhdx` was 379 GiB long with 240 GiB allocated, so its length put 262 GiB within reach

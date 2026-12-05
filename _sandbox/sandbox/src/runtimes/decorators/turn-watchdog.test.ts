@@ -1,5 +1,6 @@
 import { advanceTimersByTimeAsync } from "@intentic/testing/bun";
-import { beforeDeadline, DEFAULT_TURN_TIMEOUTS, EXPIRED, expiredFrame, idleWait, SETTLED, turnWatchdog, watchedPull, withTurnCap } from "./turn-watchdog.js";
+import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
+import { beforeDeadline, DEFAULT_TURN_TIMEOUTS, EXPIRED, expiredFrame, idleWait, SETTLED, turnLimitsOf, turnTimeoutsFor, turnWatchdog, watchedPull, withTurnCap } from "./turn-watchdog.js";
 
 // The clock's arithmetic at its edges, with the system time held still, and the waits it drives under fake timers.
 
@@ -354,4 +355,43 @@ test("an expired turn is coded the same for every loop: silence as an outage, th
     const capped = turnWatchdog({ inactivityMs: 120_000, maxTurnMs: 1_000 });
     jest.setSystemTime(START + 4_000);
     expect(expiredFrame(capped, (why) => why)).toMatchObject({ code: "turn-cap", message: expect.stringContaining("cap") });
+});
+
+test("a turn on local timeouts gets the local silence window and its own cap; any other keeps the loop's", () => {
+    expect(turnTimeoutsFor(DEFAULT_TURN_TIMEOUTS, { turnCapMs: 3_600_000, timeouts: "local" })).toEqual({
+        inactivityMs: LOCAL_SILENCE_MS,
+        maxTurnMs: 3_600_000,
+        local: true,
+    });
+    expect(turnTimeoutsFor(DEFAULT_TURN_TIMEOUTS, { turnCapMs: 3_600_000 })).toEqual({ inactivityMs: 120_000, maxTurnMs: 3_600_000 });
+    // A loop that already waits longer keeps its window.
+    expect(turnTimeoutsFor({ inactivityMs: LOCAL_SILENCE_MS * 2, maxTurnMs: 1_000 }, { timeouts: "local" }).inactivityMs).toBe(LOCAL_SILENCE_MS * 2);
+    // A loop carrying the limits on its own turn object carries only what the spec sets.
+    expect(turnLimitsOf({ turnCapMs: undefined, timeouts: undefined })).toBeUndefined();
+    expect(turnLimitsOf({ turnCapMs: undefined, timeouts: "local" })).toEqual({ timeouts: "local" });
+});
+
+test("a model server on the owner's hardware silent for minutes is still waited for, and silence past its window is no outage", () => {
+    jest.setSystemTime(START);
+    const clock = turnWatchdog(turnTimeoutsFor(DEFAULT_TURN_TIMEOUTS, { turnCapMs: 3_600_000, timeouts: "local" }));
+    // Ten minutes reading a prompt: on a cloud API's window this turn had ended eight minutes ago.
+    jest.setSystemTime(START + 10 * 60_000);
+    expect(clock.remaining()).toBeGreaterThan(0);
+
+    jest.setSystemTime(START + LOCAL_SILENCE_MS + 1_000);
+    expect(clock.remaining()).toBeLessThanOrEqual(0);
+    const frame = expiredFrame(clock, (why) => `X timed out: ${why}.`);
+    expect(frame.code).toBeUndefined();
+    expect(frame).toMatchObject({
+        kind: "error",
+        own: true,
+        message: expect.stringContaining("a model server on your own hardware is given to answer"),
+    });
+});
+
+test("the cap still ends a turn on local timeouts, coded as the cap", () => {
+    jest.setSystemTime(START);
+    const clock = turnWatchdog(turnTimeoutsFor(DEFAULT_TURN_TIMEOUTS, { turnCapMs: 60_000, timeouts: "local" }));
+    jest.setSystemTime(START + 61_000);
+    expect(expiredFrame(clock, (why) => why)).toMatchObject({ code: "turn-cap" });
 });

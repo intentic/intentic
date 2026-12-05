@@ -1,4 +1,4 @@
-import { type FakeExtension, fakeExtensionApi, type FakeManifest } from "@intentic/extension-api/testing";
+import { type FakeExtension, fakeExtensionApi, type FakeManifest, projectedOutsideSubset } from "@intentic/extension-api/testing";
 import type { AgentSummary } from "@intentic/sandbox-contract/schemas/agents";
 import type { CiFailure, CiRepairHandOver, PipelineRun } from "@intentic/sandbox-contract/schemas/ci";
 import { SETTLES, waitFor } from "@intentic/testing/bun";
@@ -195,6 +195,17 @@ test("with autoRepair off, main's failure is only reported and main lines are no
         // Switched on again: claimed again.
         fake.setSettings({ autoRepair: true });
         await waitFor(() => expect(state.claims).toEqual([false, true]), SETTLES);
+    } finally {
+        await fake.dispose();
+    }
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test("every tool is listed to a local model inside what llama.cpp reads", async () => {
+    const fake = await started(fresh());
+    try {
+        expect(projectedOutsideSubset(await fake.tools())).toEqual([]);
     } finally {
         await fake.dispose();
     }

@@ -1,3 +1,4 @@
+import { HARNESS_PROFILE_SETTINGS, type HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { ClaudeSdk } from "./claude-sdk.js";
 
 // Which of the daemon's own servers' tools ride every request of a Claude Code turn, and which wait behind its
@@ -7,7 +8,12 @@ import type { ClaudeSdk } from "./claude-sdk.js";
 // a deferred tool is one ToolSearch away. Which one a conversation gets is the hot-set experiment's arm
 // (decide/experiments.ts toolHotSet). Other runtimes read neither flag.
 
-export type ToolLoading = "all" | "hot";
+// `core` is neither: a turn on the lean harness profile (contract models/harness/harness-profile.ts, `tools: "core"`) is offered
+// only the tools it cannot work without, and the rest are not offered at all, since such a turn has no tool search to
+// find them behind and no window to carry their schemas. Every runtime's door reads this one, since it withholds tools
+// rather than flagging them.
+
+export type ToolLoading = "all" | "hot" | "core";
 
 // One tool as an SDK server takes it.
 type ServerTool = NonNullable<Parameters<ClaudeSdk["createSdkMcpServer"]>[0]["tools"]>[number];
@@ -40,15 +46,38 @@ const HOT = {
 // The daemon's own servers whose loading the hot set decides.
 export type LoadedServer = keyof typeof HOT;
 
-export const toolLoadingOf = (hotSet: boolean | undefined): ToolLoading => (hotSet === true ? "hot" : "all");
+// What a core-tools turn is offered of each server: `wait`, because a command that outruns its call comes back naming
+// it, and `stop` beside it to end one; `result`, the door a spawned child hands its parent's schema back through,
+// which is offered only to such a child anyway; and the question card. Nothing that starts or lands another agent's
+// work, draws a page, or wakes the conversation later. The JS backend and the watch are named for the type alone: such
+// a turn mounts neither (decide/harness-profile.ts profileRole, harness-servers.ts watchServerFor), and a server left
+// with no tool answers `tools/list` with an error. A role that grants the JS backend gets it whole: its loading is
+// asked by the hot set alone (claude-code-runner.ts).
+const CORE = {
+    subagents: ["wait", "stop", "result"],
+    ui: ["ask"],
+    code: [],
+    watch: [],
+} as const satisfies Record<LoadedServer, readonly string[]>;
+
+export const toolLoadingOf = (hotSet: boolean | undefined, profile?: HarnessProfile): ToolLoading => {
+    if (HARNESS_PROFILE_SETTINGS[profile ?? "strong"].tools === "core") {
+        return "core";
+    }
+    return hotSet === true ? "hot" : "all";
+};
 
 const alwaysLoaded = (tool: ServerTool): ServerTool => ({ ...tool, [META]: { ...tool[META], [ALWAYS_LOAD]: true } });
 
-// The server flag for `all`, the per-tool flag on the hot ones alone for `hot`. Spread into the server's own
+// The server flag for `all`, the per-tool flag on the hot ones alone for `hot`, the core ones alone for `core`. Spread into the server's own
 // createSdkMcpServer call, so each server still defines its tools in its own module.
 export const loadedTools = (server: LoadedServer, tools: readonly ServerTool[], loading: ToolLoading = "all"): LoadedTools => {
     if (loading === "all") {
         return { alwaysLoad: true, tools: [...tools] };
+    }
+    if (loading === "core") {
+        const core: ReadonlySet<string> = new Set(CORE[server]);
+        return { alwaysLoad: true, tools: tools.filter((tool) => core.has(tool.name)) };
     }
     const hot: ReadonlySet<string> = new Set(HOT[server]);
     return { tools: tools.map((tool) => (hot.has(tool.name) ? alwaysLoaded(tool) : tool)) };

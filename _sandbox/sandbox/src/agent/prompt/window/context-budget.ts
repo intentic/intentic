@@ -1,21 +1,18 @@
 import { charsOfTokens, estimateTokens, tokensOfChars } from "@intentic/base/format";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { Model } from "@intentic/sandbox-contract/schemas/providers/provider-oauth";
 import type { Services } from "../../../composition.js";
+import { servedWindowFix } from "../../../endpoints/endpoint-catalog.js";
 import { endpointConfigOf } from "../../../endpoints/local-model.js";
 import { routedModel } from "../../providers/harness-credentials.js";
+import { harnessFloor, OUTPUT_RESERVE_TOKENS } from "./harness-floors.js";
 
 // Whether a model's context window can hold a turn at all, checked before anything is sent; trimming the prompt cannot
 // fix a window that is fundamentally too small. Deliberately approximate and biased toward letting a turn through: an
 // unknown window (no `contextWindow`) is never gated.
-
-// Harness's own fixed cost per runtime, in tokens (an estimate); absent means unmeasured, and gates nothing.
-const HARNESS_FLOOR_TOKENS: Partial<Record<AgentCapabilities["runtime"], number>> = { "claude-code": 20_000 };
-
-// Room reserved for the reply; a truncated answer just spends the whole window again on retry.
-const OUTPUT_RESERVE_TOKENS = 2_000;
 
 // A one-shot helper's reply: a commit subject, a session title, a verdict and at most a short document. Far below a
 // turn's reserve because nothing here writes code.
@@ -51,9 +48,11 @@ export const helperOverflow = (prompt: string, room: number, declared: DeclaredW
     const fix = declared.onACard
         ? `Raise "Conversation window" on this model's card in Connections`
         : `Raise the context size its server was started with (OLLAMA_CONTEXT_LENGTH for Ollama, the model's context length in LM Studio)`;
+    // The owner's own Ollama or LM Studio has steps of its own, which stand in place of the general sentence.
+    const raise = declared.ownFix === undefined ? `${fix}, or set` : `${declared.ownFix} Or set`;
     return (
         `this job needs about ${withCommas(tokensOfChars(prompt.length))} tokens and the model accepts ` +
-        `${withCommas(declared.window)} in one request. ${fix}, or set a model with a larger window for this job in ` +
+        `${withCommas(declared.window)} in one request. ${raise} a model with a larger window for this job in ` +
         `Sandbox ▸ Agent ▸ Models.`
     );
 };
@@ -71,6 +70,10 @@ export interface ContextShortfall {
 export interface DeclaredWindow {
     readonly window: number;
     readonly onACard: boolean;
+    // How this window is raised where the owner's own Ollama or LM Studio serves the model, and that it is an assumed
+    // one where the server has not loaded the model yet (endpoint-catalog.ts servedWindowFix). Said in place of the
+    // general sentence about servers.
+    readonly ownFix?: string | undefined;
 }
 
 // What an endpoint's catalog publishes for the model a turn resolves to, for endpoint providers only: a native
@@ -108,7 +111,9 @@ export const servedEndpointModel = async (
 };
 
 export const windowOf = (served: ServedEndpointModel | undefined): DeclaredWindow | undefined =>
-    served?.row.contextWindow === undefined ? undefined : { window: served.row.contextWindow, onACard: served.onACard };
+    served?.row.contextWindow === undefined
+        ? undefined
+        : { window: served.row.contextWindow, onACard: served.onACard, ownFix: served.onACard ? undefined : servedWindowFix(served.row) };
 
 // The window alone, for a reader that needs nothing else of the row (a helper's rung, role-model.ts).
 export const declaredWindow = async (
@@ -118,31 +123,40 @@ export const declaredWindow = async (
 ): Promise<DeclaredWindow | undefined> => windowOf(await servedEndpointModel(services, provider, model));
 
 // Undefined means send it: either the window is unknown, or it fits the floor plus what was composed. `prompt` is
-// counted as sent, notes and all, not just the user's words.
+// counted as sent, notes and all, not just the user's words. The floor is the loop's measured fixed cost on the turn's
+// profile (harness-floors.ts); a runtime nothing measured gates nothing.
 export const contextShortfall = (turn: {
     readonly runtime: AgentCapabilities["runtime"];
+    // The turn's harness profile; absent is the full one, as a request built before one was resolved is.
+    readonly profile?: HarnessProfile | undefined;
     // The window the planner already resolved (declaredWindow), so the check and the trim measure the same number.
     readonly declared: DeclaredWindow | undefined;
     readonly prompt: string;
 }): ContextShortfall | undefined => {
-    const floor = HARNESS_FLOOR_TOKENS[turn.runtime];
+    const floor = harnessFloor(turn.runtime, turn.profile);
     if (floor === undefined || turn.declared === undefined) {
         return undefined;
     }
-    const { window, onACard } = turn.declared;
+    const { window, onACard, ownFix } = turn.declared;
     const promptTokens = estimateTokens(turn.prompt);
     const needed = floor + OUTPUT_RESERVE_TOKENS + promptTokens;
     if (needed <= window) {
         return undefined;
     }
     // Points at a sandbox card when this app can fix it, or a server flag when only the owner elsewhere can.
-    const fix = onACard
+    const general = onACard
         ? `Raise "Conversation window" on this model's card in Connections (each step up costs memory, the card ` +
           `prices it), pick a model with a larger window, or keep this one for the small jobs (titles, commit ` +
           `messages) it can do as a one-shot helper.`
         : `Raise the context size the server was started with (OLLAMA_CONTEXT_LENGTH for Ollama, the model's context ` +
           `length in LM Studio), pick a model with a larger window, or keep this ` +
           `one for the small jobs (titles, commit messages) it can do as a one-shot helper.`;
+    // The owner's own Ollama or LM Studio has steps of its own, which stand in place of the general sentence.
+    const fix =
+        ownFix === undefined
+            ? general
+            : `${ownFix} Or pick a model with a larger window, or keep this one for the small jobs (titles, commit ` +
+              `messages) it can do as a one-shot helper.`;
     return {
         window,
         needed,
@@ -151,5 +165,31 @@ export const contextShortfall = (turn: {
             `${withCommas(needed)}, so nothing was sent. Roughly ${withCommas(floor)} of that is the agent loop ` +
             `itself, its instructions and one definition per tool it can call, before your message ` +
             `(~${withCommas(promptTokens)}) and room to answer. ${fix}`,
+    };
+};
+
+// A harness profile's own floor (HarnessProfileSettings.minimumWindow, lean's 32k), checked before anything is composed:
+// under it no turn is sent whatever the loop, since nothing composed for such a window leaves room to work in. Undefined
+// means send it: the profile has no floor, the window is undeclared, or it reaches the floor.
+export const windowFloorShortfall = (declared: DeclaredWindow | undefined, floor: number | undefined): ContextShortfall | undefined => {
+    if (floor === undefined || declared === undefined || declared.window >= floor) {
+        return undefined;
+    }
+    const { window, onACard, ownFix } = declared;
+    const general = onACard
+        ? `Raise "Conversation window" on this model's card in Connections to ${withCommas(floor)} or more (each step up ` +
+          `costs memory, the card prices it)`
+        : `Raise the context size the server was started with to ${withCommas(floor)} or more (OLLAMA_CONTEXT_LENGTH for ` +
+          `Ollama, the model's context length in LM Studio, --ctx-size for llama.cpp)`;
+    // The owner's own Ollama or LM Studio has steps of its own, which stand in place of the general sentence.
+    const raise = ownFix === undefined ? `${general}, pick` : `${ownFix} Or pick`;
+    return {
+        window,
+        needed: floor,
+        message:
+            `This model accepts ${withCommas(window)} tokens in one request, and an agent turn needs at least ` +
+            `${withCommas(floor)} to hold its instructions, its tools and room to work, so nothing was sent. ${raise} a ` +
+            `model with a larger window, or keep this one for the small jobs (titles, commit messages) it can do as a ` +
+            `one-shot helper.`,
     };
 };

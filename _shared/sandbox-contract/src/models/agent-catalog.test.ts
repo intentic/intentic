@@ -142,7 +142,7 @@ test("each provider offers exactly its loops, its default first", () => {
         meta: ["muse", "claude-code"],
         zai: ["claude-code", "codex", "opencode"],
     });
-    expect(loopsOf("endpoint/ollama")).toEqual(["claude-code", "codex", "opencode", "muse"]);
+    expect(loopsOf("endpoint/ollama")).toEqual(["claude-code", "codex", "opencode", "pi", "muse"]);
     // The trial's one model id is the translator's Anthropic route, and its pool cannot replay Muse's tool history: it
     // stays on the loop it discloses itself under.
     expect(loopsOf("endpoint/free-trial")).toEqual(["claude-code"]);
@@ -454,21 +454,25 @@ describe("the max-effort rule", () => {
 });
 
 // An `endpoint/<id>` provider is a user's own model API, told apart from an ACP agent only by its id: by default it runs
-// the Claude Code loop at full ceiling, never the ACP floor, and Codex and OpenCode as the owner picks them.
+// the Claude Code loop at full ceiling, never the ACP floor, and Codex, OpenCode, Pi and Muse Code as the owner picks them.
 describe("a configured model endpoint", () => {
-    it("runs the Claude Code loop at full ceiling by default, and Codex, OpenCode or Muse Code where asked", () => {
+    it("runs the Claude Code loop at full ceiling by default, and Codex, OpenCode, Pi or Muse Code where asked", () => {
         for (const harness of HARNESSES.map((entry) => entry.value)) {
             const hosted =
                 harness === "codex" || harness === "opencode"
                     ? capabilitiesOf("grok", harness)
                     : harness === "muse"
                       ? capabilitiesOf("meta", "muse")
-                      : capabilitiesOf("claude", harness);
+                      : harness === "pi"
+                        ? capabilitiesOf("pi", "native")
+                        : capabilitiesOf("claude", harness);
             expect(capabilitiesOf("endpoint/ollama", harness), harness).toEqual(hosted);
         }
         expect(limitationsOf(capabilitiesOf("endpoint/ollama", "native"))).toEqual([]);
         expect(capabilitiesOf("endpoint/ollama", "muse").runtime).toBe("muse");
         expect(capabilitiesOf("endpoint/free-trial", "muse").runtime).toBe("claude-code");
+        expect(capabilitiesOf("endpoint/ollama", "pi").runtime).toBe("pi");
+        expect(capabilitiesOf("endpoint/free-trial", "pi").runtime).toBe("claude-code");
     });
 
     it("is told apart from an ACP agent by its id alone, so no manifest lookup is needed to read the record", () => {

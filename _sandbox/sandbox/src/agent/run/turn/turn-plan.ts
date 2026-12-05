@@ -1,5 +1,6 @@
 import type { PeerServers } from "@intentic/agent-context/capability-use";
 import { capabilitiesOf } from "@intentic/sandbox-contract/models/agent-catalog";
+import { toolSchemaDialectOf } from "@intentic/sandbox-contract/protocol/tool-schemas/tool-schema-dialect";
 import { builtInRole, RolePowersSchema } from "@intentic/sandbox-contract/schemas/roles";
 import type { UsageTurn } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { withRuntimeDefaults } from "@intentic/sandbox-contract/schemas/agent";
@@ -15,6 +16,7 @@ import { type AccountMoved, accountMovedRow } from "@intentic/sandbox-contract/t
 import { turnRunOf } from "../../../conversations/actor/conversation-holdings.js";
 import { recordTurnStanding, type TurnStanding } from "../../../conversations/actor/turn-standing.js";
 import { gatherTurnFacts } from "../decide/turn-facts.js";
+import { profileSettings } from "../decide/harness-profile.js";
 import { withTurnSafety } from "./turn-safety.js";
 import { opt } from "../../../opt.js";
 import type { TurnInput } from "../../../seams/turn-starter.js";
@@ -172,9 +174,17 @@ export const planTurn = async (services: Services, sent: TurnInput, context: Tur
         // SAFETY of the credential: the held loop sends nothing, so the container's (which spends nothing) is what it carries.
         return { ...armPlan(heldAtTheDoor(door), { ...base, credential: { kind: "container" } }), briefing: decision.briefing, experiments: decision.experiments, door: true };
     }
+    // What the turn's tool listings are written in, from its harness profile (toolSchemaDialectOf, the one place that
+    // decides): declared before the arm leases, so the MCP door answers every tools/list in it, and stamped on the
+    // request for the Claude Code loop's in-process servers, which never pass the door.
+    const profiled = decision.context.harnessProfile;
+    const schemaDialect = toolSchemaDialectOf(decision.provider, profiled === undefined ? undefined : profileSettings(profiled).schemaDialect);
+    if (decision.input.conversationId !== undefined) {
+        services.turnMounts.listIn(decision.input.conversationId, schemaDialect);
+    }
     const plan = await services.adapters
         .for(decision.provider, decision.harness)
-        .preflight(services, decision.input, { ...decision.context, base }, decision.granted);
+        .preflight(services, decision.input, { ...decision.context, base: { ...base, tools: { ...base.tools, schemaDialect } } }, decision.granted);
     if (!plan.ok) {
         return plan;
     }

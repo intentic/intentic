@@ -62,6 +62,7 @@ import { nameAgentTitle } from "../models/title-namer.js";
 import { sessionToResume, handoffOf, attachmentsOf } from "./turn/turn-preflight-input.js";
 import { trimDelivery, type ColdTrimBasis } from "./turn/cold-trim.js";
 import { carriedOffOf, keptHandoffOf, type Replaced, replaceHeld, withUnsentWords } from "./turn/holds/handoff-way.js";
+import { withProfileLoop } from "./decide/turn-loop.js";
 import { continuationInput, continuationOf, continuationTrim, type HomeContinuation, homeContinuationOf } from "./turn/holds/turn-continuation.js";
 import { planTurn, type TurnPlan, type TurnExperimentStamps } from "./turn/turn-plan.js";
 import { classifyFailure, type ErrorFrame, type FailureContext, type FailureQueries, remintFor } from "./frames/classify-failure.js";
@@ -348,8 +349,7 @@ const preflightClock = (): { readonly mark: (stage: string) => void; readonly re
 
 const HANDOFF_STATUS = "handoff";
 
-// What a fresh session is told beside the transcript: the tree, the proof, the checklist — only for a turn seeded from
-// the record.
+// What a fresh session is told beside the transcript: the tree, the proof, the checklist, only for a turn seeded from the record.
 const handoffNoteFor = async (
     services: Services,
     input: RoutedTurn,
@@ -642,8 +642,8 @@ function* preambleDisclosure(notes: readonly TurnNote[], trim: ContextTrim | und
     if (notes.length > 0) {
         yield { kind: "preamble", notes: [...notes] };
     }
-    if (trim !== undefined) {
-        yield { kind: "context_trim", ...trim };
+    if (trim?.window !== undefined) { // peers released before harness profiles require the window (agent-events.ts)
+        yield { kind: "context_trim", ...trim, window: trim.window };
     }
 }
 
@@ -743,8 +743,8 @@ async function* prepareTurn(
             text: rollover === undefined ? "Writing a summary of the conversation for the hand-off…" : "Starting a fresh session: writing a summary of the conversation…",
         };
     }
-    // A person's words the held turn never got to the model go ahead of their new ones (handoff-way.ts).
-    const asked = withUnsentWords(input, replaced.held);
+    // A person's words the held turn never got to the model go first (handoff-way.ts), on the loop its profile picks (turn-loop.ts).
+    const asked = await withProfileLoop(services, withUnsentWords(input, replaced.held));
     const ready = await preflight(services, asked, executionScope, signal, worktree, steering, clock, coldTrimBasis, replaced, rollover);
     if (summarizing) {
         yield { kind: "agent_status", key: HANDOFF_STATUS, text: null };
@@ -982,7 +982,7 @@ async function* runPreparedTurn(
     let fingerprint: PromptFingerprint | undefined;
     try {
         // A stopped runtime that never winds down is walked away from, so the stop frees the conversation.
-        const runtime = endedAfterStop(runtimeFrames(services, input, plan.run(request.spec)), signal, () =>
+        const runtime = endedAfterStop(runtimeFrames(services, input, plan.run(request.spec), request.spec.timeouts), signal, () =>
             services.logger.warn(
                 { conversationId: input.conversationId, provider, harness: input.harness, turnId },
                 "turn stopped: the runtime did not wind down within its grace, so the turn ended without it",

@@ -18,7 +18,7 @@ import { withinReach } from "../../../secrets/credential-reach.js";
 import { conversationFence } from "../../../areas/area-scope.js";
 import type { TurnBriefing } from "../../prompt/turn-briefing.js";
 import { composeWirePrompt } from "../../prompt/turn-preamble.js";
-import { contextShortfall } from "../../prompt/window/context-budget.js";
+import { contextShortfall, windowFloorShortfall } from "../../prompt/window/context-budget.js";
 import { helperOnlyRefusal } from "../../../endpoints/endpoint-catalog.js";
 import { applyTrim, promptTrim, trimState, type TurnTrim, type TurnTrimState, turnTrim } from "../../prompt/window/context-trim.js";
 import { spawnNote } from "../../subagents/spawn-note.js";
@@ -27,7 +27,9 @@ import { opt } from "../../../opt.js";
 import { privacyTurnRefusal, type TurnContext, type TurnRefusal } from "../../providers/adapter.js";
 import type { TurnExperimentStamps } from "../turn/turn-plan.js";
 import { experimentStamps } from "./experiments.js";
-import { honoured } from "./honoured.js";
+import { honoured, type TurnPrompt } from "./honoured.js";
+import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { profileSettings } from "./harness-profile.js";
 import type { AdmittedTurnFacts, TurnFacts } from "./turn-facts.js";
 import { type ConversationEntry, type TurnPremise, type TurnRuntime, premiseOf, turnRuntime } from "./turn-premise.js";
 
@@ -135,7 +137,15 @@ export const spawnNoteFor = (spawn: boolean, runtime: Pick<TurnRuntime, "capabil
 // a runtime with no system seam never had it.
 const systemPieces = (capabilities: AgentCapabilities, mode: SystemPromptMode): TurnTrimState["system"] => ({
     guidance: mode !== "custom" && capabilities.instructions !== "none",
+    // The owner's own prompt is never swapped, so a trim that would have shortened the base says nothing of it.
+    base: mode !== "custom",
 });
+
+// The base a turn's profile runs on. The full one keeps the owner's setting; any other runs the Intentic base where the
+// setting names Claude Code's whole preset, which is written for a model that can carry it. The owner's own prompt
+// stands under every profile.
+const profilePrompt = (prompt: TurnPrompt, profile: HarnessProfile): TurnPrompt =>
+    profileSettings(profile).basePrompt !== "preset" && prompt.mode === "claude" ? { ...prompt, mode: "intentic" } : prompt;
 
 // The window's filter applied to what the card composed. The request carries both prompt-side decisions on, so the
 // adapter sheds the same guidance; the running state goes out to the route, which adds two notes after this.
@@ -171,6 +181,7 @@ const sharedContext = (
     ...opt("toolHotSet", premise.toolHotSet),
     ...opt("compacted", compactedSinceLastTurn(facts.entry, runtime.conversationTurns) ? true : undefined),
     ...opt("contextTrim", trim),
+    harnessProfile: premise.harnessProfile,
 });
 
 // The turn index only for a turn in a conversation; the map's size off the notes as they will be sent, trimmed. The
@@ -340,14 +351,23 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
     }
     const { capabilities } = runtime;
     const premise = premiseOf(facts, input, runtime);
-    const { role } = premise;
-    const unheld = roleLimitsRefusal(role, runtime);
+    const { role, harnessProfile } = premise;
+    // Asked of the role as worn: what a profile leaves a turn without is a budget, never a limit its runtime must hold.
+    const unheld = roleLimitsRefusal(premise.wornRole, runtime);
     if (unheld !== undefined) {
         return unheld;
     }
     const warnings = [...roleWarnings(role, input), ...routeWarnings(facts.accountRoute, input), ...effortWarnings(facts, runtime, context.base.spec.effort)];
-    // What the declared window will not pay for; undefined for every model whose window holds a full turn.
-    const trim = turnTrim(facts.declared?.window, capabilities.instructions);
+    // A profile that enforces the window turns away a model whose server declared less than it needs, with the fix.
+    const cramped = windowFloorShortfall(facts.declared, profileSettings(harnessProfile).minimumWindow);
+    if (cramped !== undefined) {
+        const said = { provider: runtime.provider, model: input.model, window: cramped.window, needed: cramped.needed, profile: harnessProfile };
+        const warning = { fields: said, message: "context: the model's window is under its harness profile's floor, refused before sending" };
+        return { ok: false, code: "context-window-too-small", message: cramped.message, warnings: [...warnings, warning], spawn: false };
+    }
+    // What the declared window will not pay for and what the turn's profile does without; undefined for a model on the
+    // full harness whose window holds a full turn.
+    const trim = turnTrim(facts.declared?.window, capabilities.instructions, harnessProfile, capabilities.runtime);
     const settings = underRepoChecks(facts.settings, facts.repoChecks);
     // The owner's gates after the role's shelves, once for every runtime; honoured notes what they withheld.
     const reachable = roleCapabilities(facts.installed, role);
@@ -357,7 +377,7 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
     const mounts = gatedCapabilities(reached, facts.gates, facts.releases, input.conversationId);
     // A child is a whole agent holding shell and write, so spawning needs the delegate shelf and full agency.
     const spawn = context.children !== undefined && input.conversationId !== undefined && mayDelegate(role);
-    const prompt = rolePrompt(role.role, facts.rolePrompt, facts.settings);
+    const prompt = profilePrompt(rolePrompt(role.role, facts.rolePrompt, facts.settings), harnessProfile);
     const shared = sharedContext(context, facts, settings, premise, runtime, trim);
     // The card's briefing, then the window's filter: what a small window left out is named by building what it would send.
     const system = systemPieces(capabilities, prompt.mode);
@@ -367,6 +387,7 @@ export const decideTurn = (facts: TurnFacts, input: RoutedAgentTurn, context: Tu
     // The last gate, and the only one that reads the prompt as it will be sent: notes and all, trimmed where trimmed.
     const shortfall = contextShortfall({
         runtime: capabilities.runtime,
+        profile: harnessProfile,
         declared: facts.declared,
         prompt: composeWirePrompt(planned.base.spec.notes ?? [], planned.base.spec.prompt),
     });

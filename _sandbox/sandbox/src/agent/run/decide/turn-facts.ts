@@ -38,6 +38,8 @@ import type { TurnContext } from "../../providers/adapter.js";
 import type { PrivacyRefusal } from "@intentic/sandbox-contract/schemas/privacy-egress";
 import { opt } from "../../../opt.js";
 import { armKeyOf, type ConversationEntry, notesDue, type TurnPremise, type TurnRuntime, premiseOf, turnRuntime } from "./turn-premise.js";
+import type { HarnessProfileFacts } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { harnessFactsOf } from "./harness-profile.js";
 import { skillsUnseen, type TurnSkillCatalog, turnSkillCatalog } from "./turn-skills.js";
 import { runtimeRoute } from "../../../privacy/privacy-trust.js";
 import { proceedsWithoutAsking } from "./proceed.js";
@@ -86,6 +88,9 @@ export interface AdmittedTurnFacts {
     readonly profiles: readonly AccessProfile[];
     // The conversation its prompt experiments' arms are drawn for: a spawned child's root (turn-premise.ts armKeyOf).
     readonly armKey?: string;
+    // What the turn's harness profile is resolved from (decide/harness-profile.ts harnessFactsOf): the endpoint that
+    // serves it, the served model's window and tool-call verdict, and the owner's overrides on its card.
+    readonly harness: HarnessProfileFacts;
     // The skills the runtime's loader does not read, on a turn whose session holds no note of them; rendered once the
     // role is known, so a skill this turn may not use is never offered (honoured.ts).
     readonly skillCatalog: TurnSkillCatalog | undefined;
@@ -441,7 +446,8 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
     ]);
     // Read once, so the decision re-deriving the premise from these facts draws the same arms.
     const armKey = armKeyOf(entry, (id) => services.agents.entry(id));
-    const premise = premiseOf({ entry, settings, roles, areas, profiles, ceiling, armKey }, input, runtime);
+    const harness = harnessFactsOf(runtime.provider, input.model, installed, served?.row);
+    const premise = premiseOf({ entry, settings, roles, areas, profiles, ceiling, armKey, harness }, input, runtime);
     // What checks the work, on the turns that owe it to a card that did not drop it (turn-premise.ts), where a repository
     // declares an end-of-turn check the owner adopted: the ones the harness runs as the turn stops (harness-hooks.ts). With
     // none, the note was ~950 characters of every opening message telling of checks that would never run (2026-11-30).
@@ -469,6 +475,7 @@ export const gatherTurnFacts = async (services: TurnFactsDeps, input: RoutedTurn
         areas,
         profiles,
         ...opt("armKey", armKey),
+        harness,
         skillCatalog,
         contextNote,
         ...opt("fresh", fresh),

@@ -30,6 +30,8 @@ export const endpointHandler: CapabilityHandler = {
             ...(endpoint.headers !== undefined ? { headers: endpoint.headers } : {}),
             // The Reasoning field's text as it was typed, so the form shows back exactly what it holds.
             ...opt("reasoning", endpoint.reasoning),
+            // The harness override's text likewise; left out it would be vaulted as a credential, and no turn could read it.
+            ...opt("harness", endpoint.harness),
             hasSecret: endpoint.apiKey !== undefined && endpoint.apiKey !== "",
             ...opt("keyHint", keyHintOf(endpoint.apiKey)),
         };

@@ -1,6 +1,7 @@
 import type { AcpAgentConfig } from "@intentic/sandbox-contract/schemas/capabilities";
 import type { AgentCommand } from "@intentic/sandbox-contract/events/requests";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
+import type { OutputRepairs } from "@intentic/sandbox-contract/schemas/providers/usage";
 import { PI } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { whenAborted, withDeadline } from "@intentic/base/async";
 import type { AgentRequest, ContainerCredential } from "../../agent/providers/agent-request.js";
@@ -15,7 +16,7 @@ import {
     type TurnWatchdog,
     turnWatchdog,
     watchedPull,
-    withTurnCap,
+    turnTimeoutsFor,
     expiredFrame,
 } from "../decorators/turn-watchdog.js";
 import { handoffDirOf } from "../../conversations/worktrees/isolation.js";
@@ -28,6 +29,7 @@ import { textPlanTurn, vendorTurn } from "../decorators/vendor-turn.js";
 import { createPiEventMapper } from "./pi-events.js";
 import { answerExtensionUi, type PiDialog } from "./pi-extension-ui.js";
 import { createPiHooks, type PiHooks } from "./pi-hooks.js";
+import type { PiAgentDir } from "./pi-endpoint.js";
 import type { PiEvent, PiLaunch, PiProcess, PiResponse, PiSpawn, PiStarted } from "./pi-rpc.js";
 
 // Pi provider adapter (same seam as runAgent/createCodexAgent/createOpenCodeAgent/runAcpAgent): AgentRequest in, AgentEvent
@@ -40,12 +42,30 @@ import type { PiEvent, PiLaunch, PiProcess, PiResponse, PiSpawn, PiStarted } fro
 // repositories' `turn` checks run once as the turn is about to end, and what they found goes back to Pi as one more
 // prompt, as the Claude Code loop's Stop hook says it.
 
-// What the turn's planner decided for Pi beyond the request: the skill folders it loads, as the process sees them, and
-// the daemon's own servers among its MCP mounts, whose results the door already sealed.
+// What the turn's planner decided for Pi beyond the request: the skill folders it loads, as the process sees them, the
+// daemon's own servers among its MCP mounts, whose results the door already sealed, how much of what the model writes
+// the extension mends (pi-output.ts), and, on an endpoint turn, how Pi reaches the endpoint.
 export interface PiTurnOptions {
     readonly skills?: readonly string[];
     readonly sealedAtDoor?: readonly string[];
+    readonly outputRepair?: PiLaunch["outputRepair"];
+    readonly endpoint?: PiEndpointLaunch;
 }
+
+// An `endpoint/<id>` turn (pi-adapter.ts): Pi talks to the server itself, through the agent dir the daemon wrote for the
+// turn (pi-endpoint.ts), with no network call of its own besides (`--offline`). `model` is the pin that agent dir
+// names; `tools` the built-ins and extension tools a profile narrows Pi to (absent leaves them all); `skillNote` the
+// skill index a turn that loads no skill folders is told instead, after the daemon's instructions.
+export interface PiEndpointLaunch {
+    readonly agentDir: PiAgentDir;
+    readonly model: { readonly provider: string; readonly id: string };
+    readonly tools?: readonly string[];
+    readonly skillNote?: string;
+}
+
+// The daemon's appended instructions with an endpoint turn's skill index after them.
+const appended = (append: string | undefined, note: string | undefined): string | undefined =>
+    [append, note].filter((part) => part !== undefined && part !== "").join("\n\n") || undefined;
 
 // Said when the turn carried MCP servers its Pi cannot mount: a Pi older than its built-in MCP (upstream 0.99).
 const mcpUnmounted = (started: Partial<PiStarted>, count: number): AgentEvent => ({
@@ -65,14 +85,37 @@ const launchOf = (request: AgentRequest, options: PiTurnOptions, hooks: PiHooks)
         cwd: request.spec.cwd,
         ...opt("owner", request.spec.conversationId),
         ...opt("spawnDepth", request.spec.spawnDepth),
-        instructions: { ...opt("replace", request.spec.systemPrompt), ...opt("append", request.spec.systemAppend) },
+        instructions: { ...opt("replace", request.spec.systemPrompt), ...opt("append", appended(request.spec.systemAppend, options.endpoint?.skillNote)) },
         ...opt("skills", options.skills),
         ...opt("tools", request.tools.remote),
+        ...opt("outputRepair", options.outputRepair),
+        ...opt("agentDir", options.endpoint?.agentDir),
+        ...opt("allowTools", options.endpoint?.tools),
+        ...opt("offline", options.endpoint === undefined ? undefined : true),
         ...opt(
             "anchor",
             anchor === undefined ? undefined : { pid: anchor.pid, cwd: anchor.cwd, ...opt("namespace", anchor.namespace), ...opt("handoff", handoffDirOf(anchor)) },
         ),
     };
+};
+
+// The model a turn pins Pi to, if any. An endpoint turn's is the one its agent dir names, which a resumed session's own
+// last model must not override. Otherwise a pinned model reaches Pi as `provider/model-id` (its own `--model`
+// spelling); no picker offers one, so it only arrives deliberately (an automation config), and a pin that is not that
+// shape, or that Pi rejects, fails the turn honestly.
+type ModelPin = { readonly label: string } & ({ readonly provider: string; readonly modelId: string } | { readonly error: string });
+
+const modelPin = (model: string | undefined, endpoint: PiEndpointLaunch["model"] | undefined): ModelPin | undefined => {
+    if (endpoint !== undefined) {
+        return { label: endpoint.id, provider: endpoint.provider, modelId: endpoint.id };
+    }
+    if (model === undefined || model === "") {
+        return undefined;
+    }
+    const slash = model.indexOf("/");
+    return slash > 0
+        ? { label: model, provider: model.slice(0, slash), modelId: model.slice(slash + 1) }
+        : { label: model, error: `expected provider/model-id, got "${model}"` };
 };
 
 // Setup commands (switch_session/get_state/set_model/…) answer immediately or the process is not speaking the protocol,
@@ -125,6 +168,17 @@ interface PiTurnOutcome {
     readonly planText?: string;
 }
 
+// What the turn's output repair (pi-output.ts) means for each prompt: its level, which decides whether leaked reasoning
+// streams as thinking, and the interventions the extension counted, taken into the prompt's usage frame.
+interface PiOutputRepair {
+    readonly level: PiTurnOptions["outputRepair"];
+    readonly take: () => OutputRepairs | undefined;
+}
+
+// The prompt's usage frame with the output repairs counted since the last one. With no frame they wait for the next.
+const usageWithRepairs = (usage: AgentEvent | undefined, take: PiOutputRepair["take"]): AgentEvent | undefined =>
+    usage?.kind === "usage" ? { ...usage, ...opt("outputRepairs", take()) } : usage;
+
 // A dialog parks on its card with the turn's clock held: the turn is waiting on a person, not on Pi.
 async function* askHeld(dialog: PiDialog | undefined, hold: () => () => void): AsyncGenerator<AgentEvent> {
     if (dialog === undefined) {
@@ -175,6 +229,7 @@ async function* streamed(
     request: AgentRequest,
     mapper: ReturnType<typeof createPiEventMapper>,
     hold: () => () => void,
+    repair: PiOutputRepair,
 ): AsyncGenerator<AgentEvent, boolean> {
     if (next instanceof Relayed) {
         yield next.frame;
@@ -190,7 +245,7 @@ async function* streamed(
         yield* mapper.map(next);
         return false;
     }
-    const usage = mapper.usage();
+    const usage = usageWithRepairs(mapper.usage(), repair.take);
     if (usage !== undefined) {
         yield usage;
     }
@@ -205,9 +260,10 @@ async function* runPiTurn(
     request: AgentRequest,
     prompt: Record<string, unknown>,
     timeouts: TurnTimeouts,
+    repair: PiOutputRepair,
     holdText = false,
 ): AsyncGenerator<AgentEvent, PiTurnOutcome> {
-    const mapper = createPiEventMapper(request.spec.cwd, holdText);
+    const mapper = createPiEventMapper(request.spec.cwd, holdText, repair.level === "full");
     // The verdict folds in what the mapper held back: accumulated plan text, and whether an error frame already went
     // out (a failure even if the turn itself settled cleanly).
     const settled = (errored: boolean): PiTurnOutcome => {
@@ -234,7 +290,7 @@ async function* runPiTurn(
             return settled(true);
         }
 
-        const clock = turnWatchdog(withTurnCap(timeouts, request.spec.turnCapMs));
+        const clock = turnWatchdog(turnTimeoutsFor(timeouts, request.spec));
         state.clock = clock;
         const pull = watchedPull({
             take: () => state.queue.shift(),
@@ -254,7 +310,7 @@ async function* runPiTurn(
                 yield { kind: "error", message: withStderrTail(`Pi exited mid-turn (code ${state.exitCode ?? "?"})`, proc.stderrTail()) };
                 return settled(true);
             }
-            if (yield* streamed(next, proc, request, mapper, clock.hold)) {
+            if (yield* streamed(next, proc, request, mapper, clock.hold, repair)) {
                 return settled(false);
             }
         }
@@ -374,16 +430,11 @@ export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT
             if (!(yield* hooksReady(hooks, proc, request.signal))) {
                 return;
             }
-            // A pinned model reaches Pi as `provider/model-id` (its own `--model` spelling); no picker offers one, so
-            // it only arrives deliberately (an automation config), and a rejected pin fails the turn honestly.
-            if (request.spec.model !== undefined && request.spec.model !== "") {
-                const slash = request.spec.model.indexOf("/");
-                const picked =
-                    slash > 0
-                        ? await setup(proc, { type: "set_model", provider: request.spec.model.slice(0, slash), modelId: request.spec.model.slice(slash + 1) })
-                        : { success: false, error: `expected provider/model-id, got "${request.spec.model}"` };
+            const pin = modelPin(request.spec.model, options.endpoint?.model);
+            if (pin !== undefined) {
+                const picked = "error" in pin ? { success: false, error: pin.error } : await setup(proc, { type: "set_model", provider: pin.provider, modelId: pin.modelId });
                 if (!picked.success) {
-                    yield { kind: "error", message: `Pi could not use the model "${request.spec.model}": ${picked.error ?? "unknown error"}` };
+                    yield { kind: "error", message: `Pi could not use the model "${pin.label}": ${picked.error ?? "unknown error"}` };
                     return;
                 }
             }
@@ -401,7 +452,7 @@ export const createPiAgent = (spawnPi: PiSpawn, timeouts: TurnTimeouts = DEFAULT
             // The repositories' turn checks ride one more prompt once the last one settles (ending-checks.ts).
             yield* textPlanTurn(PI, request, true, async function* (text, images, _sessionId, planning) {
                 const message = { type: "prompt", message: text, ...(images.length > 0 ? { images: images.map(imageBlock) } : {}) };
-                const outcome = yield* runPiTurn(proc, state, request, message, timeouts, planning);
+                const outcome = yield* runPiTurn(proc, state, request, message, timeouts, { level: options.outputRepair, take: hooks.repairs }, planning);
                 return { sessionId: typeof sessionFile === "string" ? sessionFile : undefined, planText: outcome.planText, errored: outcome.errored };
             });
 

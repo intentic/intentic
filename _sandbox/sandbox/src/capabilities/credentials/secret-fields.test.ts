@@ -164,13 +164,15 @@ const SAMPLES: Record<CapabilityKind, readonly Capability[]> = {
     agent: [{ id: "codex", kind: "agent", config: { command: "codex", name: "Codex", env: "KEY=value", loginCommand: "codex login" } }],
     endpoint: [
         { id: "ollama", kind: "endpoint", config: { baseUrl: "https://x.example.com", protocol: "openai", apiKey: "sk-x", headers: "X-A: b" } },
+        // Its harness override is JSON text a turn reads back; vaulted, it would be the marker and the card would not parse.
+        { id: "lab", kind: "endpoint", config: { baseUrl: "http://gpu-box:8000/v1", protocol: "openai", harness: `{"profile": "standard"}` } },
     ],
     // Nothing here is a credential; the echo must cover every field including `url`.
     localmodel: [
         {
             id: "qwen",
             kind: "localmodel",
-            config: { model: "custom", url: "https://example.com/m.gguf", context: "custom", contextTokens: 98_304 },
+            config: { model: "custom", url: "https://example.com/m.gguf", context: "custom", contextTokens: 98_304, profile: "standard" },
         },
     ],
     // The wallet's signing key never enters this container; every config field is public and must be echoed.

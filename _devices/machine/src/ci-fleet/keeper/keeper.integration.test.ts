@@ -1,5 +1,7 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { CiRunner } from "@intentic/sandbox-contract/schemas/ci-fleet";
-import { exec, type FakeRunner, fakeSys, runnerFiles, runnerPrograms, testContext } from "../ci-fleet-testing.js";
+import { exec, type FakeRunner, fakeSys, runnerFiles, runnerPrograms, tempDir, testContext } from "../ci-fleet-testing.js";
 import { keeperRound, keeperVerdict, newKeeperState } from "./fleet-keeper.js";
 
 /* The keeper on a fake computer: which units it starts, which it leaves, how long it waits after a start that did not
@@ -10,7 +12,9 @@ const WORKER_2 = "actions.runner.intentic-intentic.z440-worker-2.service";
 const T0 = Date.parse("2026-11-24T12:00:00Z");
 const MIN = 60_000;
 
-const starts = (calls: readonly string[][]) => calls.filter((call) => call[0] === "systemctl" && call[1] === "start").map((call) => call[2]);
+const unitCalls = (verb: string) => (calls: readonly string[][]) => calls.filter((call) => call[0] === "systemctl" && call[1] === verb).map((call) => call[2]);
+const starts = unitCalls("start");
+const stops = unitCalls("stop");
 
 const runner = (over: Partial<CiRunner>): CiRunner => ({ name: "w1", unit: WORKER_1, dir: "/r/1", user: "runner", light: false, state: "failed", busy: false, draining: false, ...over });
 
@@ -87,4 +91,69 @@ test("a start systemd refuses is said with systemd's words and backed off like o
     sys.computer.now = T0 + 5 * MIN;
     await keeperRound(context, state);
     expect(starts(sys.calls)).toHaveLength(1);
+});
+
+test("a nearly full C: stops the idle runners, each busy one once its job ends, and the fleet starts again at twice the floor", async () => {
+    const GIB = 1024 ** 3;
+    const unit = (n: number) => `actions.runner.intentic-intentic.actions-runner-${n}.service`;
+    const first: FakeRunner = { unit: unit(1), dir: "/r/1", name: "actions-runner-1", state: "active" };
+    const fleet = (busy: boolean): FakeRunner[] => [
+        busy ? { ...first, worker: 4101 } : first,
+        { unit: unit(2), dir: "/r/2", name: "actions-runner-2", state: "active" },
+        { unit: unit(3), dir: "/r/3", name: "actions-runner-3", state: "failed" },
+        { unit: unit(4), dir: "/r/4", name: "actions-runner-4", state: "active" },
+    ];
+    const runners = fleet(true);
+    const cDrive = (freeGb: number) => new Map([["/mnt/c", { freeBytes: freeGb * GIB, totalBytes: 952.7 * GIB }]]);
+    // inside WSL, by its interop entry: the drive read is C:, never the distro's own /
+    const sys = fakeSys({ programs: runnerPrograms(runners), files: runnerFiles(runners), dirs: new Map([["/proc/sys/fs/binfmt_misc", ["WSLInterop", "status"]]]), disks: cDrive(31), now: T0 });
+    const { context, lines } = await testContext(sys);
+    const flag = join(tempDir("ci-fleet-run-"), "disk-held");
+    const state = newKeeperState(flag);
+
+    const held = await keeperRound(context, state);
+    expect(stops(sys.calls)).toEqual([unit(2), unit(4)]);
+    expect(starts(sys.calls)).toEqual([]);
+    expect(lines).toEqual([
+        "keeper: C: has 31.0 GB free of 952.7 GB, under the 47.6 GB floor: actions-runner-2, actions-runner-4 stopped so they take no new job; busy: actions-runner-1, stopped when its job ends; already stopped: actions-runner-3; none is started until 95.3 GB are free",
+    ]);
+    expect(held.lines[0]).toBe("C: has 31.0 GB free of 952.7 GB, under the 47.6 GB floor: the keeper starts no runner until 95.3 GB are free");
+    expect(held.lines).toContain("stopped actions-runner-2 so it takes no new job while C: is low on free space");
+    expect(readFileSync(flag, "utf8")).toMatch(/^C: has 31\.0 GB free .*holds the runners down until 95\.3 GB are free/u);
+
+    // the stopped ones are down now; a standing hold says nothing more
+    runners.splice(0, runners.length, ...fleet(true).map((fake) => (fake.name === "actions-runner-2" || fake.name === "actions-runner-4" ? { ...fake, state: "inactive" } : fake)));
+    sys.computer.now = T0 + MIN;
+    await keeperRound(context, state);
+    expect(lines).toHaveLength(1);
+    expect(stops(sys.calls)).toHaveLength(2);
+
+    // actions-runner-1's job ends: it is stopped on the next round
+    runners[0] = first;
+    sys.computer.now = T0 + 2 * MIN;
+    await keeperRound(context, state);
+    expect(stops(sys.calls)).toEqual([unit(2), unit(4), unit(1)]);
+    expect(lines.at(-1)).toBe("keeper: C: has 31.0 GB free of 952.7 GB, under the 47.6 GB floor: actions-runner-1 stopped so it takes no new job; none is started until 95.3 GB are free");
+
+    // 60 GB is over the floor but short of twice it: still nothing started
+    runners.splice(0, runners.length, ...fleet(false).map((fake) => ({ ...fake, state: fake.state === "failed" ? "failed" : "inactive" })));
+    sys.computer.disks = cDrive(60);
+    sys.computer.now = T0 + 3 * MIN;
+    await keeperRound(context, state);
+    expect(starts(sys.calls)).toEqual([]);
+    expect(context.status.read().keeper?.lines[0]).toBe("C: has 60.0 GB free of 952.7 GB, back over the 47.6 GB floor but short of what the hold lifts at: the keeper starts no runner until 95.3 GB are free");
+
+    // a restart of the service (a self-update) finds the hold in its flag and keeps it
+    const restarted = newKeeperState(flag);
+    await keeperRound(context, restarted);
+    expect(starts(sys.calls)).toEqual([]);
+    expect(lines.at(-1)).toMatch(/^keeper: C: has 60\.0 GB free .*: already stopped: actions-runner-1, actions-runner-2, actions-runner-3, actions-runner-4; none is started until 95\.3 GB are free$/u);
+
+    sys.computer.disks = cDrive(120);
+    sys.computer.now = T0 + 4 * MIN;
+    const released = await keeperRound(context, restarted);
+    expect(lines).toContain("keeper: C: back to 120.0 GB free of 952.7 GB (the hold lifts at 95.3 GB): runners started again");
+    expect(starts(sys.calls)).toEqual([unit(1), unit(2), unit(3), unit(4)]);
+    expect(released.lines[0]).toMatch(/^started actions-runner-1/u);
+    expect(existsSync(flag)).toBe(false);
 });

@@ -10,15 +10,40 @@ import { opt } from "../opt.js";
 import { cacheFile } from "../store/open-document.js";
 import { localTolerantFetch } from "../system/tls/local-tls.js";
 import { endpointHeaders, unversionedBase, versionedBase } from "./endpoint-config.js";
+import { nativeLists, nativeWindows } from "./native-windows.js";
 
 // Reads what an endpoint serves from the server itself, with no compile-time seed floor: live discovery, then the last
 // persisted list, then an empty catalog, never an invented one. Persisted because the translator renders its config
 // from this list at boot; ordering is compareUnrankedModelIds since these endpoints publish an unranked set.
+//
+// SETTING THE CONTEXT SIZE PER REQUEST, for whoever calls one of these servers directly. Verified 2026-12-05 against
+// Ollama v0.40.21, by reading its source and by running it:
+//   - Ollama's OpenAI-compatible routes take none. /v1/chat/completions binds the body to a fixed struct with no
+//     `options` (openai/openai.go ChatCompletionRequest) and drops what it does not know: a request carrying
+//     `options: {num_ctx: 8192}`, or a top-level `num_ctx`, loaded the model at the server's default 4,096. The one
+//     Ollama extension that struct takes is `keep_alive`. /v1/responses and /v1/messages convert the same way.
+//   - Ollama's native POST /api/chat does: `options: {num_ctx: 8192}` loaded the same model at 8,192. It takes
+//     `messages` and `tools` in the OpenAI shape. The window is part of what a loaded model is keyed on, so a request
+//     with another num_ctx, or with none (the next /v1 request put it back to 4,096), RELOADS the model: a whole
+//     model load each time, where a repeat of the same num_ctx costs none. A caller that sends num_ctx sends the same
+//     one on every request, and does not share the model with a /v1 caller.
+//   - What reaches a larger window through /v1 is a model with the window written into it: POST /api/create
+//     {model, from, parameters: {num_ctx}} (larger-window.ts), after which /api/show reports it as
+//     `serving_context_length` and every route serves it.
+//   - The translator can add body fields: CLIProxyAPI v8.1.15 applies its config's `requests.payload` rules
+//     (`default` / `override`, a JSON path to a value, matched by model name and `protocol: "openai"`) to an
+//     `openai-compatibility` provider's requests; the provider entry itself has no such field. Nothing is rendered
+//     for it, because Ollama drops the field and llama.cpp, vLLM and LM Studio fix the window at load.
+//   - LM Studio fixes it at load too, and loads on request: POST /api/v1/models/load {model, context_length} (its
+//     documented REST API, not run here).
+// A model's window is therefore read, never set, by a turn: native-windows.ts says where each server publishes it.
 
 export interface EndpointCatalog {
     // This endpoint's models, newest/strongest first; default is "" exactly when models is empty. Each row carries the
     // reasoning profile its endpoint's Reasoning field resolves to for it, read from `config` on every call.
-    readonly models: (id: string, config: EndpointConfig) => Promise<{ models: Model[]; default: string }>;
+    // `fresh` asks the server again instead of answering from the list held: for the one caller that has just changed
+    // what the server serves.
+    readonly models: (id: string, config: EndpointConfig, options?: { readonly fresh?: boolean }) => Promise<{ models: Model[]; default: string }>;
     // Drops an endpoint's cache and persisted list, since its config changed or it was removed.
     readonly forget: (id: string) => Promise<void>;
 }
@@ -81,55 +106,6 @@ const servedProps = async (config: EndpointConfig, fetchImpl: typeof fetch): Pro
     return { ...opt("window", served), ...opt("toolCalls", toolCalls) };
 };
 
-// Ollama and LM Studio publish no window on /v1/models and no /props, but each says, on its own API, the window a LOADED
-// model was given, which is what a turn is measured against. A model not loaded yet stays unknown: its window is chosen
-// when it loads, and the server's default (Ollama's is a few thousand tokens) is not something to guess at.
-// Ollama: GET /api/ps, `context_length` per running model (docs.ollama.com/api/ps). LM Studio: GET /api/v1/models,
-// `loaded_instances[].config.context_length` per model key (lmstudio.ai/docs/developer/rest/list). Any other server
-// 404s on both, and each parse stands on its own.
-const OllamaRunningSchema = z.object({
-    models: z.array(z.object({ name: z.string(), model: z.string().optional(), context_length: z.number().positive().optional() })),
-});
-const LmStudioModelsSchema = z.object({
-    models: z.array(
-        z.object({
-            key: z.string(),
-            loaded_instances: z.array(z.object({ id: z.string(), config: z.object({ context_length: z.number().positive() }) })).optional(),
-        }),
-    ),
-});
-
-const nativeJson = async (config: EndpointConfig, path: string, fetchImpl: typeof fetch): Promise<unknown> => {
-    const response = await fetchImpl(`${unversionedBase(config.baseUrl)}${path}`, {
-        headers: endpointHeaders(config),
-        signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
-        // allow(silent-catch): these native routes are Ollama's and LM Studio's only; any other server, or a slow one, simply has no loaded windows to add.
-    }).catch(() => undefined);
-    // allow(silent-catch): a body that is not JSON fails the caller's schema, the same "nothing loaded" as a missing route.
-    return response?.ok === true ? await response.json().catch(() => undefined) : undefined;
-};
-
-// Each loaded model's window, by every id a /v1/models row may carry for it.
-export const loadedWindows = async (config: EndpointConfig, fetchImpl: typeof fetch): Promise<ReadonlyMap<string, number>> => {
-    const [ollama, lmStudio] = await Promise.all([nativeJson(config, "/api/ps", fetchImpl), nativeJson(config, "/api/v1/models", fetchImpl)]);
-    const windows = new Map<string, number>();
-    for (const running of OllamaRunningSchema.safeParse(ollama).data?.models ?? []) {
-        if (running.context_length !== undefined) {
-            windows.set(running.name, running.context_length);
-            windows.set(running.model ?? running.name, running.context_length);
-        }
-    }
-    for (const model of LmStudioModelsSchema.safeParse(lmStudio).data?.models ?? []) {
-        for (const instance of model.loaded_instances ?? []) {
-            windows.set(instance.id, instance.config.context_length);
-            if (!windows.has(model.key)) {
-                windows.set(model.key, instance.config.context_length);
-            }
-        }
-    }
-    return windows;
-};
-
 // The curated rungs sold as too small for a turn, by weights file: llama-server lists its model under the path it
 // loaded, so the file name is what matches, whichever card (or hand-added endpoint) serves those weights.
 const fileOf = (id: string): string => id.split("/").at(-1) ?? "";
@@ -156,6 +132,41 @@ export const helperOnlyRefusal = (label: string, reason: HelperOnly): string => 
     );
 };
 
+// How the owner gets a larger window for a model on their own Ollama or LM Studio: the sentences a refusal says after
+// what the model accepts and what was needed, and before its own alternatives (another model, a smaller job). Undefined
+// for any other server, whose refusal keeps the general advice. An assumed window is said to be one first, with how to
+// have the real one read: the owner never set 4,096 anywhere, so a refusal that only quotes it reads as a mistake, and
+// on a GPU that would have been given more it is one. "Within a minute" is MODELS_TTL_MS.
+export const servedWindowFix = (row: Model): string | undefined => {
+    if (row.servedBy === undefined || row.contextWindow === undefined) {
+        return undefined;
+    }
+    const window = row.contextWindow.toLocaleString("en-US");
+    if (row.servedBy === "ollama") {
+        const why =
+            row.contextWindowSource === "assumed"
+                ? `Ollama has not loaded ${row.label} yet and gives a model nobody configured ${window} tokens unless its GPU ` +
+                  `has 24 GB or more, so that is the window assumed. If yours has, load it once (ollama run ${row.id}) and ` +
+                  `the real window is read within a minute. `
+                : ``;
+        return (
+            `${why}To give it more: press a larger window beside it in Sandbox ▸ Models ▸ Local models, which makes a copy ` +
+            `of it on your Ollama with that window and no second download; or start Ollama with OLLAMA_CONTEXT_LENGTH=65536, ` +
+            `which raises it for every model.`
+        );
+    }
+    const why =
+        row.contextWindowSource === "assumed"
+            ? `LM Studio has not loaded ${row.label} yet and loads a model with a ${window}-token window unless its Context ` +
+              `Length was raised, so that is the window assumed. If you raised it, load it once and the real window is read ` +
+              `within a minute. `
+            : ``;
+    return (
+        `${why}To give it more: in LM Studio, raise the model's Context Length slider (when loading it, or as its default ` +
+        `under My Models ▸ the gear beside it) and load it again.`
+    );
+};
+
 // The row's label, never the id: a bare id stands as-is, a path-shaped one (llama-server's weights path) keeps only the
 // last segment, minus .gguf.
 const labelFor = (id: string): string => {
@@ -165,14 +176,14 @@ const labelFor = (id: string): string => {
 
 const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promise<Model[]> => {
     // Every read at once: the probes are independent of the models list, so silence costs one timeout.
-    const [response, props, loaded] = await Promise.all([
+    const [response, props, lists] = await Promise.all([
         fetchImpl(`${versionedBase(config.baseUrl)}/models`, {
             headers: endpointHeaders(config),
             signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
             // allow(silent-catch): a server that cannot be reached discovers nothing, and the catalog falls back to the persisted list (see the top of this file).
         }).catch(() => undefined),
         servedProps(config, fetchImpl),
-        loadedWindows(config, fetchImpl),
+        nativeLists(config, fetchImpl),
     ]);
     if (response === undefined || !response.ok) {
         return [];
@@ -182,14 +193,27 @@ const discover = async (config: EndpointConfig, fetchImpl: typeof fetch): Promis
     if (!parsed.success) {
         return [];
     }
+    // Ollama and LM Studio say each model's window on their own API; the second read is theirs alone.
+    const native = await nativeWindows(
+        config,
+        parsed.data.data.map((entry) => entry.id),
+        lists,
+        fetchImpl,
+    );
     return parsed.data.data.map((entry) => {
-        const model: Model = { id: entry.id, label: entry.display_name ?? labelFor(entry.id) };
-        // Row's own number first (vLLM), then the loaded model's (Ollama, LM Studio), then the server-wide one
-        // (llama.cpp); absent means unknown downstream.
-        const contextWindow = entry.max_model_len ?? loaded.get(entry.id) ?? props.window;
-        if (contextWindow !== undefined) {
-            model.contextWindow = contextWindow;
-        }
+        // Row's own number first (vLLM), then the model's on its server's own API (Ollama, LM Studio), then the
+        // server-wide one (llama.cpp); absent means unknown downstream. Only the middle one can be an assumption.
+        const served = native.get(entry.id);
+        const reported = entry.max_model_len ?? (served?.contextWindow === undefined ? props.window : undefined);
+        const model: Model = {
+            id: entry.id,
+            label: entry.display_name ?? labelFor(entry.id),
+            ...(reported === undefined
+                ? { ...opt("contextWindow", served?.contextWindow), ...opt("contextWindowSource", served?.contextWindowSource) }
+                : { contextWindow: reported, contextWindowSource: "reported" as const }),
+            ...opt("contextWindowMax", served?.contextWindowMax),
+            ...opt("servedBy", served?.servedBy),
+        };
         // Server-wide like the window: one llama-server serves one model, with one template.
         const helperOnly = helperOnlyOf(entry.id, props.toolCalls);
         if (helperOnly !== undefined) {
@@ -236,7 +260,10 @@ export const createEndpointCatalog = (
         cacheFile<Model[]>(persistPath(id), { parse: (raw) => z.array(ModelSchema).safeParse(raw).data, fallback: () => [] });
 
     return {
-        models: async (id, config) => {
+        models: async (id, config, asked) => {
+            if (asked?.fresh === true) {
+                cache.drop(id);
+            }
             const read = await cache.get(id, async () => {
                 const discovered = await discover(config, fetchImpl);
                 if (discovered.length > 0) {

@@ -922,6 +922,17 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 ],
             },
             { key: "apiKey", label: "API key", secret: true, optional: true, hint: "Empty is fine: most self-hosted servers have no auth." },
+            // Which harness profile its turns run on, as JSON (sandbox-contract models/harness/harness-profile.ts
+            // EndpointHarnessTextSchema). The editor draws it as a choice for the endpoint and one per model it serves.
+            {
+                key: "harness",
+                label: "Runs as",
+                optional: true,
+                placeholder: '{"profile": "lean", "models": {"qwen3:32b": "standard"}}',
+                hint:
+                    "Which harness profile its turns run on, as JSON: profile (strong, standard or lean) for every model, and models keyed by exact model id for single ones. " +
+                    "Empty leaves it to the sandbox: Lean for a server on your own machine or network, Standard otherwise.",
+            },
             { key: "headers", label: "Extra headers (Name: value per line)", optional: true, advanced: true, multiline: true },
             // What the models' chat templates accept, as JSON (sandbox-contract schemas/endpoint-reasoning.ts): read by the
             // composer's effort control and by every turn, which refuses an effort a model does not list.
@@ -998,6 +1009,18 @@ export const CAPABILITY_CATALOG: readonly CapabilityCatalogEntry[] = [
                 placeholder: "98304",
                 when: "context == 'custom'",
                 hint: "2,048 to 1,048,576, about 1 GB of RAM per 16k.",
+            },
+            // Empty is Lean, which every model the sandbox runs itself gets (sandbox-contract models/harness/harness-profile.ts).
+            {
+                key: "profile",
+                label: "Runs as",
+                optional: true,
+                options: [
+                    { value: "strong", label: "Full" },
+                    { value: "standard", label: "Standard" },
+                    { value: "lean", label: "Lean" },
+                ],
+                hint: "Empty runs it Lean, as every model on this sandbox's CPU: short instructions and core tools only.",
             },
         ],
         hint: "Runs on this sandbox's CPU, nothing leaves this machine, and it works offline. For a GPU, run Ollama or LM Studio on the host and add it as a model endpoint.",

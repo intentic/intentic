@@ -23,6 +23,9 @@ export interface ProviderTraits {
     // Anthropic itself serves the wire, not a vendor wearing Anthropic's API: its prompt cache lifetime is published, the
     // CLI's tool search and fast mode reach it, and a cold-cache trim is worth making.
     readonly firstPartyAnthropic: boolean;
+    // Its models' weights are published (GLM, Kimi): a hosted open-weight model, which runs on the standard harness
+    // profile rather than the full one (models/harness/harness-profile.ts).
+    readonly openWeight: boolean;
     // The reasoning ladder its models climb before a catalog says otherwise. `anthropic` claims `max` in the floor, and its
     // API refuses `max` with thinking explicitly off.
     readonly effortScale: "anthropic" | "standard";
@@ -55,6 +58,7 @@ export interface ProviderTraits {
 const plain = {
     hubAccount: false,
     firstPartyAnthropic: false,
+    openWeight: false,
     effortScale: "standard",
     thinkingToggle: false,
     seatProbe: false,
@@ -96,12 +100,13 @@ export const PROVIDER_TRAITS = {
     kimi: {
         ...plain,
         destination: { hosts: ["api.kimi.com"], operator: "Moonshot AI", region: "CN", thirdCountry: true },
+        openWeight: true,
         translatorSignIn: "device",
     },
     gemini: { ...plain, translatorSignIn: "redirect", needsProject: true, refusesClaudeCodeMentions: true },
     cursor: { ...plain, hubAccount: true, placesByModel: true },
     devin: { ...plain, hubAccount: true, pasteBack: "token" },
-    zai: { ...plain, hubAccount: true, destination: { hosts: ["api.z.ai"], operator: "Z.ai", thirdCountry: true } },
+    zai: { ...plain, hubAccount: true, openWeight: true, destination: { hosts: ["api.z.ai"], operator: "Z.ai", thirdCountry: true } },
     meta: { ...plain, hubAccount: true, destination: { hosts: ["api.meta.ai"], operator: "Meta Platforms", region: "US", thirdCountry: true } },
 } as const satisfies Record<NativeProvider, ProviderTraits>;
 

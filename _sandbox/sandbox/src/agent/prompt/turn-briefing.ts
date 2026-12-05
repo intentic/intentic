@@ -40,8 +40,10 @@ export interface TurnBriefing {
 // Nothing dropped: an unpinned turn, a card with no briefing block, and a card that named nothing all read the same.
 const FULL_BRIEFING: TurnBriefing = { sends: () => true, keep: (notes) => [...notes] };
 
-export const briefingOf = (card: Role | undefined): TurnBriefing => {
-    const omit = card?.briefing?.omit ?? [];
+// `without` is what the turn's harness profile does without (contract models/harness/harness-profile.ts `briefingOmit`), in the
+// card's own vocabulary: the two lists are one filter, so a note either names is neither composed nor sent.
+export const briefingOf = (card: Role | undefined, without: readonly TurnBriefingNoteId[] = []): TurnBriefing => {
+    const omit = [...(card?.briefing?.omit ?? []), ...without];
     if (omit.length === 0) {
         return FULL_BRIEFING;
     }

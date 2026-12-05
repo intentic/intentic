@@ -39,6 +39,7 @@ const FACTS: AdmittedTurnFacts = {
     roles: [projectRole],
     areas: [],
     profiles: [],
+    harness: {},
     skillCatalog: undefined,
     contextNote: undefined,
     gates: [],

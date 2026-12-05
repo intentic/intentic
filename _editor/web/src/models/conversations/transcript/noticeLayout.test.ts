@@ -46,6 +46,13 @@ const watching = (id: number): ChatMessage => ({
     noticeAction: `watchStop`,
 });
 
+const trimmed = (id: number, params: { window?: string; base: boolean; profile?: `lean` | `standard` }): ChatMessage => ({
+    id,
+    role: `notice`,
+    text: `Sent thin.`,
+    noticeCode: { code: `contextTrim`, params },
+});
+
 const layout = (rows: ChatMessage[], over: Partial<NoticeLayoutContext> = {}) => noticeLayoutOf(turnsOf(rows), context(over));
 
 describe(`noticeLayoutOf`, () => {
@@ -56,6 +63,14 @@ describe(`noticeLayoutOf`, () => {
         expect(answered.receipts.get(1)).toMatchObject({ problems: 0, warnings: 0, durationMs: 12_000, stopped: false });
         expect(answered.receipts.get(1)?.land?.id).toBe(4);
         expect(answered.receipts.get(1)?.rows.map((row) => row.id)).toEqual([2, 4]);
+    });
+
+    // A turn on a harness profile other than the full one says so on its receipt's line, its account a press away.
+    it(`puts the harness profile a turn ran on on its receipt, and none for a turn only its window thinned`, () => {
+        const lean = layout([prompt(1), trimmed(2, { base: true, profile: `lean` }), answer(3, 1_000)]);
+        expect(lean.receipts.get(1)).toMatchObject({ profile: `lean` });
+        expect([...lean.folded]).toEqual([2]);
+        expect(layout([prompt(1), trimmed(2, { window: `16k`, base: false }), answer(3, 1_000)]).receipts.get(1)).toMatchObject({ profile: undefined });
     });
 
     it(`draws the failure a turn ended on as a strip, and one something got past as history on the receipt`, () => {

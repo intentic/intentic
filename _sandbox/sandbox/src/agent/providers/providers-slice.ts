@@ -9,6 +9,7 @@ import { join } from "node:path";
 import type { Services } from "../../composition.js";
 import type { ConversationActors } from "../../conversations/actor/conversation-actors.js";
 import { createEndpointCatalog, type EndpointCatalog } from "../../endpoints/endpoint-catalog.js";
+import { createEndpointToolCalls, type EndpointToolCallsService } from "../../endpoints/endpoint-tool-calls.js";
 import { syncEndpointCompat } from "../../endpoints/endpoint-translator.js";
 import type { AcpTurnOptions } from "../../runtimes/acp/acp-agent.js";
 import type { PiTurnOptions } from "../../runtimes/pi/pi-agent.js";
@@ -59,8 +60,11 @@ export interface ProvidersSlice {
         input: { readonly policy: string; readonly program: string; readonly facts: JudgeFacts; readonly ladder: SetupLadder },
         signal: AbortSignal,
     ) => Promise<SafetyVerdict>;
-    // What each endpoint capability's server publishes, keyed by id; only the server says what it serves.
+    // What each endpoint capability's server publishes, keyed by id; only the server says what it serves. Each row carries
+    // its tool-call verdict where one is known.
     readonly endpointModels: EndpointCatalog;
+    // Whether each endpoint model can call tools, tested in the background as the catalog lists it (endpoint-tool-calls.ts).
+    readonly endpointToolCalls: EndpointToolCallsService;
     // Brings a local model back after the idle sweep unloaded it, and waits for it to serve. Lives here rather than
     // being called directly, because importing the capability handler into agent/providers put that package into the
     // capability import graph and broke type inference two files away. Resolves false when it will not come up.
@@ -139,6 +143,7 @@ export const createProvidersSlice = ({ historyRoot, conversations, whole, ...bui
     // The refusal stores decide what a picker skips; each change they make is logged, through the finished
     // services' logger, resolved when a line is written since this slice is built before it is handed back.
     const log = (fields: Record<string, unknown>, message: string): void => whole().logger.info(fields, message);
+    const endpointToolCalls = createEndpointToolCalls(join(built.authRoot, "endpoints", "tool-calls"), { fetchImpl: localTolerantFetch, log });
     return {
         ...built,
         usage: fileUsageStore(join(historyRoot, usageLedgerDocument.path)),
@@ -161,7 +166,8 @@ export const createProvidersSlice = ({ historyRoot, conversations, whole, ...bui
         providerReadiness: () => providerReadiness(whole()),
         providerAccounts: (provider) => providerAccountsOf(whole(), provider),
         judgeCommand: (execution, input, signal) => judgeCommand(whole(), execution, input, signal),
-        endpointModels: createEndpointCatalog(join(built.authRoot, "endpoints"), localTolerantFetch, { onChanged: resyncTranslator }),
+        endpointModels: endpointToolCalls.watch(createEndpointCatalog(join(built.authRoot, "endpoints"), localTolerantFetch, { onChanged: resyncTranslator })),
+        endpointToolCalls,
         // The Claude Code loop over these actors, which hold the children and background commands a turn starts. A turn
         // on the free trial tells the platform when it opens and closes, so one begun within the allowance can finish.
         agent: (request) =>

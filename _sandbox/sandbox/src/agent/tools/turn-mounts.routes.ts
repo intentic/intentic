@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import type { AppEnv } from "../../app-env.js";
 import { bearerFrom } from "../../auth/auth.js";
 import { opt } from "../../opt.js";
+import { forwardedIn, listedIn } from "./dialect/listing-dialect.js";
 import type { MountTarget, RpcMessage, TurnHold, TurnHolding, TurnMounts } from "./turn-mounts.js";
 
 // The one door every daemon-hosted MCP server is reached through, `ALL /mcp/<name>`: the bearer names one live turn (and
@@ -11,6 +12,8 @@ import type { MountTarget, RpcMessage, TurnHold, TurnHolding, TurnMounts } from 
 // JSON: nothing a daemon-hosted server says is server-initiated, so there is no stream to open. An extension endpoint that
 // speaks the transport itself (a backend path, a process's port) and a remote server the owner connected are the
 // exceptions, forwarded whole (the remote one with its calls' references resolved and its answers masked on the way).
+// Whatever answers, a `tools/list` leaves in the dialect the turn's lease names (dialect/listing-dialect.ts): a turn on a local
+// model's server is shown schemas that server's grammar converter reads.
 
 // Who a request is for, handed to the endpoint along with the target: the conversation comes from the bearer, never from
 // anything the request says about itself.
@@ -117,7 +120,12 @@ const held =
         }
     };
 
-type ListingObserver = (entry: { readonly server: string; readonly kind: MountTarget["kind"]; readonly conversationId: string | undefined; readonly result: unknown }) => void;
+type ListingObserver = (entry: {
+    readonly server: string;
+    readonly kind: MountTarget["kind"];
+    readonly conversationId: string | undefined;
+    readonly result: unknown;
+}) => void;
 
 // Hands a tools/list answer to the door's observer, the one message it is told about.
 const noteListing = (
@@ -164,14 +172,15 @@ export const createTurnMountRoute =
         };
         const { target } = reach;
         if (target.kind === "extension") {
-            return endpoints.extension(target, c, call);
+            return forwardedIn(reach.schemaDialect, c.req.method, await endpoints.extension(target, c, call));
         }
         if (target.kind === "remote") {
-            return endpoints.remote(target, c, { ...call, ...opt("hold", reach.hold) });
+            return forwardedIn(reach.schemaDialect, c.req.method, await endpoints.remote(target, c, { ...call, ...opt("hold", reach.hold) }));
         }
         const handle = held(rpcOf(endpoints, target, call), target.kind === "daemon" ? undefined : reach.hold);
         return answerRpc(c, async (message) => {
-            const answered = await handle(message);
+            // In the turn's dialect before anything else reads it, so the record below is of what the turn was shown.
+            const answered = listedIn(reach.schemaDialect, message, await handle(message));
             noteListing(listed, message, answered, { server: name, kind: target.kind, conversationId: call.conversationId });
             // Transport messages and notifications are untouched.
             const toolCall = message.method === "tools/call" ? ToolCallSchema.safeParse(message.params) : undefined;

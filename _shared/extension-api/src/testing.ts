@@ -823,3 +823,8 @@ export const fakeExtensionApi = async (options: FakeExtensionOptions): Promise<F
         },
     };
 };
+
+// What a turn on a local model could not be listed of an extension's tools, one line per finding: nothing, for a suite
+// that hands `tools()` to it. A local model's server reads a subset of JSON Schema, the daemon lists every tool to such
+// a turn in it, and a schema it could not hold there is listed as an object of any arguments.
+export { projectedOutsideSubset } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";

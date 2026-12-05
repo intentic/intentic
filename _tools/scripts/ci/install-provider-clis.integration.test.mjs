@@ -32,6 +32,7 @@ const install = (args = [], arch = "x64", fails = false) => {
             node: `#!/usr/bin/env bash\nif [ "$1" = -p ]; then echo "$PROVIDER_ARCH"; fi\n`,
             codex: "#!/usr/bin/env bash\nexit 0\n",
             opencode: "#!/usr/bin/env bash\nexit 0\n",
+            pi: "#!/usr/bin/env bash\nexit 0\n",
             sleep: "#!/usr/bin/env bash\nexit 0\n",
         })) {
             const path = join(root, name);
@@ -101,5 +102,15 @@ test("a platform download that keeps failing stops the gate before the next prov
     assert.equal(
         result.calls.some((call) => call.includes("@cursor/sdk")),
         false,
+    );
+});
+
+test("Pi installs at its pack's pin, with no install scripts, as the pack installs it", () => {
+    const piPin = /@earendil-works\/pi-coding-agent@([\d.]+)/.exec(readFileSync(join(repoRoot(import.meta.url), "_sandbox/sandbox/image-packs/pi.Dockerfile"), "utf8"))[1];
+    const result = install();
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+        result.calls.filter((call) => call.includes("pi-coding-agent")),
+        [`install -g --foreground-scripts --ignore-scripts @earendil-works/pi-coding-agent@${piPin}`],
     );
 });

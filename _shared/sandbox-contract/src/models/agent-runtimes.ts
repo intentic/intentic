@@ -335,10 +335,17 @@ export const GROK_BUILD: AgentCapabilities = {
     questions: true,
 };
 
+// The first Pi with built-in MCP and `pi.registerMcpServer` (upstream 0.99), which the daemon's extension mounts a turn's
+// servers through: the floor the image's pack is held to (image/packs.integration.test.ts) and the one a lean endpoint
+// turn needs before it is sent to Pi (runtimes/pi/pi-probe.ts).
+export const PI_MCP_SINCE = [0, 99, 0] as const;
+
 // Pi driven over its RPC mode: above the ACP floor and below the Claude Code ceiling. Real mid-turn steering, an effort
 // scale, a published command list, and a process started per turn with the daemon's instructions, skills, MCP servers
 // and namespace (runtimes/pi/pi-rpc.ts). No approval channel: the daemon's own Pi extension stands in front of every
-// tool instead (runtimes/pi/pi-hooks.ts).
+// tool instead (runtimes/pi/pi-hooks.ts). It serves two kinds of turn: the installed Pi Agent card's, on the owner's own
+// Pi sign-in, and an `endpoint/<id>` turn's, on the image's Pi pointed straight at the endpoint by a models.json the
+// daemon writes for that turn alone (runtimes/pi/pi-endpoint.ts), which is where a lean turn runs.
 export const PI: AgentCapabilities = {
     runtime: "pi",
     steering: true,
@@ -381,7 +388,8 @@ export const PI: AgentCapabilities = {
     // in every tool's result, file reads included, as the Claude loop's PostToolUse does; a result it cannot mask is
     // withheld.
     secrets: "masked",
-    // Pi calls its provider from its own login; the daemon names no endpoint.
+    // Pi calls its provider itself: from its own login on the card's turns, and straight at the endpoint on an endpoint
+    // turn's, with nothing of the daemon's on the wire between them to stand a shield in.
     privacy: "none",
     // The same socket refuses every call off the turn's list, Pi's tools read under the Claude loop's names (bash as
     // Bash, find as Glob) and MCP tools under the same `mcp__<server>__<tool>`; fail closed as above.

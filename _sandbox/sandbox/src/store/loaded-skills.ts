@@ -2,6 +2,7 @@ import { cp, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { keyedLock } from "@intentic/base/async";
 import { errnoCode, undefinedIfMissing } from "@intentic/base/errors";
+import { oneLine } from "@intentic/base/one-line";
 import type { Services } from "../composition.js";
 import { scanSkillFolders, SKILL_FILE } from "../skill-file.js";
 import { convergeClaudeSkills } from "./skills/claude-skills.js";
@@ -43,15 +44,54 @@ export const loadedSkillCatalog = async (localRoot: string, agentRoot: string): 
         path: join(agentRoot, ".agents", "skills", skill.name, SKILL_FILE),
     }));
 
+// How much of the index a turn is sent, by its harness profile (contract models/harness/harness-profile.ts `skillIndex`): every
+// description, each cut to a length, or names alone; and within a budget of characters where the model declared a
+// window, past which the rest are counted rather than listed.
+export interface SkillIndexCut {
+    readonly descriptions: "full" | "capped" | "names";
+    readonly descriptionChars?: number;
+    readonly budgetChars?: number;
+}
+
+const FULL_INDEX: SkillIndexCut = { descriptions: "full" };
+
+const describedWithin = (description: string, cut: SkillIndexCut): string => {
+    if (cut.descriptions === "names" || description === "") {
+        return "";
+    }
+    return cut.descriptions === "capped" && cut.descriptionChars !== undefined ? oneLine(description, cut.descriptionChars) : description;
+};
+
+// The entries the budget holds, in order, and how many it left out. At least one is always listed.
+const withinBudget = (lines: readonly string[], budget = Number.POSITIVE_INFINITY) => {
+    let spent = 0;
+    const kept = lines.filter((line, index) => {
+        spent += line.length + 1;
+        return index === 0 || spent <= budget;
+    });
+    return { kept, left: lines.length - kept.length };
+};
+
 // Catalogue for a runtime without a skill loader: names and descriptions now, full SKILL.md only when a task matches.
 // `omit` is the skills this turn may not use (its role's withheld accounts, a gate, what its people were not given):
 // listed, a withheld skill reads as an invitation. 2026-10-25: an X-only role's runs were offered `chrome` ("when
 // they name a site they are signed into") and two of them asked the owner's Brave for x.com. Empty means no note.
-export const skillCatalogNoteOf = (skills: readonly CatalogSkill[], omit: ReadonlySet<string> = new Set()): string | undefined => {
+export const skillCatalogNoteOf = (
+    skills: readonly CatalogSkill[],
+    omit: ReadonlySet<string> = new Set(),
+    cut: SkillIndexCut = FULL_INDEX,
+): string | undefined => {
     const listed = skills.filter((skill) => !omit.has(skill.name));
     if (listed.length === 0) {
         return undefined;
     }
+    const { kept, left } = withinBudget(
+        listed.map((skill) => {
+            const description = describedWithin(skill.description, cut);
+            return `- **${skill.name}**${description === "" ? "" : `, ${description}`} → \`${skill.path}\``;
+        }),
+        cut.budgetChars,
+    );
     return [
         SKILL_CATALOG_NOTE_HEADER,
         "",
@@ -60,7 +100,8 @@ export const skillCatalogNoteOf = (skills: readonly CatalogSkill[], omit: Readon
         "and rules. Read it at the path shown, with your file tool: a skill tool of your runtime's own may not",
         "list these, and that does not mean the skill is missing.",
         "",
-        ...listed.map((skill) => `- **${skill.name}**${skill.description === "" ? "" : `, ${skill.description}`} → \`${skill.path}\``),
+        ...kept,
+        ...(left === 0 ? [] : [`- and ${left} more, not listed for space: each is a folder beside the ones above.`]),
     ].join("\n");
 };
 

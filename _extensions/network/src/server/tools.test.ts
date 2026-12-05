@@ -1,8 +1,11 @@
 import type { ToolCallContext } from "@intentic/extension-api";
+import { projectedOutsideSubset } from "@intentic/extension-api/testing";
 import { unstubbed } from "@intentic/testing";
 import { z } from "zod";
 import { type AddSourceSchema, SourceSchema } from "../wire.js";
 import type { NetworkService } from "./service.js";
+import type { NodeService } from "../node/node-service.js";
+import { nodeToolsOf } from "../node/node-tools.js";
 import { toolsOf } from "./tools.js";
 
 // The agent's tools as tools/list shows them. An MCP client refuses a server's whole list over one tool whose input
@@ -69,4 +72,12 @@ test(`network_sources lists every action's fields on one object, and each action
     // host answers a throw as a tool error the model reads) and reaches nothing.
     await expect(Promise.resolve(sources.call({ action: `add` }, context))).rejects.toThrow(`kind`);
     expect(calls).toHaveLength(3);
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test(`every tool, the node's too, is listed to a local model inside what llama.cpp reads`, () => {
+    const tools = [...toolsOf(unstubbed<NetworkService>(`service`, {})), ...nodeToolsOf(unstubbed<NodeService>(`node`, {}))];
+    expect(tools.length).toBeGreaterThan(6);
+    expect(projectedOutsideSubset(tools)).toEqual([]);
 });

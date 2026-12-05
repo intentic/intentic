@@ -89,6 +89,9 @@ $HookPath = '/usr/local/lib/intentic-ci/wait-for-docker.sh'
 # The machine agent's CI fleet service inside the distro: it keeps the runner units up and runs the disk janitor
 # hourly, as root. Installed by the distro user's own intentic agent (`ci-fleet install`).
 $FleetUnit = 'intentic-ci-fleet.service'
+# What the fleet service's keeper writes while the host drive is under its floor and it holds the runners down (it
+# stops the idle ones and starts none). In /run, so a reboot or an uninstall of the service clears it.
+$DiskHoldFlag = '/run/intentic-ci/disk-held'
 $DockerSettings = Join-Path $env:APPDATA 'Docker\settings-store.json'
 $WslConfig = Join-Path $env:USERPROFILE '.wslconfig'
 
@@ -705,9 +708,15 @@ if (-not `$cliAnswered -or -not `$sockAnswered) {
 # closes, and the same answer: ask every few minutes, start what is not active. While the CI fleet service runs
 # in the distro its keeper does this instead, every minute, and it knows what this loop cannot: a runner stopped
 # from the board, drained, or paused for a smoke job stays down on purpose, and starting it here would undo that.
+# THE KEEPER'S DISK HOLD OUTLIVES THE SERVICE: while the host drive is under its floor the keeper stops the idle
+# runners so they take no new job, and writes $($DiskHoldFlag). A service down for a moment (its self-update) must
+# not have this loop start them into the full drive, so while the flag stands nothing is started here either.
 `$down = @()
+`$diskHeld = (& wsl.exe -d `$Distro -e cat '$($DiskHoldFlag)' 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ' '
 `$fleetState = (& wsl.exe -d `$Distro -e systemctl is-active $FleetUnit 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ''
-if (`$fleetState -ne 'active') {
+if (`$fleetState -ne 'active' -and `$diskHeld) {
+    Say "runner units left as they are, $FleetUnit being `$fleetState, because its keeper holds them down for the host drive (`$diskHeld)"
+} elseif (`$fleetState -ne 'active') {
     foreach (`$unit in `$Units) {
         `$state = (& wsl.exe -d `$Distro -e systemctl is-active `$unit 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ''
         if (`$state -ne 'active') { `$down += `$unit }
@@ -724,7 +733,7 @@ foreach (`$unit in `$Units) {
     `$state = (& wsl.exe -d `$Distro -e systemctl is-active `$unit 2>`$null | ForEach-Object { (`$_ -replace "``0", '').Trim() }) -join ''
     if (`$state -eq 'active') { `$active++ }
 }
-Say "pass: `$active/`$(`$Units.Count) runners active`$(if (`$down.Count) { " (started `$(`$down.Count))" }) [gen `$GeneratedOn]"
+Say "pass: `$active/`$(`$Units.Count) runners active`$(if (`$down.Count) { " (started `$(`$down.Count))" })`$(if (`$diskHeld) { ' (held down for the host drive)' }) [gen `$GeneratedOn]"
 
 # Bounded, because this file is appended to every few minutes for the life of the machine. FOUR thousand lines,
 # not two: a pass now writes the disk line as well as the summary, and the window that matters is "several days"
@@ -937,8 +946,10 @@ while ($pending.Count -gt 0) {
         $busy = (& wsl.exe -d $Distro -e /bin/sh -c "for p in `$(pgrep -x Runner.Worker); do readlink /proc/`$p/exe; done | grep -c '^$($r.Dir)/'" 2>$null |
             ForEach-Object { ($_ -replace "`0", '').Trim() }) -join ''
         if ($busy -eq '0') {
-            & wsl.exe -d $Distro -u root -e systemctl restart $r.Unit 2>&1 | Out-Null
-            Step "restarted $($r.Unit) while idle, so it reads the job-started hook."
+            # try-restart: a unit stopped on purpose (the board, the keeper's disk hold) stays stopped, and reads the
+            # hook when it next starts.
+            & wsl.exe -d $Distro -u root -e systemctl try-restart $r.Unit 2>&1 | Out-Null
+            Step "restarted $($r.Unit) while idle (if it was running), so it reads the job-started hook."
         } else { $still += $r }
     }
     $pending = $still
@@ -969,7 +980,9 @@ foreach ($unit in $units) {
     $state = (& wsl.exe -d $Distro -e systemctl is-active $unit 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -join ''
     if ($state -ne 'active') { $inactive += "$unit ($state)" }
 }
-if ($inactive) { Die "these runner units are not active after a pass: $($inactive -join ', '). Read $LogPath and the unit's journal in $Distro." }
+$diskHeld = (& wsl.exe -d $Distro -e cat $DiskHoldFlag 2>$null | ForEach-Object { ($_ -replace "`0", '').Trim() }) -join ' '
+if ($inactive -and $diskHeld) { Warn "these runner units are stopped while the CI fleet keeper holds them down for the host drive, and start again once it has room: $($inactive -join ', '). It says: $diskHeld" }
+elseif ($inactive) { Die "these runner units are not active after a pass: $($inactive -join ', '). Read $LogPath and the unit's journal in $Distro." }
 
 # A FLEET THAT IS UP AND CANNOT RUN A CONTAINER IS NOT READY. Until this block existed the script printed
 # "ready" for exactly that machine: a distro that answers, six active units, and no docker on their PATH --
@@ -1000,7 +1013,7 @@ if (-not $server) {
 }
 
 Write-Host ''
-Step "ready: $Distro is up with $($units.Count) runner units active."
+Step "ready: $Distro is up with $($units.Count) runner units $(if ($diskHeld) { 'held down for the host drive' } else { 'active' })."
 Step "the fleet's own docker answers in $Distro (server $server), so a container job can start. That is the property nothing checked on 7 September, when the engine answered on Windows all day and every job died on 'docker: command not found'; the pass now asks it too, links the shared mount's CLI back in, and re-applies a dropped integration with 'docker desktop restart' once no job is working. A job that lands meanwhile waits for docker in its job-started hook ($HookPath) for up to $DockerWaitSeconds s."
 Step "it is reconciled at every sign-in and every $WatchdogMinutes minutes ($repetition, read back off the registered task) -- nothing to keep open, nothing to babysit."
 Step "every probe is bounded ($EngineProbeSeconds s for the engine), so a wedged docker can no longer park a pass and take the supervision down with it."

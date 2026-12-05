@@ -1,3 +1,4 @@
+import { projectedOutsideSubset } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";
 import { handleMcpMessage } from "./mcp.js";
 import { DEFAULT_SETTINGS, store } from "./store.js";
 
@@ -310,4 +311,15 @@ test("the activity list records a fill by its length, not its text", async () =>
     const [entry] = await store.log();
     expect(entry?.detail).toBe("Typed 22 characters into e9 and submitted");
     expect(JSON.stringify(entry)).not.toContain("hunter2");
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test("every tool is listed to a local model inside what llama.cpp reads", async () => {
+    // SAFETY: a tools/list answer from this server, which lists every tool with its JSON Schema.
+    const answer = (await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }, SANDBOX)) as {
+        result: { tools: { name: string; inputSchema: object }[] };
+    };
+    expect(answer.result.tools.length).toBeGreaterThan(10);
+    expect(projectedOutsideSubset(answer.result.tools)).toEqual([]);
 });

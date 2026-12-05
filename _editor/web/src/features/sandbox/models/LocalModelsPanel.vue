@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { endpointIdOf, isTrialProvider } from "@intentic/sandbox-contract/models/agent-catalog";
 import type { LocalModelFitResponse } from "@intentic/sandbox-contract/contracts/endpoints.contract";
+import type { AgentProvider } from "@intentic/sandbox-contract/schemas/agent";
 import { Button, Icon, RowGroup, RowNote, ui } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
@@ -8,11 +9,12 @@ import { z } from "zod";
 import { RouterLink } from "vue-router";
 import { endpointProviders, keyedBeside } from "../../../models/providers/providerCatalog";
 import { useCapabilities } from "../../../models/capabilities/useCapabilities";
-import ConnectionRow from "../secrets/ConnectionRow.vue";
+import { loadProviderModels } from "../../../models/conversations/accounts/useChat-catalog";
 import HostServerRows from "./HostServerRows.vue";
 import FoundKeyRows from "./keys/FoundKeyRows.vue";
 import { LOCAL_TILE } from "./providerGrid";
 import LocalModelLane from "./LocalModelLane.vue";
+import OwnServerRow from "./windows/OwnServerRow.vue";
 import { here, page } from "../../../lib/routes/links";
 
 // LOCAL MODELS, opened from its tile in Sandbox ▸ Models' grid: the models this sandbox runs itself and the servers it is
@@ -67,10 +69,18 @@ const held = computed(() =>
                           ? (`unknown` as const)
                           : (`blocked` as const),
                 description: status !== undefined && status.state !== `active` ? status.detail : undefined,
+                // Only a server that answers is asked what it serves.
+                ownServer: endpoint.kind !== `localmodel` && (status === undefined || status.state === `active`),
                 manage: here(page.capabilities(endpoint.kind === `localmodel` ? `localmodel` : `endpoint`)),
             };
         }),
 );
+
+// A copy of a server's model with a larger window is a model its chats can pick: the chat's own list of that server is
+// read again, so the copy is there without a reload.
+const madeCopy = (provider: AgentProvider): void => {
+    void loadProviderModels(provider);
+};
 </script>
 
 <template>
@@ -83,19 +93,19 @@ const held = computed(() =>
             </div>
         </RowNote>
 
-        <ConnectionRow
+        <!-- A server's own row also says which of its models are too small for a turn, and offers the way out. -->
+        <OwnServerRow
             v-for="entry in held"
             :key="entry.id"
+            :provider="entry.id"
             :title="entry.label"
             :state="entry.state"
             :note="entry.note"
-            :note-busy="entry.state === `unknown`"
             :description="entry.description"
-        >
-            <template #control>
-                <RouterLink :to="entry.manage" :class="ui.textButton()">{{ t(`connect.modelSources.manage`) }}</RouterLink>
-            </template>
-        </ConnectionRow>
+            :manage="entry.manage"
+            :own-server="entry.ownServer"
+            @made="madeCopy"
+        />
 
         <!-- A gateway's key the grid's Find API keys found (OpenRouter, DeepSeek): a vendor's own sits in its sign-in's card. -->
         <FoundKeyRows :tile="LOCAL_TILE" />

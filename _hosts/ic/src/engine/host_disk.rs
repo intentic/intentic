@@ -240,6 +240,8 @@ mod tests {
             disk_total_bytes: 1_000_000_000_000,
             disk_available_bytes: 624_000_000_000,
             limited_by_drive: true,
+            engine: super::super::Kind::Intentic,
+            drive: None,
         };
         assert_eq!(
             super::super::disk::level(&reading),

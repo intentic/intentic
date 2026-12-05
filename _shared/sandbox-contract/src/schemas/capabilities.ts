@@ -10,6 +10,7 @@ import { VpnConfigSchema } from "./vpn.js";
 import { WebExtConfigSchema } from "./webext.js";
 import { PhoneConfigSchema } from "./phone.js";
 import { ReasoningTextSchema } from "./endpoint-reasoning.js";
+import { EndpointHarnessTextSchema, HarnessProfileSchema } from "../models/harness/harness-profile.js";
 // Everything a user adds is a capability with an idempotent apply plus a status check; the manifest is the source of
 // truth for what's active, and `mcp`-kind entries also feed the agent's MCP servers each turn.
 
@@ -259,6 +260,10 @@ export const EndpointConfigSchema = z.object({
     apiKey: z.string().optional(),
     headers: z.string().optional(),
     reasoning: ReasoningTextSchema.optional(),
+    // Which harness profile its turns run on, where the owner overrides what the sandbox works out from the URL, the
+    // window and the model (models/harness/harness-profile.ts): for the endpoint, and for single models of it. JSON text of
+    // `{ profile?, models? }` (parseEndpointHarness), text for the same reason `reasoning` is.
+    harness: EndpointHarnessTextSchema.optional(),
 });
 // A model the sandbox runs itself, the managed counterpart of `endpoint`: the daemon downloads the weights, serves them
 // on a loopback llama-server, and registers an `endpoint/<id>` provider like a user-added one. `model` is a Hugging
@@ -353,6 +358,8 @@ export const LocalModelConfigSchema = z.object({
     context: z.union([z.enum(LOCAL_MODEL_WINDOWS), z.literal("custom")]).default(LOCAL_MODEL_WINDOW_DEFAULT),
     // Coerced from a text field's string, like the ssh card's `port`; read only when `context` is "custom".
     contextTokens: z.coerce.number().int().min(LOCAL_MODEL_WINDOW_MIN).max(LOCAL_MODEL_WINDOW_MAX).optional(),
+    // The harness profile its turns run on, over the lean one a local model gets (models/harness/harness-profile.ts).
+    profile: HarnessProfileSchema.optional(),
 });
 export type LocalModelConfig = z.infer<typeof LocalModelConfigSchema>;
 // The sandbox wallet: a USDC balance under owner policy, spent on x402-payable endpoints. The signing key lives with

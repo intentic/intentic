@@ -39,7 +39,7 @@ export const claudeWarmBudget = (ttlMs: number): number => Math.floor((writeCost
 // is sent again by default.
 type WarmSpec = Pick<
     TurnSpec,
-    "cwd" | "ownCheckout" | "model" | "effort" | "thinking" | "fast" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "reviewScope"
+    "cwd" | "ownCheckout" | "model" | "effort" | "thinking" | "fast" | "systemPromptMode" | "systemPrompt" | "systemAppend" | "contextTrim" | "harnessProfile" | "reviewScope"
 >;
 
 const warmSpec = (spec: TurnSpec): WarmSpec => ({
@@ -53,6 +53,8 @@ const warmSpec = (spec: TurnSpec): WarmSpec => ({
     ...opt("systemPrompt", spec.systemPrompt),
     ...opt("systemAppend", spec.systemAppend),
     ...opt("contextTrim", spec.contextTrim),
+    // The profile decides which built-ins the CLI lists and how its skill listing is cut (run/decide/profile-loop.ts).
+    ...opt("harnessProfile", spec.harnessProfile),
     // A fresh session's every turn keeps ReportFindings in its tool list (review-findings.ts reviewTurn), so its refresh
     // must too; a `/code-review` turn's refresh warms the plain list the next turn sends.
     ...opt("reviewScope", spec.reviewScope),

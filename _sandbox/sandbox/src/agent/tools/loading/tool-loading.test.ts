@@ -69,6 +69,31 @@ test("only a conversation drawn into the hot set's arm gets the hot loading", ()
     expect(toolLoadingOf(undefined)).toBe("all");
 });
 
+// A turn on the lean harness profile is offered the core tools alone, whatever its hot-set arm would have been.
+test("the lean profile's loading is core, and every other profile keeps its arm's", () => {
+    expect(toolLoadingOf(true, "lean")).toBe("core");
+    expect(toolLoadingOf(undefined, "lean")).toBe("core");
+    expect(toolLoadingOf(true, "standard")).toBe("hot");
+    expect(toolLoadingOf(undefined, "standard")).toBe("all");
+    expect(toolLoadingOf(true, "strong")).toBe("hot");
+});
+
+// Withheld, not deferred: a core-tools turn has no tool search to find the rest behind, and no window for their schemas.
+// Of the four servers it mounts these two: the JS backend and the watch are not mounted for it at all
+// (decide/harness-profile.ts profileRole, harness-servers.ts watchServerFor).
+test("core loading offers wait, stop and the question card, and nothing else of the daemon's servers", async () => {
+    const { subagents, ui } = daemonServers("core");
+    const servers = { subagents: await listedTools(subagents), ui: await listedTools(ui) };
+
+    expect(Object.fromEntries(Object.entries(servers).map(([name, tools]) => [name, tools.map((tool) => tool.name)]))).toEqual({
+        subagents: ["wait", "stop"],
+        ui: ["ask"],
+    });
+    expect(alwaysLoaded(servers)).toEqual({ subagents: ["wait", "stop"], ui: ["ask"] });
+    // A fraction of what even the hot arm keeps loaded.
+    expect(loadedChars(servers)).toBeLessThan(loadedChars(await listed("hot")) / 2);
+});
+
 test("the control arm keeps every tool of the daemon's servers in every request", async () => {
     expect(alwaysLoaded(await listed("all"))).toEqual({
         subagents: [

@@ -1,8 +1,53 @@
 import { parseJsonWith } from "@intentic/base/json";
-import type { AcpAgentConfig, CapabilityStatus } from "@intentic/sandbox-contract/schemas/capabilities";
+import { PI_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
+import { PI_MCP_SINCE } from "@intentic/sandbox-contract/models/agent-runtimes";
+import type { AcpAgentConfig, Capability, CapabilityStatus } from "@intentic/sandbox-contract/schemas/capabilities";
 import { z } from "zod";
 import { runCheck } from "../../workload/run-check.js";
 import { parseEnvBlock, splitCommand } from "../acp/acp-spawn.js";
+import { versionAtLeast } from "./pi-rpc.js";
+
+/* THE IMAGE'S OWN PI (2026-12-05). A lean endpoint turn runs on Pi with no Pi Agent card installed: the published image
+   carries the CLI (image-packs/pi.Dockerfile), and the turn points it at the endpoint with a models.json of its own
+   (pi-endpoint.ts), so nothing of the owner's Pi sign-in is read. Where the card IS installed its command is the one
+   run, since an owner who named another Pi meant that one, but never its environment or its config directory. */
+
+// The command an endpoint turn starts Pi with: the Pi Agent card's, where one is installed, else the image's.
+export const piCommandOf = (installed: readonly Capability[]): string => {
+    const card = installed.find((capability) => capability.kind === "agent" && capability.id === PI_PROVIDER);
+    return card?.kind === "agent" ? card.config.command : "pi";
+};
+
+/**
+ * The Pi an endpoint turn would run (piCommandOf) asked `--version`, answered only where it names a Pi the daemon's extension can mount a turn's servers on
+ * (PI_MCP_SINCE); undefined for a command not there, one that says no version, or one too old. Asked once per command
+ * for the life of the daemon: what the image carries changes only with a rebuild, which restarts the daemon too.
+ */
+export const createPiVersionProbe = () => {
+    const known = new Map<string, Promise<string | undefined>>();
+    // Asked of what is installed, so a caller outside the runtime never names the command itself.
+    return (installed: readonly Capability[]): Promise<string | undefined> => {
+        const command = piCommandOf(installed);
+        let probed = known.get(command);
+        if (probed === undefined) {
+            const argv = splitCommand(command);
+            probed =
+                argv[0] === undefined || argv[0] === ""
+                    ? Promise.resolve(undefined)
+                    : runCheck({ argv: [...argv, "--version"], timeoutMs: 10_000, workload: { class: "command" }, kind: "probe", captureBytes: 4_096 }).then(
+                          ({ stdout, exitCode }) => {
+                              // allow(dependency-text): `pi --version` prints its semver on stdout; anything else reads as no version, which runs the turn on Claude Code.
+                              const version = /(\d+)\.(\d+)\.(\d+)/.exec(stdout)?.[0];
+                              return exitCode === 0 && versionAtLeast(version, PI_MCP_SINCE) ? version : undefined;
+                          },
+                          // allow(silent-catch): a Pi that cannot even be asked its version is no Pi a turn can run on; the turn takes Claude Code.
+                          () => undefined,
+                      );
+            known.set(command, probed);
+        }
+        return probed;
+    };
+};
 
 const modelsResponse = z.object({
     type: z.literal("response"),

@@ -118,9 +118,22 @@ flowchart LR
   (every 3 s), the keeper (a runner unit that is down and not held down on purpose is started, with a doubling wait),
   the janitor and the host prune (`fleet-janitor.sh` and `linux-host-prune.sh`, ported rule for rule), and the slot
   holder, which holds slots of CI's test-memory pool for the Intentic sandboxes on the same engine so CI's tests size
-  themselves from what the sandboxes leave, never the gate band. `ci_runner_action` starts, stops, drains or restarts a
-  runner: `stop` refuses one running a job, `drain` and `restart` wait for it, and a runner stopped from here is held
-  down (`/var/lib/intentic-ci/holds.json`) until started from here. `ci_runner_register` downloads the runner release
+  themselves from what the sandboxes leave, never the gate band. (2026-12-05) The keeper also holds the fleet off a
+  nearly full drive ([`ci-fleet/keeper/disk-hold.ts`](src/ci-fleet/keeper/disk-hold.ts)). omen's C: reached 0 bytes
+  free while the janitor read 752 GB free on `/`, because a WSL distro's own disk is a virtual one kept on C:; so inside
+  WSL (its `WSLInterop` entry in binfmt_misc, which a systemd service sees too) the keeper reads C: through `/mnt/c`,
+  and `/` on a native host. Under the floor, 5% of the drive and never under 25 GB, it stops every idle runner so none
+  takes a new job, stops a busy one on the round after its job ends, and starts none. It lifts at twice the floor free,
+  so a few GB freed do not start the fleet into the same wall. Each change is one line in the log and the keeper's pass
+  (`keeper: C: has 31.0 GB free of 952.7 GB, under the 47.6 GB floor: actions-runner-2, actions-runner-4 stopped so they
+  take no new job; busy: actions-runner-1, stopped when its job ends; …`, then `keeper: C: back to 120.0 GB free …:
+  runners started again`). While the hold stands the keeper writes `/run/intentic-ci/disk-held`: it carries the hold
+  over a restart of the service (a self-update), and `setup-wsl-fleet.ps1`'s reconciler, which starts runner units
+  while the service is down, leaves them stopped while it stands. A drive that cannot be read holds nothing new and
+  lifts nothing. `keeper.disk` in `fleet.json` names another drive, moves the floor or switches it off.
+  `ci_runner_action` starts, stops, drains or restarts a runner: `stop` refuses one running a job, `drain` and
+  `restart` wait for it, and a runner stopped from here is held down (`/var/lib/intentic-ci/holds.json`) until started
+  from here. `ci_runner_register` downloads the runner release
   the computer's runners already run, checks it against the SHA-256 its release notes publish, and runs `config.sh` and
   `svc.sh` as the runner's account. The registration token the sandbox minted is redacted from the audit log and from
   every error. `ci_runner_remove` is destructive: it unregisters the runner and moves its folder into the service's trash.
@@ -1372,21 +1385,27 @@ clearing ([`ic engine disk`](../../_hosts/ic/README.md)); this keeps the clock a
 
 - **Every minute**, `ic engine disk --json` (at `ok`, every ten minutes while 20% or more is left, every five from 15%,
   and sooner when the last two readings say the space is going fast; 2026-11-24): the effective space, limited by the guest disk or the Windows drive holding
-  the engine's VHDX, and the level it makes. When the Windows drive is limiting, the line names it and its free space
-  (for example, `Windows drive C:\ has 18.5 GB free under the engine's disk (376.0 GB)`). `ok`; `low` under 10% of
-  the disk left to write; `critical` under 5%; `full` under the ballast the engine's keeper holds back (2% of the disk,
-  2 to 10 GiB, [engine README](../../_hosts/ic/engine/README.md#its-disk)), which the keeper gives back the moment the
-  disk reaches it. "Left to write" is what a process that is not root may still write, which is where a database in a
-  container stops. An engine that is not this PC's, a stopped one, or an ic too old to answer is said once and asked
-  again every ten minutes. Only the Windows side runs it: the engine is the PC's, and the distros' agents would watch
-  the same disk twice.
+  the engine's VHDX, and the level it makes. When the Windows drive is limiting, the line names it, its free space and
+  size, and whose disk sits on it (for example, `Windows drive C:\ has 30.0 GB free of 953.0 GB (3%) under Docker
+  Desktop's disk (376.0 GB)`). `ok`; `low` under 10% of the disk left to write; `critical` under 5%; `full` under the
+  ballast the engine's keeper holds back (2% of the disk, 2 to 10 GiB, [engine
+  README](../../_hosts/ic/engine/README.md#its-disk)), which the keeper gives back the moment the disk reaches it. The
+  Windows drive has the same lines of its own, and the worse of the two levels counts: the drive is shared with every
+  other distro and program on it (2026-12-05). "Left to write" is what a process that is not root may still write,
+  which is where a database in a container stops. The disk is the intentic engine's or, on a PC whose sandboxes run
+  on Docker Desktop, Docker Desktop's (since 2026-12-05: omen's C: went from 30 GB free to none while this watch said
+  "not watched — this PC's sandboxes run on Docker Desktop" every ten minutes). A stopped engine, a Linux host's own
+  Docker, or an ic too old to answer is said once and asked again every ten minutes. Only the Windows side runs it:
+  the engine is the PC's, and the distros' agents would watch the same disk twice.
 - **Unreadable.** A failed read that points to I/O or a broken WSL attachment, or an `unreadable` answer from ic, is
   said once until a read succeeds. The line explains that the Windows drive may have filled and left WSL holding a
   broken attachment, and says to free space if the drive is short before running `ic engine restart --wsl`. That repair
   restarts Docker Desktop too. The watch checks again every ten minutes while the disk cannot be read.
 - **Compaction.** When more than both 50 GB and a quarter of the VHDX could be returned, the line says approximately
   how much `ic engine compact` could give back. It is said once while space is low, and is never run by the watch. Compaction
-  needs one UAC prompt and stops sandboxes on the engine for a few minutes.
+  needs one UAC prompt and stops sandboxes on the engine for a few minutes. For Docker Desktop's VHDX the line says
+  instead that only an elevated compaction returns it (`wsl-maintenance.ps1`'s scheduled task, or `Optimize-VHD`
+  with Docker Desktop quit): `ic engine compact` compacts the intentic engine's alone.
 - **Cleared.** On each level crossed upwards, and every quarter hour while it stands at critical or full, `--relieve`
   clears what is nobody's data for that level: dangling build cache and dangling images when low, all unused build
   cache when critical, and when full the ballast first. Never a volume and never an image with a name. A clearing while

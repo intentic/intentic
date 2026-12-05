@@ -1,4 +1,5 @@
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
+import type { HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import type { PrivacyBypass, PrivacyRefusal } from "@intentic/sandbox-contract/schemas/privacy-egress";
 import type { AgentProvider, RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
@@ -125,6 +126,9 @@ export interface TurnContext {
     // What the model's declared window will not pay for (context-trim.ts), resolved once above everything that reads
     // it. Absent means the window is unknown or large enough, which is every model outside a local one's card.
     readonly contextTrim?: TurnTrim;
+    // How much harness the turn gets (contract models/harness/harness-profile.ts), resolved once by planning (turn-premise.ts)
+    // and read by every arm as it mounts; absent is the context built before a turn is planned, and reads as the full one.
+    readonly harnessProfile?: HarnessProfile;
     // Who the turn is and what it may do, resolved once by planTurn; absent on the context the route builds before a
     // card is read.
     readonly role?: TurnRole;

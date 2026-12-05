@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { piEndpointFiles } from "./pi-endpoint.js";
 import { type PiLaunch, piSpawner, type PiProcess, type PiStarted, versionAtLeast } from "./pi-rpc.js";
 
 // The transport over a real child speaking Pi's JSONL protocol: a script that answers every command at once, except a
@@ -121,6 +122,35 @@ test("a Pi with built-in MCP gets the turn's servers through the per-turn file",
     // SAFETY: the fake answers `env` with the variable's value, which the spawner always sets.
     const file = (await proc.request({ type: "env", name: "INTENTIC_PI_TURN" })).data as string;
     expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({ mcp: TOOLS });
+});
+
+test("an endpoint turn's Pi reads a config directory of the turn's own, lists only the tools it was given, and stays offline", async () => {
+    proc.kill();
+    await exited;
+    const agentDir = piEndpointFiles({
+        config: { baseUrl: "http://127.0.0.1:11434", protocol: "openai", apiKey: "k" },
+        row: { id: "qwen3.5:9b", label: "Qwen 3.5 9B", contextWindow: 32_768 },
+        server: { kind: "ollama" },
+        profile: "lean",
+    });
+    await start({ agentDir, allowTools: ["read", "bash", "mcp__*"], offline: true, outputRepair: "full" });
+    // SAFETY: the fake answers `argv` with its own process.argv tail, an array of strings.
+    const argv = (await proc.request({ type: "argv" })).data as string[];
+    expect(after(argv, "--tools")).toBe("read,bash,mcp__*");
+    expect(argv).toContain("--offline");
+    // SAFETY: the fake answers `env` with the variable's value, which the spawner sets for a turn with an agent dir.
+    const config = (await proc.request({ type: "env", name: "PI_CODING_AGENT_DIR" })).data as string;
+    expect(config).toMatch(/intentic-pi-[^/]+\/agent$/u);
+    expect(JSON.parse(readFileSync(join(config, "models.json"), "utf8"))).toEqual(agentDir.models);
+    expect(JSON.parse(readFileSync(join(config, "settings.json"), "utf8"))).toEqual(agentDir.settings);
+    // SAFETY: as above, the per-turn file's path.
+    const file = (await proc.request({ type: "env", name: "INTENTIC_PI_TURN" })).data as string;
+    expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ outputRepair: "full" });
+});
+
+test("a turn on the card's own sign-in keeps Pi's own config directory", async () => {
+    const config = (await proc.request({ type: "env", name: "PI_CODING_AGENT_DIR" })).data;
+    expect(config).toBe(process.env["PI_CODING_AGENT_DIR"]);
 });
 
 // What the extension does with the socket the turn file names: one POST, one JSON answer back.

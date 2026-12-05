@@ -764,10 +764,15 @@ flowchart LR
     answers a level off what a process that is not root may still write, since ext4 keeps 5% back for root (54 GB on
     rog) and a database in a container is not root: `ok`, `low` under 10% of the disk (the sandboxes' own watch says low
     at the same share), `critical` under 5%, `full` under the size of the ballast the keeper holds back
-    ([engine/README.md](engine/README.md#its-disk)). `--json` is the machine agent's.
+    ([engine/README.md](engine/README.md#its-disk)). `--json` is the machine agent's. On a PC whose sandboxes run on
+    Docker Desktop (2026-12-05; it answered `notOurs` before, and omen's C: filled with nothing said), it reads Docker
+    Desktop's data disk the same way, through the `docker-desktop` distro (`/mnt/docker-desktop-disk`, no ballast), and
+    relieves it through the same prunes; `engine` in the answer says whose disk it is.
     On Windows, ic also measures the Windows drive holding the engine's VHDX and caps Available to the space that can
     actually be written there, accounting for blocks already allocated by the dense VHDX (counted as what the file takes
-    on the drive, never its length, which on a sparse VHDX includes holes a write must fill from the drive). When that drive is the limit,
+    on the drive, never its length, which on a sparse VHDX includes holes a write must fill from the drive). The drive
+    also has a level of its own, against the same shares of its size, and the worse of the two is the answer's: a disk
+    with room can sit on a drive the CI distro and everything else have filled. When that drive is the limit,
     the total and level use the capped figures and human output names the drive; JSON keeps the effective
     `totalBytes`/`availableBytes`, adds raw `diskTotalBytes`/`diskAvailableBytes`, `limitedBy`, and the `host` drive and
     backing file details. Each reading refreshes `~/.intentic/host/disk-<engine>.json` atomically. Windows sandbox

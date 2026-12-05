@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { ExecResult } from "../sync/exec.js";
 import { FleetConfigSchema, type FleetConfig } from "./config.js";
 import { createFleetContext, type FleetContext } from "./context.js";
-import type { FleetSys } from "./sys.js";
+import type { DiskSpace, FleetSys } from "./sys.js";
 
 /* A FAKE COMPUTER FOR THE FLEET'S TESTS: programs answer by a function of their command line, files, folders and links
    are maps, the clock is a number the test moves. Every program call is recorded, so a test asserts what would have
@@ -18,8 +18,13 @@ export interface FakeComputer {
     files?: Map<string, string>;
     dirs?: Map<string, string[]>;
     links?: Map<string, string>;
+    // Each filesystem's room by the path asked; a computer whose disks a test leaves out has room on every one.
+    disks?: Map<string, DiskSpace>;
     now?: number;
 }
+
+const GIB = 1024 ** 3;
+const ROOMY: DiskSpace = { freeBytes: 500 * GIB, totalBytes: 1000 * GIB };
 
 export interface FakeSys extends FleetSys {
     readonly calls: string[][];
@@ -39,6 +44,7 @@ export const fakeSys = (computer: FakeComputer = {}): FakeSys => {
         readHead: async (path, bytes) => await Promise.resolve(computer.files?.get(path)?.slice(0, bytes)),
         list: async (path) => await Promise.resolve(computer.dirs?.get(path)),
         readLink: async (path) => await Promise.resolve(computer.links?.get(path)),
+        diskSpace: async (path) => await Promise.resolve(computer.disks === undefined ? ROOMY : computer.disks.get(path)),
         now: () => computer.now ?? Date.parse("2026-11-24T12:00:00Z"),
     };
 };

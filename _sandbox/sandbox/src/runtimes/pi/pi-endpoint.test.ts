@@ -1,0 +1,168 @@
+import { LEAN_MINIMUM_WINDOW } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import type { ResolvedReasoning } from "@intentic/sandbox-contract/schemas/endpoint-reasoning";
+import { LOCAL_FIRST_TOKEN_MS } from "../../agent/run/decide/turn-timeouts.js";
+import { opt } from "../../opt.js";
+import { type PiEndpointTurn, type PiServer, piCompaction, piLiteral, piModelsJson, piServerOf, piSettingsJson } from "./pi-endpoint.js";
+
+// The config a turn's Pi is pointed at the endpoint with: models.json and settings.json as the daemon renders them.
+
+const OLLAMA = { baseUrl: "http://host.docker.internal:11434", protocol: "openai" } as const;
+
+const turnOf = (server: PiServer, reasoning?: ResolvedReasoning, extra: Partial<PiEndpointTurn> = {}): PiEndpointTurn => ({
+    config: OLLAMA,
+    row: { id: "qwen3.5:9b", label: "Qwen 3.5 9B", contextWindow: 32_768, ...opt("reasoning", reasoning) },
+    server,
+    profile: "lean",
+    ...extra,
+});
+
+// A declared profile on the default mode, which sends an effort as any route does.
+const inherit = (fields: Omit<ResolvedReasoning, "mode">): ResolvedReasoning => ({ mode: "inherit", ...fields });
+
+// The one model the turn's provider holds.
+const modelOf = (turn: PiEndpointTurn) => {
+    const provider = piModelsJson(turn).providers.intentic;
+    const [model] = provider?.models ?? [];
+    return { provider, model };
+};
+
+test("an Ollama model is the endpoint's one provider, its id as the server lists it, the local flags said outright", () => {
+    const { provider, model } = modelOf(turnOf({ kind: "ollama" }));
+    expect(provider).toMatchObject({ baseUrl: "http://host.docker.internal:11434/v1", api: "openai-completions", apiKey: "intentic-no-key" });
+    expect(model).toEqual({
+        id: "qwen3.5:9b",
+        name: "Qwen 3.5 9B",
+        reasoning: false,
+        compat: { supportsDeveloperRole: false, supportsReasoningEffort: false, supportsStore: false, maxTokensField: "max_tokens" },
+        input: ["text"],
+        contextWindow: 32_768,
+        // A quarter of the window under lean, which compacts at 75%.
+        maxTokens: 8_192,
+    });
+});
+
+test("LM Studio and any other local server take the same flags; llama.cpp adds its own", () => {
+    expect(modelOf(turnOf({ kind: "lmstudio" })).model?.compat).toEqual(modelOf(turnOf({ kind: "local" })).model?.compat);
+    expect(modelOf(turnOf({ kind: "llamacpp" })).model?.compat).toMatchObject({ supportsUsageInStreaming: true, supportsStrictMode: false, maxTokensField: "max_tokens" });
+});
+
+test("a hosted API is left to Pi's own detection from its URL", () => {
+    const { provider, model } = modelOf(turnOf({ kind: "hosted" }, undefined, { config: { baseUrl: "https://api.example.com/v1", protocol: "openai", apiKey: "sk-1" } }));
+    expect(provider).toMatchObject({ baseUrl: "https://api.example.com/v1", apiKey: "sk-1" });
+    expect(model?.compat).toEqual({});
+});
+
+test("a llama.cpp template that takes enable_thinking is driven as Pi's llama.cpp provider drives it", () => {
+    const { model } = modelOf(turnOf({ kind: "llamacpp", templateThinking: true }));
+    expect(model).toMatchObject({
+        reasoning: true,
+        thinkingLevelMap: { off: "off", minimal: null, low: null, medium: "medium", high: null, xhigh: null },
+        compat: { thinkingFormat: "qwen-chat-template" },
+    });
+});
+
+test("omit sends no effort, even for a model badged as reasoning", () => {
+    const turn = turnOf({ kind: "ollama" }, { mode: "omit" });
+    const { model } = modelOf({ ...turn, row: { ...turn.row, badges: ["reasoning"] } });
+    expect(model?.reasoning).toBe(false);
+    expect(model?.compat.supportsReasoningEffort).toBe(false);
+    expect(model).not.toHaveProperty("thinkingLevelMap");
+});
+
+test("declared efforts are sent as reasoning_effort, every other level unsupported", () => {
+    const { model } = modelOf(turnOf({ kind: "local" }, inherit({ allowedEfforts: ["low", "high"] })));
+    expect(model?.reasoning).toBe(true);
+    expect(model?.compat.supportsReasoningEffort).toBe(true);
+    expect(model?.thinkingLevelMap).toEqual({ minimal: null, low: "low", medium: null, high: "high", xhigh: null, max: null });
+});
+
+test("thinking rides Pi's chat-template kwargs as enable_thinking", () => {
+    const { model } = modelOf(turnOf({ kind: "ollama" }, inherit({ thinking: false })));
+    expect(model?.reasoning).toBe(true);
+    expect(model?.compat).toMatchObject({ thinkingFormat: "chat-template", chatTemplateKwargs: { enable_thinking: false } });
+});
+
+test("scalar template arguments on a thinking template keep Pi's level driving enable_thinking", () => {
+    const { model } = modelOf(turnOf({ kind: "llamacpp", templateThinking: true }, inherit({ templateArgs: { reasoning_budget: 512 } })));
+    expect(model?.compat).toMatchObject({
+        thinkingFormat: "chat-template",
+        chatTemplateKwargs: { enable_thinking: { $var: "thinking.enabled" }, reasoning_budget: 512 },
+    });
+});
+
+test("nested template arguments, or arguments beside an effort list, go whole in the request body", () => {
+    const nested = modelOf(turnOf({ kind: "local" }, inherit({ templateArgs: { tools: { strict: false } } }))).model;
+    expect(nested?.samplingParams).toEqual({ chat_template_kwargs: { tools: { strict: false } } });
+    expect(nested?.compat).not.toHaveProperty("thinkingFormat");
+    const beside = modelOf(turnOf({ kind: "local" }, inherit({ allowedEfforts: ["low"], templateArgs: { a: 1 } }))).model;
+    expect(beside?.samplingParams).toEqual({ chat_template_kwargs: { a: 1 } });
+});
+
+test("an Anthropic-protocol endpoint is spoken to in Messages, at its base with no version path", () => {
+    const turn = turnOf({ kind: "local" }, inherit({ thinking: true }), { config: { baseUrl: "http://127.0.0.1:8080/v1", protocol: "anthropic" } });
+    const { provider, model } = modelOf(turn);
+    expect(provider).toMatchObject({ baseUrl: "http://127.0.0.1:8080", api: "anthropic-messages" });
+    expect(model?.reasoning).toBe(true);
+    expect(model?.compat).toEqual({ supportsLongCacheRetention: false, supportsEagerToolInputStreaming: false, supportsCacheControlOnTools: false });
+});
+
+test("the owner's key and headers are literals to Pi, never a variable or a command", () => {
+    expect(piLiteral("a$b")).toBe("a$$b");
+    expect(piLiteral("!rm -rf")).toBe("$!rm -rf");
+    const { provider } = modelOf(turnOf({ kind: "local" }, undefined, { config: { ...OLLAMA, apiKey: "!key$1", headers: "X-Tenant: $acme" } }));
+    expect(provider).toMatchObject({ apiKey: "$!key$$1", headers: { "X-Tenant": "$$acme" } });
+});
+
+test("compaction leaves the profile's share free and keeps at most a fifth verbatim; a large window keeps Pi's defaults", () => {
+    expect(piCompaction(32_768, "lean")).toEqual({ enabled: true, reserveTokens: 8_192, keepRecentTokens: 6_553 });
+    expect(piCompaction(200_000, "strong")).toEqual({ enabled: true, reserveTokens: 16_384, keepRecentTokens: 20_000 });
+});
+
+test("settings start Pi on the model, quietly, and on local timeouts wait as long for a first token as every loop does", () => {
+    const settings = piSettingsJson(turnOf({ kind: "ollama" }, undefined, { timeouts: "local" }));
+    expect(settings).toMatchObject({
+        defaultProvider: "intentic",
+        defaultModel: "qwen3.5:9b",
+        quietStartup: true,
+        cacheWarming: "off",
+        defaultProjectTrust: "never",
+        httpIdleTimeoutMs: LOCAL_FIRST_TOKEN_MS,
+        retry: { provider: { timeoutMs: LOCAL_FIRST_TOKEN_MS } },
+    });
+    expect(piSettingsJson(turnOf({ kind: "hosted" }, undefined, { profile: "standard" }))).not.toHaveProperty("httpIdleTimeoutMs");
+});
+
+test("a lean model with no published window is measured against the smallest one a lean turn is sent to", () => {
+    const turn = turnOf({ kind: "ollama" });
+    const { model } = modelOf({ ...turn, row: { id: turn.row.id, label: turn.row.label } });
+    expect(model?.contextWindow).toBe(LEAN_MINIMUM_WINDOW);
+});
+
+// A fetch that answers /props with `body`, or refuses when none is given; records what it was asked.
+const propsFetch = (body?: object) => {
+    const asked: string[] = [];
+    const fetchImpl = async (url: string | URL | Request): Promise<Response> => {
+        asked.push(String(url));
+        return body === undefined ? new Response("not found", { status: 404 }) : Response.json(body);
+    };
+    // SAFETY: piServerOf calls fetch with a URL string and an init, which this stand-in takes.
+    return { asked, fetchImpl: fetchImpl as typeof fetch };
+};
+
+test("which program serves the model: the catalog's word first, a hosted API never asked, a local server asked for /props", async () => {
+    const quiet = propsFetch();
+    await expect(piServerOf(OLLAMA, { servedBy: "ollama" }, false, quiet.fetchImpl)).resolves.toEqual({ kind: "ollama" });
+    await expect(piServerOf({ baseUrl: "https://api.example.com", protocol: "openai" }, {}, false, quiet.fetchImpl)).resolves.toEqual({ kind: "hosted" });
+    expect(quiet.asked).toEqual([]);
+
+    const llama = propsFetch({ chat_template: "{% if enable_thinking %}<think>{% endif %}" });
+    await expect(piServerOf({ baseUrl: "http://127.0.0.1:8080/v1", protocol: "openai" }, {}, false, llama.fetchImpl)).resolves.toEqual({
+        kind: "llamacpp",
+        templateThinking: true,
+    });
+    expect(llama.asked).toEqual(["http://127.0.0.1:8080/props"]);
+
+    await expect(piServerOf({ baseUrl: "http://127.0.0.1:8000", protocol: "openai" }, {}, false, quiet.fetchImpl)).resolves.toEqual({ kind: "local" });
+    // The sandbox's own server is llama.cpp even where /props did not answer.
+    await expect(piServerOf({ baseUrl: "http://127.0.0.1:8000", protocol: "openai" }, {}, true, quiet.fetchImpl)).resolves.toEqual({ kind: "llamacpp" });
+});

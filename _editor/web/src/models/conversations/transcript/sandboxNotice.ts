@@ -1,9 +1,12 @@
 import { type ResumeNoticeReason, type SandboxNotice, sandboxNoticeOf } from "@intentic/sandbox-contract/events/sandbox-notice";
 import type { TranscriptRow, WatchOutcome } from "@intentic/sandbox-contract/events/transcript";
+import { HARNESS_PROFILE_SETTINGS, type HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
+import { contextTrimWords } from "@intentic/sandbox-contract/schemas/context-trim";
 import { accountsLabel } from "@intentic/sandbox-contract/schemas/providers/switched";
 import { t } from "@intentic/ui/i18n";
 import type { Audience } from "../../../app/useAudience";
 import { type FailureView, failureView, legacyFailure } from "../../agent-status/failureView";
+import { profileDifferences } from "../../harness/harnessProfile";
 import { modelLabelFor, providerDisplayLabel } from "../../providers/providerCatalog";
 
 /*
@@ -276,6 +279,14 @@ const startingLine = (notice: StartingNotice, audience: Audience): string => {
         }
         case `contextTrim`: {
             const { window, omitted, base } = notice.params;
+            const profile = thinProfileOf(notice.params);
+            if (profile !== undefined) {
+                return harnessLine(notice.params, profile);
+            }
+            // Thinned with no window to name and no profile: no daemon writes one, so it is said in the sandbox's own words.
+            if (window === undefined) {
+                return contextTrimWords(notice.params);
+            }
             // Clauses of one sentence, each catalog entry carrying its own joining punctuation (context-trim.ts).
             return [
                 omitted === undefined ? t(`chat.sandboxNotice.contextTrim`, { window }) : t(`chat.sandboxNotice.contextTrimOmitted`, { window, omitted }),
@@ -284,6 +295,43 @@ const startingLine = (notice: StartingNotice, audience: Audience): string => {
             ].join(``);
         }
     }
+};
+
+// A TURN ON A HARNESS PROFILE OTHER THAN THE FULL ONE (contract schemas/context-trim.ts `profile`): which it ran as, in
+// the one line its row shows (harnessSubject), and the whole account behind it, opened from that row: how the profile
+// differs from a full turn (read off the contract's table, models/harness/harnessProfile.ts), the notes the turn was not
+// sent, a base prompt swapped where the profile's own words do not already say so, and the rules that stayed.
+type ContextTrimParams = Coded<`contextTrim`>[`params`];
+type ThinProfile = Exclude<HarnessProfile, `strong`>;
+const thinProfileOf = ({ profile }: ContextTrimParams): ThinProfile | undefined => (profile === undefined || profile === `strong` ? undefined : profile);
+const RAN_AS = {
+    lean: (window) => (window === undefined ? t(`chat.sandboxNotice.harness.lean`) : t(`chat.sandboxNotice.harness.leanWindow`, { window })),
+    standard: (window) => (window === undefined ? t(`chat.sandboxNotice.harness.standard`) : t(`chat.sandboxNotice.harness.standardWindow`, { window })),
+} as const satisfies Readonly<Record<ThinProfile, (window: string | undefined) => string>>;
+const harnessLine = (params: ContextTrimParams, profile: ThinProfile): string => {
+    return sentences(
+        `${RAN_AS[profile](params.window)}.`,
+        ...profileDifferences(profile),
+        params.omitted === undefined ? undefined : t(`chat.sandboxNotice.harness.notSent`, { omitted: params.omitted }),
+        params.base && HARNESS_PROFILE_SETTINGS[profile].basePrompt !== `lean` ? t(`chat.sandboxNotice.harness.base`) : undefined,
+        t(`chat.sandboxNotice.harness.kept`),
+    );
+};
+
+/** The harness profile a turn ran on, read off its notice row, where it was one other than the full one. */
+export const ranProfileOf = (row: NoticeRow): ThinProfile | undefined => {
+    const notice = sandboxNoticeOf(row);
+    return notice?.code === `contextTrim` ? thinProfileOf(notice.params) : undefined;
+};
+
+/** Which harness profile a turn ran as, in its row's one line, for a turn that ran on one other than the full one; its whole account is the row's line (noticeLine), behind the row's press. */
+export const harnessSubject = (row: NoticeRow): string | undefined => {
+    const notice = sandboxNoticeOf(row);
+    if (notice?.code !== `contextTrim`) {
+        return undefined;
+    }
+    const profile = thinProfileOf(notice.params);
+    return profile === undefined ? undefined : RAN_AS[profile](notice.params.window);
 };
 
 // Where a turn ran instead of the conversation's account, and why, both accounts by name (notice-rows.ts accountMovedRow).

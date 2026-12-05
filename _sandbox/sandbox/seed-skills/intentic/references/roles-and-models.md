@@ -14,9 +14,10 @@ It lives in two places, both tracked in git under `.intentic/config/`:
   it is for, which new chats are matched against); `capabilities` (the signed-in accounts it speaks through, by id);
   `workspace.startIn` (the folder a conversation opens in); `context.repos` (which nested repositories its checkout
   holds); `briefing.omit` (which of the notes sent with each message it goes without); `models` (an ordered list of
-  models); `systemPromptMode` (absent follows the sandbox; `intentic`, `claude` or `custom`). There is no prompt-text
-  field on the card, and no limit: a card's `powers` and `workspace.folders` were moved into access profiles on
-  2026-11-18.
+  models); `systemPromptMode` (absent follows the sandbox; `intentic`, `claude` or `custom`); `harnessProfile` (absent
+  follows the model; `strong`, `standard` or `lean`, see "How much of the harness a model gets" below). There is no
+  prompt-text field on the card, and no limit: a card's `powers` and `workspace.folders` were moved into access
+  profiles on 2026-11-18.
 - **The kit**: the folder `roles/<id>/`. `PROMPT.md` is its own system prompt, used only when the card's
   `systemPromptMode` is `custom`; with the file missing or empty the role falls back to the sandbox's prompt.
   `skills/<name>/SKILL.md` are skills only its turns can reach. `.claude-plugin/plugin.json` is written by the
@@ -102,6 +103,55 @@ That is a model endpoint, never a model built into this image: Ollama or LM Stud
 is `http://host.docker.internal:<port>/v1` (11434, 1234). The Local models panel finds and adds those by itself; for
 anything else, `capabilities request endpoint --set baseUrl=… --why …`. Local models inside the sandbox run on its CPU
 only.
+
+Such a model can take minutes to read a long prompt before its first word (a CPU reads 50 to 300 tokens a second).
+Its turn waits up to 15 minutes for that word, and for each later one, with "The model is reading the prompt" beside
+the composer meanwhile. A server that is down still fails at once: a refused connection or a server error is an
+answer. Past that wait the loop sends the request again, as after any timeout, within the turn's time cap; a turn that
+ends without hearing back waits for Continue rather than being re-run on a timer into the same wait. A shorter
+conversation (a fresh one), a smaller model or a faster machine is the fix.
+
+## How much of the harness a model gets
+
+A turn is composed for the model it runs on. As it starts, the sandbox settles one of three harness profiles, and a
+turn on anything but the full one says so in its transcript ("Ran as Lean; …"):
+
+- **Full** (`strong`): the signed-in accounts and subscriptions. Everything this guide describes.
+- **Standard** (`standard`): a model endpoint hosted somewhere else, and the hosted open-weight providers (Z.ai,
+  Kimi). Intentic's prompt even where the sandbox is set to Claude's; the product's guidance read on demand rather
+  than sent; no tool search; a skill index cut to 200 characters a skill; and none of the notes a turn can work
+  without (the project map, the session's context, delegation, dependencies, repository sync, hand-off).
+- **Lean** (`lean`): a model on the owner's own computer or network. That is a local model card; an endpoint whose
+  address is `host.docker.internal`, `localhost`, a private or link-local address or a bare host name; and any
+  endpoint model that declares a window under 64,000 tokens or failed the tool-call test (below). It is sent a short prompt of rules, its role and the
+  owner's `AGENTS.md`, with skills listed by name only. It holds the file tools, the shell, skills and the
+  question card, and nothing else: no subagents, workflows, pages, watches, web or browser tools, desktop, terminal
+  hand-off or extension tools, and it cannot enter plan mode by itself. The rest of the product is a shell command
+  (`agents`, `secrets`, `capabilities`, `environment`, `diagnostics`). A site account's browser, the owner's
+  computers and their own browser are mounted only where the role card names them under `capabilities`. A model
+  that declares fewer than 32,000 tokens is refused before anything is sent, with the fix: raise the context size
+  the server was started with.
+
+A lean endpoint turn left on the default loop runs on Pi, which this image carries. Pi talks to the model server
+directly, in the server's own protocol, with the model id exactly as the server lists it, and opens on its four tools
+(read, bash, edit, write) and the question card. Where Pi is missing, too old, or barred by the privacy shield, the
+turn runs on Claude Code with the same lean settings. A loop picked outright in the composer (Claude Code, Codex,
+OpenCode, Pi, Muse Code) is always the one that runs, with one exception: picking Claude Code on an endpoint is
+recorded as the default loop, so a lean turn still moves to Pi. To keep such a model on Claude Code, set its profile to
+`standard` (below). Each turn decides its loop again. A turn whose loop changed opens a fresh session, seeded from the
+conversation's record.
+
+The profile can be set instead of worked out, as a field on a card: `harness` on a model endpoint's, JSON text such
+as `{"profile": "standard", "models": {"<model id>": "lean"}}`; `profile` on a local model's; `harnessProfile` on a
+role's. A role's answer wins over a model's, and a model's over its endpoint's. The owner sets them on the cards
+themselves: "Runs as" (Auto, Full, Standard, Lean) on a model endpoint's card, with one per model where the server
+lists several, on a local model's card, and on a role's **Runs on** tab. Auto stores nothing and leaves it to the
+sandbox. The free trial runs on the full profile.
+
+Each endpoint model, and a local model once it serves, is tested once in the background with a single tool-calling
+request; a model that fails it runs Lean. The verdict and its reason show under "Tool calling" on the endpoint's or
+local model's card, with a button to test again; it is cleared, and the model tested again, when the endpoint's
+address, protocol, reasoning setting or model list changes.
 
 ## Is model routing enforced, or a polite ask?
 

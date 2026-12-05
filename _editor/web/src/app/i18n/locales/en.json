@@ -1823,6 +1823,20 @@
             "tooBig": "{fileName} is far too big to be a FortiClient configuration: that looks like the wrong file.",
             "youllNeedToEnter": "You'll need to enter: {needs}"
         },
+        "endpointToolCalls": {
+            "title": "Tool calling",
+            "info": "Each model is sent one request offering one simple tool, once, in the background. A model that does not call it properly runs its chats Lean: short instructions and only the core tools.",
+            "verified": "Calls tools",
+            "failed": "Can't call tools, runs Lean",
+            "testing": "Testing…",
+            "queued": "Waiting for the test ahead",
+            "untested": "Not tested yet",
+            "helper": "Quick jobs only",
+            "unreachable": "The last try reached nothing: {reason}",
+            "test": "Test",
+            "testAgain": "Test again",
+            "showAll": "Show all {count}"
+        },
         "gitRefField": {
             "addRepositoryAboveVersions": "Add the repository above and the versions it offers appear here.",
             "full40CharacterCommit": "A full 40-character commit sha",
@@ -2731,6 +2745,10 @@
                         "hint": "Empty is fine: most self-hosted servers have no auth.",
                         "label": "API key"
                     },
+                    "harness": {
+                        "hint": "Which harness profile its turns run on, as JSON: profile (strong, standard or lean) for every model, and models keyed by exact model id for single ones. Empty leaves it to the sandbox: Lean for a server on your own machine or network, Standard otherwise.",
+                        "label": "Runs as"
+                    },
                     "baseUrl": {
                         "label": "API base URL"
                     },
@@ -2772,6 +2790,15 @@
                     "contextTokens": {
                         "hint": "2,048 to 1,048,576, about 1 GB of RAM per 16k.",
                         "label": "Window in tokens"
+                    },
+                    "profile": {
+                        "hint": "Empty runs it Lean, as every model on this sandbox's CPU: short instructions and core tools only.",
+                        "label": "Runs as",
+                        "options": {
+                            "strong": "Full",
+                            "standard": "Standard",
+                            "lean": "Lean"
+                        }
                     },
                     "model": {
                         "hint": "Downloads once into the workspace, then serves from this sandbox.",
@@ -3751,6 +3778,21 @@
             "contextTrimOmitted": "Sent thin for the {window} window, without {omitted}",
             "contextTrimBase": "; base prompt shortened",
             "contextTrimKept": "; workspace rules kept.",
+            "harness": {
+                "lean": "Ran as Lean: short instructions, core tools only",
+                "leanWindow": "Ran as Lean for the {window} window: short instructions, core tools only",
+                "standard": "Ran as Standard: shorter instructions",
+                "standardWindow": "Ran as Standard for the {window} window: shorter instructions",
+                "notSent": "Not sent: {omitted}.",
+                "base": "Base prompt swapped for a short one.",
+                "kept": "Workspace rules kept.",
+                "pieces": {
+                    "orchestration": "No subagents or plan mode.",
+                    "reach": "Only the browsers and accounts its role names.",
+                    "tools": "Tools: files, the shell and questions; the rest through shell commands.",
+                    "toolSearch": "No tool search: every tool is offered up front."
+                }
+            },
             "installingOwn": "Installing packages into this conversation's own copy.",
             "installingOwnIn": "Installing packages in {where} into this conversation's own copy.",
             "installingMain": "Installing packages in the main tree.",
@@ -5599,7 +5641,8 @@
                     "intoParent": "In the parent's draft",
                     "intoParentClash": "Clashes with the parent"
                 }
-            }
+            },
+            "ranAs": "Ran as {profile}"
         },
         "noticeStrip": {
             "details": "Details"
@@ -6014,6 +6057,17 @@
             "adding": "Adding {server} as a model endpoint",
             "couldntAdd": "Couldn't add {server}.",
             "noneFound": "For a GPU, run Ollama or LM Studio on the computer that hosts this sandbox and it shows up here. On Linux, start Ollama with OLLAMA_HOST=0.0.0.0; in LM Studio, turn on serving on the local network."
+        },
+        "largerWindow": {
+            "why": "{count} model here has a window too small for an agent turn: Ollama gives a model 4k unless told otherwise. | {count} models here have a window too small for an agent turn: Ollama gives a model 4k unless told otherwise.",
+            "copyHint": "Pick a larger window to make a copy of a model with it. A copy shares the weights, so nothing is downloaded, and takes more memory while it runs.",
+            "window": "{size} window",
+            "copyWith": "Copy with",
+            "make": "Make a copy of {model} with a {size} window",
+            "making": "Making a copy of {model} with a {size} window",
+            "couldntMake": "Couldn't make a copy of {model} with a {size} window.",
+            "copies": "Made: {copies}. Pick it in a chat's model list. | Made: {copies}. Pick one in a chat's model list.",
+            "showAll": "Show all {count}"
         },
         "apiKey": {
             "offer": "Use an API key from {vendor} instead",
@@ -9040,6 +9094,31 @@
             "wholeWorkspaceChatNo": "The whole workspace, as a chat with no role sees it.",
             "workspaceNoNestedRepositories": "This workspace has no nested repositories, so the workspace repository is all a session carries either way.",
             "accountNotSignedIn": "not signed in"
+        },
+        "harnessProfile": {
+            "runsAs": "Runs as",
+            "choices": {
+                "auto": "Auto",
+                "strong": "Full",
+                "standard": "Standard",
+                "lean": "Lean"
+            },
+            "what": {
+                "strong": "The whole harness: long instructions, every tool, subagents and browsers. For frontier models.",
+                "standard": "Shorter instructions and no tool search; every tool and subagent stays. For hosted open models.",
+                "lean": "Drops subagents, browsers, most tools and the long instructions: small models follow short instructions and few tools better."
+            },
+            "auto": {
+                "local": "Auto runs it Lean, like any model on your own hardware: short instructions and core tools only, which small models follow better.",
+                "endpoint": "Auto runs it Standard, and Lean for a model with a window under {window} or one that fails a tool-call test.",
+                "role": "Auto leaves it to the model: the choice on its endpoint or local model card, else what the sandbox works out."
+            },
+            "perModel": "Per model",
+            "asEndpoint": "As the endpoint",
+            "asEndpointHint": "Whatever the endpoint runs as, above.",
+            "modelAria": "Runs as, for {model}",
+            "notListed": "not listed now",
+            "showAll": "Show all {count}"
         },
         "roleKitFields": {
             "builtInPromptRole": "A built-in prompt, for this role only.",

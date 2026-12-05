@@ -5,7 +5,13 @@ import { z } from "zod";
 import { errorMessage } from "@intentic/base/errors";
 import type { JsonValue } from "@intentic/base/json";
 import type { ToolCallGrants, ToolResult } from "@intentic/extension-api";
-import { type FakeBrowserCall, type FakeExtension, fakeExtensionApi, type FakeOwnerBrowserCall } from "@intentic/extension-api/testing";
+import {
+    type FakeBrowserCall,
+    type FakeExtension,
+    fakeExtensionApi,
+    type FakeOwnerBrowserCall,
+    projectedOutsideSubset,
+} from "@intentic/extension-api/testing";
 import { dom } from "@intentic/testing/dom";
 import type { ChatTiming } from "./kit/chatgpt/index.js";
 import { CHAT_ID, type FakeAccount, type FakeChatgpt, type FakeOptions, fakePageAt, giveEveryElementABox, mountFakeChatgpt } from "./kit/chatgpt/fake-chatgpt.testing.js";
@@ -395,4 +401,11 @@ test("an image the person's browser refuses at once is the call's own answer, an
     const inCall = await start({ grants: HOLDS_CHROME, ownerBrowser: () => text("Made 1 image with ChatGPT.") });
     expect(said(await call(inCall, "chatgpt_image", { prompt: "A fox.", browser: "chrome" }))).toBe("Made 1 image with ChatGPT.");
     expect(inCall.extension.jobs).toEqual([]);
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test("every tool is listed to a local model inside what llama.cpp reads", async () => {
+    const harness = await start();
+    expect(projectedOutsideSubset(await harness.extension.tools())).toEqual([]);
 });

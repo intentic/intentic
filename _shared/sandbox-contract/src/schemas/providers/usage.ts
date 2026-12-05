@@ -21,6 +21,25 @@ export const CapabilityUseSchema = z.object({
     audio: CapabilityTallySchema.optional(),
     camera: CapabilityTallySchema.optional(),
 });
+// What the daemon's Pi extension did about a weak model's output in one turn (sandbox runtimes/pi/pi-output.ts), by
+// intervention, each present when it happened at least once: what a real-model eval reads to see which guards fire.
+const repairCount = (what: string) => z.number().int().nonnegative().optional().describe(what);
+export const OutputRepairsSchema = z.object({
+    toolNameFixed: repairCount("Calls whose garbled tool name (case, separators, a prefix, a suffix, XML) was put right."),
+    toolNameUnknown: repairCount("Calls to a tool that does not exist, answered with the tools there are."),
+    toolNameStop: repairCount("Runs stopped after three calls to tools that do not exist."),
+    textCallPromoted: repairCount("Tool calls written as text that were run as real calls."),
+    textCallNudged: repairCount("Nudges to call a tool the model had written out as text."),
+    thinkStripped: repairCount("Replies whose leaked reasoning tags were taken out of what the person reads."),
+    emptyNudged: repairCount("Empty or reasoning-only replies retried with a nudge."),
+    continueNudged: repairCount("Replies that announced an action or stopped mid-sentence without a call, nudged to go on."),
+    repeatNoted: repairCount("Results of a call that kept failing the same way (or a cycle of them) that got a note."),
+    repeatStop: repairCount("Runs stopped at the sixth identical failing call or cycle."),
+    repetitionCut: repairCount("Replies cut off because they kept repeating the same text."),
+});
+export type OutputRepairs = z.infer<typeof OutputRepairsSchema>;
+export const OutputRepairKindSchema = OutputRepairsSchema.keyof();
+export type OutputRepairKind = z.infer<typeof OutputRepairKindSchema>;
 // One row per attributed turn, appended at turn end and never pruned, unlike the activity log which shrinks as it
 // prunes. Rollups project this on read, so a new grouping needs no new storage.
 export const UsageTurnSchema = z.object({
@@ -107,6 +126,9 @@ export const UsageTurnSchema = z.object({
     // The rarely used capabilities the turn's own agent reached for, and what each cost (CapabilityUseSchema): what the
     // on-demand guidance experiment is read on. Absent when it reached for none, and on every row before 2026-12-04.
     capabilityUse: CapabilityUseSchema.optional(),
+    // What the Pi extension repaired or guarded in a weak model's output (OutputRepairsSchema). Absent when it did
+    // nothing, on every turn whose profile leaves output to the loop, and on every row before 2026-12-05.
+    outputRepairs: OutputRepairsSchema.optional(),
     // Arm of the project-map experiment, stable per conversation; mapChars is the note's length when sent.
     mapArm: z.boolean().optional(),
     mapChars: z.number().optional(),

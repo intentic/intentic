@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoRoot as findRepoRoot } from "@intentic/constants/node";
+import { PI_MCP_SINCE } from "@intentic/sandbox-contract/models/agent-runtimes";
+import { versionAtLeast } from "../runtimes/pi/pi-rpc.js";
 import { bakedPackHash, listPacks, packFragment, readPack } from "./packs.js";
 
 const repoRoot = findRepoRoot(import.meta.url);
@@ -16,7 +18,7 @@ test("profiles name real packs, and placement/overlayability inference matches e
     for (const name of profiles["standard"] ?? []) {
         expect(byName.has(name), `standard profile names unknown pack "${name}"`).toBe(true);
     }
-    for (const name of ["docker", "browser", "codex", "cursor", "devin", "grok-build", "kimi", "opencode", "translator"]) {
+    for (const name of ["docker", "browser", "codex", "cursor", "devin", "grok-build", "kimi", "opencode", "pi", "translator"]) {
         expect(byName.get(name)?.overlayable, `${name} must be overlay-installable`).toBe(true);
         expect(byName.get(name)?.postTrees, `${name} must splice above the tree COPYs`).toBe(false);
     }
@@ -77,6 +79,7 @@ test("a pack naming an architecture branches on the one it is building for", asy
 //   browser : the packed playwright version matches the daemon's own.
 //   codex : the packed CLI matches @openai/codex-sdk's exact dependency.
 //   opencode: the packed CLI matches @opencode/client.
+//   pi : the packed CLI is the Pi Agent capability's own pin, and at or past the floor the daemon's extension needs.
 test("pack pins are in lockstep with the daemon's own dependency versions", async () => {
     const pin = (content: string, pattern: RegExp): string => {
         const match = pattern.exec(content);
@@ -94,6 +97,10 @@ test("pack pins are in lockstep with the daemon's own dependency versions", asyn
     // cursor: the packed module must match the daemon's compiled-against version; it's imported, not just invoked.
     const cursor = (await readPack("cursor"))!;
     expect(pin(cursor.content, /@cursor\/sdk@(\S+) /)).toBe(version("@cursor/sdk"));
+    // pi: one Pi in the image whichever card runs it, and one new enough to mount a turn's MCP servers.
+    const pi = pin((await readPack("pi"))!.content, /@earendil-works\/pi-coding-agent@(\d+\.\d+\.\d+)/);
+    expect(pi).toBe(pin(readFileSync(join(repoRoot, "_extensions/pi-agent/env/pi.Dockerfile"), "utf8"), /@earendil-works\/pi-coding-agent@(\S+)$/m));
+    expect(versionAtLeast(pi, PI_MCP_SINCE), `the pi pack's ${pi} is older than the extension's floor ${PI_MCP_SINCE.join(".")}`).toBe(true);
 });
 
 // The CI image carries the privacy shield's OCR models so the reader is tested against the real ones: the same

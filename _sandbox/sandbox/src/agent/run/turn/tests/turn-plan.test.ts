@@ -227,13 +227,13 @@ test("the same endpoint serving a large window is planned normally", async () =>
 });
 
 // Between the two above: a window too small for a full turn but large enough to send one. The refusal gate stays
-// silent and the trim does the work (context-trim.ts), which is only observable from here — every piece of it is
-// wired through planning, and a unit test that hands the composer a trim directly proves nothing about the wiring.
+// silent and the trim does the work (context-trim.ts), which is only observable from here, since it is wired through
+// planning. The card pins the full harness profile, so the window alone decides (harness-profile-plan.test.ts has the rest).
 const smallWindow = async (window: number): Promise<ReturnType<typeof planTurn>> => {
     const card = {
         id: "tiny",
         kind: "localmodel" as const,
-        config: { model: "meta-llama/x/Llama-3.2-3B-Instruct-Q4_K_M.gguf", context: "32768" as const },
+        config: { model: "meta-llama/x/Llama-3.2-3B-Instruct-Q4_K_M.gguf", context: "32768" as const, profile: "strong" as const },
     };
     const services = servicesWith({
         logger: unstubbed<Services["logger"]>("logger", { warn: () => {} }),
@@ -254,7 +254,7 @@ test("a window under a full turn trims the guidance and says what it left out", 
     // The composed request carries the decision on, so the adapter sheds the same guidance the planner did.
     expect(trimmed.request.spec.contextTrim).toEqual({ guidance: true, base: false });
     // 40k holds the loop's own base, so it keeps it; what goes is everything this product would have added.
-    expect(trimmed.contextTrim?.trim).toEqual({ window: 40_000, base: false });
+    expect(trimmed.contextTrim?.trim).toEqual({ window: 40_000, notes: true, guidance: true, base: false });
     expect(trimmed.request.spec.systemPrompt).toBeUndefined();
 });
 
@@ -269,7 +269,7 @@ test("a window under the next rung swaps the base rather than sending none", asy
     expect(trimmed.request.spec.contextTrim).toEqual({ guidance: true, base: true });
     // THE BUG THIS PINS: the swap is composed in planning, and a turn that carried the decision without the text
     // would reach the model with an empty system prompt instead of a short one.
-    expect(trimmed.request.spec.systemPrompt).toContain("context window is small");
+    expect(trimmed.request.spec.systemPrompt).toContain("Keep your context small");
 });
 
 test("a window that holds a full turn is left alone", async () => {

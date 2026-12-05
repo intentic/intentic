@@ -12,6 +12,7 @@ import { PrivacyBypassSchema } from "../schemas/privacy-egress.js";
 import { SubagentKindSchema, SubagentSdkRecordSchema, SubagentStatusSchema, SubagentVerificationSchema } from "../schemas/terminal.js";
 import { MemoryKillMarkSchema, RetryLadderSchema } from "../schemas/turn-break.js";
 import { FreshStartSchema, HandedOffSchema, HandoffOfferSchema } from "../schemas/providers/handoff.js";
+import { OutputRepairsSchema } from "../schemas/providers/usage.js";
 import { SwitchedSchema } from "../schemas/providers/switched.js";
 import { AgentCommandSchema, browserHelpRequest, capabilityOfferRequest, CapabilityOutcomeSchema, ContextUsageSchema, credentialOfferRequest, CredentialReceiptSchema, pageAskRequest, PageSchema, paymentOfferRequest, PaymentReceiptSchema, PermissionRequestSchema, PlanRequestSchema, QuestionRequestSchema, terminalHelpRequest, TodoItemSchema, ToolCallContentSchema, ToolCallLocationSchema, ToolCallStatusSchema, ToolKindSchema } from "./requests.js";
 import { TranscriptPatchSchema, TranscriptRowSchema, TurnNoteSchema } from "./transcript.js";
@@ -165,7 +166,9 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("preamble"), notes: z.array(TurnNoteSchema) }),
     // The other half of `preamble`: what a window too small for a full turn left OUT. A note that never rode has no
     // message to be drawn beside, so this is the only place the reader can learn the turn ran thin.
-    ContextTrimSchema.extend({ kind: z.literal("context_trim") }),
+    // The window stays required on the wire: copies released before harness profiles read a trim frame only with one,
+    // so a trim with no window known (a profile's, on a server that publishes none) is not sent as a frame at all.
+    ContextTrimSchema.extend({ kind: z.literal("context_trim"), window: ContextTrimSchema.shape.window.unwrap().describe("The window the turn ran in, in tokens, as the model's server declared it.") }),
     // How a turn a spent allowance held continued the conversation: the whole session, a trimmed copy, or a summary.
     HandedOffSchema.extend({ kind: z.literal("handoff") }),
     // A home conversation going on in a fresh session rather than re-reading the whole of its old one (handoff.ts).
@@ -289,6 +292,8 @@ export const AgentEventSchema = z.discriminatedUnion("kind", [
         openingCacheReadTokens: z.number().optional(),
         openingCacheCreationTokens: z.number().optional(),
         promptFingerprint: z.string().optional(),
+        // What the Pi extension repaired or guarded in the model's output; a sum of frames adds them.
+        outputRepairs: OutputRepairsSchema.optional(),
     }),
     // What the turn's first request found in the prompt cache, sent as soon as it is known.
     PromptCacheOpeningSchema.extend({ kind: z.literal("prompt_cache") }),

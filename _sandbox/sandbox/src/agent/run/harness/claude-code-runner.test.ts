@@ -386,6 +386,25 @@ test("tool search reaches the CLI as the turn decided it, and never past a trans
     expect(captured.at(-1)?.env?.["ENABLE_TOOL_SEARCH"]).toBe(ambient("ENABLE_TOOL_SEARCH"));
 });
 
+// A local server holds the translator's headers until its first token, minutes on a long prompt: the CLI dropped and
+// re-sent such a request after about six minutes of silence, so a turn on local timeouts says how long to wait.
+test("a turn on a local server's timeouts tells the CLI to wait fifteen minutes for headers and between events; a cloud turn does not", async () => {
+    const captured: Options[] = [];
+    const capture: QueryFn = async function* (args) {
+        captured.push(args.options);
+        // SAFETY: a bare success result is all the stream reads to end the turn; its other fields are never consulted.
+        yield { type: "result", subtype: "success" } as SDKMessage;
+    };
+    const routed = { kind: "routed", baseUrl: "http://127.0.0.1:8788", authToken: "router-key" } as const;
+
+    await collect({ ...request, credential: routed, spec: { ...request.spec, timeouts: "local" } }, capture);
+    expect(captured.at(-1)?.env).toMatchObject({ API_TIMEOUT_MS: "900000", CLAUDE_STREAM_IDLE_TIMEOUT_MS: "900000" });
+
+    await collect({ ...request, credential: routed }, capture);
+    expect(captured.at(-1)?.env?.["API_TIMEOUT_MS"]).toBe(ambient("API_TIMEOUT_MS"));
+    expect(captured.at(-1)?.env?.["CLAUDE_STREAM_IDLE_TIMEOUT_MS"]).toBe(ambient("CLAUDE_STREAM_IDLE_TIMEOUT_MS"));
+});
+
 // A spawned child's CLI writes its cache at five minutes; a conversation nobody spawned keeps whatever the CLI decides
 // (an hour on a subscription), which keep-warm is priced against.
 test("a spawned child's turn tells the CLI to write five-minute cache entries, and a top-level turn does not", async () => {

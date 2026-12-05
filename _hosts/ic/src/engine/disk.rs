@@ -13,6 +13,14 @@
 //!   images, and when the disk is all but full the ballast the keeper holds back (rootfs/intentic-engine, THE DISK'S
 //!   BALLAST). Never a volume, never an image a sandbox or a person can still use.
 //! - On Windows, the drive holding the VHDX can run out before ext4 does; ic caps the reading and writes a host hint.
+//!   The level is also the DRIVE's own, and the worse of the two ([`level`]): the drive is shared with every other
+//!   distro and program on it, so an engine disk that still has room can sit on a drive that has none.
+//! - DOCKER DESKTOP TOO (2026-12-05). This read only the intentic engine, and on a PC whose sandboxes run on Docker
+//!   Desktop it answered `notOurs`. omen is one: its C: (953 GB) held Docker Desktop's docker_data.vhdx (320 GB on the
+//!   drive, 263 GB of it volumes), the CI distro's (204 GB), and ran 30–70 GB free for a whole day, then to 0 bytes,
+//!   taking Docker Desktop and every sandbox and runner on it down, while the machine agent logged "engine disk: not
+//!   watched — this PC's sandboxes run on Docker Desktop" once every ten minutes. Docker Desktop's data disk is read
+//!   the same way, through its own `docker-desktop` distro, and relieved through the same Docker prunes.
 //!
 //! The machine agent asks every minute and tells the owner once per level crossed
 //! (`_devices/machine/src/device/sandbox-rounds/engine-disk.ts`).
@@ -50,6 +58,18 @@ pub fn disk_script() -> String {
     format!("df -Pk {DATA_ROOT} | tail -n 1; stat -c %s {BALLAST_PATH} 2>/dev/null || echo 0")
 }
 
+/// Docker Desktop's own WSL distro, which mounts its data disk (docker_data.vhdx, host_disk.rs) here.
+pub const DOCKER_DESKTOP_DISTRO: &str = "docker-desktop";
+pub const DOCKER_DESKTOP_DATA_ROOT: &str = "/mnt/docker-desktop-disk";
+
+/// The same reading of Docker Desktop's data disk, in its distro's busybox: `/var/lib/docker` where an older Docker
+/// Desktop has no such mount, and no ballast (0), which is the intentic engine's keeper's alone.
+pub fn docker_desktop_disk_script() -> String {
+    format!(
+        "d={DOCKER_DESKTOP_DATA_ROOT}; [ -d \"$d\" ] || d={DATA_ROOT}; df -Pk \"$d\" | tail -n 1; echo 0"
+    )
+}
+
 /// How long `df` gets: it answers in milliseconds, and wsl.exe retries once on its own service timing out.
 const READ_LIMIT: Duration = Duration::from_secs(20);
 /// How long one prune gets: a cache of 80 GB is gone in a minute or two.
@@ -68,7 +88,12 @@ pub struct Reading {
     /// The unadjusted guest `df` values, retained for the machine agent's diagnostics.
     pub disk_total_bytes: u64,
     pub disk_available_bytes: u64,
+    /// The drive's room under the VHDX is less than the guest's, or the drive's own level is the worse one.
     pub limited_by_drive: bool,
+    /// Whose disk this is.
+    pub engine: Kind,
+    /// The Windows drive under the VHDX, `(free, total)`, when it was read: its own level counts ([`level`]).
+    pub drive: Option<(u64, u64)>,
 }
 
 /// `df -Pk` (1024-blocks, used, available) and the ballast's bytes, as [`disk_script`] prints them. Pure.
@@ -100,7 +125,32 @@ pub fn parse_reading(said: &str) -> Option<Reading> {
         disk_total_bytes: total_kib * 1024,
         disk_available_bytes: available_kib * 1024,
         limited_by_drive: false,
+        engine: Kind::Intentic,
+        drive: None,
     })
+}
+
+/// A guest reading capped by the Windows drive under its VHDX ([`super::host_disk::effective`]), with the drive's own
+/// numbers kept for its level. Pure.
+pub fn capped(reading: Reading, host: Option<&super::host_disk::HostDisk>) -> Reading {
+    let (total, available, limited) = super::host_disk::effective(
+        reading.disk_total_bytes,
+        reading.disk_available_bytes,
+        host,
+    );
+    let drive = host.map(|host| (host.free_bytes, host.total_bytes));
+    let room = Reading {
+        total_bytes: total,
+        available_bytes: available,
+        limited_by_drive: limited,
+        drive,
+        ..reading
+    };
+    let drive_worse = drive.is_some_and(|(free, total)| level_of(total, free) > level_of(room.total_bytes, room.available_bytes));
+    Reading {
+        limited_by_drive: limited || drive_worse,
+        ..room
+    }
 }
 
 /// How short the disk is.
@@ -152,9 +202,18 @@ pub fn lines(total: u64) -> Lines {
     }
 }
 
+/// The disk's level, and the Windows drive's under it when that was read: the worse of the two. Pure.
 pub fn level(reading: &Reading) -> Level {
-    let lines = lines(reading.total_bytes);
-    let left = reading.available_bytes;
+    let disk = level_of(reading.total_bytes, reading.available_bytes);
+    match reading.drive {
+        Some((free, total)) => disk.max(level_of(total, free)),
+        None => disk,
+    }
+}
+
+/// The level of `left` bytes on a disk of `total`, against [`lines`]. Pure.
+pub fn level_of(total: u64, left: u64) -> Level {
+    let lines = lines(total);
     if left < lines.full {
         Level::Full
     } else if left < lines.critical {
@@ -238,11 +297,12 @@ pub enum Done {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seen {
     Measured(Reading),
-    /// This PC's sandboxes run on another engine, whose disk is not ours to watch.
+    /// This PC's sandboxes run on an engine whose disk ic does not read (a Linux host's own Docker: its disk is the
+    /// host's, which the sandboxes' own disk watch reads directly).
     NotOurs(Kind),
-    /// Ours, and its distro is not running: nothing writes to it, and reading it would start it.
-    Stopped,
-    Unreadable(String),
+    /// The engine's distro is not running: nothing writes to its disk, and reading it would start it.
+    Stopped(Kind),
+    Unreadable(Kind, String),
 }
 
 /// The keeper-side numbers in one document, for `--json`. Pure.
@@ -253,7 +313,7 @@ pub fn reading_json(
 ) -> Value {
     let lines = lines(reading.total_bytes);
     let mut answer = json!({
-        "engine": Kind::Intentic.id(),
+        "engine": reading.engine.id(),
         "state": "measured",
         "level": level(reading).id(),
         "totalBytes": reading.total_bytes,
@@ -292,13 +352,13 @@ pub fn unmeasured_json(seen: &Seen) -> Value {
             "state": "notOurs",
             "reason": format!("this PC's sandboxes run on {}, whose disk ic does not watch.", kind.name()),
         }),
-        Seen::Stopped => json!({
-            "engine": Kind::Intentic.id(),
+        Seen::Stopped(kind) => json!({
+            "engine": kind.id(),
             "state": "stopped",
-            "reason": "the intentic engine is not running, so nothing is writing to its disk.",
+            "reason": format!("{} is not running, so nothing is writing to its disk.", kind.name()),
         }),
-        Seen::Unreadable(why) => json!({
-            "engine": Kind::Intentic.id(),
+        Seen::Unreadable(kind, why) => json!({
+            "engine": kind.id(),
             "state": "unreadable",
             "reason": why,
         }),
@@ -362,71 +422,75 @@ pub fn sentence(reading: &Reading) -> String {
 /// start a stopped one.
 pub fn look() -> Seen {
     super::host_disk::refresh_hints();
-    let kind = super::in_use();
-    if kind != Kind::Intentic {
-        return Seen::NotOurs(kind);
+    match super::in_use() {
+        Kind::Intentic => look_into_engine(),
+        Kind::DockerDesktop => look_into_docker_desktop(),
+        kind @ Kind::Native => Seen::NotOurs(kind),
     }
-    look_into_distro()
 }
 
 #[cfg(windows)]
-fn look_into_distro() -> Seen {
+fn look_into_engine() -> Seen {
     let Some(record) = super::EngineRecord::load() else {
-        return Seen::NotOurs(Kind::DockerDesktop);
+        return look_into_docker_desktop();
     };
+    read_distro(Kind::Intentic, &record.distro, &disk_script())
+}
+
+#[cfg(windows)]
+fn look_into_docker_desktop() -> Seen {
+    read_distro(
+        Kind::DockerDesktop,
+        DOCKER_DESKTOP_DISTRO,
+        &docker_desktop_disk_script(),
+    )
+}
+
+/// One `df` in an engine's distro, capped by the Windows drive under its VHDX.
+#[cfg(windows)]
+fn read_distro(kind: Kind, distro: &str, script: &str) -> Seen {
     let running = super::wsl::running_distros();
-    if !running
-        .iter()
-        .any(|name| name.eq_ignore_ascii_case(&record.distro))
-    {
-        return Seen::Stopped;
+    if !running.iter().any(|name| name.eq_ignore_ascii_case(distro)) {
+        return Seen::Stopped(kind);
     }
-    let script = disk_script();
-    let args = [
-        "-d",
-        record.distro.as_str(),
-        "-u",
-        "root",
-        "--exec",
-        "sh",
-        "-c",
-        script.as_str(),
-    ];
+    let args = ["-d", distro, "-u", "root", "--exec", "sh", "-c", script];
     match super::wsl::run_wsl(&args, READ_LIMIT) {
         Ok((0, said, _)) => parse_reading(&said)
             .map(|reading| {
-                let host = super::host_disk::measure(Kind::Intentic);
-                let (total, available, limited) = super::host_disk::effective(
-                    reading.disk_total_bytes,
-                    reading.disk_available_bytes,
+                let host = super::host_disk::measure(kind);
+                Seen::Measured(capped(
+                    Reading {
+                        engine: kind,
+                        ..reading
+                    },
                     host.as_ref(),
-                );
-                Seen::Measured(Reading {
-                    total_bytes: total,
-                    available_bytes: available,
-                    free_bytes: reading.free_bytes,
-                    limited_by_drive: limited,
-                    ..reading
-                })
+                ))
             })
             .unwrap_or_else(|| {
-                Seen::Unreadable(format!("df in {} said: {}", record.distro, said.trim()))
+                Seen::Unreadable(kind, format!("df in {distro} said: {}", said.trim()))
             }),
-        Ok((code, said, stderr)) => Seen::Unreadable(format!(
-            "df in {} ended with {code}: {}",
-            record.distro,
-            if stderr.trim().is_empty() {
-                said.trim()
-            } else {
-                stderr.trim()
-            }
-        )),
-        Err(why) => Seen::Unreadable(why),
+        Ok((code, said, stderr)) => Seen::Unreadable(
+            kind,
+            format!(
+                "df in {distro} ended with {code}: {}",
+                if stderr.trim().is_empty() {
+                    said.trim()
+                } else {
+                    stderr.trim()
+                }
+            ),
+        ),
+        Err(why) => Seen::Unreadable(kind, why),
     }
 }
 
 #[cfg(not(windows))]
-fn look_into_distro() -> Seen {
+fn look_into_engine() -> Seen {
+    Seen::NotOurs(Kind::Native)
+}
+
+#[cfg(not(windows))]
+fn look_into_docker_desktop() -> Seen {
     Seen::NotOurs(Kind::Native)
 }
 
@@ -522,8 +586,9 @@ pub fn run(args: DiskArgs) -> Result<()> {
             return Ok(());
         }
         return match seen {
-            Seen::Unreadable(why) => Err(Fail(format!(
-                "could not read the intentic engine's disk: {why}"
+            Seen::Unreadable(kind, why) => Err(Fail(format!(
+                "could not read {}'s disk: {why}",
+                kind.name()
             ))),
             other => {
                 ui::quiet(
@@ -536,7 +601,10 @@ pub fn run(args: DiskArgs) -> Result<()> {
         };
     };
     if args.relieve && !args.json {
-        ui::act("Clearing what is nobody's data on the intentic engine's disk");
+        ui::act(&format!(
+            "Clearing what is nobody's data on {}'s disk",
+            before.engine.name()
+        ));
     }
     let (done, reading) = if args.relieve {
         relieve(&before)
@@ -553,7 +621,7 @@ pub fn run(args: DiskArgs) -> Result<()> {
     });
     let now = crate::sandbox::now_ms();
     if args.json {
-        let host = super::host_disk::measure(Kind::Intentic);
+        let host = super::host_disk::measure(reading.engine);
         let mut answer = reading_json(&reading, now, host.as_ref());
         if args.relieve {
             merge(&mut answer, relief_json(&done, &before));
@@ -635,10 +703,14 @@ fn print_human(
         ("Ballast".to_string(), ballast),
     ]);
     if reading.limited_by_drive {
-        if let Some(host) = super::host_disk::measure(Kind::Intentic) {
+        if let Some(host) = super::host_disk::measure(reading.engine) {
             ui::note(&format!(
-                "{} is the limiting drive for the intentic engine's virtual disk.",
-                host.drive
+                "{} is the limit: {} free of {}, under {}'s virtual disk ({} of it on the drive).",
+                host.drive,
+                human(host.free_bytes),
+                human(host.total_bytes),
+                reading.engine.name(),
+                human(host.backing_bytes)
             ));
         }
     }
@@ -676,6 +748,8 @@ mod tests {
             disk_total_bytes: total,
             disk_available_bytes: available,
             limited_by_drive: false,
+            engine: Kind::Intentic,
+            drive: None,
         }
     }
 
@@ -693,6 +767,8 @@ mod tests {
                 disk_total_bytes: 1_055_762_868 * 1024,
                 disk_available_bytes: 45_756_020 * 1024,
                 limited_by_drive: false,
+                engine: Kind::Intentic,
+                drive: None,
             })
         );
         // No ballast: stat failed and the script said 0.
@@ -796,6 +872,8 @@ mod tests {
                 disk_total_bytes: TB,
                 disk_available_bytes: 40_000_000_000,
                 limited_by_drive: false,
+                engine: Kind::Intentic,
+                drive: None,
             },
             7,
             None,
@@ -814,9 +892,9 @@ mod tests {
             unmeasured_json(&Seen::NotOurs(Kind::DockerDesktop))["state"],
             "notOurs"
         );
-        assert_eq!(unmeasured_json(&Seen::Stopped)["state"], "stopped");
+        assert_eq!(unmeasured_json(&Seen::Stopped(Kind::Intentic))["state"], "stopped");
         assert_eq!(
-            unmeasured_json(&Seen::Unreadable("x".into()))["reason"],
+            unmeasured_json(&Seen::Unreadable(Kind::Intentic, "x".into()))["reason"],
             "x"
         );
         let before = reading(TB, 9 * GIB);
@@ -878,5 +956,74 @@ mod tests {
             disk_script(),
             "df -Pk /var/lib/docker | tail -n 1; stat -c %s /var/lib/intentic-engine/ballast 2>/dev/null || echo 0"
         );
+    }
+
+    fn omen_drive(free: u64) -> crate::engine::host_disk::HostDisk {
+        crate::engine::host_disk::HostDisk {
+            drive: "C:\\".into(),
+            free_bytes: free,
+            total_bytes: 952_700_000_000,
+            backing_path: r"C:\Users\radar\AppData\Local\Docker\wsl\disk\docker_data.vhdx".into(),
+            backing_bytes: 320_130_000_000,
+        }
+    }
+
+    #[test]
+    fn docker_desktops_disk_is_read_in_its_own_distro_without_a_ballast() {
+        assert_eq!(
+            docker_desktop_disk_script(),
+            "d=/mnt/docker-desktop-disk; [ -d \"$d\" ] || d=/var/lib/docker; df -Pk \"$d\" | tail -n 1; echo 0"
+        );
+        // busybox's `df -Pk` in the docker-desktop distro, then the script's 0.
+        let said = "/dev/sdd 1055762868 308281344 693771368  31% /mnt/docker-desktop-disk\n0\n";
+        let reading = parse_reading(said).expect("a reading");
+        assert_eq!(reading.ballast_bytes, 0);
+        assert_eq!(reading.disk_available_bytes, 693_771_368 * 1024);
+        // No ballast, so relief at full is only the prunes.
+        assert_eq!(
+            relief_for(Level::Full, reading.ballast_bytes),
+            vec![Relief::BuildCache { all: true }, Relief::DanglingImages]
+        );
+    }
+
+    #[test]
+    fn the_drive_under_the_disk_has_a_level_of_its_own_and_the_worse_one_counts() {
+        // omen, 2026-12-05 19:57 local: C: 30.2 GB free of 952.7 GB, Docker Desktop's disk 294 GB used inside, its VHDX
+        // 320 GB on the drive. The engine-relative view sees 56 GB of 350 GB (16%): ok. The drive is at 3%: critical.
+        let guest = Reading {
+            engine: Kind::DockerDesktop,
+            ..reading(1_055_762_868 * 1024, 1_055_762_868 * 1024 - 294_000_000_000)
+        };
+        let drive = omen_drive(30_200_000_000);
+        let read = capped(guest, Some(&drive));
+        assert_eq!(read.available_bytes, 30_200_000_000 + (320_130_000_000 - 294_000_000_000));
+        assert_eq!(level_of(read.total_bytes, read.available_bytes), Level::Ok);
+        assert_eq!(read.drive, Some((30_200_000_000, 952_700_000_000)));
+        assert_eq!(level(&read), Level::Critical);
+        assert!(read.limited_by_drive);
+        let answer = reading_json(&read, 1, Some(&drive));
+        assert_eq!(answer["engine"], "dockerDesktop");
+        assert_eq!(answer["level"], "critical");
+        assert_eq!(answer["limitedBy"], "drive");
+        // The drive's own lines: low under 10% (95 GB), full under 10 GiB, the ballast's cap.
+        assert_eq!(level(&capped(guest, Some(&omen_drive(90_000_000_000)))), Level::Low);
+        assert_eq!(level(&capped(guest, Some(&omen_drive(5_000_000_000)))), Level::Full);
+        assert_eq!(level(&capped(guest, Some(&omen_drive(200_000_000_000)))), Level::Ok);
+        // Not on Windows, or no VHDX found: the disk's own level alone.
+        assert_eq!(capped(guest, None).drive, None);
+        assert_eq!(level(&capped(guest, None)), Level::Ok);
+    }
+
+    #[test]
+    fn a_stopped_or_unreadable_disk_says_whose_it_is() {
+        let stopped = unmeasured_json(&Seen::Stopped(Kind::DockerDesktop));
+        assert_eq!(stopped["engine"], "dockerDesktop");
+        assert_eq!(
+            stopped["reason"],
+            "Docker Desktop is not running, so nothing is writing to its disk."
+        );
+        let unreadable = unmeasured_json(&Seen::Unreadable(Kind::DockerDesktop, "EIO".into()));
+        assert_eq!(unreadable["engine"], "dockerDesktop");
+        assert_eq!(unreadable["state"], "unreadable");
     }
 }

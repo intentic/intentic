@@ -35,6 +35,7 @@ import type { InProcessServer } from "../../agent/tools/turn-mounts.js";
 import { createTurnRelay, type TurnRelay } from "./turn-relay.js";
 import { ownedAgentSession, terminalHelpServer } from "../../terminal/terminal-help.js";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
+import { terminalMounted } from "../../agent/prompt/system-prompt.js";
 import type { Services } from "../../composition.js";
 import { conversationProfile } from "../../conversations/registry/agents-store.js";
 import { deliverWake } from "../../seams/wake-delivery.js";
@@ -180,7 +181,7 @@ const codeServer = (turn: DaemonServersTurn, relay: TurnRelay, secrets: SecretAc
 const terminalServer = (turn: DaemonServersTurn, relay: TurnRelay): McpSdkServerConfigWithInstance | undefined => {
     const { hooks, signal } = turn.context.base;
     const conversationId = turn.input.conversationId;
-    return conversationId === undefined || !turn.role.powers.shell || !tmuxRunEnabled()
+    return conversationId === undefined || !turn.role.powers.shell || !terminalMounted(tmuxRunEnabled(), turn.context.harnessProfile)
         ? undefined
         : terminalHelpServer({ session: () => ownedAgentSession(conversationId), conversationId, signal, push: relay.push, cards: hooks.cards });
 };

@@ -35,6 +35,10 @@ flowchart LR
   host runs them, and so do its holds (`holds`), its commands (`exec`, answered by the test's `exec`, kept in `execs`),
   its fire handlers (`fire`), the caller a request carries (`route(path, init, { caller })`) and its public routes
   (`publicRoute`), each refused undeclared as the daemon refuses it.
+- `./testing` also exports `projectedOutsideSubset(tools)`: what a turn on a local model could not be listed of those
+  tools, one line per finding. A local model's server reads a subset of JSON Schema, and the daemon lists every tool
+  to such a turn in it. A suite that asserts the answer is empty for `await extension.tools()` keeps each tool's
+  parameters named and typed for those models.
 - An extension gives the agent tools one way: `contributes.tools`, served by `api.tools.serve((card) => [...])` in
   the backend. The host owns the MCP transport, each call's deadline and the card lookup, and hands the card's
   settings with every call; the daemon mounts the server into every turn on every runtime. Each tool may declare its

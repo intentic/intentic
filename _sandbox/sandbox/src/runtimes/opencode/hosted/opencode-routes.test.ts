@@ -106,6 +106,23 @@ test("the signature moves with an endpoint's reasoning profile", () => {
     expect(routeSignature([entry({ ...LAB, models: [{ id: "m", reasoning: { mode: "omit" } }] })])).not.toBe(routeSignature(plain));
 });
 
+test("an endpoint on the owner's own hardware waits fifteen minutes for its headers and each chunk; a translator route on loopback does not", () => {
+    const providers = routeProviderConfig([
+        entry(),
+        entry({ ...LAB, base: "http://host.docker.internal:11434", models: [{ id: "qwen3:32b" }] }),
+        entry({
+            id: "intentic-route-endpoint-cloud",
+            provider: "endpoint/cloud",
+            label: "cloud",
+            wire: "openai-chat",
+            base: "https://openrouter.ai/api",
+        }),
+    ]);
+    expect(providers[LAB.id]?.settings).toMatchObject({ headerTimeout: 900_000, chunkTimeout: 900_000 });
+    expect(providers["intentic-route-codex"]?.settings).toMatchObject({ headerTimeout: 100_000, chunkTimeout: 100_000 });
+    expect(providers["intentic-route-endpoint-cloud"]?.settings).toMatchObject({ headerTimeout: 100_000, chunkTimeout: 100_000 });
+});
+
 test("an account's entry is its own id, and every id reads back to the name a failure sentence uses", () => {
     expect(openCodeRouteId("zai", "Z.ai-1")).toBe("intentic-route-zai--Z-ai-1");
     expect(routeLabelOf(openCodeRouteId("zai", "Z.ai-1"))).toBe("Z.ai");

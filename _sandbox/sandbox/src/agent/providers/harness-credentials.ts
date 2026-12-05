@@ -72,12 +72,13 @@ const credentialEnv = (credential: HarnessCredential, model: string | undefined)
     }
 };
 
+// The CLI's own reporting and housekeeping requests, off: its telemetry, its error reports, and what it fetches for
+// itself (update checks, release notes). Also what a turn on somebody's endpoint runs with (run/decide/profile-loop.ts).
+export const QUIET_CLI_ENV = { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_ERROR_REPORTING: "1", DISABLE_TELEMETRY: "1" } as const;
+
 // Behind the privacy shield the CLI's own reporting is switched off too (error reports and telemetry carry excerpts of
 // what it was doing, and go to the CLI vendor's own services, past the gateway).
-const shieldedEnv = (credential: HarnessCredential): Record<string, string> =>
-    credential.gateway !== undefined
-        ? { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", DISABLE_ERROR_REPORTING: "1", DISABLE_TELEMETRY: "1" }
-        : {};
+const shieldedEnv = (credential: HarnessCredential): Record<string, string> => (credential.gateway !== undefined ? QUIET_CLI_ENV : {});
 
 // The CLI's tool search, said either way so both arms of the experiment are the switch and not the CLI's own rule, which
 // turns it off for any base URL that is not Anthropic's host, the privacy shield's gateway included. Only for a native

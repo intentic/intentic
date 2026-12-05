@@ -35,7 +35,13 @@ export const RUNTIMES = {
     devin: { capabilities: DEVIN, driver: { undriven: "Devin's CLI reaches its model through Devin's cloud, which no base URL the daemon sets can redirect" } },
     "kimi-cli": { capabilities: KIMI_CLI, driver: { undriven: "Kimi Code signs in to Moonshot's cloud and names its own endpoint" } },
     "grok-build": { capabilities: GROK_BUILD, driver: { undriven: "Grok Build reaches its model through xAI's cloud on its own sign-in" } },
-    pi: { capabilities: PI, driver: { undriven: "no driver yet: Pi calls its provider from its own login, and no provider pack installs it for this tier" } },
+    pi: {
+        capabilities: PI,
+        driver: {
+            undriven:
+                "no scenario driver yet: Pi on an endpoint, straight at a scripted server, is driven by pi-endpoint-wire.e2e.test.ts (image-packs/pi.Dockerfile); on the Pi Agent card it calls its provider from its own login",
+        },
+    },
     cursor: { capabilities: CURSOR, driver: { undriven: "Cursor's SDK runs the model in Cursor's cloud, which no base URL redirects to a scripted model" } },
     muse: { capabilities: MUSE, driver: { undriven: "no driver yet: Muse Code's host is installed on demand by its Connect, not by a provider pack this tier installs" } },
 } as const satisfies RuntimeTable;

@@ -3,12 +3,18 @@
 // each vendor stops differently.
 
 import { within } from "@intentic/base/async";
+import { opt } from "../../opt.js";
 import { CAP_WHILE_ACTIVE } from "../../agent/run/frames/cap-words.js";
+import { LOCAL_SILENCE_MS } from "../../agent/run/decide/turn-timeouts.js";
+import type { TurnSpec } from "../../agent/providers/agent-request.js";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 
 export interface TurnTimeouts {
     readonly inactivityMs: number;
     readonly maxTurnMs: number;
+    // A model server on the owner's own hardware (TurnSpec.timeouts), whose silence is more often a model still reading
+    // its prompt than an outage: the silence window is a local one, and what passes it is not coded an outage.
+    readonly local?: boolean;
 }
 
 // Two minutes of silence is a stuck turn; half an hour is the backstop even for one that keeps dribbling events.
@@ -17,6 +23,25 @@ export const DEFAULT_TURN_TIMEOUTS: TurnTimeouts = { inactivityMs: 120_000, maxT
 /** The loop's timeouts with the turn's own cap (TurnSpec.turnCapMs, the owner's setting) in place of the default. */
 export const withTurnCap = (timeouts: TurnTimeouts, capMs: number | undefined): TurnTimeouts =>
     capMs === undefined || capMs <= 0 ? timeouts : { ...timeouts, maxTurnMs: capMs };
+
+/**
+ * The loop's timeouts for one turn: the turn's own cap (withTurnCap), and on local timeouts a silence window of at least
+ * LOCAL_SILENCE_MS (decide/turn-timeouts.ts), long enough for a server that takes minutes to read a prompt.
+ */
+export const turnTimeoutsFor = (timeouts: TurnTimeouts, spec: TurnLimits): TurnTimeouts => {
+    const capped = withTurnCap(timeouts, spec.turnCapMs);
+    return spec.timeouts === "local" ? { ...capped, inactivityMs: Math.max(capped.inactivityMs, LOCAL_SILENCE_MS), local: true } : capped;
+};
+
+/** What of a turn's spec its watchdog reads: its own cap and whether it runs on local timeouts. */
+export interface TurnLimits {
+    readonly turnCapMs?: TurnSpec["turnCapMs"] | undefined;
+    readonly timeouts?: TurnSpec["timeouts"] | undefined;
+}
+
+/** A turn's limits for a loop that carries them on its own turn object; undefined where the spec sets neither. */
+export const turnLimitsOf = (spec: TurnLimits): TurnLimits | undefined =>
+    spec.turnCapMs === undefined && spec.timeouts === undefined ? undefined : { ...opt("turnCapMs", spec.turnCapMs), ...opt("timeouts", spec.timeouts) };
 
 // What a pull answers once the loop should stop waiting: the source finished, or a deadline passed first.
 export const SETTLED: unique symbol = Symbol("turn-settled");
@@ -39,6 +64,8 @@ export interface TurnWatchdog {
     readonly capRemaining: () => number;
     // Why the loop stopped waiting, read once it did: the sentence a timeout error is built around.
     readonly expiry: () => string;
+    // Whether it runs on a local server's timeouts (TurnTimeouts.local).
+    readonly local?: boolean;
 }
 
 // Within this of its last event a turn that hits its cap was still working, not silent.
@@ -60,6 +87,7 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
     let holds = 0;
     let heldSince = startedAt;
     return {
+        ...opt("local", timeouts.local === true ? true : undefined),
         touch: () => {
             lastActivity = Date.now();
             inactivityDeadline = lastActivity + timeouts.inactivityMs;
@@ -104,7 +132,11 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
                     : `the turn reached its ${duration(timeouts.maxTurnMs)} cap, ${duration(now - startedAt)} in, the loop having sent nothing for the last ${duration(quiet)}`;
             }
             if (now >= inactivityDeadline) {
-                return `nothing arrived for ${duration(now - lastActivity)}, past the ${duration(timeouts.inactivityMs)} silence limit, ${duration(now - startedAt)} into the turn`;
+                const limit =
+                    timeouts.local === true
+                        ? `the ${duration(timeouts.inactivityMs)} a model server on your own hardware is given to answer (it may still have been reading the prompt)`
+                        : `the ${duration(timeouts.inactivityMs)} silence limit`;
+                return `nothing arrived for ${duration(now - lastActivity)}, past ${limit}, ${duration(now - startedAt)} into the turn`;
             }
             return `the loop's own deadline passed ${duration(now - startedAt)} into the turn (${silent})`;
         },
@@ -113,18 +145,21 @@ export const turnWatchdog = (timeouts: TurnTimeouts): TurnWatchdog => {
 
 /**
  * What an expired watchdog ends a turn with, the same for every loop: silence past its window is a provider that stopped
- * answering mid-turn, coded `provider-outage` so the daemon re-runs it on backoff; the hard cap is the turn's own ceiling,
- * coded `turn-cap` as the Claude Code loop's is, its work perhaps half done: carried on by itself where the turn was still
- * working (agent/run/frames/cap-continuation.ts), the next move the user's otherwise. `said` puts the
+ * answering mid-turn, coded `provider-outage` so the daemon re-runs it on backoff, except on a local server's timeouts,
+ * where it is more often a model still reading a prompt too long for it: left uncoded, so the turn waits for a person's
+ * Continue rather than being re-run on a timer into the same wait (decide/turn-timeouts.ts). The hard cap is the turn's
+ * own ceiling, coded `turn-cap` as the Claude Code loop's is, its work perhaps half done: carried on by itself where the
+ * turn was still working (agent/run/frames/cap-continuation.ts), the next move the user's otherwise. `said` puts the
  * loop's own words around why it stopped. 2026-10-25: Muse called both an outage, OpenCode threw the cap uncoded, and
  * ACP and Pi coded neither.
  */
-export const expiredFrame = (clock: Pick<TurnWatchdog, "capRemaining" | "expiry">, said: (why: string) => string): Extract<AgentEvent, { kind: "error" }> => ({
-    kind: "error",
-    code: clock.capRemaining() > 0 ? "provider-outage" : "turn-cap",
-    message: said(clock.expiry()),
-    own: true,
-});
+type ErrorFrame = Extract<AgentEvent, { kind: "error" }>;
+
+export const expiredFrame = (clock: Pick<TurnWatchdog, "capRemaining" | "expiry" | "local">, said: (why: string) => string): ErrorFrame => {
+    const capped = clock.capRemaining() <= 0;
+    const code: ErrorFrame["code"] = capped ? "turn-cap" : clock.local === true ? undefined : "provider-outage";
+    return { kind: "error", ...opt("code", code), message: said(clock.expiry()), own: true };
+};
 
 // How long a wait on a held clock sleeps before it looks again. A timer cannot be set for ever, and the release restarts
 // the silence window a whole window out, so a look this often re-arms well before the next deadline.

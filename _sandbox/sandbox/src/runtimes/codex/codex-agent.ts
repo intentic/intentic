@@ -5,7 +5,8 @@ import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events"
 import type { AgentReply } from "@intentic/sandbox-contract/schemas/providers/plan-limits";
 import type { AskQuestion, ToolCallContent, ToolCallLocation } from "@intentic/sandbox-contract/events/requests";
 import { type SteeringChannel, steeringRelay } from "../../agent/checkpoints/agent-steering.js";
-import type { AgentRequest, CodexCredential, CodexHostedProvider, TurnTools } from "../../agent/providers/agent-request.js";
+import type { AgentRequest, CodexCredential, TurnTools } from "../../agent/providers/agent-request.js";
+import { endpointProvider } from "./codex-config.js";
 import { splitAttachments, withFileNote } from "../../sessions/vocabulary/attachment-note.js";
 import { opt } from "../../opt.js";
 import { type EmulatedPlan, planMode } from "../decorators/plan-mode.js";
@@ -113,47 +114,6 @@ const codexMcpConfig = (tools: Pick<TurnTools, "remote">): Record<string, JsonVa
     }
     return config;
 };
-
-const translatorProvider = (baseUrl: string): Pick<CodexTurn, "modelProvider" | "config"> => ({
-    modelProvider: "translator",
-    config: {
-        "model_providers.translator": {
-            name: "translator",
-            base_url: `${baseUrl.replace(/\/$/, "")}/v1`,
-            wire_api: "responses",
-            env_key: "CODEX_API_KEY",
-            // Non-secret marker Codex's image extension expects; the translator drops it and authenticates itself.
-            http_headers: { "x-openai-actor-authorization": "intentic" },
-            supports_websockets: false,
-        },
-    },
-});
-
-// Another provider's route as its own provider block (codex-endpoint `hosted`): the same Responses wire and bearer seam as
-// the translator's, with what Codex can't know of a model outside OpenAI's catalog said per thread. Its window, where
-// the route's catalog publishes one (else Codex assumes 272k, and compacts by that); hosted web search and image
-// generation off, since only OpenAI serves those tools and every other provider refuses a request naming them. A custom
-// provider is never OpenAI's own, so Codex compacts a long thread locally rather than through OpenAI's endpoint.
-const hostedProvider = (baseUrl: string, hosted: CodexHostedProvider): Pick<CodexTurn, "modelProvider" | "config"> => ({
-    modelProvider: hosted.id,
-    config: {
-        [`model_providers.${hosted.id}`]: {
-            name: hosted.id,
-            base_url: `${baseUrl.replace(/\/$/, "")}${hosted.path}`,
-            wire_api: "responses",
-            env_key: "CODEX_API_KEY",
-            ...opt("http_headers", hosted.headers === undefined ? undefined : { ...hosted.headers }),
-            supports_websockets: false,
-        },
-        web_search: "disabled",
-        "features.image_generation": false,
-        ...opt("model_context_window", hosted.contextWindow),
-    },
-});
-
-// The provider block a turn on a URL the daemon names rides: the translator's for the ChatGPT plan, else the route's own.
-const endpointProvider = (credential: Extract<CodexCredential, { kind: "codex-endpoint" }>): Pick<CodexTurn, "modelProvider" | "config"> =>
-    credential.hosted === undefined ? translatorProvider(credential.baseUrl) : hostedProvider(credential.baseUrl, credential.hosted);
 
 const hostedTurn = (credential: CodexCredential): true | undefined => (credential.kind === "codex-endpoint" && credential.hosted !== undefined ? true : undefined);
 
@@ -1199,7 +1159,7 @@ export const createCodexAgent = (options: CodexAgentOptions) => {
             ...(credential.kind === "codex-endpoint"
                 ? {
                       env: { ...env, CODEX_API_KEY: credential.authToken },
-                      ...withRuntimeConfig(endpointProvider(credential), runtimeConfig),
+                      ...withRuntimeConfig(endpointProvider(credential, request.spec.timeouts), runtimeConfig),
                   }
                 : // The container's own key, handed over by name: the daemon's environment no longer holds it (sealed-env.ts).
                   { env: { ...env, ...containerKeyEnv("codex") }, config: runtimeConfig }),

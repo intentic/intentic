@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { agentHome } from "@intentic/local-agent";
 import { DEVICE_PROGRAM_TOOLS } from "@intentic/sandbox-contract/policy/device-programs";
+import { projectedOutsideSubset } from "@intentic/sandbox-contract/protocol/tool-schemas/served-tools";
 import type { DeviceScopes } from "@intentic/sandbox-contract/schemas/capabilities";
 import { auditDetail } from "./audit-detail.js";
 import { handleMcpMessage, machineTools } from "./mcp.js";
@@ -501,4 +502,15 @@ test("the audit record keeps a Wi-Fi password's length, never the password", () 
     // Text typed into a web page, and a prompt's answer, are as likely to be a password.
     expect(JSON.parse(auditDetail("browser_type", { target: "e1", text: "hunter22", submit: true }))).toEqual({ target: "e1", text: "<8 characters>", submit: true });
     expect(JSON.parse(auditDetail("browser_handle_dialog", { accept: true, promptText: "hunter22" }))).toEqual({ accept: true, promptText: "<8 characters>" });
+});
+
+// A turn on a local model is listed these tools in the JSON Schema llama.cpp reads: a tool whose schema could not be
+// held there would be listed as an object of any arguments, its parameters' names and types lost to the model.
+test("every tool is listed to a local model inside what llama.cpp reads", async () => {
+    // SAFETY: tools/list always answers { result: { tools } }, each tool with its name and input schema.
+    const response = (await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/list" }, grantWith("agent"))) as {
+        result: { tools: { name: string; inputSchema: object }[] };
+    };
+    expect(response.result.tools.length).toBeGreaterThan(10);
+    expect(projectedOutsideSubset(response.result.tools)).toEqual([]);
 });

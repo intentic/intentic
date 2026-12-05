@@ -172,6 +172,7 @@ export const costOf = (
     | "openingCacheReadTokens"
     | "openingCacheCreationTokens"
     | "promptFingerprint"
+    | "outputRepairs"
 > => {
     const bill = usage ?? { kind: "usage" };
     // A turn with usage frames that carried tokens but no costUsd is unpriced, distinct from a turn with no usage
@@ -189,6 +190,8 @@ export const costOf = (
         ...opt("openingCacheReadTokens", bill.openingCacheReadTokens),
         ...opt("openingCacheCreationTokens", bill.openingCacheCreationTokens),
         ...opt("promptFingerprint", bill.promptFingerprint),
+        // What the Pi extension repaired in a weak model's output, summed over the turn's frames.
+        ...opt("outputRepairs", bill.outputRepairs),
     };
 };
 

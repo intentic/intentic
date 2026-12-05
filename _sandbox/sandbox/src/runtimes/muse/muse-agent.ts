@@ -18,9 +18,9 @@ import {
     SETTLED,
     type TurnTimeouts,
     type TurnWatchdog,
+    turnTimeoutsFor,
     turnWatchdog,
     watchedPull,
-    withTurnCap,
     expiredFrame,
 } from "../decorators/turn-watchdog.js";
 import { vendorTurnGate } from "../decorators/vendor-gate.js";
@@ -427,7 +427,7 @@ export const createMuseAgent = (options: MuseAgentOptions = {}) => {
         }
         const planning = request.policy.permissionMode === "plan";
         const { gate, taint, release } = vendorTurnGate(request);
-        const clock = turnWatchdog(withTurnCap(timeouts, request.spec.turnCapMs));
+        const clock = turnWatchdog(turnTimeoutsFor(timeouts, request.spec));
         const line = turnLine();
         const pushFrame = (frame: AgentEvent): void => line.push({ kind: "frame", frame });
         const detach = request.hooks.relay?.attach({ push: pushFrame, hold: clock.hold, guard: { gate, taint } });

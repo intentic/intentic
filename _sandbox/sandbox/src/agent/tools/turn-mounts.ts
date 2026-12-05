@@ -3,6 +3,7 @@ import { isPeerKind, type PeerKind } from "@intentic/sandbox-contract/policy/cap
 import { createHash, randomBytes } from "node:crypto";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { rawRoutePath } from "@intentic/sandbox-contract/protocol/raw/raw-routes";
+import type { ToolSchemaDialect } from "@intentic/sandbox-contract/protocol/tool-schemas/tool-schema-dialect";
 import type { AgentTool } from "./agent-tools.js";
 
 // Every MCP endpoint the daemon hosts for a turn, behind one door (`/mcp/<name>`, turn-mounts.routes.ts): the turn's
@@ -101,6 +102,8 @@ export type MountReach =
           readonly hold?: TurnHold;
           readonly clientCeilingMs?: number;
           readonly turn?: TurnHolding;
+          // What the turn's tool listings are written in (TurnMounts.listIn); absent, as each server published them.
+          readonly schemaDialect?: ToolSchemaDialect;
       }
     // unknown: no live bearer by that value; unleased: a live bearer whose turn holds no server by that name right now.
     | { readonly refused: "unknown" | "unleased" };
@@ -120,6 +123,11 @@ export interface LeaseOptions {
 
 export interface TurnMounts {
     readonly lease: (conversationId?: string, options?: LeaseOptions) => TurnLease;
+    // The dialect the conversation's turns list their tools in from here on (tool-schema-dialect.ts): a local model's
+    // server reads a subset of JSON Schema, and one schema outside it fails the request for the whole tool set.
+    // Declared by planning, which knows what the turn runs on, before the arm leases; each lease keeps what stood
+    // declared when it was taken, so a turn still running keeps its own after the conversation moves to another model.
+    readonly listIn: (conversationId: string, dialect: ToolSchemaDialect) => void;
     readonly resolve: (token: string | undefined, name: string) => MountReach;
     // Whether a live turn of this conversation holds a mount on exactly this target: how a shell route the agent calls
     // (not its MCP door) is held to what the turn was planned to reach, role and all.
@@ -136,6 +144,7 @@ export interface TurnMounts {
 interface Lease {
     readonly cleanOutput?: false;
     readonly clientCeilingMs?: number;
+    readonly schemaDialect?: ToolSchemaDialect;
     readonly targets: Map<string, MountTarget>;
     readonly openedAt: number;
     readonly granted: readonly string[];
@@ -178,12 +187,13 @@ const closeLease = (lease: Lease): void => {
     lease.targets.clear();
 };
 
-const newLease = (openedAt: number, options: LeaseOptions, hold: TurnHold | undefined): Lease => ({
+const newLease = (openedAt: number, options: LeaseOptions, hold: TurnHold | undefined, schemaDialect: ToolSchemaDialect | undefined): Lease => ({
     targets: new Map(),
     openedAt,
     granted: options.granted ?? [],
     ...opt("cleanOutput", options.cleanOutput === false ? (false as const) : undefined),
     ...opt("clientCeilingMs", options.clientCeilingMs),
+    ...opt("schemaDialect", schemaDialect),
     ...opt("hold", hold),
 });
 
@@ -212,6 +222,7 @@ const reachOf = (mount: Mount, name: string): MountReach => {
               ...opt("cleanOutput", cleanOutput),
               ...opt("hold", holder?.hold),
               ...opt("clientCeilingMs", holder?.clientCeilingMs),
+              ...opt("schemaDialect", holder?.schemaDialect),
               ...opt("turn", holder === undefined ? undefined : holdingOf(holder)),
           };
 };
@@ -269,6 +280,24 @@ const conversationReaches = (mounts: Iterable<Mount>, conversationId: string, wa
     return false;
 };
 
+// The dialect each conversation's turns list their tools in (TurnMounts.listIn), kept only where it is not as published:
+// the few conversations on a local model.
+const createDialects = () => {
+    const declared = new Map<string, ToolSchemaDialect>();
+    return {
+        declare: (conversationId: string, dialect: ToolSchemaDialect): void => {
+            if (dialect === "as-is") {
+                declared.delete(conversationId);
+            } else {
+                declared.set(conversationId, dialect);
+            }
+        },
+        of: (conversationId: string | undefined): ToolSchemaDialect | undefined =>
+            conversationId === undefined ? undefined : declared.get(conversationId),
+        clear: (): void => declared.clear(),
+    };
+};
+
 export const createTurnMounts = (deps: {
     // Where the door answers, up to and excluding the name: http://127.0.0.1:<port>/mcp
     readonly baseUrl: () => string;
@@ -277,6 +306,7 @@ export const createTurnMounts = (deps: {
     const now = deps.now ?? Date.now;
     const mounts = new Map<string, Mount>();
     const keyOf = new Map<string, string>();
+    const dialects = createDialects();
     const drop = (key: string): void => {
         const mount = mounts.get(key);
         if (mount === undefined) {
@@ -327,6 +357,8 @@ export const createTurnMounts = (deps: {
         lease: (conversationId, options = {}) => {
             sweep();
             const leaseId = randomBytes(8).toString("hex");
+            // Read as the lease is taken, not when it first mounts: by then the conversation may have been planned again.
+            const schemaDialect = dialects.of(conversationId);
             let held: HeldMount | undefined;
             let released = false;
             let hold: TurnHold | undefined;
@@ -347,7 +379,7 @@ export const createTurnMounts = (deps: {
                     // the mount in the same tick, so a second turn acquiring after this one sees the bearer held.
                     if (held === undefined) {
                         held = acquire(conversationId, options);
-                        held.mount.leases.set(leaseId, newLease(now(), options, hold));
+                        held.mount.leases.set(leaseId, newLease(now(), options, hold, schemaDialect));
                     }
                     const lease = held.mount.leases.get(leaseId);
                     if (lease === undefined) {
@@ -394,6 +426,7 @@ export const createTurnMounts = (deps: {
                 },
             };
         },
+        listIn: dialects.declare,
         resolve: (token, name) => {
             const key = token === undefined || token === "" ? undefined : keyOf.get(digestOf(token));
             const mount = key === undefined ? undefined : mounts.get(key);
@@ -411,6 +444,7 @@ export const createTurnMounts = (deps: {
                 drop(key);
             }
             keyOf.clear();
+            dialects.clear();
         },
     };
 };

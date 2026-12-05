@@ -3,6 +3,7 @@ import type { ToolCallContent } from "@intentic/sandbox-contract/events/requests
 import { displayNameOf } from "@intentic/agent-context/tool-calls";
 import { diffContent, resultText, workspacePath } from "../../sessions/vocabulary/tool-calls.js";
 import { toolCard, type TurnCapture, usageTotals, type VendorEventMapper } from "../decorators/vendor-events.js";
+import { createThinkFilter, type ThinkSplit } from "./pi-think.js";
 
 // Pure mapping of Pi RPC events onto AgentEvent frames (the opencode-agent streamTurn shape, rebuilt for a pull-per-event
 // transport); events with no UI mapping are dropped. Stateful where the protocol is: tool args arrive on
@@ -48,34 +49,51 @@ const piEditDiffs = (name: string, args: unknown, cwd: string): ToolCallContent[
 // The provider's sentence, as Pi's own client passes it on; read where every runtime's is (codedFailure).
 const failureFrame = (message: string): AgentEvent => ({ kind: "error", message });
 
+// The assistant's prose as frames: streamed, or accumulated into the capture while a plan phase holds text back (that
+// text is the plan), with leaked reasoning streamed as thinking where `thinkTags` asks for it (pi-think.ts).
+const createProse = (capture: TurnCapture, holdText: boolean, thinkTags: boolean) => {
+    const think = thinkTags ? createThinkFilter() : undefined;
+    const frames = ({ text, thinking }: ThinkSplit): AgentEvent[] => {
+        const said: AgentEvent[] = thinking === "" ? [] : [{ kind: "thinking", text: thinking }];
+        if (text === "") {
+            return said;
+        }
+        if (holdText) {
+            capture.planText = (capture.planText ?? "") + text;
+            return said;
+        }
+        return [...said, { kind: "delta", text }];
+    };
+    return {
+        delta: (text: string): AgentEvent[] => (text === "" ? [] : frames(think === undefined ? { text, thinking: "" } : think.push(text))),
+        // The prose block is finished, the client retires its bubble here (see the contract's text_end note). Meaningless
+        // while a plan phase is holding text back.
+        end: (): AgentEvent[] => {
+            const rest = think === undefined ? [] : frames(think.flush());
+            return holdText ? rest : [...rest, { kind: "text_end" }];
+        },
+    };
+};
+
 // `holdText` ⇒ plan phase: the assistant's text is accumulated into the capture instead of streamed, since that text is
-// the plan.
-export const createPiEventMapper = (cwd: string, holdText = false): VendorEventMapper<Record<string, unknown>> => {
+// the plan. `thinkTags` ⇒ a turn whose output is repaired in full (pi-output.ts): reasoning a server left in the prose,
+// in think tags opening a text block, streams as thinking.
+export const createPiEventMapper = (cwd: string, holdText = false, thinkTags = false): VendorEventMapper<Record<string, unknown>> => {
     // toolCallId → its (display) name and args from tool_execution_start, read back when the result lands.
     const calls = new Map<string, { name: string; args: unknown }>();
     const totals = usageTotals();
     const capture: TurnCapture = {};
+    const prose = createProse(capture, holdText, thinkTags);
 
     const map = (event: Record<string, unknown>): AgentEvent[] => {
         switch (event["type"]) {
             case "message_update": {
                 const delta = event["assistantMessageEvent"] as Record<string, unknown> | undefined;
                 switch (delta?.["type"]) {
-                    case "text_delta": {
-                        const text = str(delta["delta"]) ?? "";
-                        if (text === "") {
-                            return [];
-                        }
-                        if (holdText) {
-                            capture.planText = (capture.planText ?? "") + text;
-                            return [];
-                        }
-                        return [{ kind: "delta", text }];
-                    }
+                    case "text_delta":
+                        return prose.delta(str(delta["delta"]) ?? "");
                     case "text_end":
-                        // The prose block is finished, the client retires its bubble here (see the contract's text_end
-                        // note). Meaningless while a plan phase is holding text back.
-                        return holdText ? [] : [{ kind: "text_end" }];
+                        return prose.end();
                     case "thinking_delta": {
                         const text = str(delta["delta"]) ?? "";
                         return text === "" ? [] : [{ kind: "thinking", text }];

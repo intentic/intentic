@@ -1,9 +1,9 @@
 import { access } from "node:fs/promises";
 import { join } from "node:path";
 import { undefinedIfMissing } from "@intentic/base/errors";
-import type { AgentTurn } from "@intentic/sandbox-contract/schemas/agent";
-import type { Capability } from "@intentic/sandbox-contract/schemas/capabilities";
-import { PI_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
+import type { RoutedAgentTurn } from "@intentic/sandbox-contract/schemas/agent";
+import type { AcpAgentConfig, Capability } from "@intentic/sandbox-contract/schemas/capabilities";
+import { endpointIdOf, PI_PROVIDER } from "@intentic/sandbox-contract/models/agent-catalog";
 import {
     type AgentAdapter,
     armPlan,
@@ -26,16 +26,35 @@ import { requireRootAgentExecution } from "../../workload/agent-execution.js";
 import { turnSecretAccess } from "../../agent/run/harness/harness-servers.js";
 import { turnRole } from "../../roles/roles.js";
 import { type DaemonServersDeps, daemonServersFor } from "../daemon-tools/daemon-servers.js";
+import { profileSettings } from "../../agent/run/decide/harness-profile.js";
+import type { PiEndpointLaunch } from "./pi-agent.js";
+import { PI_MISSING, piLoadsSkills, type PiEndpointDeps, planPiEndpoint } from "./pi-endpoint-plan.js";
 
-// The Pi row: the reserved `pi` agent-kind capability, served over Pi's own RPC protocol. A plain adapter rather than a
-// provider module (the ACP reason): Pi is an installed capability, so everything past serving a turn is the capability
-// system's business.
+// The Pi row: the reserved `pi` agent-kind capability, served over Pi's own RPC protocol, and the loop an
+// `endpoint/<id>` turn runs on when its profile or its owner picks Pi (agent-catalog.ts ENDPOINT_LOOPS), talking to the
+// endpoint itself (pi-endpoint-plan.ts). A plain adapter rather than a provider module (the ACP reason): Pi is an
+// installed capability, so everything past serving a turn is the capability system's business.
 
-// What the Pi adapter reads: the installed manifest its capability lives in, the daemon's tools it passes through, and
-// the loop that spawns it.
+// What the Pi adapter reads: the installed manifest its capability lives in, the daemon's tools it passes through, the
+// loop that spawns it, and for an endpoint turn the endpoint's card, its catalog and the image's Pi.
 export type PiAdapterDeps = TurnToolsDeps &
     DaemonServersDeps &
+    PiEndpointDeps &
     Pick<Services, "capabilities" | "piAgent" | "probePiAgent" | "sandboxSettings" | "workspace">;
+
+// What a turn's Pi runs as: the card's own command and sign-in, or for an endpoint turn the endpoint's model.
+type PiLoop = { readonly ok: true; readonly config: AcpAgentConfig; readonly endpoint?: PiEndpointLaunch } | Extract<TurnArmPlan, { ok: false }>;
+
+const piLoopOf = async (services: PiAdapterDeps, input: RoutedAgentTurn, context: TurnContext, granted: readonly Capability[]): Promise<PiLoop> => {
+    const endpoint = endpointIdOf(input.agent);
+    if (endpoint !== undefined) {
+        return planPiEndpoint(services, endpoint, input, context, granted);
+    }
+    const capability = granted.find((entry) => entry.kind === "agent" && entry.id === PI_PROVIDER);
+    return capability === undefined || capability.kind !== "agent"
+        ? { ok: false, message: "Pi is not installed, add the Pi Agent capability first." }
+        : { ok: true, config: capability.config };
+};
 
 // The skills a Pi turn loads (`--skill`, with Pi's own discovery off): the workspace's loaded skills and the image's own
 // less those the role or a credential gate denies (TurnPolicy.disallowedTools names them `Skill(<name>)`, as the
@@ -64,13 +83,13 @@ export const piSkillsOf = async (context: Pick<TurnContext, "localCwd" | "effect
 // (pi-hooks.ts), with the secrets every result is masked against and every shell line resolves.
 export const planPiTurn = async (
     services: PiAdapterDeps,
-    input: AgentTurn,
+    input: RoutedAgentTurn,
     context: TurnContext,
     granted: readonly Capability[],
 ): Promise<TurnArmPlan> => {
-    const capability = granted.find((entry) => entry.kind === "agent" && entry.id === PI_PROVIDER);
-    if (capability === undefined || capability.kind !== "agent") {
-        return { ok: false, message: "Pi is not installed, add the Pi Agent capability first." };
+    const loop = await piLoopOf(services, input, context, granted);
+    if (!loop.ok) {
+        return loop;
     }
     const mounted = await turnToolsOf(services, granted, {
         conversationId: input.conversationId,
@@ -78,7 +97,8 @@ export const planPiTurn = async (
         shell: context.role?.powers.shell ?? true,
         extensions: context.role?.powers.extensions,
     });
-    const skills = await piSkillsOf(context, services.config.builtInSkillsDir);
+    // An endpoint turn on a profile that cuts the skill index is told it instead (pi-endpoint-plan.ts).
+    const skills = loop.endpoint !== undefined && !piLoadsSkills(context) ? [] : await piSkillsOf(context, services.config.builtInSkillsDir);
     const role = context.role ?? turnRole({ roles: [], actsAs: undefined, unattended: false });
     const settings = context.settings ?? (await services.sandboxSettings.get());
     // One secret seam for the turn: what its shell lines resolve, its results are masked against, and its typist uses.
@@ -89,7 +109,16 @@ export const planPiTurn = async (
     const tools = [...mounted.tools, ...daemon.tools];
     const sealedAtDoor = daemon.tools.map((tool) => tool.name);
     return armPlan(
-        releasingMounts((request) => services.piAgent(capability.config, request, { skills, sealedAtDoor }), mounted),
+        releasingMounts(
+            (request) =>
+                services.piAgent(loop.config, request, {
+                    skills,
+                    sealedAtDoor,
+                    outputRepair: profileSettings(context.harnessProfile).outputRepair,
+                    ...opt("endpoint", loop.endpoint),
+                }),
+            mounted,
+        ),
         withAttachments(
             {
                 ...withSecrets.base,
@@ -122,6 +151,17 @@ export const PI_ADAPTER: AgentAdapter<"pi", PiAdapterDeps> = {
             : status.state === "active"
               ? healthReady()
               : healthUnavailable(status.detail ?? "Sign in to Pi to run it here.");
+    },
+    // An endpoint on Pi needs the image's Pi (or the card's) at the daemon's floor, not a Pi sign-in.
+    hostHealth: async (services, provider) => {
+        if (endpointIdOf(provider) === undefined) {
+            return PI_ADAPTER.health(services);
+        }
+        const installed = await attemptProbe(() => services.capabilities.list());
+        if (installed === undefined) {
+            return healthUnknown();
+        }
+        return (await services.piVersion(installed)) === undefined ? healthUnavailable(PI_MISSING) : healthReady();
     },
     // A Pi session is a JSONL file (the id on the wire is its path); resume-ability is whether the file still exists,
     // asked of the filesystem since there's no process between turns to ask. Only a missing file is a lost session.
