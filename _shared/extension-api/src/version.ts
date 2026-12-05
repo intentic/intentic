@@ -214,4 +214,6 @@
 // `@intentic/sandbox-contract/ids/key-face` (`identityHash`, `nameOfHash`, `faceOfHash`), the face and three-word name a
 // key's hash wears, so a sandbox in the Network feed and the same sandbox in Messages wear one face. Additive: a new
 // subpath. The recorded surface grows `wireExports`.
-export const extensionApiVersion = "2.61.0";
+// 2.62.0 (2026-12-05) adds `KEYRING_NEED_LIFE_MS` to `@intentic/sandbox-contract/schemas/keyring`.
+// The keyring and sandbox use this shared limit to expire unanswered requests after 24 hours.
+export const extensionApiVersion = "2.62.0";
