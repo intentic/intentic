@@ -144,8 +144,15 @@ const readOf = (signer: Signer, verified: Verified): PeerRead & { readonly posit
     return { items, withdrawn: positions.map((seq) => nativeIdOf(signer.address, seq)), positions };
 };
 
-// Each trusted witness asked to cosign the checkpoint; only cosignatures that verify are kept.
-const askWitnesses = async (deps: SyncDeps, peer: Peer, checkpoint: Checkpoint, facts: CheckpointFacts, signal: AbortSignal): Promise<Witnessed[]> => {
+// Each trusted witness asked to cosign the checkpoint of the log at `log` (a v1 log's, or a v2 one's: the witness tells
+// them apart by the origin the checkpoint names); only cosignatures that verify are kept.
+export const askWitnesses = async (
+    deps: Pick<SyncDeps, `net` | `witnesses`>,
+    log: string,
+    checkpoint: z.core.util.JSONType,
+    facts: Pick<CheckpointFacts, `origin` | `size` | `root`>,
+    signal: AbortSignal,
+): Promise<Witnessed[]> => {
     const kept: Witnessed[] = [];
     for (const address of await deps.witnesses()) {
         try {
@@ -153,7 +160,7 @@ const askWitnesses = async (deps: SyncDeps, peer: Peer, checkpoint: Checkpoint, 
             if (!witness.ok) {
                 continue;
             }
-            const answer = await deps.net.post(witness.host, `${DOOR_PREFIX}/witness/cosign`, { address: peer.address, checkpoint }, signal);
+            const answer = await deps.net.post(witness.host, `${DOOR_PREFIX}/witness/cosign`, { address: log, checkpoint }, signal);
             const parsed = WitnessAnswerSchema.safeParse(answer.body);
             const keys = parsed.success ? keysFor(witness.document, parsed.data.fingerprint) : undefined;
             if (!parsed.success || keys === undefined) {
@@ -184,7 +191,7 @@ const refreshCatalog = async (deps: SyncDeps, peer: Peer, document: SandboxIdent
 };
 
 const afterCheckpoint = async (deps: SyncDeps, peer: Peer, document: SandboxIdentity, checkpoint: Checkpoint, facts: CheckpointFacts, signal: AbortSignal): Promise<void> => {
-    deps.peers.witnessed(peer.sourceId, await askWitnesses(deps, peer, checkpoint, facts, signal));
+    deps.peers.witnessed(peer.sourceId, await askWitnesses(deps, peer.address, checkpoint, facts, signal));
     // allow(silent-catch): a catalog that cannot be read now keeps the one verified before
     await refreshCatalog(deps, peer, document, signal).catch(() => undefined);
 };

@@ -146,7 +146,8 @@
             "bluesky": "Bluesky",
             "nostr": "Nostr",
             "atlas": "Atlas",
-            "intentic": "Sandbox"
+            "intentic": "Sandbox",
+            "intentic2": "Sandbox (v2)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -239,7 +240,14 @@
         "withdrawNote": "wycofano #{seq} · {when}",
         "cosigned": "zatwierdzone passkeyem",
         "withdraw": "Wycofaj",
-        "empty": "Nic jeszcze nie opublikowano. Wszystko tutaj jest podpisane kluczem tego sandboxa i każdy może to przeczytać."
+        "empty": "Nic jeszcze nie opublikowano. Wszystko tutaj jest podpisane kluczem tego sandboxa i każdy może to przeczytać.",
+        "blogPost": "Wpis na blogu",
+        "publicLog": "publiczny log",
+        "removedNote": "cofnięto {key} · {when}",
+        "replaced": "później zastąpione",
+        "earlier": "Wcześniejszy log ({count}) | Wcześniejszy log ({count}) | Wcześniejszy log ({count})",
+        "earlierTitle": "Log intentic-network/1",
+        "earlierNote": "To, co ten sandbox opublikował przed przejściem na intentic-network/2. Pozostaje czytelny i weryfikowalny, a wpis nadal można wycofać; nic nowego nie jest w nim zapisywane."
     },
     "peers": {
         "follow": "Obserwuj sandbox",
@@ -261,7 +269,20 @@
         "held": "wstrzymany",
         "release": "Zaufaj ponownie",
         "evidenceKept": "Oba podpisane checkpointy są zachowane jako dowód.",
-        "empty": "Nie obserwujesz jeszcze żadnego sandboxa."
+        "empty": "Nie obserwujesz jeszcze żadnego sandboxa.",
+        "protocolLabel": "Który log",
+        "protocol": {
+            "1": "log v1 (starszy)",
+            "2": "log v2"
+        },
+        "protocolHint": {
+            "1": "Dla sandboxa, który publikował tylko w starszym logu.",
+            "2": "Jego log v2 jest czytany z jego własnego węzła, wpis po wpisie, względem podpisanego przez niego checkpointu."
+        },
+        "version": {
+            "1": "v1",
+            "2": "v2"
+        }
     },
     "discover": {
         "title": "Odkrywaj przez przewodniki",

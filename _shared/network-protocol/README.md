@@ -194,7 +194,8 @@ flowchart LR
 All in [log-verify.ts](src/log-verify.ts), with no I/O:
 
 - **A range** (`checkRange`): every entry well formed, at its position, and its record fitting its key and profile;
-  every erased position named by a later entry; the leaves already held plus these hashing to the checkpoint's root.
+  every erased position named by a later entry, and none of them a consensus-tier entry the reader can see or kept
+  (below, Roadmap); the leaves already held plus these hashing to the checkpoint's root.
   The result also lists the positions erased since, which the reader drops from its copy.
 - **One record** (`checkBundle`): checkpoint, entry and inclusion proof. This is what an index hands out, so a search
   result or a member of a count verifies without fetching the author's log.
@@ -244,40 +245,51 @@ The direct plane is where the protocol and the sandbox meet. The plan:
 
 ## Roadmap: trust, protection, economy, governance
 
-Not built. These are the layers the protocol is shaped to carry, each made of records in logs, so anyone can recompute
-them and nothing needs a global consensus:
+Not built. These are the layers the protocol is shaped to carry, each made of records in logs. Trust, protection and
+rankings are recomputed by anyone from public records, each index by its own published method. Money and law are
+different: a balance or a tally that two readers compute differently is worthless, so FairShares, personhood and
+governance live on one agreed **consensus tier**, specified in [network-ledger](../network-ledger) (intentic-ledger/1):
+the same records in the same logs, certified by witnesses and closed once a day, with no blockchain.
 
 ```mermaid
 flowchart BT
-    L1["Logs: signed, ordered, witnessed"] --> L2["Identity verification<br/>attestations by verifiers"]
+    L1["Logs: signed, ordered, witnessed"] --> L2["Personhood<br/>verifier attestations (consensus tier)"]
     L2 --> L3["Allocated trust<br/>TrustAllocation records, per topic"]
     L3 --> L4["Protection<br/>postage priced by trust"]
-    L3 --> L5["FairShares<br/>issued to verified people, decaying"]
-    L5 --> L6["Loudness<br/>public burns rank reach"]
-    L5 --> L7["Governance<br/>Legislation + VoteAction"]
+    L2 --> L5["FairShares<br/>issued to verified people, decaying (consensus tier)"]
+    L5 --> L6["Loudness<br/>burns rank reach (consensus tier)"]
+    L5 --> L7["Governance<br/>Legislation + VoteAction (consensus tier)"]
 ```
 
 | Layer | As records | Doing better than Atlas |
 | --- | --- | --- |
-| Identity verification | a verifier's attestation that a key is a unique person, an organisation or a domain | readers pick their verifiers; the v1 trust levels (key, domain, passkey, issuer) carry over |
+| Personhood | a listed verifier's `PersonhoodAttestation` that a fresh key is one person, unique per namespace and era, with no personal data | the verifier list is law, not each reader's pick; the v1 trust levels (key, domain, passkey, issuer) carry over for everything else |
 | Allocated trust | each identity spreads its weight over others and topics | computed by any index from public records; the ranking method is the index's, and it can be inspected |
 | Protection | postage on what costs someone else: notify, storage, indexing | priced by the sender's trust: proof of work for strangers today, near free for trusted senders |
-| FairShares | `MoneyTransfer` records in the payer's own log | issued only to verified unique people (Atlas pays every key, so a thousand keys earn a thousand times), with decay; double spending is caught by the log itself, below |
-| Loudness | a public burn attached to what it promotes | every promoted item shows who paid and how much; indexes rank by burn and trust, openly |
-| Governance | `Legislation` for rules (issuance, decay, verifiers), `VoteAction` weighted by trust | a community is the indexes and verifiers that follow one rule set; a rule set can be forked |
+| FairShares | issued at every close to verified unique people, decaying; spent by `BurnAction`, and by `MoneyTransfer` once a law turns transfers on | Atlas pays every key and applies transfers with no balance check; here a debit is certified only if the agreed balance covers it, in integer arithmetic |
+| Loudness | a `BurnAction` destroys shares and credits a burn score, which can never be spent, to the work and its registry | every promoted item shows who paid and how much; everyone reads the same burn totals |
+| Governance | `Legislation` for parameters, verifiers and upgrades; `VoteAction`, one verified person one vote | one rule set per ledger, changed only by passing a law; a community that disagrees forks to a new genesis |
 
-**Why the log is enough for a currency.** A payer's transfers are entries in its own log, which has one order. To pay
-twice with the same balance, it must show two different histories. A recipient accepts a payment once a quorum of
-witnesses has co-signed a checkpoint that includes it, and a witness co-signs only a checkpoint that extends the last
-one it saw. Two histories then cannot both be witnessed. Each account is its own chain, as in a block-lattice, with no
-global ledger.
+**Why a currency needs the consensus tier.** An author's log has one order, but a log alone cannot stop its author
+from showing two readers two histories, and a balance needs every incoming credit, from every log. So consensus-tier
+entries are certified: witnesses worth more than two thirds of the epoch's weight each sign that the entry is the next
+one in its account's chain and that the agreed balance covers it, and no honest witness signs two entries at one
+height. Two quorums share an honest witness, so two conflicting entries are never both certified (FastPay, Zef and
+Linera do the same). Once a day the witnesses close the epoch: they agree, by a round of Tendermint, on one state root
+holding every balance, burn score, tally and witness weight, which any light client checks against their signatures.
+The [network-ledger README](../network-ledger/README.md) is the spec.
+
+**Consensus-tier records are never sealed or erased.** A record whose `additionalType` is `intentic-ledger/1` is a
+ledger entry: `sealRecord` refuses to seal one, `openSealed` refuses one found sealed, and `checkRange` and
+`checkErasures` refuse an entry whose `erases` names one ([log-verify.ts](src/log-verify.ts)). A `del` of its key
+hides it from the social tier and undoes nothing on the ledger. Its profiles allow no free text, so nothing personal
+lands where it cannot be erased.
 
 **Still open:**
 - **People without a sandbox:** a key set of their own, or an identity a host serves for them, as a PDS hosts an
   ATProto account.
-- **Witness quorums:** who counts as a witness for payments, and how many.
-- **Who is verified:** issuance needs a shared view of verified people, which is a governance decision (`Legislation`)
-  about which verifiers count.
+- **Personhood keys without a sandbox:** a personhood key is held by the person's own client, never by a sandbox
+  (network-ledger, Personhood); which clients hold one is open.
 - **Moving identity and envelopes** into this package (above).
 
 ## Key files

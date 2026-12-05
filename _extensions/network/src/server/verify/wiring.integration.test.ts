@@ -82,6 +82,8 @@ const world = ({ http = ``, notes = [], profiles = [], routes = new Map(), txt =
         store,
         poller,
         publisher: createPublisher({ logs: new LogStore(store.db), identity: testIdentity(), fileApproval: async () => undefined, cosignMode: async () => `offered`, authorName: async () => `A`, now: () => NOW }),
+        // These suites read; the v2 log they would publish to is node/'s suites' to cover.
+        node: { publish: async () => ({ kind: `unchanged`, reason: `not here` }), retract: async () => ({ kind: `unchanged`, reason: `not here` }), overview: async () => ({ size: 0, published: [], waiting: [] }) },
         peers: { views: () => [], release: () => undefined, discover: async () => [] },
         settings,
         startCurator: async () => `network-curate-x`,

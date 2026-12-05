@@ -14,7 +14,7 @@ import { host } from "./host";
 import { useNetwork } from "./useNetwork";
 import type { Source } from "./wire";
 
-const { snapshot, refresh, add, remove, toggle, starter, publish, withdraw, release, discover } = useNetwork();
+const { snapshot, refresh, add, remove, toggle, starter, publish, withdraw, retract, release, discover } = useNetwork();
 type Tab = `sources` | `peers` | `published` | `curation`;
 const TABS: readonly Tab[] = [`sources`, `peers`, `published`, `curation`];
 // The tab lives in the address (`?section=`, as the Settings page's own sections do), so the Feed's warning and any
@@ -32,7 +32,7 @@ const tabs = computed(() => [
 
 const data = computed(() => snapshot.data.value);
 const busy = computed(() => add.isPending.value || remove.isPending.value || toggle.isPending.value || refresh.isPending.value || starter.isPending.value);
-const pressError = computed(() => [add, remove, toggle, refresh, starter, publish, withdraw, release, discover].map((press) => press.error.value).find((error) => error !== null));
+const pressError = computed(() => [add, remove, toggle, refresh, starter, publish, withdraw, retract, release, discover].map((press) => press.error.value).find((error) => error !== null));
 const notices = computed<readonly (NoticeModel | undefined)[]>(() => [
     snapshot.error.value === null ? undefined : { tone: `danger`, title: t(`view.couldNotRead`), detail: messageOr(snapshot.error.value, ``) },
     pressError.value === undefined ? undefined : { tone: `danger`, title: t(`view.pressFailed`), detail: messageOr(pressError.value, ``) },
@@ -70,7 +70,7 @@ const onAdd = (kind: Source[`kind`], address: string, label: string): void => ad
                 :busy="busy || release.isPending.value"
                 :hits="discover.data.value"
                 :searching="discover.isPending.value"
-                @follow="(address: string) => add.mutate({ kind: `intentic`, address, label: `` })"
+                @follow="(address: string, kind: `intentic` | `intentic2`) => add.mutate({ kind, address, label: `` })"
                 @release="(sourceId: string) => release.mutate(sourceId)"
                 @search="(type: string, keyword: string) => discover.mutate({ type, keyword })"
             />
@@ -78,8 +78,9 @@ const onAdd = (kind: Source[`kind`], address: string, label: string): void => ad
                 v-else-if="tab === `published`"
                 :publishing="data.publishing"
                 :can-write="data.canWrite"
-                :busy="publish.isPending.value || withdraw.isPending.value"
+                :busy="publish.isPending.value || withdraw.isPending.value || retract.isPending.value"
                 @publish="(type, headline, text, keywords) => publish.mutate({ type, headline: headline || undefined, text, keywords: [...keywords] })"
+                @retract="(seq: number) => retract.mutate(seq)"
                 @withdraw="(seq: number) => withdraw.mutate(seq)"
             />
             <CurationTab v-else :settings="data.settings" :can-write="data.canWrite" @saved="snapshot.refetch()" />

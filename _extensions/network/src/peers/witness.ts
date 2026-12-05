@@ -1,9 +1,11 @@
 import type { IdentityReach } from "@intentic/extension-api";
 import { S2sSignatureSchema } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
-import { CheckpointSchema } from "../log/checkpoint.js";
-import { fromBase64, toBase64, verifyConsistency } from "@intentic/network-protocol";
+import { type CheckpointFacts, CheckpointSchema } from "../log/checkpoint.js";
+import { checkCheckpoint, fromBase64, toBase64, verifyConsistency } from "@intentic/network-protocol";
+import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { verifyCheckpoint } from "../log/verify.js";
+import { verifierFor } from "../node/authors.js";
 import { DOOR_PREFIX, type PeerNet } from "./net.js";
 import type { PeerStore } from "./peer-store.js";
 
@@ -12,7 +14,10 @@ import type { PeerStore } from "./peer-store.js";
    address and verifies the checkpoint against the identity it finds there, and when it has cosigned that log before, it
    reads a consistency proof from the log's own door and cosigns only a checkpoint that extends the last one it cosigned.
    So a log that shows two readers two different histories cannot get both cosigned by the same witness, and a reader
-   who gathers cosignatures from witnesses it trusts knows it was shown the history they saw. */
+   who gathers cosignatures from witnesses it trusts knows it was shown the history they saw. A checkpoint of either
+   protocol is cosigned: one naming `<address>/intentic.network` is a v1 log's, one naming `<address>/intentic.network/2`
+   an intentic-network/2 log's (signed under the same key and purpose, and checked the protocol's way), and each log's
+   consistency proof is read from its own door. The two are kept apart by their origin. */
 
 export const WITNESS_PURPOSE = `witness.cosign`;
 // How many logs one witness keeps state for, so a flood of addresses costs bounded disk.
@@ -35,8 +40,19 @@ export interface WitnessDeps {
 type Outcome = { readonly ok: true; readonly answer: WitnessAnswer } | { readonly ok: false; readonly status: 400 | 404 | 409 | 502; readonly error: string };
 const refuse = (status: 400 | 404 | 409 | 502, error: string): Outcome => ({ ok: false, status, error });
 
+// The checkpoint's facts and where that log serves its consistency proofs: a v1 log's, else an intentic-network/2 one's.
+type Head = { readonly ok: true; readonly facts: CheckpointFacts; readonly consistency: string } | { readonly ok: false; readonly reason: string };
+const headOf = async (document: SandboxIdentity, checkpoint: z.infer<typeof CheckpointSchema>): Promise<Head> => {
+    const v1 = verifyCheckpoint(document, checkpoint);
+    if (v1.ok) {
+        return { ok: true, facts: v1.value, consistency: `${DOOR_PREFIX}/log/proof/consistency` };
+    }
+    const v2 = await checkCheckpoint([document.host, ...document.domains], checkpoint, verifierFor(document));
+    return v2.ok ? { ok: true, facts: v2.value, consistency: `${DOOR_PREFIX}/v2/log/proof/consistency` } : { ok: false, reason: v1.reason };
+};
+
 // Whether the checkpoint extends what this witness cosigned for the log before, reading the proof from the log itself.
-const extendsLast = async (deps: WitnessDeps, host: string, last: { readonly size: number; readonly root: string }, size: number, root: Uint8Array): Promise<string | undefined> => {
+const extendsLast = async (deps: WitnessDeps, host: string, door: string, last: { readonly size: number; readonly root: string }, size: number, root: Uint8Array): Promise<string | undefined> => {
     if (size < last.size) {
         return `this log is smaller than the ${last.size} entries this witness cosigned before`;
     }
@@ -47,7 +63,7 @@ const extendsLast = async (deps: WitnessDeps, host: string, last: { readonly siz
     if (size === last.size) {
         return Buffer.from(lastRoot).equals(Buffer.from(root)) ? undefined : `this log shows another root at a size this witness cosigned`;
     }
-    const answer = await deps.net.get(host, `${DOOR_PREFIX}/log/proof/consistency?from=${last.size}&to=${size}`, AbortSignal.timeout(15_000));
+    const answer = await deps.net.get(host, `${door}?from=${last.size}&to=${size}`, AbortSignal.timeout(15_000));
     const proof = z.object({ proof: z.array(z.string()) }).safeParse(answer.body);
     const hashes = proof.success ? proof.data.proof.map((hash) => fromBase64(hash)) : [];
     const readable = proof.success && hashes.every((hash) => hash !== undefined);
@@ -62,16 +78,16 @@ export const cosignFor = async (deps: WitnessDeps, request: z.infer<typeof Witne
     if (!resolved.ok) {
         return refuse(502, resolved.message);
     }
-    const head = verifyCheckpoint(resolved.document, request.checkpoint);
+    const head = await headOf(resolved.document, request.checkpoint);
     if (!head.ok) {
         return refuse(400, head.reason);
     }
-    const { origin, size, root } = head.value;
+    const { origin, size, root } = head.facts;
     const last = deps.peers.witnessState(origin);
     if (last === undefined && deps.peers.witnessCount() >= WITNESS_LOGS_MAX) {
         return refuse(409, `this witness follows as many logs as it keeps`);
     }
-    const problem = last === undefined ? undefined : await extendsLast(deps, resolved.host, last, size, root);
+    const problem = last === undefined ? undefined : await extendsLast(deps, resolved.host, head.consistency, last, size, root);
     if (problem !== undefined) {
         return refuse(409, problem);
     }

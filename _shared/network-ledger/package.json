@@ -1,0 +1,56 @@
+{
+    "name": "@intentic/network-ledger",
+    "version": "0.0.0",
+    "description": "intentic-ledger/1: the intentic-network's consensus tier, accounts certified by witness quorums and closed once an epoch, as wire shapes, record profiles and the rules a node runs",
+    "license": "MIT",
+    "type": "module",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/intentic/intentic.git",
+        "directory": "_shared/network-ledger"
+    },
+    "files": [
+        "dist",
+        "src",
+        "vectors"
+    ],
+    "publishConfig": {
+        "access": "public",
+        "registry": "https://registry.npmjs.org/"
+    },
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": {
+                "@intentic/src": "./src/index.ts",
+                "default": "./dist/index.js"
+            },
+            "require": {
+                "@intentic/src": "./src/index.ts",
+                "default": "./dist/index.js"
+            }
+        }
+    },
+    "scripts": {
+        "bench": "bun --conditions=@intentic/src bench/certificates.ts",
+        "build": "tsc",
+        "typecheck": "bun check -p tsconfig.test.json",
+        "vectors": "bun --conditions=@intentic/src scripts/vectors.ts",
+        "watch": "tsc --build --watch",
+        "test": "suites",
+        "test:watch": "suites --watch"
+    },
+    "dependencies": {
+        "@intentic/network-protocol": "workspace:*",
+        "@noble/hashes": "catalog:",
+        "zod": "catalog:"
+    },
+    "devDependencies": {
+        "@intentic/sandbox-contract": "workspace:*",
+        "@intentic/testing": "workspace:*",
+        "@intentic/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
+        "@types/node": "catalog:",
+        "typescript": "catalog:"
+    }
+}

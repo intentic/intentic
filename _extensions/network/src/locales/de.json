@@ -146,7 +146,8 @@
             "bluesky": "Bluesky",
             "nostr": "Nostr",
             "atlas": "Atlas",
-            "intentic": "Sandbox"
+            "intentic": "Sandbox",
+            "intentic2": "Sandbox (v2)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -239,7 +240,14 @@
         "withdrawNote": "#{seq} zurückgezogen · {when}",
         "cosigned": "mit Passkey freigegeben",
         "withdraw": "Zurückziehen",
-        "empty": "Noch nichts veröffentlicht. Alles hier ist mit dem Schlüssel dieser Sandbox signiert und für alle lesbar."
+        "empty": "Noch nichts veröffentlicht. Alles hier ist mit dem Schlüssel dieser Sandbox signiert und für alle lesbar.",
+        "blogPost": "Blogbeitrag",
+        "publicLog": "öffentliches Log",
+        "removedNote": "{key} zurückgenommen · {when}",
+        "replaced": "inzwischen ersetzt",
+        "earlier": "Früheres Log ({count}) | Früheres Log ({count})",
+        "earlierTitle": "Das intentic-network/1-Log",
+        "earlierNote": "Was diese Sandbox veröffentlicht hat, bevor sie zu intentic-network/2 wechselte. Es bleibt lesbar und prüfbar, und ein Eintrag lässt sich weiterhin zurückziehen; Neues wird dort nicht mehr geschrieben."
     },
     "peers": {
         "follow": "Einer Sandbox folgen",
@@ -261,7 +269,20 @@
         "held": "angehalten",
         "release": "Wieder vertrauen",
         "evidenceKept": "Beide signierten Checkpoints bleiben als Beweis erhalten.",
-        "empty": "Du folgst noch keiner Sandbox."
+        "empty": "Du folgst noch keiner Sandbox.",
+        "protocolLabel": "Welches Log",
+        "protocol": {
+            "1": "v1-Log (älter)",
+            "2": "v2-Log"
+        },
+        "protocolHint": {
+            "1": "Für eine Sandbox, die nur im älteren Log veröffentlicht hat.",
+            "2": "Ihr v2-Log wird von ihrem eigenen Knoten gelesen, Eintrag für Eintrag gegen den Checkpoint, den sie signiert hat."
+        },
+        "version": {
+            "1": "v1",
+            "2": "v2"
+        }
     },
     "discover": {
         "title": "Über Guides entdecken",

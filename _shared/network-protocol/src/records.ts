@@ -24,6 +24,14 @@ export const RecordSchema = z.looseObject({
 });
 export type NetworkRecord = z.infer<typeof RecordSchema>;
 
+/* THE CONSENSUS TIER (`@intentic/network-ledger`). A record whose `additionalType` is this marker is an entry of an
+   account's chain on the ledger: witnesses certify it and the agreed state applies it, so a log may never take it back.
+   It is never sealed (sealRecord throws, openSealed refuses one) and never erased (checkErasures, checkRange); a `del` of
+   its key hides it from the social tier and undoes nothing on the ledger. */
+export const CONSENSUS_TIER = "intentic-ledger/1";
+export const isConsensusTier = (record: NetworkRecord): boolean => record["additionalType"] === CONSENSUS_TIER;
+
+
 const text = (max: number) => z.string().min(1).max(max);
 const isHttps = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === "https:";
 const HttpsUrl = z.string().max(2048).refine(isHttps, { message: "an https address" });

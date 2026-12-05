@@ -1,5 +1,6 @@
 import type { ExtensionCaller } from "@intentic/extension-api";
 import { AddSourceSchema, type DiscoverHitView, type FeedPage, FeedQuerySchema, type Item, PublishRequestSchema, RefreshSchema, type Snapshot, SourceToggleSchema } from "../wire.js";
+import type { Filed } from "../node/publishing.js";
 import type { NetworkService } from "./service.js";
 
 /* THE VIEW'S DOORS, under /x/<id>: the snapshot, the feed's pages and one item whole are reads anyone who reaches the view
@@ -77,13 +78,18 @@ const pressesOf = (service: NetworkService) =>
             const item = id === undefined ? undefined : await service.verifyItem(id, request.signal);
             return item === undefined ? json({ error: `no item with that id` }, 404) : json(item);
         },
-        // Files the draft in the approvals queue and answers its id: the person approves it there.
+        // Files the draft for the v2 log in the approvals queue and answers its id: the person approves it there.
         "POST publish": async ({ request }) => {
             const input = PublishRequestSchema.safeParse(await bodyOf(request));
             if (!input.success) {
                 return json({ error: input.error.issues[0]?.message ?? `not a publication` }, 400);
             }
-            return json({ approval: (await service.draftPublish(input.data)).id });
+            return filedAnswer(await service.draftPublish(input.data));
+        },
+        // Files the withdrawal of an entry of the v2 log, for a yes.
+        "POST retract/": async ({ id }) => {
+            const seq = Number(id);
+            return Number.isSafeInteger(seq) && seq >= 0 ? filedAnswer(await service.draftRetract(seq)) : json({ error: `name an entry by its number` }, 400);
         },
         "POST peers/release": async ({ id }) => {
             if (id !== undefined) {
@@ -96,6 +102,14 @@ const pressesOf = (service: NetworkService) =>
             return Number.isSafeInteger(seq) && seq >= 0 ? json({ approval: (await service.draftWithdraw(seq)).id }) : json({ error: `name an entry by its number` }, 400);
         },
     }) satisfies Record<string, Handler>;
+
+// What filing a v2 entry came to, as the view hears it: the approval to look for, or why nothing was filed.
+const filedAnswer = (filed: Filed): Response => {
+    if (filed.kind === `filed`) {
+        return json({ approval: filed.id });
+    }
+    return filed.kind === `written` ? json({ approval: `` }) : json({ error: filed.reason }, 409);
+};
 
 // The press's key: its method, its first segment, and its verb when an id sits between (`sources/<id>/enable`).
 const keyOf = (method: string, segments: readonly string[]): string => {

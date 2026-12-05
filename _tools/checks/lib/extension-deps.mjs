@@ -2,7 +2,8 @@
 // `_extensions/**` no-restricted-imports override in .oxlintrc.json, which holds the imports (extension-deps.test.mjs
 // keeps the two in step): the extension SDK, what it declares, the wire contract, @intentic/base, which has no
 // dependencies of its own and which extension-manifest itself stands on, and (2026-12-04) @intentic/network-protocol, the
-// pure intentic-network/2 library the network extension runs a node of and the daemon's contacts will speak.
+// pure intentic-network/2 library the network extension runs a node of and the daemon's contacts will speak, and
+// (2026-12-05) @intentic/network-ledger, its consensus tier, pure as well, which the same node runs as a witness.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { wireOf } from "../../../_shared/extension-ui/check/extension.mjs";
@@ -14,6 +15,7 @@ export const SHIPPED = [
     "@intentic/extension-api",
     "@intentic/extension-manifest",
     "@intentic/extension-ui",
+    "@intentic/network-ledger",
     "@intentic/network-protocol",
     "@intentic/sandbox-contract",
 ];

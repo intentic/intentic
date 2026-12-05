@@ -3,7 +3,7 @@ import { toBase64, toHex, utf8 } from "./bytes.js";
 import { type Checkpoint, type CheckpointSigner, type CheckpointVerifier, checkCheckpoint, originOf, parseCheckpointBody, signCheckpoint } from "./log-checkpoint.js";
 import { type Entry, entryDigest, entryLeaf, type ServedEntry } from "./log-entry.js";
 import { currentRecords } from "./log-state.js";
-import { type Bundle, checkAppend, checkBundle, checkRange } from "./log-verify.js";
+import { type Bundle, checkAppend, checkBundle, checkErasures, checkRange } from "./log-verify.js";
 import { consistencyProof, type Hash, inclusionProof, rootOf } from "./merkle.js";
 import { targetRkey } from "./record-key.js";
 
@@ -63,6 +63,19 @@ describe("a log range", () => {
         const facts = parseCheckpointBody((await checkpointOf(leaves)).body);
         const served: ServedEntry[] = [{ seq: 0, entry: entries[0] ?? post(0, "") }, { seq: 1, erased: true, leaf: toHex(leaves[1] ?? new Uint8Array()) }];
         expect(facts === undefined ? undefined : checkRange(facts, [], served)).toEqual({ ok: false, reason: "entry 1 is served erased, but no later entry erased it" });
+    });
+
+    it("refuses an erasure of a consensus-tier entry, seen in the range or held from before", async () => {
+        const burn: Entry = { v: 2, seq: 1, at: AT, op: "put", key: "BurnAction/3l2a", record: record("BurnAction", { additionalType: "intentic-ledger/1" }) };
+        const entries: readonly Entry[] = [ENTRIES[0] ?? burn, burn, { ...post(2, "oops"), erases: [1] }];
+        const leaves = entries.map((entry) => entryLeaf(entry));
+        const facts = parseCheckpointBody((await checkpointOf(leaves)).body);
+        const unerased: ServedEntry[] = entries.map((entry, seq) => ({ seq, entry }));
+        const refusal = { ok: false, reason: "entry 2 erases entry 1, which is on the consensus tier" };
+        expect(facts === undefined ? undefined : checkRange(facts, [], unerased)).toEqual(refusal);
+        const { served } = buildLog(entries);
+        expect(facts === undefined ? undefined : checkRange(facts, leaves.slice(0, 2), served.slice(2), (seq) => entries[seq])).toEqual(refusal);
+        expect(checkErasures({ ...post(2, "fine"), erases: [0] }, (seq) => entries[seq]).ok).toBe(true);
     });
 
     it("refuses an entry changed after the checkpoint", async () => {

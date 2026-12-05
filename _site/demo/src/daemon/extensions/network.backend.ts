@@ -3,10 +3,11 @@ import { json } from "../../transport";
 import { FEED_IDS, type FeedEnvelope, feedEnvelopes, verifiedAgain } from "./network.feed";
 
 // The Network extension's backend namespace (its src/server/routes.ts): acme-shop reads Bluesky, Lobsters, a few feeds,
-// an Atlas registry, a Nostr key and two other sandboxes' signed logs, one of which was caught rewriting its history, and
-// has published two posts of its own, one approved with a passkey. The feed's envelopes, one of every state a card can be
-// in, are network.feed.ts's. Adding a source, refreshing, paging the feed, opening an envelope, checking one again or
-// publishing answers as the backend would.
+// an Atlas registry, a Nostr key, two other sandboxes' intentic-network/1 logs, one of which was caught rewriting its
+// history, and a cooperative's intentic-network/2 log, and has published to its own v2 log (an article it edited, a
+// post approved with a passkey, a post it withdrew), after one post to its older v1 log. The feed's envelopes, one of
+// every state a card can be in, are network.feed.ts's. Adding a source, refreshing, paging the feed, opening an envelope,
+// checking one again, publishing or withdrawing answers as the backend would.
 const NETWORK = `/x/intentic.network`;
 
 const MINUTE = 60_000;
@@ -40,11 +41,13 @@ let sources = [
     source(`s-nostr`, `nostr`, `7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e`, `fiatjaf`, 12 * MINUTE),
     source(`s-mirror`, `intentic`, `sandbox-k3v9.sbx.example`, `Grid watch`, 40 * MINUTE),
     source(`s-blog`, `rss`, `https://old-blog.example/rss`, `Old blog`, 2 * HOUR, `Source returned HTTP 404`),
+    source(`s-coop`, `intentic2`, `coop.energy.example`, `Energy cooperative`, 7 * MINUTE),
 ];
 
 const peers = () => [
     {
         sourceId: `s-lab`,
+        protocol: 1,
         address: `lab.acme-research.example`,
         name: `Acme Research lab`,
         fingerprint: `isk1:3k2vqz7m5n4c8d6f2h9j3k5l7m9n2p4q6r8s2t4v6w8x2y4z6a8b`,
@@ -63,6 +66,7 @@ const peers = () => [
     },
     {
         sourceId: `s-mirror`,
+        protocol: 1,
         address: `sandbox-k3v9.sbx.example`,
         name: `Grid watch`,
         fingerprint: `isk1:7a2b4c6d8e2f4g6h8j2k4l6m8n2p4q6r8s2t4v6w8x2y4z6a8b2c4d`,
@@ -79,19 +83,54 @@ const peers = () => [
         hasEvidence: true,
         syncedAt: now() - 40 * MINUTE,
     },
+    {
+        sourceId: `s-coop`,
+        protocol: 2,
+        address: `coop.energy.example`,
+        name: `Energy cooperative`,
+        fingerprint: `isk2:5c7e9g2j4l6n8q2s4u6w8y2a4c6e8g2j4l6n8q2s4u6w8y2a4c6e`,
+        state: `ok`,
+        problem: null,
+        domainVerified: true,
+        passkeyShare: 0.5,
+        vouches: [],
+        level: 2,
+        declared: 18,
+        verified: 18,
+        witnessed: 1,
+        witnesses: 2,
+        hasEvidence: false,
+        syncedAt: now() - 7 * MINUTE,
+    },
 ];
 
 let waiting: { id: string; kind: string; headline: string; createdAt: number; cosign: string }[] = [];
 
+// The v2 log as the Published tab lists it (its catalog entries, seq 1 and 3, left out): the article edited once, a post
+// approved with a passkey, and a post withdrawn (its words erased, the del that took it back after it).
+const published = [
+    { seq: 6, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `del`, headline: null, at: iso(2 * HOUR), erased: false, current: false, cosigned: false },
+    { seq: 5, key: `SocialMediaPosting/3mc2r8wq5n2c`, type: `SocialMediaPosting`, op: `put`, headline: null, at: iso(5 * HOUR), erased: true, current: false, cosigned: false },
+    { seq: 4, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its supplier audits`, at: iso(20 * HOUR), erased: false, current: true, cosigned: false },
+    { seq: 2, key: `SocialMediaPosting/3mbx7q2kz4a2c`, type: `SocialMediaPosting`, op: `put`, headline: `Our storage spec is open: read it and tell us what breaks`, at: iso(26 * HOUR), erased: false, current: true, cosigned: true },
+    { seq: 0, key: `Article/3mbq2v7hd5e2c`, type: `Article`, op: `put`, headline: `Why acme-shop publishes its audits`, at: iso(9 * 24 * HOUR), erased: false, current: false, cosigned: false },
+];
+const earlier = [{ seq: 0, type: `SocialMediaPosting`, headline: `acme-shop is on the Network`, publishedAt: iso(20 * 24 * HOUR), tombstoneOf: null, withdrawn: false, cosigned: false }];
+
 const publishing = () => ({
-    size: 2,
-    catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/catalog`,
-    published: [
-        { seq: 1, type: `SocialMediaPosting`, headline: `Our storage spec is open: read it and tell us what breaks`, publishedAt: iso(26 * HOUR), tombstoneOf: null, withdrawn: false, cosigned: true },
-        { seq: 0, type: `Article`, headline: `Why acme-shop publishes its supplier audits`, publishedAt: iso(9 * 24 * HOUR), tombstoneOf: null, withdrawn: false, cosigned: false },
-    ],
+    size: published.length,
+    logUrl: `https://acme-shop.sbx.example/door/intentic.network/v2/log/checkpoint`,
+    published,
     waiting,
+    earlier: { size: earlier.length, catalogUrl: `https://acme-shop.sbx.example/door/intentic.network/catalog`, published: earlier },
 });
+
+// Withdrawing an entry, of the v2 log (`retract`) or the v1 one (`withdraw`): filed for a yes, as the backend files it.
+const withdrawal = (headline: string) => () => {
+    const id = `network-demo-${waiting.length + 1}`;
+    waiting = [...waiting, { id, kind: `withdraw`, headline, createdAt: now(), cosign: `offered` }];
+    return json({ approval: id });
+};
 
 const settings = {
     curationRules: `Prefer measurements and primary sources about energy storage and grid markets. Drop opinion without data.`,
@@ -231,6 +270,11 @@ export const networkBackend = {
         waiting = [...waiting, { id, kind: `publish`, headline: body.headline || (body.text ?? ``).slice(0, 160), createdAt: now(), cosign: `offered` }];
         return json({ approval: id });
     },
+    // The demo routes by exact path, so each entry that can be withdrawn is a route of its own.
+    ...Object.fromEntries([
+        ...published.filter((row) => row.current).map((row) => [`POST ${NETWORK}/retract/${row.seq}`, withdrawal(row.headline ?? row.key)]),
+        ...earlier.map((row) => [`POST ${NETWORK}/withdraw/${row.seq}`, withdrawal(row.headline)]),
+    ]),
     [`GET ${NETWORK}/discover`]: () =>
         json({ hits: [{ address: `heat.coop.example`, name: `Heat cooperative`, types: [`Article`], keywords: [`energy`, `heat pumps`], languages: [`pl`], via: `guide.coop.example` }] }),
 } satisfies Readonly<Record<string, (context: RawContext) => Response | Promise<Response>>>;

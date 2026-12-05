@@ -1,0 +1,18 @@
+{
+    "compilerOptions": {
+        "types": [],
+        "outDir": "./dist",
+        "rootDir": "./src",
+        "tsBuildInfoFile": "./.cache/tsbuildinfo",
+        "skipLibCheck": true
+    },
+    "include": [
+        "./src/**/*"
+    ],
+    "exclude": [
+        "./src/**/*.test.ts",
+        "./src/simulation/**"
+    ],
+    "references": [{ "path": "../network-protocol" }],
+    "extends": "@intentic/tsconfig/tsconfig.base.json"
+}

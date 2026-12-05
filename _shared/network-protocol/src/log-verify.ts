@@ -2,7 +2,7 @@ import { fromBase64, fromHex, sameBytes } from "./bytes.js";
 import { type Checkpoint, type CheckpointFacts, type CheckpointVerifier, checkCheckpoint } from "./log-checkpoint.js";
 import { type Entry, entryLeaf, type ServedEntry } from "./log-entry.js";
 import { type Hash, rootOf, verifyConsistency, verifyInclusion } from "./merkle.js";
-import { checkRecord } from "./records.js";
+import { checkRecord, isConsensusTier } from "./records.js";
 import { checkSealedKey } from "./sealed.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
@@ -43,6 +43,20 @@ export const checkServedEntry = (served: ServedEntry): Verdict<CheckedEntry> => 
     return pass({ seq: served.seq, leaf: entryLeaf(entry), entry });
 };
 
+// Whether an entry is a put of a consensus-tier record (records.ts CONSENSUS_TIER).
+export const isConsensusTierEntry = (entry: Entry): boolean => entry.op === "put" && entry.record !== undefined && isConsensusTier(entry.record);
+
+// Whether `entry` may erase what it names, given the earlier entries the checker holds by position: never a
+// consensus-tier one. A host checks this before it appends; a witness, which holds every consensus-tier entry it
+// certified, checks it on every range it reads.
+export const checkErasures = (entry: Entry, held: (seq: number) => Entry | undefined): Verdict<Entry> => {
+    const named = (entry.erases ?? []).find((seq) => {
+        const earlier = held(seq);
+        return earlier !== undefined && isConsensusTierEntry(earlier);
+    });
+    return named === undefined ? pass(entry) : fail(`entry ${entry.seq} erases entry ${named}, which is on the consensus tier`);
+};
+
 export interface RangeCheck {
     readonly entries: readonly CheckedEntry[];
     // Every leaf from 0 to the checkpoint's size: what the reader holds for the next range.
@@ -51,8 +65,14 @@ export interface RangeCheck {
     readonly erased: readonly number[];
 }
 
-// The entries from `known.length` up to the checkpoint's size, given the leaves the reader already verified.
-export const checkRange = (facts: CheckpointFacts, known: readonly Hash[], served: readonly ServedEntry[]): Verdict<RangeCheck> => {
+// The entries from `known.length` up to the checkpoint's size, given the leaves the reader already verified, and any
+// earlier entries it kept (`held`, by position), so an erasure of a consensus-tier entry it kept is refused too.
+export const checkRange = (
+    facts: CheckpointFacts,
+    known: readonly Hash[],
+    served: readonly ServedEntry[],
+    held: (seq: number) => Entry | undefined = () => undefined,
+): Verdict<RangeCheck> => {
     if (known.length + served.length !== facts.size || served.some((entry, at) => entry.seq !== known.length + at)) {
         return fail(`the log served entries ${known.length} to ${known.length + served.length - 1} in order for a checkpoint of ${facts.size}`);
     }
@@ -63,6 +83,13 @@ export const checkRange = (facts: CheckpointFacts, known: readonly Hash[], serve
             return checked;
         }
         entries.push(checked.value);
+    }
+    const inRange = (seq: number): Entry | undefined => (seq >= known.length ? entries[seq - known.length]?.entry : held(seq));
+    for (const checked of entries) {
+        const erasures = checked.entry === undefined ? pass(undefined) : checkErasures(checked.entry, inRange);
+        if (!erasures.ok) {
+            return erasures;
+        }
     }
     const erased = [...new Set(entries.flatMap((checked) => checked.entry?.erases ?? []))].toSorted((a, b) => a - b);
     const unexplained = entries.find((checked) => checked.entry === undefined && !erased.includes(checked.seq));

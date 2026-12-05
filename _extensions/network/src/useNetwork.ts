@@ -42,7 +42,9 @@ export const useNetwork = () => {
     // A publication or a withdrawal goes to Approvals; the snapshot shows it waiting there.
     const afterFiling = (): Promise<void> => client.invalidateQueries({ queryKey: snapshotKey() });
     const publish = useMutation({ mutationFn: (input: z.input<typeof PublishRequestSchema>) => send<{ approval: string }>(routes.publish, `POST`, input), onSuccess: afterFiling });
+    // Taking back an entry of the v1 log (`withdraw`), or of the v2 log (`retract`).
     const withdraw = useMutation({ mutationFn: (seq: number) => send<{ approval: string }>(`${routes.withdraw}/${seq}`, `POST`), onSuccess: afterFiling });
+    const retract = useMutation({ mutationFn: (seq: number) => send<{ approval: string }>(`${routes.retract}/${seq}`, `POST`), onSuccess: afterFiling });
     const release = useMutation({ mutationFn: (sourceId: string) => send<Snapshot>(`${routes.peers}/${encodeURIComponent(sourceId)}/release`, `POST`), onSuccess: settle });
     // A search over the guides this sandbox trusts, made on a press: each answer's catalog is verified by the backend.
     const discover = useMutation({
@@ -57,5 +59,5 @@ export const useNetwork = () => {
             return (await host().backend.json<{ hits: DiscoverHitView[] }>(`${routes.discover}?${params}`)).hits;
         },
     });
-    return { snapshot, refresh, add, remove, toggle, curate, starter, publish, withdraw, release, discover };
+    return { snapshot, refresh, add, remove, toggle, curate, starter, publish, withdraw, retract, release, discover };
 };

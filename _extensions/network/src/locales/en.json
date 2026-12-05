@@ -146,7 +146,8 @@
             "bluesky": "Bluesky",
             "nostr": "Nostr",
             "atlas": "Atlas",
-            "intentic": "Sandbox"
+            "intentic": "Sandbox",
+            "intentic2": "Sandbox (v2)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -239,7 +240,14 @@
         "withdrawNote": "withdrew #{seq} · {when}",
         "cosigned": "approved with a passkey",
         "withdraw": "Withdraw",
-        "empty": "Nothing published yet. Everything here is signed with this sandbox's key and readable by anyone."
+        "empty": "Nothing published yet. Everything here is signed with this sandbox's key and readable by anyone.",
+        "blogPost": "Blog post",
+        "publicLog": "public log",
+        "removedNote": "took back {key} · {when}",
+        "replaced": "replaced since",
+        "earlier": "Earlier log ({count}) | Earlier log ({count})",
+        "earlierTitle": "The intentic-network/1 log",
+        "earlierNote": "What this sandbox published before it moved to intentic-network/2. It stays readable and verifiable, and an entry can still be withdrawn; nothing new is written to it."
     },
     "peers": {
         "follow": "Follow a sandbox",
@@ -261,7 +269,20 @@
         "held": "held",
         "release": "Trust again",
         "evidenceKept": "Both signed checkpoints are kept as evidence.",
-        "empty": "Not following any sandbox yet."
+        "empty": "Not following any sandbox yet.",
+        "protocolLabel": "Which log",
+        "protocol": {
+            "2": "v2 log",
+            "1": "v1 log (older)"
+        },
+        "protocolHint": {
+            "2": "Its v2 log is read from its own node, entry by entry against the checkpoint it signed.",
+            "1": "For a sandbox that has only published to the older log."
+        },
+        "version": {
+            "1": "v1",
+            "2": "v2"
+        }
     },
     "discover": {
         "title": "Discover through guides",

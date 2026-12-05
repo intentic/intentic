@@ -1,12 +1,15 @@
 import { randomInt } from "node:crypto";
 import {
+    checkRecord,
     type EntryChoice,
     formatRef,
     type NetworkRecord,
     parseRef,
     type Ref,
     recordKey,
+    RefFieldSchema,
     refField,
+    refOf,
     SCHEMA_ORG,
     SELF,
     targetRkey,
@@ -92,6 +95,77 @@ export const postChoice = (text: string, now: number): EntryChoice => ({
     key: recordKey(`SocialMediaPosting`, timeRkey(now, randomInt(1024))),
     record: { "@context": SCHEMA_ORG, "@type": `SocialMediaPosting`, text, datePublished: new Date(now).toISOString() },
 });
+
+// What a post, an article or a blog post is written from: the composer's fields, or `network_publish`'s.
+export interface Publication {
+    readonly type: `SocialMediaPosting` | `Article` | `BlogPosting`;
+    readonly text: string;
+    readonly headline?: string | undefined;
+    readonly url?: string | undefined;
+    readonly inLanguage?: string | undefined;
+    readonly keywords?: readonly string[] | undefined;
+}
+
+// A record's opening line, cut to `max`: what a list names it by when it has no headline.
+const openingOf = (text: string, max: number): string => {
+    const line = text.trim().split(`\n`, 1)[0]?.trim() ?? ``;
+    return line.length <= max ? line : `${line.slice(0, max - 1)}…`;
+};
+
+// A publication as it is assembled: each optional field set only when it has a value (canonical JSON refuses undefined).
+type PublicationDraft = {
+    readonly "@context": typeof SCHEMA_ORG;
+    readonly "@type": Publication[`type`];
+    readonly datePublished: string;
+    text?: string;
+    headline?: string;
+    articleBody?: string;
+    url?: string;
+    keywords?: string[];
+    inLanguage?: string;
+};
+
+const isHttps = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === `https:`;
+
+// A publication as a record of its profile, at a time id: a post keeps its words as `text`, an article or a blog post
+// takes a headline (its first line when none was given) and its words as `articleBody`. A record its profile refuses is
+// refused here, before anyone is asked to approve it.
+export const publicationChoice = (input: Publication, now: number): EntryChoice => {
+    const record: PublicationDraft = { "@context": SCHEMA_ORG, "@type": input.type, datePublished: new Date(now).toISOString() };
+    if (input.type === `SocialMediaPosting`) {
+        record.text = input.text;
+    } else {
+        record.headline = input.headline !== undefined && input.headline.trim() !== `` ? input.headline.trim().slice(0, 300) : openingOf(input.text, 160);
+        record.articleBody = input.text;
+        if (input.url !== undefined && isHttps(input.url)) {
+            record.url = input.url;
+        }
+    }
+    const keywords = (input.keywords ?? []).map((word) => word.trim()).filter((word) => word !== `` && word.length <= 64).slice(0, 16);
+    if (keywords.length > 0) {
+        record.keywords = keywords;
+    }
+    if (input.inLanguage !== undefined && input.inLanguage.length >= 2) {
+        record.inLanguage = input.inLanguage;
+    }
+    const key = recordKey(input.type, timeRkey(now, randomInt(1024)));
+    const checked = checkRecord(key, record);
+    if (!checked.ok) {
+        throw new Error(checked.reason);
+    }
+    return { op: `put`, key, record };
+};
+
+// The words a list names a record by: its headline, a post's or a comment's opening, a name, else what an action is of.
+const NamedSchema = z.object({ headline: z.string().min(1) }).or(z.object({ text: z.string().min(1) })).or(z.object({ name: z.string().min(1) }));
+export const headlineOf = (record: NetworkRecord | undefined): string | undefined => {
+    const named = NamedSchema.safeParse(record);
+    if (named.success) {
+        return openingOf(`headline` in named.data ? named.data.headline : `text` in named.data ? named.data.text : named.data.name, 160);
+    }
+    const object = refOf(RefFieldSchema.safeParse(record?.[`object`]).data);
+    return object === undefined ? undefined : formatRef(object);
+};
 
 const words = (text: string): string[] =>
     text

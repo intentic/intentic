@@ -1,8 +1,10 @@
 import type { ExtensionCaller } from "@intentic/extension-api";
 import type { z } from "zod";
-import type { AddSourceSchema, CurateSchema, DiscoverHitView, FeedPage, FeedQuery, Item, PeerView, Search, Settings, Snapshot, Source } from "../wire.js";
+import type { Publication } from "../node/build.js";
+import type { Filed } from "../node/publishing.js";
+import type { AddSourceSchema, CurateSchema, DiscoverHitView, FeedPage, FeedQuery, Item, PeerView, Publishing, Search, Settings, Snapshot, Source } from "../wire.js";
 import type { Poller } from "./poller.js";
-import type { DraftInput, Publisher } from "./publisher.js";
+import { type DraftInput, DraftInputSchema, type Publisher } from "./publisher.js";
 import type { Proof } from "./records.js";
 import { sourceInput } from "./poller.js";
 import { addStarter } from "./starter.js";
@@ -21,10 +23,20 @@ export interface PeerAccess {
     readonly discover: (settings: Settings, query: { readonly type?: string | undefined; readonly keyword?: string | undefined }, signal: AbortSignal) => Promise<DiscoverHitView[]>;
 }
 
+// This sandbox's intentic-network/2 log, as the composer, `network_publish` and the Published tab reach it
+// (node/node-service.ts): every write filed through the node's policy, so a post waits for a person's yes.
+export interface NodeAccess {
+    readonly publish: (input: Publication) => Promise<Filed>;
+    readonly retract: (seq: number) => Promise<Filed>;
+    readonly overview: () => Promise<Omit<Publishing, `earlier`>>;
+}
+
 export interface NetworkServiceDeps {
     readonly store: NetworkStore;
     readonly poller: Poller;
+    // The intentic-network/1 log: read, withdrawn from, and its drafts still waiting carried out; no new posts.
     readonly publisher: Publisher;
+    readonly node: NodeAccess;
     readonly peers: PeerAccess;
     readonly settings: () => Promise<Settings>;
     readonly startCurator: (settings: Settings, caller?: ExtensionCaller) => Promise<string>;
@@ -33,6 +45,13 @@ export interface NetworkServiceDeps {
     // Left out, a press of Verify answers the item as it is stored.
     readonly verify?: VerifyItem | undefined;
 }
+
+// The Published tab's view: the v2 log, what waits for a yes on either log, and the v1 log published to before.
+const publishingOf = async (deps: Pick<NetworkServiceDeps, `publisher` | `node`>): Promise<Publishing> => {
+    const [current, earlier] = await Promise.all([deps.node.overview(), deps.publisher.overview()]);
+    const { waiting, ...v1 } = earlier;
+    return { ...current, waiting: [...current.waiting, ...waiting], earlier: v1 };
+};
 
 export const createService = (deps: NetworkServiceDeps) => {
     const { store, poller } = deps;
@@ -46,7 +65,7 @@ export const createService = (deps: NetworkServiceDeps) => {
                 settings,
                 canWrite,
                 uncurated: store.uncuratedCount(),
-                publishing: await deps.publisher.overview(),
+                publishing: await publishingOf(deps),
                 peers: deps.peers.views(settings),
                 reading: poller.reading(),
             };
@@ -93,8 +112,13 @@ export const createService = (deps: NetworkServiceDeps) => {
             return store.source(source.id) ?? source;
         },
         removeSource: (id: string): void => store.remove(id),
-        // A publication or a withdrawal, filed in the approvals queue: nothing is published until a person approves it.
-        draftPublish: (input: DraftInput) => deps.publisher.draftPublish(input),
+        // A publication to the v2 log, or the withdrawal of an entry of either log, filed in the approvals queue: nothing is
+        // published or taken back until a person approves it.
+        draftPublish: async (input: DraftInput): Promise<Filed> => {
+            const { type, text, headline, url, inLanguage, keywords } = DraftInputSchema.parse(input);
+            return deps.node.publish({ type, text, headline, url, inLanguage, keywords });
+        },
+        draftRetract: (seq: number): Promise<Filed> => deps.node.retract(seq),
         draftWithdraw: (seq: number) => deps.publisher.draftWithdraw(seq),
         enableSource: (id: string, enabled: boolean): void => store.enable(id, enabled),
         curate: (entries: readonly z.infer<typeof CurateSchema>[]): void => store.curate(entries, deps.now()),

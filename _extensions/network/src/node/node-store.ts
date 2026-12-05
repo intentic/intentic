@@ -199,6 +199,34 @@ export class NodeStore {
             .map((row) => z.object({ type: z.string() }).parse(row).type);
     }
 
+    // The positions at a key whose words are still here, oldest first: what withdrawing that record erases (at most the
+    // newest 64, as many as one entry may name).
+    wordsAt(key: string): number[] {
+        return this.db
+            .prepare(`SELECT seq FROM (SELECT seq FROM node_entries WHERE key = ? AND op = 'put' AND entry IS NOT NULL ORDER BY seq DESC LIMIT 64) ORDER BY seq`)
+            .all(key)
+            .map((row) => z.object({ seq: z.number() }).parse(row).seq);
+    }
+
+    // How many entries `newest` can list: the log's size less the catalog entries the node writes by itself.
+    listedCount(): number {
+        return z.object({ count: z.number() }).parse(this.db.prepare(`SELECT COUNT(*) AS count FROM node_entries WHERE type <> 'DataCatalog'`).get()).count;
+    }
+
+    // The newest entries of the own log, the catalog the node keeps by itself left out, each with whether it is still
+    // the record its key holds.
+    newest(limit: number): (OwnRow & { readonly key: string; readonly type: string; readonly op: `put` | `del`; readonly at: string; readonly current: boolean })[] {
+        return this.db
+            .prepare(`SELECT e.seq AS seq, e.leaf AS leaf, e.entry AS entry, e.key AS key, e.type AS type, e.op AS op, e.at AS at,
+                (e.op = 'put' AND e.entry IS NOT NULL AND e.seq = (SELECT MAX(l.seq) FROM node_entries l WHERE l.key = e.key)) AS current
+                FROM node_entries e WHERE e.type <> 'DataCatalog' ORDER BY e.seq DESC LIMIT ?`)
+            .all(limit)
+            .map((raw) => {
+                const row = z.object({ seq: z.number(), leaf: z.string(), entry: z.string().nullable(), key: z.string(), type: z.string(), op: z.enum([`put`, `del`]), at: z.string(), current: z.number() }).parse(raw);
+                return { ...row, entry: entryOf(row.entry), current: row.current === 1 };
+            });
+    }
+
     // One entry appended with the checkpoint that covers it, the payloads it erases gone, and the index of its key brought
     // to what the key holds now.
     appendOwn(address: string, entry: Entry, leaf: string, checkpoint: Checkpoint, signedAt: number, indexing: Indexing): void {
@@ -369,6 +397,14 @@ export class NodeStore {
         const parsed = z.object({ id: z.string(), choice: z.string(), digest: z.string(), cosign: z.enum([`offered`, `required`]), createdAt: z.number(), doneSeq: z.number().nullable() }).parse(row);
         const choice = ChoiceSchema.parse(JSON.parse(parsed.choice));
         return { id: parsed.id, choice, digest: parsed.digest, cosign: parsed.cosign, createdAt: parsed.createdAt, doneSeq: parsed.doneSeq ?? undefined };
+    }
+
+    // The drafts still waiting for a yes, newest first.
+    waiting(): NodeDraft[] {
+        return this.db
+            .prepare(`SELECT id FROM node_drafts WHERE doneSeq IS NULL ORDER BY createdAt DESC, id LIMIT 100`)
+            .all()
+            .flatMap((row) => this.draft(z.object({ id: z.string() }).parse(row).id) ?? []);
     }
 
     markDone(id: string, seq: number): void {

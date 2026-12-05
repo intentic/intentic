@@ -40,6 +40,11 @@ const AUTHOR = "alice.example";
 const note = { "@context": "https://schema.org", "@type": "Message", text: "the draft budget is attached" } as const;
 
 describe("sealed records", () => {
+    it("never seals a consensus-tier record, which the ledger must read", () => {
+        const burn = { "@context": "https://schema.org", "@type": "BurnAction", additionalType: "intentic-ledger/1", amount: { value: 1 } } as const;
+        expect(() => sealRecord({ record: burn, author: AUTHOR, key: "BurnAction/3l2a", recipients: [{ publicKey: person().publicKey }], kem: sealKem })).toThrow("never sealed");
+    });
+
     it("opens for each recipient and no one else", () => {
         const bob = person();
         const carol = person();

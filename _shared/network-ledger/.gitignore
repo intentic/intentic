@@ -1,0 +1,2 @@
+# Apalache writes its logs here when `quint verify` runs from this directory (README, Formal model).
+_apalache-out/

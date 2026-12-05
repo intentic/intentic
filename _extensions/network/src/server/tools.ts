@@ -7,8 +7,8 @@ import { fencedItems, itemLines, OUTSIDE_WARNING } from "./fence.js";
 import type { NetworkService } from "./service.js";
 
 /* THE AGENT'S TOOLS (`contributes.tools`): read the feed, one item whole, and the sources; curate (the curator job's own
-   write); and change the sources, which the owner sees on the Sources tab. Every word that came from the network is
-   returned fenced as outside data (fence.ts). None publishes anything. */
+   write); change the sources, which the owner sees on the Sources tab; and propose a publication, which only a person's
+   yes in Approvals writes. Every word that came from the network is returned fenced as outside data (fence.ts). */
 
 const SearchArgsSchema = SearchSchema.extend({
     query: z.string().max(500).optional().describe(`Words to find in headline, text, author and keywords. Leave out to list the newest.`),
@@ -26,7 +26,7 @@ const SourcesArgsSchema = z.discriminatedUnion(`action`, [
     z.object({ action: z.literal(`list`) }),
     z.object({
         action: z.literal(`add`),
-        kind: SourceKindSchema.describe(`rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL).`),
+        kind: SourceKindSchema.describe(`rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL), intentic (another sandbox's intentic-network/1 log, by its host or domain), intentic2 (an author's intentic-network/2 log, by its host or domain).`),
         address: z.string().min(1).max(4096),
         label: z.string().max(200).optional(),
         schemaType: RecordTypeSchema.optional().describe(`For atlas: the schema.org type to read from the registry.`),
@@ -37,7 +37,7 @@ const SourcesArgsSchema = z.discriminatedUnion(`action`, [
 // SourcesArgsSchema flattened to one object, every field but `action` optional, as the model is shown it.
 const SourcesInputSchema = z.object({
     action: z.enum([`list`, `add`, `remove`, `enable`]).describe(`list the sources; add one (kind, address); remove one (id); enable or disable one (id, enabled).`),
-    kind: SourceKindSchema.optional().describe(`For add: rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL).`),
+    kind: SourceKindSchema.optional().describe(`For add: rss (RSS, Atom or JSON Feed URL), bluesky (handle or DID), nostr (npub or hex key), atlas (registry URL), intentic (another sandbox's intentic-network/1 log, by its host or domain), intentic2 (an author's intentic-network/2 log, by its host or domain).`),
     address: z.string().min(1).max(4096).optional().describe(`For add: the feed URL, handle, key or registry URL.`),
     label: z.string().max(200).optional().describe(`For add: the name to show for it.`),
     schemaType: RecordTypeSchema.optional().describe(`For add with atlas: the schema.org type to read from the registry.`),
@@ -116,12 +116,15 @@ export const toolsOf = (service: NetworkService): readonly ToolDefinition[] => [
     },
     {
         name: `network_publish`,
-        description: `Propose publishing a record to this sandbox's public, signed Network log. It does NOT publish: it files an item in the approvals queue that the owner approves (optionally with a passkey), and only then does the Network extension sign and publish it. Use only when the owner asked for something to be published, with the words they want.`,
+        description: `Propose publishing a post, an article or a blog post to this sandbox's public intentic-network/2 log. It does NOT publish: it files an item in the approvals queue that the owner approves (optionally with a passkey), and only then does the Network extension write it under a checkpoint the sandbox's key signs. Use only when the owner asked for something to be published, with the words they want.`,
         effect: `write`,
         inputSchema: listed(PublishArgsSchema),
         call: async (args) => {
-            const draft = await service.draftPublish(PublishArgsSchema.parse(args));
-            return `Filed for the owner's approval as ${draft.id} (Approvals). Nothing is published until they approve it.`;
+            const filed = await service.draftPublish(PublishArgsSchema.parse(args));
+            if (filed.kind === `filed`) {
+                return `Filed for the owner's approval as ${filed.id} (Approvals). Nothing is published until they approve it.`;
+            }
+            return filed.kind === `written` ? `Written to this sandbox's intentic-network/2 log as entry ${filed.seq}.` : `Nothing filed: ${filed.reason}.`;
         },
     },
     {

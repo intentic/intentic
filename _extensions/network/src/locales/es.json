@@ -146,7 +146,8 @@
             "bluesky": "Bluesky",
             "nostr": "Nostr",
             "atlas": "Atlas",
-            "intentic": "Sandbox"
+            "intentic": "Sandbox",
+            "intentic2": "Sandbox (v2)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -239,7 +240,14 @@
         "withdrawNote": "retiró #{seq} · {when}",
         "cosigned": "aprobado con passkey",
         "withdraw": "Retirar",
-        "empty": "Aún no hay nada publicado. Todo aquí va firmado con la clave de este sandbox y cualquiera puede leerlo."
+        "empty": "Aún no hay nada publicado. Todo aquí va firmado con la clave de este sandbox y cualquiera puede leerlo.",
+        "blogPost": "Entrada de blog",
+        "publicLog": "registro público",
+        "removedNote": "retiró {key} · {when}",
+        "replaced": "reemplazado después",
+        "earlier": "Registro anterior ({count}) | Registro anterior ({count})",
+        "earlierTitle": "El registro intentic-network/1",
+        "earlierNote": "Lo que este sandbox publicó antes de pasar a intentic-network/2. Sigue siendo legible y verificable, y aún se puede retirar una entrada; ya no se escribe nada nuevo en él."
     },
     "peers": {
         "follow": "Seguir un sandbox",
@@ -261,7 +269,20 @@
         "held": "retenido",
         "release": "Confiar de nuevo",
         "evidenceKept": "Ambos checkpoints firmados se guardan como prueba.",
-        "empty": "Aún no sigues ningún sandbox."
+        "empty": "Aún no sigues ningún sandbox.",
+        "protocolLabel": "Qué registro",
+        "protocol": {
+            "1": "registro v1 (anterior)",
+            "2": "registro v2"
+        },
+        "protocolHint": {
+            "1": "Para un sandbox que solo ha publicado en el registro anterior.",
+            "2": "Su registro v2 se lee desde su propio nodo, entrada a entrada, contra el checkpoint que firmó."
+        },
+        "version": {
+            "1": "v1",
+            "2": "v2"
+        }
     },
     "discover": {
         "title": "Descubrir con guías",

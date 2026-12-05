@@ -146,7 +146,8 @@
             "bluesky": "Bluesky",
             "nostr": "Nostr",
             "atlas": "Atlas",
-            "intentic": "Sandbox"
+            "intentic": "Sandbox",
+            "intentic2": "Sandbox (v2)"
         },
         "placeholder": {
             "rss": "https://example.com/feed.xml",
@@ -239,7 +240,14 @@
         "withdrawNote": "a retiré #{seq} · {when}",
         "cosigned": "approuvé avec une passkey",
         "withdraw": "Retirer",
-        "empty": "Rien de publié pour l'instant. Tout ici est signé avec la clé de ce sandbox et lisible par tous."
+        "empty": "Rien de publié pour l'instant. Tout ici est signé avec la clé de ce sandbox et lisible par tous.",
+        "blogPost": "Billet de blog",
+        "publicLog": "journal public",
+        "removedNote": "a retiré {key} · {when}",
+        "replaced": "remplacé depuis",
+        "earlier": "Ancien journal ({count}) | Ancien journal ({count})",
+        "earlierTitle": "Le journal intentic-network/1",
+        "earlierNote": "Ce que ce sandbox a publié avant de passer à intentic-network/2. Il reste lisible et vérifiable, et une entrée peut encore être retirée ; rien de nouveau n’y est écrit."
     },
     "peers": {
         "follow": "Suivre un sandbox",
@@ -261,7 +269,20 @@
         "held": "suspendu",
         "release": "Faire confiance à nouveau",
         "evidenceKept": "Les deux checkpoints signés sont conservés comme preuve.",
-        "empty": "Vous ne suivez encore aucun sandbox."
+        "empty": "Vous ne suivez encore aucun sandbox.",
+        "protocolLabel": "Quel journal",
+        "protocol": {
+            "1": "journal v1 (ancien)",
+            "2": "journal v2"
+        },
+        "protocolHint": {
+            "1": "Pour un sandbox qui n’a publié que dans l’ancien journal.",
+            "2": "Son journal v2 est lu depuis son propre nœud, entrée par entrée, contre le checkpoint qu’il a signé."
+        },
+        "version": {
+            "1": "v1",
+            "2": "v2"
+        }
     },
     "discover": {
         "title": "Découvrir via des guides",

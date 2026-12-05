@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import type { ExtensionServerApi, ServerActivation } from "@intentic/extension-api";
-import type { Item, Source } from "../wire.js";
+import type { Item } from "../wire.js";
 import { createGuardedGet, txtOf } from "../net/public.js";
 import { startCurator } from "./curator.js";
 import { doorOf } from "./door.js";
@@ -8,13 +8,9 @@ import { LogStore } from "./log-store.js";
 import { createPoller, settingsOf } from "./poller.js";
 import { createPublisher } from "./publisher.js";
 import { createNode } from "../node/node.js";
-import { createNodeNet } from "../node/node-net.js";
 import { nodeSettingsOf } from "../node/policy.js";
-import { createPeerNet } from "../peers/net.js";
 import { peerDoorOf } from "../peers/peer-doors.js";
-import { PeerStore } from "../peers/peer-store.js";
-import { discover, peerViewOf } from "../peers/peer-view.js";
-import { syncPeer } from "../peers/sync.js";
+import { createFollowing } from "./following.js";
 import { routesOf } from "./routes.js";
 import { createService } from "./service.js";
 import { seedStarter } from "./starter.js";
@@ -51,18 +47,16 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
     }
     const settings = async () => settingsOf(await api.settings.get());
     const list = (text: string): readonly string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
-    const peers = new PeerStore(store.db);
-    const net = createPeerNet();
-    const peerRead = (source: Source, signal: AbortSignal) => syncPeer({ net, peers, store, witnesses: async () => list((await settings()).witnesses), now: Date.now }, source, signal);
+    const following = createFollowing(store, settings);
     // The verifiers' network (server/verify/): one guarded reader and DNS TXT, the store as their identity cache.
     const checkNet = { get: createGuardedGet(), txt: txtOf };
-    const poller = createPoller(store, createTransport(), settings, Date.now, peerRead, checkNet);
+    const poller = createPoller(store, createTransport(), settings, Date.now, following.read, checkNet);
     // A press of Verify: the item checked from its original, against the DID document as it is now, the Nostr key's
     // profile read from the configured relays, or the identity document pinned for the sandbox it came from.
     const verify = async (item: Item, signal: AbortSignal) =>
         verifyStored(item, {
             atproto: { ...checkNet, cache: store, now: Date.now, signal },
-            pinnedIdentity: (sourceId) => peers.peer(sourceId)?.document,
+            pinnedIdentity: following.pinnedIdentity,
             nostr: { relays: relaysOf((await settings()).nostrRelays) },
             now: Date.now,
         });
@@ -77,22 +71,6 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         authorName: async () => (await settings()).authorName || (await api.identity.document()).name,
         now: Date.now,
     });
-    const service = createService({
-        store,
-        poller,
-        publisher,
-        peers: {
-            views: (current) => peers.peers().map((peer) => peerViewOf(peer, { now: Date.now(), trustedIssuers: current.trustedIssuers, witnesses: current.witnesses, verified: peer.size })),
-            release: (sourceId) => peers.release(sourceId),
-            discover: (current, query, signal) => discover(net, current.guides, query, signal),
-        },
-        settings,
-        startCurator: (current, caller) => startCurator(api.daemon, current, caller),
-        now: Date.now,
-        log: api.log,
-        verify,
-    });
-    api.routes.mount(routesOf(service, (request) => api.caller(request)));
     // The intentic-network/2 node (src/node/), beside v1 and apart from it: its own tables, its doors under v2/, its tools
     // and its drafts, which the shared tool list, approvals hand-over and public doors below reach first.
     const node = createNode({
@@ -103,13 +81,27 @@ export const activateServer = (api: ExtensionServerApi): ServerActivation => {
         fileApproval: async (item) => {
             await api.daemon.rpc.approvals.upsert(item);
         },
-        net: createNodeNet(),
+        net: following.nodeNet,
         now: Date.now,
         log: api.log,
     });
+    const service = createService({
+        store,
+        poller,
+        publisher,
+        node: node.service,
+        peers: following.access,
+        settings,
+        startCurator: (current, caller) => startCurator(api.daemon, current, caller),
+        now: Date.now,
+        log: api.log,
+        verify,
+    });
+    api.routes.mount(routesOf(service, (request) => api.caller(request)));
     api.tools.serve(() => [...toolsOf(service), ...node.tools]);
     api.approvals.perform(async (action) => (await node.perform(action)) ?? publisher.perform(action));
     const logDoor = doorOf({ logs, identity: api.identity, keywords: async () => list((await settings()).catalogKeywords), languages: async () => list((await settings()).catalogLanguages) });
+    const { peers, net } = following;
     const peerDoor = peerDoorOf({
         peers,
         witness: { net, peers, identity: api.identity, enabled: async () => (await settings()).witnessMode, now: Date.now },

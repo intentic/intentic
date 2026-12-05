@@ -2,17 +2,16 @@ import type { ApprovedAction } from "@intentic/extension-api";
 import { fakeExtensionApi } from "@intentic/extension-api/testing";
 import { type ApprovalSchema, ApprovalSummarySchema } from "@intentic/sandbox-contract/schemas/approvals";
 import { z } from "zod";
-import { CheckpointSchema } from "../log/checkpoint.js";
-import { ServedEntrySchema } from "../log/entry.js";
-import { fromBase64, leafHash } from "@intentic/network-protocol";
-import { verifyLog } from "../log/verify.js";
+import { BundleSchema, checkBundle, checkCheckpoint, CheckpointSchema, checkRange, EntriesPageSchema, fromBase64, ProofSchema } from "@intentic/network-protocol";
 import { manifest } from "../manifest.js";
+import { verifierFor } from "../node/authors.js";
 import * as server from "./server.js";
 
-/* THE PUBLISHING ROUND TRIP, on the real API against a fake daemon whose `api.identity` signs with a real key set: a
-   draft goes to the approvals queue, a person's yes reaches `perform`, the entry and a checkpoint are signed, and a far
-   reader verifies the whole log from the public doors alone. Then a withdrawal, an altered approval and a forged
-   co-signature. */
+/* THE PUBLISHING ROUND TRIP, on the real API against a fake daemon whose `api.identity` signs with a real key set: the
+   composer's draft goes to the approvals queue, a person's yes reaches `perform`, the entry is written to the
+   intentic-network/2 log under a checkpoint the sandbox signed, and a far reader verifies the whole log from the public
+   doors alone. Then a withdrawal, proofs, the catalog, an altered approval and a forged co-signature. The v1 log is no
+   longer written from the composer; peers/peers.integration.test.ts covers its publisher, doors and readers. */
 
 // What the backend filed in the approvals queue (POST /approvals on the fake daemon), by item id.
 type Filed = Map<string, z.infer<typeof ApprovalSchema>>;
@@ -26,7 +25,6 @@ const approvalOf = async (filed: Filed, id: string) => {
 
 const yes = (id: string, digest: string, extra: Partial<ApprovedAction> = {}): ApprovedAction => ({ id, digest, summary: ``, details: ``, approvedAt: Date.now(), actionRules: {}, ...extra });
 
-const EntriesSchema = z.object({ size: z.number(), entries: z.array(ServedEntrySchema) });
 const ApprovalAnswerSchema = z.object({ approval: z.string() });
 
 const setup = async () => {
@@ -48,10 +46,16 @@ const setup = async () => {
         expect(answer.status).toBe(200);
         return ApprovalAnswerSchema.parse(await answer.json()).approval;
     };
+    // The v2 log as a far reader reads it from the public doors, checked against the sandbox's identity.
     const readLog = async () => {
-        const checkpoint = CheckpointSchema.parse(await (await fake.publicRoute(`log/checkpoint`)).json());
-        const { entries } = EntriesSchema.parse(await (await fake.publicRoute(`log/entries?start=0&end=100`)).json());
-        return { checkpoint, entries };
+        const checkpoint = CheckpointSchema.parse(await (await fake.publicRoute(`v2/log/checkpoint`)).json());
+        const document = fake.identity.document();
+        const head = await checkCheckpoint([document.host], checkpoint, verifierFor(document));
+        if (!head.ok) {
+            throw new Error(head.reason);
+        }
+        const { entries } = EntriesPageSchema.parse(await (await fake.publicRoute(`v2/log/entries?start=0&end=${head.value.size}`)).json());
+        return { checkpoint, facts: head.value, entries, range: checkRange(head.value, [], entries) };
     };
     return { fake, publish, readLog, workspaceRoot: filed };
 };
@@ -65,17 +69,18 @@ describe(`publishing to the Network log`, () => {
             throw new Error(`the draft was not filed as a performer action`);
         }
         expect(approval).toMatchObject({ status: `proposed`, cosign: `offered`, performer: { extension: `intentic.network` } });
-        expect((await fake.publicRoute(`log/checkpoint`)).status).toBe(404);
+        expect((await fake.publicRoute(`v2/log/checkpoint`)).status).toBe(404);
 
-        expect(await fake.perform(yes(id, approval.performer.digest))).toEqual({ outcome: `done`, result: `entry 0` });
+        expect(await fake.perform(yes(id, approval.performer.digest))).toEqual({ outcome: `done`, result: `v2 entry 0` });
         // Carrying the same yes out again changes nothing.
-        expect(await fake.perform(yes(id, approval.performer.digest))).toEqual({ outcome: `done`, result: `entry 0` });
+        expect(await fake.perform(yes(id, approval.performer.digest))).toEqual({ outcome: `done`, result: `v2 entry 0` });
 
-        const { checkpoint, entries } = await readLog();
-        const verified = await verifyLog(fake.identity.document(), checkpoint, entries);
-        expect(verified.ok).toBe(true);
-        expect(entries[0]).toMatchObject({ seq: 0, signed: { entry: { record: { text: `Hello, Network.`, keywords: [`ai`] } } } });
-        expect(checkpoint.body.startsWith(`sandbox-fake.sbx.test/intentic.network\n1\n`)).toBe(true);
+        const { checkpoint, entries, range } = await readLog();
+        expect(range.ok).toBe(true);
+        expect(entries[0]).toMatchObject({ seq: 0, entry: { op: `put`, record: { "@type": `SocialMediaPosting`, text: `Hello, Network.`, keywords: [`ai`] } } });
+        expect(checkpoint.body.startsWith(`sandbox-fake.sbx.test/intentic.network/2\n2\n`)).toBe(true);
+        // Nothing went to the v1 log.
+        expect((await fake.publicRoute(`log/checkpoint`)).status).toBe(404);
     });
 
     it(`withdraws an entry: its text leaves, its leaf stays, and the log still verifies`, async () => {
@@ -85,14 +90,16 @@ describe(`publishing to the Network log`, () => {
             const approval = await approvalOf(workspaceRoot, id);
             await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``));
         }
-        const withdraw = ApprovalAnswerSchema.parse(await (await fake.route(`/withdraw/0`, { method: `POST` })).json()).approval;
+        const withdraw = ApprovalAnswerSchema.parse(await (await fake.route(`/retract/0`, { method: `POST` })).json()).approval;
         const approval = await approvalOf(workspaceRoot, withdraw);
-        expect(await fake.perform(yes(withdraw, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``))).toEqual({ outcome: `done`, result: `entry 2` });
+        expect(await fake.perform(yes(withdraw, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``))).toEqual({ outcome: `done`, result: `v2 entry 3` });
 
-        const { checkpoint, entries } = await readLog();
-        expect(entries.map((entry) => (`erased` in entry ? `erased` : entry.signed.entry.tombstoneOf === undefined ? `record` : `tombstone`))).toEqual([`erased`, `record`, `tombstone`]);
+        const { entries, range } = await readLog();
+        expect(entries.map((served) => (`erased` in served ? `erased` : served.entry.op))).toEqual([`erased`, `put`, `put`, `del`]);
         expect(JSON.stringify(entries)).not.toContain(`First`);
-        expect((await verifyLog(fake.identity.document(), checkpoint, entries)).ok).toBe(true);
+        expect(range.ok).toBe(true);
+        // Only what this log holds now can be withdrawn.
+        expect((await fake.route(`/retract/0`, { method: `POST` })).status).toBe(500);
     });
 
     it(`serves proofs a reader checks against the signed root`, async () => {
@@ -102,11 +109,17 @@ describe(`publishing to the Network log`, () => {
             const approval = await approvalOf(workspaceRoot, id);
             await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``));
         }
-        const { entries } = await readLog();
-        const proof = z.object({ proof: z.array(z.string()) }).parse(await (await fake.publicRoute(`log/proof/consistency?from=1&to=3`)).json());
-        expect(proof.proof.map((hash) => fromBase64(hash)?.length)).toEqual([32, 32]);
-        expect(entries).toHaveLength(3);
-        expect(leafHash(new Uint8Array()).length).toBe(32);
+        const { checkpoint, facts, entries } = await readLog();
+        expect(facts.size).toBe(4);
+        const served = entries[2];
+        const inclusion = ProofSchema.parse(await (await fake.publicRoute(`v2/log/proof/inclusion?index=2&size=4`)).json());
+        if (served === undefined || !(`entry` in served)) {
+            throw new Error(`entry 2 was not served whole`);
+        }
+        const bundle = { address: fake.identity.document().host, checkpoint, seq: 2, entry: served.entry, proof: inclusion.proof };
+        expect((await checkBundle(bundle, verifierFor(fake.identity.document()))).ok).toBe(true);
+        const consistency = ProofSchema.parse(await (await fake.publicRoute(`v2/log/proof/consistency?from=1&to=4`)).json());
+        expect(consistency.proof.map((hash) => fromBase64(hash)?.length)).toEqual([32, 32]);
     });
 
     it(`refuses an approval for other words, and a co-signature that does not verify`, async () => {
@@ -126,7 +139,7 @@ describe(`publishing to the Network log`, () => {
             signature: `AAAA`,
         };
         expect(await fake.perform(yes(id, digest, { cosign: forged }))).toMatchObject({ outcome: `refused` });
-        expect((await fake.publicRoute(`log/checkpoint`)).status).toBe(404);
+        expect((await fake.publicRoute(`v2/log/checkpoint`)).status).toBe(404);
     });
 
     it(`requires a passkey when the owner says so`, async () => {
@@ -138,13 +151,14 @@ describe(`publishing to the Network log`, () => {
         expect(await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``))).toMatchObject({ outcome: `refused`, error: `this needs approving with a passkey` });
     });
 
-    it(`signs a catalog of what the log holds`, async () => {
+    it(`keeps a catalog of what the log holds, which a reader verifies on its own`, async () => {
         const { fake, publish, workspaceRoot } = await setup();
         fake.setSettings({ catalogKeywords: `ai, energy`, catalogLanguages: `pl` });
         const id = await publish(`Catalogued`);
         const approval = await approvalOf(workspaceRoot, id);
         await fake.perform(yes(id, approval.kind === `action` ? (approval.performer?.digest ?? ``) : ``));
-        const catalog = z.object({ catalog: z.object({ size: z.number(), keywords: z.array(z.string()), inLanguage: z.array(z.string()), dataset: z.array(z.object({ about: z.string(), size: z.number() })) }) }).parse(await (await fake.publicRoute(`catalog`)).json());
-        expect(catalog.catalog).toMatchObject({ size: 1, keywords: [`ai`, `energy`], inLanguage: [`pl`], dataset: [{ about: `SocialMediaPosting`, size: 1 }] });
+        const bundle = BundleSchema.parse(await (await fake.publicRoute(`v2/record?key=DataCatalog/self`)).json());
+        expect(bundle.entry.record).toMatchObject({ "@type": `DataCatalog`, keywords: [`ai`, `energy`], inLanguage: [`pl`], dataset: [{ name: `SocialMediaPosting` }] });
+        expect((await checkBundle(bundle, verifierFor(fake.identity.document()))).ok).toBe(true);
     });
 });

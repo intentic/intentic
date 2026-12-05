@@ -6,6 +6,7 @@ import { afterClause, type Clause, cursorAfter, KIND_COUNTS, orderClause, scopeC
 import { BridgeItemSchema, OriginalSchema, ProofSchema, type BridgeItem, type NetworkRecord, type Proof } from "./records.js";
 import { IDENTITY_KEPT_LONGEST_MS, IDENTITY_KEPT_MS } from "./verify/identity-cache.js";
 import { NODE_MIGRATION } from "../node/schema.js";
+import { FOLLOW_MIGRATION } from "../node/follow/follow-store.js";
 
 // Each migration once, in order (`PRAGMA user_version` counts them); store.test.ts opens a database at an earlier version.
 export const MIGRATIONS = [
@@ -69,6 +70,9 @@ export const MIGRATIONS = [
     // 2026-12-04: the intentic-network/2 node (node/schema.ts): its own log, the foreign entries it accepted, the reverse
     // index of edges, the words index/search reads, its drafts and the authors it pinned. Its own tables, nothing above.
     NODE_MIGRATION,
+    // 2026-12-05: the intentic-network/2 authors this sandbox follows (node/follow/follow-store.ts): the identity pinned for
+    // each, the last checkpoint verified, every leaf with its key and entry, and the evidence when one signed two histories.
+    FOLLOW_MIGRATION,
 ] as const;
 
 type Row = Record<string, SQLOutputValue>;

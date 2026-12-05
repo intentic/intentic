@@ -6,15 +6,17 @@ import { z } from "zod";
 import { checkpointBody, originOf } from "../log/checkpoint.js";
 import { CHECKPOINT_PURPOSE, ENTRY_PURPOSE, type Entry, entryLeaf, EXTENSION_ID, publishDigest, type SignedEntry, withdrawDigest } from "../log/entry.js";
 import { rootOf } from "@intentic/network-protocol";
-import type { Publishing } from "../wire.js";
+import type { V1Publishing } from "../wire.js";
 import type { CosignMode, Draft, LogStore } from "./log-store.js";
 import { type NetworkRecord, RecordSchema } from "./records.js";
 
-/* PUBLISHING AS THIS SANDBOX, ONLY ON A PERSON'S YES: a draft (from the view's composer or the agent's
-   `network_publish`) becomes an item in the approvals queue that names this extension as its performer, with the
-   digest of exactly what will be published and the passkey co-signature offered (or required, by the owner's setting).
-   Once a person approves it, the daemon hands the item here; this recomputes the digest, checks the co-signature, signs
-   the entry and a new checkpoint as the sandbox, and appends. Nothing reaches the log any other way. */
+/* PUBLISHING AS THIS SANDBOX TO ITS intentic-network/1 LOG, ONLY ON A PERSON'S YES. New posts go to the
+   intentic-network/2 log now (node/node-service.ts `publish`); this log stays readable, a draft still waiting for it is
+   carried out on its yes, and an entry of it can still be withdrawn. A draft becomes an item in the approvals queue that
+   names this extension as its performer, with the digest of exactly what will be published and the passkey co-signature
+   offered (or required, by the owner's setting). Once a person approves it, the daemon hands the item here; this
+   recomputes the digest, checks the co-signature, signs the entry and a new checkpoint as the sandbox, and appends.
+   Nothing reaches the log any other way. */
 
 export const DraftInputSchema = z.object({
     type: z.enum([`SocialMediaPosting`, `Article`, `BlogPosting`]).default(`SocialMediaPosting`),
@@ -128,7 +130,7 @@ export const createPublisher = (deps: PublisherDeps) => {
 
     return {
         // What the Published tab shows: the log's size, its newest entries, what waits for a yes, and where it is read.
-        overview: async (): Promise<Publishing> => {
+        overview: async (): Promise<V1Publishing> => {
             const catalogUrl = await identity.document().then(
                 (document) => `https://${document.host}/door/${EXTENSION_ID}/catalog`,
                 // allow(silent-catch): a daemon from before 2.60.0 names no identity; the tab then shows no address
@@ -141,7 +143,7 @@ export const createPublisher = (deps: PublisherDeps) => {
                 createdAt: draft.createdAt,
                 cosign: draft.cosign,
             }));
-            const overview: Publishing = { size: logs.size(), published: logs.published(50), waiting };
+            const overview: V1Publishing = { size: logs.size(), published: logs.published(50), waiting };
             if (catalogUrl !== undefined) {
                 overview.catalogUrl = catalogUrl;
             }

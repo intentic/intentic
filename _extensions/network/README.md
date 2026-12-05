@@ -232,6 +232,10 @@ root. Tests use saved fixtures and injected transports, with no live network.
 
 ## Publishing: the `intentic-network/1` log
 
+Since 2026-12-05 new posts and articles go to the intentic-network/2 log instead (see **Publishing** under
+intentic-network/2 node). This log stays as it was: its doors still serve every entry, the Published tab lists its
+entries under Earlier and can still withdraw one, and a draft already waiting in the queue is still written into it.
+
 A sandbox publishes into one append-only log of its own, signed with its s2s identity key (`api.identity`, extension API
 2.60.0; the key never leaves the daemon). Nothing enters the log but through the approvals queue:
 
@@ -282,11 +286,14 @@ sequenceDiagram
 
 The draft reaches the queue through the daemon's own `POST /approvals` (declared in `permissions.daemon`), filed as
 `proposed`: that door refuses a program's token any `approved`, so only a person's yes moves it on. Settings for publishing: `requirePasskey` (a plain yes no longer publishes), `authorName`, `catalogKeywords`,
-`catalogLanguages`. Tool: `network_publish` files a draft for approval; it never publishes.
+`catalogLanguages`. `network_publish` filed v1 drafts until 2026-12-05; it now files v2 drafts.
 
 ## Following other sandboxes
 
-A source of kind `intentic` is another sandbox, by its host or its own domain (`src/peers/`).
+A source of kind `intentic` is another sandbox's intentic-network/1 log, by its host or its own domain (`src/peers/`).
+A source of kind `intentic2` is an author's intentic-network/2 log (see **Following v2 authors** under
+intentic-network/2 node). The Peers tab follows either kind, v2 by default, and shows each followed log's version.
+`src/server/following.ts` wires both readers to one transport, one set of witnesses and one Trust again.
 
 - **Pinning.** Its address is resolved as the s2s layer does (`_intentic.<domain>` TXT, then `/s2s/identity`, verified),
   and the identity is pinned on first contact. A later key change goes through the contract's rotation table
@@ -302,7 +309,8 @@ A source of kind `intentic` is another sandbox, by its host or its own domain (`
   that log before, reads a consistency proof from the log's own door and cosigns (`ext:intentic.network/witness.cosign`
   over `{ origin, size, root, cosignedAt }`) only a checkpoint that extends the last one. A reader asks the witnesses in
   its `witnesses` setting after each sync and counts the cosignatures that verify. A log cannot show two readers two
-  histories and get both cosigned by one witness.
+  histories and get both cosigned by one witness. The same door cosigns intentic-network/2 checkpoints. It tells the two
+  apart by which protocol's check the checkpoint passes, and reads the consistency proof from that protocol's door.
 - **Mirrors** (`mirrorMode`, off by default): `mirror/<fingerprint base32>/log/checkpoint|log/entries|identity` serve a
   verified copy of a followed log in good standing, the origin's shapes, so a reader can sync while the origin sleeps
   and still verify against the origin's keys.
@@ -333,8 +341,9 @@ The first node of the new protocol, [`@intentic/network-protocol`](../../_shared
 `src/node/`. It runs beside v1 and shares nothing with it but the database file, the public-host guard
 (`src/net/public.ts`), the s2s address resolution (`src/peers/net.ts`), `keysFor` (`src/log/verify.ts`) and the approvals
 door. `server.ts` wires it in at one place: its tools join the tool list, its drafts are tried first in the approvals
-hand-over, and its doors are tried first among the public routes. The feed reader, the v1 log and the v1 peers behave as
-before.
+hand-over, and its doors are tried first among the public routes. It is where new posts and articles are published, and
+it follows other authors' v2 logs into the feed (`src/node/follow/`, source kind `intentic2`). The v1 log and the v1
+peers keep working beside it.
 
 ```mermaid
 sequenceDiagram
@@ -359,6 +368,14 @@ sequenceDiagram
   - `node_texts`: the words of each current record, with FTS5 (`node_search`) where SQLite has it, else escaped LIKE;
   - `node_drafts`: entries waiting for a yes;
   - `node_authors`: the identity pinned for each author that notified this node, and the last checkpoint verified.
+
+  Migration 7 (`src/node/follow/follow-store.ts`) adds the followed logs, both removed with their source:
+  - `follow_authors`: one row per `intentic2` source. It holds the address, host and pinned identity document, the
+    state (ok, held, equivocation) with why, and the last checkpoint verified with its size. It also counts the
+    entries a passkey co-signed and keeps the witnesses' cosignatures, the evidence of a hold and when the log was
+    last read;
+  - `follow_entries`: every entry read from that log (seq, leaf, key, canonical JSON), NULL once its author erased it.
+    Every leaf stays, so each read checks the new entries against the whole history.
 - **Writer** (`writer.ts`). It appends one entry at a time behind a lock. Each entry is checked against its schema and
   its record's profile. Then it computes the leaf and signs the new root as a checkpoint through
   `api.identity.sign("log.checkpoint", { body })`, with origin `<host>/intentic.network/2`. Only then does it write the
@@ -376,6 +393,13 @@ sequenceDiagram
   - Any other type waits for a yes. A choice that changes nothing (the same record already at its key, a del of
     nothing) files nothing.
   - Taking a reaction back is a `del` that also erases the entry that made it.
+- **Publishing** (`build.ts`, `node-service.ts`). The composer in Settings › Network › Published and `network_publish`
+  write a `SocialMediaPosting` (its text), an `Article` or a `BlogPosting` (a headline, or the opening line when there
+  is none, a body and an https link), with keywords and a language. Each is checked against its profile before it is
+  filed and goes through the policy above, so it waits for a person's yes. The Published tab lists the v2 log newest
+  first, the catalog entries the node writes by itself left out of the list and its count, with a link to its public
+  checkpoint. Withdraw on a current post or article files a `del` that erases every
+  put the log holds at that key (`POST /x/<id>/retract/<seq>`). The v1 entries follow under Earlier.
 - **Doors**, every one of the protocol's `DOORS` under `/door/intentic.network/v2/`, declared in the manifest. Queries
   are read with the protocol's schemas and answered in its shapes:
 
@@ -413,24 +437,76 @@ sequenceDiagram
     author's target it asks that author's node and checks every bundle against its own author's pinned identity
     before showing its words; what does not verify is left out and named. Thread text is fenced as outside data, as
     `src/server/fence.ts` does.
+- **Following v2 authors** (`src/node/follow/`, a source of kind `intentic2`, read by the poller like any source):
+  - *Pinning*, as `src/peers/` does: the address is resolved the s2s way and the identity is pinned on first contact. A
+    later key change continues only through `classifyIdentityChange` (a rotation or recovery its old key vouched for);
+    anything else holds the source until a person presses Trust again.
+  - *Holders* (`holders.ts`). The log is read from whoever holds a copy: the author's own v2 doors first, then any other
+    holder, each answer checked against the author's pinned keys and an origin naming the author's address. A holder
+    can be behind or wrong but is never trusted. No v2 mirror exists yet, so the author is the only holder today; a
+    mirror joins by being listed in `extraHolders`. Every read goes through the public-host guard.
+  - *Sync* (`follow.ts`). The checkpoint is checked with `checkCheckpoint` against the pinned identity. A larger log
+    must extend the last one verified, by a consistency proof and `checkAppend`. Only the entries past those verified
+    are read, 256 a page, and checked with `checkRange` against every leaf kept here: each at its place, its record
+    fitting its key and profile, every erased position named by a later entry, all of it hashing to the signed root.
+    A range that fails is read once more from a fresh checkpoint before the source is held: an entry erased between
+    the two reads is served erased while the entry that erased it lies past the first checkpoint.
+  - *Held with evidence.* A log that shrank, signed another root at the same size, or does not extend the history
+    already verified is an equivocation. The source is held, and both signed checkpoints are kept with why. It is not
+    read again until Trust again. Another holder that is merely behind, or serves a proof that fails, is passed over.
+    A smaller log that is not the start of the verified history is evidence whoever served it.
+  - *Commit.* The new entries, the feed's changes and the checkpoint are written in one transaction. That happens
+    only while the source is still on, in good standing, and at the checkpoint the read started from. An entry its
+    author erased loses its payload here too. A del, an erasure of what a key holds now, or a newer version the feed
+    does not draw (blank words, say) takes the item out of the feed. The reader's `witnesses` are asked to cosign each checkpoint it verified.
+  - *Feed items* (`follow-items.ts`): one per record key, its newest put. A `SocialMediaPosting` or `Comment` is
+    drawn as a post, an `Article` or `BlogPosting` as an article. A type without a profile that carries a headline or
+    name is drawn as a `CreativeWork`; other profiled types (likes, follows, the catalog, the profile) are not drawn.
+    The name is the author's `Person/self` record, else the identity document's name. The proof's scheme is
+    `intentic-log`: the signer's fingerprint, bound to the followed address (domain-verified when its TXT record
+    confirmed it), with checks for the signature, the inclusion at the checkpoint's size, and the witnesses when one
+    cosigned. The original is the bundle (entry, checkpoint, inclusion proof), so Verify again re-checks it with
+    `checkBundle` against the pinned identity (`src/server/verify/reverify.ts`).
 
 Suites: `node.integration.test.ts` runs two nodes behind a fake door that admits only declared routes and a notify only
 with a solved proof of work. A posts; B comments with a strong reference and likes; A indexes both and serves the
 comment as a bundle that verifies. The suite then checks one like after a second like, none after an unlike, and refuses
-a wrong leaf, an unrelated entry and a stranger with nothing stored. `writer.integration.test.ts` covers erasure, a failed
-signer and one record per key. `policy.test.ts` covers the policy. `wiring.integration.test.ts` runs the real activation.
+a wrong leaf, an unrelated entry and a stranger with nothing stored. `follow/follow.integration.test.ts` runs two nodes
+and a witness behind the same fake door (`fake-door.testing.ts`):
+- A publishes a post through `network_publish` and a person's yes;
+- B follows A as an `intentic2` source, and the post shows in B's feed verified, with signature, inclusion and witness
+  checks, and verifies again;
+- a post A withdraws leaves B's feed, and its payload leaves B's store;
+- a node at A's address with A's key serving another history is held as an equivocation with both checkpoints as
+  evidence, and the witness refuses to cosign it. A second log of the same size is held the same way;
+- an entry A erases between B's read of the checkpoint and of the entries leaves B reading on, not holding A;
+- a post A blanks in place leaves B's feed, its old words with it.
 
-Not built yet (2026-12-04):
-- Reading other authors' v2 logs: there is no v2 source kind, sync or feed. A node learns of foreign entries only by
-  notify, and only of the ones that concern it.
-- A v2 post or profile tool: `network_publish` still writes the v1 log. Posts exist as `service.post` for the suites.
-- Any view of the v2 log in the UI.
-- Witnesses and mirrors for v2 checkpoints. Consistency is checked only between two notifies of one author.
+`follow/proofs.test.ts` checks the follower's inclusion proofs against the protocol's.
+`publish.integration.test.ts` publishes and withdraws through the composer's doors and reads the v2 log back as any
+reader would. `writer.integration.test.ts` covers erasure, a failed signer and one record per key. `policy.test.ts`
+covers the policy. `wiring.integration.test.ts` runs the real activation.
+
+Not built yet (2026-12-05):
+- Mirrors of v2 logs. The follower reads through any holder (`holders.ts`), but only the author's own doors are listed,
+  and no sandbox serves a copy of another's v2 log.
+- One pin per author across the node: notify intake (`node_authors`) and following (`follow_authors`) pin an author's
+  identity separately, so a key change trusted in one is not trusted in the other. The intake still checks consistency
+  only between two notifies of one author and asks no witness.
+- A profile tool or editor: posts and articles are published to v2, a `Person/self` record is not.
+- A first sync reads the author's whole log, page by page, with no cap, since the root is checked over every leaf.
+- A followed record that answers or quotes another `inp://` record is drawn without it: a comment shows as a post of
+  its own, not under its parent.
 - Indexing scoped by other authors' catalogs.
 - An author addressed by an own domain: it must notify under the address its log's origin names, its host.
 - Search ranked by relevance (it is newest first).
 - Proofs that scale: each answer recomputes from every leaf of the own log.
-- Moving v1 entries into a v2 log.
+- Moving v1 entries into a v2 log. A v1 entry is proven by its own signature and its place in the v1 tree. A copy in
+  the v2 log would get a new place and time, proven by the v2 checkpoint, and the only link back would be a reference
+  that no v2 reader can check, since the protocol has no address for a v1 entry. v1 records are also feed-shaped, not
+  v2 profiles, so many would need rewriting first. Each copy would need its own yes, or a batch approval the queue does
+  not have, and a withdrawn v1 entry has no payload left to copy. So a copy would not carry the original's proof. The
+  v1 log stays readable instead, and its entries stay withdrawable.
 - Sealed records: the node stores, serves and relays them like any entry, but cannot seal or open one, since the
   sandbox's hkem/1 private key stays in the daemon and the extension API has `identity.sign` but no `identity.open`.
   A notify of a sealed entry is refused today, as it names none of this node's records.
@@ -443,6 +519,8 @@ Not built yet (2026-12-04):
 - [src/server/server.ts](src/server/server.ts): activation, automation fire and tools.
 - [src/server/fence.ts](src/server/fence.ts): how network text reaches an agent, fenced as outside data.
 - [src/log/verify.ts](src/log/verify.ts): what a reader checks about a log, without trusting its host.
+- [src/node/follow/follow.ts](src/node/follow/follow.ts): following another author's v2 log, and when it is held.
+- [src/server/following.ts](src/server/following.ts): the v1 and v2 readers of followed logs, wired together.
 - [src/server/starter.ts](src/server/starter.ts): the starter sources, and when they are seeded.
 - [src/server/verify/](src/server/verify/): checking ATProto repository proofs, Nostr profiles and NIP-05, and any stored
   original again.

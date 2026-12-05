@@ -8,28 +8,37 @@ import { z } from "zod";
 const JsonSchema = z.json();
 export type Json = z.infer<typeof JsonSchema>;
 
-const byKey = ([a]: readonly [string, Json], [b]: readonly [string, Json]): number => (a < b ? -1 : a > b ? 1 : 0);
+const byKey = <T>([a]: readonly [string, T], [b]: readonly [string, T]): number => (a < b ? -1 : a > b ? 1 : 0);
+const notJson = (): never => {
+    throw new TypeError("canonical JSON: the value is not JSON (an undefined, a NaN or an infinity in it?)");
+};
+const PRIMITIVES: ReadonlySet<unknown> = new Set([String.prototype, Number.prototype, Boolean.prototype]);
 
-const serialize = (value: Json): string => {
+// One pass that both checks the value is JSON (what z.json() accepts: plain objects, arrays, strings, finite numbers,
+// booleans, null) and spells it, since checking with the schema first copied every value hashed.
+const serialize = <T>(value: T): string => {
+    if (value === null) {
+        return "null";
+    }
+    if (value === undefined) {
+        return notJson();
+    }
     if (Array.isArray(value)) {
-        return `[${value.map((item) => serialize(item)).join(",")}]`;
+        return `[${Array.from(value, (item) => serialize(item)).join(",")}]`;
     }
-    if (value === null || !(value instanceof Object)) {
-        return JSON.stringify(value);
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype === Object.prototype || prototype === null) {
+        const members = Object.entries(value).toSorted(byKey);
+        return `{${members.map(([key, member]) => `${JSON.stringify(key)}:${serialize(member)}`).join(",")}}`;
     }
-    const members = Object.entries(value).toSorted(byKey);
-    return `{${members.map(([key, member]) => `${JSON.stringify(key)}:${serialize(member)}`).join(",")}}`;
+    const text: string | undefined = PRIMITIVES.has(prototype) ? JSON.stringify(value) : undefined;
+    // JSON.stringify writes NaN and the infinities as null.
+    return text === undefined || text === "null" ? notJson() : text;
 };
 
 // One spelling per value. Throws on what JSON cannot carry exactly (undefined, even as a member: leave the key out; NaN;
 // the infinities), since each would hash a value other than the one meant.
-export const canonicalJson = <T>(value: T): string => {
-    const parsed = JsonSchema.safeParse(value);
-    if (!parsed.success) {
-        throw new TypeError("canonical JSON: the value is not JSON (an undefined, a NaN or an infinity in it?)");
-    }
-    return serialize(parsed.data);
-};
+export const canonicalJson = <T>(value: T): string => serialize(value);
 
 const encoder = new TextEncoder();
 export const utf8 = (text: string): Uint8Array => encoder.encode(text);
@@ -47,7 +56,14 @@ export const concatBytes = (...parts: readonly Uint8Array[]): Uint8Array => {
 
 export const sameBytes = (left: Uint8Array, right: Uint8Array): boolean => left.length === right.length && left.every((byte, at) => byte === right[at]);
 
-export const toHex = (bytes: Uint8Array): string => [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+const HEX_DIGITS = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+export const toHex = (bytes: Uint8Array): string => {
+    let out = "";
+    for (const byte of bytes) {
+        out += HEX_DIGITS[byte] ?? "";
+    }
+    return out;
+};
 // Lowercase hex of an even length, or undefined.
 export const fromHex = (text: string): Uint8Array | undefined => {
     if (!/^(?:[0-9a-f]{2})*$/u.test(text)) {

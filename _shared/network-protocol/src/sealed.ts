@@ -4,7 +4,7 @@ import { randomBytes } from "@noble/hashes/utils.js";
 import { z } from "zod";
 import { canonicalBytes, concatBytes, fromBase64, toBase64, toHex, utf8 } from "./bytes.js";
 import { parseRecordKey, recordKey } from "./record-key.js";
-import { checkRecord, type NetworkRecord, RecordSchema } from "./records.js";
+import { checkRecord, isConsensusTier, type NetworkRecord, RecordSchema } from "./records.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
 /* A SEALED RECORD: a record only its recipients can read, carried in a public log, relayed, mirrored and stored by any
@@ -82,6 +82,9 @@ export const sealRecord = (input: {
     readonly random?: (length: number) => Uint8Array;
 }): Sealed => {
     const random = input.random ?? randomBytes;
+    if (isConsensusTier(input.record)) {
+        throw new RangeError("a consensus-tier record is never sealed: the ledger must read it");
+    }
     if (input.recipients.length === 0 || input.recipients.length > RECIPIENTS_MAX) {
         throw new RangeError(`a sealed record has 1 to ${RECIPIENTS_MAX} recipients`);
     }
@@ -161,6 +164,9 @@ export const openSealed = (input: {
         return fail("the sealed body does not open under its own key");
     }
     const record = recordIn(plaintext);
+    if (record !== undefined && isConsensusTier(record)) {
+        return fail("a consensus-tier record is never sealed");
+    }
     return record === undefined ? fail("the sealed body is not a schema.org record") : checkRecord(keyFor(input.key, record), record);
 };
 

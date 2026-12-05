@@ -15,7 +15,13 @@ import type { Peer } from "./peer-store.js";
 
 const lines = (text: string): string[] => text.split(/[\s,]+/u).map((word) => word.trim()).filter((word) => word !== ``);
 
-export const peerViewOf = (peer: Peer, opts: { readonly now: number; readonly trustedIssuers: string; readonly witnesses: string; readonly verified: number }): PeerView => {
+// What the view reads of a followed log, v1 (peers/peer-store.ts) or v2 (node/follow/follow-store.ts).
+export type FollowedLog = Pick<Peer, `sourceId` | `address` | `document` | `state` | `problem` | `size` | `cosigned` | `witnessed` | `syncedAt`> & {
+    readonly checkpoint: { readonly body: string } | null;
+    readonly evidence: object | null;
+};
+
+export const peerViewOf = (peer: FollowedLog, opts: { readonly now: number; readonly trustedIssuers: string; readonly witnesses: string; readonly verified: number; readonly protocol?: 1 | 2 }): PeerView => {
     const attestations = verifyAttestations(peer.document, { now: opts.now, trustedIssuers: lines(opts.trustedIssuers) });
     const vouches = attestations.flatMap((checked) => {
         const vouch = sandboxVouchOf(checked.attestation);
@@ -24,6 +30,7 @@ export const peerViewOf = (peer: Peer, opts: { readonly now: number; readonly tr
     const declared = peer.checkpoint === null ? 0 : (parseCheckpointBody(peer.checkpoint.body)?.size ?? 0);
     return {
         sourceId: peer.sourceId,
+        protocol: opts.protocol ?? 1,
         address: peer.address,
         name: peer.document.name,
         fingerprint: peer.document.fingerprint,

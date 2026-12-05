@@ -1,8 +1,9 @@
-<!-- The sandboxes this one follows: how far each is backed (L0–L3), how complete and witnessed what was read is, and any
-     held one with why; follow a new one by address, or find one through the guides this sandbox trusts. -->
+<!-- The sandboxes this one follows, by their intentic-network/2 log or their older intentic-network/1 one: how far each
+     is backed (L0–L3), how complete and witnessed what was read is, and any held one with why; follow a new one by
+     address and log, or find one through the guides this sandbox trusts. -->
 <script setup lang="ts">
-import { Button, Row, RowGroup, RowNote, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
-import { ref } from "vue";
+import { Button, Row, RowGroup, RowNote, SegmentedControl, StatusBadge, timeAgo, ui, useNow } from "@intentic/extension-ui";
+import { computed, ref } from "vue";
 import { t } from "./i18n.js";
 import type { DiscoverHitView, PeerView } from "./wire";
 
@@ -13,16 +14,24 @@ const { peers, canWrite, busy, hits, searching } = defineProps<{
     hits: readonly DiscoverHitView[] | undefined;
     searching: boolean;
 }>();
-const emit = defineEmits<{ follow: [address: string]; release: [sourceId: string]; search: [type: string, keyword: string] }>();
+// Which log a follow reads: an author's intentic-network/2 log, or a sandbox's intentic-network/1 one.
+type FollowKind = `intentic2` | `intentic`;
+const emit = defineEmits<{ follow: [address: string, kind: FollowKind]; release: [sourceId: string]; search: [type: string, keyword: string] }>();
 const now = useNow();
 
 const address = ref(``);
 const keyword = ref(``);
 const type = ref(``);
+const kind = ref<FollowKind>(`intentic2`);
+const kinds = computed(() => [
+    { value: `intentic2` as const, label: t(`peers.protocol.2`) },
+    { value: `intentic` as const, label: t(`peers.protocol.1`) },
+]);
 
-const follow = (target: string): void => {
+// A guide answers with a v1 catalog, so a sandbox found there is followed by its v1 log.
+const follow = (target: string, as: FollowKind = kind.value): void => {
     if (target.trim() !== ``) {
-        emit(`follow`, target.trim());
+        emit(`follow`, target.trim(), as);
         address.value = ``;
     }
 };
@@ -51,17 +60,19 @@ const vouchWords = (peer: PeerView): string =>
     <div class="flex flex-col gap-4">
         <RowGroup v-if="canWrite" :label="t(`peers.follow`)">
             <RowNote variant="block"><div class="flex flex-col gap-2">
+                <SegmentedControl v-model="kind" :options="kinds" size="xs" :aria-label="t(`peers.protocolLabel`)" />
                 <div class="flex flex-wrap gap-2">
                     <input v-model="address" :class="ui.input({ size: `sm` }, `min-w-64 flex-1`)" :placeholder="t(`peers.addressPlaceholder`)" spellcheck="false" @keydown.enter="follow(address)" />
                     <Button :label="t(`peers.followButton`)" size="small" tier="accent" :loading="busy" :disabled="address.trim() === ``" @click="follow(address)" />
                 </div>
-                <p class="text-2xs text-subtle">{{ t(`peers.followHint`) }}</p>
+                <p class="text-2xs text-subtle">{{ t(`peers.followHint`) }} {{ t(`peers.protocolHint.${kind === `intentic2` ? 2 : 1}`) }}</p>
             </div></RowNote>
         </RowGroup>
 
         <RowGroup :label="t(`peers.title`)">
             <Row v-for="peer in peers" :key="peer.sourceId" :title="peer.name" :description="describe(peer)" :tone="peer.state === `ok` ? undefined : `danger`">
                 <template #meta>
+                    <StatusBadge variant="neutral" :label="t(`peers.version.${peer.protocol}`)" size="sm" />
                     <StatusBadge :variant="levelVariant(peer.level)" :label="t(`peers.level.${peer.level}`)" size="sm" />
                     <StatusBadge v-if="peer.state === `equivocation`" variant="danger" :label="t(`peers.equivocation`)" size="sm" />
                     <StatusBadge v-else-if="peer.state === `held`" variant="warning" :label="t(`peers.held`)" size="sm" />
@@ -93,7 +104,7 @@ const vouchWords = (peer: PeerView): string =>
             </div></RowNote>
             <Row v-for="hit in hits ?? []" :key="hit.address" :title="hit.name" :description="`${hit.address} · ${hit.types.join(`, `)}${hit.keywords.length ? ` · ${hit.keywords.join(`, `)}` : ``} · ${t(`discover.via`, { guide: hit.via })}`">
                 <template v-if="canWrite" #control>
-                    <Button :label="t(`peers.followButton`)" size="small" tier="quiet" :disabled="busy || peers.some((peer) => peer.address === hit.address)" @click="follow(hit.address)" />
+                    <Button :label="t(`peers.followButton`)" size="small" tier="quiet" :disabled="busy || peers.some((peer) => peer.protocol === 1 && peer.address === hit.address)" @click="follow(hit.address, `intentic`)" />
                 </template>
             </Row>
             <RowNote v-if="hits !== undefined && hits.length === 0">{{ t(`discover.none`) }}</RowNote>

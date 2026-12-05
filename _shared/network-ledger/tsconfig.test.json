@@ -1,0 +1,15 @@
+/* Type-checks the tests, the simulation, the benchmark and the vector generator along with the source: the build config leaves them out of the published tree. */
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "types": ["node", "bun", "@intentic/testing/globals"],
+        "noEmit": true,
+        "rootDir": ".",
+        "composite": false,
+        "declaration": false,
+        "declarationMap": false,
+        "tsBuildInfoFile": "./.cache/tsbuildinfo-typecheck"
+    },
+    "include": ["./src/**/*", "./bench/**/*", "./scripts/**/*"],
+    "exclude": []
+}

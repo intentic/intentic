@@ -1,5 +1,7 @@
+import { BundleSchema, checkBundle } from "@intentic/network-protocol";
 import type { SandboxIdentity } from "@intentic/sandbox-contract/schemas/s2s";
 import { z } from "zod";
+import { verifierFor } from "../../node/authors.js";
 import { type ServedEntry, ServedEntrySchema, SignedEntrySchema } from "../../log/entry.js";
 import { verifyEntry } from "../../log/verify.js";
 import { atlasHash, AtlasEnvelopeSchema, contentCid, verifyAtlas } from "../bridges/atlas.js";
@@ -11,7 +13,9 @@ import { fetchNostrProfile, type NostrProfile, profileBinding, type RelayQuery }
 /* CHECK AN ITEM AGAIN FROM WHAT IT KEPT: the source's own signed payload (`original`), by the scheme its proof names.
    A Nostr event's id and signature; an Atlas envelope's content hash and Falcon-1024 signature; an ATProto record's
    stored CAR against the account's DID document as it is now (a key rotated since fails, and says so); a followed
-   sandbox's signed log entry against the identity document pinned for it. An https item has nothing to check. A Nostr
+   sandbox's signed log entry against the identity document pinned for it, and a followed intentic-network/2 author's
+   bundle (checkpoint, entry, inclusion proof) with the protocol's `checkBundle` against the identity pinned for it. An
+   https item has nothing to check. A Nostr
    key's binding is settled again by its profile's NIP-05 name when relays are handed in; what else is about the binding
    rather than the signature (a relay, a sandbox's address and trust level, a log's inclusion and witnesses, all checked
    when the item was read) is carried over from the proof it had. */
@@ -95,7 +99,28 @@ const servedOf = (original: Json | undefined): ServedEntry | undefined => {
     return signed.success ? { seq: signed.data.entry.seq, signed: signed.data } : undefined;
 };
 
+// A v2 entry's bundle: the checkpoint's signature against the pinned keys, then the entry inside the tree it signed.
+const bundleProof = async (item: ReverifyItem, bundle: z.infer<typeof BundleSchema>, deps: ReverifyDeps, now: number): Promise<Proof> => {
+    const identity = deps.pinnedIdentity(item.sourceId);
+    if (identity === undefined) {
+        return { ...item.proof, status: `pending`, detail: `no identity is pinned for this author`, checkedAt: now };
+    }
+    const { fingerprint } = bundle.checkpoint;
+    const signed = await verifierFor(identity)(bundle.checkpoint);
+    const verdict = signed ? await checkBundle(bundle, verifierFor(identity)) : undefined;
+    // Witnesses' cosignatures were checked against the checkpoint when the entry was read.
+    const carried = item.proof.checks.filter((check) => check.check === `witnesses`);
+    const inclusion: ProofCheck = verdict?.ok === true ? { check: `log-inclusion`, ok: true, value: String(verdict.value.facts.size) } : { check: `log-inclusion`, ok: false };
+    const checks: ProofCheck[] = [{ check: `signature`, ok: signed, value: fingerprint }, inclusion, ...carried];
+    const detail = !signed ? `the checkpoint's signature does not verify against the author's pinned identity` : verdict?.ok === false ? verdict.reason : undefined;
+    return settled({ ...item.proof, signer: fingerprint }, checks, detail, now);
+};
+
 const logProof = async (item: ReverifyItem, deps: ReverifyDeps, now: number): Promise<Proof> => {
+    const bundle = BundleSchema.safeParse(item.original);
+    if (bundle.success) {
+        return bundleProof(item, bundle.data, deps, now);
+    }
     const served = servedOf(item.original);
     if (served === undefined) {
         return settled(item.proof, [], UNREADABLE, now);

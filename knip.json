@@ -299,6 +299,11 @@
         "_shared/sandbox-contract": {
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}", "scripts/*.mjs"]
         },
+        // As _sandbox/privacy-detect: its suites reach @intentic/testing through `suites` and the globals types only.
+        "_shared/network-ledger": {
+            "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}", "scripts/*.ts"],
+            "ignoreDependencies": ["@intentic/testing"]
+        },
         "_shared/*": {
             "entry": ["src/index.ts", "src/**/*.test.{ts,mts,mjs}"]
         },
