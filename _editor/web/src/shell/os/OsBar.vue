@@ -270,9 +270,9 @@ const signs = computed(() => osSignsOf(status.value, words.value));
                     <span v-if="sign.text !== undefined" class="tabular-nums" aria-hidden="true">{{ sign.text }}</span>
                 </button>
             </div>
-            <!-- Signed out, the shell puts its own sign-in here, at whatever size it needs: This computer's window its account
-                 tile (local/LocalShell.vue), a sandbox's shell a Sign in button (ShellDesktop.vue), the one way on from an
-                 empty desktop. -->
+            <!-- Signed out, the shell puts its own sign-in here, at the avatar's size: This computer's window its account
+                 tile (local/LocalShell.vue), a sandbox's shell the account's empty place, lit, with a beacon (OsSignIn.vue),
+                 the one way on from an empty desktop. -->
             <slot v-if="user === null" name="signIn"></slot>
             <span v-else class="icon-rail-tile flex shrink-0 items-center justify-center">
                 <AccountPanel place="bar" />

@@ -7,7 +7,6 @@ use crate::setup_link::Source;
 use crate::state::AppState;
 use tauri::webview::{NewWindowResponse, PageLoadEvent, WebviewBuilder};
 use tauri::{AppHandle, LogicalSize, Manager, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent};
-use tauri_plugin_opener::OpenerExt;
 
 /// The label prefix of a panel the page floated into a window of its own — `floating-chat` for
 /// `/floating/chat` — built when the page's `window.open` names one (`page_window`'s new-window handler) and
@@ -47,7 +46,7 @@ pub(super) fn open_in_browser(app: &AppHandle, url: &str) {
     let app = app.clone();
     let url = url.to_string();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = app.opener().open_url(&url, None::<&str>) {
+        if let Err(error) = crate::shell::open_in_browser(&app, &url) {
             eprintln!("could not open link in browser: {url} ({error})");
         }
     });

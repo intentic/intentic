@@ -7,12 +7,10 @@ import TourMark from "../features/tour/TourMark.vue";
 import type { MarkStep } from "../features/tour/tourMarks";
 import type { Disposable, ViewBadge } from "@intentic/extension-api";
 import { STARTER_APP, STARTER_REPO } from "@intentic/sandbox-contract/state/starter";
-import { Button, ui, ContextMenu, type TipTone, type TooltipValue } from "@intentic/ui";
+import { ui, ContextMenu, type TipTone, type TooltipValue } from "@intentic/ui";
 import type { MenuItem } from "primevue/menuitem";
 import { computed, onMounted, onUnmounted, provide, ref, watch, watchPostEffect } from "vue";
 import { isNavigationFailure, NavigationFailureType, RouterLink, RouterView, useRoute, useRouter } from "vue-router";
-import { HOME_PATH } from "../lib/routes/firstScreens";
-import { signInAt } from "../lib/routes/signIn";
 import { askForAttention } from "../models/fleet/board/attentionOutside";
 import { useTier } from "../client/sandbox/useTier";
 import { useHeldDoor } from "../components/heldPlace";
@@ -42,6 +40,7 @@ import { openPreviewOnFirstVisit } from "../workbench/browsers/browsersSurface";
 import AccountPanel from "./AccountPanel.vue";
 import MasterRail from "./rail/MasterRail.vue";
 import OtherSandboxes from "./rail/OtherSandboxes.vue";
+import OsSignIn from "./os/OsSignIn.vue";
 import RailProcesses from "./rail/RailProcesses.vue";
 import GettingStartedRing from "../features/gettingStarted/GettingStartedRing.vue";
 import { terminalSlot } from "../workbench/window/panelSlots";
@@ -474,11 +473,7 @@ useGettingStarted();
         <!-- Signed out, its right end holds the sign-in: the desktop under it draws nothing but the wallpaper
              (features/home/HomeNoSandbox.vue). -->
         <OsBar v-if="os">
-            <template #signIn>
-                <Button :as="RouterLink" :to="signInAt(HOME_PATH)" :label="t(`home.firstRun.signIn`)" tier="accent" size="small" class="shrink-0" data-os-sign-in>
-                    <template #icon><Icon name="sign-in" aria-hidden="true" /></template>
-                </Button>
-            </template>
+            <template #signIn><OsSignIn /></template>
         </OsBar>
 
         <!-- The right-hand column: things opened beside the section, and the chat, unless it is in a window of its own. -->

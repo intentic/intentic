@@ -18,16 +18,9 @@ const arriving = computed(() => ask.value?.stage.kind === `arriving`);
 const notice = computed(() => (ask.value?.stage.kind === `choose` ? ask.value.stage.notice : undefined));
 const lapsed = computed(() => ask.value?.reason === `lapsed`);
 
-const lede = computed(() => {
-    switch (ask.value?.reason) {
-        case `lapsed`:
-            return t(`auth.signInDialog.ledeLapsed`);
-        case `needed`:
-            return t(`auth.signInDialog.ledeNeeded`);
-        default:
-            return t(`auth.signInDialog.ledeAsked`);
-    }
-});
+// Said only when the dialog came up for a reason the reader did not give: a press on something that needs the account.
+// A lapse says itself in the eyebrow and the headline, and a sign-in the reader asked for needs no sentence at all.
+const lede = computed(() => (ask.value?.reason === `needed` ? t(`auth.signInDialog.ledeNeeded`) : undefined));
 
 // Which ways in the platform offers, asked the first time the dialog comes up: Google alone until it says.
 const options = ref<SignInOptions>(GOOGLE_ONLY);
@@ -102,7 +95,7 @@ watch(
                     role="dialog"
                     aria-modal="true"
                     :aria-labelledby="titleId"
-                    :aria-describedby="arriving ? undefined : ledeId"
+                    :aria-describedby="arriving || lede === undefined ? undefined : ledeId"
                     tabindex="-1"
                 >
                     <span class="entry-corner entry-corner-tl"></span>
@@ -134,42 +127,50 @@ watch(
                     </div>
 
                     <template v-else>
-                        <!-- Flanked, not underlined, as on /login. -->
-                        <p class="entry-eyebrow eyebrow">
+                        <!-- Scanned, not read (2026-12-05, the owner: "people don't read, they scan"): a headline, the two ways
+                             in, and one line of small print. The eyebrow only says a lapse, the one reason the reader did not
+                             give, flanked rather than underlined, as on /login. -->
+                        <p v-if="lapsed" class="entry-eyebrow eyebrow">
                             <span class="entry-lozenge"></span>
-                            <span>{{ lapsed ? t(`auth.signInDialog.sessionEnded`) : t(`auth.login.welcomeToIntentic`) }}</span>
+                            <span>{{ t(`auth.signInDialog.sessionEnded`) }}</span>
                             <span class="entry-lozenge"></span>
                         </p>
                         <h2 :id="titleId" class="headline">
                             <span class="entry-display">{{ lapsed ? t(`auth.signInDialog.signInAgain`) : t(`ui.action.signIn`) }}</span
                             ><span class="entry-stop">.</span>
                         </h2>
-                        <p :id="ledeId" class="lede">{{ lede }}</p>
+                        <p v-if="lede" :id="ledeId" class="lede">{{ lede }}</p>
 
                         <!-- A live region from the first frame, so a refusal that appears in it is read out. -->
-                        <div role="status" class="w-full">
+                        <div role="status" class="ways w-full">
                             <Notice v-if="notice" :of="notice" class="mb-4 rounded-none text-left" />
                         </div>
 
                         <template v-if="options.google">
                             <!-- After the press: the sign-in is in the browser now, and the button's place says so until it
-                                 returns. Words on the plate, not a panel inside it; the one thing to do is open the tab again. -->
+                                 returns. A picture first (this window, handing over to the browser, Google there), then one
+                                 line, then the one thing to do: open the tab again. Words on the plate, not a panel inside it. -->
                             <div v-if="waiting" class="handoff" role="status">
-                                <p class="handoff-title">
-                                    <Icon name="spinner" spin class="handoff-spinner" />
-                                    <span>{{ t(`auth.signInDialog.waitingTitle`) }}</span>
-                                </p>
-                                <p class="handoff-detail">{{ t(`auth.signInDialog.waitingDetail`) }}</p>
-                                <!-- A wait that has run long may never end by itself: the emailed code below is the way on. -->
-                                <p v-if="waitingLong && options.email" class="handoff-detail handoff-long" data-testid="sign-in-waiting-long">
-                                    {{ t(`auth.signInDialog.waitingLong`) }}
-                                </p>
+                                <div class="handoff-trail" aria-hidden="true">
+                                    <span class="handoff-end"><AppBrand shape="mark" /></span>
+                                    <span class="handoff-dots"><span></span><span></span><span></span></span>
+                                    <span class="handoff-end">
+                                        <Icon name="globe" />
+                                        <span class="handoff-badge"><Icon name="google" /></span>
+                                    </span>
+                                </div>
+                                <p class="handoff-title">{{ t(`auth.signInDialog.waitingTitle`) }}</p>
                                 <button type="button" :class="ui.textButton({ size: `sm` }, `handoff-again mx-auto`)" @click="continueInBrowser">
                                     <Icon name="external-link" />
                                     <span>{{ t(`auth.words.openBrowserAgain`) }}</span>
                                 </button>
+                                <!-- A wait that has run long may never end by itself: the emailed code below is the way on. -->
+                                <p v-if="waitingLong && options.email" class="handoff-long" data-testid="sign-in-waiting-long">
+                                    <Icon name="arrow-down" />
+                                    <span>{{ t(`auth.signInDialog.waitingLong`) }}</span>
+                                </p>
                             </div>
-                            <Button tier="accent" v-else :label="t(`auth.words.continueGoogleInBrowser`)" class="w-full justify-center" @click="continueInBrowser">
+                            <Button tier="accent" v-else :label="t(`auth.words.continueGoogle`)" class="w-full justify-center" @click="continueInBrowser">
                                 <template #icon><Icon name="google" /></template>
                             </Button>
                         </template>
@@ -179,17 +180,24 @@ watch(
                             <p v-if="options.google" class="or" aria-hidden="true">
                                 <span>{{ t(`auth.login.or`) }}</span>
                             </p>
-                            <EmailCodeSignIn surface="dialog" in-app :google-offered="options.google" :return-to="ask?.returnTo" @signed-in="arrive" />
+                            <EmailCodeSignIn surface="dialog" in-app brief :google-offered="options.google" :return-to="ask?.returnTo" @signed-in="arrive" />
                         </template>
 
-                        <p class="fine">
-                            {{ t(`auth.login.weKeepEmailAddress`) }}
-                            <a href="https://intentic.dev/terms/" target="_blank" rel="noopener">{{ t(`auth.login.terms`) }}</a
-                            >, <a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener">{{ t(`auth.login.acceptableUsePolicy`) }}</a>
-                            {{ t(`auth.login.and`) }}
-                            <a href="https://intentic.dev/privacy/" target="_blank" rel="noopener">{{ t(`auth.login.privacyPolicy`) }}</a
-                            >.
-                        </p>
+                        <!-- The agreement a press makes, in one line of small print: what the account keeps is on /login and in
+                             the privacy policy it links. -->
+                        <i18n-t keypath="auth.signInDialog.agree" tag="p" class="fine" scope="global">
+                            <template #terms
+                                ><a href="https://intentic.dev/terms/" target="_blank" rel="noopener">{{ t(`auth.login.terms`) }}</a></template
+                            >
+                            <template #use
+                                ><a href="https://intentic.dev/acceptable-use/" target="_blank" rel="noopener">{{
+                                    t(`auth.signInDialog.acceptableUse`)
+                                }}</a></template
+                            >
+                            <template #privacy
+                                ><a href="https://intentic.dev/privacy/" target="_blank" rel="noopener">{{ t(`auth.signInDialog.privacy`) }}</a></template
+                            >
+                        </i18n-t>
                     </template>
                 </section>
             </div>
@@ -248,39 +256,98 @@ watch(
     text-wrap: balance;
 }
 
-/* The wait for the browser: in the button's place, as words on the plate, so nothing nests. */
+/* With no lede under it, the headline keeps the lede's room above the ways in. */
+.headline + .ways {
+    margin-top: 1.5rem;
+}
+
+/* The wait for the browser: in the button's place, on the plate, so nothing nests. */
 .handoff {
     display: flex;
     width: 100%;
     flex-direction: column;
     align-items: center;
+    gap: 0.4rem;
+}
+/* This window, three dots travelling over, the browser with Google in it: the hand-off as a picture. */
+.handoff-trail {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.35rem;
+}
+.handoff-end {
+    position: relative;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: 9999px;
+    font-size: 1.35rem;
+    color: var(--gold);
+}
+.handoff-badge {
+    position: absolute;
+    right: -0.25rem;
+    bottom: -0.25rem;
+    display: grid;
+    place-items: center;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 9999px;
+    background: var(--plate);
+    box-shadow: 0 0 0 1px var(--rule-strong);
+    font-size: 0.75rem;
+}
+.handoff-dots {
+    display: flex;
     gap: 0.35rem;
 }
+.handoff-dots > span {
+    width: 0.375rem;
+    height: 0.375rem;
+    border-radius: 9999px;
+    background: var(--gold);
+    opacity: 0.2;
+    animation: handoff-dot 1.4s ease-in-out infinite;
+}
+.handoff-dots > span:nth-child(2) {
+    animation-delay: 0.2s;
+}
+.handoff-dots > span:nth-child(3) {
+    animation-delay: 0.4s;
+}
+@keyframes handoff-dot {
+    0%,
+    100% {
+        opacity: 0.2;
+    }
+    40% {
+        opacity: 1;
+    }
+}
+/* Still under the Appearance setting's reduced motion: the dots stand lit, and the picture still says where it went. */
+:root[data-motion="reduced"] .handoff-dots > span {
+    animation: none;
+    opacity: 0.6;
+}
 .handoff-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
     font-size: 0.9375rem;
     font-weight: var(--font-weight-semibold);
     color: var(--ink);
 }
-.handoff-spinner {
-    color: var(--gold);
-}
-.handoff-detail {
-    max-width: 34ch;
-    font-size: 0.8125rem;
-    line-height: 1.5;
-    color: var(--ink-subtle);
-    text-wrap: balance;
-}
-/* Said in the plate's own ink: it is the one line that changes what the reader should do. */
-.handoff-long {
-    color: var(--ink);
-}
 .handoff-again {
-    margin-top: 0.15rem;
     color: var(--gold-bright);
+}
+/* The one line that changes what the reader should do, pointing at the email field under it. */
+.handoff-long {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.25rem;
+    font-size: 0.8125rem;
+    color: var(--ink);
 }
 
 /* Inside the frame's turned corner, clear of its ornament. */
@@ -311,13 +378,11 @@ watch(
 }
 
 .fine {
-    margin-top: 1.1rem;
-    padding-top: 0.9rem;
-    border-top: 1px solid var(--rule);
-    font-size: 0.75rem;
-    line-height: 1.65;
+    margin-top: 1.25rem;
+    font-size: 0.6875rem;
+    line-height: 1.6;
     color: var(--ink-subtle);
-    text-wrap: pretty;
+    text-wrap: balance;
 }
 .fine a {
     color: var(--gold-bright);

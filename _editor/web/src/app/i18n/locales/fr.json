@@ -1277,12 +1277,12 @@
         "signInDialog": {
             "sessionEnded": "Session terminée",
             "signInAgain": "Se reconnecter",
-            "ledeAsked": "Vos sandboxes et vos agents se trouvent dans votre compte.",
-            "ledeNeeded": "Il faut votre compte pour cela. Connectez-vous et cela s’ouvre ici même.",
-            "ledeLapsed": "Votre session a expiré. Reconnectez-vous et reprenez là où vous en étiez.",
-            "waitingTitle": "En attente de Google dans votre navigateur",
-            "waitingDetail": "Terminez dans l’onglet qui s’est ouvert. Cette fenêtre reprend d’elle-même une fois que c’est fait.",
-            "waitingLong": "Ça prend du temps ? Votre navigateur n'a peut-être pas ouvert l'application. Connectez-vous plutôt ci-dessous avec un code reçu par e-mail."
+            "ledeNeeded": "Il faut votre compte pour cela.",
+            "waitingTitle": "Terminez dans votre navigateur",
+            "waitingLong": "Bloqué ? Utilisez l’e-mail ci-dessous.",
+            "agree": "En continuant, vous acceptez nos {terms}, {use} et {privacy}.",
+            "acceptableUse": "Usage acceptable",
+            "privacy": "Confidentialité"
         },
         "login": {
             "acceptableUsePolicy": "Politique d'usage acceptable",

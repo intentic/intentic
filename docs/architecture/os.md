@@ -94,6 +94,12 @@ sandbox opens nothing in it yet: its Space shows its rail over the same wallpape
 what to open (2026-12-04, the owner). A press on the place already open opens its own page, a sandbox's settings or
 This computer's Devices.
 
+The browser is Chromium in a Space of its own, Web (Super+B), where the session's sway config puts every Chromium window
+without showing it. So whatever the app hands the browser (the sign-in with Google, a link) takes the screen to Web with
+it, and a sign-in that comes back, or the browser's last window closing, takes it back to the app
+(`shell/spaces.rs`). Until 2026-12-05 the page opened out of sight and the sign-in dialog waited on a browser nobody
+could see.
+
 With no internet the app shows its own copy of the editor and reaches each sandbox on its loopback port with a session
 the machine mints through `docker exec`. The daemon accepts that because whoever holds the machine is root over the
 container already, but only on a request netd marked as arriving on the loopback port, and only for a week: the token

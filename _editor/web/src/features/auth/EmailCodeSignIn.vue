@@ -18,6 +18,9 @@ const props = defineProps<{
     readonly inApp?: boolean;
     // Whether Google's sign-in is on this screen too, so a Google address is pointed at it (a hint, never a block).
     readonly googleOffered?: boolean;
+    // The code step without its advice lines (where to type it, a link spent elsewhere): a dialog scanned rather than
+    // read (SignInDialog.vue). What goes wrong still says so, in the notice and the help a minute's wait brings.
+    readonly brief?: boolean;
     // The screen it is on, as its analytics events name it.
     readonly surface: EmailCodeSurface;
     // Where the sign-in carries on, which the mail's link carries too (useEmailCode.ts).
@@ -116,7 +119,7 @@ const onCode = (event: Event): void => typeCode(event.target instanceof HTMLInpu
                     ><span class="break-all font-medium">{{ sentTo }}</span></template
                 >
             </i18n-t>
-            <p class="text-xs leading-snug text-subtle">
+            <p v-if="!brief" class="text-xs leading-snug text-subtle">
                 {{ inApp ? t(`auth.emailSignIn.typeItHereInApp`) : t(`auth.emailSignIn.typeItOrOpenLink`) }}
             </p>
             <label :for="codeId" class="sr-only">{{ t(`auth.emailSignIn.codeLabel`) }}</label>
@@ -157,7 +160,7 @@ const onCode = (event: Event): void => typeCode(event.target instanceof HTMLInpu
             </div>
             <!-- The mail's link spends the same code: opened on a phone, or in the browser the app's own window cannot be, it
                  signed that in and left this screen's code used. -->
-            <p class="text-2xs leading-snug text-subtle">
+            <p v-if="!brief" class="text-2xs leading-snug text-subtle">
                 {{ t(`auth.emailSignIn.usedLinkElsewhere`) }}
                 <button type="button" :class="ui.textButton()" :disabled="!canResend" @click="resend">{{ t(`auth.emailSignIn.sendNewCode`) }}</button>
             </p>

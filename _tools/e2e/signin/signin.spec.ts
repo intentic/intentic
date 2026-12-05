@@ -17,7 +17,7 @@ import { ENV_GOOGLE_KEY, REPO, stackUrls } from "./tier.js";
 interface Labels {
     readonly home: { readonly firstRun: { readonly signIn: string } };
     readonly auth: {
-        readonly words: { readonly continueGoogleInBrowser: string };
+        readonly words: { readonly continueGoogle: string };
         readonly desktopAuth: { readonly closeTab: string };
         readonly desktopAuthComplete: { readonly backToSignIn: string };
         readonly emailSignIn: { readonly addressLabel: string; readonly continueWithEmail: string; readonly codeLabel: string };
@@ -30,7 +30,7 @@ const CATALOG = JSON.parse(readFileSync(join(REPO, `_editor/web/src/app/i18n/loc
 const EN = CATALOG.auth;
 const LABELS = {
     signIn: CATALOG.home.firstRun.signIn,
-    continueInBrowser: EN.words.continueGoogleInBrowser,
+    continueInBrowser: EN.words.continueGoogle,
     closeTab: EN.desktopAuth.closeTab,
     backToSignIn: EN.desktopAuthComplete.backToSignIn,
     emailAddress: EN.emailSignIn.addressLabel,

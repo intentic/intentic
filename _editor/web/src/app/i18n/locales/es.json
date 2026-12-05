@@ -1277,12 +1277,12 @@
         "signInDialog": {
             "sessionEnded": "Sesión finalizada",
             "signInAgain": "Vuelve a iniciar sesión",
-            "ledeAsked": "Tus sandboxes y agentes están en tu cuenta.",
-            "ledeNeeded": "Eso necesita tu cuenta. Inicia sesión y se abrirá aquí mismo.",
-            "ledeLapsed": "Tu sesión terminó. Vuelve a iniciar sesión y sigue donde lo dejaste.",
-            "waitingTitle": "Esperando a Google en tu navegador",
-            "waitingDetail": "Termina en la pestaña que se abrió. Esta ventana sigue sola cuando acabes.",
-            "waitingLong": "¿Tarda demasiado? Puede que tu navegador no haya abierto la app. Inicia sesión abajo con un código por correo."
+            "ledeNeeded": "Eso necesita tu cuenta.",
+            "waitingTitle": "Termina en tu navegador",
+            "waitingLong": "¿Atascado? Usa el correo de abajo.",
+            "agree": "Al continuar aceptas nuestras {terms}, {use} y {privacy}.",
+            "acceptableUse": "Uso aceptable",
+            "privacy": "Privacidad"
         },
         "login": {
             "acceptableUsePolicy": "Política de uso aceptable",

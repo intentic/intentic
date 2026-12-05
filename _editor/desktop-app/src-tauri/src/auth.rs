@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_opener::OpenerExt;
 
 /* Google refuses OAuth authorization requests from embedded webviews (`disallowed_useragent`), and Google Identity Services. */
 
@@ -172,8 +171,7 @@ pub fn act(app: &AppHandle, act: &str) {
 }
 
 fn open_browser(app: &AppHandle, url: &str) -> Result<(), String> {
-    app.opener()
-        .open_url(url, None::<&str>)
+    crate::shell::open_in_browser(app, url)
         .map_err(|error| format!("could not open your browser to sign in: {error}"))
 }
 
@@ -353,6 +351,8 @@ fn finish(
     via: Via,
 ) {
     crate::processes::clear(app, SIGN_IN);
+    // On Intentic OS's screen the reader is on the browser's Space: back to the app, which takes the sign-in in.
+    crate::shell::browser_done(app);
     // An account now exists for this install to go back to: Home says so, and the tray offers the workspace.
     app.state::<crate::state::AppState>()
         .remember_account_seen();

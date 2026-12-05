@@ -361,14 +361,12 @@ pub fn reveal_log(app: AppHandle, path: String) -> CommandResult<()> {
 /// without raising its new-window event, and the window that would have answered it is the workspace's.
 #[tauri::command]
 pub fn open_url(app: AppHandle, url: String) -> CommandResult<()> {
-    use tauri_plugin_opener::OpenerExt;
     if !crate::windows::hosted::openable(&url) {
         return Err(format!(
             "{url} is not a web, mail or phone link, so it is not opened"
         ));
     }
-    app.opener()
-        .open_url(url, None::<&str>)
+    crate::shell::open_in_browser(&app, &url)
         .map_err(|error| format!("could not open your browser: {error}"))
 }
 

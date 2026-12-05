@@ -1277,12 +1277,12 @@
         "signInDialog": {
             "sessionEnded": "Sesja wygasła",
             "signInAgain": "Zaloguj się ponownie",
-            "ledeAsked": "Twoje sandboksy i agenci są na Twoim koncie.",
-            "ledeNeeded": "To wymaga Twojego konta. Zaloguj się, a otworzy się właśnie tutaj.",
-            "ledeLapsed": "Twoja sesja wygasła. Zaloguj się ponownie, by kontynuować w tym samym miejscu.",
-            "waitingTitle": "Czekamy na Google w przeglądarce",
-            "waitingDetail": "Dokończ w otwartej karcie. To okno samo przejdzie dalej, gdy skończysz.",
-            "waitingLong": "Trwa to długo? Przeglądarka mogła nie otworzyć aplikacji. Zaloguj się kodem z e-maila poniżej."
+            "ledeNeeded": "To wymaga Twojego konta.",
+            "waitingTitle": "Dokończ w przeglądarce",
+            "waitingLong": "Utknęło? Użyj e-maila poniżej.",
+            "agree": "Kontynuując, akceptujesz {terms}, {use} i {privacy}.",
+            "acceptableUse": "Dopuszczalne użytkowanie",
+            "privacy": "Prywatność"
         },
         "login": {
             "acceptableUsePolicy": "Zasady dopuszczalnego użytkowania",

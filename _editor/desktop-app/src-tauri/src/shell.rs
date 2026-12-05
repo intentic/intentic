@@ -55,6 +55,32 @@ pub fn status_hello(app: &tauri::AppHandle) {
     status::push(app);
 }
 
+/// Open `url` in the machine's browser, every door out of the app (a sign-in, a link) through here. On Intentic OS's
+/// screen the screen goes to the browser's Space with it: the session puts the browser's windows there without showing
+/// them (spaces.rs `show_web`). Anywhere else the machine's own browser comes forward by itself.
+pub fn open_in_browser(
+    app: &tauri::AppHandle,
+    url: &str,
+) -> Result<(), tauri_plugin_opener::Error> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener().open_url(url, None::<&str>)?;
+    #[cfg(target_os = "linux")]
+    if crate::os::kiosk() {
+        spaces::show_web();
+    }
+    Ok(())
+}
+
+/// What the browser was opened for has come back (the sign-in): on Intentic OS's screen, back from the browser's Space
+/// to the app, which takes it in where it stands. Nothing anywhere else, where the browser is a window like any other.
+pub fn browser_done(app: &tauri::AppHandle) {
+    #[cfg(target_os = "linux")]
+    if crate::os::kiosk() {
+        spaces::leave_web(app, false);
+    }
+    let _ = app;
+}
+
 /// The editor's path to `at` in the sandbox `id`: its home, its agents, or one of its apps at one of its views (the
 /// editor's `/ext/:ext/:key?`). An app and a view are checked as a shell link reads them (setup_link.rs), so neither
 /// can be a second segment or `..`. Pure.

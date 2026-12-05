@@ -1277,12 +1277,12 @@
         "signInDialog": {
             "sessionEnded": "Session ended",
             "signInAgain": "Sign in again",
-            "ledeAsked": "Your sandboxes and agents live in your account.",
-            "ledeNeeded": "That needs your account. Sign in and it opens right here.",
-            "ledeLapsed": "Your session ended. Sign in again and carry on where you were.",
-            "waitingTitle": "Waiting for Google in your browser",
-            "waitingDetail": "Finish in the tab it opened. This window carries on by itself once you're done.",
-            "waitingLong": "Taking a while? Your browser may not have opened the app. Sign in with an emailed code below instead."
+            "ledeNeeded": "That needs your account.",
+            "waitingTitle": "Finish in your browser",
+            "waitingLong": "Stuck? Use email below.",
+            "agree": "By continuing you accept our {terms}, {use} and {privacy}.",
+            "acceptableUse": "Acceptable use",
+            "privacy": "Privacy"
         },
         "login": {
             "acceptableUsePolicy": "Acceptable Use Policy",
