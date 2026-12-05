@@ -227,6 +227,9 @@
             "passphraseOnNoHello": "Wpisywana do odblokowania, gdy komputer nie może sam potwierdzić, że to Ty.",
             "passphraseOff": "Nie ustawiono, więc Hasła proszą o klucz odzyskiwania. Ustaw frazę dostępu, a klucz zachowaj jako zapasowy.",
             "passphraseNeedsUpdate": "Hasła na tym komputerze mają wersję {version}, sprzed fraz dostępu. Zaktualizuj je, aby ustawić frazę: potwierdzasz tutaj, a potem raz udzielasz zgody administratora.",
+            "updateTitle": "Hasła {available} są gotowe",
+            "updateReady": "Na tym komputerze działają Hasła {version}. Aktualizacja przynosi wszystkie poprawki od tamtej pory: potwierdzasz tutaj, a potem raz udzielasz zgody administratora.",
+            "helloTryUpdate": "Zaktualizuj Hasła do {available} powyżej, a potem ponownie włącz Windows Hello.",
             "passphraseSet": "Ustaw",
             "passphraseChange": "Zmień",
             "passphraseHelp": "Najpierw Hasła poproszą o potwierdzenie na tym komputerze. Klucz odzyskiwania się nie zmienia."
@@ -308,7 +311,9 @@
         },
         "hello": {
             "strip": "Windows Hello nie jest włączone dla Haseł, więc zamiast tego pojawia się prośba o frazę dostępu. Włącz je, aby potwierdzać twarzą, odciskiem palca lub kodem PIN.",
-            "turnOn": "Włącz Windows Hello"
+            "turnOn": "Włącz Windows Hello",
+            "tryUpdate": "Zaktualizuj Hasła do {available} w Ustawieniach, a potem ponownie włącz Windows Hello.",
+            "openSettings": "Otwórz Ustawienia"
         },
         "removed": {
             "title": "Ostatnio usunięte",

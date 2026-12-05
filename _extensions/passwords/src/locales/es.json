@@ -227,6 +227,9 @@
             "passphraseOnNoHello": "Se escribe para desbloquear cuando la comprobación propia de tu equipo no puede responder.",
             "passphraseOff": "Sin definir, así que Contraseñas pide tu clave de recuperación. Define una frase de contraseña y guarda la clave como respaldo.",
             "passphraseNeedsUpdate": "Contraseñas en este equipo tiene la versión {version}, anterior a las frases de contraseña. Actualízala para definir una: lo confirmas aquí y das una vez la aprobación de un administrador.",
+            "updateTitle": "Contraseñas {available} está lista",
+            "updateReady": "Este equipo tiene Contraseñas {version}. La actualización trae todas las correcciones desde entonces: lo confirmas aquí y das una vez la aprobación de un administrador.",
+            "helloTryUpdate": "Actualiza Contraseñas a {available} arriba y vuelve a activar Windows Hello.",
             "passphraseSet": "Definir",
             "passphraseChange": "Cambiar",
             "passphraseHelp": "Contraseñas te pide primero que lo confirmes en este equipo. Tu clave de recuperación no cambia."
@@ -308,7 +311,9 @@
         },
         "hello": {
             "strip": "Windows Hello no está activado para Contraseñas, así que se te pide tu frase de contraseña. Actívalo para confirmar con tu cara, tu huella o tu PIN.",
-            "turnOn": "Activar Windows Hello"
+            "turnOn": "Activar Windows Hello",
+            "tryUpdate": "Actualiza Contraseñas a {available} en Ajustes y vuelve a activar Windows Hello.",
+            "openSettings": "Abrir Ajustes"
         },
         "removed": {
             "title": "Eliminadas recientemente",

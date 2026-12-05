@@ -1,4 +1,4 @@
-import type { KeyringNeed } from "@intentic/sandbox-contract/schemas/keyring";
+import { KEYRING_NEED_LIFE_MS, type KeyringNeed } from "@intentic/sandbox-contract/schemas/keyring";
 import { secretsSliceFake } from "../secrets-slice.testing.js";
 import { fakeDevices, fakeKeyring, type FakeKeyring, pointerOf } from "./keyring.testing.js";
 import { createKeyringNeeds, memoryKeyringNeeds } from "./keyring-needs.js";
@@ -117,4 +117,27 @@ test("a parked need turns allowed when a later read of its computer lists an ent
     stop();
     expect(await needs.pending()).toEqual([]);
     expect(await needs.all()).toMatchObject([{ state: "allowed", name: "GH" }]);
+});
+
+// (2026-12-05) rog's keyring dropped "sudo as radarsu" from its Requests a day after it was parked, and the sandbox went
+// on reading it as waiting there, answering its conversation's next ask with that wait instead of asking rog again.
+test("a parked need past the keyring's life for it stops waiting, and the next ask reaches the computer again", async () => {
+    const rog = fakeKeyring();
+    rog.need = async () => ({ ok: false, code: "pending", refusal: "waits" });
+    const slice = secretsSliceFake(fakeDevices({ rog }));
+    await slice.keyringLink.refresh();
+    let clock = 5_000;
+    const needs = createKeyringNeeds({ link: slice.keyringLink, store: memoryKeyringNeeds(), logger: quiet, now: () => clock });
+    const sudo = { kind: "sudo", user: "radarsu" } as const;
+    const first = await needs.request({ origin: sudo, detail: "install the CI fleet service", conversationId: "c-1" });
+    expect(first.state).toBe("pending");
+    clock += KEYRING_NEED_LIFE_MS - 1;
+    expect(await needs.pending()).toHaveLength(1);
+    clock += 1;
+    expect(await needs.pending()).toEqual([]);
+    expect(await needs.all()).toMatchObject([{ state: "unknown", machine: "rog" }]);
+    const second = await needs.request({ origin: sudo, detail: "install the CI fleet service", conversationId: "c-1" });
+    expect(second.state === "pending" ? second.id : "").not.toBe(first.state === "pending" ? first.id : "");
+    expect(needsOf(rog)).toHaveLength(2);
+    expect(await needs.pending()).toHaveLength(1);
 });

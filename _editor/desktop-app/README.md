@@ -130,7 +130,11 @@ flowchart LR
   the foot of Devices (`src/passwords/PasswordsOffer.vue`) is the way in. Passwords checks that the running keyring
   understands its app requests before loading. A keyring left on an older release offers **Update Passwords**, through
   `intentic-machine keyring upgrade`: a verified download, the person's consent, and the protected service installer.
-  This update is separate from the desktop app's and the machine agent's updates. The page reads the keyring through
+  This update is separate from the desktop app's and the machine agent's updates, so a keyring that still understands the
+  app is offered it in Settings, above Windows Hello, whenever its release is behind the agent's, and a refused Windows
+  Hello points there. _(2026-12-05) rog's keyring stayed on 1.436.0 under a 1.438.1 agent, failing Windows Hello with a
+  bug 1.437.0 fixed, and nothing offered the update._ `intentic://passwords?view=requests` (a want row in the hosted
+  editor's Secrets view) opens Passwords on its Requests. The page reads the keyring through
   `intentic-machine keyring … --json` (`src-tauri/src/keyring.rs`), except the reads the agent only relays (`list`,
   and `activity`, `needs`, `settings`, `history` and `recently-deleted` of `keyring app`), which go to the keyring's own
   pipe and fall back to the agent for anything but a yes (`keyring/pipe.rs`). While Passwords is open it reads the

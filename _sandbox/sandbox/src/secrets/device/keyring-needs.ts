@@ -1,6 +1,6 @@
 import { grantNonce } from "@intentic/sandbox-contract/keyring-seal";
 import { originKey, rulesServe } from "@intentic/sandbox-contract/policy/keyring-origins";
-import type { KeyringNeedResult, KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
+import { KEYRING_NEED_LIFE_MS, type KeyringNeedResult, type KeyringOrigin } from "@intentic/sandbox-contract/schemas/keyring";
 import { type SandboxNeed, SandboxNeedSchema, type SecretWantResult } from "@intentic/sandbox-contract/schemas/sandbox-passwords";
 import { defineDocument } from "../../store/evolution/documents.js";
 import { openDocument } from "../../store/open-document.js";
@@ -13,7 +13,9 @@ import type { DevicePointer, KeyringComputer, KeyringLink, KeyringLogger } from 
 // the very next use; a computer that parks the question in its Requests ("pending") ends the round, since the person has
 // it in front of them there; when no computer has anything that fits, the one used last is asked again with its
 // type-once box, so the person can type it there once. Every need this sandbox raised is kept here, and a pending one
-// turns allowed by itself when a later read of that computer's shares lists an entry that serves its origin.
+// turns allowed by itself when a later read of that computer's shares lists an entry that serves its origin. One nobody
+// answers within the keyring's own life for it (KEYRING_NEED_LIFE_MS) is read as unknown from then on, since that
+// computer has dropped it from its Requests.
 
 // id -> the need, as `GET /secrets/wants` lists it while it waits. Names, places and words only, never a value.
 export const keyringNeedsDocument = defineDocument({ root: "auth", path: "keyring-needs.json", schema: SandboxNeedSchema, granularity: "record" });
@@ -26,13 +28,19 @@ export interface KeyringNeedStore {
     readonly put: (need: SandboxNeed) => Promise<void>;
 }
 
-const trimmed = (needs: Readonly<Record<string, SandboxNeed>>) => {
+// A need still pending past the keyring's life for it, read as unknown: that computer has dropped it from its Requests,
+// so nobody can answer it there any more. (2026-12-05) "sudo as radarsu" still read "Waiting for your answer in
+// Passwords on rog" two days after rog's keyring had let it go, and a second ask from its conversation got that stale
+// wait back instead of reaching rog.
+const lapsed = (need: SandboxNeed, now: number): SandboxNeed => (need.state === "pending" && now - need.at >= KEYRING_NEED_LIFE_MS ? { ...need, state: "unknown" } : need);
+
+const trimmed = (needs: Readonly<Record<string, SandboxNeed>>, now: number) => {
     const rows = Object.values(needs);
     if (rows.length <= KEPT_MAX) {
         return { ...needs };
     }
-    // Pending ones stay whatever their age: they are what the Secrets view lists and its badge counts.
-    const settled = rows.filter((need) => need.state !== "pending").toSorted((left, right) => left.at - right.at);
+    // Pending ones stay until they lapse: they are what the Secrets view lists and its badge counts.
+    const settled = rows.filter((need) => lapsed(need, now).state !== "pending").toSorted((left, right) => left.at - right.at);
     const drop = new Set(settled.slice(0, rows.length - KEPT_MAX).map((need) => need.id));
     return Object.fromEntries(rows.filter((need) => !drop.has(need.id)).map((need) => [need.id, need]));
 };
@@ -42,7 +50,7 @@ export const fileKeyringNeeds = (path: string): KeyringNeedStore => {
     return {
         all: async () => Object.values(await file.read()).toSorted((left, right) => right.at - left.at),
         put: async (need) => {
-            await file.update((current) => trimmed({ ...current, [need.id]: need }));
+            await file.update((current) => trimmed({ ...current, [need.id]: need }, Date.now()));
         },
     };
 };
@@ -179,8 +187,13 @@ const pendingFor = (rows: readonly SandboxNeed[], request: NeedRequest): Sandbox
 export const createKeyringNeeds = (deps: KeyringNeedsDeps): KeyringNeeds => {
     const now = deps.now ?? Date.now;
     let wake: ((wake: PasswordWake) => Promise<void>) | undefined;
-    const recheck = async (machine: string): Promise<void> => {
-        const waiting = (await deps.store.all()).filter((need) => need.state === "pending" && need.machine === machine);
+    // Every need as it stands now, a lapsed one read as unknown.
+    const all = async (): Promise<readonly SandboxNeed[]> => {
+        const at = now();
+        return (await deps.store.all()).map((need) => lapsed(need, at));
+    };
+    const recheckNow = async (machine: string): Promise<void> => {
+        const waiting = (await all()).filter((need) => need.state === "pending" && need.machine === machine);
         if (waiting.length === 0) {
             return;
         }
@@ -198,9 +211,18 @@ export const createKeyringNeeds = (deps: KeyringNeedsDeps): KeyringNeeds => {
             }
         }
     };
+    // One at a time: a shares read starts one by itself (start) while a caller may run its own, and two side by side both
+    // saw the need pending and woke its conversation twice.
+    let rechecking: Promise<void> = Promise.resolve();
+    const recheck = (machine: string): Promise<void> => {
+        const run = rechecking.then(async () => await recheckNow(machine));
+        // allow(silent-catch): the failure is the caller's, through `run`; the queue only waits for it to end
+        rechecking = run.catch(() => undefined);
+        return run;
+    };
     return {
         request: async (request) => {
-            const earlier = pendingFor(await deps.store.all(), request);
+            const earlier = pendingFor(await all(), request);
             if (earlier !== undefined && earlier.machine !== undefined) {
                 return {
                     state: "pending",
@@ -234,8 +256,8 @@ export const createKeyringNeeds = (deps: KeyringNeedsDeps): KeyringNeeds => {
             await deps.store.put(outcome.need);
             return outcome.result;
         },
-        all: () => deps.store.all(),
-        pending: async () => (await deps.store.all()).filter((need) => need.state === "pending"),
+        all,
+        pending: async () => (await all()).filter((need) => need.state === "pending"),
         recheck,
         start: (wakeWith) => {
             wake = wakeWith;

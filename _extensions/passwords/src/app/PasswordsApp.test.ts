@@ -491,6 +491,53 @@ describe(`PasswordsApp`, () => {
         expect(el.textContent).toContain(`Set one so the recovery key stays a backup.`);
     });
 
+    // (2026-12-05) A keyring behind the agent kept failing Windows Hello with a bug its next release fixed, and nothing
+    // offered that release: the update sits above Hello, and Hello's refusal points at it.
+    it(`offers a keyring behind the agent its update above Windows Hello, and points Hello's refusal at it`, async () => {
+        const reached: string[] = [];
+        const { port } = fakePort({ status: READY });
+        let status: VaultStatus = {
+            ...READY,
+            unlock: [`passphrase`],
+            masterPassword: true,
+            helloAddable: true,
+            keyringUpdate: {
+                version: `1.436.0`,
+                available: `1.438.1`,
+                fix: {
+                    label: `Update Passwords`,
+                    run: async () => {
+                        reached.push(`update`);
+                        status = { ...READY, unlock: [`passphrase`], masterPassword: true, helloAddable: true };
+                    },
+                },
+            },
+        };
+        const addHello = async (): Promise<void> => {
+            throw new Error(`Windows Hello could not be turned on: Cannot find an overload for "ToArray" and the argument count: "1".`);
+        };
+        const el = mount({ ...port, status: async () => status, addHello });
+        // The strip on the main page: its refusal points at the update, and at Settings, where it is.
+        await waitFor(() => expect(el.textContent).toContain(`Windows Hello isn't turned on for Passwords`));
+        button(el, `Turn on Windows Hello`).click();
+        await waitFor(() => expect(el.textContent).toContain(`Update Passwords to 1.438.1 in Settings, then turn Windows Hello on again.`));
+        button(el, `Open Settings`).click();
+        await waitFor(() => expect(el.textContent).toContain(`Passwords 1.438.1 is ready`));
+        expect(el.textContent).toContain(`This computer runs Passwords 1.436.0.`);
+        // A passphrase is set: the pre-passphrase row stays away.
+        expect(el.textContent).not.toContain(`from before passphrases`);
+        // Settings' own Hello row, below the update: its refusal points just above.
+        const settings = el.querySelector<HTMLElement>(`section[aria-label="Settings"]`);
+        if (settings === null) {
+            throw new Error(`no Settings section`);
+        }
+        button(settings, `Turn on Windows Hello`).click();
+        await waitFor(() => expect(settings.textContent).toContain(`Update Passwords to 1.438.1 above, then turn Windows Hello on again.`));
+        button(settings, `Update Passwords`).click();
+        await waitFor(() => expect(el.querySelector(`[data-keyring-update]`)).toBeNull());
+        expect(reached).toEqual([`update`]);
+    });
+
     // Linux has no Windows Hello: polkit's check and the passphrase open it. Its words stay Linux's after the vault is on
     // and the status reads ready, where the recovery step once fell back to "Windows Hello is reset" (2026-12-04).
     it(`words a Linux computer's Passwords for Linux, through the first run and in Settings`, async () => {

@@ -201,17 +201,21 @@ const finishFirstRun = async (): Promise<void> => {
 };
 
 /* WINDOWS HELLO, for a vault set up without it: it asks for the recovery key at every yes until Hello is on. Offered
-   in a strip until it is, or until "Not now" for this visit. */
+   in a strip until it is, or until "Not now" for this visit. A keyring behind the agent may be what fails it (1.436.0
+   could not read the key Windows made, 2026-12-05): its refusal then points at the update, offered in Settings. */
 const helloLater = ref(false);
 const addingHello = ref(false);
+const helloUpdate = ref<string | undefined>(undefined);
 const offerHello = computed(() => port.addHello !== undefined && ready.value?.helloAddable === true && !helloLater.value);
 const turnOnHello = async (): Promise<void> => {
     addingHello.value = true;
     lockError.value = undefined;
+    helloUpdate.value = undefined;
     try {
         await port.addHello?.();
     } catch (failure) {
         lockError.value = messageOr(failure, t(`app.error.act`));
+        helloUpdate.value = ready.value?.keyringUpdate?.available;
     } finally {
         addingHello.value = false;
         await state.load();
@@ -328,7 +332,12 @@ watch(item, async (found) => {
             </template>
 
             <template #strips>
-                <Notice v-if="lockError" tone="danger" size="sm" @dismiss="lockError = undefined">{{ lockError }}</Notice>
+                <Notice v-if="lockError" tone="danger" size="sm" @dismiss="lockError = helloUpdate = undefined">
+                    {{ lockError }}<template v-if="helloUpdate"> {{ t(`app.hello.tryUpdate`, { available: helloUpdate }) }}</template>
+                    <template v-if="helloUpdate" #actions>
+                        <Button tier="accent" size="small" :label="t(`app.hello.openSettings`)" @click="pick(SETTINGS)" />
+                    </template>
+                </Notice>
                 <Notice v-if="state.readError.value" tone="danger" size="sm">{{ state.readError.value }}</Notice>
                 <Notice v-if="offerHello" tone="info" size="sm" @dismiss="helloLater = true">
                     {{ t(`app.hello.strip`) }}

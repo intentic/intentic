@@ -232,26 +232,32 @@ pub fn app_args(op: &str) -> Result<Vec<String>, String> {
     ])
 }
 
-/// Where `intentic://passwords[?entry=NAME]` takes the main window: the Passwords view, at the password named. The name
-/// has been held to a keyring name's shape by the link (setup_link.rs), so it needs no escaping beyond the query's. Pure.
-pub fn passwords_route(entry: Option<&str>) -> String {
-    match entry {
-        Some(name) => {
-            let query = url::form_urlencoded::Serializer::new(String::new())
-                .append_pair("item", name)
-                .finish();
-            format!("/passwords?{query}")
-        }
-        None => "/passwords".to_string(),
+/// Where `intentic://passwords[?entry=NAME][&view=requests]` takes the main window: the Passwords view, on its Requests
+/// when asked (PasswordsPage.vue reads `filter`), at the password named. The name has been held to a keyring name's
+/// shape by the link (setup_link.rs), so it needs no escaping beyond the query's. Pure.
+pub fn passwords_route(entry: Option<&str>, requests: bool) -> String {
+    let mut query = url::form_urlencoded::Serializer::new(String::new());
+    if requests {
+        query.append_pair("filter", "requests");
+    }
+    if let Some(name) = entry {
+        query.append_pair("item", name);
+    }
+    let query = query.finish();
+    if query.is_empty() {
+        "/passwords".to_string()
+    } else {
+        format!("/passwords?{query}")
     }
 }
 
-/// The hosted editor's "Manage on this computer": the main window in front, on Passwords.
-pub fn on_link(app: &tauri::AppHandle, entry: Option<&str>) {
+/// The hosted editor's "Manage on this computer", or a want row's way to its Requests: the main window in front, on
+/// Passwords.
+pub fn on_link(app: &tauri::AppHandle, entry: Option<&str>, requests: bool) {
     crate::windows::show_home_route(
         app,
         crate::windows::present::Press::by(crate::windows::present::Asked::Page),
-        &passwords_route(entry),
+        &passwords_route(entry, requests),
     );
 }
 
@@ -735,11 +741,12 @@ mod tests {
 
     #[test]
     fn a_link_to_one_password_lands_on_it() {
-        assert_eq!(passwords_route(None), "/passwords");
+        assert_eq!(passwords_route(None, false), "/passwords");
         assert_eq!(
-            passwords_route(Some("GITHUB_COM")),
+            passwords_route(Some("GITHUB_COM"), false),
             "/passwords?item=GITHUB_COM"
         );
+        assert_eq!(passwords_route(None, true), "/passwords?filter=requests");
     }
 
     /// Argv has no shell to escape, but the agent's parser reads a leading dash as a flag: a name or sandbox that

@@ -900,11 +900,13 @@ pub enum Link {
     FirstTask(FirstTaskLink),
     /// See [`RepairLink`]: Repair opened on this computer.
     Repair(RepairLink),
-    /// `intentic://passwords[?entry=NAME]`: the Passwords app on this computer, at one password when named (the hosted
-    /// editor's "Manage on this computer"). It opens a view and changes nothing, so it is heard from anywhere; a name out
-    /// of a keyring name's shape is dropped and the app opens on its list.
+    /// `intentic://passwords[?entry=NAME][&view=requests]`: the Passwords app on this computer, at one password when
+    /// named (the hosted editor's "Manage on this computer"), or on its Requests (the Secrets view's want rows, an
+    /// agent's ask waiting there). It opens a view and changes nothing, so it is heard from anywhere; a name out of a
+    /// keyring name's shape is dropped and the app opens on its list, and any other view is read as none.
     Passwords {
         entry: Option<String>,
+        requests: bool,
     },
     /// `intentic://sandbox-wakes`: the workspace asked the platform to wake its sandbox, which may be asleep on this
     /// computer (sandbox_wakes.rs). App-window only, and it carries nothing: `ic` starts only what the platform says
@@ -1287,6 +1289,7 @@ pub fn parse_link(url: &str, source: Source) -> Option<Link> {
         "first-task" => None,
         "passwords" => Some(Link::Passwords {
             entry: get("entry").filter(|name| crate::keyring::valid_name(name).is_ok()),
+            requests: get("view").as_deref() == Some("requests"),
         }),
         "repair" => Some(Link::Repair(RepairLink {
             slug: get("slug").filter(|slug| is_slug(slug)),
@@ -1322,12 +1325,31 @@ mod tests {
         assert_eq!(
             parse_link("intentic://passwords?entry=GITHUB_COM", Source::External),
             Some(Link::Passwords {
-                entry: Some("GITHUB_COM".to_string())
+                entry: Some("GITHUB_COM".to_string()),
+                requests: false
             })
         );
         assert_eq!(
             parse_link("intentic://passwords", Source::External),
-            Some(Link::Passwords { entry: None })
+            Some(Link::Passwords {
+                entry: None,
+                requests: false
+            })
+        );
+        // The Secrets view's want row: an agent's ask, answered under Requests. Any other view opens the list.
+        assert_eq!(
+            parse_link("intentic://passwords?view=requests", Source::External),
+            Some(Link::Passwords {
+                entry: None,
+                requests: true
+            })
+        );
+        assert_eq!(
+            parse_link("intentic://passwords?view=..%2Fdevice", Source::External),
+            Some(Link::Passwords {
+                entry: None,
+                requests: false
+            })
         );
         // A name no keyring entry could have is dropped, never carried into the route.
         assert_eq!(
@@ -1335,7 +1357,10 @@ mod tests {
                 "intentic://passwords?entry=..%2Fdevice%3Fx%3D1",
                 Source::External
             ),
-            Some(Link::Passwords { entry: None })
+            Some(Link::Passwords {
+                entry: None,
+                requests: false
+            })
         );
     }
 

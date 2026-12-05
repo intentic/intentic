@@ -227,6 +227,9 @@
             "passphraseOnNoHello": "Saisie pour déverrouiller quand la vérification propre à votre ordinateur ne peut pas répondre.",
             "passphraseOff": "Non définie : Mots de passe demande donc votre clé de récupération. Définissez une phrase secrète et gardez la clé en secours.",
             "passphraseNeedsUpdate": "Mots de passe sur cet ordinateur est en version {version}, antérieure aux phrases secrètes. Mettez-le à jour pour en définir une : vous confirmez ici, puis donnez une fois l’accord d’un administrateur.",
+            "updateTitle": "Mots de passe {available} est prêt",
+            "updateReady": "Cet ordinateur exécute Mots de passe {version}. La mise à jour apporte tous les correctifs depuis : vous confirmez ici, puis donnez une fois l’accord d’un administrateur.",
+            "helloTryUpdate": "Mettez à jour Mots de passe vers {available} ci-dessus, puis réactivez Windows Hello.",
             "passphraseSet": "Définir",
             "passphraseChange": "Modifier",
             "passphraseHelp": "Mots de passe vous demande d’abord de confirmer sur cet ordinateur. Votre clé de récupération reste inchangée."
@@ -308,7 +311,9 @@
         },
         "hello": {
             "strip": "Windows Hello n’est pas activé pour Mots de passe, qui demande donc votre phrase secrète. Activez-le pour confirmer avec votre visage, votre empreinte ou votre code PIN.",
-            "turnOn": "Activer Windows Hello"
+            "turnOn": "Activer Windows Hello",
+            "tryUpdate": "Mettez à jour Mots de passe vers {available} dans les Réglages, puis réactivez Windows Hello.",
+            "openSettings": "Ouvrir les Réglages"
         },
         "removed": {
             "title": "Supprimés récemment",

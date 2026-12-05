@@ -13,6 +13,7 @@ import {
     type VaultStatus,
 } from "@intentic/ext-passwords/app";
 import { entryTitle, originsOfRules, REMEMBER_NOTHING } from "@intentic/sandbox-contract/policy/keyring-origins";
+import { isBehind } from "@intentic/sandbox-contract/state/versions";
 import { deviceStatus } from "../desktop";
 import { pollPasswordEvents } from "./tauriEvents";
 import {
@@ -40,10 +41,12 @@ import {
 // is: scope "computer". The keyring's own shapes become the app's here and nowhere else: an entry's rules its "Works
 // on" places, a share's mode its access level, a link id its sandbox's name.
 
-/** This computer's links to sandboxes, and its name, as the machine agent reports them. Read at most every 30 s. */
+/** This computer's links to sandboxes, its name and the agent's version, as the machine agent reports them. Read at most every 30 s. */
 interface Here {
     readonly computer: string;
     readonly links: readonly { readonly sandboxUrl: string; readonly id: string }[];
+    /** The machine agent's release, which `keyring upgrade` moves the keyring to; undefined when the agent did not answer. */
+    readonly agent?: string | undefined;
 }
 
 const HERE_MS = 30_000;
@@ -108,7 +111,7 @@ export const upgradeFix = (kind: `update` | `repair`, platform: NonNullable<Keyr
     };
 };
 
-export const vaultOf = (status: KeyringStatus | undefined, computer: string, rememberAsked: boolean): VaultStatus => {
+export const vaultOf = (status: KeyringStatus | undefined, computer: string, rememberAsked: boolean, agent?: string): VaultStatus => {
     if (status === undefined) {
         return { kind: `unavailable`, reason: t(`desktop.passwords.noAgent`) };
     }
@@ -123,6 +126,10 @@ export const vaultOf = (status: KeyringStatus | undefined, computer: string, rem
         return { kind: `unavailable`, reason: t(`desktop.passwords.helperDown`), fix: { label: t(`desktop.passwords.start`), doing: t(`desktop.passwords.starting`), run: keyringStart } };
     }
     if (status.setUp && status.state !== undefined) {
+        // The keyring moves only through its own update, at its person's word, so one that still understands the app
+        // stays on whatever it was. (2026-12-05) rog's stayed on 1.436.0 while the agent went to 1.438.1, failing to turn
+        // on Windows Hello with a bug 1.437.0 fixed, and was offered nothing: a release behind the agent's is offered too.
+        const behind = isBehind(status.state.version, agent);
         return {
             kind: `ready`,
             locked: status.state.locked,
@@ -136,8 +143,11 @@ export const vaultOf = (status: KeyringStatus | undefined, computer: string, rem
             helloAddable: status.state.helloAddable === true,
             masterPassword: status.state.masterPassword,
             // A keyring from before the passphrase (2026-11-09) says nothing of one and cannot keep one: its update is
-            // the way to it, offered in Settings where the passphrase would be.
-            keyringUpdate: status.state.masterPassword === undefined ? { version: status.state.version, fix: upgradeFix(`update`, status.support?.platform) } : undefined,
+            // the way to it, offered in Settings where the passphrase would be. One behind the agent is offered it too.
+            keyringUpdate:
+                status.state.masterPassword === undefined || behind
+                    ? { version: status.state.version, available: behind ? agent : undefined, fix: upgradeFix(`update`, status.support?.platform) }
+                    : undefined,
             recentlyDeleted: status.state.recentlyDeleted,
         };
     }
@@ -182,7 +192,7 @@ const hereReader = (): (() => Promise<Here>) => {
             here = {
                 at: Date.now(),
                 read: deviceStatus().then(
-                    (status) => ({ computer: status?.sync.hostname ?? ``, links: status?.device.links ?? [] }),
+                    (status) => ({ computer: status?.sync.hostname ?? ``, links: status?.device.links ?? [], agent: status?.version }),
                     () => ({ computer: ``, links: [] }),
                 ),
             };
@@ -227,7 +237,8 @@ const readStatus = async (readHere: () => Promise<Here>): Promise<VaultStatus> =
             throw failure;
         }
     }
-    return vaultOf(read, (await where).computer, asked);
+    const here = await where;
+    return vaultOf(read, here.computer, asked, here.agent);
 };
 
 // An agent from before Firefox could be read straight from its profile answers the verb with no line of JSON, and one

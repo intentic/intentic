@@ -120,13 +120,23 @@ export type VaultStatus =
           /** Whether a passphrase is set (the keyring's "master password"); absent where the keyring cannot keep one (one older than 2026-11-09). */
           readonly masterPassword?: boolean | undefined;
           /**
-           * The keyring here is older than what Settings offers (no `masterPassword` in its status, so no passphrase), and
-           * this is how it is updated: Settings offers it where the passphrase would be. `version` is the one running.
+           * The keyring here is older than what Settings offers (no `masterPassword` in its status, so no passphrase), or
+           * older than the agent beside it (`available`, the release its update moves to), and this is how it is updated:
+           * Settings offers it where the passphrase would be, or above Windows Hello. `version` is the one running.
            */
-          readonly keyringUpdate?: { readonly version: string; readonly fix: StatusFix } | undefined;
+          readonly keyringUpdate?: KeyringUpdate | undefined;
           /** How many removed passwords wait in Recently deleted; absent where removing is final (an older keyring). */
           readonly recentlyDeleted?: number | undefined;
       };
+
+/** The keyring's own update, offered in Settings (VaultStatus `keyringUpdate`). */
+export interface KeyringUpdate {
+    /** The release running here. */
+    readonly version: string;
+    /** The release the update moves to, when the keyring is behind the agent beside it. */
+    readonly available?: string | undefined;
+    readonly fix: StatusFix;
+}
 
 export interface PasswordDraft {
     readonly title: string;

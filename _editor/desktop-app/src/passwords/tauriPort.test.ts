@@ -53,6 +53,22 @@ describe(`vaultOf`, () => {
         expect(vaultOf(later, `rog`, false)).toMatchObject({ keyringUpdate: undefined });
     });
 
+    // (2026-12-05) rog's keyring stayed on 1.436.0 under a 1.438.1 agent, failing Windows Hello with a bug 1.437.0 fixed,
+    // and was offered nothing, since it had a passphrase and understood the app.
+    it(`offers the update to a keyring behind the agent, and to none level with it or built from source`, () => {
+        const state = { version: `1.436.0`, locked: false, unlock: [`passphrase` as const], keys: KEYS, pendingInbox: 0, masterPassword: true, helloAddable: true };
+        const current: KeyringStatus = { installed: true, running: true, setUp: true, askpass: { installed: true }, state, support: { canSetUp: true, hello: false, platform: `windows` } };
+        const behind = vaultOf(current, `rog`, true, `1.438.1`);
+        expect(behind.kind === `ready` ? behind.keyringUpdate?.version : undefined).toBe(`1.436.0`);
+        expect(behind.kind === `ready` ? behind.keyringUpdate?.available : undefined).toBe(`1.438.1`);
+        expect(behind.kind === `ready` ? behind.keyringUpdate?.fix.label : undefined).toBe(`Update Passwords`);
+        expect(vaultOf(current, `rog`, true, `1.436.0`)).toMatchObject({ keyringUpdate: undefined });
+        // No agent version read, or an agent built from source: nothing to compare, so nothing is offered.
+        expect(vaultOf(current, `rog`, true)).toMatchObject({ keyringUpdate: undefined });
+        expect(vaultOf(current, `rog`, true, `0.0.0`)).toMatchObject({ keyringUpdate: undefined });
+        expect(vaultOf({ ...current, state: { ...state, version: `0.0.0` } }, `rog`, true, `1.438.1`)).toMatchObject({ keyringUpdate: undefined });
+    });
+
     // Its service installed and the helper in front of it silent: never "turn on", which would read as starting over.
     it(`offers to start Passwords where its service is installed and its helper does not answer`, () => {
         const silent: KeyringStatus = { installed: true, running: false, setUp: false, serviceInstalled: true, askpass: { installed: true }, support: { canSetUp: true, hello: true, platform: `windows` } };

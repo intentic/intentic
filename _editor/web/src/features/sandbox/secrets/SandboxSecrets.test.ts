@@ -299,7 +299,7 @@ it(`gathers secrets kept on the owner's computers in a group of their own, besid
 });
 
 // What an agent asked the owner's computers for by place and nobody answered yet: a turn waits on it, so it leads "Needs
-// attention", says where the answer waits, and opens Passwords there. One already answered is not drawn.
+// attention", says where the answer waits, and opens Passwords there, on its Requests. One already answered is not drawn.
 it(`leads Needs attention with the credentials agents asked for and still wait on`, () => {
     const at = Date.now() - 60_000;
     needs.value = [
@@ -314,7 +314,7 @@ it(`leads Needs attention with the credentials agents asked for and still wait o
     expect(all).not.toContain(`FortiClient VPN`);
     expect(all.indexOf(`Needs attention`)).toBeLessThan(all.indexOf(`dashboard.stripe.com`));
     expect(all.indexOf(`dashboard.stripe.com`)).toBeLessThan(all.indexOf(`ROOT_PASSWORD`));
-    expect(el.querySelector(`[data-secret-want] a[href="intentic://passwords"]`)).not.toBeNull();
+    expect(el.querySelector(`[data-secret-want] a[href="intentic://passwords?view=requests"]`)).not.toBeNull();
 });
 
 it(`draws no keyring group in a sandbox no computer keeps anything for`, () => {

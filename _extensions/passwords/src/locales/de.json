@@ -227,6 +227,9 @@
             "passphraseOnNoHello": "Wird zum Entsperren eingegeben, wenn die eigene Prüfung deines Computers nicht antworten kann.",
             "passphraseOff": "Nicht festgelegt, daher fragt Passwörter nach deinem Wiederherstellungsschlüssel. Lege eine Passphrase fest und behalte den Schlüssel als Reserve.",
             "passphraseNeedsUpdate": "Passwörter auf diesem Computer hat Version {version}, älter als Passphrasen. Aktualisiere es, um eine festzulegen: Du bestätigst hier und gibst einmal die Zustimmung eines Administrators.",
+            "updateTitle": "Passwörter {available} ist bereit",
+            "updateReady": "Auf diesem Computer läuft Passwörter {version}. Das Update bringt alle Korrekturen seither: Du bestätigst hier und gibst einmal die Zustimmung eines Administrators.",
+            "helloTryUpdate": "Aktualisiere Passwörter oben auf {available} und schalte Windows Hello dann erneut ein.",
             "passphraseSet": "Festlegen",
             "passphraseChange": "Ändern",
             "passphraseHelp": "Passwörter bittet dich zuerst um eine Bestätigung an diesem Computer. Dein Wiederherstellungsschlüssel bleibt, wie er ist."
@@ -308,7 +311,9 @@
         },
         "hello": {
             "strip": "Windows Hello ist für Passwörter nicht eingeschaltet, daher wird stattdessen deine Passphrase abgefragt. Schalte es ein, um mit Gesicht, Fingerabdruck oder PIN zu bestätigen.",
-            "turnOn": "Windows Hello einschalten"
+            "turnOn": "Windows Hello einschalten",
+            "tryUpdate": "Aktualisiere Passwörter in den Einstellungen auf {available} und schalte Windows Hello dann erneut ein.",
+            "openSettings": "Einstellungen öffnen"
         },
         "removed": {
             "title": "Zuletzt gelöscht",

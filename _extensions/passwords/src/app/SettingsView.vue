@@ -7,7 +7,7 @@ import { computed, onMounted, ref, shallowRef } from "vue";
 import { t } from "../i18n.js";
 import ImportPanel from "./ImportPanel.vue";
 import PassphraseForm from "./PassphraseForm.vue";
-import type { PasswordsPort, PasswordsSettings, PasswordsSettingsPatch, RememberSource, SourceStatus, StatusFix, UnlockWay, VaultPlatform } from "./port.js";
+import type { KeyringUpdate, PasswordsPort, PasswordsSettings, PasswordsSettingsPatch, RememberSource, SourceStatus, StatusFix, UnlockWay, VaultPlatform } from "./port.js";
 import { inWindowsWords, originLabel } from "./words.js";
 
 const {
@@ -26,8 +26,8 @@ const {
     helloAddable?: boolean;
     /** Whether a passphrase is set; undefined where the keyring cannot keep one. */
     masterPassword?: boolean | undefined;
-    /** The keyring here predates the passphrase, and this updates it (port.ts `keyringUpdate`). */
-    keyringUpdate?: { readonly version: string; readonly fix: StatusFix } | undefined;
+    /** The keyring here predates the passphrase or is behind the agent, and this updates it (port.ts `keyringUpdate`). */
+    keyringUpdate?: KeyringUpdate | undefined;
 }>();
 const emit = defineEmits<{ changed: []; close: [] }>();
 
@@ -118,8 +118,17 @@ const unlockNote = computed(() => {
 
 const passphraseOn = computed(() => (inWindowsWords(platform) ? t(`app.settings.passphraseOn`) : t(`app.settings.passphraseOnNoHello`)));
 
-/* WINDOWS HELLO, turned on for a vault set up without it. */
-const addHello = (): Promise<void> => act(`hello`, async () => await port.addHello?.());
+/* WINDOWS HELLO, turned on for a vault set up without it. A keyring behind the agent may be what fails it (1.436.0
+   could not read the key Windows made, 2026-12-05), so its refusal points at the update offered just above. */
+const addHello = (): Promise<void> =>
+    act(`hello`, async () => {
+        try {
+            await port.addHello?.();
+        } catch (failure) {
+            const available = keyringUpdate?.available;
+            throw available === undefined ? failure : new Error(`${messageOr(failure, t(`app.error.act`))} ${t(`app.settings.helloTryUpdate`, { available })}`);
+        }
+    });
 
 /* THE PASSPHRASE: typed twice in its own small form (PassphraseForm), sent once, gone from the page when it closes. It
    is set or changed here, never taken away: without it the recovery key, meant as its backup, would be asked daily. */
@@ -131,9 +140,10 @@ const savePassphrase = (passphrase: string): Promise<void> =>
         passphraseOpen.value = false;
     });
 
-/* A KEYRING FROM BEFORE THE PASSPHRASE: its update offered where the passphrase would be, each stage said as it is
-   reached (a prompt on this computer, then Windows' administrator prompt). The status read again after it brings the
-   passphrase row. */
+/* A KEYRING FROM BEFORE THE PASSPHRASE, or behind the agent: its update offered where the passphrase would be, or above
+   Windows Hello, each stage said as it is reached (a prompt on this computer, then Windows' administrator prompt). The
+   status read again after it brings the passphrase row, or drops the update's. */
+const behindAgent = computed(() => (masterPassword !== undefined ? keyringUpdate?.available : undefined));
 const updateStep = ref<string | undefined>(undefined);
 const runUpdate = (fix: StatusFix): Promise<void> =>
     act(`update`, async () => {
@@ -198,6 +208,22 @@ const forget = (origin: KeyringOrigin): Promise<void> =>
         <Section v-if="settings" :label="t(`app.settings.unlock`)" :heading="3">
             <p class="text-xs text-muted">{{ unlockNote }}</p>
             <div class="mt-3 flex flex-col divide-y divide-line-subtle rounded-xl border border-line-subtle bg-card">
+                <div v-if="keyringUpdate && behindAgent" class="flex items-center gap-3 px-4 py-3" data-keyring-update>
+                    <div class="flex min-w-0 flex-1 flex-col">
+                        <span class="text-sm text-content">{{ t(`app.settings.updateTitle`, { available: behindAgent }) }}</span>
+                        <span class="text-2xs" :class="waiting === `update` ? `text-info` : `text-subtle`">
+                            {{ (waiting === `update` ? updateStep : undefined) ?? t(`app.settings.updateReady`, { version: keyringUpdate.version, available: behindAgent }) }}
+                        </span>
+                    </div>
+                    <Button
+                        tier="accent"
+                        size="small"
+                        :label="keyringUpdate.fix.label"
+                        :loading="waiting === `update`"
+                        :disabled="waiting !== undefined"
+                        @click="runUpdate(keyringUpdate.fix)"
+                    />
+                </div>
                 <div v-if="helloAddable && port.addHello" class="flex items-center gap-3 px-4 py-3">
                     <div class="flex min-w-0 flex-1 flex-col">
                         <span class="text-sm text-content">{{ t(`app.settings.helloOff`) }}</span>

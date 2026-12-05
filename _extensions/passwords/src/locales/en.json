@@ -227,6 +227,9 @@
             "passphraseOnNoHello": "Typed to unlock when your computer's own check can't answer.",
             "passphraseOff": "Not set, so Passwords asks for your recovery key instead. Set a passphrase and keep the recovery key as the backup.",
             "passphraseNeedsUpdate": "Passwords on this computer is version {version}, from before passphrases. Update it to set one: you confirm here, then give an administrator's approval once.",
+            "updateTitle": "Passwords {available} is ready",
+            "updateReady": "This computer runs Passwords {version}. The update brings every fix since: you confirm here, then give an administrator's approval once.",
+            "helloTryUpdate": "Update Passwords to {available} above, then turn Windows Hello on again.",
             "passphraseSet": "Set",
             "passphraseChange": "Change",
             "passphraseHelp": "Passwords asks you to confirm on this computer first. Your recovery key stays as it is."
@@ -308,7 +311,9 @@
         },
         "hello": {
             "strip": "Windows Hello isn't turned on for Passwords, so it asks you to type your passphrase instead. Turn it on to confirm with your face, fingerprint or PIN.",
-            "turnOn": "Turn on Windows Hello"
+            "turnOn": "Turn on Windows Hello",
+            "tryUpdate": "Update Passwords to {available} in Settings, then turn Windows Hello on again.",
+            "openSettings": "Open Settings"
         },
         "removed": {
             "title": "Recently deleted",

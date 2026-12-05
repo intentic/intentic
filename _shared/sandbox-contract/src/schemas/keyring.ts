@@ -193,6 +193,9 @@ export type KeyringGrantTarget = z.infer<typeof KeyringGrantTargetSchema>;
 // A grant lives two minutes at most: long enough for a person to answer a Windows Hello prompt, short enough that one
 // lifted from a log is spent or stale.
 export const KEYRING_GRANT_TTL_MAX_MS = 2 * 60_000;
+// A need nobody answered at the computer waits in the keyring's Requests this long, then is dropped there. A sandbox
+// stops listing it as waiting at the same age, and asks again rather than wait on a request no computer holds.
+export const KEYRING_NEED_LIFE_MS = 24 * 60 * 60_000;
 export const KEYRING_NONCE_RE = /^[A-Za-z0-9_-]{22}$/u;
 
 export const KeyringGrantSchema = z

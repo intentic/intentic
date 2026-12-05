@@ -41,6 +41,12 @@ export const keyringEditCommand = (name: string): string => `intentic-machine ke
  */
 export const passwordsLink = (name?: string): string => (name === undefined ? `intentic://passwords` : `intentic://passwords?entry=${encodeURIComponent(name)}`);
 
+/**
+ * The link that opens Passwords on its Requests, where an agent's ask that nobody answered at the computer waits (a want
+ * row's way there). An app from before `view` (2026-12-05) opens Passwords on its list.
+ */
+export const passwordsRequestsLink = `intentic://passwords?view=requests`;
+
 /** A keyring's standing as a short phrase: offline, locked or unlocked. */
 export const keyringStanding = (keyring: Pick<SandboxKeyring, `online` | `locked`>): string => {
     if (!keyring.online) {

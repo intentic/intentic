@@ -2,6 +2,7 @@ import { entriesFor } from "@intentic/sandbox-contract/policy/keyring-origins";
 import { grantNonce } from "@intentic/sandbox-contract/keyring-seal";
 import {
     KEYRING_GRANT_TTL_MAX_MS,
+    KEYRING_NEED_LIFE_MS,
     type KeyringNeed,
     type KeyringNeedAnswer,
     type KeyringPendingNeed,
@@ -22,8 +23,6 @@ import { PENDING_NEEDS_MAX, type StoredEntry, type VaultDocument } from "../vaul
 // the place, the account and what it is for, whether this sandbox may use the one it found, and on what terms. A yes
 // shares it (once: `each-use`; while I'm here; always: a copy); a no tells the sandbox nothing about what was there. A
 // need nobody answers in time waits under Requests in the Passwords app for a day, and the sandbox is told `pending`.
-
-const NEED_LIFE_MS = 24 * 60 * 60_000;
 
 const NEED_CHOICES = [
     { id: "once", label: "Allow once" },
@@ -79,7 +78,7 @@ export class Needs {
     // The waiting needs, read once from the open part (the keyring may have restarted), each kept a day.
     #list(): KeyringPendingNeed[] {
         const now = this.vault.deps.now();
-        this.#pending = (this.#pending ?? this.vault.file()?.open.pendingNeeds ?? []).filter((need) => now - need.at < NEED_LIFE_MS);
+        this.#pending = (this.#pending ?? this.vault.file()?.open.pendingNeeds ?? []).filter((need) => now - need.at < KEYRING_NEED_LIFE_MS);
         return this.#pending;
     }
 
