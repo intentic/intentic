@@ -31,27 +31,27 @@
     },
     "engines": {
         "claude": {
-            "blessed": "0.3.332",
+            "blessed": "0.3.337",
             "notes": "npm @anthropic-ai/claude-agent-sdk; ships as Claude Code 2.1.x sharing this version's last component, which is the number the API states its floors in."
         },
         "codex": {
-            "blessed": "0.172.0",
+            "blessed": "0.174.0",
             "notes": "npm @openai/codex, pinned to @openai/codex-sdk's own dependency."
         },
         "cursor": {
-            "blessed": "1.5.2",
+            "blessed": "1.5.5",
             "notes": "npm @cursor/sdk. Never baked into a published image: its licence grants no redistribution."
         },
         "devin": {
-            "blessed": "3000.15.14",
+            "blessed": "3000.16.16",
             "notes": "npm devin, Cognition's Devin CLI, spawned as `devin acp` for Devin turns. Never baked into a published image: its licence grants no redistribution."
         },
         "grok-build": {
-            "blessed": "1.0.92",
+            "blessed": "1.0.104",
             "notes": "xAI's Grok Build CLI (`grok`), Apache-2.0 source, fetched as xAI's own build from https://x.ai/cli; spawned as `grok agent stdio` for Grok turns on its own loop."
         },
         "kimi": {
-            "blessed": "2.8.1",
+            "blessed": "2.9.0",
             "notes": "npm @moonshot-ai/kimi-code, Moonshot's Kimi Code CLI (MIT); spawned as `kimi acp` for Kimi turns on its own loop."
         },
         "muse": {
@@ -64,14 +64,14 @@
             "notes": "npm opencode-ai, the runtime behind Grok turns."
         },
         "opencode-v2": {
-            "blessed": "2.4.2",
+            "blessed": "2.4.5",
             "notes": "npm @opencode/cli, the runtime behind Grok and Gemini turns. Its own key, so released daemons, which drive OpenCode 1, never read a 2.x number."
         },
         "translator": {
-            "blessed": "8.1.8",
+            "blessed": "8.1.15",
             "sha256": {
-                "amd64": "3043da238fe86cd336dc8d30eed727a0ce3e0d30c7f9ee014a50576b2f11c6c8",
-                "aarch64": "e0e3da2c044b26639165970d4486650477fd39ec492351542c3dc354944f8b41"
+                "amd64": "7df6aaf5a9bb31d0dd7b1504ef8698324a838dfb659811900f7e38c89af940ac",
+                "aarch64": "522a0aa3b7a9e97eb5e688acfebb3e17b1935d783a9622416f788c7d8b37971b"
             },
             "notes": "CLIProxyAPI GitHub release, the subscription translator behind Gemini, Kimi and ChatGPT turns."
         }
