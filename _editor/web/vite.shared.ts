@@ -6,10 +6,11 @@ import { dirname, join, relative, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { repoRoot } from "@intentic/constants/node";
-import { errnoCode } from "@intentic/base/errors";
 import tailwindcss from "@tailwindcss/vite";
 import vue from "@vitejs/plugin-vue";
 import { defaultClientConditions, type Plugin, type ResolvedConfig, searchForWorkspaceRoot } from "vite";
+// Vite loads this config before applying source aliases, so bring in the helper directly from source.
+import { errnoCode } from "../../_tools/base/src/errors.ts";
 import { shikiLangDeps } from "../../_tools/code-read/src/langs.ts";
 import { sourceAliases } from "./source-aliases.ts";
 
