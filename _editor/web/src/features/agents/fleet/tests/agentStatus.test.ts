@@ -756,6 +756,15 @@ describe("what a child agent asks of the reader", () => {
         // Running or settled, it asks nothing.
         expect(callsOwner({ ...fresh, status: `running` }, { child: `active`, parent: `active`, parentAt: 500 })).toBe(false);
     });
+
+    // A review an orchestrator opened with `freshOf` reports to that orchestrator, which supervises it like any child.
+    it("weighs an agent-opened fresh session's stop like any child's: its supervisor's while busy, heard once it moved", () => {
+        const review = { ...standing({ status: `stopped`, fresh: { of: `p`, by: `o` } }), updatedAt: 1_000 };
+        expect(callsOwner(review, { child: `attention`, parent: `active`, parentAt: 500 })).toBe(false);
+        expect(heardByParent(review, 9_000)).toBe(true);
+        expect(callsOwner(review, { child: `attention`, parent: `finished`, parentAt: 9_000 })).toBe(false);
+        expect(callsOwner(review, { child: `attention`, parent: `finished`, parentAt: 500 })).toBe(true);
+    });
 });
 
 // The rail badge names the Attention lane as the board draws it, children folded under their parents.
@@ -812,6 +821,18 @@ describe("attentionCards", () => {
         const fleet = [agent(`p`, { status: `running` }), child(`review`, `p`, fresh)];
         expect(attentionCalls(fleet)).toEqual([{ id: `review`, card: `p` }]);
         expect(attentionCards(fleet)).toBe(1);
+    });
+    // An orchestrator cancelled a review it opened on its finished child's work and is still at work: its news, not the
+    // reader's, though the origin the review rides under finished before the review even started.
+    it("counts nothing for an agent-opened review stopped under an orchestrator still at work", () => {
+        const fleet = [
+            agent(`o`, { status: `running` }),
+            child(`p`, `o`, { updatedAt: 1_000 }),
+            child(`review`, `p`, { status: `stopped`, fresh: { of: `p`, by: `o` }, updatedAt: 2_000 }),
+        ];
+        expect(attentionCalls(fleet)).toEqual([]);
+        // The same review a person opened is theirs to look at.
+        expect(attentionCards([...fleet.slice(0, 2), child(`review`, `p`, { status: `stopped`, fresh: { of: `p` }, updatedAt: 2_000 })])).toBe(1);
     });
     // The browser tab rings for a new caller, so it reads the callers the count folds away: a second child asking
     // under a family already in Attention moves no count but is news.

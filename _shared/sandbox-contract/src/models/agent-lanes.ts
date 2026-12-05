@@ -3,7 +3,17 @@ import type { AutomationApproval } from "../schemas/automations.js";
 import { goesBySelf } from "../schemas/agent-next.js";
 import { automationOf, movedAt, type StackMember, stackHeads } from "./agent-stack.js";
 import { parentOf } from "./agent-starter.js";
-import { type AgentStanding, blocked, heardByParent, onlyOwnerCanAnswer, supervising, turnInFlight, turnWorking, watching } from "./agent-standing.js";
+import {
+    type AgentStanding,
+    blocked,
+    heardByParent,
+    onlyOwnerCanAnswer,
+    personsSession,
+    supervising,
+    turnInFlight,
+    turnWorking,
+    watching,
+} from "./agent-standing.js";
 
 // The lane every surface files a conversation in, and what of a fleet calls the person. Moved here from the editor
 // (_editor/web/src/models/agent-status/agentStatus-lanes.ts, which re-exports it) on 2026-10-16, so the daemon's
@@ -16,14 +26,22 @@ import { type AgentStanding, blocked, heardByParent, onlyOwnerCanAnswer, supervi
 // of Active. That holds only until the parent moves past it (heardByParent). After that the stop is the family's
 // history, drawn in the tray, and no longer something the reader owes a press. The sandbox draws the same line for a
 // child's land news (subagents/child-lands.ts): the parent's while it has a live turn, the owner's after. A fresh
-// session is the exception: its parent never supervises it (nothing it does is reported there), so whatever it stops on
-// is the reader's from the start, through its parent's card, however busy the parent is.
+// session a person opened is the exception: its parent never supervises it (nothing it does is reported there), so
+// whatever it stops on is the reader's from the start, through its parent's card, however busy the parent is. `family`
+// describes the child's supervisor (supervisorIdOf), which for one an orchestrator opened with `freshOf` is that agent,
+// not the origin whose card it rides: a review the orchestrator cancelled and replaced is its news, not the reader's.
 export const callsOwner = (
     child: AgentStanding & { readonly updatedAt: number },
     family: { readonly child: FleetLane; readonly parent: FleetLane; readonly parentAt: number },
 ): boolean =>
     onlyOwnerCanAnswer(child) ||
-    (family.child === "attention" && (family.parent !== "active" || child.fresh !== undefined) && !heardByParent(child, family.parentAt));
+    (family.child === "attention" && (family.parent !== "active" || personsSession(child)) && !heardByParent(child, family.parentAt));
+
+// The conversation that supervises a child: the agent that opened a fresh session with `freshOf` (`fresh.by`), else the
+// one that spawned it. Its lane and clock are what callsOwner weighs a child's stop against. The card a child rides is
+// still its recorded parent's (`startedBy`), which for such a session is the origin whose work it lands into.
+export const supervisorIdOf = (agent: { readonly startedBy?: string | undefined; readonly fresh?: AgentStanding["fresh"] }): string | undefined =>
+    agent.fresh?.by ?? parentOf(agent.startedBy);
 
 // Whether an automation's earlier run, riding the card of its latest (agent-stack.ts), calls the reader through that card.
 // Nothing supervises a run, so unlike a child's stop (callsOwner) its stop is nobody else's news: what only the reader can
@@ -130,6 +148,11 @@ export const attentionCalls = (agents: readonly CallerStanding[]): readonly { re
         return head === agent ? undefined : head;
     };
     const aboveIn = (agent: Standing): Standing | undefined => parentIn(agent) ?? headIn(agent);
+    // Whether a child calls the reader, weighed against its supervisor where that is in this fleet, else its parent.
+    const callsSupervisor = (agent: Standing, parent: Standing): boolean => {
+        const supervisor = byId.get(supervisorIdOf(agent) ?? "") ?? parent;
+        return callsOwner(agent, { child: laneOf(agent), parent: laneOf(supervisor), parentAt: supervisor.updatedAt });
+    };
     // The card a child rides under: its eldest ancestor in this fleet, walked with a guard against a record naming its
     // own descendant as its parent.
     const familyOf = (agent: Standing): string => {
@@ -151,11 +174,7 @@ export const attentionCalls = (agents: readonly CallerStanding[]): readonly { re
             if (laneOf(agent) === "attention") {
                 calls.push({ id: agent.id, card: agent.id });
             }
-        } else if (
-            parent === undefined
-                ? runCallsOwner(agent, { run: laneOf(agent), headAt: movedAt(above) })
-                : callsOwner(agent, { child: laneOf(agent), parent: laneOf(parent), parentAt: parent.updatedAt })
-        ) {
+        } else if (parent === undefined ? runCallsOwner(agent, { run: laneOf(agent), headAt: movedAt(above) }) : callsSupervisor(agent, parent)) {
             calls.push({ id: agent.id, card: familyOf(agent) });
         }
     }

@@ -64,10 +64,11 @@ export interface AgentStanding {
     // A land that broke (AgentSummary.landFailure), standing until one goes through whatever turns run after it. Absent
     // from a sandbox older than it, where only a turn's own `failure` can say so.
     readonly landFailure?: LandFailure | undefined;
-    // The conversation whose work this one was opened on, for a fresh session (AgentSummary.fresh): a person's own
-    // review, test or ask, which hangs under that conversation's card and is never reported to it
-    // (subagents/child-report.ts), so nothing it stops on is that conversation's news. Absent for every other one.
-    readonly fresh?: { readonly of: string } | undefined;
+    // The conversation whose work this one was opened on, for a fresh session (AgentSummary.fresh), which hangs under that
+    // conversation's card. A person's own review, test or ask (no `by`) is theirs: nothing it stops on is news anyone
+    // else has heard (personsSession). One an orchestrator opened with `freshOf` names that agent in `by`, which
+    // supervises it like any child it spawned and hears how its turns end. Absent for every other conversation.
+    readonly fresh?: { readonly of: string; readonly by?: string | undefined } | undefined;
     // Workflow runs it started that are still going (AgentSummary.scriptRuns), and how many of the subagents it started
     // are still live (AgentSummary.subagents); `supervising` reads both. Absent for nearly every conversation.
     readonly scriptRuns?: readonly AgentScriptRun[] | undefined;
@@ -235,6 +236,10 @@ export const onlyOwnerCanAnswer = (agent: AgentStanding): boolean =>
     (agent.status === "awaiting" && !agent.attention.question) ||
     ((agent.attention.conflict || agent.status === "conflict") && conflictIsYours(agent));
 
+// A fresh session a person opened, which reports to no supervisor: not one an orchestrator opened with `freshOf`, which
+// carries `by` and is supervised by that agent like any child it spawned (the daemon's auth/principal.ts supervisorOf).
+export const personsSession = (agent: Pick<AgentStanding, "fresh">): boolean => agent.fresh !== undefined && agent.fresh.by === undefined;
+
 // Whether a child agent's stop is news its parent has already had. Every ending of a turn the parent started reaches
 // the parent (subagents/child-report.ts: a parked `wait` takes it, or it wakes the parent like any wake), so a parent
 // that moved after the child stopped (ran a turn, landed) heard it, and its own ending is the account the reader gets:
@@ -242,10 +247,11 @@ export const onlyOwnerCanAnswer = (agent: AgentStanding): boolean =>
 // counts. A question is still parked and waits for an answer whoever has moved since, and a land refused or broken
 // leaves work stuck on the child's branch that no report settles. A turn a person ran in the child's own chat is never
 // reported to the parent, and it ends after the parent's last move, so it still reads as unheard here. Nor is anything a
-// fresh session does, whenever its origin moved: it is the person's, so its stops are never the origin's to have heard.
+// fresh session a person opened does, whenever its origin moved: it is the person's, so its stops are never the origin's
+// to have heard. One an orchestrator opened (`fresh.by`) is that agent's child here, and `parentAt` is that agent's clock.
 // `updatedAt` is the clock on both sides: a rename keeps it (agents-registry), and reading does not move it.
 export const heardByParent = (child: AgentStanding & { readonly updatedAt: number }, parentAt: number): boolean =>
-    child.fresh === undefined &&
+    !personsSession(child) &&
     BLOCKING_ENDINGS.has(child.status) &&
     // Still unwinding: its ending has not reached anyone yet.
     child.status !== "stopping" &&

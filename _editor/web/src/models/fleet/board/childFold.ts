@@ -1,6 +1,6 @@
 import { automationOf, movedAt, stackHeads } from "@intentic/sandbox-contract/models/agent-stack";
 import type { SubagentSession } from "@intentic/sandbox-contract/schemas/terminal";
-import { callsOwner, type FleetLane, laneOf, runCallsOwner } from "../../agent-status/agentStatus-lanes";
+import { callsOwner, type FleetLane, laneOf, runCallsOwner, supervisorIdOf } from "../../agent-status/agentStatus-lanes";
 import { heardByParent, limited, onlyOwnerCanAnswer, unregistered } from "../../agent-status/agentStatus-standing";
 import { subagentLive } from "../subagentRoster";
 import { attentionLaneOrder, type FleetAgent, finishedNeedsReland } from "../useAgents-fleet";
@@ -136,20 +136,24 @@ const parentKeys = (agents: readonly FleetAgent[]): ((agent: FleetAgent) => stri
 };
 
 // Whether a riding conversation calls the reader through its card, and the moment its card last moved, past which its
-// stop is heard. A child answers to its parent first (callsOwner); an automation's earlier run to nobody but the
-// reader, until a later run moved past it (runCallsOwner), measured from the later run's movedAt.
+// stop is heard. A child answers to its supervisor first (callsOwner): the conversation that spawned it, or the agent
+// that opened it on another's work with `freshOf` (supervisorIdOf), which may not be the parent whose card it rides. An
+// automation's earlier run answers to nobody but the reader, until a later run moved past it (runCallsOwner), measured
+// from the later run's movedAt.
 const riderCall = (
     rules: FoldRules,
     agent: FleetAgent,
     lane: FleetLane,
     parent: { readonly agent: FleetAgent; readonly lane: FleetLane },
+    supervisor: { readonly agent: FleetAgent; readonly lane: FleetLane } | undefined,
 ) => {
     if (parentOf(agent.startedBy) === undefined) {
         const headAt = movedAt(parent.agent);
         return { calling: rules.runCalls(agent, { run: lane, headAt }), parentAt: headAt };
     }
-    const parentAt = parent.agent.updatedAt;
-    return { calling: rules.calls(agent, { child: lane, parent: parent.lane, parentAt }), parentAt };
+    const over = supervisor ?? parent;
+    const parentAt = over.agent.updatedAt;
+    return { calling: rules.calls(agent, { child: lane, parent: over.lane, parentAt }), parentAt };
 };
 
 export const foldChildren = (lanes: Lanes, rules: FoldRules = BOARD_RULES): ChildFold => {
@@ -192,7 +196,8 @@ export const foldChildren = (lanes: Lanes, rules: FoldRules = BOARD_RULES): Chil
             }
             push(children, host, agent);
             hosts.set(key, hostEntry.agent);
-            const { calling, parentAt } = riderCall(rules, agent, lane, parent);
+            const supervisor = where.get(keyOf(supervisorIdOf(agent) ?? ``, agent.sandboxId));
+            const { calling, parentAt } = riderCall(rules, agent, lane, parent, supervisor);
             if (calling) {
                 push(calls, host, agent);
             }

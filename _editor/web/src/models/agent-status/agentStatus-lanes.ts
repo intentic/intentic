@@ -7,6 +7,7 @@ import { type AgentStanding, awaitingUser, turnInFlight } from "@intentic/sandbo
 // them (`agents.attention`). Re-exported here, where the editor has always imported them; the tile's rim stays.
 export {
     callsOwner,
+    supervisorIdOf,
     runCallsOwner,
     NO_ATTENTION,
     laneOf,

@@ -193,6 +193,23 @@ describe(`which children ride under their parent`, () => {
             expect(ids(fold.calls.get(`p`))).toEqual([`test`]);
         });
 
+        // An orchestrator's own review of its finished child's work (spawn with `freshOf`), cancelled and replaced while
+        // the orchestrator works on: the stop is the orchestrator's news, not the reader's, though the origin the review
+        // rides under had finished before it began.
+        it(`leaves the family in Active for a review an orchestrator opened and stopped while it works on`, () => {
+            const fold = folded(
+                working(`o`),
+                child(`p`, `o`, { updatedAt: 1_000 }),
+                child(`review`, `p`, { status: `stopped`, fresh: { ...fresh, by: `o` }, updatedAt: 2_000 }),
+            );
+            expect(fold.lanes.attention).toEqual([]);
+            expect(ids(fold.lanes.active)).toEqual([`o`]);
+            expect(fold.calls.get(`o`)).toBeUndefined();
+            // Once the orchestrator moved past it, the stop is history, as any child's is.
+            const after = folded(card(`o`, { updatedAt: 9_000 }), child(`p`, `o`), child(`review`, `p`, { status: `stopped`, fresh: { ...fresh, by: `o` }, updatedAt: 2_000 }));
+            expect(ids(after.lanes.finished)).toEqual([`o`]);
+        });
+
         it(`keeps a card of its own only for a land it owes, as any child does`, () => {
             expect(standsAlone(child(`review`, `p`, { status: `ready`, fresh }))).toBe(true);
             expect(standsAlone(child(`review`, `p`, { status: `starting`, unsent: true, fresh }))).toBe(false);
