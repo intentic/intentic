@@ -2,10 +2,12 @@ import { type Report, runScenario, type ScenarioOptions } from "./scenario.js";
 import { addReached, type GovernanceReached, noGovernanceReached } from "./shadow.js";
 
 /* SEEDS IN BULK for the integration suites: each chunk of seeds is one test, so a failure names its seeds and replays
-   alone (`runScenario(seed, options)`). LEDGER_SIM_SEEDS scales every suite's seed count (default 1: the counts the
-   README reports); 0.1 runs a tenth, for a quick look. */
+   alone (`runScenario(seed, options)`). LEDGER_SIM_SEEDS scales every suite's seed count. The default, 0.1, runs a
+   tenth (at least one chunk per suite), a few minutes, so `test` fits beside the rest of CI; 1 runs the full counts the
+   README reports, about 40 minutes. */
 
-const SEED_SCALE = Number(process.env["LEDGER_SIM_SEEDS"] ?? "1") || 1;
+const scale = Number(process.env["LEDGER_SIM_SEEDS"] ?? "0.1");
+const SEED_SCALE = Number.isFinite(scale) && scale > 0 ? scale : 0.1;
 const CHUNK = 40;
 
 export interface Failure {

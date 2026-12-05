@@ -897,7 +897,8 @@ forks, and every close is decided once it is back (P8).
 | `governance-1` … `governance-5` | 1,000 (300,001 to 301,000) | every check holds | 1,049 s |
 | P3 over random histories ([conservation.test.ts](src/conservation.test.ts)) | 150 histories of four closes | holds | 22 s |
 
-The whole package suite took 37 minutes on the benchmark machine, on one worker and beside other work (unit tests 25 s;
+These are the full sweeps (`LEDGER_SIM_SEEDS=1`, [Commands](#commands)); a plain `test`, and so CI, runs a tenth of
+each suite's seeds. The whole package suite with the full sweeps took 37 minutes on the benchmark machine, on one worker and beside other work (unit tests 25 s;
 the random, outage and `byzantine-third` sweeps 1,164 s; the governed sweeps 1,049 s, 50 chunks of 20 seeds, the
 slowest 33 s): a governed seed costs about four of the others, with more closes, owners and entries. Before checkpoint
 keys the two sweeps took 876 s and 903 s; every seed now also runs a log author, witnesses that forge log entries in
@@ -1042,8 +1043,8 @@ entry with 7 witnesses and 8.7 KB with 21 at batches of 1,000.
 ## Commands
 
 ```sh
-pnpm --filter @intentic/network-ledger test        # unit tests, then the simulation sweeps (about 40 minutes)
-LEDGER_SIM_SEEDS=0.1 pnpm --filter @intentic/network-ledger test   # a tenth of every sweep's seeds, for a quick look
+pnpm --filter @intentic/network-ledger test        # unit tests, then a tenth of every sweep's seeds (a few minutes; what CI runs)
+LEDGER_SIM_SEEDS=1 pnpm --filter @intentic/network-ledger test   # the full sweeps, every seed below (about 40 minutes)
 pnpm --filter @intentic/network-ledger typecheck   # source, tests, simulation, benchmark and vector generator
 pnpm --filter @intentic/network-ledger bench       # the hsig/1 benchmark
 pnpm --filter @intentic/network-ledger vectors     # rewrite vectors/*.json (the same bytes on unchanged sources)
