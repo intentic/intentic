@@ -25,7 +25,17 @@ cd "$WORK"
 if apt-get source -qq --only-source xorg-server >/dev/null 2>&1; then
     SRC=$(find . -maxdepth 1 -type d -name 'xorg-server-*' | head -1)
 else
-    curl -sSfL "https://www.x.org/releases/individual/xserver/xorg-server-$XORG_VERSION.tar.xz" | tar xJ
+    # x.org redirects to xorg.freedesktop.org, which has been unreachable for hours at a time (2026-12-05, a release's
+    # image build failed on it), so Debian's archive of the same release's source is the fallback.
+    if curl -sSfL --connect-timeout 20 --retry 2 -o xorg-server.tar.xz \
+        "https://www.x.org/releases/individual/xserver/xorg-server-$XORG_VERSION.tar.xz"; then
+        tar xJf xorg-server.tar.xz
+    else
+        echo "build-xvfb: x.org unreachable, taking the source from Debian's archive" >&2
+        curl -sSfL --connect-timeout 20 --retry 2 -o xorg-server.tar.gz \
+            "https://deb.debian.org/debian/pool/main/x/xorg-server/xorg-server_$XORG_VERSION.orig.tar.gz"
+        tar xzf xorg-server.tar.gz
+    fi
     SRC=./xorg-server-$XORG_VERSION
 fi
 cd "$SRC"
