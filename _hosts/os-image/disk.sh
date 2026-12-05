@@ -9,6 +9,10 @@ ENGINE="${OS_ENGINE:-$(command -v docker >/dev/null 2>&1 && echo docker || echo 
 # A command, not a name: CI runs "sudo podman", since bootc-image-builder needs a rootful podman.
 read -r -a ENGINE_CMD <<< "$ENGINE"
 BIB="${BIB_IMAGE:-quay.io/centos-bootc/bootc-image-builder:latest}"
+# osbuild's build root: our image is built FROM scratch on a minimal rootfs without Python, which osbuild's runners are
+# written in ("bwrap: execvp /run/osbuild/runner/org.osbuild.linux: No such file or directory"), so bootc-image-builder
+# builds in the Fedora image our base is made with (the Containerfile's BUILDER) instead of in the image itself.
+BUILD_IMAGE="${BIB_BUILD_IMAGE:-$(sed -n 's/^ARG BUILDER=//p' "$HERE/Containerfile")}"
 
 TYPE=qcow2
 IMAGE=ghcr.io/intentic/os:stable
@@ -55,6 +59,7 @@ if [ -n "$CONFIG" ]; then
 fi
 
 cgroup=()
+"${ENGINE_CMD[@]}" image inspect "$BUILD_IMAGE" >/dev/null 2>&1 || "${ENGINE_CMD[@]}" pull "$BUILD_IMAGE"
 if [[ "$ENGINE" == *podman* ]]; then
     store=(-v /var/lib/containers/storage:/var/lib/containers/storage)
 else
@@ -62,11 +67,11 @@ else
     # directory inside a container's own overlay root is not.
     STORE_VOLUME="${OS_PODMAN_STORE:-intentic-os-podman-store}"
     docker volume create "$STORE_VOLUME" >/dev/null
-    echo "disk.sh: copying $IMAGE into the podman store ($STORE_VOLUME)"
+    echo "disk.sh: copying $IMAGE and $BUILD_IMAGE into the podman store ($STORE_VOLUME)"
     # Then the images that load left untagged go: a tag rebuilt run after run (view-run.sh's checkout build) would
     # otherwise keep every earlier build of it in the volume, a few GB each.
     # In braces, so the job's status is the whole pipeline's (pipefail).
-    { docker save "$IMAGE" | docker run --rm -i --privileged "${named_load[@]}" \
+    { docker save "$IMAGE" "$BUILD_IMAGE" | docker run --rm -i --privileged "${named_load[@]}" \
         -v "$STORE_VOLUME:/var/lib/containers" \
         --entrypoint sh "$IMAGE" -c 'podman load && podman image prune -f >/dev/null'; } &
     wait $!
@@ -82,7 +87,7 @@ echo "disk.sh: building $TYPE from $IMAGE into $OUT"
     --security-opt label=type:unconfined_t \
     "${store[@]}" "${cgroup[@]}" "${config_mount[@]}" \
     -v "$OUT:/output" \
-    "$BIB" --type "$TYPE" --rootfs xfs "${config_arg[@]}" "$IMAGE" &
+    "$BIB" --type "$TYPE" --rootfs xfs --build-container "$BUILD_IMAGE" "${config_arg[@]}" "$IMAGE" &
 wait $!
 
 find "$OUT" -maxdepth 2 -type f \( -name '*.qcow2' -o -name '*.raw' -o -name '*.iso' \) -printf 'disk.sh: %p (%s bytes)\n'
