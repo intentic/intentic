@@ -421,7 +421,7 @@ export class NodeStore {
         return this.db
             .prepare(`SELECT signer, lane, n FROM (SELECT signer, lane, n, at, id FROM node3_envelopes WHERE author = ? AND key = ? AND op = 'put' AND envelope IS NOT NULL ORDER BY at DESC, id DESC LIMIT ?) ORDER BY at, id`)
             .all(author, key, limit)
-            .map((row) => {
+            .map((row): Erasure => {
                 const parsed = z.object({ signer: z.string(), lane: z.enum([`public`, `sealed`]), n: z.number() }).parse(row);
                 return parsed.lane === `sealed` ? { signer: parsed.signer, n: parsed.n, lane: `sealed` as const } : { signer: parsed.signer, n: parsed.n };
             });
