@@ -26,9 +26,6 @@ if [ ! -d "${1:-$ROOT/_editor/desktop-app/dist-bin}" ]; then
 fi
 DIST="$(cd "${1:-$ROOT/_editor/desktop-app/dist-bin}" && pwd)"
 
-echo "==> building the smoke image"
-buildkit_retry docker build -q -t "$IMAGE" "$CONTEXT" >/dev/null
-
 failures=0
 checked=0
 
@@ -43,11 +40,40 @@ checked=0
 # A unique name has no next run reusing it to sweep up after a cancelled one, which is what the trap is for.
 containers=()
 RUN_TAG="$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+WORK="$(mktemp -d)"
 cleanup() {
-    [ "${#containers[@]}" -eq 0 ] && return 0
     for c in "${containers[@]}"; do docker rm -f "$c" >/dev/null 2>&1 || true; done
+    rm -rf "$WORK"
 }
 trap cleanup EXIT
+
+build_smoke_image() {
+    echo "==> building the smoke image"
+    rm -f "$WORK/image-id"
+    buildkit_retry docker build -q --iidfile "$WORK/image-id" -t "$IMAGE" "$CONTEXT" >/dev/null
+    image_id="$(cat "$WORK/image-id")"
+}
+
+# Use the ID from our build because another smoke job can reuse the tag. A disk-pressure prune can still remove
+# the image from the shared daemon between tests, so rebuild once if create reports the local image missing.
+create_smoke_container() {
+    local container="$1" kind="$2" output status
+    shift 2
+    if output=$(docker create --pull=never --name "$container" --shm-size=1g "$@" "$image_id" "$kind" 2>&1); then
+        return 0
+    else
+        status=$?
+    fi
+    if [[ "$output" != *"No such image:"* ]]; then
+        printf '%s\n' "$output" >&2
+        return "$status"
+    fi
+    printf '==> smoke image disappeared from the daemon: %s\n' "$output" >&2
+    build_smoke_image
+    docker create --pull=never --name "$container" --shm-size=1g "$@" "$image_id" "$kind" >/dev/null
+}
+
+build_smoke_image
 
 smoke() {
     local kind="$1" container="intentic-desktop-smoke-${1}-${RUN_TAG}"
@@ -62,7 +88,7 @@ smoke() {
     # --shm-size: WebKit's web process maps shared memory for its renderer and the 64 MB default is not enough
     # for a real page. Unprivileged otherwise — the sandbox/DMA-BUF accommodations WebKitGTK needs in a
     # container are environment variables inside smoke.sh, not a loosened security profile.
-    docker create --name "$container" --shm-size=1g "$IMAGE" "$kind" >/dev/null
+    create_smoke_container "$container" "$kind"
     docker cp "$DIST/." "$container:/artifacts"
     # The naming rules travel WITH the artifacts, rather than being restated inside the image: smoke.sh has to
     # find a file whose version it does not know, and the image's build context is its own directory, so it
@@ -84,7 +110,7 @@ outage() {
     containers+=("$container")
     echo
     echo "==> running the outage smoke"
-    docker create --name "$container" --shm-size=1g --entrypoint /usr/local/bin/outage.sh "$IMAGE" deb >/dev/null
+    create_smoke_container "$container" deb --entrypoint /usr/local/bin/outage.sh
     docker cp "$DIST/." "$container:/artifacts"
     docker cp "$ROOT/_tools/scripts/lib/desktop-artifacts.sh" "$container:/usr/local/lib/desktop-artifacts.sh"
     if ! docker start -a "$container"; then
