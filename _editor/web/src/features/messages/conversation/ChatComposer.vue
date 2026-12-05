@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
+import { explorerColorClass, iconForEntry, Notice, type NoticeModel, ui, useDevice } from "@intentic/ui";
 import { formatBytes } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
-import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, useTemplateRef, watch } from "vue";
 import { useSandboxScope } from "../../../client/sandbox/scope/useSandboxScope";
+import { isDrawnPicture } from "../../../models/messages/messagePictures";
+import ChatImageThumb from "../../chat/transcript/attachments/ChatImageThumb.vue";
 import { useComposer } from "./useComposer";
 
 // WRITING TO A CONTACT, at the foot of its conversation as a chat app has it, and drawn as the agent composer is (one
@@ -11,9 +13,10 @@ import { useComposer } from "./useComposer";
 // product. The field grows with what is written up to a good part of the pane, so a long message can be read back
 // before it goes, then scrolls inside. Enter sends and Shift+Enter breaks the line (on a phone Enter is the newline and
 // the round send button submits, as its keyboard has no Shift+Enter). Files come by the paperclip, by pasting, or by a
-// drop on the conversation (Conversation hands them here). What is written goes on in the conversation's latest thread;
-// New topic heads the box with a subject line and starts a thread of its own, which the timeline then heads with a topic
-// line. A draft is kept per contact while the page lives, so looking at another conversation does not throw it away.
+// drop on the conversation (Conversation hands them here), and stand over the words as the agent composer draws them: a
+// picture as its thumbnail, which floats large on hover, anything else with its kind's glyph. What is written goes on in
+// the conversation's latest thread; New topic heads the box with a subject line and starts a thread of its own, which the
+// timeline then heads with a topic line. A draft is kept per contact while the page lives, so looking at another conversation does not throw it away.
 // Sending files it in the outbox and answers at once, so the message appears marked as waiting until the far side takes it.
 
 const props = defineProps<{
@@ -53,6 +56,35 @@ const paste = (event: ClipboardEvent): void => {
     }
     event.preventDefault();
     addFiles(pasted);
+};
+
+// Each picked picture's own bytes as a URL its thumbnail draws, minted as it joins and let go as it leaves (or the
+// composer does: a kept draft mints them again when it opens). One that would not decode keeps its glyph.
+const previews = shallowRef<ReadonlyMap<File, string>>(new Map());
+const undrawn = ref<ReadonlySet<File>>(new Set());
+watch(
+    files,
+    (picked) => {
+        const kept = new Map<File, string>();
+        for (const file of picked) {
+            const url = previews.value.get(file) ?? (isDrawnPicture(file) ? URL.createObjectURL(file) : undefined);
+            if (url !== undefined) {
+                kept.set(file, url);
+            }
+        }
+        for (const [file, url] of previews.value) {
+            if (!kept.has(file)) {
+                URL.revokeObjectURL(url);
+            }
+        }
+        previews.value = kept;
+    },
+    { immediate: true },
+);
+onBeforeUnmount(() => previews.value.forEach((url) => URL.revokeObjectURL(url)));
+const previewOf = (file: File): string | undefined => (undrawn.value.has(file) ? undefined : previews.value.get(file));
+const onUndrawn = (file: File): void => {
+    undrawn.value = new Set(undrawn.value).add(file);
 };
 
 // The field grows with its words up to its CSS cap (a share of the window), then scrolls inside.
@@ -159,8 +191,15 @@ defineExpose({ addFiles });
                 </button>
             </div>
             <ul v-if="files.length > 0" class="flex flex-wrap gap-1.5 px-3 pt-3" data-composer-files>
-                <li v-for="file in files" :key="file.name" class="flex max-w-64 items-center gap-1.5 rounded-lg border border-line-subtle bg-card py-1 pl-2 pr-0.5 text-xs text-content">
-                    <Icon name="paperclip" class="size-3.5 shrink-0 text-muted" />
+                <li
+                    v-for="file in files"
+                    :key="file.name"
+                    class="flex max-w-64 items-center gap-1.5 rounded-lg border border-line-subtle bg-card py-1 pr-0.5 text-xs text-content"
+                    :class="previewOf(file) ? `pl-1` : `pl-2`"
+                    data-composer-file
+                >
+                    <ChatImageThumb v-if="previewOf(file)" :src="previewOf(file)!" :alt="file.name" size="h-8 w-8" @error="onUndrawn(file)" />
+                    <Icon v-else :name="iconForEntry(file.name, `file`)" class="size-3.5 shrink-0" :class="explorerColorClass(file.name, `file`, false)" />
                     <span class="truncate">{{ file.name }}</span>
                     <span class="shrink-0 tabular-nums text-subtle">{{ formatBytes(file.size) }}</span>
                     <button type="button" :class="ui.iconButton({ size: `xs` })" :aria-label="t(`sandbox.messages.composer.removeFile`, { name: file.name })" @click="removeFile(file.name)">

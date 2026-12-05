@@ -35,16 +35,20 @@ const envelopeId = (at: number): string => {
     return `${time.slice(0, 8)}-${time.slice(8, 12)}-7${random.slice(0, 3)}-${`89ab`[Number.parseInt(random[3] ?? `0`, 16) % 4]}${random.slice(4, 7)}-${random.slice(7, 19)}`;
 };
 
-// What each file is, for its download: a spreadsheet's rows, a logo's markup, or a few bytes standing in for a picture.
-const FILES = new Map<string, { readonly type: string; readonly body: string }>([
+// What each file is, for its download and its thumbnail: a spreadsheet's rows, a logo's markup, a chart's own PNG.
+const bytesOf = (base64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+const FILES = new Map<string, { readonly type: string; readonly body: string | Uint8Array<ArrayBuffer> }>([
     [`churn-october.csv`, { type: `text/csv`, body: `plan,customers,churned,rate\nstarter,1840,121,6.6%\npro,612,58,9.5%\nteam,204,6,2.9%\n` }],
     [`churn-by-tier.csv`, { type: `text/csv`, body: `tier,september,october,change\nstarter,6.1%,6.6%,+0.5\npro,5.8%,9.5%,+3.7\nteam,3.0%,2.9%,-0.1\n` }],
-    [`cohorts.png`, { type: `image/png`, body: `PNG stand-in` }],
+    [`cohorts.png`, { type: `image/png`, body: bytesOf(`iVBORw0KGgoAAAANSUhEUgAAAeAAAAEsBAMAAADp0H1pAAAAGFBMVEX6+PPV0sy5mV+dmZN5cGPEXD5kXFNLRDzNtBFRAAAEkElEQVR42u3dwW/aSBTH8Tey5blOhQXX1Wr/ACNHcDXCyl73sHsfROReQUT9+/vGJGl3VWNrKdQevr9UDpBX6EcePG9QNREhhBBCCCGE/PTYZvdx818/OLx9n/3ob73/sJggWBaXwXIJfJgi2NrtvHHy7O3qpIKD3YYb8tosnJX10Urzp5w+F1qoj4U6rdb7enwtv0wRPLdum1Rp8WSLRQt24Yackn1RyiG3abGWkzkE8CnxWqfVel+Px0me4WZnW2Z7ss+3wpfeOvqNPDv73cPnOj1+/JniGZYu8GHnxdRRgnV4ZkUZSMfkHXxMqqdCvLWZDul2pK/DY1qn1Xr/fJwoWC9ApvHBud6/g18bsU7WJ2uaFpx8WYfHtE6r9X57bOKao+ftMXXzQVPV9GOO52/fWpPIwYQQQgi5YWrAgAEDBgwYMGDAgAEDBgwYMGDAvza5/nvndbEq0gcBb0wR/ouN9+WDgL1+LUV2vnqYM+ylrF0+c4/yHt4q2FQyy91jgAvFOh3WlfcPMqSTQod1lRSPAs63UuW1S2VV0HgABgx4xPmnM38BBgwYMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBgwYMGDAgAEDBjx68LwuJK9d16Yz8YHD73TaGd+16Ux84KW0+7B0bToTH7isnSw+d246EyHYVOe9lH686Ux8YNfupNS56Ux84E17hjs3nYkPrFPSpU1naDwAAwY8EvDvnfkNMOBRgsPCL62la+EXHzgs/MrQQZUPAg4LP+2SuxZ+8YHDwk/BXQu/CMG6LAjroI6FX3zgnoVffOCw8NOLVtfCLz5wWPjptNS18JsU2Bwk6f5oNcLGIz2ES9IV+3lPDbz0spHiiv28JwbWkyv7q/bznhg41clmZ6rrZtgpgef16foZdlrTkpdl90erUYJ1hnXXzbARNR6AxwzWHkpWco8eaiRg7aHSldyjhxoJWHsoyeS6TymmBA49lIKv+5RiSuDQQyn4Hj3UOMChhwrgO/RQY5mW2jN8jx5qNOBKwffooSbReAAGDHis4PtTAAMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMGDBgwYMCAAQMGDLgT/J90v/wfv7SqG/z3R031f8BTTiWEEEIImWj88Kq+0vWQZzL1ZkBV0lYlIwdviwHPlLp8QFWude3u9TcAZ/q8+9oNqOoDb6pQVa8uFmXOJLXLni6f542Yqq7W1a3AJ+OvB5sigBO3uDxY925pKttznvWl9q681Rm2chA/oMr3ve92WhUKL5dtX2pve4arvlRzkyGdir52L/ityvc918z2g41kXlwfWIf0803A2SefuXX7C8KGVF3MTDKtSnuGdObyTRjSs76LVu5K+/PBpnbmZdUHfqvaXn6upaSfXlam56Kl01IeLlpVz9tja+oqncLSNxk07WQSTYY1FhGBCSGEEEIIIYQQQgghhBBCCCGjyFdAV1NrAmdx4gAAAABJRU5ErkJggg==`) }],
     [`logo.svg`, { type: `image/svg+xml`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#b9995f"/></svg>\n` }],
     [`logo-dark.svg`, { type: `image/svg+xml`, body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#2b2418"/></svg>\n` }],
     [`invoices-october.pdf`, { type: `application/pdf`, body: `%PDF-1.4 stand-in` }],
 ]);
-const sizeOf = (name: string): number => new TextEncoder().encode(FILES.get(name)?.body ?? ``).length * 37;
+const encoded = (body: string | Uint8Array<ArrayBuffer> | undefined): Uint8Array<ArrayBuffer> => (body instanceof Uint8Array ? body : new TextEncoder().encode(body ?? ``));
+const sizeOf = (name: string): number => encoded(FILES.get(name)?.body).length * 37;
+// The bytes of what was sent from here, by message and name, so a sent picture draws and a sent file downloads as it went.
+const sentFiles = new Map<string, Uint8Array<ArrayBuffer>>();
 
 interface Held {
     summary: Omit<S2sThreadSummary, `last` | `unread` | `messages` | `undelivered`>;
@@ -194,6 +198,9 @@ export const send = (input: S2sMessageSend) => {
         delivery: { state: `queued`, attempts: 0 },
         by: { kind: `person`, email: DEMO_USER.email },
     });
+    for (const file of input.files) {
+        sentFiles.set(`${made.id}/${file.name}`, bytesOf(file.data));
+    }
     held.messages.push(made);
     threads.set(thread, held);
     setTimeout(() => {
@@ -234,8 +241,8 @@ export const fileOf = (id: string, name: string): Response => {
     if (!held.attachments.some((each) => each.name === name)) {
         refuse(`That message carries no file called ${name}.`, 404);
     }
-    const file = FILES.get(name) ?? { type: `application/octet-stream`, body: `` };
-    return new Response(file.body, { headers: { "content-type": file.type, "content-disposition": `attachment; filename="${name}"` } });
+    const file = FILES.get(name) ?? { type: `application/octet-stream`, body: sentFiles.get(`${id}/${name}`) ?? `` };
+    return new Response(encoded(file.body), { headers: { "content-type": file.type, "content-disposition": `attachment; filename="${name}"` } });
 };
 
 // Copied into the workspace's folder, never over a file already there.
@@ -244,7 +251,7 @@ export const take = (id: string, { dest, files: only }: S2sTake) => {
     const folder = dest.replace(/\/+$/u, ``);
     const taken = held.attachments.filter((each) => only === undefined || only.includes(each.name));
     for (const file of taken) {
-        holdBytes(`${folder}/${file.name}`, new TextEncoder().encode(FILES.get(file.name)?.body ?? ``));
+        holdBytes(`${folder}/${file.name}`, encoded(FILES.get(file.name)?.body));
     }
     return { dest: folder, files: taken.map((each) => each.name) };
 };

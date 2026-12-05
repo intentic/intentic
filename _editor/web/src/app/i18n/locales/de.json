@@ -12741,7 +12741,9 @@
                 "cantReply": "{name} ist gerade kein angenommener Kontakt, daher kann nichts dorthin gesendet werden.",
                 "as": "als {person}",
                 "download": "{name} herunterladen",
-                "downloadFailed": "{name} konnte nicht heruntergeladen werden"
+                "downloadFailed": "{name} konnte nicht heruntergeladen werden",
+                "openPicture": "{name} öffnen",
+                "pictures": "Bilder in dieser Nachricht"
             },
             "kinds": {
                 "report": "Problembericht",

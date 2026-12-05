@@ -12033,7 +12033,9 @@
                 "cantReply": "{name} nie jest teraz zaakceptowanym kontaktem, więc nie można mu nic wysłać.",
                 "as": "jako {person}",
                 "download": "Pobierz {name}",
-                "downloadFailed": "Nie udało się pobrać {name}"
+                "downloadFailed": "Nie udało się pobrać {name}",
+                "openPicture": "Otwórz {name}",
+                "pictures": "Obrazy w tej wiadomości"
             },
             "kinds": {
                 "report": "Zgłoszenie problemu",

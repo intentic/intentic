@@ -12741,7 +12741,9 @@
                 "cantReply": "{name} no es ahora un contacto aceptado, así que no se le puede enviar nada.",
                 "as": "como {person}",
                 "download": "Descargar {name}",
-                "downloadFailed": "No se pudo descargar {name}"
+                "downloadFailed": "No se pudo descargar {name}",
+                "openPicture": "Abrir {name}",
+                "pictures": "Imágenes de este mensaje"
             },
             "kinds": {
                 "report": "Informe de problema",

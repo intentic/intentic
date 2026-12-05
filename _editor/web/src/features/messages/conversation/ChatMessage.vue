@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { attestationText, type S2sThreadMessage } from "@intentic/sandbox-contract/schemas/s2s";
 import { tierAtLeast } from "@intentic/sandbox-contract/schemas/shared";
-import { Notice, ui } from "@intentic/ui";
+import { explorerColorClass, iconForEntry, Notice, ui } from "@intentic/ui";
 import { noticeFrom } from "@intentic/ui/async";
 import { formatBytes, formatClock } from "@intentic/ui/format";
 import { useT } from "@intentic/ui/i18n";
@@ -12,7 +12,9 @@ import type { ByLine } from "../../../models/messages/conversations";
 import { useMessagesApi } from "../../../models/messages/messagesApi";
 import { vouchFacts } from "../../../models/messages/attestations";
 import { deliveryMark } from "../../../models/messages/messagesView";
+import { pictureType } from "../../../models/messages/messagePictures";
 import AttestationMessage from "./AttestationMessage.vue";
+import MessagePictures from "./MessagePictures.vue";
 import TakeFiles from "./TakeFiles.vue";
 
 // ONE MESSAGE in a conversation: received ones on the reading edge on a plain fill, sent ones tinted on the far edge. A run
@@ -20,10 +22,12 @@ import TakeFiles from "./TakeFiles.vue";
 // so is each one's tail (`opens`). In a conversation with one contact nobody's name is needed, so a sent
 // run says only who here sent it when that was not the reader (an agent, linked to its conversation, or another person);
 // a report, a key change or an attestation says what kind it is. The words are another sandbox's, drawn as plain text,
-// never as markup. Files download one by one, and a received message's files can be copied into a folder of the
-// workspace (a collaborator's, as the daemon floors the take). Its time and a mark of how it stands sit in the bubble's
-// corner, on the words' last line where there is room: a clock while it waits to be delivered, one tick once the
-// contact's sandbox took it, two once the contact read it. What needs a look is said in words under the bubble, as a
+// never as markup. Its pictures stand over the words as thumbnails that float large on hover and open full size on a press
+// (MessagePictures, as the agent chat draws a prompt's); its other files, each with its kind's glyph, download one by one
+// under them, and a received message's files can be copied into a folder of the workspace (a collaborator's, as the
+// daemon floors the take). Its time and a mark of how it stands sit in the bubble's corner, on the words' last line where
+// there is room: a clock while it waits to be delivered, one tick once the contact's sandbox took it, two once the
+// contact read it. What needs a look is said in words under the bubble, as a
 // chat app says "Not delivered": still waiting and how often it was tried, or what went wrong, with Send again for words
 // alone (files are not kept to send twice).
 
@@ -113,10 +117,19 @@ const download = async (name: string): Promise<void> => {
     }
 };
 
+// Its files split by how they are drawn: pictures this window draws as pictures, and the rest (with any picture whose
+// bytes could not be read or drawn) as files to download.
+const unreadable = ref<ReadonlySet<string>>(new Set());
+const pictures = computed(() => props.message.attachments.filter((file) => pictureType(file.name) !== undefined && !unreadable.value.has(file.name)).map((file) => file.name));
+const files = computed(() => props.message.attachments.filter((file) => !pictures.value.includes(file.name)));
+const onUnreadable = (name: string): void => {
+    unreadable.value = new Set(unreadable.value).add(name);
+};
+
 const takes = computed(() => !out.value && props.message.attachments.length > 0 && tierAtLeast(tier.value, `collaborator`));
 // Words alone end on their own last line, where the time fits beside them (a spacer as wide as it keeps the room);
-// anything under the words (files, claims, a take) puts it on a line of its own at the foot.
-const inlineMeta = computed(() => words.value !== `` && !attestation.value && props.message.attachments.length === 0);
+// anything under the words (files, claims, a take) puts it on a line of its own at the foot. Pictures stand over them.
+const inlineMeta = computed(() => words.value !== `` && !attestation.value && !takes.value && files.value.length === 0);
 const flagged = computed(() => mark.value === `queued` || mark.value === `undelivered`);
 // The bubble's corners: the side it speaks from is tight where it meets its run's other bubbles and at its tail.
 const bubble = computed(() => {
@@ -160,10 +173,11 @@ const resend = async (): Promise<void> => {
             <span v-if="kindWord" class="rounded bg-overlay px-1 text-muted">{{ kindWord }}</span>
         </p>
         <div class="relative flex min-w-0 max-w-full flex-col gap-2 rounded-2xl px-3.5 py-2" :class="bubble">
+            <MessagePictures v-if="pictures.length > 0" :message="message.id" :pictures="pictures" class="pt-1.5" @unreadable="onUnreadable" />
             <p v-if="words" class="whitespace-pre-wrap break-words text-sm leading-relaxed text-content">{{ words }}<span v-if="inlineMeta" aria-hidden="true" class="inline-block" :class="mark === `sent` || flagged ? `w-14` : `w-10`" /></p>
             <AttestationMessage v-if="attestation" :message="message" :contact-name="contactName" />
-            <ul v-if="message.attachments.length > 0" class="flex flex-wrap gap-1.5">
-                <li v-for="file in message.attachments" :key="file.name">
+            <ul v-if="files.length > 0" class="flex flex-wrap gap-1.5">
+                <li v-for="file in files" :key="file.name">
                     <button
                         type="button"
                         :class="ui.chip({ size: `sm` }, `max-w-64`)"
@@ -172,7 +186,11 @@ const resend = async (): Promise<void> => {
                         data-attachment
                         @click="download(file.name)"
                     >
-                        <Icon :name="fetching === file.name ? `spinner` : `paperclip`" class="size-3.5 shrink-0 text-muted" :class="fetching === file.name ? `animate-spin` : ``" />
+                        <Icon
+                            :name="fetching === file.name ? `spinner` : iconForEntry(file.name, `file`)"
+                            class="size-3.5 shrink-0"
+                            :class="fetching === file.name ? `animate-spin text-muted` : explorerColorClass(file.name, `file`, false)"
+                        />
                         <span class="truncate">{{ file.name }}</span>
                         <span class="shrink-0 tabular-nums text-subtle">{{ formatBytes(file.size) }}</span>
                     </button>
