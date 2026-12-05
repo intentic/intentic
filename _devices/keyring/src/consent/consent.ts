@@ -101,12 +101,32 @@ export interface PassphraseNotice extends Notice {
 // A passphrase dialog of the platform's own.
 export type PassphrasePrompt = (notice: PassphraseNotice) => Promise<PromptAnswer>;
 
+/** How every "that was wrong" line starts, so a helper can set one apart from the message it leads (remote.ts). */
+export const PROBLEM_LEAD = "That did not open Passwords.";
 /** What the box says after a recovery key that did not open the vault. */
-export const WRONG_RECOVERY_KEY = "That did not open Passwords. Check the recovery key and try again: it is six groups of five letters and digits.";
+export const WRONG_RECOVERY_KEY = `${PROBLEM_LEAD} A recovery key is six groups of five letters and digits.`;
 /** What the session helper's sign-in box says after an answer that did not, not knowing which of the two it asked for. */
-export const WRONG_PROOF = "That did not open Passwords. Check your passphrase or recovery key and try again.";
-/** What it says after a passphrase that did not, where the person set one. */
-export const WRONG_MASTER_PASSWORD = "That did not open Passwords. Check your passphrase and try again. Your recovery key, the backup, works here too.";
+export const WRONG_PROOF = `${PROBLEM_LEAD} Check it and try again.`;
+/** What it says after a passphrase that did not, where the person set one (the field's note already names the recovery key). */
+export const WRONG_MASTER_PASSWORD = `${PROBLEM_LEAD} Check your passphrase and try again.`;
+
+// The name the Passwords app saves the recovery key under (its locales' app.first.fileName), so a prompt can say where to look.
+export const RECOVERY_FILE = "intentic-passwords-recovery-key.txt";
+
+/**
+ * The typed box's field, by what it asks for: its label, one short line under it (where the key is, that the other one
+ * works too), and `line`, the same said whole for a dialog with no field label (zenity, kdialog). The box says this
+ * itself, so the request's message only has to say why it asks.
+ */
+export const PASSPHRASE_FIELD = {
+    "recovery-key": { label: "Recovery key", note: `Saved as ${RECOVERY_FILE} if you kept it.`, line: `Paste your recovery key (saved as ${RECOVERY_FILE} if you kept it).` },
+    "master-password": { label: "Passphrase", note: "Forgot it? Your recovery key works too.", line: "Type your passphrase. Forgot it? Your recovery key works too." },
+    either: {
+        label: "Passphrase or recovery key",
+        note: "Never set a passphrase? Paste your recovery key instead.",
+        line: `Type your passphrase, or paste your recovery key if you never set one (saved as ${RECOVERY_FILE}).`,
+    },
+} as const satisfies Readonly<Record<PassphraseAsks, { readonly label: string; readonly note: string; readonly line: string }>>;
 
 // THE TYPE-ONCE BOX (2026-10-19): the keyring's own dialog asking the person for a value it does not hold yet, for a
 // prompt nothing in the vault answers (ssh asking for a password nobody saved, a program's password field, an agent's

@@ -1,6 +1,7 @@
+import { RECOVERY_FILE } from "../consent/consent.js";
 import type { KeyringOp, KeyringResponse } from "../protocol.js";
 import type { Challenge } from "./door.js";
-import { NO_SESSION, RECOVERY_FILE } from "./remote.js";
+import { NO_SESSION } from "./remote.js";
 
 // When the session helper asks a person to prove they are at this computer. It asks once at sign-in. A proof the person
 // turned down (Cancel, or the box closing unanswered while nobody was there) is NOT asked again on a timer: that put a

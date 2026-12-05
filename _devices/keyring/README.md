@@ -348,8 +348,10 @@ first so it is the first one tried, and the recovery key's wrap is never taken a
 passphrase. A passphrase that reads as a recovery key is refused, since the box would read it as one. With a passphrase
 set, the box asks for it and says the recovery key works too. The session helper's box and the service can be a release
 apart and the door's call has no field for what is asked, so the service says it with the hint its message ends with
-(`asksOf` in `src/service/remote.ts`, which also knows the hints from before the rename); a helper that does not know
-the hint shows its recovery-key box, which opens the vault with a passphrase all the same. `remove-master-password`
+(`passphraseNoticeOf` in `src/service/remote.ts`, which also knows the hints from before the rename); a helper that does
+not know the hint shows its recovery-key box, which opens the vault with a passphrase all the same. The helper drops
+the hint from what the box shows and says it in a few words instead: the field's label and one line under it
+(`PASSPHRASE_FIELD` in `src/consent/consent.ts`), or one closing sentence where the dialog has no label (zenity, kdialog). `remove-master-password`
 takes it away again; the Passwords app does not offer that.
 
 ## Recently deleted
@@ -376,6 +378,18 @@ When nothing in the vault answers a prompt (ssh asking for a password nobody sav
 agent's need with no match), the service has the helper show its own box asking for the value once, with a "Remember
 it" choice (consent.ts `ValuePrompt`). The answer goes to the service alone. On Linux it is zenity's `--forms` (a hidden
 field and a Yes/No choice), or two kdialog dialogs; the Windows box is `consent-windows.ts`'s.
+
+## The boxes on Windows
+
+The passphrase box, the type-once box and the choice dialog are WinForms, but none of Windows' stock controls show:
+`src/consent/windows-look.ts` and `windows-boxes.ts` draw them by hand in the Intentic app's look. The colours are the
+editor's tokens (`_editor/ui` semantic colours and the Sanctum skin) worked out to sRGB, in the look the app wears for
+Windows' app mode: Sanctum's stone and gold in dark, the warm paper and orange in light. Each box is a rounded sheet
+with no title bar (Windows 11 rounds it; Windows 10 gets a square edge), the Intentic mark and a × at its head, and is
+dragged from anywhere that is not a control. Fields are wells with the accent's rim and halo while focused, the answer
+is the app's accent button beside a quiet Cancel, and the font is Segoe UI Variable where Windows has it. These colours
+do not follow the app's stylesheet by themselves: a change to its palette is made here too. Only the boxes' scripts
+compile this code; the Windows Hello script draws nothing and skips it.
 
 ## The app chip
 

@@ -14,7 +14,7 @@ import { type Challenge, ChallengeSchema, type DoorFile, DoorFileSchema, type He
 import { LineSocket } from "./lines.js";
 import { asRecoveryKey } from "./recovery.js";
 import { neededPerson, ProofGate, proofAsked } from "./proof-gate.js";
-import { asksOf, EITHER_HINT } from "./remote.js";
+import { passphraseNoticeOf } from "./remote.js";
 
 // `intentic-keyring session`: the protected keyring's hands in this user's session, started at sign-in. It does two
 // things. It keeps the user's own pipe answering (intentic-machine, intentic-askpass and the CLI keep asking there) by
@@ -123,7 +123,7 @@ export const answerCall = async (hands: Hands, call: HelperCall): Promise<Helper
             return made.ok ? { ok: true, signature: made.value.signature.toString("base64"), publicKey: made.value.publicKey } : { ok: false, cancelled: made.cancelled, reason: made.reason };
         }
         case "passphrase":
-            return await hands.passphrase({ title: call.title, message: call.message, asks: asksOf(call.message) });
+            return await hands.passphrase(passphraseNoticeOf(call.title, call.message));
         case "value":
             return hands.value === undefined
                 ? { kind: "unavailable", reason: "this session cannot show Passwords' own box" }
@@ -152,8 +152,8 @@ export const proofFor = async (challenge: Challenge, hands: Hands, { pid = proce
             return { method: "polkit", pid };
         case "passphrase": {
             // The challenge does not say whether this vault has a master password (a field there would turn away a helper
-            // a release behind), so the box asks for either.
-            const typed = await hands.passphrase({ title: PROOF_NOTICE.title, message: `${PROOF_NOTICE.message}\n\n${EITHER_HINT}`, problem, asks: "either" });
+            // a release behind), so the box asks for either, and says so beside its field.
+            const typed = await hands.passphrase({ title: PROOF_NOTICE.title, message: PROOF_NOTICE.message, problem, asks: "either" });
             return typed.kind === "answered" ? { method: "passphrase", passphrase: asRecoveryKey(typed.passphrase) } : { method: "declined" };
         }
         case "unset":

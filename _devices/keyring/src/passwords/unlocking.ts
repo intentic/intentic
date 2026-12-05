@@ -137,8 +137,8 @@ export class Unlocking {
             return refuse("unavailable", "Windows Hello is not available here. Set up a PIN, face or fingerprint in Windows Settings › Accounts › Sign-in options, then try again.");
         }
         const opened = await this.vault.open(file, {
-            title: "Turn on Windows Hello for Passwords?",
-            message: "From now on Windows Hello unlocks Passwords and answers its questions. Your recovery key still opens it if Hello is ever reset.",
+            title: "Turn on Windows Hello?",
+            message: "Windows Hello will unlock Passwords on this computer.",
             person: true,
         });
         if ("ok" in opened) {

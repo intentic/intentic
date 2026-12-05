@@ -1,12 +1,14 @@
 import { z } from "zod";
-import type { ChoicePrompt, HelloDriver, HelloResult, PassphrasePrompt, ValuePrompt } from "./consent.js";
 import { runPowerShell, WINRT_AWAIT } from "../powershell.js";
 import type { Runner } from "../run.js";
+import { type ChoicePrompt, type HelloDriver, type HelloResult, PASSPHRASE_FIELD, type PassphrasePrompt, type ValuePrompt } from "./consent.js";
+import { BOX_FORMS } from "./windows-boxes.js";
+import { LOOK_FORMS } from "./windows-look.js";
 
 // Windows Hello and the passphrase dialog on Windows, through Windows PowerShell 5.1 (powershell.ts): KeyCredentialManager
 // to create the keyring's credential and sign with it (RSA in the TPM, released by a Hello gesture), UserConsentVerifier
 // for a plain yes while unlocked, and WinForms boxes for the recovery key, the type-once value and an agent's choice,
-// drawn in Windows' own light or dark look.
+// drawn by hand in the Intentic app's own look (its @intentic/ui tokens) rather than Windows' stock controls.
 
 // Long enough for a person to walk back to the computer; no longer than a grant lives.
 const PROMPT_TIMEOUT_MS = 125_000;
@@ -14,336 +16,26 @@ const PROMPT_TIMEOUT_MS = 125_000;
 const AVAILABLE_FOR_MS = 5 * 60_000;
 
 // The three boxes, compiled by Add-Type: C# 5, the newest Windows PowerShell compiles.
-const FORMS = String.raw`
+const FORMS = [
+    String.raw`
 using System;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
 using System.Runtime.InteropServices;
-using System.Threading;
 using System.Windows.Forms;
+`,
+    LOOK_FORMS,
+    BOX_FORMS,
+].join("\n");
 
-namespace IntenticKeyring {
-  // PowerShell is started hidden (windowsHide: STARTF_USESHOWWINDOW with SW_HIDE), and Windows applies that to the
-  // first ShowWindow call in the process: ShowDialog's own. The box would exist, run its timer and close unseen, so
-  // each one shows itself again from Shown, which a second ShowWindow call does.
-  public static class Reveal {
-    const int SW_SHOWNORMAL = 1;
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr window, int command);
-    public static void Show(Form form) {
-      ShowWindow(form.Handle, SW_SHOWNORMAL);
-      form.Activate();
-    }
-  }
-
-  // How every box looks: Windows' own light or dark app mode (its title bar too), drawn at the screen's real DPI
-  // instead of stretched blurry from 96, a heading, a quieter message, and one accent button for the answer.
-  public static class Look {
-    public const int WIDTH = 400;
-    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
-    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, int message, IntPtr wParam, string lParam);
-    const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
-    const int EM_SETCUEBANNER = 0x1501;
-
-    static bool dark;
-    static float scale = 1f;
-    static Color back, fore, muted, fieldBack, line, accent, accentText, danger;
-
-    // Before the first window: DPI awareness is the process's, and only counts if set before one exists.
-    public static void Begin() {
-      try {
-        SetProcessDPIAware();
-      } catch (Exception) {
-        // allow(silent-catch): a Windows too old to say it leaves the box stretched from 96 DPI, still usable
-      }
-      Application.EnableVisualStyles();
-      using (Graphics screen = Graphics.FromHwnd(IntPtr.Zero)) { scale = screen.DpiX / 96f; }
-      dark = false;
-      try {
-        object light = Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
-        dark = light is int && (int)light == 0;
-      } catch (Exception) {
-        // allow(silent-catch): no app-mode setting to read is Windows' default, the light look
-      }
-      back = dark ? Color.FromArgb(32, 32, 32) : Color.FromArgb(243, 243, 243);
-      fore = dark ? Color.FromArgb(255, 255, 255) : Color.FromArgb(27, 27, 27);
-      muted = dark ? Color.FromArgb(206, 206, 206) : Color.FromArgb(92, 92, 92);
-      fieldBack = dark ? Color.FromArgb(45, 45, 45) : Color.White;
-      line = dark ? Color.FromArgb(80, 80, 80) : Color.FromArgb(204, 204, 204);
-      danger = dark ? Color.FromArgb(255, 153, 164) : Color.FromArgb(196, 43, 28);
-      accent = dark ? Color.FromArgb(76, 194, 255) : Color.FromArgb(0, 95, 184);
-      accentText = dark ? Color.Black : Color.White;
-    }
-
-    // Logical pixels to the screen's: fonts are in points and scale by themselves, sizes and spacing do not.
-    public static int S(int pixels) { return (int)Math.Round(pixels * scale); }
-
-    public static Form NewForm() {
-      Form form = new Form();
-      form.Text = "Intentic Passwords";
-      form.Font = new Font("Segoe UI", 10f);
-      form.BackColor = back;
-      form.ForeColor = fore;
-      form.FormBorderStyle = FormBorderStyle.FixedDialog;
-      form.MinimizeBox = false;
-      form.MaximizeBox = false;
-      form.ShowIcon = false;
-      form.TopMost = true;
-      form.StartPosition = FormStartPosition.CenterScreen;
-      form.AutoSize = true;
-      form.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-      form.Padding = new Padding(S(24), S(20), S(24), S(20));
-      form.HandleCreated += delegate(object sender, EventArgs e) {
-        int on = dark ? 1 : 0;
-        try {
-          DwmSetWindowAttribute(form.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref on, 4);
-        } catch (Exception) {
-          // allow(silent-catch): a Windows without the attribute keeps its light title bar over a dark box
-        }
-      };
-      return form;
-    }
-
-    public static FlowLayoutPanel Column() {
-      FlowLayoutPanel panel = new FlowLayoutPanel();
-      panel.FlowDirection = FlowDirection.TopDown;
-      panel.WrapContents = false;
-      panel.AutoSize = true;
-      panel.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-      panel.Margin = new Padding(0);
-      return panel;
-    }
-
-    static Label Words(string text, float size, bool strong, Color color, int below) {
-      Label label = new Label();
-      label.Text = text;
-      label.Font = new Font(strong ? "Segoe UI Semibold" : "Segoe UI", size);
-      label.ForeColor = color;
-      label.AutoSize = true;
-      label.MaximumSize = new Size(S(WIDTH), 0);
-      label.Margin = new Padding(0, 0, 0, S(below));
-      return label;
-    }
-    public static Label Heading(string text) { return Words(text, 14f, true, fore, 8); }
-    public static Label Body(string text) { return Words(text, 10f, false, muted, 18); }
-    public static Label Problem(string text) { return Words(text, 10f, true, danger, 12); }
-    public static Label FieldLabel(string text) { return Words(text, 10f, true, fore, 6); }
-
-    // A text field the box's width; a cue, where given, is shown greyed while it is empty (the shape of what goes in).
-    public static TextBox Field(bool secret, bool mono, string cue) {
-      TextBox box = new TextBox();
-      box.UseSystemPasswordChar = secret;
-      box.Font = mono ? new Font("Consolas", 12f) : new Font("Segoe UI", 11f);
-      box.BackColor = fieldBack;
-      box.ForeColor = fore;
-      box.BorderStyle = BorderStyle.FixedSingle;
-      box.Width = S(WIDTH);
-      box.Margin = new Padding(0, 0, 0, S(20));
-      if (cue != null) {
-        box.HandleCreated += delegate(object sender, EventArgs e) { SendMessage(box.Handle, EM_SETCUEBANNER, (IntPtr)1, cue); };
-      }
-      return box;
-    }
-
-    public static CheckBox Tick(string text, bool on) {
-      CheckBox tick = new CheckBox();
-      tick.Text = text;
-      tick.Checked = on;
-      tick.AutoSize = true;
-      tick.ForeColor = fore;
-      tick.Margin = new Padding(0, 0, 0, S(20));
-      return tick;
-    }
-
-    public static Button Action(string text, bool primary) {
-      Button button = new Button();
-      button.Text = text;
-      button.AutoSize = true;
-      button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-      button.MinimumSize = new Size(S(96), S(34));
-      button.Padding = new Padding(S(12), 0, S(12), 0);
-      button.FlatStyle = FlatStyle.Flat;
-      button.FlatAppearance.BorderSize = 1;
-      button.FlatAppearance.BorderColor = primary ? accent : line;
-      button.BackColor = primary ? accent : fieldBack;
-      button.ForeColor = primary ? accentText : fore;
-      button.Font = new Font(primary ? "Segoe UI Semibold" : "Segoe UI", 10f);
-      button.UseVisualStyleBackColor = false;
-      button.Cursor = Cursors.Hand;
-      return button;
-    }
-
-    // The answer buttons, right-aligned under the box's content, the first added rightmost.
-    public static FlowLayoutPanel Buttons() {
-      FlowLayoutPanel row = new FlowLayoutPanel();
-      row.FlowDirection = FlowDirection.RightToLeft;
-      row.AutoSize = true;
-      row.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-      row.MinimumSize = new Size(S(WIDTH), 0);
-      row.Margin = new Padding(0);
-      return row;
-    }
-
-    public static void Add(FlowLayoutPanel row, Button button) {
-      button.Margin = new Padding(S(8), 0, 0, 0);
-      row.Controls.Add(button);
-    }
-
-    // The content inside the form's padding: an AutoSize form pads the right and bottom of what it holds, never the
-    // left and top, so the column is placed there itself.
-    public static void Hold(Form form, Control column) {
-      column.Location = new Point(form.Padding.Left, form.Padding.Top);
-      form.Controls.Add(column);
-    }
-  }
-
-  // Each box is built by Build and shown by Ask, so a test can draw one without putting it on anybody's screen. The
-  // answer's controls are found by name: "answer", and for the type-once box "user" and "keep".
-  public static class Passphrase {
-    // The recovery key box: what is asked as its heading, why under it, what went wrong with the last try (when it did)
-    // in red, and one field shaped like the key.
-    // asks: "recovery-key" (a field shaped like the key), "master-password", or "either" (consent.ts PassphraseAsks).
-    public static Form Build(string title, string message, string problem, string asks) {
-      Form form = Look.NewForm();
-      FlowLayoutPanel panel = Look.Column();
-      panel.Controls.Add(Look.Heading(title));
-      panel.Controls.Add(Look.Body(message));
-      if (!String.IsNullOrEmpty(problem)) panel.Controls.Add(Look.Problem(problem));
-      bool key = asks != "master-password" && asks != "either";
-      panel.Controls.Add(Look.FieldLabel(key ? "Recovery key" : asks == "either" ? "Passphrase or recovery key" : "Passphrase"));
-      TextBox box = Look.Field(true, key, key ? "XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX" : null);
-      box.Name = "answer";
-      panel.Controls.Add(box);
-      FlowLayoutPanel buttons = Look.Buttons();
-      Button ok = Look.Action("Continue", true);
-      ok.DialogResult = DialogResult.OK;
-      Button cancel = Look.Action("Cancel", false);
-      cancel.DialogResult = DialogResult.Cancel;
-      Look.Add(buttons, ok);
-      Look.Add(buttons, cancel);
-      panel.Controls.Add(buttons);
-      Look.Hold(form, panel);
-      form.AcceptButton = ok;
-      form.CancelButton = cancel;
-      return form;
-    }
-
-    public static string Ask(string title, string message, string problem, string asks, int seconds) {
-      Look.Begin();
-      Form form = Build(title, message, problem, asks);
-      TextBox box = (TextBox)form.Controls.Find("answer", true)[0];
-      System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-      timer.Interval = seconds * 1000;
-      timer.Tick += delegate(object sender, EventArgs e) { form.DialogResult = DialogResult.Cancel; form.Close(); };
-      form.Shown += delegate(object sender, EventArgs e) { Reveal.Show(form); box.Focus(); timer.Start(); };
-      DialogResult result = form.ShowDialog();
-      timer.Stop();
-      return result == DialogResult.OK ? box.Text : null;
-    }
-  }
-
-  // The type-once box: a value (hidden) and, when asked for, a user name, with a "Remember it" tick. Answers null on
-  // Cancel, else the three joined by NUL (user, remember, value), which none of them holds.
-  public static class ValueBox {
-    public static Form Build(string title, string message, bool remember, bool askUser, string user) {
-      Form form = Look.NewForm();
-      FlowLayoutPanel panel = Look.Column();
-      panel.Controls.Add(Look.Heading(title));
-      panel.Controls.Add(Look.Body(message));
-      TextBox userBox = Look.Field(false, false, null);
-      userBox.Name = "user";
-      userBox.Text = user == null ? "" : user;
-      if (askUser) {
-        panel.Controls.Add(Look.FieldLabel("User name"));
-        panel.Controls.Add(userBox);
-      }
-      panel.Controls.Add(Look.FieldLabel("Password"));
-      TextBox box = Look.Field(true, false, null);
-      box.Name = "answer";
-      box.Margin = new Padding(0, 0, 0, Look.S(10));
-      panel.Controls.Add(box);
-      CheckBox keep = Look.Tick("Remember it", remember);
-      keep.Name = "keep";
-      panel.Controls.Add(keep);
-      FlowLayoutPanel buttons = Look.Buttons();
-      Button ok = Look.Action("OK", true);
-      ok.DialogResult = DialogResult.OK;
-      Button cancel = Look.Action("Cancel", false);
-      cancel.DialogResult = DialogResult.Cancel;
-      Look.Add(buttons, ok);
-      Look.Add(buttons, cancel);
-      panel.Controls.Add(buttons);
-      Look.Hold(form, panel);
-      form.AcceptButton = ok;
-      form.CancelButton = cancel;
-      // Kept on the form even when not shown, so Ask reads one control either way.
-      form.Tag = userBox;
-      return form;
-    }
-
-    public static string Ask(string title, string message, bool remember, bool askUser, string user, int seconds) {
-      Look.Begin();
-      Form form = Build(title, message, remember, askUser, user);
-      TextBox userBox = (TextBox)form.Tag;
-      TextBox box = (TextBox)form.Controls.Find("answer", true)[0];
-      CheckBox keep = (CheckBox)form.Controls.Find("keep", true)[0];
-      System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-      timer.Interval = seconds * 1000;
-      timer.Tick += delegate(object sender, EventArgs e) { form.DialogResult = DialogResult.Cancel; form.Close(); };
-      form.Shown += delegate(object sender, EventArgs e) { Reveal.Show(form); if (askUser && userBox.Text == "") userBox.Focus(); else box.Focus(); timer.Start(); };
-      DialogResult result = form.ShowDialog();
-      timer.Stop();
-      if (result != DialogResult.OK || box.Text == "") return null;
-      return userBox.Text + "\0" + (keep.Checked ? "1" : "0") + "\0" + box.Text;
-    }
-  }
-
-  // A few buttons, one per answer, in the order given, none of them louder than another. Answers the chosen one's
-  // index, or -1 on Cancel or time out; the form's Tag holds it while it is open.
-  public static class Choice {
-    public static Form Build(string title, string message, string[] labels) {
-      Form form = Look.NewForm();
-      form.Tag = -1;
-      FlowLayoutPanel panel = Look.Column();
-      panel.Controls.Add(Look.Heading(title));
-      panel.Controls.Add(Look.Body(message));
-      FlowLayoutPanel buttons = new FlowLayoutPanel();
-      buttons.AutoSize = true;
-      buttons.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-      buttons.MaximumSize = new Size(Look.S(Look.WIDTH), 0);
-      buttons.Margin = new Padding(0);
-      for (int i = 0; i < labels.Length; i++) {
-        Button button = Look.Action(labels[i], false);
-        // Narrower than an answer button, so the usual four (Allow once … Deny) sit in one row.
-        button.MinimumSize = new Size(Look.S(72), Look.S(34));
-        button.Padding = new Padding(Look.S(6), 0, Look.S(6), 0);
-        button.Margin = new Padding(0, 0, Look.S(8), Look.S(8));
-        int index = i;
-        button.Click += delegate(object sender, EventArgs e) { form.Tag = index; form.Close(); };
-        buttons.Controls.Add(button);
-      }
-      panel.Controls.Add(buttons);
-      Look.Hold(form, panel);
-      return form;
-    }
-
-    public static int Ask(string title, string message, string[] labels, int seconds) {
-      Look.Begin();
-      Form form = Build(title, message, labels);
-      System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
-      timer.Interval = seconds * 1000;
-      timer.Tick += delegate(object sender, EventArgs e) { form.Tag = -1; form.Close(); };
-      form.Shown += delegate(object sender, EventArgs e) { Reveal.Show(form); timer.Start(); };
-      form.ShowDialog();
-      timer.Stop();
-      return (int)form.Tag;
-    }
-  }
-}
-`;
-
-const PREAMBLE = `
+const ANSWER = `
 $ErrorActionPreference = 'Stop'
 function Answer($o) { [Console]::Out.WriteLine('intentic-keyring>' + ($o | ConvertTo-Json -Compress)) }
+`;
+
+// The boxes' scripts compile the forms; the Hello script draws none, so it skips the compile.
+const PREAMBLE = `${ANSWER}
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type -ReferencedAssemblies System.Windows.Forms, System.Drawing -TypeDefinition @'
 ${FORMS}
@@ -352,7 +44,7 @@ ${FORMS}
 
 // The Hello script: one of `available`, `enrol`, `sign` or `verify`, as $KeyringInput.op says. A challenge travels as
 // standard base64, which is what [Convert] reads.
-const HELLO_SCRIPT = `${PREAMBLE}
+const HELLO_SCRIPT = `${ANSWER}
 ${WINRT_AWAIT}
 [Windows.Security.Credentials.KeyCredentialManager,Windows.Security.Credentials,ContentType=WindowsRuntime] | Out-Null
 [Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime] | Out-Null
@@ -399,7 +91,7 @@ try {
 
 const PASSPHRASE_SCRIPT = `${PREAMBLE}
 try {
-  $typed = [IntenticKeyring.Passphrase]::Ask($KeyringInput.title, $KeyringInput.message, [string]$KeyringInput.problem, [string]$KeyringInput.asks, [int]$KeyringInput.seconds)
+  $typed = [IntenticKeyring.Passphrase]::Ask($KeyringInput.title, $KeyringInput.message, [string]$KeyringInput.problem, $KeyringInput.label, $KeyringInput.note, $KeyringInput.key -eq '1', [int]$KeyringInput.seconds)
   if ($typed -eq $null) { Answer @{ ok = $false; cancelled = $true } } else { Answer @{ ok = $true; passphrase = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($typed)) } }
 } catch {
   Answer @{ ok = $false; error = $_.Exception.Message }
@@ -497,11 +189,10 @@ const dialogSeconds = String(Math.floor(PROMPT_TIMEOUT_MS / 1000) - 5);
 export const windowsPassphrasePrompt =
     (runner: Runner): PassphrasePrompt =>
     async (notice) => {
-        const ran = await runPowerShell(
-            runner,
-            { script: PASSPHRASE_SCRIPT, input: { title: notice.title, message: notice.message, problem: notice.problem ?? "", asks: notice.asks ?? "recovery-key", seconds: dialogSeconds }, timeoutMs: PROMPT_TIMEOUT_MS },
-            AnswerSchema,
-        );
+        const asks = notice.asks ?? "recovery-key";
+        const field = PASSPHRASE_FIELD[asks];
+        const input = { title: notice.title, message: notice.message, problem: notice.problem ?? "", label: field.label, note: field.note, key: asks === "recovery-key" ? "1" : "0", seconds: dialogSeconds };
+        const ran = await runPowerShell(runner, { script: PASSPHRASE_SCRIPT, input, timeoutMs: PROMPT_TIMEOUT_MS }, AnswerSchema);
         if (!ran.ok) {
             return { kind: "unavailable", reason: ran.reason };
         }

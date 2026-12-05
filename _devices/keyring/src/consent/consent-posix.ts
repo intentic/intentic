@@ -1,4 +1,4 @@
-import type { ChoiceNotice, ChoicePrompt, Notice, PassphraseNotice, PassphrasePrompt, ValueAnswer, ValueNotice, ValuePrompt } from "./consent.js";
+import { type ChoiceNotice, type ChoicePrompt, type Notice, PASSPHRASE_FIELD, type PassphraseNotice, type PassphrasePrompt, type ValueAnswer, type ValueNotice, type ValuePrompt } from "./consent.js";
 import type { RunAnswer, Runner } from "../run.js";
 
 // The passphrase dialog on Linux and macOS. Linux: zenity, then kdialog where there is a display, then
@@ -38,13 +38,17 @@ const ASK_PASSWORD: Dialog = {
     cancelled: [1],
 };
 
-// zenity, kdialog and systemd-ask-password have one text: what went wrong with the last try leads it.
-const withProblem = (notice: PassphraseNotice): Notice => (notice.problem === undefined ? notice : { title: notice.title, message: `${notice.problem}\n\n${notice.message}` });
+// zenity, kdialog and systemd-ask-password have one text and no label on their field: what went wrong with the last try
+// leads it, and what to type there ends it.
+const asText = (notice: PassphraseNotice): Notice => ({
+    title: notice.title,
+    message: [notice.problem, notice.message, PASSPHRASE_FIELD[notice.asks ?? "recovery-key"].line].filter((part) => part !== undefined && part !== "").join("\n\n"),
+});
 
 export const linuxPassphrasePrompt =
     (runner: Runner, env: NodeJS.ProcessEnv = process.env): PassphrasePrompt =>
     async (asked) => {
-        const notice = withProblem(asked);
+        const notice = asText(asked);
         const graphical = (env["DISPLAY"] ?? "") !== "" || (env["WAYLAND_DISPLAY"] ?? "") !== "";
         const dialogs = graphical ? [...DIALOGS, ASK_PASSWORD] : [ASK_PASSWORD];
         const tried: string[] = [];

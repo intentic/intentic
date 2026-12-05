@@ -1,4 +1,5 @@
 import type { RunRequest } from "../run.js";
+import { PASSPHRASE_FIELD } from "./consent.js";
 import { chosenId, linuxChoicePrompt, linuxPassphrasePrompt, linuxValuePrompt, zenityChoiceArgs, zenityValueAnswer, zenityValueArgs } from "./consent-posix.js";
 
 /* The type-once box on Linux: zenity's form asked and read back, and kdialog's two dialogs where zenity is missing. And
@@ -59,7 +60,7 @@ test("the choice dialog offers each answer, the first selected, and reads the la
     expect(await linuxChoicePrompt(() => Promise.reject(new Error("not run")), {})(NEED)).toMatchObject({ kind: "unavailable" });
 });
 
-test("the recovery-key dialog leads with what went wrong with the last key", async () => {
+test("the recovery-key dialog leads with what went wrong with the last key and ends with what to type", async () => {
     const ran: RunRequest[] = [];
     const prompt = linuxPassphrasePrompt(
         (request) => {
@@ -68,6 +69,6 @@ test("the recovery-key dialog leads with what went wrong with the last key", asy
         },
         { DISPLAY: ":0" },
     );
-    expect(await prompt({ title: "Unlock", message: "Type your recovery key.", problem: "That did not open Passwords." })).toEqual({ kind: "answered", passphrase: "key" });
-    expect(ran[0]?.args.find((arg) => arg.startsWith("--text="))).toBe("--text=That did not open Passwords.\n\nType your recovery key.");
+    expect(await prompt({ title: "Unlock", message: "For 15 minutes.", problem: "That did not open Passwords." })).toEqual({ kind: "answered", passphrase: "key" });
+    expect(ran[0]?.args.find((arg) => arg.startsWith("--text="))).toBe(`--text=That did not open Passwords.\n\nFor 15 minutes.\n\n${PASSPHRASE_FIELD["recovery-key"].line}`);
 });

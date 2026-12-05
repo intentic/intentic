@@ -1,7 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { serialLock } from "@intentic/base/async";
 import { z } from "zod";
-import type { ChoiceAnswer, ChoicePrompt, HelloDriver, HelloResult, PassphraseAsks, PassphrasePrompt, PromptAnswer, ValueAnswer, ValuePrompt } from "../consent/consent.js";
+import {
+    type ChoiceAnswer,
+    type ChoicePrompt,
+    type HelloDriver,
+    type HelloResult,
+    type PassphraseAsks,
+    type PassphraseNotice,
+    type PassphrasePrompt,
+    PROBLEM_LEAD,
+    type PromptAnswer,
+    RECOVERY_FILE,
+    type ValueAnswer,
+    type ValuePrompt,
+} from "../consent/consent.js";
 import type { Clipboard, ClipboardWrite } from "../typing/clipboard.js";
 import type { Inspected, Typed, Typist } from "../typing/typist.js";
 import type { HelperCall } from "./door.js";
@@ -186,14 +199,11 @@ export const remoteHello = (link: HelperLink, pin: () => Promise<HelloPin | unde
     };
 };
 
-// The name the Passwords app saves the recovery key under (its locales' app.first.fileName), so a prompt can say where to look.
-export const RECOVERY_FILE = "intentic-passwords-recovery-key.txt";
-
 // What the recovery prompt adds to the request it is shown for: the passphrase box is where the recovery key goes.
 const RECOVERY_HINT = `Your recovery key is the one Passwords showed once, when it was set up. If you saved it, it is in ${RECOVERY_FILE}: paste it here.`;
 // The same where the person set a passphrase (2026-11-09), and where the asker cannot know whether they did.
 const MASTER_HINT = "Type your passphrase for Passwords. Forgot it? Your recovery key, the backup, works here too.";
-export const EITHER_HINT = `Type your passphrase for Passwords. If you never set one, paste your recovery key, the one Passwords showed once when it was set up (in ${RECOVERY_FILE} if you saved it).`;
+const EITHER_HINT = `Type your passphrase for Passwords. If you never set one, paste your recovery key, the one Passwords showed once when it was set up (in ${RECOVERY_FILE} if you saved it).`;
 // The same two as a service a release behind ends its messages with ("master password" until 2026-11-11), so this
 // helper still shows the box they ask for.
 const LEGACY_MASTER_HINT = "Type your master password for Passwords. Forgot it? Your recovery key works here too.";
@@ -201,13 +211,39 @@ const LEGACY_EITHER_HINT = `Type your master password for Passwords if you set o
 
 const HINTS = { "recovery-key": RECOVERY_HINT, "master-password": MASTER_HINT, either: EITHER_HINT } as const satisfies Readonly<Record<PassphraseAsks, string>>;
 
+// Every hint a service of this release or the one before may end a message with, and what it asks for.
+const KNOWN_HINTS: readonly (readonly [string, PassphraseAsks])[] = [
+    [MASTER_HINT, "master-password"],
+    [LEGACY_MASTER_HINT, "master-password"],
+    [EITHER_HINT, "either"],
+    [LEGACY_EITHER_HINT, "either"],
+    [RECOVERY_HINT, "recovery-key"],
+];
+
 /**
- * What a passphrase call asks for, read from the hint its message ends with. The door's call has no field for it: a
- * helper a release behind skips a call it does not parse, so the service would wait out its deadline for nothing. A
- * helper that does not know the hint shows its recovery-key box, into which a passphrase opens the vault all the same.
+ * The one message a passphrase call carries. The door's call has no field for the problem (a helper a release behind
+ * would refuse one), so it leads the message, and what is asked for is the hint that ends it.
  */
-export const asksOf = (message: string): PassphraseAsks =>
-    message.endsWith(MASTER_HINT) || message.endsWith(LEGACY_MASTER_HINT) ? "master-password" : message.endsWith(EITHER_HINT) || message.endsWith(LEGACY_EITHER_HINT) ? "either" : "recovery-key";
+export const passphraseMessageOf = (notice: PassphraseNotice): string =>
+    [notice.problem, notice.message, HINTS[notice.asks ?? "recovery-key"]].filter((part) => part !== undefined).join("\n\n");
+
+/**
+ * A passphrase call's message taken apart again (passphraseMessageOf joins it): the problem that leads it, the
+ * request's own words, and what is asked for, read from the hint that ends it. The door's call has no field for what is
+ * asked: a helper a release behind skips a call it does not parse, so the service would wait out its deadline for
+ * nothing. A message ending in no hint this helper knows is asked as the recovery-key box, into which a passphrase opens
+ * the vault all the same. The box says the hint in its own few words beside the field (PASSPHRASE_FIELD), so it is
+ * dropped here rather than shown as a second paragraph.
+ */
+export const passphraseNoticeOf = (title: string, message: string): PassphraseNotice => {
+    const hint = KNOWN_HINTS.find(([text]) => message === text || message.endsWith(`\n\n${text}`));
+    const words = hint === undefined ? message : message.slice(0, Math.max(0, message.length - hint[0].length - 2));
+    const [first = "", ...rest] = words.split("\n\n");
+    const problem = first.startsWith(PROBLEM_LEAD) ? first : undefined;
+    const said = problem === undefined ? words : rest.join("\n\n");
+    const asks = hint?.[1] ?? "recovery-key";
+    return problem === undefined ? { title, message: said, asks } : { title, message: said, problem, asks };
+};
 
 // The recovery key or the person's passphrase (or a passphrase from before recovery keys), asked by the helper; the core
 // checks it against the vault, so a helper cannot make one up. What the person typed is read as a recovery key first
@@ -215,10 +251,7 @@ export const asksOf = (message: string): PassphraseAsks =>
 export const remotePassphrasePrompt =
     (link: HelperLink): PassphrasePrompt =>
     async (notice): Promise<PromptAnswer> => {
-        // The door's call has no field for the problem (a helper a release behind would refuse one), so it leads the
-        // message, and what is asked for is the hint that ends it (asksOf).
-        const message = [notice.problem, notice.message, HINTS[notice.asks ?? "recovery-key"]].filter((part) => part !== undefined).join("\n\n");
-        const reply = await link.call({ call: "passphrase", title: notice.title, message }, TypedPassphraseSchema, PROMPT_DEADLINE_MS);
+        const reply = await link.call({ call: "passphrase", title: notice.title, message: passphraseMessageOf(notice) }, TypedPassphraseSchema, PROMPT_DEADLINE_MS);
         if (reply === undefined) {
             return { kind: "unavailable", reason: link.ready ? "the session helper did not answer" : NO_SESSION };
         }
