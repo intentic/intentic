@@ -59,6 +59,23 @@ describe("a runner's offload trees and its disk", () => {
         expect((await second).tree).toBe(treeSlotPath(root, "root", 0));
     });
 
+    test("on a Windows drive, keeps a twentieth of the drive free, so omen's 1 TB C: refuses another 81 GB tree at 100 GB of room", async () => {
+        // The reading as omen's runner took it on 2026-12-05: 100.8 GB of room, C: 1 TB. The checkout floor alone is 8 GB.
+        const omen = {
+            space: async () => ({
+                freeBytes: 100.8 * GB,
+                totalBytes: 404.9 * GB,
+                limitedBy: { drive: "C:\\", driveFreeBytes: 70.1 * GB },
+                hostDriveTotalBytes: 1023 * GB,
+            }),
+        };
+        const refused = createTreePool(rootWith(), 3, omen).acquire("root", never, said().say, 81 * GB);
+        await expect(refused).rejects.toThrow(/100\.8 GB free \(Windows drive C:\\ under it has 70\.1 GB free\), too little for another tree of root \(about 81 GB, keeping 51\.1 GB free\)/u);
+        // 40 GB leaves 60.8, above the 51.1 GB the drive keeps.
+        const roomy = rootWith();
+        expect((await createTreePool(roomy, 3, omen).acquire("root", never, said().say, 40 * GB)).tree).toBe(treeSlotPath(roomy, "root", 0));
+    });
+
     test("never refuses a warm tree, however full the disk", async () => {
         const root = rootWith({ 0: 81 * GB });
         const lease = await createTreePool(root, 3, disk(1)).acquire("root", never, said().say, 81 * GB);

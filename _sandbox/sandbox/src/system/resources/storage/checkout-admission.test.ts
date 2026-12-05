@@ -65,6 +65,7 @@ test("a Windows drive caps a dense VHDX using its reusable backing-file space", 
         freeBytes: 18_500_000_000,
         totalBytes: 394_500_000_000,
         limitedBy: { drive: "C:\\", driveFreeBytes: 18_500_000_000 },
+        hostDriveTotalBytes: 1_000_000_000_000,
     });
 });
 

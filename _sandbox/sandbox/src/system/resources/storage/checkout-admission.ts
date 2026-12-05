@@ -58,6 +58,7 @@ export const limitHistorySpaceByHostDisk = (space: HistorySpace, hint: HostDiskH
         freeBytes,
         totalBytes: used + freeBytes,
         limitedBy: { drive: hint.drive, driveFreeBytes: hint.driveFreeBytes },
+        hostDriveTotalBytes: hint.driveTotalBytes,
     };
 };
 

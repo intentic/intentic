@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { totalmem } from "node:os";
 import { join } from "node:path";
-import { checkoutSpace, type HistorySpace } from "../../system/resources/storage/checkout-space.js";
+import { type HistorySpace, historySpaceFloor, hostDriveCritical } from "../../system/resources/storage/checkout-space.js";
 import { runCheck } from "../../workload/run-check.js";
 
 /* THE TREES OFFLOADED LINES RUN IN, a few per repo on one runner. A tree is kept between runs with everything git
@@ -16,7 +16,8 @@ import { runCheck } from "../../workload/run-check.js";
    its build: on omen the shinobi-society runner held /history/offload/root at 81 GB (integra's target/ alone 78 GB) and
    was 21 GB into a second copy beside it, with the intentic runner's trees at 28 GB more on the same Windows drive. C:
    reached 0 that afternoon, and Docker Desktop died with every job and turn on it. So a tree is made only where the disk
-   holds what the same work grew to before, above the floor a checkout keeps (checkout-space.ts): the biggest tree of the
+   holds what the same work grew to before, above the floor a checkout keeps (checkout-space.ts) and, on a Windows drive,
+   a twentieth of that drive (HOST_DRIVE_TREE_SHARE): the biggest tree of the
    repo here, or what the parent's command profile measured on its last runs (RunnerCommand `diskMb`), whichever is
    more. Short of that, a line waits for a tree the repo already has, which only grows by what changed; where there is
    none, the runner refuses it and the line runs on its parent instead. A warm tree is never refused: reusing it is the
@@ -26,6 +27,17 @@ import { runCheck } from "../../workload/run-check.js";
    parent (a runner just emptied, or one whose trees predate the measuring), a new tree can only be judged as empty. The
    first is made that way; a second waits for it, which measures itself when its run ends. Two such trees at once, each
    growing to 81 GB, were how /history/offload/root~2 began beside root on 2026-12-03. */
+
+// On a Windows drive a new tree leaves a twentieth of that drive free, besides the checkout floor. The drive is the
+// person's whole computer and the disk Docker Desktop stops answering on as it fills (omen's, at 7.9 GB free on
+// 2026-12-04), and a tree is a cache its line can do without: the line runs on its parent instead. The checkout floor
+// alone (2% of the engine's room, 8 GB on omen) let an 81 GB tree take that 1 TB drive down to 20 GB.
+const HOST_DRIVE_TREE_SHARE = 0.05;
+
+const treeSpace = (space: HistorySpace, bytes: number) => {
+    const floorBytes = Math.max(historySpaceFloor(space.totalBytes), (space.hostDriveTotalBytes ?? 0) * HOST_DRIVE_TREE_SHARE);
+    return { floorBytes, allowed: !hostDriveCritical(space) && space.freeBytes >= floorBytes && space.freeBytes - bytes >= floorBytes };
+};
 
 // The tree's size after its last run, kept in its own git dir beside the install and prepare stamps.
 const TREE_BYTES_STAMP = "intentic-offload-bytes";
@@ -120,7 +132,7 @@ const shortOfRoom = async (room: TreeRoom | undefined, repo: string, bytes: numb
         return `no tree of ${repo} here has been measured yet, and the parent knows no size for this work, so another is made only once the one it has finishes and says how big it grew`;
     }
     const left = { ...space, freeBytes: Math.max(0, space.freeBytes - reservedBytes) };
-    const verdict = checkoutSpace(left, bytes);
+    const verdict = treeSpace(left, bytes);
     if (verdict.allowed) {
         return undefined;
     }

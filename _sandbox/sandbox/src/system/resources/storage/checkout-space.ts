@@ -7,6 +7,8 @@ export interface HistorySpace {
     readonly freeBytes: number;
     readonly totalBytes: number;
     readonly limitedBy?: { readonly drive: string; readonly driveFreeBytes: number } | undefined;
+    // The size of that Windows drive, on a host-limited reading only: what a rule keeping a share of it reads.
+    readonly hostDriveTotalBytes?: number | undefined;
 }
 
 export const historySpaceFloor = (totalBytes: number): number => Math.min(20 * GIB, Math.max(5 * GIB, totalBytes * 0.02));
