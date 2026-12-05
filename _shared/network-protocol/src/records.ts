@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { canonicalBytes } from "./bytes.js";
 import { isTargetKeyed, parseRecordKey, SELF, SINGLETONS, TARGET_KEYED, targetRkey, TYPE_NAME } from "./record-key.js";
-import { formatRef, type Ref, RefFieldSchema, refOf } from "./refs.js";
+import { formatRef, parseRef, type Ref, RefFieldSchema, refOf } from "./refs.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
 /* WHAT A RECORD IS: a schema.org JSON-LD object, Atlas's choice over a vocabulary of our own, so a record reads in any
@@ -27,10 +27,14 @@ export type NetworkRecord = z.infer<typeof RecordSchema>;
 const text = (max: number) => z.string().min(1).max(max);
 const isHttps = (value: string): boolean => URL.canParse(value) && new URL(value).protocol === "https:";
 const HttpsUrl = z.string().max(2048).refine(isHttps, { message: "an https address" });
+// Where media's bytes are: an https address, or a blob by its hash (refs.ts), which any node may serve.
+const ContentUrl = z.string().max(2048).refine((value) => isHttps(value) || parseRef(value)?.kind === "blob", { message: "an https address or an ni: blob" });
 
 const MediaSchema = z.looseObject({
-    "@type": z.enum(["ImageObject", "VideoObject"]),
-    contentUrl: HttpsUrl,
+    "@type": z.enum(["ImageObject", "VideoObject", "AudioObject", "MediaObject"]),
+    contentUrl: ContentUrl,
+    contentSize: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional().describe("Bytes, for a blob."),
+    encodingFormat: z.string().max(255).optional().describe("Its media type."),
     thumbnailUrl: HttpsUrl.optional(),
     caption: text(1000).optional(),
     width: z.number().int().positive().max(100_000).optional(),
@@ -94,6 +98,7 @@ export const DataCatalogSchema = RecordSchema.extend({
 // The profiled types, and the reference fields each must hold a readable reference in, with the kinds each allows.
 type RefKind = Ref["kind"];
 const CONTENT: readonly RefKind[] = ["entry", "record", "at", "nostr", "web"];
+const ANYONE: readonly RefKind[] = ["author", ...CONTENT];
 interface Profile {
     readonly schema: z.ZodType;
     readonly refs: Readonly<Record<string, readonly RefKind[]>>;
@@ -104,7 +109,13 @@ export const PROFILES = {
     BlogPosting: { schema: ArticleSchema, refs: {} },
     Comment: { schema: CommentSchema, refs: { parentItem: CONTENT, isPartOf: CONTENT } },
     LikeAction: { schema: ActionSchema, refs: { object: CONTENT } },
+    DislikeAction: { schema: ActionSchema, refs: { object: CONTENT } },
     ShareAction: { schema: ActionSchema, refs: { object: CONTENT } },
+    BookmarkAction: { schema: ActionSchema, refs: { object: CONTENT } },
+    AgreeAction: { schema: ActionSchema, refs: { object: CONTENT } },
+    DisagreeAction: { schema: ActionSchema, refs: { object: CONTENT } },
+    VoteAction: { schema: ActionSchema, refs: { object: CONTENT } },
+    EndorseAction: { schema: ActionSchema, refs: { object: ANYONE } },
     FollowAction: { schema: ActionSchema, refs: { object: ["author"] } },
     Person: { schema: PersonSchema, refs: {} },
     DataCatalog: { schema: DataCatalogSchema, refs: {} },
@@ -130,7 +141,7 @@ const refsProblem = (record: NetworkRecord, profile: Profile): string | undefine
     for (const [field, kinds] of Object.entries(profile.refs)) {
         const { present, ref } = fieldRef(record, field);
         if (present && (ref === undefined || !kinds.includes(ref.kind))) {
-            return `its ${field} is not a reference to ${kinds.includes("author") ? "an author" : "a record"}`;
+            return `its ${field} is not a reference to ${kinds.length === 1 ? "an author" : kinds.includes("author") ? "an author or a record" : "a record"}`;
         }
     }
     const mentions = record["mentions"];
@@ -167,6 +178,9 @@ export const checkRecord = (key: string, record: NetworkRecord): Verdict<Network
         return fail(`the record is not a schema.org record: ${base.error.issues[0]?.message ?? "malformed"}`);
     }
     const parsedKey = parseRecordKey(key);
+    if (parsedKey?.type === "Sealed") {
+        return fail("a Sealed/ key holds sealed records only");
+    }
     if (parsedKey === undefined || parsedKey.type !== record["@type"]) {
         return fail(`a ${record["@type"]} cannot live at ${key}`);
     }

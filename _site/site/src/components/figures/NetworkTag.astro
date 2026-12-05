@@ -1,0 +1,70 @@
+---
+/* The state a part of /docs/network/ is in: working in each sandbox's node today, defined by the protocol but not done
+   by nodes yet, or planned. The word and the mark's shape carry it (a filled dot, a half-filled one, a dashed ring);
+   the colour only repeats it. */
+import { networkStates, type NetworkTag } from "@intentic/site-content/network";
+
+interface Props {
+    tags: readonly NetworkTag[];
+}
+
+const { tags } = Astro.props;
+---
+
+<div class="nwt-row">
+    {
+        tags.map((tag) => (
+            <span class:list={["nwt", `nwt-${tag.state}`]}>
+                <span class="nwt-dot" aria-hidden="true" />
+                <span>{tag.text ?? networkStates[tag.state].label}</span>
+            </span>
+        ))
+    }
+</div>
+
+<style>
+    .nwt-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin: 0.35rem 0 0.9rem;
+    }
+    .nwt {
+        --nwt-hue: var(--color-success);
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        border-radius: 0.85rem;
+        background: color-mix(in oklab, var(--nwt-hue) 13%, transparent);
+        padding: 0.2rem 0.7rem 0.2rem 0.5rem;
+        color: color-mix(in oklab, var(--nwt-hue) 68%, var(--color-content));
+        font-size: 0.74rem;
+        font-weight: 600;
+        line-height: 1.35;
+        letter-spacing: 0.01em;
+    }
+    .nwt-protocol {
+        --nwt-hue: var(--color-warning);
+    }
+    .nwt-planned {
+        background: transparent;
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        color: var(--color-muted);
+    }
+    .nwt-dot {
+        flex: none;
+        border-radius: 999px;
+        background: var(--nwt-hue);
+        width: 0.6rem;
+        height: 0.6rem;
+    }
+    .nwt-protocol .nwt-dot {
+        background: linear-gradient(90deg, var(--nwt-hue) 50%, transparent 50%);
+        box-shadow: inset 0 0 0 1.5px var(--nwt-hue);
+    }
+    .nwt-planned .nwt-dot {
+        background: transparent;
+        outline: 1.5px dashed var(--color-subtle);
+        outline-offset: -1.5px;
+    }
+</style>

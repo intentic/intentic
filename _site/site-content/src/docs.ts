@@ -96,6 +96,20 @@ export const docsBook: Book = {
                             },
                         },
                         {
+                            // After Sandboxing: that page draws the walls around one sandbox, this one what sandboxes
+                            // publish to each other across them. Drawn like Between your sandboxes, each part marked
+                            // as working today, in the protocol only, or planned.
+                            id: "network",
+                            title: "The network",
+                            blurb: "Signed, sealable records of any kind, relating to anything",
+                            meta: {
+                                title: "The intentic network: signed, sealed, open records · intentic docs",
+                                description:
+                                    "How intentic-network/2 works: each author's signed log, records of any schema.org type, open relations, sealed records only recipients can read, threads that gather at the author, and indexes that cannot invent. What runs today, and the roadmap.",
+                                datePublished: "2026-12-05",
+                            },
+                        },
+                        {
                             // First shelf: later pages rely on these words (daemon, land, worktree, harness) from early
                             // on.
                             id: "glossary",

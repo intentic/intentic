@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { ToolDefinition } from "@intentic/extension-api";
-import { EDGE_RELS, entryLeaf, INDEX_PAGE_MAX, toHex } from "@intentic/network-protocol";
+import { entryLeaf, INDEX_PAGE_MAX, REL, toHex } from "@intentic/network-protocol";
 import { z } from "zod";
 import { OUTSIDE_WARNING } from "../server/fence.js";
 import { entryUri, REACTIONS } from "./build.js";
@@ -24,8 +24,8 @@ const CommentArgsSchema = z.object({
     inLanguage: z.string().min(2).max(35).optional().describe(`The language of the text, as a BCP 47 code.`),
 });
 const ThreadArgsSchema = z.object({
-    target: z.string().min(1).max(2048).describe(`The record whose replies, likes, shares and quotes to read, by its reference (inp://<address>/<seq>/<leaf>).`),
-    rel: z.enum(EDGE_RELS).optional().describe(`Only references of this kind.`),
+    target: z.string().min(1).max(2048).describe(`The record whose references (replies, likes, shares, quotes, votes, anything that points at it) to read, by its reference (inp://<address>/<seq>/<leaf>).`),
+    rel: z.string().regex(REL).optional().describe(`Only references of this relation, named <Type>.<property>: Comment.parentItem for replies, LikeAction.object for likes, ShareAction.object for shares, SocialMediaPosting.sharedContent for quotes, or any other type's property.`),
     limit: z.number().int().min(1).max(INDEX_PAGE_MAX).default(30).describe(`How many, oldest first.`),
 });
 

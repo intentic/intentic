@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { HEX32 } from "./bytes.js";
+import { sha256 } from "@noble/hashes/sha2.js";
+import { fromBase64, fromHex, HEX32, toBase64, toHex } from "./bytes.js";
 import { parseRecordKey } from "./record-key.js";
 
 /* HOW ONE RECORD POINTS AT ANOTHER. A reference is written in the record itself, inside the signed data, as schema.org
@@ -13,7 +14,12 @@ import { parseRecordKey } from "./record-key.js";
    - `inp://<address>/<Type>/<rkey>`         a record by key, whatever its latest version: weaker, for a profile.
    Other networks are referenced by their own URIs, so a comment or a like can be about a bridged post too:
    `at://<did>/<collection>/<rkey>` (with the record's CID beside it, `{ "@id", "cid" }`), `nostr:<event id hex>`, and
-   any `https://` address. An indexer keys what points at a thing by the reference's URI as `formatRef` spells it. */
+   any `https://` address. An indexer keys what points at a thing by the reference's URI as `formatRef` spells it.
+
+   And bytes of any size, by what they are rather than where: `ni:///sha-256;<base64url>` (RFC 6920 named information),
+   a blob any node may store and serve, which its reader checks by hashing. A record stays small (records.ts) and names
+   its video, its scan of a signed statute or its dataset this way; a sealed blob's key travels inside a sealed record
+   (sealed.ts), so a node that relays both can read neither. */
 
 export type Ref =
     | { readonly kind: "author"; readonly address: string }
@@ -21,7 +27,8 @@ export type Ref =
     | { readonly kind: "record"; readonly address: string; readonly key: string }
     | { readonly kind: "at"; readonly uri: string; readonly cid?: string | undefined }
     | { readonly kind: "nostr"; readonly id: string }
-    | { readonly kind: "web"; readonly url: string };
+    | { readonly kind: "web"; readonly url: string }
+    | { readonly kind: "blob"; readonly sha256: string };
 
 // An author's address: the host or own domain its identity document is served at, lowercase, with a port only for tests.
 export const ADDRESS = /^(?=.{1,253}(?::|$))[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*(?::\d{1,5})?$/u;
@@ -31,6 +38,16 @@ const SEQ = /^(?:0|[1-9]\d{0,14})$/u;
 const AT_URI = /^at:\/\/[A-Za-z0-9:._%-]{1,256}(?:\/[A-Za-z0-9.-]{1,128}(?:\/[A-Za-z0-9._~:-]{1,512})?)?$/u;
 const CID = /^b[a-z2-7]{20,120}$/u;
 const NOSTR = /^nostr:([0-9a-f]{64})$/u;
+const BLOB = /^ni:\/\/\/sha-256;([A-Za-z0-9_-]{43})$/u;
+
+const base64UrlToHex = (text: string): string | undefined => {
+    const bytes = fromBase64(`${text.replaceAll("-", "+").replaceAll("_", "/")}=`);
+    return bytes?.length === 32 ? toHex(bytes) : undefined;
+};
+const hexToBase64Url = (hex: string): string => toBase64(fromHex(hex) ?? new Uint8Array()).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
+
+// The name of a blob: SHA-256 of its bytes, as an ni: URI.
+export const blobUri = (bytes: Uint8Array): string => formatRef({ kind: "blob", sha256: toHex(sha256(bytes)) });
 
 const webUrl = (text: string): string | undefined => {
     if (!URL.canParse(text)) {
@@ -70,6 +87,11 @@ export const parseRef = (uri: string, cid?: string): Ref | undefined => {
         }
         return { kind: "at", uri, cid };
     }
+    const blob = BLOB.exec(uri);
+    if (blob?.[1] !== undefined) {
+        const sha = base64UrlToHex(blob[1]);
+        return sha === undefined ? undefined : { kind: "blob", sha256: sha };
+    }
     const nostr = NOSTR.exec(uri);
     if (nostr?.[1] !== undefined) {
         return { kind: "nostr", id: nostr[1] };
@@ -93,6 +115,8 @@ export const formatRef = (ref: Ref): string => {
             return `nostr:${ref.id}`;
         case "web":
             return ref.url;
+        case "blob":
+            return `ni:///sha-256;${hexToBase64Url(ref.sha256)}`;
     }
 };
 

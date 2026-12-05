@@ -3436,6 +3436,9 @@ importers:
 
   _shared/network-protocol:
     dependencies:
+      '@noble/ciphers':
+        specifier: 'catalog:'
+        version: 2.4.0
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0
@@ -3443,6 +3446,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@intentic/sandbox-contract':
+        specifier: workspace:*
+        version: link:../sandbox-contract
       '@intentic/testing':
         specifier: workspace:*
         version: link:../../_tools/testing
@@ -14596,6 +14602,7 @@ snapshots:
 
   '@intentic/network-protocol@file:_shared/network-protocol':
     dependencies:
+      '@noble/ciphers': 2.4.0
       '@noble/hashes': 2.4.0
       zod: 4.6.7
 

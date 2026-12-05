@@ -3,6 +3,7 @@ import { type Checkpoint, type CheckpointFacts, type CheckpointVerifier, checkCh
 import { type Entry, entryLeaf, type ServedEntry } from "./log-entry.js";
 import { type Hash, rootOf, verifyConsistency, verifyInclusion } from "./merkle.js";
 import { checkRecord } from "./records.js";
+import { checkSealedKey } from "./sealed.js";
 import { fail, pass, type Verdict } from "./verdict.js";
 
 /* WHAT A READER CHECKS WITHOUT TRUSTING WHOEVER SERVED IT. Three questions, each answered from what was fetched, with no
@@ -33,8 +34,8 @@ export const checkServedEntry = (served: ServedEntry): Verdict<CheckedEntry> => 
     if (entry.seq !== served.seq) {
         return fail(`entry ${served.seq} says it is entry ${entry.seq}`);
     }
-    if (entry.op === "put" && entry.record !== undefined) {
-        const record = checkRecord(entry.key, entry.record);
+    if (entry.op === "put") {
+        const record = entry.record === undefined ? checkSealedKey(entry.key) : checkRecord(entry.key, entry.record);
         if (!record.ok) {
             return fail(`entry ${served.seq}: ${record.reason}`);
         }

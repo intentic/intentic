@@ -175,19 +175,19 @@ describe(`two intentic-network/2 nodes`, () => {
         // A took both, from B's own doors, verified.
         expect(counts(a.db, `SELECT COUNT(*) AS n FROM node_foreign`)).toBe(2);
         const reader = (path: string) => net.get(`a.test`, `${DOOR}/v2/${path}`, AbortSignal.timeout(5000));
-        const refs = IndexPageSchema.parse((await reader(`index/refs?target=${encodeURIComponent(post)}&rel=reply`)).body);
+        const refs = IndexPageSchema.parse((await reader(`index/refs?target=${encodeURIComponent(post)}&rel=Comment.parentItem`)).body);
         expect(refs.items).toHaveLength(1);
         const [bundle] = refs.items;
         expect(bundle).toMatchObject({ address: `b.test`, entry: { op: `put`, record: { "@type": `Comment`, text: `Nice post, A`, parentItem: { "@id": post } } } });
         const verdict = bundle === undefined ? undefined : await checkBundle(bundle, verifierFor(b.identity.current()));
         expect(verdict?.ok).toBe(true);
-        expect(CountsSchema.parse((await reader(`index/counts?target=${encodeURIComponent(post)}`)).body)).toEqual({ target: post, counts: { reply: 1, like: 1 } });
+        expect(CountsSchema.parse((await reader(`index/counts?target=${encodeURIComponent(post)}`)).body)).toEqual({ target: post, counts: { "Comment.parentItem": 1, "LikeAction.object": 1 } });
 
         // A's thread tool reads its own index; B's reads it at A, checking each item against its author.
-        expect(await a.node.service.thread(post, undefined, 10, AbortSignal.timeout(5000))).toMatchObject({ where: `this sandbox`, counts: { reply: 1, like: 1 }, items: [{ address: `b.test` }, { address: `b.test` }] });
+        expect(await a.node.service.thread(post, undefined, 10, AbortSignal.timeout(5000))).toMatchObject({ where: `this sandbox`, counts: { "Comment.parentItem": 1, "LikeAction.object": 1 }, items: [{ address: `b.test` }, { address: `b.test` }] });
         const thread = await b.node.service.thread(post, undefined, 10, AbortSignal.timeout(5000));
-        expect(thread).toMatchObject({ where: `a.test`, counts: { reply: 1, like: 1 }, leftOut: [] });
-        expect(thread.items.map((item) => item.rels)).toEqual([[`reply`], [`like`]]);
+        expect(thread).toMatchObject({ where: `a.test`, counts: { "Comment.parentItem": 1, "LikeAction.object": 1 }, leftOut: [] });
+        expect(thread.items.map((item) => item.rels)).toEqual([[`Comment.parentItem`], [`LikeAction.object`]]);
 
         // A second like is the same key: nothing new is written, and A still counts one.
         const size = b.node.store.size();
@@ -197,7 +197,7 @@ describe(`two intentic-network/2 nodes`, () => {
         // Unliking: a del that erases the like; A drops it from its count and erases its copy.
         expect(await b.node.service.react(`like`, post, true)).toMatchObject({ kind: `written` });
         await b.node.idle();
-        expect(CountsSchema.parse((await reader(`index/counts?target=${encodeURIComponent(post)}`)).body).counts).toEqual({ reply: 1 });
+        expect(CountsSchema.parse((await reader(`index/counts?target=${encodeURIComponent(post)}`)).body).counts).toEqual({ "Comment.parentItem": 1 });
         expect(counts(a.db, `SELECT COUNT(*) AS n FROM node_foreign WHERE key LIKE 'LikeAction/%' AND op = 'put' AND entry IS NOT NULL`)).toBe(0);
         expect(counts(a.db, `SELECT COUNT(*) AS n FROM node_foreign WHERE key LIKE 'LikeAction/%' AND op = 'del'`)).toBe(1);
 

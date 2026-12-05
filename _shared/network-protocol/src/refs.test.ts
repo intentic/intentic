@@ -1,5 +1,5 @@
 import { canonicalJson, fromBase64, toBase64 } from "./bytes.js";
-import { formatRef, parseRef, refField, refOf } from "./refs.js";
+import { blobUri, formatRef, parseRef, refField, refOf } from "./refs.js";
 
 const LEAF = "ab".repeat(32);
 
@@ -24,6 +24,13 @@ describe("references", () => {
         expect(parseRef(`nostr:${LEAF}`)).toEqual({ kind: "nostr", id: LEAF });
         expect(parseRef("https://example.com/a?b=1")).toEqual({ kind: "web", url: "https://example.com/a?b=1" });
         expect(refField({ kind: "at", uri: "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid })).toEqual({ "@id": "at://did:plc:abc123/app.bsky.feed.post/3k2a", cid });
+    });
+
+    it("names a blob by its hash, the same wherever it is stored", () => {
+        const uri = blobUri(new Uint8Array([104, 105]));
+        expect(uri).toBe("ni:///sha-256;j0NDRmSPa5bfid2pAcUXaxCm2Dlh3TwayItZstwyeqQ");
+        expect(parseRef(uri)).toEqual({ kind: "blob", sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4" });
+        expect(parseRef("ni:///sha-256;short")).toBeUndefined();
     });
 
     it("takes a reference out of a record field", () => {

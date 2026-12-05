@@ -51,7 +51,7 @@ describe(`the v2 node in the backend`, () => {
         expect(await fake.perform(yes)).toEqual({ outcome: `done`, result: `v2 entry 0` });
         const checkpoint = CheckpointSchema.parse(await (await fake.publicRoute(`v2/log/checkpoint`)).json());
         expect((await checkCheckpoint([fake.identity.document().host], checkpoint, verifierFor(fake.identity.document()))).ok).toBe(true);
-        expect(await (await fake.publicRoute(`v2/index/counts?target=${encodeURIComponent(target)}`)).json()).toEqual({ target, counts: { like: 1 } });
+        expect(await (await fake.publicRoute(`v2/index/counts?target=${encodeURIComponent(target)}`)).json()).toEqual({ target, counts: { "LikeAction.object": 1 } });
         // The v1 log is untouched.
         expect((await fake.publicRoute(`log/checkpoint`)).status).toBe(404);
     });

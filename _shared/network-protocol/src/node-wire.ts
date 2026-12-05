@@ -2,13 +2,14 @@ import { z } from "zod";
 import { HEX32 } from "./bytes.js";
 import { CheckpointSchema } from "./log-checkpoint.js";
 import { EntrySchema, ServedEntrySchema } from "./log-entry.js";
-import { EDGE_RELS } from "./record-edges.js";
+import { REL } from "./record-edges.js";
 import { AddressSchema } from "./refs.js";
 
 /* WHAT A NODE SERVES, relative to wherever its host mounts it (a sandbox mounts it at `/door/intentic.network/v2/`).
    Two roles, either or both per node:
    - a LOG, the author's own: its checkpoint, its entries, proofs, a stream of new checkpoints, one record with its
-     proof, and the notify door other authors ping when one of their records references this one's;
+     proof, the blobs its records name, and the notify door other authors ping when one of their records references
+     this one's or is sealed to it;
    - an INDEX over the logs it follows, scoped by record type through their catalogs: what references a target, the
      counts, and full-text search. Every item an index hands out is a bundle that verifies on its own, so an index can
      leave things out but cannot invent them; a count is its claim, and the reader who doubts it pages the items.
@@ -21,6 +22,7 @@ export const DOORS = {
     consistency: "log/proof/consistency",
     stream: "log/stream",
     record: "record",
+    blob: "blob",
     notify: "notify",
     refs: "index/refs",
     counts: "index/counts",
@@ -58,6 +60,10 @@ export const BundleSchema = z.object({
 // GET record?key= : the record now at a key, as a bundle; 404 when no record is there.
 export const RecordQuerySchema = z.object({ key: z.string().max(200) });
 
+// GET blob?sha256=<hex>: the bytes whose SHA-256 that is, any node that holds them (its own, or ones it keeps for
+// others); the reader hashes what it gets. A sealed blob is served as its ciphertext like any other.
+export const BlobQuerySchema = z.object({ sha256: z.string().regex(HEX32) });
+
 // GET log/stream: server-sent events, each `event: checkpoint` with a checkpoint as its data, sent when the log grows.
 export const STREAM_EVENT = "checkpoint";
 
@@ -66,7 +72,7 @@ export const STREAM_EVENT = "checkpoint";
 // of its records. Webmention's shape, which is why threads gather at the post's own author without a global crawl.
 export const NotifySchema = z.object({ from: AddressSchema, seq: Seq, leaf: z.string().regex(HEX32) });
 
-const Rel = z.enum(EDGE_RELS);
+const Rel = z.string().regex(REL, "a relation is <Type>.<property>, e.g. Comment.parentItem");
 const Cursor = z.string().max(256);
 const Limit = z.coerce.number().int().min(1).max(INDEX_PAGE_MAX).default(50);
 
@@ -76,7 +82,7 @@ export const IndexPageSchema = z.object({ items: z.array(BundleSchema).max(INDEX
 
 // GET index/counts?target=
 export const CountsQuerySchema = z.object({ target: z.string().min(1).max(2048) });
-export const CountsSchema = z.object({ target: z.string(), counts: z.partialRecord(Rel, z.number().int().min(0)) });
+export const CountsSchema = z.object({ target: z.string(), counts: z.record(Rel, z.number().int().min(0)).describe("Per relation, how many current records point at the target.") });
 
 // GET index/search?q=&type=&lang=&cursor=&limit=
 export const SearchQuerySchema = z.object({

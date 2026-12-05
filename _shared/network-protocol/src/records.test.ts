@@ -1,6 +1,7 @@
 import { edgesOf } from "./record-edges.js";
 import { parseRecordKey, targetRkey, timeRkey } from "./record-key.js";
 import { checkRecord, type NetworkRecord } from "./records.js";
+import { blobUri } from "./refs.js";
 
 const LEAF = "cd".repeat(32);
 const POST_URI = `inp://alice.example/7/${LEAF}`;
@@ -71,25 +72,55 @@ describe("edges", () => {
     it("files a reply under its parent and its thread", () => {
         const root = `inp://alice.example/1/${LEAF}`;
         expect(edgesOf(record("Comment", { text: "x", parentItem: { "@id": POST_URI }, isPartOf: { "@id": root } }))).toEqual([
-            { rel: "reply", target: POST_URI },
-            { rel: "thread", target: root },
+            { rel: "Comment.parentItem", target: POST_URI },
+            { rel: "Comment.isPartOf", target: root },
         ]);
     });
 
     it("files a like, a quote and each mention once", () => {
-        expect(edgesOf(record("LikeAction", { object: { "@id": POST_URI } }))).toEqual([{ rel: "like", target: POST_URI }]);
+        expect(edgesOf(record("LikeAction", { object: { "@id": POST_URI } }))).toEqual([{ rel: "LikeAction.object", target: POST_URI }]);
         const post = record("SocialMediaPosting", {
             text: "see",
             sharedContent: { "@id": POST_URI },
-            mentions: [{ "@id": "inp://bob.example" }, { "@id": "inp://bob.example" }, { "@id": POST_URI }],
+            mentions: [{ "@id": "inp://bob.example" }, { "@id": "inp://bob.example" }],
         });
         expect(edgesOf(post)).toEqual([
-            { rel: "quote", target: POST_URI },
-            { rel: "mention", target: "inp://bob.example" },
+            { rel: "SocialMediaPosting.sharedContent", target: POST_URI },
+            { rel: "SocialMediaPosting.mentions", target: "inp://bob.example" },
         ]);
     });
 
-    it("files nothing for a link card", () => {
+    it("files any relation of any type, nested ones by their nearest property", () => {
+        const act = record("Legislation", {
+            name: "Parks Act amendment",
+            legislationChanges: [{ "@id": "inp://council.example/Legislation/parks-act" }],
+            legislationPassedBy: { "@type": "Organization", member: [{ "@id": "inp://ola.example" }] },
+        });
+        expect(edgesOf(act)).toEqual([
+            { rel: "Legislation.legislationChanges", target: "inp://council.example/Legislation/parks-act" },
+            { rel: "Legislation.member", target: "inp://ola.example" },
+        ]);
+    });
+
+    it("files nothing for a link card or a blob", () => {
         expect(edgesOf(record("SocialMediaPosting", { text: "x", sharedContent: { "@type": "WebPage", url: "https://example.com/" } }))).toEqual([]);
+        expect(edgesOf(record("Dataset", { distribution: { "@id": blobUri(new Uint8Array([1, 2, 3])) } }))).toEqual([]);
+    });
+});
+
+describe("governance and blobs", () => {
+    it("keeps one vote per author per question, changed by putting it again", () => {
+        const question = "inp://council.example/Question/3l2a";
+        expect(checkRecord(`VoteAction/${targetRkey(question)}`, record("VoteAction", { object: { "@id": question }, actionOption: "yes" })).ok).toBe(true);
+        expect(checkRecord("VoteAction/3l2a", record("VoteAction", { object: { "@id": question } })).ok).toBe(false);
+    });
+
+    it("endorses an author or a record", () => {
+        expect(checkRecord(`EndorseAction/${targetRkey("inp://bob.example")}`, record("EndorseAction", { object: { "@id": "inp://bob.example" } })).ok).toBe(true);
+    });
+
+    it("takes media whose bytes are a blob", () => {
+        const media = { "@type": "VideoObject", contentUrl: blobUri(new Uint8Array(1000)), contentSize: 1000, encodingFormat: "video/mp4" };
+        expect(checkRecord("SocialMediaPosting/3l2a", record("SocialMediaPosting", { text: "watch", associatedMedia: [media] })).ok).toBe(true);
     });
 });

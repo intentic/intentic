@@ -10,4 +10,5 @@ export * from "./record-edges.js";
 export * from "./record-key.js";
 export * from "./records.js";
 export * from "./refs.js";
+export * from "./sealed.js";
 export * from "./verdict.js";

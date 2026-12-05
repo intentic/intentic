@@ -3,9 +3,9 @@ import {
     type Checkpoint,
     CheckpointSchema,
     canonicalJson,
-    EDGE_RELS,
     type Edge,
     type EdgeRel,
+    REL,
     type Entry,
     type EntryChoice,
     EntrySchema,
@@ -298,7 +298,7 @@ export class NodeStore {
         return this.db
             .prepare(`SELECT target, rel FROM node_edges WHERE address = ? AND key = ?`)
             .all(address, key)
-            .map((row) => z.object({ target: z.string(), rel: z.enum(EDGE_RELS) }).parse(row));
+            .map((row) => z.object({ target: z.string(), rel: z.string().regex(REL) }).parse(row));
     }
 
     refs(target: string, rel: EdgeRel | undefined, after: After | undefined, limit: number): IndexRow[] {

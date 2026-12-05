@@ -1,0 +1,3007 @@
+---
+/* THE INTENTIC NETWORK, drawn (docs/network). One component, one picture per `part`, so the pictures share one look:
+   each author in their own colour (the big picture's way of tinting a thing into whichever skin is on), gold for what
+   is signed, proven or travelling, and the three state marks of NetworkTag.astro wherever a picture mixes states.
+   Every word comes from site-content/network.ts; the figures that are numbers (a proof's size, a like's key) are worked
+   out here from the protocol's own rules rather than typed. The source is _shared/network-protocol/README.md. */
+import { createHash } from "node:crypto";
+import { network, type NetworkLayerId, type NetworkState } from "@intentic/site-content/network";
+import { ICON, glyph } from "./big-picture-art";
+import NetworkTag from "./NetworkTag.astro";
+
+interface Props {
+    part: "hero" | "status" | "signed" | "content" | "relations" | "sealed" | "threads" | "indexes" | "planes" | "origins" | "roadmap" | "lattice";
+}
+
+const { part } = Astro.props;
+const words = network;
+
+/* Glyphs this page needs beyond the big picture's. 24px line drawings, currentColor. */
+const MORE = {
+    check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    seal: '<circle cx="12" cy="9.5" r="5.5"/><path d="m8.6 14 -1.6 6.5 5-2.6 5 2.6-1.6-6.5"/><path d="m9.8 9.6 1.5 1.5 2.9-2.9"/>',
+    doc: '<path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/><path d="M9 12.5h6"/><path d="M9 16h4"/>',
+    log: '<rect x="4" y="4" width="16" height="4" rx="1"/><rect x="4" y="10" width="16" height="4" rx="1"/><rect x="4" y="16" width="16" height="4" rx="1"/>',
+    send: '<path d="M21 3 3 10.5l7 2.5 2.5 7z"/><path d="m10 13 4.5-4.5"/>',
+    search: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+    bars: '<path d="M5 20v-8"/><path d="M12 20V5"/><path d="M19 20v-5"/>',
+    file: '<path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/><path d="M9 11.5h6"/><path d="M9 15h6"/><path d="M9 18.5h3"/>',
+    inbox: '<path d="M3.5 13.5 6 5h12l2.5 8.5V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19z"/><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    minus: '<path d="M6 12h12"/>',
+    idCard: '<rect x="3" y="5.5" width="18" height="13" rx="2"/><circle cx="8.5" cy="11" r="2"/><path d="M5.5 16a3 3 0 0 1 6 0"/><path d="M14 10h4"/><path d="M14 13.5h4"/>',
+    spread: '<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.2 10.8 7.6-3.6"/><path d="m8.2 13.2 7.6 3.6"/>',
+    stamp: '<rect x="4.5" y="3.5" width="15" height="17" rx="1.5"/><path d="M8.5 8h7v5.5h-7z"/><path d="M8.5 17h7"/>',
+    coin: '<circle cx="12" cy="12" r="8.5"/><path d="M14.6 9.4c-.5-.9-1.5-1.4-2.6-1.4-1.4 0-2.5.8-2.5 2s1 1.6 2.5 2 2.5.9 2.5 2-1.1 2-2.5 2c-1.1 0-2.1-.5-2.6-1.4"/><path d="M12 6.5V8"/><path d="M12 16v1.5"/>',
+    flame: '<path d="M12 21c3.6 0 6-2.4 6-5.8 0-3.7-3-5.8-4-9.2-2 1.5-3 3.6-3 5.5-1-.5-1.8-1.6-2-2.8C7.5 10.4 6 12.6 6 15.2 6 18.6 8.4 21 12 21z"/>',
+    scales: '<path d="M12 4v16"/><path d="M8 20h8"/><path d="M5 7h14"/><path d="m5 7-2.5 6a2.5 2.5 0 0 0 5 0z"/><path d="m19 7-2.5 6a2.5 2.5 0 0 0 5 0z"/>',
+    node: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="8"/>',
+};
+
+/* Each author's colour, on the same oklch wheel the big picture uses. */
+const AUTHOR_HUE = { Ada: 248, Ben: 162, Cleo: 62 } as const;
+const hueOf = (name: keyof typeof AUTHOR_HUE): string => `--h:${AUTHOR_HUE[name]}`;
+
+/* ── Every entry is signed: the log's tree, worked out from its entries ───────────────────────────────────────────── */
+/* Drawn at 10 units to a rem, so the tree's leaves sit on the rows of the HTML log beside it (rows are 2.2rem). */
+const ROW = 22;
+const TREE_X = [5, 26, 46, 66] as const;
+interface TreeNode {
+    readonly level: number;
+    readonly index: number;
+    readonly x: number;
+    readonly y: number;
+}
+const signed = words.signed;
+const levels: TreeNode[][] = [signed.entries.map((_, index) => ({ level: 0, index, x: TREE_X[0], y: ROW / 2 + ROW * index }))];
+for (let level = 1; (levels[level - 1]?.length ?? 0) > 1; level++) {
+    const below = levels[level - 1] ?? [];
+    const row: TreeNode[] = [];
+    for (let index = 0; index * 2 < below.length; index++) {
+        const left = below[index * 2];
+        const right = below[index * 2 + 1] ?? left;
+        if (left && right) {
+            row.push({ level, index, x: TREE_X[level] ?? 66, y: (left.y + right.y) / 2 });
+        }
+    }
+    levels.push(row);
+}
+const treeHeight = ROW * signed.entries.length;
+const root = levels.at(-1)?.[0];
+/** On the proven entry's way to the root. */
+const onPath = (node: TreeNode): boolean => node.index === signed.proven >> node.level;
+/** A hash the proof hands over: the sibling of a node on the path, below the root. */
+const inProof = (node: TreeNode): boolean => node.level < levels.length - 1 && node.index === ((signed.proven >> node.level) ^ 1);
+const edges = levels.slice(1).flatMap((row, offset) =>
+    row.flatMap((parent) =>
+        [parent.index * 2, parent.index * 2 + 1].flatMap((childIndex) => {
+            const child = levels[offset]?.[childIndex];
+            if (!child) {
+                return [];
+            }
+            const mid = (child.x + parent.x) / 2;
+            return [{ d: `M ${child.x} ${child.y} C ${mid} ${child.y} ${mid} ${parent.y} ${parent.x} ${parent.y}`, lit: onPath(child) }];
+        }),
+    ),
+);
+const proofHashes = levels.flat().filter(inProof).length;
+
+/* Why one signature: a proof grows by one hash per doubling of the log. */
+const weigh = signed.weigh;
+const proofBytes = weigh.hashBytes * Math.ceil(Math.log2(weigh.logSize));
+const sizeText = (bytes: number): string => (bytes >= 1000 ? `${(bytes / 1000).toFixed(1)} KB` : `${bytes} B`);
+const proofShare = `${((proofBytes / weigh.signatureBytes) * 100).toFixed(1)}%`;
+const logSizeText = new Intl.NumberFormat("en").format(weigh.logSize);
+
+/* Rewritten history: eight entries checkpointed, then grown to twelve, or rewritten at the sixth. */
+const grown = Array.from({ length: 12 }, (_, index) => (index < 8 ? "kept" : "new"));
+const forked = Array.from({ length: 8 }, (_, index) => (index === 5 ? "changed" : "kept"));
+
+/* ── Any relation: a like's key is the first 128 bits of SHA-256 over its target's URI ──────────────────────────── */
+const onceKey = `LikeAction/${createHash("sha256").update(words.relations.once.target).digest("hex").slice(0, 32)}`;
+
+/* ── Roadmap: where each layer stands in a three-column stack, read from the ground up ──────────────────────────── */
+const LAYER_PLACE = {
+    logs: { col: "1 / -1", row: 5, icon: MORE.log },
+    identity: { col: "1 / -1", row: 4, icon: MORE.idCard },
+    trust: { col: "1 / -1", row: 3, icon: MORE.spread },
+    postage: { col: "1 / 2", row: 2, icon: MORE.stamp },
+    fairshares: { col: "2 / 4", row: 2, icon: MORE.coin },
+    loudness: { col: "2 / 3", row: 1, icon: MORE.flame },
+    governance: { col: "3 / 4", row: 1, icon: MORE.scales },
+} satisfies Record<NetworkLayerId, { col: string; row: number; icon: string }>;
+
+const STATE_ICON = { today: MORE.check, protocol: MORE.clock, planned: MORE.clock } satisfies Record<NetworkState, string>;
+---
+
+<div class="nw-host">
+{
+    part === "hero" && (
+        <figure class="nw nw-stage nw-hero" aria-label={words.hero.label}>
+            <div class="nw-hero-authors">
+                {words.hero.authors.map((author) => (
+                    <div class="nw-author" style={hueOf(author.name)}>
+                        <span class="nw-author-head">
+                            <span class="nw-face" set:html={glyph(ICON.person, 16, 1.7)} />
+                            <span class="nw-author-name">{author.name}</span>
+                            <span class="nw-author-address">{author.address}</span>
+                        </span>
+                        <span class="nw-hero-seal">
+                            <span set:html={glyph(MORE.seal, 14)} />
+                            {words.hero.checkpoint}
+                        </span>
+                        <ol class="nw-minilog">
+                            {author.entries.map((entry, index) => {
+                                const [op, type] = entry.split(" ");
+                                return (
+                                    <li>
+                                        <span class="nw-seq">#{index}</span>
+                                        <span class:list={["nw-op", op === "del" && "nw-op-del"]}>{op}</span>
+                                        <span class="nw-type">{type}</span>
+                                    </li>
+                                );
+                            })}
+                        </ol>
+                    </div>
+                ))}
+            </div>
+            <div class="nw-lane" aria-hidden="true">
+                <span class="nw-token" set:html={glyph(MORE.doc, 14)} />
+                <span class="nw-token nw-token-late" set:html={glyph(MORE.doc, 14)} />
+            </div>
+            <div class="nw-hero-relay">
+                <svg class="nw-mesh" viewBox="0 0 120 100" aria-hidden="true">
+                    {[
+                        [18, 22, 64, 12],
+                        [64, 12, 102, 40],
+                        [18, 22, 56, 54],
+                        [64, 12, 56, 54],
+                        [102, 40, 56, 54],
+                        [56, 54, 22, 82],
+                        [56, 54, 92, 86],
+                        [102, 40, 92, 86],
+                        [18, 22, 22, 82],
+                    ].map(([x1, y1, x2, y2]) => (
+                        <line x1={x1} y1={y1} x2={x2} y2={y2} />
+                    ))}
+                    {[
+                        [18, 22],
+                        [64, 12],
+                        [102, 40],
+                        [56, 54],
+                        [22, 82],
+                        [92, 86],
+                    ].map(([cx, cy], index) => (
+                        <circle cx={cx} cy={cy} r="6.5" style={`--i:${index}`} />
+                    ))}
+                </svg>
+                <span class="nw-hero-caption">{words.hero.relay}</span>
+            </div>
+            <div class="nw-lane" aria-hidden="true">
+                <span class="nw-token" set:html={glyph(MORE.doc, 14)} />
+            </div>
+            <div class="nw-reader">
+                <span class="nw-reader-face" set:html={glyph(ICON.eye, 20, 1.6)} />
+                <span class="nw-reader-name">{words.hero.reader}</span>
+                <ul class="nw-checks">
+                    {words.hero.checks.map((check) => (
+                        <li>
+                            <span set:html={glyph(MORE.check, 13, 2.4)} />
+                            {check}
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </figure>
+    )
+}
+
+{
+    part === "status" && (
+        <figure class="nw nw-status" aria-label={words.status.label}>
+            {words.status.columns.map((column) => (
+                <div class:list={["nw-status-col", `nw-status-${column.state}`]}>
+                    <NetworkTag tags={[{ state: column.state }]} />
+                    <ul class="nw-status-items">
+                        {column.items.map((item) => (
+                            <li>{item}</li>
+                        ))}
+                    </ul>
+                </div>
+            ))}
+        </figure>
+    )
+}
+
+{
+    part === "signed" && (
+        <div class="nw nw-signed">
+            <figure class="nw-stage nw-tree" aria-label={signed.label}>
+                <div class="nw-tree-log" style={hueOf("Ada")}>
+                    <span class="nw-eyebrow">{signed.logTitle}</span>
+                    <div class="nw-tree-rows" style={`--rows:${signed.entries.length}`}>
+                        <ol class="nw-log">
+                            {signed.entries.map((entry, index) => (
+                                <li class:list={["nw-log-row", index === signed.proven && "nw-log-row-proven", index === (signed.proven ^ 1) && "nw-log-row-sibling"]}>
+                                    <span class="nw-seq">#{index}</span>
+                                    <span class:list={["nw-op", entry.op === "del" && "nw-op-del"]}>{entry.op}</span>
+                                    <span class="nw-type">{entry.type}</span>
+                                    {"note" in entry && <span class="nw-log-note">{entry.note}</span>}
+                                </li>
+                            ))}
+                        </ol>
+                        <svg class="nw-tree-svg" viewBox={`0 0 72 ${treeHeight}`} aria-hidden="true">
+                            {edges.map((edge) => (
+                                <path class:list={["nw-edge", edge.lit && "nw-edge-lit"]} d={edge.d} />
+                            ))}
+                            {root && <path class="nw-edge nw-edge-lit" d={`M ${root.x} ${root.y} H 72`} />}
+                            {levels.flat().map((node) =>
+                                inProof(node) ? (
+                                    <rect class="nw-hash nw-hash-proof" x={node.x - 3.4} y={node.y - 3.4} width="6.8" height="6.8" rx="1" transform={`rotate(45 ${node.x} ${node.y})`} />
+                                ) : node.level === 0 ? (
+                                    <rect
+                                        class:list={["nw-hash", onPath(node) && "nw-hash-path"]}
+                                        x={node.x - 3}
+                                        y={node.y - 3}
+                                        width="6"
+                                        height="6"
+                                        rx="1"
+                                    />
+                                ) : (
+                                    <circle
+                                        class:list={["nw-hash", onPath(node) && "nw-hash-path", node === root && "nw-hash-root"]}
+                                        cx={node.x}
+                                        cy={node.y}
+                                        r={node === root ? 4.6 : 3.4}
+                                    />
+                                ),
+                            )}
+                        </svg>
+                    </div>
+                </div>
+                <div class="nw-tree-side">
+                    <div class="nw-checkpoint">
+                        <span class="nw-checkpoint-head">
+                            <span set:html={glyph(MORE.seal, 18)} />
+                            {signed.checkpoint.title}
+                        </span>
+                        <span class="nw-checkpoint-body">
+                            <span>{signed.checkpoint.origin}</span>
+                            <span>{signed.entries.length}</span>
+                            <span>{signed.checkpoint.root}</span>
+                            <span>{signed.checkpoint.published}</span>
+                        </span>
+                        <span class="nw-checkpoint-sig">{signed.checkpoint.signature}</span>
+                    </div>
+                    <div class="nw-proof">
+                        <span class="nw-proof-marks" aria-hidden="true">
+                            {Array.from({ length: proofHashes }, () => (
+                                <span class="nw-proof-mark" />
+                            ))}
+                        </span>
+                        <span class="nw-proof-text">
+                            <span class="nw-proof-title">{signed.proofTitle}</span>
+                            {signed.proofLine}
+                        </span>
+                    </div>
+                </div>
+            </figure>
+            <div class="nw-pair">
+                <figure class="nw-panel" aria-label={`${weigh.atlas.name}: ${sizeText(weigh.signatureBytes)}. ${weigh.proof.name}, ${weigh.proof.note}: ${sizeText(proofBytes)}, ${weigh.shared}.`}>
+                    <span class="nw-panel-title">{weigh.title}</span>
+                    <div class="nw-weigh">
+                        <span class="nw-weigh-name">{weigh.atlas.name}</span>
+                        <span class="nw-weigh-bar nw-weigh-bar-atlas" style="--w:100%">
+                            <span class="nw-weigh-value">{sizeText(weigh.signatureBytes)}</span>
+                        </span>
+                        <span class="nw-weigh-note">{weigh.atlas.note}</span>
+                    </div>
+                    <div class="nw-weigh">
+                        <span class="nw-weigh-name">{weigh.proof.name}</span>
+                        <span class="nw-weigh-bar nw-weigh-bar-proof" style={`--w:${proofShare}`}>
+                            <span class="nw-weigh-value">{sizeText(proofBytes)}</span>
+                        </span>
+                        <span class="nw-weigh-note">
+                            {weigh.proof.note.replace("a million", logSizeText)}, {weigh.shared}
+                        </span>
+                    </div>
+                </figure>
+                <figure class="nw-panel" aria-label={`${signed.caught.title}. ${signed.caught.grows.name}: ${signed.caught.grows.verdict}. ${signed.caught.forks.name}: ${signed.caught.forks.verdict}.`}>
+                    <span class="nw-panel-title">{signed.caught.title}</span>
+                    {[
+                        { cells: grown, ok: true, ...signed.caught.grows },
+                        { cells: forked, ok: false, ...signed.caught.forks },
+                    ].map((history) => (
+                        <div class="nw-history">
+                            <span class="nw-history-name">{history.name}</span>
+                            <span class="nw-cells" aria-hidden="true">
+                                {history.cells.map((cell) => (
+                                    <span class:list={["nw-cell", `nw-cell-${cell}`]} />
+                                ))}
+                            </span>
+                            <span class:list={["nw-verdict", history.ok ? "nw-verdict-ok" : "nw-verdict-no"]}>
+                                <span set:html={glyph(history.ok ? MORE.check : ICON.close, 13, 2.3)} />
+                                {history.verdict}
+                            </span>
+                        </div>
+                    ))}
+                </figure>
+            </div>
+        </div>
+    )
+}
+
+{
+    part === "content" && (
+        <div class="nw nw-content">
+            <figure class="nw-stage" aria-label={words.content.label}>
+                <ul class="nw-records">
+                    {words.content.records.map((record) => (
+                        <li class:list={["nw-record", "own" in record && "nw-record-own"]}>
+                            <span class="nw-record-type">{record.type}</span>
+                            <span class="nw-record-value">
+                                <span class="nw-json-key">{record.field}</span> {record.value}
+                            </span>
+                            {"own" in record && <span class="nw-record-own-tag">{words.content.own}</span>}
+                        </li>
+                    ))}
+                </ul>
+                <p class="nw-note">{words.content.open}</p>
+                <div class="nw-blob">
+                    <div class="nw-blob-record">
+                        <span class="nw-json">
+                            <span class="nw-json-key">"@type"</span>: <span class="nw-json-type">"{words.content.blob.record}"</span>
+                        </span>
+                        <span class="nw-json">
+                            <span class="nw-json-key">"contentUrl"</span>: <span class="nw-json-value nw-json-hash">"{words.content.blob.uri}"</span>
+                        </span>
+                        <span class="nw-json">
+                            <span class="nw-json-key">"contentSize"</span>: <span class="nw-json-value">"{words.content.blob.size}"</span>
+                        </span>
+                    </div>
+                    <span class="nw-blob-wire" aria-hidden="true" />
+                    <div class="nw-blob-file">
+                        <span class="nw-blob-art" set:html={glyph(MORE.file, 34, 1.3)} />
+                        <span class="nw-blob-name">{words.content.blob.file}</span>
+                        <span class="nw-blob-size">{words.content.blob.size}</span>
+                    </div>
+                    <ul class="nw-blob-facts">
+                        <li>
+                            <span set:html={glyph(MORE.node, 14)} />
+                            {words.content.blob.serve}
+                        </li>
+                        <li>
+                            <span set:html={glyph(MORE.check, 14, 2.2)} />
+                            {words.content.blob.check}
+                        </li>
+                        <li class="nw-blob-tag">
+                            <NetworkTag tags={[words.content.blobTag]} />
+                        </li>
+                    </ul>
+                </div>
+                <p class="nw-note">
+                    <span set:html={glyph(ICON.lock, 13)} />
+                    {words.content.blob.private}
+                </p>
+            </figure>
+        </div>
+    )
+}
+
+{
+    part === "relations" && (
+        <div class="nw nw-relations">
+            <figure class="nw-stage" aria-label={words.relations.label}>
+                <ul class="nw-rels">
+                    {words.relations.rows.map((row) => (
+                        <li class="nw-rel">
+                            <span class="nw-rel-from">{row.from}</span>
+                            <span class="nw-rel-wire">
+                                <code class="nw-rel-name">
+                                    {row.from}.<b>{row.property}</b>
+                                </code>
+                            </span>
+                            <span class="nw-rel-to">{row.to}</span>
+                            <span class="nw-rel-means">
+                                {row.means}
+                                {"once" in row && <span class="nw-rel-once">once</span>}
+                            </span>
+                        </li>
+                    ))}
+                </ul>
+                <p class="nw-note">{words.relations.open}</p>
+            </figure>
+            <div class="nw-pair">
+                <figure class="nw-panel" aria-label={`${words.relations.sample.title}: a Comment whose parentItem names ${words.relations.sample.target}.`}>
+                    <span class="nw-panel-title">{words.relations.sample.title}</span>
+                    <div class="nw-signed-record">
+                        <span class="nw-signed-record-seal" set:html={glyph(MORE.seal, 15)} />
+                        <span class="nw-json">{"{"}</span>
+                        <span class="nw-json nw-json-in">
+                            <span class="nw-json-key">"@type"</span>: <span class="nw-json-type">"{words.relations.sample.type}"</span>,
+                        </span>
+                        <span class="nw-json nw-json-in">
+                            <span class="nw-json-key">"text"</span>: <span class="nw-json-value">"{words.relations.sample.text}"</span>,
+                        </span>
+                        <span class="nw-json nw-json-in nw-json-lit">
+                            <span class="nw-json-key">"parentItem"</span>: {"{ "}
+                            <span class="nw-json-key">"@id"</span>: <span class="nw-json-value">"{words.relations.sample.target}"</span>
+                            {" }"}
+                        </span>
+                        <span class="nw-json">{"}"}</span>
+                    </div>
+                    <span class="nw-panel-line">{words.relations.sample.line}</span>
+                </figure>
+                <figure class="nw-panel" aria-label={`${words.relations.targets.title}: ${words.relations.targets.rows.map((row) => row.names).join(", ")}.`}>
+                    <span class="nw-panel-title">{words.relations.targets.title}</span>
+                    <ul class="nw-uris">
+                        {words.relations.targets.rows.map((row) => (
+                            <li>
+                                <code class="nw-uri">{row.uri}</code>
+                                <span class="nw-uri-names">{row.names}</span>
+                            </li>
+                        ))}
+                    </ul>
+                </figure>
+            </div>
+            <figure class="nw-panel nw-once-panel" aria-label={`${words.relations.once.title}. ${words.relations.once.line}`}>
+                <div class="nw-once">
+                    <span class="nw-once-likes">
+                        {words.relations.once.likes.map((like) => (
+                            <span class="nw-once-like">{like}</span>
+                        ))}
+                    </span>
+                    <svg class="nw-once-ties" viewBox="0 0 40 60" preserveAspectRatio="none" aria-hidden="true">
+                        <path d="M0 14 C 22 14 18 30 40 30" />
+                        <path d="M0 46 C 22 46 18 30 40 30" />
+                    </svg>
+                    <span class="nw-once-key">
+                        <code>{onceKey.slice(0, 22)}…</code>
+                        <span class="nw-once-result">
+                            <span set:html={glyph(MORE.check, 13, 2.3)} />
+                            {words.relations.once.result}
+                        </span>
+                    </span>
+                </div>
+                <span class="nw-once-text">
+                    <span class="nw-panel-title">{words.relations.once.title}</span>
+                    <span class="nw-panel-line">{words.relations.once.line}</span>
+                </span>
+            </figure>
+        </div>
+    )
+}
+
+{
+    part === "sealed" && (
+        <div class="nw nw-sealed">
+            <figure class="nw-stage nw-seal-flow" aria-label={words.sealed.label}>
+                <div class="nw-seal-author" style={hueOf("Ada")}>
+                    <span class="nw-eyebrow">{words.sealed.author}</span>
+                    <ol class="nw-seal-steps">
+                        {words.sealed.steps.map((step, index) => (
+                            <li class="nw-seal-step">
+                                <span class="nw-step">{index + 1}</span>
+                                <span class="nw-seal-step-text">
+                                    <span class="nw-seal-step-name">{step.name}</span>
+                                    <span class="nw-seal-step-line">{step.line}</span>
+                                    {"how" in step && <code class="nw-seal-step-how">{step.how}</code>}
+                                </span>
+                            </li>
+                        ))}
+                    </ol>
+                    <div class="nw-envelope">
+                        <span class="nw-envelope-body" aria-hidden="true">
+                            <span set:html={glyph(ICON.lock, 14)} />
+                            ▒▒▒▒▒▒▒▒▒▒
+                        </span>
+                        <span class="nw-envelope-slots">
+                            {words.sealed.recipients.map((name) => (
+                                <span class="nw-slot" style={hueOf(name)}>
+                                    <span set:html={glyph(ICON.key, 12)} />
+                                    {name}
+                                </span>
+                            ))}
+                        </span>
+                    </div>
+                </div>
+                <div class="nw-lane" aria-hidden="true">
+                    <span class="nw-token" set:html={glyph(ICON.lock, 14)} />
+                    <span class="nw-token nw-token-late" set:html={glyph(ICON.lock, 14)} />
+                </div>
+                <div class="nw-seal-relay">
+                    <span class="nw-seal-nodes" aria-hidden="true">
+                        {[0, 1, 2].map((index) => (
+                            <span class="nw-seal-node" style={`--i:${index}`} set:html={glyph(MORE.node, 18)} />
+                        ))}
+                    </span>
+                    <span class="nw-hero-caption">{words.sealed.relay}</span>
+                </div>
+                <div class="nw-lane" aria-hidden="true">
+                    <span class="nw-token" set:html={glyph(ICON.lock, 14)} />
+                </div>
+                <ul class="nw-seal-readers">
+                    {words.sealed.recipients.map((name) => (
+                        <li class="nw-seal-reader" style={hueOf(name)}>
+                            <span class="nw-seal-reader-face" set:html={glyph(ICON.key, 15)} />
+                            <span class="nw-seal-reader-name">{name}</span>
+                            <span class="nw-seal-reader-verdict">
+                                <span set:html={glyph(MORE.check, 12, 2.4)} />
+                                {words.sealed.opens}
+                            </span>
+                        </li>
+                    ))}
+                    <li class="nw-seal-reader nw-seal-reader-out">
+                        <span class="nw-seal-reader-face" set:html={glyph(ICON.eyeOff, 15)} />
+                        <span class="nw-seal-reader-name">{words.sealed.others}</span>
+                        <span class="nw-seal-reader-verdict">▒▒▒ {words.sealed.ciphertext}</span>
+                    </li>
+                </ul>
+            </figure>
+            <div class="nw-pair">
+                {[
+                    { ...words.sealed.hidden, icon: ICON.eyeOff, kind: "hidden" },
+                    { ...words.sealed.public, icon: ICON.eye, kind: "public" },
+                ].map((side) => (
+                    <figure class:list={["nw-panel", `nw-shown-${side.kind}`]} aria-label={`${side.title}: ${side.items.join(", ")}.`}>
+                        <span class="nw-panel-title">
+                            <span set:html={glyph(side.icon, 16)} />
+                            {side.title}
+                        </span>
+                        <ul class="nw-shown">
+                            {side.items.map((item) => (
+                                <li>{item}</li>
+                            ))}
+                        </ul>
+                    </figure>
+                ))}
+            </div>
+        </div>
+    )
+}
+
+{
+    part === "threads" && (
+        <figure class="nw nw-stage nw-threads" aria-label={words.threads.label}>
+            <ol class="nw-story">
+                {words.threads.steps.map((step, index) => (
+                    <li class="nw-frame" style={hueOf(step.who === "ada" ? "Ada" : "Ben")}>
+                        <span class="nw-step">{index + 1}</span>
+                        <div class="nw-frame-art" aria-hidden="true">
+                            {index === 0 && (
+                                <span class="nw-mini-log">
+                                    <span class="nw-mini-row" />
+                                    <span class="nw-mini-row" />
+                                    <span class="nw-mini-row nw-mini-row-lit">
+                                        <span class="nw-op">put</span> Comment
+                                    </span>
+                                </span>
+                            )}
+                            {index === 1 && (
+                                <span class="nw-notify">
+                                    <span class="nw-notify-icon" set:html={glyph(MORE.send, 20, 1.6)} />
+                                    <span class="nw-notify-lane">
+                                        <span class="nw-token" set:html={glyph(MORE.send, 13)} />
+                                    </span>
+                                </span>
+                            )}
+                            {index === 2 && (
+                                <ul class="nw-checks">
+                                    {["signature", "leaf", "reference"].map((check) => (
+                                        <li>
+                                            <span set:html={glyph(MORE.check, 13, 2.4)} />
+                                            {check}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            {index === 3 && (
+                                <span class="nw-thread">
+                                    <span class="nw-thread-post">Ada's post</span>
+                                    <span class="nw-thread-reply" style={hueOf("Ben")}>Ben</span>
+                                    <span class="nw-thread-reply" style={hueOf("Cleo")}>Cleo</span>
+                                </span>
+                            )}
+                        </div>
+                        <span class="nw-frame-name">{step.name}</span>
+                        <span class="nw-frame-line">{step.line}</span>
+                        {"code" in step && <code class="nw-frame-code">{step.code}</code>}
+                    </li>
+                ))}
+            </ol>
+            <p class="nw-refused">
+                <span set:html={glyph(ICON.close, 13, 2.3)} />
+                {words.threads.refused}
+            </p>
+        </figure>
+    )
+}
+
+{
+    part === "indexes" && (
+        <figure class="nw nw-stage nw-indexes" aria-label={words.indexes.label}>
+            <ul class="nw-index-authors">
+                {words.indexes.authors.map((name) => (
+                    <li class="nw-index-author" style={hueOf(name)}>
+                        <span set:html={glyph(MORE.log, 15)} />
+                        {name}
+                    </li>
+                ))}
+            </ul>
+            <div class="nw-lane" aria-hidden="true">
+                <span class="nw-token" set:html={glyph(MORE.doc, 14)} />
+            </div>
+            <div class="nw-index">
+                <span class="nw-index-head">
+                    <span set:html={glyph(MORE.search, 18)} />
+                    {words.indexes.index}
+                </span>
+                <span class="nw-index-catalog">{words.indexes.catalog}</span>
+                <ul class="nw-doors">
+                    {words.indexes.doors.map((door, index) => (
+                        <li class="nw-door">
+                            <span set:html={glyph([ICON.link, MORE.bars, MORE.search][index] ?? ICON.link, 13)} />
+                            <code>
+                                {door.door}
+                                <span class="nw-door-query">{door.query}</span>
+                            </code>
+                            <span class="nw-door-gives">{door.gives}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+            <div class="nw-lane" aria-hidden="true">
+                <span class="nw-token" set:html={glyph(MORE.doc, 14)} />
+            </div>
+            <div class="nw-index-reader">
+                <span class="nw-eyebrow">{words.indexes.bundle.title}</span>
+                <span class="nw-bundle">
+                    {words.indexes.bundle.parts.map((bundlePart) => (
+                        <span class="nw-bundle-part">{bundlePart}</span>
+                    ))}
+                </span>
+                <ul class="nw-verdicts">
+                    {words.indexes.verdicts.map((verdict) => (
+                        <li class:list={["nw-index-verdict", `nw-index-verdict-${verdict.kind}`]}>
+                            <span set:html={glyph(verdict.kind === "ok" ? MORE.check : verdict.kind === "missing" ? MORE.minus : ICON.close, 13, 2.3)} />
+                            <span class="nw-index-verdict-name">{verdict.name}</span>
+                            <span class="nw-index-verdict-text">{verdict.verdict}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </figure>
+    )
+}
+
+{
+    part === "planes" && (
+        <div class="nw nw-planes">
+            {words.planes.lanes.map((lane) => (
+                <figure class:list={["nw-panel", "nw-plane", `nw-plane-${lane.id}`]} aria-label={`${lane.name}: ${lane.how} Used for ${lane.uses.join(", ")}.`}>
+                    <span class="nw-plane-head">
+                        <span class="nw-panel-title">{lane.name}</span>
+                        <NetworkTag tags={[lane.tag]} />
+                    </span>
+                    <div class="nw-plane-road" aria-hidden="true">
+                        <span class="nw-plane-end" style={hueOf("Ada")}>
+                            <span set:html={glyph(ICON.person, 15)} />
+                            {words.planes.from}
+                        </span>
+                        <span class="nw-plane-way">
+                            {lane.id === "log" && (
+                                <span class="nw-plane-stops">
+                                    <span class="nw-plane-stop nw-plane-log" set:html={glyph(MORE.log, 15)} />
+                                    <span class="nw-plane-stop" set:html={glyph(MORE.node, 15)} />
+                                    <span class="nw-plane-stop" set:html={glyph(MORE.node, 15)} />
+                                </span>
+                            )}
+                            <span class="nw-token" set:html={glyph(ICON.lock, 13)} />
+                        </span>
+                        <span class="nw-plane-end" style={hueOf("Ben")}>
+                            <span set:html={glyph(lane.id === "direct" ? MORE.inbox : ICON.person, 15)} />
+                            {words.planes.to}
+                        </span>
+                    </div>
+                    <span class="nw-panel-line">{lane.how}</span>
+                    <span class="nw-uses">
+                        {lane.uses.map((use) => (
+                            <span class="nw-use">{use}</span>
+                        ))}
+                    </span>
+                </figure>
+            ))}
+            <div class="nw-next">
+                <NetworkTag tags={[words.planes.next.tag]} />
+                <span>{words.planes.next.line}</span>
+            </div>
+        </div>
+    )
+}
+
+{
+    part === "origins" && (
+        <figure class="nw nw-stage nw-origins" aria-label={words.origins.label}>
+            <div class="nw-sources">
+                {words.origins.sources.map((source) => (
+                    <div class="nw-source">
+                        <span class="nw-source-name">{source.name}</span>
+                        <ul class="nw-took">
+                            {source.took.map((item) => (
+                                <li>
+                                    <span set:html={glyph(MORE.check, 12, 2.3)} />
+                                    {item}
+                                </li>
+                            ))}
+                            {"later" in source && (
+                                <li class="nw-took-later">
+                                    <span set:html={glyph(MORE.clock, 12, 2)} />
+                                    <span>
+                                        <b>{words.origins.later}:</b> {source.later}
+                                    </span>
+                                </li>
+                            )}
+                        </ul>
+                    </div>
+                ))}
+            </div>
+            <svg class="nw-origins-ties" viewBox="0 0 300 36" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M50 0 C50 20 150 14 150 36" />
+                <path d="M150 0 L150 36" />
+                <path d="M250 0 C250 20 150 14 150 36" />
+            </svg>
+            <span class="nw-origins-name">intentic-network/2</span>
+            <div class="nw-dropped">
+                <span class="nw-eyebrow">{words.origins.dropped.title}</span>
+                <ul class="nw-dropped-items">
+                    {words.origins.dropped.items.map((item) => (
+                        <li>
+                            <span class="nw-dropped-from">{item.from}</span>
+                            <span class="nw-dropped-what">{item.what}</span>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </figure>
+    )
+}
+
+{
+    part === "roadmap" && (
+        <figure class="nw nw-stage nw-roadmap" aria-label={words.roadmap.label}>
+            <div class="nw-strata">
+                {words.roadmap.layers.map((layer) => {
+                    const place = LAYER_PLACE[layer.id];
+                    return (
+                        <div class:list={["nw-stratum", `nw-stratum-${layer.state}`]} style={`grid-column:${place.col};grid-row:${place.row}`}>
+                            <span class="nw-stratum-icon" set:html={glyph(place.icon, 18)} />
+                            <span class="nw-stratum-text">
+                                <span class="nw-stratum-name">{layer.name}</span>
+                                <span class="nw-stratum-as">{layer.as}</span>
+                            </span>
+                            <span class="nw-stratum-state" title={layer.state === "today" ? "Works today" : "Planned"} set:html={glyph(STATE_ICON[layer.state], 13, 2.2)} />
+                        </div>
+                    );
+                })}
+            </div>
+            <span class="nw-strata-axis" aria-hidden="true">builds on</span>
+        </figure>
+    )
+}
+
+{
+    part === "lattice" && (
+        <figure class="nw nw-panel nw-lattice" aria-label={words.roadmap.lattice.label}>
+            <span class="nw-panel-title">{words.roadmap.lattice.title}</span>
+            <div class="nw-lattice-body">
+                <svg class="nw-lattice-svg" viewBox="0 -4 316 150" aria-hidden="true">
+                    {words.roadmap.lattice.accounts.map((name, row) => (
+                        <g style={hueOf(name)}>
+                            <text class="nw-chain-name" x="0" y={28 + row * 46}>
+                                {name}
+                            </text>
+                            <line class="nw-chain-line" x1="44" y1={24 + row * 46} x2={row === 0 ? 236 : 316} y2={24 + row * 46} />
+                            {[0, 1, 2, 3, 4].map((step) =>
+                                row === 0 && step === 4 ? null : (
+                                    <rect class="nw-chain-block" x={56 + step * 52} y={14 + row * 46} width="22" height="20" rx="4" />
+                                ),
+                            )}
+                        </g>
+                    ))}
+                    {/* Transfers: a send in one chain, its receipt in the next. */}
+                    <path class="nw-transfer" d="M 67 34 C 67 52 119 44 119 60" />
+                    <path class="nw-transfer" d="M 171 80 C 171 98 223 90 223 106" />
+                    {/* Ada's last checkpoint grows one way, witnessed; the other history finds no witness. */}
+                    <path class="nw-fork nw-fork-ok" d="M 234 24 C 248 24 250 8 264 8" />
+                    <rect class="nw-chain-block nw-fork-block-ok" x="264" y="-1" width="22" height="18" rx="4" style={hueOf("Ada")} />
+                    <path class="nw-fork nw-fork-no" d="M 234 24 C 248 24 250 40 264 40" />
+                    <rect class="nw-fork-block-no" x="264" y="31" width="22" height="18" rx="4" />
+                    <g class="nw-witness-ok">
+                        <circle cx="300" cy="8" r="7" />
+                        <path d="m296.5 8 2.4 2.4 4.6-4.6" />
+                    </g>
+                    <g class="nw-witness-no">
+                        <circle cx="300" cy="40" r="7" />
+                        <path d="m297 37 6 6M303 37l-6 6" />
+                    </g>
+                </svg>
+                <div class="nw-lattice-text">
+                    <span class="nw-lattice-keys">
+                        <span class="nw-lattice-key nw-lattice-key-ok">
+                            <span set:html={glyph(MORE.check, 12, 2.4)} />
+                            {words.roadmap.lattice.witnessed}
+                        </span>
+                        <span class="nw-lattice-key nw-lattice-key-no">
+                            <span set:html={glyph(ICON.close, 12, 2.4)} />
+                            {words.roadmap.lattice.refused}
+                        </span>
+                    </span>
+                    <span class="nw-panel-line">{words.roadmap.lattice.line}</span>
+                </div>
+            </div>
+        </figure>
+    )
+}
+</div>
+
+<style>
+    /* The column a picture is drawn in: what its narrow layouts ask about (a container cannot ask about itself). */
+    .nw-host {
+        container-type: inline-size;
+    }
+    .nw {
+        --nw-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+        --nw-gold: color-mix(in oklab, var(--color-gold) 85%, var(--color-content));
+        --nw-wash: color-mix(in oklab, var(--color-content) 3%, transparent);
+        --nw-line: color-mix(in oklab, var(--color-gold) 45%, transparent);
+        --nw-ok: color-mix(in oklab, var(--color-success) 75%, var(--color-content));
+        --nw-no: color-mix(in oklab, var(--color-danger) 70%, var(--color-content));
+        margin: 0;
+        color: var(--color-content);
+    }
+
+    /* An author: their colour mixed into whichever skin is on, the way the big picture does it. */
+    [style*="--h"] {
+        --nw-tint: oklch(70% 0.11 var(--h));
+        --nw-ink: color-mix(in oklab, var(--nw-tint) 62%, var(--color-content));
+        --nw-ground: color-mix(in oklab, var(--nw-tint) 13%, var(--color-card));
+    }
+
+    /* The ground a whole picture stands on, and a framed panel beside another. */
+    .nw-stage {
+        margin: 0;
+        border-radius: 28px;
+        background: var(--nw-wash);
+        padding: clamp(1.1rem, 3vw, 2rem);
+    }
+    .nw-panel {
+        display: flex;
+        flex-direction: column;
+        gap: 0.8rem;
+        margin: 0;
+        border-radius: 22px;
+        background: var(--nw-wash);
+        box-shadow: inset 0 0 0 1px var(--color-line);
+        padding: 1.1rem 1.2rem 1.2rem;
+        min-width: 0;
+    }
+    .nw-pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+        margin-top: 1rem;
+    }
+    .nw-panel-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        color: var(--color-content);
+        font-family: var(--font-serif, inherit);
+        font-size: 1.08rem;
+        line-height: 1.25;
+    }
+    .nw-panel-line,
+    .nw-note {
+        color: var(--color-muted);
+        font-size: 0.84rem;
+        line-height: 1.5;
+    }
+    .nw-note {
+        display: flex;
+        align-items: baseline;
+        gap: 0.4rem;
+        margin-top: 0.9rem !important;
+    }
+    .nw-note > span {
+        flex: none;
+        translate: 0 0.12rem;
+    }
+    .nw-eyebrow {
+        color: var(--color-subtle);
+        font-size: 0.68rem;
+        font-weight: 600;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+    .nw-step {
+        display: grid;
+        flex: none;
+        place-items: center;
+        border-radius: 999px;
+        box-shadow: 0 0 0 1.5px var(--nw-gold);
+        width: 1.5rem;
+        height: 1.5rem;
+        color: var(--nw-gold);
+        font-size: 0.76rem;
+        font-weight: 600;
+    }
+    .nw-seq,
+    .nw-op,
+    .nw-json,
+    .nw-author-address,
+    .nw-checkpoint-body,
+    .nw-uri,
+    .nw-once-key code,
+    .nw-door code,
+    .nw-frame-code,
+    .nw-seal-step-how,
+    .nw-rel-name,
+    .nw-origins-name {
+        font-family: var(--font-mono, ui-monospace, monospace);
+    }
+    /* Code inside a picture is a label, not prose: no inline-code chip from the docs body. */
+    .nw code {
+        background: transparent;
+        padding: 0;
+        color: inherit;
+        font-size: inherit;
+    }
+    .nw-seq {
+        color: var(--color-subtle);
+        font-size: 0.66rem;
+    }
+    .nw-op {
+        color: var(--nw-gold);
+        font-size: 0.68rem;
+        font-weight: 600;
+    }
+    .nw-op-del {
+        color: var(--nw-no);
+    }
+    .nw-type {
+        overflow: hidden;
+        min-width: 0;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* A check that passed: a short list with a green tick on each row. */
+    .nw-checks {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-checks li {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        color: var(--color-muted);
+        font-size: 0.8rem;
+    }
+    .nw-checks li > span {
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--color-success) 16%, transparent);
+        width: 1.2rem;
+        height: 1.2rem;
+        color: var(--nw-ok);
+    }
+
+    /* Something on its way: a gold coin with its glyph, riding a lane from one side to the other. */
+    .nw-lane {
+        position: relative;
+        align-self: center;
+        margin: 0 0.4rem;
+        height: 3rem;
+    }
+    .nw-lane::before {
+        position: absolute;
+        top: 50%;
+        right: 0;
+        left: 0;
+        border-top: 1.5px dashed var(--nw-line);
+        content: "";
+    }
+    .nw-lane::after {
+        position: absolute;
+        top: 50%;
+        right: 0;
+        border-top: 1.5px solid var(--nw-line);
+        border-right: 1.5px solid var(--nw-line);
+        width: 0.45rem;
+        height: 0.45rem;
+        content: "";
+        rotate: 45deg;
+        translate: 0 -50%;
+    }
+    .nw-token {
+        position: absolute;
+        top: 50%;
+        left: 0;
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        background: var(--color-canvas);
+        box-shadow:
+            0 0 0 1.5px var(--nw-gold),
+            0 0 14px color-mix(in oklab, var(--color-gold) 35%, transparent);
+        width: 1.65rem;
+        height: 1.65rem;
+        color: var(--nw-gold);
+        translate: 0 -50%;
+        animation: nw-ride 4.2s var(--nw-ease) infinite;
+    }
+    .nw-token-late {
+        animation-delay: -2.1s;
+    }
+    @keyframes nw-ride {
+        0% {
+            left: 0;
+            opacity: 0;
+        }
+        12%,
+        82% {
+            opacity: 1;
+        }
+        100% {
+            left: calc(100% - 1.65rem);
+            opacity: 0;
+        }
+    }
+
+    /* ── The hero: authors' logs, nodes carrying them, a reader checking ───────────────────────────────────────── */
+    .nw-hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.3fr) minmax(2.5rem, 4.5rem) minmax(0, 0.8fr) minmax(2.5rem, 4.5rem) minmax(0, 0.9fr);
+        align-items: center;
+    }
+    .nw-hero-authors {
+        display: flex;
+        flex-direction: column;
+        gap: 0.7rem;
+        min-width: 0;
+    }
+    .nw-author {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+        border-radius: 18px;
+        background:
+            radial-gradient(90% 60% at 50% 0%, color-mix(in oklab, var(--nw-tint) 16%, transparent), transparent 70%),
+            var(--nw-ground);
+        padding: 0.7rem 0.8rem 0.8rem;
+        min-width: 0;
+    }
+    .nw-author-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.2rem 0.45rem;
+    }
+    .nw-face {
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--nw-tint) 24%, transparent);
+        width: 1.7rem;
+        height: 1.7rem;
+        color: var(--nw-ink);
+    }
+    .nw-author-name {
+        font-family: var(--font-serif, inherit);
+        font-size: 1.02rem;
+    }
+    .nw-author-address {
+        color: var(--nw-ink);
+        font-size: 0.68rem;
+    }
+    .nw-hero-seal {
+        display: inline-flex;
+        align-items: center;
+        align-self: flex-start;
+        gap: 0.3rem;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--color-gold) 13%, transparent);
+        padding: 0.12rem 0.55rem 0.12rem 0.4rem;
+        color: var(--nw-gold);
+        font-size: 0.7rem;
+        font-weight: 600;
+    }
+    .nw-minilog {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-minilog li {
+        display: flex;
+        align-items: baseline;
+        gap: 0.4rem;
+        border-radius: 7px;
+        background: color-mix(in oklab, var(--nw-tint) 10%, transparent);
+        padding: 0.14rem 0.5rem;
+        min-width: 0;
+        font-size: 0.74rem;
+    }
+    .nw-hero-relay,
+    .nw-seal-relay {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.4rem;
+        min-width: 0;
+    }
+    .nw-mesh {
+        width: 100%;
+        max-width: 9rem;
+        overflow: visible;
+    }
+    .nw-mesh line {
+        stroke: var(--color-line-strong);
+        stroke-width: 1.2;
+    }
+    .nw-mesh circle {
+        fill: var(--color-card);
+        stroke: var(--nw-line);
+        stroke-width: 1.5;
+        animation: nw-relay 3.6s ease-in-out infinite;
+        animation-delay: calc(var(--i, 0) * 0.6s);
+    }
+    @keyframes nw-relay {
+        0%,
+        30%,
+        100% {
+            fill: var(--color-card);
+            stroke: var(--nw-line);
+        }
+        12% {
+            fill: color-mix(in oklab, var(--color-gold) 40%, var(--color-card));
+            stroke: var(--nw-gold);
+        }
+    }
+    .nw-hero-caption {
+        color: var(--color-muted);
+        font-size: 0.76rem;
+        text-align: center;
+    }
+    .nw-reader {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.5rem;
+        border-radius: 18px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.8rem 0.9rem;
+        min-width: 0;
+    }
+    .nw-reader-face {
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--color-gold) 18%, transparent);
+        width: 2.1rem;
+        height: 2.1rem;
+        color: var(--nw-gold);
+    }
+    .nw-reader-name {
+        font-family: var(--font-serif, inherit);
+        font-size: 1.02rem;
+    }
+
+    /* ── What runs today: three columns, one per state ─────────────────────────────────────────────────────────── */
+    .nw-status {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 1rem;
+    }
+    .nw-status-col {
+        border-radius: 22px;
+        background: var(--nw-wash);
+        box-shadow: inset 0 0 0 1px var(--color-line);
+        padding: 0.8rem 1rem 1rem;
+        min-width: 0;
+    }
+    .nw-status-today {
+        box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-success) 40%, var(--color-line));
+    }
+    .nw-status-planned {
+        background: transparent;
+        box-shadow: none;
+        outline: 1.5px dashed var(--color-line-strong);
+        outline-offset: -1.5px;
+    }
+    .nw-status-items {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-status-items li {
+        position: relative;
+        padding-left: 0.95rem;
+        color: var(--color-muted);
+        font-size: 0.82rem;
+        line-height: 1.4;
+    }
+    .nw-status-items li::before {
+        position: absolute;
+        top: 0.5em;
+        left: 0;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--color-success) 80%, var(--color-content));
+        width: 0.4rem;
+        height: 0.4rem;
+        content: "";
+    }
+    .nw-status-protocol li::before {
+        background: linear-gradient(90deg, var(--color-warning) 50%, transparent 50%);
+        box-shadow: inset 0 0 0 1px var(--color-warning);
+    }
+    .nw-status-planned li::before {
+        background: transparent;
+        box-shadow: inset 0 0 0 1px var(--color-subtle);
+    }
+
+    /* ── Every entry is signed: a log, its tree, one checkpoint ────────────────────────────────────────────────── */
+    .nw-tree {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(12rem, 16rem);
+        align-items: center;
+        gap: 0 0.25rem;
+    }
+    .nw-tree-log {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        min-width: 0;
+    }
+    .nw-tree-rows {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 7.2rem;
+        align-items: start;
+    }
+    .nw-log {
+        display: flex;
+        flex-direction: column;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        min-width: 0;
+    }
+    .nw-log-row {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        box-sizing: border-box;
+        border-radius: 8px;
+        padding: 0 0.55rem;
+        height: 2.2rem;
+        min-width: 0;
+        font-size: 0.8rem;
+    }
+    .nw-log-row:nth-child(odd) {
+        background: color-mix(in oklab, var(--nw-tint) 8%, transparent);
+    }
+    .nw-log-row-proven {
+        background: color-mix(in oklab, var(--color-gold) 14%, transparent) !important;
+        box-shadow: inset 0 0 0 1.5px var(--nw-gold);
+    }
+    .nw-log-row-sibling {
+        box-shadow: inset 0 0 0 1px var(--nw-line);
+    }
+    .nw-log-note {
+        margin-left: auto;
+        flex: none;
+        color: var(--color-subtle);
+        font-size: 0.7rem;
+        font-style: italic;
+    }
+    .nw-tree-svg {
+        display: block;
+        width: 7.2rem;
+        height: calc(var(--rows) * 2.2rem);
+        overflow: visible;
+    }
+    .nw-edge {
+        fill: none;
+        stroke: var(--color-line-strong);
+        stroke-width: 1;
+    }
+    .nw-edge-lit {
+        stroke: var(--nw-gold);
+        stroke-width: 1.6;
+    }
+    .nw-hash {
+        fill: var(--color-card);
+        stroke: var(--color-line-strong);
+        stroke-width: 1;
+    }
+    .nw-hash-path {
+        fill: var(--nw-gold);
+        stroke: var(--nw-gold);
+    }
+    .nw-hash-root {
+        stroke-width: 1.5;
+        filter: drop-shadow(0 0 3px color-mix(in oklab, var(--color-gold) 60%, transparent));
+    }
+    .nw-hash-proof {
+        fill: var(--color-canvas);
+        stroke: var(--nw-gold);
+        stroke-width: 1.6;
+    }
+    .nw-tree-side {
+        display: flex;
+        flex-direction: column;
+        gap: 0.9rem;
+        min-width: 0;
+    }
+    .nw-checkpoint {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        border-radius: 16px;
+        background: var(--color-card);
+        box-shadow:
+            inset 0 0 0 1.5px color-mix(in oklab, var(--color-gold) 55%, transparent),
+            0 0 22px -6px color-mix(in oklab, var(--color-gold) 30%, transparent);
+        padding: 0.8rem 0.9rem;
+    }
+    .nw-checkpoint-head {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        color: var(--nw-gold);
+        font-family: var(--font-serif, inherit);
+        font-size: 1.02rem;
+    }
+    .nw-checkpoint-body {
+        display: flex;
+        flex-direction: column;
+        gap: 0.1rem;
+        color: var(--color-muted);
+        font-size: 0.7rem;
+        line-height: 1.45;
+        overflow-wrap: anywhere;
+    }
+    .nw-checkpoint-sig {
+        border-top: 1px dashed var(--color-line-strong);
+        padding-top: 0.45rem;
+        color: var(--nw-gold);
+        font-size: 0.74rem;
+        font-weight: 600;
+    }
+    .nw-proof {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.6rem;
+    }
+    .nw-proof-marks {
+        display: flex;
+        flex: none;
+        gap: 0.3rem;
+        padding-top: 0.25rem;
+    }
+    .nw-proof-mark {
+        box-shadow: inset 0 0 0 1.5px var(--nw-gold);
+        width: 0.55rem;
+        height: 0.55rem;
+        rotate: 45deg;
+    }
+    .nw-proof-text {
+        display: flex;
+        flex-direction: column;
+        color: var(--color-muted);
+        font-size: 0.78rem;
+        line-height: 1.4;
+    }
+    .nw-proof-title {
+        color: var(--color-content);
+        font-size: 0.82rem;
+        font-weight: 600;
+    }
+
+    /* Why one signature: two bars on one scale. */
+    .nw-weigh {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+    }
+    .nw-weigh-name {
+        font-size: 0.82rem;
+    }
+    .nw-weigh-bar {
+        position: relative;
+        display: flex;
+        align-items: center;
+        border-radius: 6px;
+        background: color-mix(in oklab, var(--color-content) 22%, transparent);
+        width: var(--w);
+        min-width: 0.4rem;
+        height: 1.35rem;
+    }
+    .nw-weigh-bar-proof {
+        background: var(--nw-gold);
+    }
+    .nw-weigh-value {
+        position: absolute;
+        left: calc(100% + 0.5rem);
+        color: var(--color-content);
+        font-size: 0.8rem;
+        font-variant-numeric: tabular-nums;
+        font-weight: 600;
+        white-space: nowrap;
+    }
+    .nw-weigh-bar-atlas .nw-weigh-value {
+        left: auto;
+        right: 0.55rem;
+    }
+    .nw-weigh-note {
+        color: var(--color-subtle);
+        font-size: 0.72rem;
+        line-height: 1.4;
+    }
+
+    /* Rewritten history: a row of entries per checkpoint, kept, new or changed. */
+    .nw-history {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+    }
+    .nw-history-name {
+        font-size: 0.82rem;
+    }
+    .nw-cells {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+    }
+    .nw-cell {
+        border-radius: 3px;
+        background: color-mix(in oklab, var(--color-content) 30%, transparent);
+        width: 0.95rem;
+        height: 0.95rem;
+    }
+    .nw-cell-new {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--nw-gold);
+    }
+    .nw-cell-changed {
+        background: var(--color-danger);
+    }
+    .nw-verdict {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-size: 0.78rem;
+    }
+    .nw-verdict-ok {
+        color: var(--nw-ok);
+    }
+    .nw-verdict-no {
+        color: var(--nw-no);
+    }
+
+    /* ── Any content: records of any type, and a blob named by its hash ────────────────────────────────────────── */
+    .nw-records {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.7rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-record {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        border-radius: 14px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.65rem 0.8rem;
+        min-width: 0;
+    }
+    .nw-record-own {
+        background: transparent;
+        box-shadow: none;
+        outline: 1.5px dashed var(--nw-line);
+        outline-offset: -1.5px;
+    }
+    .nw-record-own-tag {
+        position: absolute;
+        top: -0.6rem;
+        right: 0.7rem;
+        border-radius: 999px;
+        background: var(--color-canvas);
+        box-shadow: 0 0 0 1px var(--nw-line);
+        padding: 0 0.5rem;
+        color: var(--nw-gold);
+        font-size: 0.66rem;
+        font-weight: 600;
+    }
+    .nw-record-type {
+        overflow: hidden;
+        color: var(--nw-gold);
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .nw-record-value {
+        color: var(--color-content);
+        font-size: 0.8rem;
+        line-height: 1.4;
+    }
+    .nw-record-value .nw-json-key {
+        font-family: var(--font-mono, ui-monospace, monospace);
+        font-size: 0.68rem;
+    }
+    .nw-json {
+        overflow: hidden;
+        color: var(--color-muted);
+        font-size: 0.72rem;
+        line-height: 1.5;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .nw-json-key {
+        color: var(--color-subtle);
+    }
+    .nw-json-type {
+        color: var(--nw-gold);
+        font-weight: 600;
+    }
+    .nw-json-value {
+        color: var(--color-content);
+    }
+    .nw-json-hash {
+        color: var(--nw-gold);
+    }
+    .nw-blob {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(2rem, 3.5rem) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 0.6rem;
+        margin-top: 1.25rem;
+        border-top: 1px solid var(--color-line);
+        padding-top: 1.25rem;
+    }
+    .nw-blob-record {
+        display: flex;
+        flex-direction: column;
+        border-radius: 14px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.65rem 0.8rem;
+        min-width: 0;
+    }
+    .nw-blob-wire {
+        position: relative;
+        height: 1rem;
+    }
+    .nw-blob-wire::before {
+        position: absolute;
+        top: 50%;
+        right: 0.2rem;
+        left: 0;
+        border-top: 1.5px solid var(--nw-line);
+        content: "";
+    }
+    .nw-blob-wire::after {
+        position: absolute;
+        top: 50%;
+        right: 0.15rem;
+        border-top: 1.5px solid var(--nw-line);
+        border-right: 1.5px solid var(--nw-line);
+        width: 0.45rem;
+        height: 0.45rem;
+        content: "";
+        rotate: 45deg;
+        translate: 0 -50%;
+    }
+    .nw-blob-file {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.15rem;
+        border-radius: 16px;
+        background: color-mix(in oklab, var(--color-gold) 8%, var(--color-card));
+        box-shadow:
+            inset 0 0 0 1px var(--color-line-strong),
+            5px 5px 0 -1px var(--color-card),
+            5px 5px 0 0 var(--color-line-strong);
+        padding: 0.8rem 1rem;
+    }
+    .nw-blob-art {
+        color: var(--nw-gold);
+    }
+    .nw-blob-name {
+        font-size: 0.78rem;
+    }
+    .nw-blob-size {
+        color: var(--color-subtle);
+        font-size: 0.72rem;
+    }
+    .nw-blob-facts {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-blob-facts li {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        color: var(--color-muted);
+        font-size: 0.8rem;
+    }
+    .nw-blob-facts li > span {
+        flex: none;
+        color: var(--nw-gold);
+    }
+    .nw-blob-tag :global(.nwt-row) {
+        margin: 0.2rem 0 0;
+    }
+
+    /* ── Any relation: rows of source, named relation, target ──────────────────────────────────────────────────── */
+    .nw-rels {
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-rel {
+        display: grid;
+        grid-template-columns: minmax(7rem, 10.5rem) minmax(0, 1fr) minmax(5rem, 6.5rem) minmax(5.5rem, 7.5rem);
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .nw-rel-from,
+    .nw-rel-to {
+        overflow: hidden;
+        border-radius: 10px;
+        padding: 0.35rem 0.65rem;
+        font-size: 0.8rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .nw-rel-from {
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+    }
+    .nw-rel-to {
+        background: color-mix(in oklab, var(--color-content) 6%, transparent);
+        color: var(--color-muted);
+    }
+    .nw-rel-wire {
+        position: relative;
+        display: grid;
+        place-items: center;
+        min-height: 1.8rem;
+    }
+    .nw-rel-wire::before {
+        position: absolute;
+        top: 50%;
+        right: 0.2rem;
+        left: 0;
+        border-top: 1.5px solid var(--nw-line);
+        content: "";
+    }
+    .nw-rel-wire::after {
+        position: absolute;
+        top: 50%;
+        right: 0.15rem;
+        border-top: 1.5px solid var(--nw-line);
+        border-right: 1.5px solid var(--nw-line);
+        width: 0.45rem;
+        height: 0.45rem;
+        content: "";
+        rotate: 45deg;
+        translate: 0 -50%;
+    }
+    .nw .nw-rel-name {
+        position: relative;
+        overflow: hidden;
+        max-width: calc(100% - 1rem);
+        border-radius: 999px;
+        background: var(--color-canvas);
+        box-shadow: 0 0 0 1px var(--nw-line);
+        padding: 0.1rem 0.55rem;
+        color: var(--color-muted);
+        font-size: 0.68rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .nw-rel-name b {
+        color: var(--nw-gold);
+        font-weight: 600;
+    }
+    .nw-rel-means {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        font-family: var(--font-serif, inherit);
+        font-size: 0.95rem;
+    }
+    .nw-rel-once {
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--color-gold) 14%, transparent);
+        padding: 0.05rem 0.45rem;
+        color: var(--nw-gold);
+        font-family: var(--font-sans, inherit);
+        font-size: 0.64rem;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+    }
+    .nw-signed-record {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        border-radius: 14px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-gold) 50%, transparent);
+        padding: 0.7rem 0.85rem;
+    }
+    .nw-signed-record .nw-json {
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+    .nw-signed-record-seal {
+        position: absolute;
+        top: 0.55rem;
+        right: 0.6rem;
+        color: var(--nw-gold);
+    }
+    .nw-json-in {
+        padding-left: 1rem;
+    }
+    .nw-json-lit {
+        margin: 0.1rem -0.35rem 0.1rem 0.65rem;
+        border-radius: 6px;
+        background: color-mix(in oklab, var(--color-gold) 14%, transparent);
+        padding: 0.1rem 0.35rem;
+    }
+    .nw-uris {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        margin: -0.4rem 0 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-uris li {
+        display: grid;
+        grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+        gap: 0.6rem;
+        border-bottom: 1px solid var(--color-line);
+        padding: 0.2rem 0;
+        font-size: 0.76rem;
+    }
+    .nw-uris li:last-child {
+        border-bottom: 0;
+    }
+    .nw .nw-uri {
+        overflow: hidden;
+        color: var(--nw-gold);
+        font-size: 0.7rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .nw-uri-names {
+        color: var(--color-muted);
+    }
+    .nw-once-panel {
+        flex-direction: row;
+        align-items: center;
+        gap: 1.5rem;
+        margin-top: 1rem;
+    }
+    .nw-once {
+        display: grid;
+        flex: 0 1 24rem;
+        grid-template-columns: auto minmax(1.5rem, 3rem) minmax(0, 1fr);
+        align-items: center;
+        min-width: 0;
+        min-height: 5.5rem;
+    }
+    .nw-once-text {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        gap: 0.3rem;
+        min-width: 0;
+    }
+    .nw-once-likes {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        height: 4.6rem;
+    }
+    .nw-once-like {
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--color-gold) 13%, transparent);
+        padding: 0.2rem 0.7rem;
+        color: var(--nw-gold);
+        font-size: 0.78rem;
+        white-space: nowrap;
+    }
+    .nw-once-ties {
+        width: 100%;
+        height: 4.6rem;
+        overflow: visible;
+    }
+    .nw-once-ties path {
+        fill: none;
+        stroke: var(--nw-line);
+        stroke-width: 1.5;
+        vector-effect: non-scaling-stroke;
+    }
+    .nw-once-key {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        border-radius: 12px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.55rem 0.7rem;
+        min-width: 0;
+    }
+    .nw .nw-once-key code {
+        overflow: hidden;
+        color: var(--color-content);
+        font-size: 0.7rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .nw-once-result {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        color: var(--nw-ok);
+        font-size: 0.78rem;
+    }
+
+    /* ── Sealed records: sealed by the author, carried by anyone, opened by recipients ─────────────────────────── */
+    .nw-seal-flow {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(2.5rem, 4rem) minmax(0, 0.6fr) minmax(2.5rem, 4rem) minmax(0, 1fr);
+        align-items: center;
+    }
+    .nw-seal-author {
+        display: flex;
+        flex-direction: column;
+        gap: 0.6rem;
+        border-radius: 18px;
+        background: var(--nw-ground);
+        padding: 0.8rem 0.9rem 0.9rem;
+        min-width: 0;
+    }
+    .nw-seal-steps {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-seal-step {
+        display: flex;
+        gap: 0.55rem;
+    }
+    .nw-seal-step-text {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        line-height: 1.35;
+    }
+    .nw-seal-step-name {
+        font-size: 0.86rem;
+        font-weight: 600;
+    }
+    .nw-seal-step-line {
+        color: var(--color-muted);
+        font-size: 0.76rem;
+    }
+    .nw .nw-seal-step-how {
+        color: var(--nw-gold);
+        font-size: 0.68rem;
+    }
+    .nw-envelope {
+        display: flex;
+        flex-direction: column;
+        gap: 0.4rem;
+        border-radius: 12px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-gold) 50%, transparent);
+        padding: 0.55rem 0.65rem;
+    }
+    .nw-envelope-body {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        overflow: hidden;
+        color: var(--color-subtle);
+        font-size: 0.78rem;
+        letter-spacing: -0.05em;
+        white-space: nowrap;
+    }
+    .nw-envelope-body > span {
+        flex: none;
+        color: var(--nw-gold);
+        letter-spacing: 0;
+    }
+    .nw-envelope-slots {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.3rem;
+    }
+    .nw-slot {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--nw-tint) 20%, transparent);
+        padding: 0.08rem 0.5rem 0.08rem 0.35rem;
+        color: var(--nw-ink);
+        font-size: 0.7rem;
+    }
+    .nw-seal-nodes {
+        display: flex;
+        gap: 0.25rem;
+    }
+    .nw-seal-node {
+        color: var(--color-muted);
+        animation: nw-blink 3s ease-in-out infinite;
+        animation-delay: calc(var(--i, 0) * 0.5s);
+    }
+    @keyframes nw-blink {
+        0%,
+        40%,
+        100% {
+            color: var(--color-muted);
+        }
+        15% {
+            color: var(--nw-gold);
+        }
+    }
+    .nw-seal-readers {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        min-width: 0;
+    }
+    .nw-seal-reader {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-areas:
+            "face name"
+            "face verdict";
+        column-gap: 0.55rem;
+        align-items: center;
+        border-radius: 14px;
+        background: var(--nw-ground);
+        padding: 0.45rem 0.7rem 0.45rem 0.5rem;
+    }
+    .nw-seal-reader-out {
+        background: transparent;
+        box-shadow: inset 0 0 0 1px var(--color-line);
+    }
+    .nw-seal-reader-face {
+        display: grid;
+        grid-area: face;
+        place-items: center;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--nw-tint, var(--color-content)) 20%, transparent);
+        width: 1.9rem;
+        height: 1.9rem;
+        color: var(--nw-ink, var(--color-subtle));
+    }
+    .nw-seal-reader-name {
+        grid-area: name;
+        font-size: 0.86rem;
+    }
+    .nw-seal-reader-verdict {
+        display: inline-flex;
+        grid-area: verdict;
+        align-items: center;
+        gap: 0.3rem;
+        color: var(--nw-ok);
+        font-size: 0.74rem;
+    }
+    .nw-seal-reader-out .nw-seal-reader-verdict {
+        color: var(--color-subtle);
+    }
+    .nw-shown {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-shown li {
+        border-radius: 999px;
+        padding: 0.2rem 0.7rem;
+        font-size: 0.8rem;
+    }
+    .nw-shown-hidden .nw-shown li {
+        background: color-mix(in oklab, var(--color-gold) 13%, transparent);
+        color: var(--color-content);
+    }
+    .nw-shown-public .nw-shown li {
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        color: var(--color-muted);
+    }
+    .nw-shown-hidden .nw-panel-title > span {
+        color: var(--nw-gold);
+    }
+    .nw-shown-public .nw-panel-title > span {
+        color: var(--color-subtle);
+    }
+
+    /* ── Threads gather at the author: a four-frame story ──────────────────────────────────────────────────────── */
+    .nw-story {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 1.75rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-frame {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        min-width: 0;
+    }
+    /* Between frames, a chevron pointing on. */
+    .nw-frame + .nw-frame::before {
+        position: absolute;
+        top: 3.6rem;
+        left: -1.25rem;
+        border-top: 1.5px solid var(--nw-line);
+        border-right: 1.5px solid var(--nw-line);
+        width: 0.55rem;
+        height: 0.55rem;
+        content: "";
+        rotate: 45deg;
+    }
+    .nw-frame-art {
+        display: flex;
+        align-items: center;
+        border-radius: 16px;
+        background: var(--nw-ground);
+        padding: 0.6rem 0.7rem;
+        height: 5.4rem;
+        box-sizing: border-box;
+    }
+    .nw-frame-name {
+        font-family: var(--font-serif, inherit);
+        font-size: 1rem;
+        line-height: 1.25;
+    }
+    .nw-frame-line {
+        color: var(--color-muted);
+        font-size: 0.8rem;
+        line-height: 1.45;
+    }
+    .nw .nw-frame-code {
+        align-self: flex-start;
+        border-radius: 8px;
+        background: color-mix(in oklab, var(--color-gold) 10%, transparent);
+        padding: 0.15rem 0.45rem;
+        color: var(--nw-gold);
+        font-size: 0.68rem;
+    }
+    .nw-mini-log {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        width: 100%;
+    }
+    .nw-mini-row {
+        border-radius: 6px;
+        background: color-mix(in oklab, var(--nw-tint) 16%, transparent);
+        height: 0.9rem;
+    }
+    .nw-mini-row-lit {
+        display: flex;
+        align-items: center;
+        gap: 0.35rem;
+        box-shadow: inset 0 0 0 1.5px var(--nw-gold);
+        padding: 0 0.45rem;
+        height: 1.4rem;
+        font-size: 0.72rem;
+    }
+    .nw-notify {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 0.4rem;
+        width: 100%;
+        color: var(--nw-ink);
+    }
+    .nw-notify-lane {
+        position: relative;
+        height: 2rem;
+    }
+    .nw-notify-lane::before {
+        position: absolute;
+        top: 50%;
+        right: 0;
+        left: 0;
+        border-top: 1.5px dashed var(--nw-line);
+        content: "";
+    }
+    .nw-thread {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        width: 100%;
+    }
+    .nw-thread-post {
+        border-radius: 7px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.12rem 0.5rem;
+        font-size: 0.72rem;
+    }
+    .nw-thread-reply {
+        margin-left: 0.9rem;
+        border-left: 2px solid var(--nw-tint);
+        border-radius: 0 6px 6px 0;
+        background: color-mix(in oklab, var(--nw-tint) 14%, transparent);
+        padding: 0.05rem 0.45rem;
+        color: var(--nw-ink);
+        font-size: 0.68rem;
+    }
+    .nw-refused {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        margin-top: 1.25rem !important;
+        border-top: 1px solid var(--color-line);
+        padding-top: 0.9rem;
+        color: var(--color-muted);
+        font-size: 0.82rem;
+    }
+    .nw-refused > span {
+        display: grid;
+        flex: none;
+        place-items: center;
+        border-radius: 999px;
+        background: color-mix(in oklab, var(--color-danger) 14%, transparent);
+        width: 1.3rem;
+        height: 1.3rem;
+        color: var(--nw-no);
+    }
+
+    /* ── Indexes: authors in, bundles out, the reader judging each ─────────────────────────────────────────────── */
+    .nw-indexes {
+        display: grid;
+        grid-template-columns: minmax(5rem, 0.5fr) minmax(2rem, 3.5rem) minmax(0, 1.3fr) minmax(2rem, 3.5rem) minmax(0, 1.1fr);
+        align-items: center;
+    }
+    .nw-index-authors {
+        display: flex;
+        flex-direction: column;
+        gap: 0.45rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-index-author {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        border-radius: 12px;
+        background: var(--nw-ground);
+        padding: 0.4rem 0.6rem;
+        color: var(--nw-ink);
+        font-size: 0.82rem;
+    }
+    .nw-index {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        border-radius: 18px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.8rem 0.9rem;
+        min-width: 0;
+    }
+    .nw-index-head {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-family: var(--font-serif, inherit);
+        font-size: 1.05rem;
+    }
+    .nw-index-head > span {
+        color: var(--nw-gold);
+    }
+    .nw-index-catalog {
+        color: var(--color-subtle);
+        font-size: 0.72rem;
+        line-height: 1.4;
+    }
+    .nw-doors {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-door {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 0.4rem;
+        align-items: center;
+        border-radius: 10px;
+        background: color-mix(in oklab, var(--color-gold) 8%, transparent);
+        padding: 0.3rem 0.55rem;
+    }
+    .nw-door > span:first-child {
+        color: var(--nw-gold);
+    }
+    .nw .nw-door code {
+        overflow: hidden;
+        color: var(--color-content);
+        font-size: 0.74rem;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .nw-door-query {
+        color: var(--color-subtle);
+    }
+    .nw-door-gives {
+        grid-column: 2;
+        color: var(--color-muted);
+        font-size: 0.72rem;
+    }
+    .nw-index-reader {
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+        min-width: 0;
+    }
+    .nw-bundle {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        border-radius: 12px;
+        box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-gold) 50%, transparent);
+        padding: 4px;
+    }
+    .nw-bundle-part {
+        border-radius: 8px;
+        background: color-mix(in oklab, var(--color-gold) 10%, var(--color-card));
+        padding: 0.15rem 0.55rem;
+        font-size: 0.74rem;
+    }
+    .nw-verdicts {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-index-verdict {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        column-gap: 0.45rem;
+        align-items: center;
+        font-size: 0.78rem;
+    }
+    .nw-index-verdict > span:first-child {
+        display: grid;
+        grid-row: span 2;
+        place-items: center;
+        border-radius: 999px;
+        width: 1.25rem;
+        height: 1.25rem;
+    }
+    .nw-index-verdict-ok > span:first-child {
+        background: color-mix(in oklab, var(--color-success) 16%, transparent);
+        color: var(--nw-ok);
+    }
+    .nw-index-verdict-missing > span:first-child {
+        outline: 1.5px dashed var(--color-line-strong);
+        outline-offset: -1.5px;
+        color: var(--color-subtle);
+    }
+    .nw-index-verdict-forged > span:first-child {
+        background: color-mix(in oklab, var(--color-danger) 14%, transparent);
+        color: var(--nw-no);
+    }
+    .nw-index-verdict-text {
+        color: var(--color-muted);
+        font-size: 0.72rem;
+    }
+
+    /* ── Two planes: the same sealed record, kept in a log or handed straight over ─────────────────────────────── */
+    .nw-planes {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+    }
+    .nw-plane-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.4rem;
+    }
+    .nw-plane-head :global(.nwt-row) {
+        margin: 0;
+    }
+    .nw-plane-road {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 0.5rem;
+    }
+    .nw-plane-end {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.2rem;
+        border-radius: 14px;
+        background: var(--nw-ground);
+        padding: 0.45rem 0.6rem;
+        color: var(--nw-ink);
+        font-size: 0.76rem;
+    }
+    .nw-plane-way {
+        position: relative;
+        height: 2.6rem;
+    }
+    .nw-plane-way::before {
+        position: absolute;
+        top: 50%;
+        right: 0;
+        left: 0;
+        border-top: 1.5px dashed var(--nw-line);
+        content: "";
+    }
+    .nw-plane-direct .nw-plane-way::before {
+        border-top-style: solid;
+    }
+    .nw-plane-stops {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-around;
+    }
+    .nw-plane-stop {
+        position: relative;
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        background: var(--color-card);
+        box-shadow: 0 0 0 1px var(--color-line-strong);
+        width: 1.6rem;
+        height: 1.6rem;
+        color: var(--color-muted);
+    }
+    .nw-plane-log {
+        border-radius: 6px;
+        color: var(--nw-gold);
+    }
+    .nw-plane-way .nw-token {
+        z-index: 1;
+    }
+    .nw-uses {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+    }
+    .nw-use {
+        border-radius: 999px;
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.12rem 0.6rem;
+        color: var(--color-muted);
+        font-size: 0.74rem;
+    }
+    .nw-next {
+        display: flex;
+        grid-column: 1 / -1;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.2rem 0.7rem;
+        border-radius: 16px;
+        outline: 1.5px dashed var(--color-line-strong);
+        outline-offset: -1.5px;
+        padding: 0.6rem 0.9rem;
+        color: var(--color-muted);
+        font-size: 0.84rem;
+    }
+    .nw-next :global(.nwt-row) {
+        margin: 0;
+    }
+
+    /* ── Where it comes from: three sources tied into one, and what was left behind ────────────────────────────── */
+    .nw-origins {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    .nw-sources {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.8rem;
+        width: 100%;
+    }
+    .nw-source {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        border-radius: 18px;
+        background: var(--color-card);
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0.8rem 0.9rem 0.9rem;
+        min-width: 0;
+    }
+    .nw-source-name {
+        font-family: var(--font-serif, inherit);
+        font-size: 1.05rem;
+        line-height: 1.2;
+    }
+    .nw-took {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-took li {
+        display: flex;
+        align-items: baseline;
+        gap: 0.4rem;
+        color: var(--color-muted);
+        font-size: 0.78rem;
+        line-height: 1.4;
+    }
+    .nw-took li > span:first-child {
+        flex: none;
+        color: var(--nw-gold);
+        translate: 0 0.1rem;
+    }
+    .nw-took-later {
+        border-top: 1px dashed var(--color-line-strong);
+        padding-top: 0.35rem;
+    }
+    .nw-took-later b {
+        color: var(--color-content);
+        font-weight: 600;
+    }
+    .nw-took-later > span:first-child {
+        color: var(--color-subtle) !important;
+    }
+    .nw-origins-ties {
+        width: 100%;
+        height: 2.25rem;
+        overflow: visible;
+    }
+    .nw-origins-ties path {
+        fill: none;
+        stroke: var(--nw-line);
+        stroke-width: 1.4;
+        vector-effect: non-scaling-stroke;
+    }
+    .nw-origins-name {
+        border-radius: 999px;
+        background: var(--color-canvas);
+        box-shadow:
+            0 0 0 1.5px var(--nw-gold),
+            0 0 18px color-mix(in oklab, var(--color-gold) 30%, transparent);
+        padding: 0.35rem 1rem;
+        color: var(--nw-gold);
+        font-size: 0.84rem;
+        font-weight: 600;
+    }
+    .nw-dropped {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin-top: 1.25rem;
+        border-top: 1px solid var(--color-line);
+        padding-top: 1rem;
+        width: 100%;
+    }
+    .nw-dropped-items {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.45rem 1rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+    }
+    .nw-dropped-items li {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+        color: var(--color-subtle);
+        font-size: 0.78rem;
+        line-height: 1.4;
+    }
+    .nw-dropped-from {
+        flex: none;
+        border-radius: 999px;
+        box-shadow: inset 0 0 0 1px var(--color-line-strong);
+        padding: 0 0.45rem;
+        color: var(--color-muted);
+        font-size: 0.68rem;
+    }
+    .nw-dropped-what {
+        text-decoration: line-through;
+        text-decoration-color: color-mix(in oklab, var(--color-danger) 55%, transparent);
+    }
+
+    /* ── Roadmap: a stack built from the ground up, only the ground built ──────────────────────────────────────── */
+    .nw-roadmap {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 0.8rem;
+    }
+    .nw-strata {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-rows: repeat(5, auto);
+        gap: 0.5rem;
+    }
+    .nw-stratum {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        border-radius: 14px;
+        outline: 1.5px dashed var(--color-line-strong);
+        outline-offset: -1.5px;
+        padding: 0.55rem 0.75rem;
+        min-width: 0;
+    }
+    .nw-stratum-today {
+        background:
+            radial-gradient(70% 120% at 50% 0%, color-mix(in oklab, var(--color-gold) 16%, transparent), transparent 75%),
+            var(--color-card);
+        outline: 0;
+        box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--color-gold) 55%, transparent);
+    }
+    .nw-stratum-icon {
+        display: grid;
+        flex: none;
+        place-items: center;
+        border-radius: 10px;
+        background: color-mix(in oklab, var(--color-content) 6%, transparent);
+        width: 2rem;
+        height: 2rem;
+        color: var(--color-muted);
+    }
+    .nw-stratum-today .nw-stratum-icon {
+        background: color-mix(in oklab, var(--color-gold) 16%, transparent);
+        color: var(--nw-gold);
+    }
+    .nw-stratum-text {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        min-width: 0;
+        line-height: 1.3;
+    }
+    .nw-stratum-name {
+        font-size: 0.88rem;
+        font-weight: 600;
+    }
+    .nw-stratum-as {
+        color: var(--color-subtle);
+        font-size: 0.72rem;
+    }
+    .nw-stratum-state {
+        display: grid;
+        flex: none;
+        place-items: center;
+        border-radius: 999px;
+        outline: 1.5px dashed var(--color-subtle);
+        outline-offset: -1.5px;
+        width: 1.3rem;
+        height: 1.3rem;
+        color: var(--color-subtle);
+    }
+    .nw-stratum-today .nw-stratum-state {
+        background: color-mix(in oklab, var(--color-success) 18%, transparent);
+        outline: 0;
+        color: var(--nw-ok);
+    }
+    /* "Builds on": an arrow up the side, from the ground to the top. */
+    .nw-strata-axis {
+        position: relative;
+        writing-mode: vertical-rl;
+        rotate: 180deg;
+        padding-top: 1.1rem;
+        color: var(--color-subtle);
+        font-size: 0.68rem;
+        letter-spacing: 0.08em;
+        text-align: center;
+        text-transform: uppercase;
+    }
+    .nw-strata-axis::before {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        left: 50%;
+        border-left: 1.5px solid var(--color-line-strong);
+        content: "";
+        z-index: -1;
+    }
+    .nw-strata-axis::after {
+        position: absolute;
+        bottom: 0;
+        left: 50%;
+        border-right: 1.5px solid var(--color-line-strong);
+        border-bottom: 1.5px solid var(--color-line-strong);
+        width: 0.5rem;
+        height: 0.5rem;
+        content: "";
+        translate: -50% 0;
+        rotate: 45deg;
+    }
+
+    /* The block-lattice: one chain per account, one payer's two histories. */
+    .nw-lattice {
+        margin-top: 1rem;
+    }
+    .nw-lattice-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+        align-items: center;
+        gap: 1.5rem;
+    }
+    .nw-lattice-text {
+        display: flex;
+        flex-direction: column;
+        gap: 0.7rem;
+    }
+    .nw-lattice-svg {
+        width: 100%;
+        overflow: visible;
+    }
+    .nw-chain-name {
+        fill: var(--nw-ink);
+        font-size: 12px;
+        font-family: var(--font-serif, inherit);
+    }
+    .nw-chain-line {
+        stroke: color-mix(in oklab, var(--nw-tint) 50%, transparent);
+        stroke-width: 1.5;
+    }
+    .nw-chain-block {
+        fill: var(--nw-ground);
+        stroke: color-mix(in oklab, var(--nw-tint) 70%, transparent);
+        stroke-width: 1.2;
+    }
+    .nw-transfer {
+        fill: none;
+        stroke: var(--nw-gold);
+        stroke-width: 1.4;
+        stroke-dasharray: 3 3;
+    }
+    .nw-fork {
+        fill: none;
+        stroke-width: 1.4;
+    }
+    .nw-fork-ok {
+        stroke: var(--nw-ok);
+    }
+    .nw-fork-no {
+        stroke: var(--nw-no);
+        stroke-dasharray: 3 3;
+    }
+    .nw-fork-block-ok {
+        stroke: var(--nw-ok);
+    }
+    .nw-fork-block-no {
+        fill: transparent;
+        stroke: var(--nw-no);
+        stroke-width: 1.2;
+        stroke-dasharray: 3 2;
+    }
+    .nw-witness-ok circle {
+        fill: color-mix(in oklab, var(--color-success) 18%, var(--color-card));
+        stroke: var(--nw-ok);
+    }
+    .nw-witness-ok path {
+        fill: none;
+        stroke: var(--nw-ok);
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+    }
+    .nw-witness-no circle {
+        fill: color-mix(in oklab, var(--color-danger) 14%, var(--color-card));
+        stroke: var(--nw-no);
+    }
+    .nw-witness-no path {
+        fill: none;
+        stroke: var(--nw-no);
+        stroke-width: 1.8;
+        stroke-linecap: round;
+    }
+    .nw-lattice-keys {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem 1rem;
+    }
+    .nw-lattice-key {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.3rem;
+        font-size: 0.76rem;
+    }
+    .nw-lattice-key-ok {
+        color: var(--nw-ok);
+    }
+    .nw-lattice-key-no {
+        color: var(--nw-no);
+    }
+
+    /* ── Medium: the story and the records take two across ─────────────────────────────────────────────────────── */
+    @container (max-width: 52rem) {
+        .nw-story {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            row-gap: 1.75rem;
+        }
+        .nw-frame:nth-child(3)::before {
+            display: none;
+        }
+        .nw-rel {
+            grid-template-columns: minmax(6.5rem, 9rem) minmax(0, 1fr) minmax(4.5rem, 5.5rem) minmax(5rem, 6.5rem);
+        }
+    }
+
+    /* ── Narrow: everything stacks, and the lanes run down instead of across ───────────────────────────────────── */
+    @container (max-width: 40rem) {
+        .nw-once-panel {
+            flex-direction: column;
+            align-items: stretch;
+            gap: 0.8rem;
+        }
+        .nw-once {
+            flex: none;
+        }
+        .nw-lattice-body,
+        .nw-pair,
+        .nw-status,
+        .nw-planes,
+        .nw-sources {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .nw-hero,
+        .nw-seal-flow,
+        .nw-indexes {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .nw-lane {
+            justify-self: center;
+            margin: 0.35rem 0;
+            width: 2rem;
+            height: 2.75rem;
+        }
+        .nw-lane::before {
+            top: 0;
+            right: auto;
+            bottom: 0;
+            left: 50%;
+            border-top: 0;
+            border-left: 1.5px dashed var(--nw-line);
+        }
+        .nw-lane::after {
+            top: auto;
+            right: auto;
+            bottom: 0;
+            left: 50%;
+            rotate: 135deg;
+            translate: -50% 0;
+        }
+        .nw-lane .nw-token {
+            left: calc(50% - 0.825rem);
+            animation-name: nw-ride-down;
+        }
+        .nw-hero-authors {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .nw-index-authors {
+            flex-direction: row;
+            justify-content: center;
+        }
+        .nw-tree {
+            grid-template-columns: minmax(0, 1fr);
+            gap: 1rem;
+        }
+        .nw-log-note {
+            display: none;
+        }
+        .nw-records {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            row-gap: 0.9rem;
+        }
+        .nw-blob {
+            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-areas:
+                "record record"
+                "file facts";
+            gap: 0.9rem;
+        }
+        .nw-blob-record {
+            grid-area: record;
+        }
+        .nw-blob-wire {
+            display: none;
+        }
+        .nw-blob-file {
+            grid-area: file;
+        }
+        .nw-blob-facts {
+            grid-area: facts;
+        }
+        .nw-rel {
+            grid-template-columns: minmax(0, 1fr) auto;
+            grid-template-areas:
+                "from means"
+                "wire wire"
+                "to to";
+            row-gap: 0.15rem;
+            border-bottom: 1px solid var(--color-line);
+            padding-bottom: 0.55rem;
+        }
+        .nw-rel:last-child {
+            border-bottom: 0;
+        }
+        .nw-rel-from {
+            grid-area: from;
+            justify-self: start;
+        }
+        .nw-rel-means {
+            grid-area: means;
+        }
+        .nw-rel-wire {
+            grid-area: wire;
+            justify-items: start;
+            margin-left: 1rem;
+            padding: 0.15rem 0 0.15rem 1rem;
+        }
+        .nw-rel-wire::before {
+            top: 0;
+            right: auto;
+            bottom: 0;
+            left: 0;
+            border-top: 0;
+            border-left: 1.5px solid var(--nw-line);
+        }
+        .nw-rel-wire::after {
+            top: auto;
+            right: auto;
+            bottom: 0;
+            left: 0;
+            rotate: 135deg;
+            translate: -50% 0;
+        }
+        .nw .nw-rel-name {
+            max-width: 100%;
+        }
+        .nw-rel-to {
+            grid-area: to;
+            justify-self: start;
+        }
+        .nw-story {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .nw-frame + .nw-frame::before {
+            display: block;
+            top: -1.15rem;
+            left: 50%;
+            rotate: 135deg;
+        }
+        .nw-frame-art {
+            height: auto;
+            min-height: 4.5rem;
+        }
+        .nw-dropped-items {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .nw-origins-ties {
+            display: none;
+        }
+        .nw-origins-name {
+            margin-top: 1rem;
+        }
+        .nw-stratum {
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 0.35rem;
+            padding: 0.5rem 0.55rem;
+        }
+        .nw-stratum-icon {
+            width: 1.6rem;
+            height: 1.6rem;
+        }
+        .nw-stratum-state {
+            position: absolute;
+            top: 0.45rem;
+            right: 0.45rem;
+        }
+        .nw-stratum {
+            position: relative;
+        }
+        .nw-stratum-as {
+            display: none;
+        }
+        .nw-stratum-today .nw-stratum-as,
+        .nw-stratum[style*="1 / -1"] .nw-stratum-as {
+            display: block;
+        }
+    }
+    @keyframes nw-ride-down {
+        0% {
+            top: 0;
+            opacity: 0;
+            translate: 0 0;
+        }
+        15%,
+        80% {
+            opacity: 1;
+        }
+        100% {
+            top: calc(100% - 1.65rem);
+            opacity: 0;
+            translate: 0 0;
+        }
+    }
+
+    /* Still pictures for whoever asks for less motion: each token rests midway, each node at rest. */
+    @media (prefers-reduced-motion: reduce) {
+        .nw-token,
+        .nw-mesh circle,
+        .nw-seal-node {
+            animation: none;
+        }
+        .nw-token {
+            left: calc(50% - 0.825rem);
+        }
+        .nw-token-late {
+            display: none;
+        }
+    }
+</style>

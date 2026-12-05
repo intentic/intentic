@@ -38,10 +38,12 @@
         "test:watch": "suites --watch"
     },
     "dependencies": {
+        "@noble/ciphers": "catalog:",
         "@noble/hashes": "catalog:",
         "zod": "catalog:"
     },
     "devDependencies": {
+        "@intentic/sandbox-contract": "workspace:*",
         "@intentic/testing": "workspace:*",
         "@intentic/tsconfig": "workspace:*",
         "@types/bun": "catalog:",

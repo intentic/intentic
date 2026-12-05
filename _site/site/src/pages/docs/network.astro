@@ -1,0 +1,119 @@
+---
+import { NETWORK_SPEC_URL, network } from "@intentic/site-content/network";
+import DocsLayout from "../../components/docs/DocsLayout.astro";
+import DocsRelated from "../../components/docs/DocsRelated.astro";
+import Figure from "../../components/figures/NetworkFigure.astro";
+import NetworkTag from "../../components/figures/NetworkTag.astro";
+
+/* THE INTENTIC NETWORK, in pictures: each section is one drawing and one line under its heading, and a mark saying
+   whether it works in a sandbox's node today, is defined by the protocol but not done by nodes yet, or is planned.
+   The source is _shared/network-protocol/README.md; what a node runs today is the "intentic-network/2 node" section of
+   _extensions/network/README.md. */
+
+const words = network;
+---
+
+<DocsLayout pageId="network" heading="The intentic network" lead={words.lead}>
+    <div class="docs-embed my-8">
+        <Figure part="hero" />
+    </div>
+
+    <h2>{words.status.title}</h2>
+    <p>{words.status.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="status" />
+    </div>
+
+    <h2>{words.signed.title}</h2>
+    <NetworkTag tags={[words.signed.tag]} />
+    <p>{words.signed.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="signed" />
+    </div>
+
+    <h2>{words.content.title}</h2>
+    <NetworkTag tags={[words.content.tag, words.content.blobTag]} />
+    <p>{words.content.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="content" />
+    </div>
+
+    <h2>{words.relations.title}</h2>
+    <NetworkTag tags={[words.relations.tag]} />
+    <p>{words.relations.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="relations" />
+    </div>
+
+    <h2>{words.sealed.title}</h2>
+    <NetworkTag tags={[words.sealed.tag]} />
+    <p>{words.sealed.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="sealed" />
+    </div>
+    <p>{words.sealed.groups}</p>
+
+    <h2>{words.threads.title}</h2>
+    <NetworkTag tags={[words.threads.tag]} />
+    <p>{words.threads.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="threads" />
+    </div>
+
+    <h2>{words.indexes.title}</h2>
+    <NetworkTag tags={[words.indexes.tag, words.indexes.tagLater]} />
+    <p>{words.indexes.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="indexes" />
+    </div>
+    <p>{words.indexes.counts}</p>
+
+    <h2>{words.planes.title}</h2>
+    <p>{words.planes.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="planes" />
+    </div>
+
+    <h2>{words.origins.title}</h2>
+    <p>{words.origins.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="origins" />
+    </div>
+
+    <h2>{words.roadmap.title}</h2>
+    <NetworkTag tags={[words.roadmap.tag]} />
+    <p>{words.roadmap.line}</p>
+    <div class="docs-embed my-6">
+        <Figure part="roadmap" />
+    </div>
+    <table>
+        <thead>
+            <tr><th>Layer</th><th>{words.roadmap.better.title}</th></tr>
+        </thead>
+        <tbody>
+            {
+                words.roadmap.better.rows.map((row) => (
+                    <tr>
+                        <td>
+                            <strong>{row.layer}</strong>
+                        </td>
+                        <td>{row.line}</td>
+                    </tr>
+                ))
+            }
+        </tbody>
+    </table>
+    <div class="docs-embed my-6">
+        <Figure part="lattice" />
+    </div>
+    <p>{words.roadmap.open}</p>
+
+    <DocsRelated
+        links={[
+            { href: NETWORK_SPEC_URL, title: "The protocol", why: "every wire shape, record profile and check a reader runs, on GitHub." },
+            { href: "/docs/between-sandboxes/", title: "Between your sandboxes", why: "what your own agents carry from one of your sandboxes to another." },
+            { href: "/docs/big-picture/", title: "The big picture", why: "your account and every sandbox you are in, each a possible author here." },
+            { href: "/docs/architecture/", title: "Architecture", why: "where identity, code and state live in a sandbox." },
+        ]}
+    />
+</DocsLayout>

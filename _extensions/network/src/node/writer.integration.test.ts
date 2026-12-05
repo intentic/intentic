@@ -52,11 +52,11 @@ describe(`the node's log writer`, () => {
         const post = `inp://w.test/0/${store.own(0)?.leaf ?? ``}`;
         const comment = { "@context": SCHEMA_ORG, "@type": `Comment`, text: `Regrettable words`, parentItem: { "@id": post } } as const;
         await writer.append({ op: `put`, key: `Comment/3mabc3333333a`, record: comment });
-        expect(store.refs(post, `reply`, undefined, 10).map((row) => row.seq)).toEqual([1]);
+        expect(store.refs(post, `Comment.parentItem`, undefined, 10).map((row) => row.seq)).toEqual([1]);
         expect(store.search(`regrettable`, {}, undefined, 10).map((row) => row.seq)).toEqual([1]);
 
         const erased = await writer.append({ op: `del`, key: `Comment/3mabc3333333a`, erases: [1] });
-        expect(erased.replaced).toEqual([{ rel: `reply`, target: post }]);
+        expect(erased.replaced).toEqual([{ rel: `Comment.parentItem`, target: post }]);
         expect(store.own(1)).toEqual({ seq: 1, leaf: expect.stringMatching(/^[0-9a-f]{64}$/u), entry: undefined });
         const served = store.served(0, 3);
         expect(served.map((entry) => (`erased` in entry ? `erased` : entry.entry.op))).toEqual([`put`, `erased`, `del`]);
@@ -99,9 +99,9 @@ describe(`the node's log writer`, () => {
         }
         for (const seq of [4, 9]) {
             const entry = { v: 2 as const, seq, at: `2026-12-04T11:00:0${seq}Z`, op: `put` as const, key: like.key, record: like.record };
-            store.acceptForeign(entry, { address: `x.test`, leaf: `0`.repeat(64), checkpoint, proof: [], at: 0, latest: true, indexing: { edges: [{ rel: `like`, target: post }] } });
+            store.acceptForeign(entry, { address: `x.test`, leaf: `0`.repeat(64), checkpoint, proof: [], at: 0, latest: true, indexing: { edges: [{ rel: `LikeAction.object`, target: post }] } });
         }
-        expect(store.counts(post)).toEqual({ like: 1 });
-        expect(store.refs(post, `like`, undefined, 10).map((row) => row.seq)).toEqual([9]);
+        expect(store.counts(post)).toEqual({ "LikeAction.object": 1 });
+        expect(store.refs(post, `LikeAction.object`, undefined, 10).map((row) => row.seq)).toEqual([9]);
     });
 });

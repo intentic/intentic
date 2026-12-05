@@ -386,7 +386,7 @@ sequenceDiagram
   | `GET record?key=`: the record now at a key, as a bundle | 120, no day cap |
   | `POST notify { from, seq, leaf }`: a solved proof of work, a body of at most 1 KB, and 20 a minute per sender counted by the node | 30, 5000 |
   | `GET index/refs?target=&rel=&cursor=&limit=`: bundles, oldest first | 60, 20000 |
-  | `GET index/counts?target=`: current records per rel | 120, no day cap |
+  | `GET index/counts?target=`: current records per relation (`<Type>.<property>`, e.g. `Comment.parentItem`, `LikeAction.object`) | 120, no day cap |
   | `GET index/search?q=&type=&lang=&cursor=&limit=`: bundles, newest first | 30, 10000 |
 
   The public door hands a streamed answer on as it is written, so `log/stream` works through it.
@@ -409,7 +409,7 @@ sequenceDiagram
   - `network_react` (`action`: like, share or follow; `target`; `undo`);
   - `network_comment` (`text`, `parentItem`, `inLanguage`; the comment joins the parent's thread, `isPartOf`, when the
     parent is a comment this node holds);
-  - `network_thread` (`target`, `rel`, `limit`). It reads this node's own index for its own targets. For another
+  - `network_thread` (`target`, `rel` as `<Type>.<property>`, `limit`). It reads this node's own index for its own targets. For another
     author's target it asks that author's node and checks every bundle against its own author's pinned identity
     before showing its words; what does not verify is left out and named. Thread text is fenced as outside data, as
     `src/server/fence.ts` does.
@@ -431,6 +431,10 @@ Not built yet (2026-12-04):
 - Search ranked by relevance (it is newest first).
 - Proofs that scale: each answer recomputes from every leaf of the own log.
 - Moving v1 entries into a v2 log.
+- Sealed records: the node stores, serves and relays them like any entry, but cannot seal or open one, since the
+  sandbox's hkem/1 private key stays in the daemon and the extension API has `identity.sign` but no `identity.open`.
+  A notify of a sealed entry is refused today, as it names none of this node's records.
+- The `blob` door, and storing blobs.
 
 ## Key files
 

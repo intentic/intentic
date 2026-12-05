@@ -1,13 +1,21 @@
+import { z } from "zod";
+import type { Json } from "./bytes.js";
 import type { NetworkRecord } from "./records.js";
-import { formatRef, type Ref, RefFieldSchema, refOf } from "./refs.js";
+import { formatRef, RefFieldSchema, refOf } from "./refs.js";
 
-/* WHAT AN INDEXER FILES A RECORD UNDER: each reference the record makes, named by what it means. This is the reverse
-   index every reader needs and no author's log holds (all the replies to a post, how many like it, who follows an
-   author), derived the same way by every indexer, so two indexers that saw the same entries agree, and a reader can
-   recompute any answer from the bundles it is handed. */
+/* WHAT AN INDEXER FILES A RECORD UNDER: every reference the record makes, whatever its type and whatever the property.
+   A relation is not a list this protocol keeps. It is any schema.org property whose value is a reference, so a reply
+   (`Comment.parentItem`), a like (`LikeAction.object`), an amendment (`Legislation.legislationChanges`), a citation
+   (`ScholarlyArticle.citation`) or a vote (`VoteAction.object`) are all filed the same way, and a type nobody here has
+   heard of files its relations too.
 
-export const EDGE_RELS = ["reply", "thread", "like", "share", "follow", "quote", "mention"] as const;
-export type EdgeRel = (typeof EDGE_RELS)[number];
+   An edge's `rel` is `<Type>.<property>`: the record's type and the property holding the reference (the nearest one, for
+   a reference inside a nested object). That is precise enough to count ("how many LikeAction.object point at this
+   post") and needs no table of names. Every indexer derives the same edges, so two that saw the same entries agree, and
+   a reader can recompute any answer from the bundles it is handed. */
+
+// A relation's name: `<Type>.<property>`, e.g. `Comment.parentItem`, matching REL.
+export type EdgeRel = string;
 
 export interface Edge {
     readonly rel: EdgeRel;
@@ -15,35 +23,54 @@ export interface Edge {
     readonly target: string;
 }
 
-const refAt = (record: NetworkRecord, field: string): Ref | undefined => refOf(RefFieldSchema.safeParse(record[field]).data);
+export const REL = /^[A-Z][A-Za-z0-9]{0,63}\.[A-Za-z][A-Za-z0-9]{0,63}$/u;
+// The most edges one record files, and how deep into nested objects references are looked for.
+export const EDGES_MAX = 256;
+const DEPTH_MAX = 4;
+const PROPERTY = /^[A-Za-z][A-Za-z0-9]{0,63}$/u;
 
-// The field each rel reads, per type; `mentions` is read on every type.
-type EdgeFields = readonly (readonly [EdgeRel, string])[];
-const fieldsByType: ReadonlyMap<string, EdgeFields> = new Map<string, EdgeFields>([
-    ["Comment", [
-        ["reply", "parentItem"],
-        ["thread", "isPartOf"],
-    ]],
-    ["LikeAction", [["like", "object"]]],
-    ["ShareAction", [["share", "object"]]],
-    ["FollowAction", [["follow", "object"]]],
-    ["SocialMediaPosting", [["quote", "sharedContent"]]],
-]);
+const isObject = (value: Json | undefined): value is { readonly [key: string]: Json } => typeof value === "object" && value !== null && !Array.isArray(value);
+
+// The reference a value is, when it is one: `{ "@id": uri }` with an inp:, at:, nostr: or https: URI.
+const referenceIn = (value: Json): string | undefined => {
+    const field = RefFieldSchema.safeParse(value);
+    const ref = field.success ? refOf(field.data) : undefined;
+    return ref === undefined || ref.kind === "blob" ? undefined : formatRef(ref);
+};
+
+const collect = (value: Json, type: string, property: string, depth: number, into: Map<string, Edge>): void => {
+    if (into.size >= EDGES_MAX || depth > DEPTH_MAX) {
+        return;
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            collect(item, type, property, depth, into);
+        }
+        return;
+    }
+    if (!isObject(value)) {
+        return;
+    }
+    const target = referenceIn(value);
+    if (target !== undefined) {
+        const rel = `${type}.${property}`;
+        into.set(`${rel} ${target}`, { rel, target });
+        return;
+    }
+    for (const [key, member] of Object.entries(value)) {
+        if (PROPERTY.test(key)) {
+            collect(member, type, key, depth + 1, into);
+        }
+    }
+};
 
 export const edgesOf = (record: NetworkRecord): readonly Edge[] => {
-    const edges: Edge[] = [];
-    for (const [rel, field] of fieldsByType.get(record["@type"]) ?? []) {
-        const ref = refAt(record, field);
-        if (ref !== undefined) {
-            edges.push({ rel, target: formatRef(ref) });
+    const json = z.json().safeParse(record);
+    const into = new Map<string, Edge>();
+    for (const [property, value] of isObject(json.data) ? Object.entries(json.data) : []) {
+        if (PROPERTY.test(property)) {
+            collect(value, record["@type"], property, 1, into);
         }
     }
-    const mentions = record["mentions"];
-    for (const mention of Array.isArray(mentions) ? mentions : []) {
-        const ref = refOf(RefFieldSchema.safeParse(mention).data);
-        if (ref?.kind === "author") {
-            edges.push({ rel: "mention", target: formatRef(ref) });
-        }
-    }
-    return edges.filter((edge, at) => edges.findIndex((other) => other.rel === edge.rel && other.target === edge.target) === at);
+    return [...into.values()];
 };

@@ -6,9 +6,10 @@ import { toHex, utf8 } from "./bytes.js";
    record's schema.org type. A later `put` to the same key supersedes the record (a profile edit, a corrected post), a
    `del` removes it, and the log keeps the order of both. Three kinds of rkey:
    - `self` for what an author has one of: its profile (`Person/self`) and its catalog (`DataCatalog/self`);
-   - a target key for what an author does once per thing (`LikeAction`, `ShareAction`, `FollowAction`): derived from
-     the target's reference, so a second like of the same post is the same key and every indexer can rely on one like
-     per author per target without counting the author's history;
+   - a target key for what an author does once per thing (a like, a share, a bookmark, agreeing or not, a vote, an
+     endorsement, a follow): derived from the target's reference, so a second like of the same post is the same key, a
+     changed vote is a put over the first, and every indexer can rely on one of each per author per target without
+     counting the author's history;
    - a time id for everything else (posts, comments, articles): sortable, unique per author. */
 
 export const TYPE_NAME = /^[A-Z][A-Za-z0-9]{0,63}$/u;
@@ -42,7 +43,17 @@ export const recordKey = (type: string, rkey: string): string => `${type}/${rkey
 export const targetRkey = (targetUri: string): string => toHex(sha256(utf8(targetUri))).slice(0, 32);
 
 // The types whose rkey is a target key, and the record field naming that target.
-export const TARGET_KEYED = { LikeAction: "object", ShareAction: "object", FollowAction: "object" } as const satisfies Readonly<Record<string, string>>;
+export const TARGET_KEYED = {
+    LikeAction: "object",
+    DislikeAction: "object",
+    ShareAction: "object",
+    BookmarkAction: "object",
+    AgreeAction: "object",
+    DisagreeAction: "object",
+    VoteAction: "object",
+    EndorseAction: "object",
+    FollowAction: "object",
+} as const satisfies Readonly<Record<string, string>>;
 export const isTargetKeyed = (type: string): type is keyof typeof TARGET_KEYED => Object.hasOwn(TARGET_KEYED, type);
 // The types an author has one of.
 export const SINGLETONS: ReadonlySet<string> = new Set(["Person", "DataCatalog"]);
