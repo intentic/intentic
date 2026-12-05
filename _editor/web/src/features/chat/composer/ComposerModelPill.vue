@@ -89,14 +89,18 @@ watch([provider, model], () => {
 });
 onBeforeUnmount(() => clearTimeout(hiding));
 
-// Down to its logo, the pill names its model under the pointer, as any glyph press names itself: which model answers is
-// otherwise one press away. Read when the pointer arrives, since the name hides by the composer's width, not by a prop.
+// Down to its logo, cut short by its width cap, or shortened (shortModelLabel), the pill names its model in full under the
+// pointer, as any glyph press names itself: which model answers is otherwise one press away. Read when the pointer
+// arrives, since the name hides or cuts by the composer's width, not by a prop.
 const nameEl = ref<HTMLElement>();
-const nameHidden = ref(false);
+const nameCut = ref(false);
 const measureName = (): void => {
-    nameHidden.value = nameEl.value !== undefined && nameEl.value.getClientRects().length === 0;
+    const name = nameEl.value;
+    nameCut.value = name !== undefined && (name.getClientRects().length === 0 || name.scrollWidth > name.clientWidth);
 };
-const nameHint = computed(() => (nameHidden.value && !reading.value.unset ? { title: modelLabelText.value } : undefined));
+const nameHint = computed(() =>
+    !reading.value.unset && (nameCut.value || shortModelLabel(modelLabelText.value) !== modelLabelText.value) ? { title: modelLabelText.value } : undefined,
+);
 
 // The button itself: see the note above on why the anchor has to be this element and not a stand-in.
 const el = ref<HTMLButtonElement>();
@@ -123,7 +127,7 @@ defineExpose({ el, label: modelLabelText });
         <!-- Auto's own mark, so the armed state is legible with the label hidden on a narrow composer. -->
         <Icon v-else-if="auto" name="sparkles" class="shrink-0 text-2xs text-link" aria-hidden="true" />
         <ProviderLogo v-else :provider="provider" class="shrink-0 text-2xs text-link" />
-        <span ref="nameEl" class="truncate" :class="[revealed ? `` : labelClass, { 'text-muted': reading.unset }]">{{ shortModelLabel(modelLabelText) }}</span>
+        <span ref="nameEl" class="max-w-64 truncate" :class="[revealed ? `` : labelClass, { 'text-muted': reading.unset }]">{{ shortModelLabel(modelLabelText) }}</span>
         <Icon v-if="reading.locked" name="lock" class="shrink-0 text-[0.6rem] text-subtle" aria-hidden="true" />
         <!-- Hides with the name: on a pill down to its logo it would be the one word left. -->
         <span v-if="runningOn !== undefined" class="shrink-0 font-normal text-subtle" :class="labelClass">{{ t(`chat.composerModelPill.nextMessage`) }}</span>

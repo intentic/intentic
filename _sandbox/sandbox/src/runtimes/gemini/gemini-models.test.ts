@@ -76,14 +76,20 @@ test("labels a model as its vendor publishes it, since no rule recovers that nam
         [
             { id: "gemini-pro-agent", owned_by: "antigravity" },
             { id: "gemini-3-flash", owned_by: "antigravity" },
+            { id: "gemini-4-hydrogen-sonar", owned_by: "antigravity" },
         ],
-        [{ name: "models/gemini-pro-agent", displayName: "Gemini 3.1 Pro (High)" }],
+        [
+            { name: "models/gemini-pro-agent", displayName: "Gemini 3.1 Pro (High)" },
+            // A display name that only repeats the id is no name.
+            { name: "models/gemini-4-hydrogen-sonar", displayName: "gemini-4-hydrogen-sonar" },
+        ],
     );
 
     expect((await discoverGeminiModels("http://127.0.0.1:8788", "local-bearer", fake))?.map((model) => model.label)).toEqual([
         "Gemini 3.1 Pro (High)",
         // Unpublished id falls back to the humanized form rather than dropping out.
         "Gemini 3 Flash",
+        "Gemini 4 Hydrogen Sonar",
     ]);
 });
 

@@ -5,7 +5,7 @@ beforeEach(() => {
     providerModels.value = perProvider(() => []);
 });
 
-it(`names colliding rows by the id that distinguishes them`, () => {
+it(`keeps the label on the row it fully names and names the others by their own id`, () => {
     providerModels.value = {
         ...providerModels.value,
         cursor: [
@@ -15,5 +15,41 @@ it(`names colliding rows by the id that distinguishes them`, () => {
         ],
     };
 
-    expect(modelOptionsFor(`cursor`).map((option) => option.label)).toEqual([`Auto (auto)`, `Auto (auto-smart)`, `Composer 2.5`]);
+    expect(modelOptionsFor(`cursor`).map((option) => option.label)).toEqual([`Auto`, `Auto Smart`, `Composer 2.5`]);
+});
+
+// The Google channel's real catalog (2026-12): two ids under one name, and four under a name wrong for three of them.
+it(`stays short where the vendor reuses a name, and says the id's truth where the name is wrong`, () => {
+    providerModels.value = {
+        ...providerModels.value,
+        gemini: [
+            { label: `Gemini 4 Hydrogen (High)`, value: `gemini-4-hydrogen-high` },
+            { label: `Gemini 4 Hydrogen (High)`, value: `gemini-4-hydrogen-tiered-high` },
+            { label: `Gemini 3.5 Flash Lite`, value: `gemini-2.5-flash` },
+            { label: `Gemini 3.5 Flash Lite`, value: `gemini-2.5-flash-lite` },
+            { label: `Gemini 3.5 Flash Lite`, value: `gemini-2.5-flash-thinking` },
+            { label: `Gemini 3.5 Flash Lite`, value: `gemini-3.5-flash-lite` },
+        ],
+    };
+
+    expect(modelOptionsFor(`gemini`).map((option) => option.label)).toEqual([
+        `Gemini 4 Hydrogen (High)`,
+        `Gemini 4 Hydrogen Tiered High`,
+        `Gemini 2.5 Flash`,
+        `Gemini 2.5 Flash Lite`,
+        `Gemini 2.5 Flash Thinking`,
+        `Gemini 3.5 Flash Lite`,
+    ]);
+});
+
+it(`falls back to the id in brackets where its humanized name would still collide`, () => {
+    providerModels.value = {
+        ...providerModels.value,
+        cursor: [
+            { label: `Opus`, value: `claude-opus-5-5` },
+            { label: `Opus`, value: `claude-opus-5.5` },
+        ],
+    };
+
+    expect(modelOptionsFor(`cursor`).map((option) => option.label)).toEqual([`Opus (claude-opus-5-5)`, `Opus (claude-opus-5.5)`]);
 });

@@ -80,7 +80,8 @@ const publishedModels = async (
         const id = model.name.replace(/^models\//, "");
         const modalities = (model.supportedInputModalities ?? []).filter(isKnownModality);
         published.set(id, {
-            ...(model.displayName !== undefined && model.displayName !== "" ? { label: model.displayName } : {}),
+            // A display name that only repeats the id (`gemini-4-hydrogen-sonar`) names nothing; the id humanizes instead.
+            ...(model.displayName !== undefined && model.displayName !== "" && model.displayName !== id ? { label: model.displayName } : {}),
             // An empty list means nothing usable was published, not that the model takes no input; left absent instead.
             ...(modalities.length > 0 ? { inputModalities: modalities } : {}),
         });

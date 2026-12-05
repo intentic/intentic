@@ -81,14 +81,46 @@ export const newerVersionOf = (provider: AgentProvider, modelId: string): ModelO
     return newest === undefined || compareModelIds(newest.value, modelId) >= 0 ? undefined : newest;
 };
 
-// A catalog can publish two ids under the same label (Cursor's `auto`/`auto-smart` both say "Auto");
-// only colliding rows get the id appended to disambiguate.
-const qualifyCollidingLabels = (options: readonly ModelOption[]): ModelOption[] => {
+const countLabels = (options: readonly ModelOption[]): Map<string, number> => {
     const count = new Map<string, number>();
     for (const option of options) {
         count.set(option.label, (count.get(option.label) ?? 0) + 1);
     }
-    return options.map((option) => ((count.get(option.label) ?? 0) > 1 ? { ...option, label: `${option.label} (${option.value})` } : option));
+    return count;
+};
+
+const labelWords = (label: string): Set<string> => new Set(label.toLowerCase().split(/[\s()[\],]+/u).filter((word) => word !== ``));
+
+// Whether a label says everything its id does: every word of the humanized id is one of the label's.
+const labelCoversId = (label: string, id: string): boolean => {
+    const words = labelWords(label);
+    return [...labelWords(humanizeModelId(id))].every((word) => words.has(word));
+};
+
+// A catalog can publish two ids under the same label: Cursor's `auto`/`auto-smart` both say "Auto", and the Google
+// channel names `gemini-4-hydrogen-high` and `gemini-4-hydrogen-tiered-high` alike, along with four ids all called
+// "Gemini 3.5 Flash Lite" (2.5 Flash and 2.5 Flash Thinking among them). Appending the raw id told them apart but made
+// the longest names in the app ("Gemini 4 Hydrogen (High) (gemini-4-hydrogen-high)"). So among colliding rows, the one
+// row whose id the label fully covers keeps the label, and the others read as their own id, humanized ("Gemini 4 Hydrogen
+// Tiered High", "Gemini 2.5 Flash Thinking"), which is also the truth where the vendor's label is wrong for them. A label
+// that still collides after that falls back to the id in brackets.
+const qualifyCollidingLabels = (options: readonly ModelOption[]): ModelOption[] => {
+    const count = countLabels(options);
+    const covering = new Map<string, number>();
+    for (const option of options) {
+        if ((count.get(option.label) ?? 0) > 1 && labelCoversId(option.label, option.value)) {
+            covering.set(option.label, (covering.get(option.label) ?? 0) + 1);
+        }
+    }
+    const renamed = options.map((option) =>
+        (count.get(option.label) ?? 0) < 2 || (covering.get(option.label) === 1 && labelCoversId(option.label, option.value))
+            ? option
+            : { ...option, label: humanizeModelId(option.value) },
+    );
+    const after = countLabels(renamed);
+    return renamed.map((option, index) =>
+        (after.get(option.label) ?? 0) > 1 ? { ...option, label: `${options[index]?.label ?? option.label} (${option.value})` } : option,
+    );
 };
 
 // Model options for internal labels/selections retain the pre-load floor. The disconnected picker reads a separate
