@@ -58,6 +58,21 @@ test("names a pool the plan meters separately, so the number says which allowanc
     expect(rows.find((row) => row.id === "claude")?.models[0]?.headroom).toEqual({ percentLeft: 75, pool: "Opus", account: "one", readAt: T + 1_000 });
 });
 
+// 2026-12-05: "weekly 26% left (Fable 100% left)" read as a second, untouched pool, and nine children moved to Fable.
+test("leaves out a model's own slice that has more room than the allowance it sits inside", async () => {
+    const rows = await spawnableProviders(
+        claudeOnly({
+            one: usage(
+                window({ kind: "seven_day", label: "Weekly", gates: "all", utilization: 74 }),
+                window({ kind: "opus_weekly", label: "Opus", gates: { models: ["opus"] }, utilization: 0 }),
+            ),
+        }),
+    );
+    const claude = rows.find((row) => row.id === "claude");
+    expect(claude?.models[0]?.headroom).toEqual({ percentLeft: 26, account: "one", readAt: T + 1_000 });
+    expect(spawnCatalogText(claude === undefined ? [] : [claude])).not.toContain("Opus 100%");
+});
+
 test("leaves out a model whose every account is at the cap, and keeps when it comes back", async () => {
     const full = { kind: "seven_day", label: "Weekly", gates: "all" } as const;
     const rows = await spawnableProviders(

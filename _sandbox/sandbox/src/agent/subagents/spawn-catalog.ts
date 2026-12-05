@@ -98,10 +98,13 @@ const judgeOf = (services: Services, provider: AgentProvider): Promise<AccountsJ
 const namedPool = (pool: UsageWindow, amongOthers: boolean): string | undefined =>
     amongOthers ? poolName(pool) : pool.gates === "all" || pool.label === undefined ? undefined : pool.label;
 
-// Every other pool on the account this model spends, roomiest last, each named and with what it has left.
+// Every other window on the account this model spends, roomiest last, each named and with what it has left. A pool the
+// plan meters for some models only (Claude's "Fable" or "Opus" slice) is left out when it is not the binding one: it caps
+// spend inside the account's allowance and adds no room, yet "weekly 26% left (Fable 100% left)" read as an untouched
+// second pool, and on 2026-12-05 an agent moved nine children from Opus to Fable onto the same 26% at twice the price.
 const otherPools = (usage: AccountUsage | undefined, model: ModelRef, binding: UsageWindow | undefined): { readonly pool: string; readonly percentLeft: number }[] =>
     gatingWindows(usage, model)
-        .filter((window) => window !== binding)
+        .filter((window) => window !== binding && window.gates === "all")
         .toSorted((left, right) => right.utilization - left.utilization)
         .flatMap((window) => {
             const pool = poolName(window);
