@@ -329,8 +329,9 @@ it(`states this sandbox's own hours on the hosted card, with Billing where a pla
     expect(root.textContent).not.toContain(`Billing`);
 });
 
-// Structural wrap/shrink assertions complement the real-browser pane audit; jsdom cannot measure CSS layout.
-it(`keeps long image, installed and available versions in full beside the name, wrapping`, () => {
+// Structural assertions; where the facts sit and when the image folds is a measured choice, pinned in
+// nameplate/nameplateFit.test.ts and looked at in the demo, since jsdom lays nothing out.
+it(`keeps long image, installed and available versions whole, the image a press that copies it`, () => {
     const image = `ghcr.io/intentic/sandbox:stable-2026.10.10-4f5dd184296f1351fa2f795d36b4d3c7081a4f9c`;
     const installed = `2026.10.03-stable-4f5dd184296f1351fa2f795d36b4d3c7081a4f9c`;
     const latest = `2026.10.10-stable-729f184f364d3c7081a4f9c2f795d36b4d3c7081a4f9c`;
@@ -344,8 +345,14 @@ it(`keeps long image, installed and available versions in full beside the name, 
     expect(facts.textContent).toContain(installed);
     expect(facts.textContent).toContain(latest);
     expect(facts.querySelector(`.truncate`)).toBeNull();
-    expect(facts.querySelector(`button > span`)?.classList.contains(`[overflow-wrap:anywhere]`)).toBe(true);
-    expect(facts.classList.contains(`flex-wrap`)).toBe(true);
+    // Unmeasured (no ResizeObserver here), the image is spelled out beside the name.
+    const chip = facts.querySelector(`button`)!;
+    expect(chip.hasAttribute(`data-folded`)).toBe(false);
+    expect(chip.querySelector(`.sr-only`)).toBeNull();
+    // The version never shrinks for the image's sake; it wraps inside its chip only where it alone outgrows the column.
+    const version = chip.nextElementSibling!;
+    expect(version.classList.contains(`shrink-0`)).toBe(true);
+    expect(version.firstElementChild?.classList.contains(`[overflow-wrap:anywhere]`)).toBe(true);
 });
 
 it(`bounds a long Sandbox URL's text independently of its external-link icon without changing the address`, () => {

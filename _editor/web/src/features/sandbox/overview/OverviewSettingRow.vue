@@ -13,10 +13,11 @@ defineProps<{
 </script>
 
 <template>
-    <!-- Its own container: beside its value only where the row has 20rem, over it on a narrower one. On a phone the 7rem
-         name left the value a column a word or two wide ("Sleeps when / nobody uses / it, and…", seven lines). -->
+    <!-- Its own container: beside its value only where the row has 24rem, over it on a narrower one. On a phone the 7rem
+         name left the value a column a word or two wide ("Sleeps when / nobody uses / it, and…", seven lines), and at
+         20rem a row with a switch still left its sentence 10rem, three lines (2026-12-05). -->
     <div class="@container/setting flex min-w-0 flex-wrap gap-x-3 py-1" :class="stacked ? `items-center` : `items-start`">
-        <dt class="shrink-0 text-xs text-subtle" :class="stacked ? `basis-full pt-1` : `basis-full pt-1 @xs/setting:w-28 @xs/setting:basis-auto @xs/setting:py-1`">
+        <dt class="shrink-0 text-xs text-subtle" :class="stacked ? `basis-full pt-1` : `basis-full pt-1 @sm/setting:w-28 @sm/setting:basis-auto @sm/setting:py-1`">
             <label v-if="labelFor" :for="labelFor" class="cursor-pointer">{{ label }}</label>
             <template v-else>{{ label }}</template>
         </dt>

@@ -19,7 +19,15 @@ import type { Doors } from "../doors";
 import { desktopState } from "../../desktop";
 import { configureAutoUpdate, skipRelease, withUpdateState } from "./updates";
 
-const info: Info = { name: deskEdition ? DESK_SANDBOX_NAME : `acme-shop`, version: `demo`, latest: `demo`, updateAvailable: false };
+// The image is the one a sandbox with its own environment runs (the base with the Environment page's recipe built on it),
+// named as the machine that built it names it: the longest reference the Overview's heading is asked to hold.
+const info: Info = {
+    name: deskEdition ? DESK_SANDBOX_NAME : `acme-shop`,
+    image: `intentic-sandbox-dev-env-sandbox-5f0c2a91d7e3:9c41e07b2d58`,
+    version: `demo`,
+    latest: `demo`,
+    updateAvailable: false,
+};
 
 export const systemDoors = {
     events,

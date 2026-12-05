@@ -6,21 +6,16 @@ import {
     Button,
     Card,
     CopyButton,
-    InlineRename,
     resourcesSummary,
     SandboxLogo,
     SandboxResourcesDialog,
-    StatusBadge,
     toneHover,
-    toneWash,
     ui,
     vAction,
 } from "@intentic/ui";
 import type { ResourcesForm } from "@intentic/ui";
 import { messageOr } from "@intentic/ui/async";
-import { useCopied } from "@intentic/ui/clipboard";
 import type { SandboxSummary } from "@intentic/api-contract";
-import { SANDBOX_NAME_MAX } from "@intentic/constants";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { fileToSvgDataUrl } from "../../../lib/imageDataUrl";
 import { useSandboxVersion } from "../../../models/sandbox/useSandboxVersion";
@@ -36,10 +31,11 @@ import SandboxPlanCard from "../../settings/hosted-plan/SandboxPlanCard.vue";
 import SandboxBehindCard from "./version/SandboxBehindCard.vue";
 import SandboxManifestCard from "./manifest/SandboxManifestCard.vue";
 import OverviewSettingRow from "./OverviewSettingRow.vue";
-import { EDITABLE_VALUE, FACT_CHIP, FACT_CHIP_QUIET, FIXED_VALUE, splitImageRef, versionLabel } from "./overviewLook";
+import { EDITABLE_VALUE, FIXED_VALUE } from "./overviewLook";
 import SandboxFenceRow from "./SandboxFenceRow.vue";
 import SandboxSleepRow from "./SandboxSleepRow.vue";
 import SandboxGpuRow from "./SandboxGpuRow.vue";
+import NameplateHeading from "./nameplate/NameplateHeading.vue";
 import SandboxModeRow from "./mode/SandboxModeRow.vue";
 import SandboxStorageCard from "./storage/SandboxStorageCard.vue";
 import { diskPressing } from "./storage/diskPressureView";
@@ -68,16 +64,7 @@ const availability = useSandboxAvailability(hasSnapshot);
 const availabilityBadge = computed(() => sandboxAvailabilityVisual(availability.value));
 // The happy path needs no badge: reaching this tab already means the sandbox is up.
 const showAvailabilityBadge = computed(() => availability.value !== `live` && availability.value !== `stale`);
-const { info, installed, latest, updateAvailable } = useSandboxVersion();
-
-// The heading's two fact chips: the image in its parts, and the version as the number alone.
-const imageParts = computed(() => (info.value?.image ? splitImageRef(info.value.image) : undefined));
-const { copied: copiedImage, copy: writeClipboard } = useCopied();
-const copyImage = async (): Promise<void> => {
-    if (info.value?.image) {
-        await writeClipboard(info.value.image);
-    }
-};
+const { info, installed } = useSandboxVersion();
 
 const isOwner = computed(() => sandbox.active.value?.tier === `owner`);
 // The name, the logo and the colour are the owner's and Full access's to change (the platform's `requireFullAccess`).
@@ -272,10 +259,10 @@ const saveStyledLogo = async (image: string): Promise<void> => {
         <!-- Identity: logo and name (owner and Full access edit them), self-reported image/version/URL. -->
         <Card data-setting="overview-name" class="flex flex-col gap-4">
             <!-- WHO IT IS, as one block: the logo, the name and its colour, each the press that changes it. What it runs
-                 (the image, the version) stands at the far end with room, and under the name, on the name's own edge,
-                 without, so nothing is ever stranded under the logo. `sandbox-nameplate` is the hook a look may give the
-                 sandbox's face a material by (sanctum.css). -->
-            <div class="sandbox-nameplate grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5 @2xl:grid-cols-[3rem_minmax(12rem,1fr)_minmax(0,auto)] @2xl:gap-x-6">
+                 (the image, the version) stands at the line's far end while there is room, and under the name, on the
+                 name's own edge, when there is not, so nothing is ever stranded under the logo. `sandbox-nameplate` is
+                 the hook a look may give the sandbox's face a material by (sanctum.css). -->
+            <div class="sandbox-nameplate grid grid-cols-[3rem_minmax(0,1fr)] items-center gap-x-3 @2xl:gap-x-6">
                 <div class="relative size-12">
                     <!-- The logo tile is the control itself for the owner and Full access, in every state; anyone else sees the logo alone. -->
                     <SandboxLogo v-if="!canEditIdentity" :size="48" :image="logo ?? null" :name="sandbox.active.value?.name" class="shrink-0" />
@@ -350,86 +337,28 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                     />
                 </div>
 
-                <!-- Pulled back by the name's own inset, so its first letter and the facts under it on a narrow pane share
-                     one edge. -->
-                <div class="-ml-1 min-w-0">
-                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <!-- The card's heading IS the rename: text at rest, a field in the same box, nothing added beside it.
-                             It stays an <h2> around that, so renaming the sandbox doesn't cost the card its heading. -->
-                        <h2 class="flex min-w-0 text-lg font-semibold @2xl:max-w-md">
-                            <InlineRename
-                                :value="sandbox.active.value?.name"
-                                :write="writeName"
-                                :label="t(`sandbox.sandboxOverview.sandboxName`)"
-                                :action="t(`sandbox.sandboxOverview.renameSandbox`)"
-                                fallback="Sandbox"
-                                :editable="canEditIdentity"
-                                :maxlength="SANDBOX_NAME_MAX"
-                                failure="Couldn't save the sandbox's name."
-                            />
-                        </h2>
-                        <StatusBadge
-                            v-if="showAvailabilityBadge"
-                            class="shrink-0"
-                            :variant="availabilityBadge.variant"
-                            :label="availabilityBadge.label"
-                            dot
-                        />
-                    </div>
-                    <p v-if="subline.text" class="h-4 truncate px-1 text-xs leading-4" :class="subline.tone">{{ subline.text }}</p>
-                </div>
-                <!-- Which image it runs and the version installed in it, as two chips at the heading's far end. The image is
-                     drawn in parts (where it comes from dimmed, its name, its tag in the accent) and copies itself on a
-                     press; the version is the number alone, and turns to the update's tone when a newer one has shipped.
-                     Never cut: a tag is read to its last character, so a long one wraps inside its chip. -->
-                <div
-                    v-if="imageParts || installed"
-                    data-overview="image"
-                    class="col-start-2 flex min-w-0 flex-wrap items-center gap-1.5 @2xl:col-start-3 @2xl:row-start-1 @2xl:justify-end"
-                >
-                    <button
-                        v-if="imageParts"
-                        type="button"
-                        :class="[FACT_CHIP, FACT_CHIP_QUIET]"
-                        class="text-left transition-colors hover:border-line hover:bg-content/8"
-                        v-tooltip.bottom="copiedImage ? t(`ui.action.copied`) : t(`sandbox.sandboxOverview.image`)"
-                        :aria-label="t(`sandbox.sandboxOverview.image`)"
-                        @click="copyImage"
-                    >
-                        <Icon :name="copiedImage ? `check` : `box`" class="shrink-0 text-2xs" :class="copiedImage ? `text-success` : `text-subtle`" aria-hidden="true" />
-                        <span class="min-w-0 [overflow-wrap:anywhere]"
-                            ><span v-if="imageParts.source" class="text-subtle">{{ imageParts.source }}</span
-                            ><span class="text-content">{{ imageParts.name }}</span
-                            ><template v-if="imageParts.ref"
-                                ><span class="text-subtle">{{ imageParts.separator }}</span
-                                ><span class="text-accent">{{ imageParts.ref }}</span></template
-                            ></span
-                        >
-                    </button>
-                    <span
-                        v-if="installed"
-                        :class="[FACT_CHIP, updateAvailable ? [`border-transparent`, toneWash(`warning`)] : FACT_CHIP_QUIET]"
-                        v-tooltip.bottom="updateAvailable ? t(`sandbox.sandboxOverview.available`) : t(`sandbox.sandboxOverview.version`)"
-                    >
-                        <span :class="updateAvailable ? `` : `text-content`" class="[overflow-wrap:anywhere]">{{ versionLabel(installed) }}</span>
-                        <template v-if="updateAvailable && latest">
-                            <Icon name="arrow-right" class="shrink-0 text-2xs" aria-hidden="true" />
-                            <span class="[overflow-wrap:anywhere]">{{ versionLabel(latest) }}</span>
-                        </template>
-                    </span>
-                </div>
+                <!-- The name and what it runs, sharing the column beside the logo (nameplate/NameplateHeading.vue). -->
+                <NameplateHeading
+                    :name="sandbox.active.value?.name"
+                    :editable="canEditIdentity"
+                    :write="writeName"
+                    :badge="showAvailabilityBadge ? availabilityBadge : undefined"
+                    :subline="subline"
+                />
             </div>
 
             <!-- What the sandbox reports about itself, relayed via /info and never stored by the platform. Its one wait, the
                  first read, is the hub section's own (lazySection), which holds this page's last look until /info answers.
                  Two lists, told apart by what a reader does with them: what can be changed, where each value is itself
-                 the press that changes it, and what is only read. Side by side with room, stacked against a narrow pane.
+                 the press that changes it, and what is only read. Side by side from 48rem, where the narrower one still
+                 holds an address on one line; split at 36rem it was 12rem wide and broke the sandbox's URL mid-host
+                 (2026-12-05), so under 48rem the details follow the settings in the same columns.
                  Drawn from the last answer while the sandbox is away too (the pane's frame says how old it is): hidden
                  until it answered again, the whole block left the page while a sandbox woke and came back with it,
                  pushing everything under it down (2026-12-03). -->
             <div
                 v-if="info?.image || installed || agentUrl"
-                class="grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4 @xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
+                class="grid gap-x-6 gap-y-5 border-t border-line-subtle pt-4 @3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
             >
                 <section class="flex min-w-0 flex-col gap-2">
                     <h3 class="text-xs font-medium text-content">{{ t(`shared.settings`) }}</h3>
@@ -468,13 +397,14 @@ const saveStyledLogo = async (image: string): Promise<void> => {
                     </dl>
                 </section>
 
-                <section class="flex min-w-0 flex-col gap-2 @xl:border-l @xl:border-line-subtle @xl:pl-6">
+                <section class="flex min-w-0 flex-col gap-2 @3xl:border-l @3xl:border-line-subtle @3xl:pl-6">
                     <h3 class="text-xs font-medium text-content">{{ t(`sandbox.sandboxOverview.details`) }}</h3>
                     <dl data-overview="details" class="flex flex-col divide-y divide-line-subtle">
                         <!-- The rail's corner mark, in words. The glyph up there is a glance; this is the page a reader
                              opens to find out what it meant, so it spells the machine out and the tooltip carries the
-                             name that refines it (a region, a host), where there is one. -->
-                        <OverviewSettingRow v-if="placement" data-overview="placement" stacked :label="t(`sandbox.sandboxOverview.runsOn`)">
+                             name that refines it (a region, a host), where there is one. A machine's name is short, so it
+                             sits beside its label like the settings above it, and over it only in the narrow column. -->
+                        <OverviewSettingRow v-if="placement" data-overview="placement" :label="t(`sandbox.sandboxOverview.runsOn`)">
                             <span
                                 :class="FIXED_VALUE"
                                 class="!flex-row items-baseline gap-1.5 [overflow-wrap:anywhere]"

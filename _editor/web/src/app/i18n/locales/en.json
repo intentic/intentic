@@ -9639,6 +9639,7 @@
             "addLogo": "Add a logo",
             "available": "Update available",
             "image": "Image",
+            "imageCopy": "Click to copy",
             "version": "Version",
             "busyLiveActionsResume": "The sandbox is busy, live actions resume automatically.",
             "change": "Change…",
