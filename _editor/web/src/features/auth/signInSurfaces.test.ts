@@ -2,7 +2,7 @@
 // desktop webview), where Google's button renders and accepts clicks but does nothing. The rule lives in
 // useGoogleIdentity; add a new surface to `SURFACES` below to hold it to the same rule.
 import "@intentic/testing/dom";
-import { type App, createApp, h, nextTick, ref } from "vue";
+import { type App, type Component, createApp, h, nextTick, ref } from "vue";
 import { IconStub } from "@intentic/ui/testing";
 import * as actualVueRouter from "vue-router";
 import * as actualDesktop from "../../app/environments/desktop";
@@ -65,6 +65,8 @@ jest.mock(`../../lib/useApi`, () => ({ apiClient: { desktop: { handoff: jest.fn(
 const { default: Login } = await import("./Login.vue");
 const { default: DesktopAuth } = await import("./DesktopAuth.vue");
 const { default: SignInWall } = await import("../sandbox/gates/SignInWall.vue");
+const { default: SignInDialog } = await import("./SignInDialog.vue");
+const { askSignIn, dismissSignIn } = await import("./signInDialog");
 
 // Membership rule: any surface that can put a sign-in in front of someone, not just ones that import Google (which
 // would miss the gate).
@@ -75,7 +77,7 @@ const SURFACES = [
 ] as const;
 
 let app: App | undefined;
-const mount = async (component: (typeof SURFACES)[number][`component`]): Promise<HTMLElement> => {
+const mount = async (component: Component): Promise<HTMLElement> => {
     const el = document.createElement(`div`);
     document.body.append(el);
     app = createApp({ render: () => h(component) });
@@ -128,6 +130,50 @@ describe(`in the desktop app's own window`, () => {
             expect(signInThroughBrowser, `${name} never reached the browser hand-off`).toHaveBeenCalledTimes(1);
         });
     }
+});
+
+// Intentic OS's screen: the app is the whole screen and the machine has no browser, so there is no hand-off to make and
+// Google cannot be finished at all (client/auth/waysIn.ts). The hand-off page is not held to it: it runs in a browser, and
+// on that screen in the app's link card, where the app says nothing about the screen.
+describe(`on Intentic OS's screen`, () => {
+    beforeEach(() => {
+        desktopVersion.mockReturnValue(`1.2.3`);
+        window.__INTENTIC_DESKTOP__ = { version: `1.2.3`, installId: `i`, update: null, osShell: true };
+    });
+    afterEach(() => {
+        delete window.__INTENTIC_DESKTOP__;
+    });
+
+    for (const { name, component } of SURFACES.filter((surface) => surface.component !== DesktopAuth)) {
+        it(`${name} never hands sign-in to a browser, and says why Google is not there`, async () => {
+            const el = await mount(component);
+            for (const control of pressable(el)) {
+                control.click();
+            }
+            await nextTick();
+
+            expect(signInThroughBrowser, `${name} reached for a browser this screen does not have`).not.toHaveBeenCalled();
+            expect(el.textContent).not.toContain(`Continue with Google`);
+            expect(el.textContent).not.toContain(`in your browser`);
+            expect(el.textContent).toContain(`Google sign-in needs a web browser`);
+        });
+    }
+
+    // The workspace face's own sign-in, over the view (SignInDialog.vue): the emailed code alone, even from a platform
+    // that says it offers Google only (an unanswered ask, as here, reads as that).
+    it(`the desktop app's sign-in dialog offers the emailed code alone`, async () => {
+        askSignIn(`/`, `asked`);
+        await mount(SignInDialog);
+        await new Promise((resolve) => setTimeout(resolve));
+        await nextTick();
+
+        const text = document.body.textContent ?? ``;
+        expect(text).not.toContain(`Continue with Google`);
+        expect(text).not.toContain(`Finish in your browser`);
+        expect(text).toContain(`Google sign-in needs a web browser`);
+        expect(document.body.querySelector(`input[type="email"]`)).not.toBeNull();
+        dismissSignIn();
+    });
 });
 
 describe(`in an ordinary browser`, () => {

@@ -835,5 +835,42 @@
             "installHintLinux": "Dein System fragt nach einem Administratorpasswort.",
             "start": "Passwörter starten"
         }
+    },
+    "picker": {
+        "title": {
+            "folder": "Ordner auswählen",
+            "file": "Datei auswählen"
+        },
+        "place": {
+            "home": "Persönlicher Ordner",
+            "computer": "Dateisystem"
+        },
+        "places": "Orte",
+        "up": "Übergeordneter Ordner",
+        "path": "Ordnerpfad",
+        "hiddenFiles": "Versteckte Dateien",
+        "count": "{count} Element | {count} Elemente",
+        "hiddenCount": "{count} versteckt | {count} versteckt",
+        "truncated": "Nur die ersten {count} werden angezeigt.",
+        "empty": "Dieser Ordner ist leer.",
+        "choose": "„{name}“ auswählen",
+        "open": "Öffnen",
+        "loading": "Wird gelesen…",
+        "brokenLink": "Diese Verknüpfung führt ins Leere.",
+        "refusal": {
+            "missing": "„{name}“ gibt es nicht.",
+            "denied": "Sie haben keine Berechtigung, „{name}“ zu öffnen.",
+            "notFolder": "„{name}“ ist eine Datei, kein Ordner.",
+            "notFile": "„{name}“ ist ein Ordner, keine Datei.",
+            "loop": "„{name}“ ist eine Verknüpfung, die auf sich selbst zurückführt.",
+            "unreadable": "„{name}“ konnte nicht gelesen werden."
+        }
+    },
+    "link": {
+        "label": "Link",
+        "back": "Zurück",
+        "loading": "Wird geladen…",
+        "secure": "Sichere Verbindung",
+        "notSecure": "Nicht sicher: Diese Seite ist nicht verschlüsselt"
     }
 }

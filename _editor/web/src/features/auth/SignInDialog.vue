@@ -10,6 +10,7 @@ import { useBrowserHandoff } from "./browserHandoff";
 import EmailCodeSignIn from "./EmailCodeSignIn.vue";
 import { dismissSignIn, signedIn, signInAsk } from "./signInDialog";
 import { GOOGLE_ONLY, readSignInOptions } from "./signInOptions";
+import { onOsScreen, waysInHere } from "../../client/auth/waysIn";
 
 const t = useT();
 
@@ -22,9 +23,11 @@ const lapsed = computed(() => ask.value?.reason === `lapsed`);
 // A lapse says itself in the eyebrow and the headline, and a sign-in the reader asked for needs no sentence at all.
 const lede = computed(() => (ask.value?.reason === `needed` ? t(`auth.signInDialog.ledeNeeded`) : undefined));
 
-// Which ways in the platform offers, asked the first time the dialog comes up: Google alone until it says.
+// Which ways in the platform offers, asked the first time the dialog comes up: Google alone until it says. On Intentic OS's
+// screen, which has no browser to finish Google in, the emailed code alone, whatever the platform says (client/auth/waysIn.ts).
 const options = ref<SignInOptions>(GOOGLE_ONLY);
 let optionsRead = false;
+const ways = computed(() => waysInHere(options.value, onOsScreen()));
 
 // Google cannot run in the app's webview, so its sign-in goes to the default browser and comes back by itself; until it
 // does, the dialog says where it went, and can open it again (browserHandoff.ts).
@@ -146,7 +149,7 @@ watch(
                             <Notice v-if="notice" :of="notice" class="mb-4 rounded-none text-left" />
                         </div>
 
-                        <template v-if="options.google">
+                        <template v-if="ways.google">
                             <!-- After the press: the sign-in is in the browser now, and the button's place says so until it
                                  returns. A picture first (this window, handing over to the browser, Google there), then one
                                  line, then the one thing to do: open the tab again. Words on the plate, not a panel inside it. -->
@@ -165,7 +168,7 @@ watch(
                                     <span>{{ t(`auth.words.openBrowserAgain`) }}</span>
                                 </button>
                                 <!-- A wait that has run long may never end by itself: the emailed code below is the way on. -->
-                                <p v-if="waitingLong && options.email" class="handoff-long" data-testid="sign-in-waiting-long">
+                                <p v-if="waitingLong && ways.email" class="handoff-long" data-testid="sign-in-waiting-long">
                                     <Icon name="arrow-down" />
                                     <span>{{ t(`auth.signInDialog.waitingLong`) }}</span>
                                 </p>
@@ -175,12 +178,15 @@ watch(
                             </Button>
                         </template>
 
+                        <!-- Intentic OS's screen, where Google cannot be finished: one line saying why it is not here. -->
+                        <p v-if="ways.googleWithheld" class="withheld" data-testid="sign-in-google-withheld">{{ t(`auth.words.emailCodeHere`) }}</p>
+
                         <!-- The second way in: a code mailed to any address, typed here, so it stays while Google waits in the browser. -->
-                        <template v-if="options.email">
-                            <p v-if="options.google" class="or" aria-hidden="true">
+                        <template v-if="ways.email">
+                            <p v-if="ways.google" class="or" aria-hidden="true">
                                 <span>{{ t(`auth.login.or`) }}</span>
                             </p>
-                            <EmailCodeSignIn surface="dialog" in-app brief :google-offered="options.google" :return-to="ask?.returnTo" @signed-in="arrive" />
+                            <EmailCodeSignIn surface="dialog" in-app brief :google-offered="ways.google" :return-to="ask?.returnTo" @signed-in="arrive" />
                         </template>
 
                         <!-- The agreement a press makes, in one line of small print: what the account keeps is on /login and in
@@ -356,6 +362,15 @@ watch(
     top: 0.85rem;
     right: 0.85rem;
     z-index: 1;
+}
+
+/* Why Google is not among the ways in on Intentic OS's screen: small print over the email form. */
+.withheld {
+    margin-bottom: 0.9rem;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--ink-muted);
+    text-wrap: balance;
 }
 
 /* A hairline either side of the word, as on /login: the two ways in are peers, not a list. */

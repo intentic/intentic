@@ -55,30 +55,45 @@ pub fn status_hello(app: &tauri::AppHandle) {
     status::push(app);
 }
 
-/// Open `url` in the machine's browser, every door out of the app (a sign-in, a link) through here. On Intentic OS's
-/// screen the screen goes to the browser's Space with it: the session puts the browser's windows there without showing
-/// them (spaces.rs `show_web`). Anywhere else the machine's own browser comes forward by itself.
-pub fn open_in_browser(
-    app: &tauri::AppHandle,
-    url: &str,
-) -> Result<(), tauri_plugin_opener::Error> {
-    use tauri_plugin_opener::OpenerExt;
-    app.opener().open_url(url, None::<&str>)?;
-    #[cfg(target_os = "linux")]
-    if crate::os::kiosk() {
-        spaces::show_web();
+/// Open `url`, every door out of the app (a sign-in, a link) through here. Anywhere but Intentic OS's screen it goes to
+/// the machine's own opener, as it always has. On that screen there is no browser (the desktop edition carries none), so
+/// a web page opens on the app's own link card over the app (windows/link_card.rs), and anything that is not a web page
+/// (a mail draft, a call) is refused with a line in the log: there is nothing there to hand it to.
+pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+    use crate::windows::link_card::{self, Door};
+    match link_card::door(url, link_card::here()) {
+        Door::Opener => {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener()
+                .open_url(url, None::<&str>)
+                .map_err(|error| error.to_string())
+        }
+        Door::Card(page) => {
+            let handle = app.clone();
+            app.run_on_main_thread(move || link_card::show(&handle, page))
+                .map_err(|error| error.to_string())
+        }
+        Door::Refused => {
+            eprintln!(
+                "intentic: refused to open {url}: Intentic OS's screen opens only web pages, on the app's link card"
+            );
+            Err(format!(
+                "{url} is not a web page, and this screen has nothing else to open it with"
+            ))
+        }
     }
-    Ok(())
 }
 
-/// What the browser was opened for has come back (the sign-in): on Intentic OS's screen, back from the browser's Space
-/// to the app, which takes it in where it stands. Nothing anywhere else, where the browser is a window like any other.
-pub fn browser_done(app: &tauri::AppHandle) {
+/// The link card is up already and a link asks for it again (windows/link_card.rs): on Intentic OS's screen it comes to
+/// the Space on screen rather than taking the screen to the Space it was left on. Whether sway was asked; nothing
+/// anywhere else, where the card is brought forward as any window is.
+pub fn card_here(title: &'static str) -> bool {
     #[cfg(target_os = "linux")]
     if crate::os::kiosk() {
-        spaces::leave_web(app, false);
+        return spaces::bring_here(title);
     }
-    let _ = app;
+    let _ = title;
+    false
 }
 
 /// The editor's path to `at` in the sandbox `id`: its home, its agents, or one of its apps at one of its views (the
@@ -125,9 +140,7 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
                 );
             }
         }
-        // The web's Space is the kiosk session's: anywhere else the reader has a browser of their own.
-        ShellTarget::Web => {}
-        // So is the desktop: anywhere else the operating system around the app has its own, and the workspace comes
+        // The desktop is the kiosk session's: anywhere else the operating system around the app has its own, and the workspace comes
         // forward as it stands.
         ShellTarget::Desktop => crate::windows::show_workspace_at(
             app,

@@ -30,8 +30,11 @@ jest.mock(`../../../client/sandbox/useSandbox`, () => ({ useSandbox: () => ({ ac
 
 const signInThroughBrowser = jest.fn<(options?: { pickAccount?: boolean }) => void>();
 const desktopVersion = jest.fn<() => string | undefined>();
+// The app's own word on the window: Intentic OS's screen (`osShell`) only where a test says so.
+const osShell = jest.fn<() => boolean>();
 jest.mock(`../../../app/environments/desktop`, () => ({
     DESKTOP_SIGN_IN_LINK: `intentic://signin`,
+    desktopApp: () => (desktopVersion() === undefined ? undefined : { version: desktopVersion(), osShell: osShell() }),
     desktopVersion: () => desktopVersion(),
     openDesktopLink: jest.fn(),
     signInThroughBrowser: (options?: { pickAccount?: boolean }) => signInThroughBrowser(options),
@@ -68,6 +71,7 @@ beforeEach(() => {
     getIdToken.mockReset().mockResolvedValue(`fresh-id-token`);
     signInThroughBrowser.mockReset();
     desktopVersion.mockReset();
+    osShell.mockReset().mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -106,6 +110,21 @@ it(`hands the app's own window straight to the browser, asking for the chooser t
     // No Google mint in this window: it cannot ask, and the gate it used to raise was a second dialog on one road.
     expect(getIdToken).not.toHaveBeenCalled();
     expect(signInThroughBrowser).toHaveBeenCalledWith({ pickAccount: true });
+});
+
+// Intentic OS's screen has no browser to put Google's chooser in: asking again is the way on there, never Google.
+it(`offers no Google account switch on Intentic OS's screen, and asks again instead`, async () => {
+    desktopVersion.mockReturnValue(`1.2.3`);
+    osShell.mockReturnValue(true);
+    const el = await mount();
+
+    expect(el.textContent).not.toContain(`Switch Google account`);
+    await press(el);
+
+    expect(signInThroughBrowser).not.toHaveBeenCalled();
+    expect(getIdToken).not.toHaveBeenCalled();
+    expect(retryEmailSignIn).toHaveBeenCalledTimes(1);
+    expect(getSessionToken).toHaveBeenCalledTimes(1);
 });
 
 // Two Google accounts: the one the daemon saw and the account's own, both named, in one sentence of the catalog's.

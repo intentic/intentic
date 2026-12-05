@@ -160,7 +160,7 @@ flowchart LR
   workspace has listed any, the add tile stands where the cluster would; the account menu shows the named account at once
   and then what the platform answers (below). It opens on the folder it was last
   pointed at (`home-folder.json`), or on `~/intentic/local`, which its first opening creates: nothing is asked before
-  the first screen. A folder picked in the system's dialog from an empty folder's page, or one of the folders that page
+  the first screen. A folder picked in the picker (the system's dialog, the app's own on Intentic OS) from an empty folder's page, or one of the folders that page
   offers (below), takes the window's place
   (`local_pick`, then `point`: a grant of its own, and the new face handed to the page as `intentic:repoint`). The page
   moves to the folder in place, with no reload (the web's `local/folderSwitch.ts`): to the editor a folder is one
@@ -201,7 +201,7 @@ flowchart LR
   hands out the sockets; This computer’s Sandbox windows card (`device/intenticOs/screen/SandboxWindowsCard.vue`,
   `shell/screen.rs`) is where the owner lets each sandbox draw, and every one is off until they do. Roster handovers also emit `desktop://roster` to the windows and rename occupied
   Spaces. Super+Space uses `/chat?sandbox=<id>&shellChat=<nonce>` to reveal an empty draft and focus its message box;
-  the query is consumed once and sends no message. External `intentic://shell?open=desktop`, `?open=device[&card=system|network|sound]`, `?open=web` and
+  the query is consumed once and sends no message. External `intentic://shell?open=desktop`, `?open=device[&card=system|network|sound]` and
   `?open=sandbox&id=<id>[&at=agents | &app=<extension>[&view=<key>]]` links only navigate, and a sandbox must still
   belong to the stored roster. This computer's own window, which draws the system bar too, is heard on them; a folder's
   window is not. A `card` opens This device at that card (`/device?card=sound`, `src/device/intenticOs/cardInView.ts`),
@@ -605,7 +605,7 @@ flowchart LR
   link it carries is heard only as `window` or `local`. No sandbox, account or Docker is needed to open anything. What
   fails to open is said in a native dialog in the user's words (the folder menu shows the same sentence under the row),
   and the original error goes to stderr. The folder menu is the folder's name at the head of its explorer
-  (`LocalFolderMenu.vue` in [web](../web)): "Open a folder…" by the system's dialog, then the folders opened lately,
+  (`LocalFolderMenu.vue` in [web](../web)): "Open a folder…" by the picker (`picker.rs`), then the folders opened lately,
   newest first, and never a document. A folder takes the window's place (`local_point`, `local_pick`), asked about first
   when that would discard unsaved edits; Ctrl+click (Cmd+click on macOS) gives it a window of its own. The explorer's "Show in file
   manager" opens the window's folder itself, and selects an entry picked in the tree in the folder that holds it
@@ -813,7 +813,7 @@ flowchart LR
   `/setup?project=<name>&machine=mine` can still hand a project's setup back as `intentic://setup?…&project=<name>`, for
   the folder this app parked. A hosted sandbox's project, asked for by name, is enrolled with
   `intentic://sync?…&project=<name>&sandbox=<id>`, whose sync script runs here on the parked folder (a folder is asked for
-  in a system dialog when none is parked). Either way the folder is the window's own or the one this app parked (never a
+  in the picker when none is parked). Either way the folder is the window's own or the one this app parked (never a
   path on a link or a command). A project whose sandbox the account no longer lists is a folder with none: its button
   asks again, and asking first has the machine agent let go of the dead one's sync of the folder (`intentic-machine sync
   uninstall --sandbox <id>`), since the agent keeps one sync per folder. The window's project verbs (`changes`,
@@ -966,6 +966,47 @@ flowchart LR
   each window hands the app its words as it starts and when the language changes (`os_drive_words`), and the app says
   them in English until one has. A copy runs one at a time, transcribed and stoppable like every run of the app's
   (`os-drive-import`), each progress line and its end told to every window (`desktop://os-drive-import`).
+- **The app's own file picker on Intentic OS** ([src-tauri/src/picker.rs](src-tauri/src/picker.rs), 2026-12-05). Every
+  folder or file the app asks the reader for goes through `picker::pick`: Open folder and Open file (the tray, a
+  window's `local?do=open-folder|open-file`, the folder menu's `local_pick`), the first task's folder
+  (`first_task_pick_folder`), a hosted sandbox's folder with nothing parked (`project.rs` `sync_project`) and Devices'
+  sync folder (`pick_path`, which replaced plugin-dialog's `open` in `src/device/sync.ts`). On Intentic OS, or with
+  `INTENTIC_KIOSK=1`, the app draws the picker itself: a card of its own bundle (`index.html` handed
+  `window.__INTENTIC_PICK__`, `src/picker/FilePicker.vue`) in a window of its own, built as the quit card is (frameless,
+  off the taskbar, transparent around a card that draws its own shadow) and owned by the window that asked, so sway
+  floats it over the app (`windows/picker_card.rs`). Home, each mounted removable drive (`os_settings::mounted_drives`,
+  from the drives watcher) and the file system down the side; Up, the path to type over (`~` and relative paths too),
+  and hidden files on and off over the list; the folder's entries, folders first and named as a person sorts them, with
+  a file's size and when each changed; Cancel and the one answer under it ("Choose “shop”", or Open for a file). A
+  folder pick takes the folder selected, else the one shown, and shows its files dimmed so the folder is recognised by
+  what it holds. Keys as in a file manager: arrows, Home, End, Page Up and Down, Enter into a folder (or a file chosen),
+  Ctrl+Enter for the answer, Backspace or Alt+Up to go up, Ctrl+L, `/` or `~` to the path, Ctrl+H for hidden files, a
+  letter to jump to a name, Escape to cancel. The card reads one folder at a time (`picker_list`, `picker_places`) and
+  answers with `picker_answer`, the three granted to that window alone (`capabilities/picker.json`); a listing hides dot
+  files unless asked, follows a symbolic link to say what it points to, marks one that leads nowhere (missing or a loop)
+  instead of failing on it, and a folder that cannot be read (denied, missing, a loop) comes back as a refusal the card
+  words above the list. An answer of the wrong kind is refused there too, so each caller still gets the path type it
+  got before. One card at a time: a second pick while one is up brings that one forward and answers nothing; a card that
+  cannot be built falls back to the system's dialog. Everywhere else (Windows, macOS, other Linux desktops) it is the
+  system's dialog exactly as before; `INTENTIC_PICKER=app` draws the card on another Linux desktop and
+  `INTENTIC_PICKER=system` keeps GTK's on Intentic OS. _(Until 2026-12-05) Intentic OS showed GTK3's stock "Select
+  Folder" dialog (Recent, Home, Other Locations), the only window on that screen not in the app's look._
+- **Links out of the app on Intentic OS's screen** ([src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs),
+  2026-12-05). The desktop edition carries no browser, so in kiosk mode every door out of the app (`shell::open_link`:
+  a sign-in, a link from the workspace, a local window or a framed preview, `open_url`) opens a web page on the app's
+  own link card instead of handing it to the system's opener. A card window over the app, owned by the frame so sway
+  floats it centred over it, off the taskbar, as the file picker's is; two webviews in it, one above the other: a strip
+  of the app's own bundle (`index.html` handed `window.__INTENTIC_LINK__`, `src/link/LinkCard.vue`) with Back, the
+  page's title and address (a lock, or an open one for plain http) and Close, and under it the page, an ordinary remote
+  page. Only the strip is granted anything (`link_card_act`, Back and Close, `capabilities/link-card.json`, named by
+  webview so the page under it is not), and no capability names a remote origin, so the page cannot reach the app. The
+  page goes to http and https pages and builds its own frames; a popup or `target=_blank` loads in the card itself; a
+  download is refused, as is every permission it asks (camera, microphone, location, notifications); an `intentic://`
+  link it follows reaches the app as one from a browser would (`Source::External`); anything else is refused. A mail
+  or phone link has nothing to open it there and is refused with a line in the log. One card at a time: a second link
+  opens in the card that is up, which sway brings to the Space on screen. A sign-in finished on it closes it. Outside
+  kiosk mode nothing changes: the system's opener, as before. _(Until 2026-12-05) the image carried a browser, and
+  links went to it._
 - **Deletes go to the Recycle Bin.** A delete in a local window reaches the sidecar, which asks the app (`ask`,
   `verb: trash`); the app moves the entry to the OS's Recycle Bin or Trash (the `trash` crate) when it lies strictly
   inside the folder of an open folder window, and answers.
@@ -1002,7 +1043,7 @@ With…"'s other apps (and KDE's application list) and becomes a default only wh
 | `setup?code=…[&sandbox=…][&name=…][&syncDir=…][&stay=1]` | anywhere; outside asks first | The main window runs that sandbox's setup here, out of sight (built hidden when it is not up yet): the run is `sandbox-setup:<id>` on both faces' rails, answered there (`windows/links.rs` `park_setup`). `cfToken`, `platform` and `project` count only from the app. `stay=1` is read and changes nothing since 2026-10-26: every setup stays out of sight. A run parked behind this PC's own setup tells the page `consent` while that setup waits on the reader's press, and `pcSetup` only while it runs by itself (`pcSetup/pcGate.ts` `parkedWaitingFor`). |
 | `signin[?switch=1]` | anywhere | Opens platform sign-in in the default browser; `switch` asks for the account chooser. |
 | `auth?handoff=…&state=…[&profile=…]` | anywhere | Completes a sign-in this app started: the workspace's page is told `/desktop-auth/complete` where it stands, in place when it is up, built out of sight when it is not, and nothing is put in front of the reader (`windows.rs` `tell_workspace`). A sign-in pressed in a local window carries `back=agent` on that path, and the page sends `launcher?to=agent` once it is redeemed. While it waits in the browser it is `sign-in:app` on both faces' rails. |
-| `sync?url=…&pair=…[&name=…][&takeover=1][&mirror=1]` | app windows | Enrolls this device in desktop sync: the folder is picked in a system dialog over the window the reader pressed in, and the run is `sync:enrollment` on both faces' rails. |
+| `sync?url=…&pair=…[&name=…][&takeover=1][&mirror=1]` | app windows | Enrolls this device in desktop sync: the folder is picked in the picker (`picker.rs`) over the window the reader pressed in, and the run is `sync:enrollment` on both faces' rails. |
 | `sync?url=…&pair=…&project=<name>[&sandbox=<id>]` | app windows | A hosted sandbox's project: syncs the parked folder with `/work/<name>` and remembers it with that sandbox. |
 | `recreate?slug=…[&hash=…][&rollback=1]` | app windows | Moves the sandbox to the `:stable` base, a pinned overlay, or its previous image, run by the main window out of sight as `recreate:<slug>`. |
 | `fix?slug=…[&code=…]` | app windows | Runs `ic sandbox fix` for that sandbox here, out of sight, as `fix:<slug>` (a check `ic` can close on a yes is one of its needs); `code` is the recovery panel's fix code, which `ic` claims so the panel follows the run. A slug or code that is not a plain token drops the link. |
@@ -1018,7 +1059,7 @@ With…"'s other apps (and KDE's application list) and becomes a default only wh
 | `notice?do=open&token=…` | anywhere | A press on one of the app's notifications, as Windows delivers it through the OS: the workspace at that notification's route. A token this run did not issue, letters and digits only, opens the workspace as it is. |
 | `roster?list=<JSON>[&account=<JSON>]` | app windows | The account's sandboxes as the workspace's switcher lists them (`id`, `name`, `place`, `shared`, and an optional `image`: the logo as a `data:image/…` thumbnail of at most 64 KB, dropped alone when it is not one) and who is signed in (`email`, `name`, `image`), kept in `roster.json` for the rail's foot and the app's own reads (a local window's switcher asks the platform itself, through `account_relay`); `[]` and no account after a sign-out, while `[]` for the account already named keeps the rows held. One value out of shape drops the link: an id that is not a plain token, a name empty, over 200 characters or holding a control character, a place that is not a lowercase word, an account without an address, an avatar that is not an `https` address. |
 | `window?do=…` | app and local windows | The editor's own title bar: `ready`, `minimize`, `maximize`, `close[&confirmed=1]`, `dirty&value=0\|1`, `drag`, `raise`, `fit`, `mode`, and `fullscreen&value=0\|1`: the page entering or leaving HTML full screen (a slideshow, a video), which the window follows because neither WebView2 nor wry does by itself. |
-| `local?do=…` | local windows only | `open-folder` and `open-file` in the system dialog, `reveal[&path=…]` an entry of the window's own folder, `sandbox` (the folder's sandbox opened, or the window asked to put up its dialog), `ask&path=…`, and the project's `changes`, `bring-back[&paths=<JSON array>]`, `restore&point=…`, `direction&value=to-sandbox\|both`. |
+| `local?do=…` | local windows only | `open-folder` and `open-file` in the picker (`picker.rs`), `reveal[&path=…]` an entry of the window's own folder, `sandbox` (the folder's sandbox opened, or the window asked to put up its dialog), `ask&path=…`, and the project's `changes`, `bring-back[&paths=<JSON array>]`, `restore&point=…`, `direction&value=to-sandbox\|both`. |
 
 A local window is heard on those two links and nothing else: never a setup, a sync, a recreate, a fix or a sign-in,
 since it draws documents nobody vouched for (`Source::Files` in `setup_link.rs`). Every value a local verb carries is
@@ -1174,6 +1215,8 @@ reloaded onto their new address and token.
 - [src-tauri/src/engine_keeper.rs](src-tauri/src/engine_keeper.rs) — Intentic's engine started again when it stops while this app runs.
 - [src-tauri/src/os.rs](src-tauri/src/os.rs) and [src/device/intenticOs/SystemCard.vue](src/device/intenticOs/SystemCard.vue) — Intentic OS: the system as `ic os` reports it, the changes Devices makes to it, and kiosk mode.
 - [src-tauri/src/os_settings.rs](src-tauri/src/os_settings.rs) and [src/device/intenticOs/ThisComputer.vue](src/device/intenticOs/ThisComputer.vue) — Intentic OS: this computer's network, sound, screens, keyboard and drives as `ic os` reports them, the changes the This computer cards make, and the thread that watches the drives.
+- [src-tauri/src/picker.rs](src-tauri/src/picker.rs) and [src/picker/FilePicker.vue](src/picker/FilePicker.vue) — every folder or file the app asks for: the app's own picker on Intentic OS (its card's window in `windows/picker_card.rs`), the system's dialog elsewhere.
+- [src-tauri/src/windows/link_card.rs](src-tauri/src/windows/link_card.rs) and [src/link/LinkCard.vue](src/link/LinkCard.vue) — a web page a link out of the app opened on Intentic OS's screen, which has no browser: the app's own card, its strip over the page.
 
 ## Building
 
@@ -1227,7 +1270,9 @@ The local face runs in a plain browser too, on the dev server alone: open
 granted that token. With no app behind the page, its commands are answered by a stand-in (`local/devDesktop.ts`,
 Tauri's own IPC mock), for a machine picked by `?machine=fresh|host|setup`: a first launch, one hosting two sandboxes,
 or one mid-setup; and this PC's own setup by `?pc=` (`ready`, `needsSetup`, `settingUp`, `restart`, `cantRun` and the
-rest the stand-in lists), so every phase of Devices' card for it can be looked at in a browser.
+rest the stand-in lists), so every phase of Devices' card for it can be looked at in a browser. Every pick (the folder
+menu's Open a folder…, the first task's folder, the sync folder) opens Intentic OS's own picker over the page, on a
+small made-up Linux disk (`local/devPicker.ts`); `?picker=system` answers at once instead, as the stand-in always did.
 
 ## First launch on Windows (2026-10-09)
 

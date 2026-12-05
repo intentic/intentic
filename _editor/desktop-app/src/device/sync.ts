@@ -1,15 +1,15 @@
 import { t } from "@intentic/ui/i18n";
-import { confirm, open } from "@tauri-apps/plugin-dialog";
+import { confirm } from "@tauri-apps/plugin-dialog";
 import { computed, ref } from "vue";
 import { track } from "../analytics";
-import { folderEntries, syncRun, takePendingSync, type SyncArgs } from "../desktop";
+import { folderEntries, pickPath, syncRun, takePendingSync, type SyncArgs } from "../desktop";
 import { answering, clearProcess, processOf, reportProcess } from "../processes";
 import { linesOf, running, runOutcome, start } from "./runs";
 
-// DESKTOP SYNC, ENABLED FROM A SYSTEM DIALOG: the workspace's Desktop sync card hands its enrollment over
+// DESKTOP SYNC, ENABLED FROM A FOLDER PICKED HERE: the workspace's Desktop sync card hands its enrollment over
 // (`intentic://sync`), since a webview can't pick a folder itself, and this runs the same sync.sh or sync.ps1 the card's
 // one-liner does. The card polls, and flips to "Enabled" once this finishes. The run is a process on both faces' rails
-// (`sync:enrollment`); the reader stays where they pressed, the system's folder dialog over it. _(2026-10-26) Its start, its
+// (`sync:enrollment`); the reader stays where they pressed, the picker over it (src-tauri/src/picker.rs). _(2026-10-26) Its start, its
 // end and a cancelled dialog each brought a face forward._
 
 /** An enrollment on This device: what it was handed, the folder picked, and what stopped it, if anything did. */
@@ -64,10 +64,11 @@ const heldIn = async (folder: string): Promise<string> => {
     }
 };
 
-// The folder, from the system's dialog; nothing for a cancelled one or an answer that names no single folder.
+// The folder, from the picker (the app's own on Intentic OS, the system's dialog elsewhere: src-tauri/src/picker.rs);
+// nothing for a cancelled one.
 const pickFolder = async (what: string): Promise<string | undefined> => {
-    const picked = await open({ directory: true, multiple: false, title: t(`desktop.app.chooseFolderToKeep`, { what }) });
-    return picked === null || Array.isArray(picked) || picked === `` ? undefined : picked;
+    const picked = await pickPath(true, t(`desktop.app.chooseFolderToKeep`, { what }));
+    return picked === null || picked === `` ? undefined : picked;
 };
 
 /** The enrollment the app parked for this window, taken (its pairing token is single-use), asked about, then run. */

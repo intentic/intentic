@@ -1324,7 +1324,9 @@
             "googleDidntComeBack": "¿Sigues esperando a Google? Si su ventana se quedó bloqueada o se cerró, continúa en la página de Google: funciona aunque se bloqueen las ventanas emergentes.",
             "googleAnswerRefused": "Google respondió, pero con un inicio de sesión que este equipo da por caducado: puede que su reloj esté mal. Continúa en la página de Google.",
             "continueGoogleInBrowser": "Continuar con Google en tu navegador",
-            "continueGoogle": "Continuar con Google"
+            "continueGoogle": "Continuar con Google",
+            "emailCodeHere": "El inicio de sesión con Google necesita un navegador web, y este ordenador no tiene ninguno. Inicia sesión con un código que te enviamos por correo.",
+            "googleNeedsBrowser": "El inicio de sesión con Google necesita un navegador web, y este ordenador no tiene ninguno."
         },
         "emailCode": {
             "rateLimited": "Se han pedido demasiados códigos a la vez. Espera un minuto y vuelve a intentarlo.",
@@ -10037,7 +10039,8 @@
             "continue": "Continuar",
             "passkey": "Passkey",
             "email": "Correo",
-            "continueWithEmail": "Continuar con correo"
+            "continueWithEmail": "Continuar con correo",
+            "screenCantUsePasskeys": "Este ordenador no puede usar passkeys, así que este sandbox no se puede abrir en él."
         },
         "skillForm": {
             "addSkill": "Añadir la skill",

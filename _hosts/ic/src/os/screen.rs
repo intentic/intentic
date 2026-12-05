@@ -678,7 +678,7 @@ mod tests {
             ),
             vec!["[con_id=42] kill"]
         );
-        // Not a sandbox's window (the app, Chromium): never touched, even fullscreen.
+        // Not a sandbox's window (the app, its link card): never touched, even fullscreen.
         for other in [
             json!({"sandbox_engine": null}),
             json!({"sandbox_engine": "org.flatpak"}),

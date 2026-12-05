@@ -26,9 +26,11 @@ flowchart TB
 ## What it is
 
 On a PC, a sandbox sits on Windows, WSL's VM and Intentic's engine distro ([`_hosts/ic/engine`](../../_hosts/ic/engine)).
-Intentic OS removes everything under the engine: the machine boots a bootc image of Fedora
+Intentic OS removes everything under the engine: the machine boots a bootc image built from Fedora's packages
 ([`_hosts/os-image`](../../_hosts/os-image)) whose `/usr` is the image, read-only, with `/etc` and `/var` kept across
-updates. Docker is a plain systemd unit, `ic` is in `/usr/bin`, and the machine agent runs as the `intentic` user's
+updates. The image is not Fedora's generic bootc image with ours on top but a root filesystem built by Fedora's own
+tool from its minimal manifest and only the packages Intentic OS uses (2026-12-05), so a machine downloads and keeps
+nothing it does not run. Docker is a plain systemd unit, `ic` is in `/usr/bin`, and the machine agent runs as the `intentic` user's
 systemd user service, started at boot rather than at a login.
 
 The first boot asks for a setup code (on the screen and on a page on port 80) and runs `ic sandbox connect`, which
@@ -94,11 +96,12 @@ sandbox opens nothing in it yet: its Space shows its rail over the same wallpape
 what to open (2026-12-04, the owner). A press on the place already open opens its own page, a sandbox's settings or
 This computer's Devices.
 
-The browser is Chromium in a Space of its own, Web (Super+B), where the session's sway config puts every Chromium window
-without showing it. So whatever the app hands the browser (the sign-in with Google, a link) takes the screen to Web with
-it, and a sign-in that comes back, or the browser's last window closing, takes it back to the app
-(`shell/spaces.rs`). Until 2026-12-05 the page opened out of sight and the sign-in dialog waited on a browser nobody
-could see.
+There is no web browser on the screen (2026-12-05). Chromium was the desktop edition's largest package (440 MB of the
+1.5 GB the edition added to the server image), there for the owner's own browsing and for what the app hands a browser.
+A link out of the app now opens on the app's own link card, a small window over the app with the page's title and
+address, Back and Close ([link_card.rs](../../_editor/desktop-app/src-tauri/src/windows/link_card.rs)); it downloads
+nothing and opens a popup in its own place. Signing in on this screen is by emailed code (or a passkey): Google refuses
+to sign in inside an embedded webview, and there is no browser to hand that sign-in to.
 
 With no internet the app shows its own copy of the editor and reaches each sandbox on its loopback port with a session
 the machine mints through `docker exec`. The daemon accepts that because whoever holds the machine is root over the
@@ -122,9 +125,13 @@ a Chromium kiosk later means a loopback service in front of those verbs, not a r
   together on a screen, and never on sway 1.11, which first matches windows by their security context. The app-drawn
   bar was looked at in the demo editor only, with the machine's state pushed by hand.
 - The owner's favourite apps on every sandbox's screen, from a sandbox of their own: set aside on 2026-11-29. The app
-  still takes the links they used (`intentic://shell?open=sandbox&id=…&app=…[&view=…]`, `open=web`; setup_link.rs).
+  still takes the links they used (`intentic://shell?open=sandbox&id=…&app=…[&view=…]`; setup_link.rs).
   The editor runs extensions for the open sandbox only, so such an app opens in its own sandbox's Space; drawing it over
   another needs the extension host to run a view for a sandbox other than the open one.
+- A sign-in the app starts by itself on this screen (a folder's setup, a repair, an `intentic://` link asking for one)
+  opens the platform's `/desktop-auth` page on the link card, which cannot tell it is there and still offers Google,
+  whose sign-in refuses the card; its emailed-code link is the way through, untried on a real screen.
+- The link card has not been opened on a real Intentic OS screen yet: its tests are the app's own.
 - A microVM sandbox's windows: waypipe over vsock would carry its Wayland socket across the VM boundary.
 - Agent-built sites in the offline face: netd already routes preview hosts on the loopback port, but the editor builds
   preview addresses from the public zone.

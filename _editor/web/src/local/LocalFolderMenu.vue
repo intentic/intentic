@@ -9,7 +9,7 @@ import { isApplePlatform } from "../workbench/commands/keybindings";
 import { nameOf, openedAtMs, otherPlaces, whereOf } from "./places";
 
 // THE FOLDER MENU: the folder's name at the head of its explorer, pressed for every other folder on this computer: any
-// one by the system's own dialog, and the ones opened here lately, newest first. A folder takes this window's place (the
+// one by the app's picker, and the ones opened here lately, newest first. A folder takes this window's place (the
 // app re-points the window, localHost.ts `point`), as Open Folder does in any editor, unless Ctrl (Cmd on macOS) is held,
 // which gives it a window of its own.
 //
@@ -142,8 +142,8 @@ const forget = async (path: string): Promise<void> => {
     await reload();
 };
 
-// The system's folder dialog. Its link verb gives the folder chosen a window of its own (local.rs `pick`); the host's
-// shows it here.
+// The app's folder picker (the system's dialog, or the app's own on Intentic OS: picker.rs). Its link verb gives the
+// folder chosen a window of its own (local.rs `pick`); the host's shows it here.
 const pickFolder = (event: MouseEvent): void => {
     if (besides(event)) {
         void attempt(`:folder`, () => {
@@ -188,7 +188,7 @@ const pickFailure = computed(() => (failure.value?.key === `:folder` ? failure.v
                 </span>
             </div>
 
-            <!-- Any other folder, by the system's own dialog, in this window's place. -->
+            <!-- Any other folder, by the app's picker, in this window's place. -->
             <button type="button" :class="rowClass" data-test="folder-menu-open-folder" @click="pickFolder">
                 <span class="flex h-5 w-5 shrink-0 items-center justify-center text-muted">
                     <Icon :name="working === `:folder` ? `spinner` : `folder-open`" :spin="working === `:folder`" class="text-sm" />

@@ -4,7 +4,7 @@
 # --size, --fresh, ...).
 #
 # FROM THE CHECKOUT (`os`): the target's build made the desktop app's .rpm and `ic` in the sandbox from the checkout,
-# and the run carried them here beside the image's own files (the Containerfiles, rootfs, build.sh, disk.sh). This
+# and the run carried them here beside the image's own files (the Containerfiles, base, rootfs, build.sh, disk.sh). This
 # builds both editions from them with build.sh on this computer's engine, under local tags no registry holds, and boots
 # that: the session, the app and `ic` are the checkout's. The editor the app opens is the checkout's too: its build,
 # carried as `web`, is served to the VM as https://app.intentic.dev (view.sh --web, view-web.py), the one origin the

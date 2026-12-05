@@ -66,6 +66,7 @@
         "allow-update-state",
         "allow-update-install",
         "allow-local-pick",
+        "allow-pick-path",
         "allow-local-point",
         "allow-local-open-path",
         "allow-local-recents",

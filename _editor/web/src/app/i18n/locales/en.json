@@ -1324,7 +1324,9 @@
             "googleDidntComeBack": "Still waiting on Google? If its window is stuck or closed, continue on Google's page instead: it works where pop-ups are blocked.",
             "googleAnswerRefused": "Google answered, but with a sign-in this computer counts as already expired: its clock may be wrong. Continue on Google's page instead.",
             "continueGoogleInBrowser": "Continue with Google in your browser",
-            "continueGoogle": "Continue with Google"
+            "continueGoogle": "Continue with Google",
+            "emailCodeHere": "Google sign-in needs a web browser, which this computer doesn't have. Sign in with a code sent to your email.",
+            "googleNeedsBrowser": "Google sign-in needs a web browser, which this computer doesn't have."
         },
         "emailCode": {
             "rateLimited": "Too many codes asked for at once. Wait a minute, then try again.",
@@ -10037,7 +10039,8 @@
             "continue": "Continue",
             "passkey": "Passkey",
             "email": "Email",
-            "continueWithEmail": "Continue with email"
+            "continueWithEmail": "Continue with email",
+            "screenCantUsePasskeys": "This computer can't use passkeys, so this sandbox can't be opened on it."
         },
         "skillForm": {
             "addSkill": "Add skill",

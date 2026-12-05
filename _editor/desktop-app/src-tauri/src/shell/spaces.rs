@@ -101,88 +101,30 @@ fn move_face(title: &str, space: &str) -> bool {
     ipc::command(&format!("[con_id={id}] fullscreen disable; [con_id={id}] floating disable; [con_id={id}] border none; [con_id={id}] move container to workspace {}; workspace {}; [con_id={id}] focus", quote(space), quote(space))).is_ok()
 }
 
-/// The web's Space, exactly as Super+B opens it (the session's sway config): sway starts the browser, so it is the
-/// session's, not this app's, and stays up if the app restarts.
-const OPEN_WEB: &str =
-    "exec chromium-browser --ozone-platform=wayland --no-first-run; workspace \"Web\"";
-
-/// The browser's Space, which the session's sway config assigns every Chromium window to.
-const WEB_SPACE: &str = "Web";
-
-/// The machine's browser has just been handed a page: the screen goes to its Space, where the window it opens or the
-/// tab it adds will be. sway's `assign` places a browser window there WITHOUT showing it, so a sign-in handed to the
-/// browser opened out of sight and the reader waited on a dialog saying "in your browser" with no browser anywhere
-/// (2026-12-05, the owner; Chromium was up on Web with the page loaded). Shown before the window maps, the Space is
-/// empty for that second, as after Super+B.
-pub(super) fn show_web() {
-    std::thread::spawn(|| {
-        let _ = ipc::command(&format!("workspace {}", quote(WEB_SPACE)));
-    });
-}
-
-/// Back from the browser's Space to the app's frame, in the Space it stands in, when the screen is still on the
-/// browser's: a reader who has gone elsewhere since stays there. `emptied` asks only when the browser has no window
-/// left there, so a closed browser does not leave the screen on an empty Space with no bar (the bar is the app's).
-pub(super) fn leave_web(app: &AppHandle, emptied: bool) {
-    let Some(title) = crate::frame::frame(app)
-        .filter(|frame| frame.is_visible().unwrap_or(false))
-        .and_then(|frame| frame.title().ok())
-    else {
-        return;
-    };
+/// The app's link card (windows/link_card.rs), already up and asked for again: moved to the Space on screen and focused
+/// there. Floating, it stays on the Space it opened on, and focusing it where it stands would take the screen to that
+/// Space instead. Matched by this process and the card's own title, which no face wears. Whether sway was asked: false
+/// with no sway to ask.
+pub(super) fn bring_here(title: &'static str) -> bool {
+    if std::env::var_os("SWAYSOCK").is_none() {
+        return false;
+    }
     std::thread::spawn(move || {
-        let Ok(tree) = ipc::request(ipc::GET_TREE, "") else {
+        let Some(space) = focused_name() else {
             return;
         };
-        let Some(web) = focused_space(&tree).filter(|space| space["name"] == WEB_SPACE) else {
-            return;
-        };
-        if emptied && holds_window(web) {
-            return;
-        }
-        if let Some(id) = app_node(&tree, &title) {
-            let _ = ipc::command(&format!("[con_id={id}] focus"));
-        }
+        let _ = ipc::command(&card_here_command(std::process::id(), title, &space));
     });
+    true
 }
 
-/// The workspace sway has focused, or the one holding the focused window. Pure.
-fn focused_space(tree: &Value) -> Option<&Value> {
-    fn within(node: &Value) -> bool {
-        node["focused"] == true
-            || ["nodes", "floating_nodes"]
-                .iter()
-                .filter_map(|key| node[*key].as_array())
-                .flatten()
-                .any(within)
-    }
-    fn find(node: &Value) -> Option<&Value> {
-        if node["type"] == "workspace" {
-            return within(node).then_some(node);
-        }
-        ["nodes", "floating_nodes"]
-            .iter()
-            .filter_map(|key| node[*key].as_array())
-            .flatten()
-            .find_map(find)
-    }
-    find(tree)
-}
-
-/// A browser window, by the app_id the session's `assign` matches it on. Pure.
-fn browser_window(container: &Value) -> bool {
-    container["app_id"]
-        .as_str()
-        .is_some_and(|app_id| app_id.starts_with("chromium"))
-}
-
-/// Whether a workspace still holds a window, tiled or floating. Pure.
-fn holds_window(node: &Value) -> bool {
-    ["nodes", "floating_nodes"]
-        .iter()
-        .filter_map(|key| node[*key].as_array())
-        .flatten()
-        .any(|child| child["pid"].as_u64().is_some() || holds_window(child))
+/// The command that brings the window titled `title` of process `pid` to `space` and focuses it. Pure.
+fn card_here_command(pid: u32, title: &str, space: &str) -> String {
+    let criteria = format!("[pid={pid} title={}]", quote(&format!("^{title}$")));
+    format!(
+        "{criteria} move container to workspace {}; {criteria} focus",
+        quote(space)
+    )
 }
 
 /// Whether swaybar's text bar is put away for this run of the app.
@@ -317,9 +259,6 @@ pub(super) fn open(app: &AppHandle, target: ShellTarget) {
             if let Some(index) = roster.sandboxes.iter().position(|entry| entry.id == id) {
                 activate(app, index + 1, at, false);
             }
-        }
-        ShellTarget::Web => {
-            let _ = ipc::command(OPEN_WEB);
         }
     }
 }
@@ -468,6 +407,16 @@ fn local_sandboxes() -> Value {
     .unwrap_or(Value::Null)
 }
 
+fn focused_name() -> Option<String> {
+    ipc::request(ipc::GET_WORKSPACES, "")
+        .ok()?
+        .as_array()?
+        .iter()
+        .find(|row| row["focused"] == true)?["name"]
+        .as_str()
+        .map(str::to_string)
+}
+
 fn focused_number() -> Option<usize> {
     ipc::request(ipc::GET_WORKSPACES, "")
         .ok()?
@@ -509,12 +458,7 @@ pub(super) fn start(app: &AppHandle) {
                     ipc::EVENT_WORKSPACE if event["change"] == "focus" => {
                         let name = event["current"]["name"].as_str();
                         let number = event["current"]["num"].as_u64().map(|n| n as usize);
-                        if name == Some(WEB_SPACE) {
-                            // The browser's, and nothing of the app's moves into it: the Space left keeps what it
-                            // showed, so coming back to it (the sign-in returning, Super+Tab) routes nothing. Taken
-                            // as leaving, the way back sent This computer's Space to its own page over the workspace
-                            // redeeming the sign-in.
-                        } else if name == Some(DESKTOP_SPACE) {
+                        if name == Some(DESKTOP_SPACE) {
                             // Come back to by Super+Tab: the desktop is the frame's to draw, or the Space is empty.
                             current = None;
                             let selected = destination().lock().unwrap().clone();
@@ -534,9 +478,6 @@ pub(super) fn start(app: &AppHandle) {
                         }
                     }
                     ipc::EVENT_WINDOW => {
-                        if event["change"] == "close" && browser_window(&event["container"]) {
-                            leave_web(&handle, true);
-                        }
                         let roster = handle.state::<AppState>().roster();
                         if event["container"]["sandbox_engine"] == "dev.intentic.sandbox"
                             && local_at.elapsed() >= Duration::from_secs(10)
@@ -668,54 +609,13 @@ mod tests {
         assert_eq!(DESKTOP_PATH, "/home?desktop=1");
     }
 
-    /// The shell link's web is Super+B's, to the letter: the session's binding runs the same command.
+    /// The link card is found by this process and its own title, exactly, and comes to the Space named as a value.
     #[test]
-    fn the_web_link_runs_what_super_b_runs() {
-        let config = include_str!(
-            "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config"
+    fn the_link_card_comes_to_the_space_on_screen() {
+        assert_eq!(
+            card_here_command(41, "Link", "1:My work"),
+            "[pid=41 title=\"^Link$\"] move container to workspace \"1:My work\"; [pid=41 title=\"^Link$\"] focus"
         );
-        assert!(
-            config.contains(&format!("bindsym --to-code Mod4+b {OPEN_WEB}\n")),
-            "{OPEN_WEB}"
-        );
-    }
-
-    /// The Space a page handed to the browser shows is the one the session assigns the browser's windows to.
-    #[test]
-    fn the_browsers_space_is_the_one_its_windows_are_assigned_to() {
-        let config = include_str!(
-            "../../../../../_hosts/os-image/desktop/rootfs/usr/share/intentic-os/sway/config"
-        );
-        assert!(config.contains(&format!(
-            "assign [app_id=\"^chromium\"] workspace {}\n",
-            quote(WEB_SPACE)
-        )));
-        assert!(browser_window(&json!({"app_id":"chromium-browser"})));
-        assert!(!browser_window(&json!({"app_id":"intentic-desktop"})));
-        assert!(!browser_window(&json!({"app_id":null})));
-    }
-
-    /// The way back from the browser's Space looks for the Space in front and whether the browser left a window in it.
-    #[test]
-    fn the_focused_space_is_found_and_read_for_windows() {
-        let tree = json!({"type":"root","nodes":[{"type":"output","nodes":[
-            {"type":"workspace","name":"0:This computer","focused":false,"nodes":[{"pid":7,"focused":false}]},
-            {"type":"workspace","name":"Web","focused":false,"nodes":[
-                {"type":"con","nodes":[{"pid":9,"app_id":"chromium-browser","focused":true}]}
-            ]}
-        ]}]});
-        let web = focused_space(&tree).expect("a focused space");
-        assert_eq!(web["name"], "Web");
-        assert!(holds_window(web));
-
-        // The browser's last window closed: sway focuses the empty Space itself.
-        let emptied = json!({"type":"root","nodes":[{"type":"output","nodes":[
-            {"type":"workspace","name":"0:This computer","focused":false,"nodes":[{"pid":7}]},
-            {"type":"workspace","name":"Web","focused":true,"nodes":[],"floating_nodes":[]}
-        ]}]});
-        let web = focused_space(&emptied).expect("a focused space");
-        assert_eq!(web["name"], "Web");
-        assert!(!holds_window(web));
     }
 
     #[test]

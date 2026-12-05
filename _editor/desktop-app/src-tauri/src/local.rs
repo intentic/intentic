@@ -22,6 +22,7 @@ use tauri::{AppHandle, Manager, Webview, WebviewWindow};
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::picker::{Ask, Want};
 use crate::setup_link::LocalVerb;
 use crate::sidecar::Granted;
 use crate::state::{AppState, RecentView};
@@ -1340,19 +1341,23 @@ fn sandbox(app: &AppHandle, label: &str) {
     }
 }
 
-/// The system dialog, then a window for what was chosen. Nothing chosen is nothing opened.
+/// The picker (picker.rs: the app's own on Intentic OS, the system's dialog elsewhere), then a window for what was
+/// chosen. Nothing chosen is nothing opened.
 pub fn pick(app: &AppHandle, folder: bool) {
     let handle = app.clone();
-    let dialog = app.dialog().file();
-    let chosen = move |path: Option<tauri_plugin_dialog::FilePath>| {
-        if let Some(path) = path.and_then(|path| path.into_path().ok()) {
+    crate::picker::pick(app, Ask::new(want_of(folder)), move |path| {
+        if let Some(path) = path {
             open_later(&handle, path);
         }
-    };
+    });
+}
+
+/// What a pick is for, as the shell's commands and link verbs say it.
+fn want_of(folder: bool) -> Want {
     if folder {
-        dialog.pick_folder(chosen);
+        Want::Folder
     } else {
-        dialog.pick_file(chosen);
+        Want::File
     }
 }
 
@@ -1526,15 +1531,15 @@ fn handoff_path(port: u16, token: &str, granted: &Granted) -> String {
 
 /* THE SHELL'S COMMANDS: its folder menu and place chip, from a local window's page (the web's localHost.ts, this app's src/host.ts). */
 
-/// The system dialog, then what was chosen: a folder shown in the window that asked, in place of its own (`point`), a
-/// document opened where [`open`] puts it. Nothing chosen changes nothing; what fails is said in a dialog, since the
-/// answer comes long after the press.
+/// The picker (picker.rs), then what was chosen: a folder shown in the window that asked, in place of its own
+/// (`point`), a document opened where [`open`] puts it. Nothing chosen changes nothing; what fails is said in a dialog,
+/// since the answer comes long after the press.
 #[tauri::command]
 pub fn local_pick(app: AppHandle, window: Webview, folder: bool) {
     let label = window.label().to_string();
     let handle = app.clone();
-    let chosen = move |path: Option<tauri_plugin_dialog::FilePath>| {
-        let Some(path) = path.and_then(|path| path.into_path().ok()) else {
+    let chosen = move |path: Option<PathBuf>| {
+        let Some(path) = path else {
             return;
         };
         if !folder {
@@ -1553,12 +1558,11 @@ pub fn local_pick(app: AppHandle, window: Webview, folder: bool) {
             }
         });
     };
-    let dialog = app.dialog().file().set_parent(&window.window());
-    if folder {
-        dialog.pick_folder(chosen);
-    } else {
-        dialog.pick_file(chosen);
-    }
+    crate::picker::pick(
+        &app,
+        Ask::new(want_of(folder)).over(Some(window.window())),
+        chosen,
+    );
 }
 
 /// The folder menu's folder: shown in the window that asked, in place of its own. What fails comes back as the

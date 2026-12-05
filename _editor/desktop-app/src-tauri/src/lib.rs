@@ -32,6 +32,7 @@ mod offline;
 mod onboarding;
 mod os;
 mod os_settings;
+mod picker;
 mod prefetch;
 mod processes;
 mod project;
@@ -255,6 +256,13 @@ pub fn run() {
             commands::setup_progress,
             commands::fit_to_content,
             windows::quit_card::quit_card_answer,
+            // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close.
+            windows::link_card::link_card_act,
+            // The app's own file picker on Intentic OS (picker.rs): its card's three, and a page's own pick.
+            picker::picker_places,
+            picker::picker_list,
+            picker::picker_answer,
+            picker::pick_path,
             commands::settings_get,
             commands::settings_set,
             commands::update_state,

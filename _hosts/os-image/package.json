@@ -5,6 +5,7 @@
     "files": [
         "Containerfile",
         "Containerfile.desktop",
+        "base",
         "rootfs",
         "desktop",
         "installer",

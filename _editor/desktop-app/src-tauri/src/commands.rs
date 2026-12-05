@@ -356,9 +356,10 @@ pub fn reveal_log(app: AppHandle, path: String) -> CommandResult<()> {
         .map_err(|error| format!("could not open the log folder: {error}"))
 }
 
-/// Open an address in the machine's default browser. A local window's page is LOCAL content and gets no link
-/// handler of its own (windows.rs `show_files_window`), so a `target="_blank"` on it opens nothing at all: WebView2 drops that press
-/// without raising its new-window event, and the window that would have answered it is the workspace's.
+/// Open an address in the machine's default browser, or on Intentic OS's screen on the app's link card (shell.rs
+/// `open_link`). A local window's page is LOCAL content and gets no link handler of its own (windows.rs
+/// `show_files_window`), so a `target="_blank"` on it opens nothing at all: WebView2 drops that press without raising
+/// its new-window event, and the window that would have answered it is the workspace's.
 #[tauri::command]
 pub fn open_url(app: AppHandle, url: String) -> CommandResult<()> {
     if !crate::windows::hosted::openable(&url) {
@@ -366,8 +367,7 @@ pub fn open_url(app: AppHandle, url: String) -> CommandResult<()> {
             "{url} is not a web, mail or phone link, so it is not opened"
         ));
     }
-    crate::shell::open_in_browser(&app, &url)
-        .map_err(|error| format!("could not open your browser: {error}"))
+    crate::shell::open_link(&app, &url).map_err(|error| format!("could not open {url}: {error}"))
 }
 
 /// The run id a handed-over setup streams under, on This device and in a Quit's question (windows.rs `quit_now`).

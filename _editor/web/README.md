@@ -547,6 +547,12 @@ flowchart LR
   press on This computer in its own window opens Devices. A press on another place is an `intentic://shell` link
   (`open=desktop`, `open=device`, `open=sandbox&id=…`), so the app moves its window to that place's Space; the desktop's
   corner is drawn only when the app says it takes `open=desktop` (`osDesktop`) (docs/architecture/os.md, "The screen").
+  That screen has no browser, so Google's sign-in, which the app otherwise hands to one, cannot be finished there:
+  every sign-in surface the app draws (the dialog, `/login`, an invite, the sandbox's sign-in wall) offers the
+  emailed code alone, and says why Google is not there when the platform offers it (`client/auth/waysIn.ts`); the
+  emailed code is shown even by a platform that says it offers Google only. A sandbox's no-access gate offers Try again
+  rather than Switch Google account, and adding an account and Settings' Link Google are not offered there.
+  A link out of the app opens on the app's own link card over it (the desktop app's `windows/link_card.rs`).
 - **On a phone.** `ShellMobile.vue` shows one screen at a time, and has no tab bar. The first screen is the agents
   board of the sandbox open last (Home's list of sandboxes only with none open yet; `rootLanding`), with the desktop's
   rail down its left

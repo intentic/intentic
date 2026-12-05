@@ -1,0 +1,7 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "link-card",
+    "description": "The link card's strip on Intentic OS's screen (windows/link_card.rs): the app's own bundle over a web page a link out of the app opened, where there is no browser. Local content, and as narrow as the quit card: it is told the page's title and address by the app and answers with Back or Close (`link_card_act`); `start-dragging` is for the strip, which is the card's title bar. Named by WEBVIEW, never by window: the page under the strip is a webview of the same window, a remote page that must be granted nothing, and naming the window would grant all of this to it. No capability names a remote origin, so the page cannot reach the app at all.",
+    "webviews": ["link-strip"],
+    "permissions": ["core:default", "core:window:allow-start-dragging", "allow-link-card-act"]
+}

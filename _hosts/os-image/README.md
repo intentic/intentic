@@ -1,9 +1,10 @@
 # os-image
 
-The Intentic OS images: a bootc container image of Fedora that boots straight into Docker, `ic` and a first sandbox that manages the machine, plus the scripts that build it, turn it into a disk or an installer, and boot it in a VM.
+The Intentic OS images: a bootc container image built from Fedora's packages that boots straight into Docker, `ic` and a first sandbox that manages the machine, plus the scripts that build it, turn it into a disk or an installer, and boot it in a VM.
 
 ```mermaid
 flowchart LR
+    base["base/rootfs.sh<br/>Fedora's minimal bootc manifest<br/>+ what Intentic OS uses"] --> build
     build["build.sh<br/>docker or podman build,<br/>rechunked under podman"] --> server[("ghcr.io/intentic/os<br/>server edition")]
     server --> desktop[("ghcr.io/intentic/os-desktop<br/>+ sway kiosk, app")]
     server --> disk["disk.sh<br/>bootc-image-builder"]
@@ -18,30 +19,52 @@ flowchart LR
   image pulled into a second deployment that boots next, with the old one kept for rollback. So the OS is built like
   any container image (`Containerfile`), versioned by tag, and released by pushing a tag: a machine on `:stable`
   stages what `:stable` points at.
-- **Everything comes from Fedora's own repositories.** `moby-engine` is Fedora's own Docker build, which Fedora's
-  updates keep current (it need not match the version the sandbox image pins for its nested engine), `kata-containers`
-  can run a privileged sandbox as a microVM (the `auto` isolation policy in [../README.md](../README.md), off by
-  default until verified on bare metal), and `greenboot` runs `ic os health` on every boot and rolls back a deployment
-  that fails it three boots running. `greenboot-default-health-checks` is left out because its DNS and repository
-  checks would roll back a box that is merely offline.
+- **Our own base, built from Fedora's packages.** The server edition no longer starts from Fedora's standard bootc
+  image (`quay.io/fedora/fedora-bootc:44`, 1055 MB compressed: a generic headless server with sssd, NFS and Samba
+  clients, Python with boto, kdump, fwupd, toolbox and qemu-user-static for 17 architectures, none of which anything
+  here uses). That image only builds ours: [base/rootfs.sh](base/rootfs.sh) runs Fedora's own
+  `bootc-base-imagectl build-rootfs` with its `minimal` manifest (systemd, the kernel, bootc, GRUB and shim, SELinux,
+  dnf) and each package Intentic OS uses, named there with what it is for, and the Containerfile copies that root
+  filesystem onto scratch. The manifest is extended by one line: `docker` and `audio` join the groups kept in
+  `/etc/group`, since a composed image keeps its groups in `/usr/lib/group`, where systemd-sysusers cannot add the
+  `intentic` user to them. Everything installed still comes from Fedora's signed repositories, resolved and scripted
+  by rpm-ostree as Fedora builds its own images. `moby-engine` is Fedora's own Docker build, which Fedora's updates
+  keep current (it need not match the version the sandbox image pins for its nested engine), `kata-containers` can run
+  a privileged sandbox as a microVM (the `auto` isolation policy in [../README.md](../README.md), off by default until
+  verified on bare metal), and `greenboot` runs `ic os health` on every boot and rolls back a deployment that fails it
+  three boots running. `greenboot-default-health-checks` is left out because its DNS and repository checks would roll
+  back a box that is merely offline. Firmware is a selection, not all of linux-firmware: the shared set, CPU microcode
+  and the Wi-Fi chips of Intel (which Fedora's image did not carry), Qualcomm Atheros, MediaTek, Broadcom and Realtek;
+  the desktop edition adds AMD's and Intel's GPU and Intel's audio firmware. dnf stays (10 MB) because the desktop
+  edition installs its packages with it. Measured on z440 (2026-12-05), rechunked: the server edition is 985 MB
+  compressed and 1.94 GB unpacked, against 1329 MB and 2.80 GB on Fedora's standard image (and 1055 MB and 1.98 GB
+  for that image alone), and the desktop edition 1375 MB and 2.88 GB, against 1991 MB and 4.50 GB.
+- **The base is built in a privileged container.** rpm-ostree runs each package's scripts in a bubblewrap sandbox,
+  which needs namespaces docker gives no build step (podman does, with Fedora's flags `--cap-add=all --security-opt
+  label=type:container_runtime_t --device /dev/fuse`, and a plain `podman build` of the Containerfile builds its
+  builder stage that way). So build.sh runs base/rootfs.sh in a privileged container of the builder image with either
+  engine, commits it as `localhost/intentic-os-base:<key>`, keyed by the script and the builder image's id, and hands
+  it to the Containerfile as `BASE_ROOTFS`, which takes the builder stage's place. An unchanged base is built once
+  (about six minutes on z440); the RPMs it downloads stay in the `intentic-os-base-cache` volume.
 - **An update downloads what changed.** A fresh `dnf install` rewrites its whole layer, so a plain build made
   every update fetch the server's 818 MB package layer even when only `ic` had changed. Under rootful podman (CI),
   `build.sh` rechunks each edition with `rpm-ostree compose build-chunked-oci`: the finished filesystem is re-packed
   into 96 layers by package, and Intentic's own files (`ic`, `rootfs/`, `release.json`) go into one small
   `intentic-os` layer with the few files a build rewrites every time (the desktop's font caches), marked by the
   `user.component` attribute in the Containerfiles. The layout follows the published image of the same channel, so
-  packages keep their layer from release to release. An update that changed only `ic` came to 18 MB for the server
-  edition and 22 MB for the desktop, against 282 MB and about 950 MB before. CI pushes the OCI layout rpm-ostree
-  wrote, not podman's store, whose push drops the layer annotations the next build reads the layout from. A docker
-  build skips rechunking and boots the same.
+  packages keep their layer from release to release. An update that changed only `ic` (a 9 MB binary) came to 5.7 MB
+  for the server edition and 18.5 MB for the desktop, 12 MB of which is the rpm database the desktop's `dnf install`
+  rewrites on every build (z440, 2026-12-05, against a baseline layout kept on disk); before rechunking it was 282 MB
+  and about 950 MB. CI pushes the OCI layout rpm-ostree wrote, not podman's store, whose push drops the layer
+  annotations the next build reads the layout from. A docker build skips rechunking and boots the same.
 - **Nothing reboots by itself.** bootc's own update timer (which pulls and reboots) is masked;
   `intentic-os-update.timer` only stages. Rebooting into an update is `ic os update --apply`, from the steward agent
   with the owner's yes or from the desktop app.
 - **The `intentic` user (uid 1990) is who Intentic runs as.** It is in the `docker` group, has sudo for `bootc`, reboot and the narrow screen-PIN helper, and its user manager starts at boot (linger), so the machine agent that `ic sandbox connect` installs
   as a systemd user unit runs without anyone logging in. The uid is fixed because a system unit has no way to name
   the runtime directory of its own `User=`.
-- **The machine's settings need no administrator.** `NetworkManager-wifi` and `wpa_supplicant` (which fedora-bootc
-  leaves out) and `udisks2` are installed, and a polkit rule
+- **The machine's settings need no administrator.** `NetworkManager-wifi`, `wpa_supplicant` and `udisks2` are in the
+  base, and a polkit rule
   ([rootfs/usr/share/polkit-1/rules.d/50-intentic.rules](rootfs/usr/share/polkit-1/rules.d/50-intentic.rules)) lets
   the `intentic` user change Wi-Fi and mount, unmount and power off removable drives, nothing broader, since the
   machine agent calling `ic os network|drives` has no seat session for the stock policies to trust. The user is in the
@@ -57,11 +80,13 @@ flowchart LR
 - **The desktop edition is the server edition plus a screen.** greetd logs `intentic` into a sway session
   (`desktop/rootfs/usr/share/intentic-os/sway/config`) that tiles the Intentic desktop app across the screen
   (`INTENTIC_KIOSK=1`, restarted if it exits); the app draws the system bar itself. Super+D shows the desktop (the bar over the wallpaper, in a Space of its
-  own), Super+1–9 opens the account’s sandboxes in roster order, Super+0 opens This computer, Super+B or Super+W opens Chromium in the Web Space, Super+Tab goes back and forth, and
+  own), Super+1–9 opens the account’s sandboxes in roster order, Super+0 opens This computer, Super+Tab goes back and forth, and
   Super+Space opens a new chat with its message box focused. Sandbox windows join their sandbox’s Space by the
   compositor’s security context; fullscreen is undone so the system bar and Space label remain visible. The app
   follows binding and window events over sway IPC, without starting a process for each sandbox shortcut.
-  Pairing happens in the app or on the LAN page, so the console drop-in is removed.
+  Pairing happens in the app or on the LAN page, so the console drop-in is removed. There is no web browser and no
+  Xwayland: a link out of the app opens in a window of the app's own, and signing in on this screen is by emailed
+  code, since Google refuses to sign in inside an embedded webview. Chromium was 440 MB of the 1.5 GB the desktop added.
 - **The app draws the bar; swaybar is its fallback.** The page draws the sandboxes, the day and this
   computer's state (docs/architecture/os.md, "The screen"), and the app hides swaybar (`bar mode invisible`) once the page
   drawing the bar says hello. `kiosk-app` runs `swaymsg bar mode dock` whenever the app exits, so a crashed app leaves swaybar on screen. swaybar
@@ -274,14 +299,18 @@ machine, sent over SSH at each step.
 | QEMU/KVM, 2 vCPU, 4 GiB, virtio, nested under WSL2 (smoke.sh) | server | boots to `running`; Docker, the Kata runtime and its initrd, the pairing page, `ic os status` and a green `ic os health` under greenboot (2026-10-13). Not paired: that needs a real setup code. Kata's guest does not boot under nested virtualization |
 | QEMU/KVM, 4 vCPU, 6 GiB, std VGA, nested under WSL2 | desktop | greetd logs in, sway starts, the Intentic app (1.334.0) fills the screen (2026-10-13) |
 | QEMU/KVM, q35, OVMF with Secure Boot on, swtpm TPM2, blank 40 GiB disk (install-test.sh) | server, from the installer ISO | unattended install; first boot unlocks the LUKS2 root through the TPM with nobody typing, shows the recovery key, serves the pairing page; the disk ends with only the TPM and recovery-key slots (2026-10-13) |
+| QEMU/KVM, 2 vCPU, 4 GiB, virtio, on z440 (Debian 13) in a privileged container (smoke.sh) | desktop, on its own minimal base | boots to `running`; Docker, the Kata runtime and its initrd, the pairing page, `ic os status`, a green `ic os health` under greenboot, and the `intentic` user in `docker` and lingering (2026-12-05). The screen was not looked at, and the installer ISO was not run on this base |
 
-Physical machines are added here as they are tried. The base is Fedora 44's kernel, so anything Fedora supports is
-expected to boot. Wi-Fi is joined from the desktop app's network card, or with `ic os network wifi connect` on the
+Physical machines are added here as they are tried. The kernel is Fedora 44's, so anything Fedora supports should
+boot; the firmware is a selection ([base/rootfs.sh](base/rootfs.sh), and the desktop edition's GPU and sound firmware
+in [Containerfile.desktop](Containerfile.desktop)), so hardware whose firmware is left out (an NVIDIA GPU, a less common
+Wi-Fi chip) needs its package added there. Wi-Fi is joined from the desktop app's network card, or with `ic os network wifi connect` on the
 console.
 
 ## Key files
 
-- [Containerfile](Containerfile) — the server edition: packages, `ic`, units, policy, sudo rules.
+- [base/rootfs.sh](base/rootfs.sh) — the base root filesystem: Fedora's minimal bootc manifest and every package Intentic OS adds, with why.
+- [Containerfile](Containerfile) — the server edition: that base, `ic`, units, policy, sudo rules.
 - [Containerfile.desktop](Containerfile.desktop) — the desktop edition on top of it.
 - [rootfs/usr/lib/systemd/system/intentic-pair.service](rootfs/usr/lib/systemd/system/intentic-pair.service) — first-boot pairing.
 - [rootfs/usr/libexec/intentic-os/tpm-enroll](rootfs/usr/libexec/intentic-os/tpm-enroll) — the disk bound to the TPM, the recovery key.

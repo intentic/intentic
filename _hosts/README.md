@@ -43,7 +43,8 @@ agent gets something wrong.
 - **server** (`ghcr.io/intentic/os`): headless. Reached from app.intentic.dev and the phone apps, paired from a
   page on the local network or the console.
 - **desktop** (`ghcr.io/intentic/os-desktop`): the server image plus a sway kiosk session that opens the Intentic
-  desktop app tiled below a system bar, sandbox Spaces, notifications, an optional screen PIN, and Chromium for the owner's own browsing.
+  desktop app tiled below a system bar, sandbox Spaces, notifications and an optional screen PIN. It has no web
+  browser: a link out of the app opens in a window of the app's own.
 - A channel is the image tag: `stable` or `beta`. `ic os channel beta` switches, keeping the edition.
 
 ### The host interface

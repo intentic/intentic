@@ -218,7 +218,7 @@ fn face_to_ask_over(app: &AppHandle) -> Option<(Window, bool)> {
 /// The dialog `builder` makes, owned by `parent` as Tauri's own `parent` would own it by a window of a page: on
 /// Windows always above it and minimised with it, on Linux transient for it. The frame is a window with no page of
 /// its own, which that `parent` cannot take.
-fn owned_by<'a>(
+pub(super) fn owned_by<'a>(
     builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
     parent: &Window,
 ) -> tauri::Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {

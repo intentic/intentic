@@ -835,5 +835,42 @@
             "installHintLinux": "Tu sistema pide una contraseña de administrador.",
             "start": "Iniciar Contraseñas"
         }
+    },
+    "picker": {
+        "title": {
+            "folder": "Elige una carpeta",
+            "file": "Elige un archivo"
+        },
+        "place": {
+            "home": "Carpeta personal",
+            "computer": "Sistema de archivos"
+        },
+        "places": "Lugares",
+        "up": "Carpeta superior",
+        "path": "Ruta de la carpeta",
+        "hiddenFiles": "Archivos ocultos",
+        "count": "{count} elemento | {count} elementos",
+        "hiddenCount": "{count} oculto | {count} ocultos",
+        "truncated": "Solo se muestran los primeros {count}.",
+        "empty": "Esta carpeta está vacía.",
+        "choose": "Elegir «{name}»",
+        "open": "Abrir",
+        "loading": "Leyendo…",
+        "brokenLink": "Este enlace no lleva a ninguna parte.",
+        "refusal": {
+            "missing": "«{name}» no existe.",
+            "denied": "No tienes permiso para abrir «{name}».",
+            "notFolder": "«{name}» es un archivo, no una carpeta.",
+            "notFile": "«{name}» es una carpeta, no un archivo.",
+            "loop": "«{name}» es un enlace que vuelve a sí mismo.",
+            "unreadable": "No se pudo leer «{name}»."
+        }
+    },
+    "link": {
+        "label": "Enlace",
+        "back": "Atrás",
+        "loading": "Cargando…",
+        "secure": "Conexión segura",
+        "notSecure": "No es segura: esta página no está cifrada"
     }
 }

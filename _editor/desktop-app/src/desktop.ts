@@ -391,9 +391,13 @@ export interface LocalRecent {
     holder?: `mine` | `other` | `signedOut`;
     owner?: string;
 }
-// The system dialog, then what was chosen: a folder shown in the window that asked, in place of its own; a document
-// opened where the app puts it. Nothing chosen changes nothing.
+// The picker (picker.rs: the app's own on Intentic OS, the system's dialog elsewhere), then what was chosen: a folder
+// shown in the window that asked, in place of its own; a document opened where the app puts it. Nothing chosen changes
+// nothing.
 export const localPick = (folder: boolean): Promise<void> => invoke(`local_pick`, { folder });
+// A folder or a file for a page of the app's own, over its window: the app's own picker on Intentic OS, the system's
+// dialog elsewhere (picker.rs `pick_path`). Null when nothing was chosen.
+export const pickPath = (folder: boolean, title?: string): Promise<string | null> => invoke(`pick_path`, { folder, title: title ?? null });
 // The folder at `path` shown in the window that asks, in place of the one it shows (local.rs `point`).
 export const localPoint = (path: string): Promise<void> => invoke(`local_point`, { path });
 // Rejects with a sentence written for the reader ("isn't there any more", "isn't allowed"), shown beside the row.

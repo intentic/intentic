@@ -1,20 +1,33 @@
 import { installUi } from "@intentic/ui";
 import { startI18n } from "@intentic/ui/i18n";
-import { createApp } from "vue";
+import { createApp, h } from "vue";
 import { registerDesktopCatalog } from "./i18n";
+import LinkCard from "./link/LinkCard.vue";
+import { readLink } from "./link/link";
+import FilePicker from "./picker/FilePicker.vue";
+import { readPick } from "./picker/picker";
 import QuitCard from "./quit/QuitCard.vue";
 import "./styles.css";
 
-// The app's own bundle (index.html) draws one window now: the quit card, every question a close or a quit asks
-// (windows/quit_card.rs). Everything else the app shows is the editor, on this computer's folders (local/main.ts, the
-// local face) or on the hosted workspace; This device, where the launcher's card used to be, is a page of the former.
+// The app's own bundle (index.html) draws three cards: the quit card, every question a close or a quit asks
+// (windows/quit_card.rs); on Intentic OS the file picker, when the app hands this window a pick (windows/picker_card.rs);
+// and on Intentic OS's screen the link card's strip, over a web page a link opened there (windows/link_card.rs).
+// Everything else the app shows is the editor, on this computer's folders (local/main.ts, the local face) or on the
+// hosted workspace; This device, where the launcher's card used to be, is a page of the former.
 
 // The reader's language, before a single component renders in the wrong one; `installUi` below installs `$t` itself.
 // The shell's own words are registered first, so `startI18n` has them to fetch a language for.
 await registerDesktopCatalog();
 await startI18n();
 
-const app = createApp(QuitCard);
+const pick = readPick();
+const link = readLink();
+const app =
+    pick !== undefined
+        ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
+        : link !== undefined
+          ? createApp({ render: () => h(LinkCard, { initial: link }) })
+          : createApp(QuitCard);
 app.config.errorHandler = (error, _instance, info) => {
     console.error(`[vue] ${info}:`, error);
 };

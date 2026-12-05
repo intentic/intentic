@@ -1324,7 +1324,9 @@
             "googleDidntComeBack": "Vous attendez toujours Google ? Si sa fenêtre est bloquée ou fermée, continuez plutôt sur la page de Google : elle fonctionne même si les fenêtres pop-up sont bloquées.",
             "googleAnswerRefused": "Google a répondu, mais avec une connexion que cet ordinateur considère déjà expirée : son horloge est peut-être déréglée. Continuez plutôt sur la page de Google.",
             "continueGoogleInBrowser": "Continuer avec Google dans votre navigateur",
-            "continueGoogle": "Continuer avec Google"
+            "continueGoogle": "Continuer avec Google",
+            "emailCodeHere": "La connexion Google nécessite un navigateur web, que cet ordinateur n’a pas. Connectez-vous avec un code envoyé par e-mail.",
+            "googleNeedsBrowser": "La connexion Google nécessite un navigateur web, que cet ordinateur n’a pas."
         },
         "emailCode": {
             "rateLimited": "Trop de codes demandés d'un coup. Attendez une minute, puis réessayez.",
@@ -10037,7 +10039,8 @@
             "continue": "Continuer",
             "passkey": "Passkey",
             "email": "E-mail",
-            "continueWithEmail": "Continuer avec l’e-mail"
+            "continueWithEmail": "Continuer avec l’e-mail",
+            "screenCantUsePasskeys": "Cet ordinateur ne peut pas utiliser de passkeys : ce sandbox ne peut donc pas y être ouvert."
         },
         "skillForm": {
             "addSkill": "Ajouter le skill",

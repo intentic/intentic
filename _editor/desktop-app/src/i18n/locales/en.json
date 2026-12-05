@@ -835,5 +835,42 @@
             "installHintLinux": "Your system is asking for an administrator's password.",
             "start": "Start Passwords"
         }
+    },
+    "picker": {
+        "title": {
+            "folder": "Choose a folder",
+            "file": "Choose a file"
+        },
+        "place": {
+            "home": "Home",
+            "computer": "File system"
+        },
+        "places": "Places",
+        "up": "Parent folder",
+        "path": "Folder path",
+        "hiddenFiles": "Hidden files",
+        "count": "{count} item | {count} items",
+        "hiddenCount": "{count} hidden | {count} hidden",
+        "truncated": "Only the first {count} are listed.",
+        "empty": "This folder is empty.",
+        "choose": "Choose “{name}”",
+        "open": "Open",
+        "loading": "Reading…",
+        "brokenLink": "This link leads nowhere.",
+        "refusal": {
+            "missing": "“{name}” doesn't exist.",
+            "denied": "You don't have permission to open “{name}”.",
+            "notFolder": "“{name}” is a file, not a folder.",
+            "notFile": "“{name}” is a folder, not a file.",
+            "loop": "“{name}” is a link that leads back to itself.",
+            "unreadable": "“{name}” couldn't be read."
+        }
+    },
+    "link": {
+        "label": "Link",
+        "back": "Back",
+        "loading": "Loading…",
+        "secure": "Secure connection",
+        "notSecure": "Not secure: this page is not encrypted"
     }
 }

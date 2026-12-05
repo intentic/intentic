@@ -19,7 +19,8 @@ export default defineConfig({
             "@intentic/ui/device-agent": join(root, `_editor/ui/src/components/sandbox/deviceAgent.ts`),
             "@intentic/ui/i18n": join(root, `_editor/ui/src/i18n/index.ts`),
             "@intentic/ui/clipboard": join(root, `_editor/ui/src/lib/clipboard.ts`),
-            "@intentic/ui": join(root, `_editor/ui/src/index.ts`),
+            "@intentic/ui/keys": join(root, `_editor/ui/src/lib/input/keys.ts`),
+            "@intentic/ui":join(root, `_editor/ui/src/index.ts`),
         },
         // Workspace libraries from source, as the editor's build reads them (../web/vite.shared.ts says why).
         conditions: [`@intentic/src`, ...defaultClientConditions],

@@ -56,9 +56,10 @@ DESKTOP_TAG="ghcr.io/intentic/os-desktop:$CHANNEL"
 # 282 MB and about 950 MB before.
 #
 # It reads and writes podman's own container storage from a privileged container, so it needs rootful podman; docker's
-# store is not one it can open. The rechunker is the server edition's base image, which carries rpm-ostree and is in
-# the store already: the same floating tag the Containerfile builds FROM.
-RECHUNKER="$(sed -n 's/^ARG BASE=//p' "$HERE/Containerfile")"
+# store is not one it can open. The rechunker is the server edition's builder image, Fedora's standard bootc image,
+# which carries rpm-ostree and is in the store already: the same floating tag the Containerfile's builder stage uses.
+BUILDER="$(sed -n 's/^ARG BUILDER=//p' "$HERE/Containerfile")"
+RECHUNKER="$BUILDER"
 # Layers in the rechunked image. On an update that bumped docker-buildx and added four packages: 358 MB to download
 # with rpm-ostree's default of 64, 249 MB with 96, 248 MB with 128, since more layers mean smaller bins of small
 # packages. Not 128: docker's overlay2 store takes no image past 128 layers, and the desktop edition is built with
@@ -117,8 +118,38 @@ EOF
     "${ENGINE_CMD[@]}" run --rm "$tag" bootc container lint
 }
 
+# base_rootfs: the server edition's base root filesystem (base/rootfs.sh) built in a privileged container of the builder
+# image and committed, echoing its tag for the Containerfile's BASE_ROOTFS. A build step gets no namespaces for
+# rpm-ostree's script sandbox under docker, and under podman only with flags CI's runner has not been tried with, where
+# a privileged container is what rechunking already runs in. Tagged by the script and the builder image, so an
+# unchanged base is built once; earlier ones go. The RPM cache is a volume, so a changed list downloads only what is
+# new.
+base_rootfs() {
+    local id key tag name="intentic-os-base-build" old
+    "${ENGINE_CMD[@]}" image inspect "$BUILDER" >/dev/null 2>&1 || "${ENGINE_CMD[@]}" pull "$BUILDER" >&2
+    id="$("${ENGINE_CMD[@]}" image inspect -f '{{.Id}}' "$BUILDER")"
+    key="$({ cat "$HERE/base/rootfs.sh"; echo "$id"; } | sha256sum | cut -c1-16)"
+    tag="localhost/intentic-os-base:$key"
+    if ! "${ENGINE_CMD[@]}" image inspect "$tag" >/dev/null 2>&1; then
+        echo "build.sh: building the base root filesystem (base/rootfs.sh) in $BUILDER" >&2
+        local label=()
+        [[ "$ENGINE" != *podman* ]] || label=(--security-opt label=type:unconfined_t)
+        "${ENGINE_CMD[@]}" rm -f "$name" >/dev/null 2>&1 || true
+        "${ENGINE_CMD[@]}" run --privileged "${label[@]}" --name "$name" \
+            -v "$HERE/base:/tmp/base:ro" -v intentic-os-base-cache:/var/cache/intentic-os-base \
+            "$BUILDER" bash /tmp/base/rootfs.sh /target-rootfs >&2 \
+            || { "${ENGINE_CMD[@]}" rm -f "$name" >/dev/null 2>&1; return 1; }
+        "${ENGINE_CMD[@]}" commit "$name" "$tag" >/dev/null || return 1
+        "${ENGINE_CMD[@]}" rm "$name" >/dev/null
+        for old in $("${ENGINE_CMD[@]}" images --format '{{.Repository}}:{{.Tag}}' | grep '^localhost/intentic-os-base:'); do
+            [ "$old" = "$tag" ] || "${ENGINE_CMD[@]}" rmi "$old" >/dev/null 2>&1 || true
+        done
+    fi
+    echo "$tag"
+}
+
 build_server() {
-    local tag="$1"
+    local tag="$1" base
     mkdir -p "$HERE/bin"
     if [ -n "$IC" ]; then
         cp "$IC" "$HERE/bin/ic"
@@ -132,7 +163,9 @@ build_server() {
     chmod 0755 "$HERE/bin/ic"
     local built
     built="$(build_ref os "$tag")"
+    base="$(base_rootfs)"
     "${ENGINE_CMD[@]}" build \
+        --build-arg BASE_ROOTFS="$base" \
         --build-arg VERSION="$VERSION" \
         --build-arg CHANNEL="$CHANNEL" \
         --build-arg REPOSITORY=ghcr.io/intentic/os \

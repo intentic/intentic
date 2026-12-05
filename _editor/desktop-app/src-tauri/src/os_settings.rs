@@ -11,6 +11,7 @@
 //! every window ([`IMPORT_EVENT`]), one copy at a time.
 
 use std::collections::BTreeSet;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -883,6 +884,27 @@ static WATCH: LazyLock<Mutex<Watch>> = LazyLock::new(Mutex::default);
 
 fn watch() -> MutexGuard<'static, Watch> {
     WATCH.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The removable drives open on this computer, as the watcher last read them: what each is called (its label, else its
+/// model, else its device) and where it is mounted. The file picker offers each as a place (picker.rs). Nothing before
+/// the first read, and nothing anywhere but Intentic OS.
+pub fn mounted_drives() -> Vec<(String, PathBuf)> {
+    let Some(seen) = watch().snapshot() else {
+        return Vec::new();
+    };
+    seen.drives
+        .into_iter()
+        .filter_map(|drive| {
+            let at = PathBuf::from(drive.mounted_at?);
+            let name = drive
+                .label
+                .filter(|label| !label.trim().is_empty())
+                .or(drive.model.filter(|model| !model.trim().is_empty()))
+                .unwrap_or(drive.device);
+            Some((name, at))
+        })
+        .collect()
 }
 
 /// The words of a drive's notification, in the reader's language: the page hands them over (`os_drive_words`), since

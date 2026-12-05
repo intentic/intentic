@@ -46,6 +46,7 @@
                 "view-web.py": "_hosts/os-image/view-web.py",
                 "disk.sh": "_hosts/os-image/disk.sh",
                 "build.sh": "_hosts/os-image/build.sh",
+                "base": "_hosts/os-image/base",
                 "Containerfile": "_hosts/os-image/Containerfile",
                 "Containerfile.desktop": "_hosts/os-image/Containerfile.desktop",
                 "rootfs": "_hosts/os-image/rootfs",

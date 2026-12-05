@@ -28,10 +28,12 @@ import { agentsVerb } from "./devAgents";
 import { followCopy } from "./devCopy";
 import { keyringVerb } from "./devKeyring";
 import { CHECK_CANT_RUN, CHECK_NEEDS_SETUP, CHECK_READY, CHECK_UNKNOWN } from "./devOnboarding";
+import { choosePicker, PICKER_CASES, pickVerb } from "./devPicker";
 
 // Dev-server-only Tauri IPC fixtures let the real host/store run in a plain browser; production builds exclude this module.
 // ?machine=fresh|host|setup chooses the PC; ?sandbox=creating|docker|waiting|failed|behind drives folder setup and first copy.
 // ?project=new|cautions|refused|fail drives the folder action; ?pc=<state> drives this computer's setup, which blocks folders until ready.
+// ?picker=app|system: every folder or file the app asks for is chosen on the app's own card (Intentic OS's), or answered at once.
 // Choices persist across tab reloads. A signed-out fixture signs in before starting a folder's sandbox.
 
 type Machine = `fresh` | `host` | `setup`;
@@ -418,6 +420,7 @@ type Answer =
     | Promise<string>
     | { memoryBytes: number; cpus: number }
     | ReturnType<typeof agentsVerb>
+    | ReturnType<typeof pickVerb>
     | { readonly here: boolean; readonly hosted: boolean } | { readonly sandboxId: string }
     | {
           folder: string;
@@ -647,7 +650,7 @@ const accountAnswer = (machine: Machine, ask: AccountAsk): AccountAnswer => {
     }
 };
 
-// Every command the page reads back, answered for the machine chosen. A dialog answers yes, and picks nothing.
+// Every command the page reads back, answered for the machine chosen. A dialog answers yes; a pick is devPicker.ts's.
 const ANSWERS = new Map<string, (machine: Machine) => Answer>([
     [`desktop_info`, () => DESKTOP_INFO],
     [`home_facts`, (machine) => ({ accountSeen: signedIn(machine), lastFace: `home`, hostsSandboxes: signedIn(machine), homeFolder: `${HOME}\\intentic\\local` })],
@@ -683,7 +686,6 @@ const ANSWERS = new Map<string, (machine: Machine) => Answer>([
     [`machine_restart`, () => `restarted`],
     [`plugin:dialog|confirm`, () => true],
     [`plugin:dialog|ask`, () => true],
-    [`plugin:dialog|open`, () => null],
     [`first_task_read`, () => devFirstTask],
     [`first_task_take_draft`, () => null],
     [`onboarding_state`, () => onboarding],
@@ -712,10 +714,7 @@ const answer = (machine: Machine, command: string, args: InvokeArgs | undefined)
         };
         return null;
     }
-    if (command === `first_task_pick_folder`) {
-        return `${HOME}\\code\\my-app`;
-    }
-    const verb = keyringVerb(command, args) ?? folderVerb(command, args) ?? onboardingVerb(machine, command, args) ?? agentsVerb(command);
+    const verb = pickVerb(command, args) ?? keyringVerb(command, args) ?? folderVerb(command, args) ?? onboardingVerb(machine, command, args) ?? agentsVerb(command);
     if (verb !== undefined) {
         return verb;
     }
@@ -731,6 +730,7 @@ const answer = (machine: Machine, command: string, args: InvokeArgs | undefined)
 
 export const installDevDesktop = (): void => {
     const machine = machineOf();
+    choosePicker(picked(`picker`, `intentic.local.devPicker`, PICKER_CASES, `app`), `${HOME}\\code\\my-app`);
     // Read now, while the address still carries it: the page rewrites its address before anything asks (local/main.ts).
     projectCaseOf();
     sandboxCaseOf();

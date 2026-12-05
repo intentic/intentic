@@ -10,6 +10,7 @@ import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { useSandboxSession } from "../../../client/session/sandboxSession";
 import { useSandbox } from "../../../client/sandbox/useSandbox";
 import { desktopVersion, signInThroughBrowser } from "../../../app/environments/desktop";
+import { onOsScreen } from "../../../client/auth/waysIn";
 import { useT } from "@intentic/ui/i18n";
 
 // Shown when the daemon is up but rejects the signed-in account with 403: neither owner nor a granted member, or a
@@ -26,8 +27,9 @@ const { presentedEmail, invalidateSession, getSessionToken, emailRefusal, retryE
 
 // The sandbox took the platform's word for the address and still said no: only its owner can turn email sign-in on.
 const emailSignInOff = computed(() => emailRefusal.value === EMAIL_SIGN_IN_OFF);
-// An account with no Google sign-in has no Google account to switch to; its way on is asking again once the owner acts.
-const withoutGoogle = computed(() => emailOnly(user.value?.signInMethods));
+// An account with no Google sign-in has no Google account to switch to; its way on is asking again once the owner acts. Nor
+// has Intentic OS's screen, which has no browser to put Google's chooser in (client/auth/waysIn.ts).
+const withoutGoogle = computed(() => emailOnly(user.value?.signInMethods) || onOsScreen());
 
 // The Google identity the daemon saw differs from the user's intentic account; usually two Google accounts.
 const wrongGoogleAccount = computed(

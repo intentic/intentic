@@ -171,7 +171,7 @@ pub fn act(app: &AppHandle, act: &str) {
 }
 
 fn open_browser(app: &AppHandle, url: &str) -> Result<(), String> {
-    crate::shell::open_in_browser(app, url)
+    crate::shell::open_link(app, url)
         .map_err(|error| format!("could not open your browser to sign in: {error}"))
 }
 
@@ -351,8 +351,8 @@ fn finish(
     via: Via,
 ) {
     crate::processes::clear(app, SIGN_IN);
-    // On Intentic OS's screen the reader is on the browser's Space: back to the app, which takes the sign-in in.
-    crate::shell::browser_done(app);
+    // On Intentic OS's screen the sign-in was finished on the app's link card: done with, it goes.
+    crate::windows::link_card::close(app);
     // An account now exists for this install to go back to: Home says so, and the tray offers the workspace.
     app.state::<crate::state::AppState>()
         .remember_account_seen();

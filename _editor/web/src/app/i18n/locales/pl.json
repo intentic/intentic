@@ -1324,7 +1324,9 @@
             "googleDidntComeBack": "Nadal czekasz na Google? Jeśli jego okno się zawiesiło lub zostało zamknięte, kontynuuj na stronie Google: działa nawet wtedy, gdy wyskakujące okna są blokowane.",
             "googleAnswerRefused": "Google odpowiedział, ale logowaniem, które ten komputer uznaje za już wygasłe: jego zegar może być źle ustawiony. Kontynuuj na stronie Google.",
             "continueGoogleInBrowser": "Kontynuuj przez Google w przeglądarce",
-            "continueGoogle": "Kontynuuj przez Google"
+            "continueGoogle": "Kontynuuj przez Google",
+            "emailCodeHere": "Logowanie przez Google wymaga przeglądarki, której ten komputer nie ma. Zaloguj się kodem wysłanym na Twój e-mail.",
+            "googleNeedsBrowser": "Logowanie przez Google wymaga przeglądarki, której ten komputer nie ma."
         },
         "emailCode": {
             "rateLimited": "Za dużo próśb o kod naraz. Odczekaj minutę i spróbuj ponownie.",
@@ -9448,7 +9450,8 @@
             "continue": "Dalej",
             "passkey": "Klucz dostępu",
             "email": "E-mail",
-            "continueWithEmail": "Kontynuuj przez e-mail"
+            "continueWithEmail": "Kontynuuj przez e-mail",
+            "screenCantUsePasskeys": "Ten komputer nie obsługuje kluczy dostępu, więc tego sandboxa nie da się na nim otworzyć."
         },
         "skillForm": {
             "addSkill": "Dodaj umiejętność",

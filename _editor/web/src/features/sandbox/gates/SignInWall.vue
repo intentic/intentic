@@ -7,6 +7,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { useAuth } from "../../../client/auth/useAuth";
 import { useBrowserHandoff } from "../../auth/browserHandoff";
+import { onOsScreen } from "../../../client/auth/waysIn";
 import { useGoogleIdentity } from "../../../client/auth/useGoogleIdentity";
 import { browserSupportsPasskeys, recoverWithCode, registerPasskey, signInWithPasskey } from "../../../client/session/passkeySignIn";
 import { emailRefusalText } from "../../../client/session/emailRefusal";
@@ -42,6 +43,8 @@ const { prompt, completeSignIn, dismissSignIn, escalateSignIn } = useSignInPromp
 
 const btn = ref<HTMLElement>();
 const desktop = computed(() => desktopVersion() !== undefined);
+// Intentic OS's screen, which has no browser to hand Google's sign-in to (client/auth/waysIn.ts): no Google there.
+const osScreen = onOsScreen();
 // Decided once: WebAuthn is a property of the window, and the desktop shells' webviews may lack it.
 const passkeysWork = browserSupportsPasskeys();
 
@@ -194,6 +197,10 @@ const handoff = useBrowserHandoff();
 const waitingInBrowser = computed(() => desktop.value && handoff.waiting.value);
 const signInOutside = (): void => handoff.start(router.currentRoute.value.fullPath);
 
+// On Intentic OS's screen an account with Google has only its email road here, when the sandbox offers one; with none, the
+// card says why there is no Google to press.
+const googleWithheld = computed(() => osScreen && !withoutGoogle.value && emailRoad.value?.kind !== `offered`);
+
 // The state, as the glyph between the reader and the sandbox: locked, a passkey asked, or waiting on the browser.
 const glyph = computed(() => (stepUp.value ? `key` : waitingInBrowser.value ? `external-link` : `lock`));
 
@@ -203,20 +210,25 @@ const stateLine = computed(() => {
     const current = stepUp.value;
     if (current !== undefined) {
         if (!passkeysWork) {
-            return t(`sandbox.signInWall.windowCantUsePasskeys`);
+            // No browser on Intentic OS's screen to open the sandbox in instead.
+            return osScreen ? t(`sandbox.signInWall.screenCantUsePasskeys`) : t(`sandbox.signInWall.windowCantUsePasskeys`);
         }
         return current.enrolled ? t(`sandbox.signInWall.passkeyAsked`) : t(`sandbox.signInWall.passkeyRequired`);
+    }
+    if (googleWithheld.value) {
+        return t(`auth.words.googleNeedsBrowser`);
     }
     return waitingInBrowser.value ? t(`sandbox.signInWall.finishInBrowser`) : undefined;
 });
 
 // The way in the card leads with; the others sit under it as a compact row. Google, for an account that has it (its own
-// button in a browser, a hand-off from the desktop app); else the email road; else none, and the row stands alone.
+// button in a browser, a hand-off from the desktop app, never on Intentic OS's screen); else the email road; else none, and
+// the row stands alone.
 const primary = computed<`google` | `email` | undefined>(() => {
     if (waitingInBrowser.value) {
         return undefined;
     }
-    if (!withoutGoogle.value) {
+    if (!withoutGoogle.value && !osScreen) {
         return `google`;
     }
     return emailRoad.value?.kind === `offered` ? `email` : undefined;

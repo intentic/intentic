@@ -1,25 +1,41 @@
 # INTENTIC OS, DESKTOP EDITION: the server edition plus a screen. greetd logs the intentic user straight into a sway
-# session that tiles the Intentic desktop app below a system bar (This computer and each sandbox's editor), with
-# Chromium one key away. The session also owns notifications and an optional PIN screen lock; the app operates them.
+# session that tiles the Intentic desktop app below a system bar (This computer and each sandbox's editor). The session
+# also owns notifications and an optional PIN screen lock; the app operates them. There is no web browser: a link out of
+# the app opens in a window of the app's own.
 #
-# The session is the intentic user's, who manages every sandbox. Each sandbox still asks its own sign-in
-# (Google, email or a passkey) in the editor.
+# The session is the intentic user's, who manages every sandbox. Each sandbox still asks its own sign-in in the editor:
+# here an emailed code, since Google refuses to sign in inside the app's webview and there is no browser to hand it to.
 ARG BASE=ghcr.io/intentic/os:stable
 FROM ${BASE}
 
-# The app's own .rpm (build.sh stages it) pulls WebKitGTK and GTK; sway, greetd, Chromium and fonts come from Fedora.
+# The app's own .rpm (build.sh stages it) pulls WebKitGTK and GTK; everything else comes from Fedora, without weak
+# dependencies (dnf's default would add Xwayland, foot, wmenu, Python helpers for sway, GNOME's file indexer, Vulkan and
+# video-decode drivers, which nothing here uses) and without docs, as the server edition's base is built. Each name:
+#   sway, its upstream config (ours replaces it), swaybg (the solid background), swayidle and swaylock (the PIN lock),
+#     greetd with its SELinux module (the automatic login), mako (notifications)
+#   grim: a machine agent's screenshot of this screen; xdg-desktop-portal-wlr: the screen cast intentic-remoted
+#     streams this screen to the editor's Devices view through
+#   Noto Sans as one variable font (the sway config's font, and the app's fallback) and Noto's emoji
+#   mesa's GL drivers (llvmpipe where there is no GPU): sway renders with GLES2 and WebKitGTK with GL, so no Vulkan
+#   PipeWire with WirePlumber (`ic os sound`), its PulseAudio and GStreamer halves and GStreamer's good plugins, which
+#     WebKitGTK plays and records through (the app's own rpm recommends the last two)
+#   firmware for the screen and the speakers: AMD's and Intel's GPUs, Intel's audio DSP (the server edition carries
+#     the network's); not NVIDIA's 100 MB of GSP firmware, as this image has no NVIDIA driver to speak of
+#   an English spelling dictionary for WebKitGTK's spellcheck in the app's text fields
 # The rpm is BIND-mounted, not COPY'd: a COPY committed it as a 62 MB layer of its own that the RUN then deleted, so
 # every pull of this image carried the app twice. No `dnf clean all` either: it emptied the cache mount keepcache=1
 # exists to fill, and a mount is never committed, so it saved the image nothing. The transaction's history and
 # ldconfig's cache go, as in the server edition (Containerfile says why).
 RUN --mount=type=bind,source=desktop/rpm,target=/tmp/intentic-rpm \
     --mount=type=cache,target=/var/cache/libdnf5,sharing=locked \
-    dnf -y --setopt=keepcache=1 install \
-        sway swaybg greetd xdg-desktop-portal-wlr mako swayidle swaylock \
-        chromium \
-        google-noto-sans-fonts google-noto-emoji-fonts \
-        mesa-dri-drivers mesa-vulkan-drivers \
-        pipewire wireplumber \
+    dnf -y --setopt=keepcache=1 --setopt=install_weak_deps=False --setopt=tsflags=nodocs install \
+        sway sway-config-upstream swaybg swayidle swaylock greetd greetd-selinux mako \
+        grim xdg-desktop-portal-wlr \
+        google-noto-sans-vf-fonts google-noto-emoji-fonts \
+        mesa-dri-drivers \
+        pipewire wireplumber pipewire-pulseaudio pipewire-gstreamer gstreamer1-plugins-good \
+        amd-gpu-firmware intel-gpu-firmware intel-audio-firmware \
+        hunspell-en-US \
         /tmp/intentic-rpm/*.rpm \
     && rm -rf /var/log/dnf5.log* /var/lib/dnf /run/dnf /run/selinux-policy \
         /var/cache/ldconfig /usr/lib/sysimage/libdnf5/transaction_history.sqlite*

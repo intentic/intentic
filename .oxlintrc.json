@@ -83,6 +83,10 @@
                     "__INTENTIC_QUIT_CARD__",
                     // The quit card's window is transparent and the card draws its own shadow (desktop-app windows/close.rs, Linux).
                     "__INTENTIC_CARD_SHADOW__",
+                    // The pick handed to the file picker's window on Intentic OS (desktop-app src-tauri/src/windows/picker_card.rs).
+                    "__INTENTIC_PICK__",
+                    // What the link card's strip shows on Intentic OS's screen (desktop-app src-tauri/src/windows/link_card.rs).
+                    "__INTENTIC_LINK__",
                     "__termFrames",
                     "__name",
                     "_core",

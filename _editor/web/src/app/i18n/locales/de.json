@@ -1324,7 +1324,9 @@
             "googleDidntComeBack": "Warten Sie noch auf Google? Wenn das Fenster hängt oder geschlossen ist, fahren Sie stattdessen auf Googles Seite fort: Das funktioniert auch, wenn Pop-ups blockiert werden.",
             "googleAnswerRefused": "Google hat geantwortet, aber mit einer Anmeldung, die dieser Computer für bereits abgelaufen hält: Seine Uhr geht womöglich falsch. Fahren Sie stattdessen auf Googles Seite fort.",
             "continueGoogleInBrowser": "Im Browser mit Google weitermachen",
-            "continueGoogle": "Weiter mit Google"
+            "continueGoogle": "Weiter mit Google",
+            "emailCodeHere": "Die Anmeldung mit Google braucht einen Webbrowser, den dieser Computer nicht hat. Melden Sie sich mit einem Code an, den wir Ihnen per E-Mail senden.",
+            "googleNeedsBrowser": "Die Anmeldung mit Google braucht einen Webbrowser, den dieser Computer nicht hat."
         },
         "emailCode": {
             "rateLimited": "Zu viele Codes auf einmal angefordert. Warten Sie eine Minute und versuchen Sie es dann erneut.",
@@ -10037,7 +10039,8 @@
             "continue": "Weiter",
             "passkey": "Passkey",
             "email": "E-Mail",
-            "continueWithEmail": "Weiter mit E-Mail"
+            "continueWithEmail": "Weiter mit E-Mail",
+            "screenCantUsePasskeys": "Dieser Computer kann keine Passkeys verwenden, daher lässt sich diese Sandbox hier nicht öffnen."
         },
         "skillForm": {
             "addSkill": "Skill hinzufügen",

@@ -835,5 +835,42 @@
             "installHintLinux": "Votre système demande un mot de passe administrateur.",
             "start": "Démarrer Mots de passe"
         }
+    },
+    "picker": {
+        "title": {
+            "folder": "Choisir un dossier",
+            "file": "Choisir un fichier"
+        },
+        "place": {
+            "home": "Dossier personnel",
+            "computer": "Système de fichiers"
+        },
+        "places": "Emplacements",
+        "up": "Dossier parent",
+        "path": "Chemin du dossier",
+        "hiddenFiles": "Fichiers cachés",
+        "count": "{count} élément | {count} éléments",
+        "hiddenCount": "{count} masqué | {count} masqués",
+        "truncated": "Seuls les {count} premiers sont affichés.",
+        "empty": "Ce dossier est vide.",
+        "choose": "Choisir « {name} »",
+        "open": "Ouvrir",
+        "loading": "Lecture…",
+        "brokenLink": "Ce lien ne mène nulle part.",
+        "refusal": {
+            "missing": "« {name} » n’existe pas.",
+            "denied": "Vous n’avez pas l’autorisation d’ouvrir « {name} ».",
+            "notFolder": "« {name} » est un fichier, pas un dossier.",
+            "notFile": "« {name} » est un dossier, pas un fichier.",
+            "loop": "« {name} » est un lien qui revient sur lui-même.",
+            "unreadable": "Impossible de lire « {name} »."
+        }
+    },
+    "link": {
+        "label": "Lien",
+        "back": "Retour",
+        "loading": "Chargement…",
+        "secure": "Connexion sécurisée",
+        "notSecure": "Non sécurisée : cette page n’est pas chiffrée"
     }
 }

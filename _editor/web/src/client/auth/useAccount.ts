@@ -4,6 +4,7 @@ import { desktopVersion, signInThroughBrowser } from "../../app/environments/des
 import { embedded } from "../../app/environments/nativeApp";
 import { ADD_ACCOUNT_PATH, type SignedOutAs, useDeviceAccounts } from "./deviceAccounts";
 import type { DeviceSession } from "./useAuth";
+import { onOsScreen } from "./waysIn";
 import { reloadOnHotUpdate } from "../../app/hotReload";
 import { localFace } from "../../app/environments/local";
 import { localHost } from "../../app/environments/localHost";
@@ -210,9 +211,10 @@ if (localFace() !== undefined) {
 /* THE WORKSPACE'S ACCOUNT: the editor's session itself. */
 
 // How this window adds an account: the sign-in screen in a browser, the desktop app's sign-in through the browser with
-// Google's chooser up (its webview cannot ask Google), and nowhere inside the Android app, whose own screens sign in.
+// Google's chooser up (its webview cannot ask Google), and nowhere inside the Android app, whose own screens sign in, nor on
+// Intentic OS's screen, which has no browser to put that chooser in (waysIn.ts).
 const workspaceAdd = (): Account[`add`] => {
-    if (embedded()) {
+    if (embedded() || onOsScreen()) {
         return undefined;
     }
     if (desktopVersion() !== undefined) {

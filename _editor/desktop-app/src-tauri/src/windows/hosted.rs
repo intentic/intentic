@@ -20,7 +20,7 @@ const FLOATING_SIZE: (f64, f64) = (1024.0, 720.0);
 const FLOATING_MIN: (f64, f64) = (480.0, 320.0);
 
 /// Whether a URL should stay inside the workspace webview. Everything else — a provider's token page, docs,
-/// mailto — is opened in the user's default browser instead.
+/// mailto — is opened in the user's default browser instead (on Intentic OS's screen, a web page on the app's link card).
 fn stays_in_webview(url: &Url, app_origin: &Url) -> bool {
     match url.scheme() {
         "http" | "https" => url.origin() == app_origin.origin(),
@@ -30,8 +30,9 @@ fn stays_in_webview(url: &Url, app_origin: &Url) -> bool {
     }
 }
 
-/// Open a link in the default browser, off the webview thread. The workspace webview has no IPC surface, so
-/// this is the only way out for a link that leaves the app.
+/// Open a link in the default browser (on Intentic OS's screen, a web page on the app's link card: shell.rs
+/// `open_link`), off the webview thread. The workspace webview has no IPC surface, so this is the only way out for a
+/// link that leaves the app.
 ///
 /// What arrives here is a navigation or a `window.open`, NEVER a `target="_blank"` press: WebView2 raises its
 /// new-window event for `window.open` and for a named target, and for `_blank` raises nothing at all, so that
@@ -46,8 +47,8 @@ pub(super) fn open_in_browser(app: &AppHandle, url: &str) {
     let app = app.clone();
     let url = url.to_string();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = crate::shell::open_in_browser(&app, &url) {
-            eprintln!("could not open link in browser: {url} ({error})");
+        if let Err(error) = crate::shell::open_link(&app, &url) {
+            eprintln!("could not open link: {url} ({error})");
         }
     });
 }

@@ -699,8 +699,6 @@ pub enum ShellTarget {
         id: String,
         at: SandboxAt,
     },
-    /// The web's Space, as Super+B opens it: kiosk mode only (shell/spaces.rs), nothing anywhere else.
-    Web,
 }
 
 /// One of This device's cards on Intentic OS, as a shell link names it (`card=…`) and the local shell's route carries
@@ -811,7 +809,6 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             }),
             _ => None,
         },
-        Some("web") if pairs.len() == 1 => Some(ShellTarget::Web),
         Some("sandbox") if get("status").is_none() && get("card").is_none() => {
             let id = get("id").filter(|id| is_sandbox_id(id))?.to_string();
             let at = match (get("at"), get("app"), get("view")) {
@@ -1420,8 +1417,6 @@ mod tests {
             )),
             sandbox(app(&"a".repeat(64), Some(&"V".repeat(100))))
         );
-        assert_eq!(opens("intentic://shell?open=web"), Some(ShellTarget::Web));
-        assert_eq!(opens("intentic://shell/?open=web"), Some(ShellTarget::Web));
         assert_eq!(
             opens("intentic://shell?open=desktop"),
             Some(ShellTarget::Desktop)
@@ -1436,7 +1431,6 @@ mod tests {
             "intentic://shell?open=device&card=reboot",
             "intentic://shell?open=device&card=sound&card=network",
             "intentic://shell?open=sandbox&id=box&card=sound",
-            "intentic://shell?open=web&card=sound",
             "intentic://shell?open=sandbox&id=box&at=terminal",
             "intentic://shell?open=sandbox&id=../box",
             "intentic://shell?open=sandbox&id=box&id=other",
@@ -1466,13 +1460,8 @@ mod tests {
             "intentic://shell?open=sandbox&id=box&app=pipelines&view=a&view=b",
             "intentic://shell?open=sandbox&app=pipelines",
             "intentic://shell?open=sandbox&id=box&app=pipelines&status=hello",
-            // The web, with nothing else.
-            "intentic://shell?open=web&id=box",
-            "intentic://shell?open=web&at=agents",
-            "intentic://shell?open=web&url=https://elsewhere.test",
-            "intentic://shell?open=web&status=hello",
-            "intentic://shell?open=web&open=web",
-            "intentic://shell?open=web#x",
+            // There is no browser's Space any more (Intentic OS's screen has no browser): not a shell link.
+            "intentic://shell?open=web",
         ] {
             assert_eq!(parse_link(link, Source::External), None, "{link}");
         }

@@ -5,6 +5,7 @@ import { computed, ref } from "vue";
 import { fileToSquareDataUrl } from "../../lib/imageDataUrl";
 import { useAccount } from "../../client/auth/useAccount";
 import { signsInByEmail, signsInWithGoogle } from "../../client/auth/signInMethods";
+import { onOsScreen } from "../../client/auth/waysIn";
 import { useHostedPlan } from "../../models/hosted-plan/useHostedPlan";
 import { here, page } from "../../lib/routes/links";
 import SettingsConversations from "./SettingsConversations.vue";
@@ -61,6 +62,9 @@ const writeName = async (name: string): Promise<void> => {
 const methods = computed(() => user.value?.signInMethods);
 const showsSignIn = computed(() => local !== true && signsInByEmail(methods.value));
 const googleLinked = computed(() => signsInWithGoogle(methods.value));
+// Linking goes through Google's own page, which Intentic OS's screen has no browser to finish (client/auth/waysIn.ts):
+// the row still says whether Google is linked, and offers no press there.
+const canLinkGoogle = !onOsScreen();
 const linking = ref(false);
 const linkError = ref<string | undefined>(undefined);
 const linkGoogle = async (): Promise<void> => {
@@ -142,7 +146,7 @@ const linkGoogle = async (): Promise<void> => {
                 :title="t(`settings.settingsProfile.google`)"
                 :description="googleLinked ? t(`settings.settingsProfile.googleLinked`) : t(`settings.settingsProfile.googleNotLinked`)"
             >
-                <template v-if="!googleLinked" #control>
+                <template v-if="!googleLinked && canLinkGoogle" #control>
                     <Button :label="t(`settings.settingsProfile.linkGoogle`)" size="small" tier="boring" :loading="linking" @click="linkGoogle">
                         <template #icon><Icon name="google" /></template>
                     </Button>

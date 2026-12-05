@@ -1,0 +1,7 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "picker",
+    "description": "The app's own file picker on Intentic OS (picker.rs, windows/picker_card.rs): a card of the app's own bundle that lists this computer's folders for the reader to choose one, or a file, in place of the system's dialog. Local content, and as narrow as the quit card: it reads the places to start from and one folder at a time, and answers with the path chosen or nothing; it can open, run or change nothing. `close` is cancelling it, and `start-dragging` is for its header.",
+    "windows": ["picker"],
+    "permissions": ["core:default", "core:window:allow-close", "core:window:allow-start-dragging", "allow-picker-places", "allow-picker-list", "allow-picker-answer"]
+}

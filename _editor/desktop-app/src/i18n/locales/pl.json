@@ -835,5 +835,42 @@
             "installHintLinux": "System prosi o hasło administratora.",
             "start": "Uruchom Hasła"
         }
+    },
+    "picker": {
+        "title": {
+            "folder": "Wybierz folder",
+            "file": "Wybierz plik"
+        },
+        "place": {
+            "home": "Folder domowy",
+            "computer": "System plików"
+        },
+        "places": "Miejsca",
+        "up": "Folder wyżej",
+        "path": "Ścieżka folderu",
+        "hiddenFiles": "Ukryte pliki",
+        "count": "{count} element | {count} elementy | {count} elementów",
+        "hiddenCount": "{count} ukryty | {count} ukryte | {count} ukrytych",
+        "truncated": "Pokazano tylko pierwsze {count}.",
+        "empty": "Ten folder jest pusty.",
+        "choose": "Wybierz „{name}”",
+        "open": "Otwórz",
+        "loading": "Wczytywanie…",
+        "brokenLink": "To dowiązanie prowadzi donikąd.",
+        "refusal": {
+            "missing": "„{name}” nie istnieje.",
+            "denied": "Nie masz uprawnień do otwarcia „{name}”.",
+            "notFolder": "„{name}” to plik, a nie folder.",
+            "notFile": "„{name}” to folder, a nie plik.",
+            "loop": "„{name}” to dowiązanie, które prowadzi z powrotem do siebie.",
+            "unreadable": "Nie udało się odczytać „{name}”."
+        }
+    },
+    "link": {
+        "label": "Link",
+        "back": "Wstecz",
+        "loading": "Wczytywanie…",
+        "secure": "Bezpieczne połączenie",
+        "notSecure": "Niezabezpieczona: ta strona nie jest szyfrowana"
     }
 }

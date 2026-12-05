@@ -140,7 +140,7 @@ pub fn is_project_dir_name(name: &str) -> bool {
 
 /// Why a folder cannot become a project: drawn by the folder's dialog in the reader's language (the web's
 /// local/projectWords.ts, by `kind`), and said as [`Refusal::sentence`] where the app speaks for itself (a folder picked
-/// in the system's dialog for a hosted sandbox's project).
+/// in the picker for a hosted sandbox's project, picker.rs).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Refusal {
@@ -707,8 +707,8 @@ fn refusal_here(app: &AppHandle, root: &Path) -> Option<Refusal> {
     refusal(root, home.as_deref(), &taken)
 }
 
-/// A refusal in a native dialog: only where the app asked in one of its own (a folder picked in the system's dialog for
-/// a hosted sandbox's project). A folder's window says it in its own dialog.
+/// A refusal in a native dialog: only where the app asked in one of its own (a folder picked in the picker for a hosted
+/// sandbox's project, picker.rs). A folder's window says it in its own dialog.
 fn refuse(app: &AppHandle, root: &Path, why: &Refusal) {
     app.dialog()
         .message(why.sentence(root))
@@ -1708,7 +1708,7 @@ fn project_event(detail: &serde_json::Value) -> String {
 
 /// The workspace enrolled the parked folder with a hosted sandbox's `/work/<name>`: run the sync script on it here,
 /// with no screen of the app's in between, and remember the project once it runs. Nothing parked (the question was
-/// asked before a restart of this app) is a folder asked for in a system dialog, and held to the same refusals the
+/// asked before a restart of this app) is a folder asked for in the picker (picker.rs), and held to the same refusals the
 /// window's own question is.
 pub fn sync_project(app: &AppHandle, args: SyncArgs) {
     let Some(name) = args.project.clone() else {
@@ -1725,26 +1725,25 @@ pub fn sync_project(app: &AppHandle, args: SyncArgs) {
         return;
     }
     let handle = app.clone();
-    app.dialog()
-        .file()
-        .set_title(format!("Choose the folder to work on as {name}"))
-        .pick_folder(move |picked| {
-            let Some(picked) = picked.and_then(|picked| picked.into_path().ok()) else {
-                return;
-            };
-            let folder = match std::fs::canonicalize(&picked) {
-                Ok(folder) => crate::local::plain(folder),
-                Err(error) => {
-                    eprintln!("{} cannot be read: {error}", picked.display());
-                    return;
-                }
-            };
-            if let Some(why) = refusal_here(&handle, &folder) {
-                refuse(&handle, &folder, &why);
+    let ask = crate::picker::Ask::new(crate::picker::Want::Folder)
+        .titled(format!("Choose the folder to work on as {name}"));
+    crate::picker::pick(app, ask, move |picked| {
+        let Some(picked) = picked else {
+            return;
+        };
+        let folder = match std::fs::canonicalize(&picked) {
+            Ok(folder) => crate::local::plain(folder),
+            Err(error) => {
+                eprintln!("{} cannot be read: {error}", picked.display());
                 return;
             }
-            run_project_sync(&handle, args, folder);
-        });
+        };
+        if let Some(why) = refusal_here(&handle, &folder) {
+            refuse(&handle, &folder, &why);
+            return;
+        }
+        run_project_sync(&handle, args, folder);
+    });
 }
 
 /// The sync script for `folder` as the project `args` names, off the main thread; on success the agent, which paired the

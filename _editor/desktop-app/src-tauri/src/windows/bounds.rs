@@ -280,6 +280,11 @@ pub(super) fn fit_width(window: &Window, width: f64) {
 /// window that has just been asked to resize does not answer with its new size on every platform — GTK
 /// resizes on its own clock — and a setup placed against the size it is leaving lands half a window off.
 pub(super) fn center_over(window: &WebviewWindow, over: Option<&Window>, size: LogicalSize<f64>) {
+    center_window_over(&window.as_ref().window(), over, size);
+}
+
+/// [`center_over`] for a window built without a page of its own (the link card, link_card.rs, holds two webviews).
+pub(super) fn center_window_over(window: &Window, over: Option<&Window>, size: LogicalSize<f64>) {
     let own: PhysicalSize<u32> = size.to_physical(window.scale_factor().unwrap_or(1.0));
     let placed = over.filter(|over| window_on_screen(over)).and_then(|over| {
         Some(centered(

@@ -9,11 +9,11 @@ use std::sync::{Mutex, PoisonError};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
-use tauri_plugin_dialog::DialogExt;
 
 use crate::folder_setup::{Record, Standing};
 use crate::local::FILES;
 use crate::notice;
+use crate::picker::{Ask, Want};
 use crate::project::{self, folder_name};
 use crate::setup_link::{FirstTaskLink, NoticeArgs, NoticeKind};
 use crate::state::write_json;
@@ -311,22 +311,14 @@ pub fn first_task_clear(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-/// The system's folder dialog for the task's folder: none when nothing was chosen.
+/// The task's folder, asked for (picker.rs: the app's own picker on Intentic OS, the system's dialog elsewhere): none
+/// when nothing was chosen.
 #[tauri::command]
 pub async fn first_task_pick_folder(app: AppHandle) -> Option<String> {
     // Over the app's one window, where the main window is drawn (frame.rs).
     let parent = crate::frame::face(&app, HOME).map(|face| face.window());
-    let (tx, rx) = std::sync::mpsc::channel();
-    let mut dialog = app.dialog().file();
-    if let Some(window) = parent.as_ref() {
-        dialog = dialog.set_parent(window);
-    }
-    dialog.pick_folder(move |path| {
-        let _ = tx.send(path.and_then(|path| path.into_path().ok()));
-    });
-    rx.recv()
-        .ok()
-        .flatten()
+    crate::picker::pick_now(&app, Ask::new(Want::Folder).over(parent))
+        .await
         .map(|path| path.display().to_string())
 }
 
