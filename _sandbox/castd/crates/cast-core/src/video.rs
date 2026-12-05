@@ -5,7 +5,9 @@
 //! it an `EncoderKind` (encoder.rs).
 
 use crate::capture::{Capture, ScreenSource};
-use crate::encoder::{Encoded, EncoderConfig, EncoderKind, Encoders, VideoEncoder};
+use crate::encoder::{
+    Encoded, EncoderConfig, EncoderKind, Encoders, VideoEncoder, vbv_buffer_kbit,
+};
 use crate::exact;
 use crate::frame::{Frame, FrameFormat};
 use crate::geometry::{Band, Rect};
@@ -15,7 +17,7 @@ use crate::rate::{self, RateCtl};
 use crate::wake::wait_any;
 use bytes::Bytes;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -55,6 +57,10 @@ struct Job {
     paintover: bool,
     /// Last pass of a paint-over burst.
     paintover_final: bool,
+    /// On the first picture of a run of still ones (a paint-over burst, a top-off, a refinement), how many passes the
+    /// run's budget holds, a VBV buffer at the cap each, which renews the encoder's still budget
+    /// (`VideoEncoder::set_rate_still`); 0 on every other picture.
+    still_passes: u32,
     /// New content over much of the picture after a lull (FreshContent): given a keyframe's budget.
     fresh: bool,
     /// The most a keyframe or fresh frame may be, in kbit, when a viewer's pictures ride a track: what the slowest
@@ -101,6 +107,9 @@ struct Pipeline {
     job_tx: mpsc::SyncSender<Work>,
     ret_rx: mpsc::Receiver<(usize, Box<Frame>)>,
     encode: std::thread::JoinHandle<()>,
+    /// Set by the encode thread when a still run's encoder could sharpen further (`VideoEncoder::sharper`), cleared by
+    /// the capture thread as it sends the top-off.
+    sharper: Arc<AtomicBool>,
 }
 
 /// The running pipeline: its capture thread, which owns the encode thread. Dropping it leaves the pipeline running
@@ -152,6 +161,7 @@ pub fn spawn(
                     job_tx,
                     ret_rx,
                     encode,
+                    sharper,
                 } = p;
                 let ended = capture_loop(
                     cap.as_mut(),
@@ -160,6 +170,7 @@ pub fn spawn(
                     hub.clone(),
                     job_tx,
                     ret_rx,
+                    sharper,
                 );
                 let failed = match ended {
                     Err(_) if hub.is_stopped() => None,
@@ -305,6 +316,7 @@ fn build(
             max_threads,
             applied_kbps: 0,
             applied_crf: -1.0,
+            applied_still: false,
         });
     }
     *hub.stripes.lock() = layout;
@@ -314,9 +326,11 @@ fn build(
         paintover_crf: cfg.paintover_crf,
         local_crf: cfg.local_crf,
     };
+    let sharper = Arc::new(AtomicBool::new(false));
+    let sharper2 = sharper.clone();
     let encode = std::thread::Builder::new()
         .name("encode".into())
-        .spawn(move || encode_loop(stripes, job_rx, ret_tx, hub2, quality))
+        .spawn(move || encode_loop(stripes, job_rx, ret_tx, hub2, quality, sharper2))
         .map_err(|e| e.to_string())?;
     // New geometry (and a keyframe) for viewers already connected; nobody at startup.
     hub.restart_clients();
@@ -326,6 +340,7 @@ fn build(
         job_tx,
         ret_rx,
         encode,
+        sharper,
     })
 }
 
@@ -453,6 +468,22 @@ struct Refiner {
 const REFINE_STILL_MS: u32 = 300;
 const REFINE_EVERY: Duration = Duration::from_millis(250);
 
+/// How long after the last still picture another burst goes over what still pictures sharpened, while an encoder says
+/// it could sharpen more (`VideoEncoder::sharper`): on a 1 Mbit/s track one burst left openh264's light page of text at
+/// 41.4 dB luma and a top-off took it to 46.3 (2026-12-05, cast-core's README). A burst's budget is a quarter second of
+/// the rate (three VBV buffers at twice the share); openh264 may pass one it found short on to the next, on a screen
+/// that is otherwise sending nothing.
+const TOP_OFF_EVERY: Duration = Duration::from_secs(1);
+
+/// Adds the blocks a still picture sharpened (`map`, non-zero) to what the next top-off covers.
+fn note_still(top_off: &mut Option<(Vec<u8>, Instant)>, map: &[u8]) {
+    let (blocks, at) = top_off.get_or_insert_with(|| (vec![0; map.len()], Instant::now()));
+    for (b, &m) in blocks.iter_mut().zip(map) {
+        *b |= m;
+    }
+    *at = Instant::now();
+}
+
 impl Refiner {
     fn new(blocks: usize, cols: usize) -> Self {
         Refiner {
@@ -482,6 +513,16 @@ impl Refiner {
     }
     fn clear_all(&mut self) {
         self.pending.fill(false);
+    }
+    /// Marks the blocks `map` names (non-zero) pending and due now, as still as they have been.
+    fn mark_due(&mut self, map: &[u8]) {
+        let due = self.now().saturating_sub(REFINE_STILL_MS);
+        for (i, &m) in map.iter().enumerate() {
+            if m != 0 && !self.pending[i] {
+                self.pending[i] = true;
+                self.changed_ms[i] = self.changed_ms[i].min(due);
+            }
+        }
     }
     /// Every block not yet sharpened (1 = encode) and the row band they span.
     fn pending_map(&self) -> Option<(Vec<u8>, Band)> {
@@ -656,6 +697,7 @@ fn capture_loop(
     hub: Arc<Hub>,
     job_tx: mpsc::SyncSender<Work>,
     ret_rx: mpsc::Receiver<(usize, Box<Frame>)>,
+    sharper: Arc<AtomicBool>,
 ) -> Result<(), String> {
     let area = cap.area();
     let (w, h) = (area.w as usize, area.h as usize);
@@ -677,6 +719,10 @@ fn capture_loop(
     let mut last_copy = Instant::now() - Duration::from_secs(1);
     let mut copy_pace = exact::CopyPace::new(cfg.lossless_delay);
     let mut paintover_left = 0u32;
+    // Whether the next paint-over pass starts a burst (`Job::still_passes`).
+    let mut burst_start = false;
+    // The blocks still pictures sharpened since the last top-off, and when the last of them went.
+    let mut top_off: Option<(Vec<u8>, Instant)> = None;
     let mut rc = RateCtl::new(cfg.max_kbps as f64, cfg.min_kbps as f64);
     let mut local = false;
     hub.ceiling_kbps.store(cfg.max_kbps, Ordering::Relaxed);
@@ -790,7 +836,8 @@ fn capture_loop(
         }
         // A lagging viewer's recovery waits for a gap since the last keyframe; a new viewer, a viewer whose decoder
         // broke, and the steering one do not.
-        let recent_key = hub.last_keyframe.lock().elapsed() < RECOVERY_KEYFRAME_GAP;
+        let since_key = hub.last_keyframe.lock().elapsed();
+        let recent_key = since_key < RECOVERY_KEYFRAME_GAP;
         let want_key = clients.iter().any(|c| {
             c.needs_keyframe.load(Ordering::Relaxed)
                 && !(recent_key && c.skipping.load(Ordering::Relaxed))
@@ -803,8 +850,24 @@ fn capture_loop(
             cap.damage().damaged = true;
             full_next = true;
         }
-        let paintover_due = paintover_left > 0
-            && last_motion.elapsed() >= Duration::from_millis(cfg.paintover_delay_ms);
+        // Another burst over what earlier still pictures sharpened, while an encoder says it could do more. Motion does
+        // not put it off (a blinking caret would forever): what is pending of it rides the refinements.
+        if let Some((map, at)) = &top_off
+            && at.elapsed() >= TOP_OFF_EVERY
+        {
+            if sharper.swap(false, Ordering::Relaxed) {
+                refiner.mark_due(map);
+                if paintover_left == 0 {
+                    paintover_left = cfg.paintover_burst;
+                    burst_start = true;
+                }
+            }
+            top_off = None;
+        }
+        // A burst waits until both the motion and the keyframe are that long past.
+        let settled = last_motion.elapsed().min(since_key);
+        let paintover_due =
+            paintover_left > 0 && settled >= Duration::from_millis(cfg.paintover_delay_ms);
         // An exact copy of what is lossy for the local viewers that draw them, once the screen has been still: read
         // here, sent by the encode thread after every frame queued before it.
         let damaged = cap.damage().damaged;
@@ -837,7 +900,7 @@ fn capture_loop(
                 100
             } else {
                 cfg.paintover_delay_ms
-                    .saturating_sub(last_motion.elapsed().as_millis() as u64) as i32
+                    .saturating_sub(settled.as_millis() as u64) as i32
                     + 1
             };
             if lossy.is_some() {
@@ -981,6 +1044,7 @@ fn capture_loop(
             copy_pace.moved(last_copy.elapsed());
             last_motion = Instant::now();
             paintover_left = cfg.paintover_burst;
+            burst_start = true;
             // Piggyback sharpening of blocks that have gone still on this frame; not on a fresh one, whose budget is
             // for the new content at motion quality.
             refine = if want_key || fresh_frame {
@@ -1001,12 +1065,28 @@ fn capture_loop(
                 c.needs_keyframe.store(false, Ordering::Relaxed);
             }
             *hub.last_keyframe.lock() = Instant::now();
-            // A keyframe is squeezed into the rate cap; sharpen all of it once still.
+            // A keyframe is squeezed into the rate cap; sharpen all of it once still. On a still screen nothing else
+            // arms the burst (motion does), and a viewer that joined or lost a picture kept the keyframe's blur.
             refiner.mark_all();
+            paintover_left = cfg.paintover_burst;
+            burst_start = true;
         }
         let frame_paintover = paintover && refine.is_none();
         if frame_paintover && paintover_left == 0 {
             refiner.clear_all();
+        }
+        // A refinement is a run of one pass; a burst's budget comes with its first.
+        let still_passes = if want_key || !paintover {
+            0
+        } else if refine.is_some() {
+            1
+        } else if std::mem::take(&mut burst_start) {
+            cfg.paintover_burst.max(1)
+        } else {
+            0
+        };
+        if let Some((map, _)) = refine.as_ref().or(paint_map.as_ref()) {
+            note_still(&mut top_off, map);
         }
         // A refinement frame encodes what moved plus what is due; everything else stays skipped.
         let mb_map = if want_key {
@@ -1042,6 +1122,7 @@ fn capture_loop(
                 force_idr: want_key,
                 paintover,
                 paintover_final: frame_paintover && paintover_left == 0,
+                still_passes,
                 fresh: fresh_frame,
                 // Every viewer gets the keyframe, the one that asked for it (not started, so not steering) as well:
                 // the slowest track's link sets its size.
@@ -1091,6 +1172,8 @@ struct Stripe {
     max_threads: u32,
     applied_kbps: u32,
     applied_crf: f32,
+    /// Whether the rate last applied was a still one (`set_rate_still`).
+    applied_still: bool,
 }
 
 // Room voxl's encode loop leaves before the stream in each stripe's buffer; castd writes its headers per viewer
@@ -1113,6 +1196,8 @@ struct StripeJob {
     force_idr: bool,
     /// A paint-over or refinement pass (`crf` is the paint-over CRF).
     paintover: bool,
+    /// `Job::still_passes`.
+    still_passes: u32,
     /// New content after a lull (FreshContent): a keyframe's budget at motion quality.
     fresh: bool,
     /// A keyframe's (and a fresh frame's) most, kbit, on a track (`Job::key_kbit`).
@@ -1123,7 +1208,8 @@ struct StripeJob {
     mb_cols: usize,
 }
 
-type StripeResult = (usize, Option<(bool, Vec<u8>)>);
+/// A stripe's picture (keyframe, access unit), and whether its encoder could sharpen it further (`VideoEncoder::sharper`).
+type StripeResult = (usize, Option<(bool, Vec<u8>)>, bool);
 
 /// x264's sliced threading costs ~3x the CPU of one thread on desktop content (and on
 /// small updates is even slower), so a stripe encodes single-threaded and only fans out
@@ -1334,6 +1420,7 @@ fn stripe_worker(
             // stripe's buffer is the picture's.
             s.enc.set_rate_key(crf, job.cap, most);
             s.applied_kbps = 0;
+            s.applied_still = false;
         } else if job.force_idr || job.fresh {
             // A keyframe is what a new viewer sees first, and a fresh frame the new page; don't starve either to the
             // steady-state frame budget. Eight frames of buffer at 4x the cap, full, of which x264 lets one frame take
@@ -1342,13 +1429,26 @@ fn stripe_worker(
             let boost = job.cap.saturating_mul(4).max(16_000);
             s.enc.set_rate_buf(crf, boost, boost / s.cfg.fps.max(1) * 8);
             s.applied_kbps = 0;
+            s.applied_still = false;
+        } else if job.paintover {
+            // A paint-over or a refinement sharpens what stopped moving, in runs whose budget the first pass brings
+            // (openh264 spends it its own way; the rest take the cap and the CRF).
+            if job.still_passes > 0 || !s.applied_still {
+                let budget =
+                    vbv_buffer_kbit(job.cap, s.cfg.fps).saturating_mul(job.still_passes.max(1));
+                s.enc.set_rate_still(crf, job.cap, budget);
+                s.applied_crf = crf;
+                s.applied_kbps = job.cap;
+                s.applied_still = true;
+            }
         } else {
             let moved = s.applied_kbps == 0
                 || (job.cap as f64 - s.applied_kbps as f64).abs() > s.applied_kbps as f64 * 0.04;
-            if crf != s.applied_crf || moved {
+            if crf != s.applied_crf || moved || s.applied_still {
                 s.enc.set_rate(crf, job.cap);
                 s.applied_crf = crf;
                 s.applied_kbps = job.cap;
+                s.applied_still = false;
             }
         }
         let picture = buf.picture(s.y, s.h);
@@ -1414,6 +1514,7 @@ fn stripe_worker(
                     s.enc = e;
                     motion = MotionQuality::default();
                     s.applied_kbps = 0;
+                    s.applied_still = false;
                     gov.threads = t;
                     gov.heavy = 0;
                     gov.light_since = None;
@@ -1437,7 +1538,8 @@ fn stripe_worker(
                 None
             }
         };
-        if done.send((i, res)).is_err() {
+        let sharper = job.paintover && s.enc.sharper();
+        if done.send((i, res, sharper)).is_err() {
             return;
         }
     }
@@ -1457,6 +1559,7 @@ fn encode_loop(
     ret: mpsc::Sender<(usize, Box<Frame>)>,
     hub: Arc<Hub>,
     quality: Quality,
+    sharper: Arc<AtomicBool>,
 ) {
     let epoch = Instant::now();
     let mut frame_id: u32 = 0;
@@ -1538,6 +1641,7 @@ fn encode_loop(
                     ts,
                     force_idr: job.force_idr,
                     paintover: job.paintover,
+                    still_passes: job.still_passes,
                     fresh: job.fresh,
                     key_kbit: job.key_kbit,
                     crf: want_crf,
@@ -1549,10 +1653,15 @@ fn encode_loop(
             }
         }
         let mut results: Vec<Option<(bool, Vec<u8>)>> = (0..n).map(|_| None).collect();
+        let mut more = false;
         for _ in 0..pending {
-            if let Ok((i, r)) = done_rx.recv() {
+            if let Ok((i, r, sh)) = done_rx.recv() {
                 results[i] = r;
+                more |= sh;
             }
+        }
+        if more {
+            sharper.store(true, Ordering::Relaxed);
         }
         let _ = ret.send((job.idx, job.buf));
         for (y, h, touched) in stripes.iter_mut() {

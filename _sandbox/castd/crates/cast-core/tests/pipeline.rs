@@ -12,7 +12,7 @@ use cast_core::hub::{Client, Hub, Joining, Out, WantSize};
 use cast_core::video::{self, VideoConfig};
 use cast_core::wake::{Waitable, Wake};
 use std::any::Any;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -202,9 +202,11 @@ impl Capture for Memory {
 }
 
 /// Writes an IDR (with SPS and PPS) or a delta slice, followed by the mean of the luma (or of the texture's bytes)
-/// it was handed and what kind of frame it was.
+/// it was handed and what kind of frame it was. Says another still run would sharpen until it has had `sharp_runs`.
 struct Stand {
     formats: &'static [FrameFormat],
+    still_runs: Arc<AtomicU32>,
+    sharp_runs: u32,
 }
 
 impl VideoEncoder for Stand {
@@ -219,6 +221,13 @@ impl VideoEncoder for Stand {
     }
     fn set_rate(&mut self, _crf: f32, _max_kbps: u32) {}
     fn set_rate_buf(&mut self, _crf: f32, _max_kbps: u32, _buf_kbit: u32) {}
+    fn set_rate_still(&mut self, _crf: f32, _max_kbps: u32, budget_kbit: u32) {
+        assert!(budget_kbit > 0);
+        self.still_runs.fetch_add(1, Ordering::Relaxed);
+    }
+    fn sharper(&self) -> bool {
+        self.still_runs.load(Ordering::Relaxed) < self.sharp_runs
+    }
     fn encode(
         &mut self,
         p: &Picture,
@@ -261,7 +270,21 @@ fn mean(b: &[u8]) -> u8 {
     (b.iter().map(|&x| u64::from(x)).sum::<u64>() / b.len().max(1) as u64) as u8
 }
 
-struct StandKind(&'static [FrameFormat]);
+struct StandKind {
+    formats: &'static [FrameFormat],
+    still_runs: Arc<AtomicU32>,
+    sharp_runs: u32,
+}
+
+impl StandKind {
+    fn new(formats: &'static [FrameFormat]) -> Arc<StandKind> {
+        Arc::new(StandKind {
+            formats,
+            still_runs: Arc::default(),
+            sharp_runs: 0,
+        })
+    }
+}
 
 impl EncoderKind for StandKind {
     fn name(&self) -> &'static str {
@@ -271,7 +294,11 @@ impl EncoderKind for StandKind {
         true
     }
     fn open(&self, _cfg: &EncoderConfig) -> Result<Box<dyn VideoEncoder>, String> {
-        Ok(Box::new(Stand { formats: self.0 }))
+        Ok(Box::new(Stand {
+            formats: self.formats,
+            still_runs: self.still_runs.clone(),
+            sharp_runs: self.sharp_runs,
+        }))
     }
 }
 
@@ -376,8 +403,8 @@ fn run(native: bool, capture_native: bool) {
         &[FrameFormat::I420]
     };
     let encoders = Encoders {
-        primary: Arc::new(StandKind(formats)),
-        fallback: Arc::new(StandKind(&[FrameFormat::I420])),
+        primary: StandKind::new(formats),
+        fallback: StandKind::new(&[FrameFormat::I420]),
     };
     let hub = Hub::new(1.0, None);
     video::spawn(
@@ -473,4 +500,84 @@ fn a_native_capture_and_encoder_meet_on_native_frames() {
 #[test]
 fn an_encoder_of_native_frames_alone_falls_back_where_the_capture_makes_none() {
     run(true, false);
+}
+
+/// Every video message for `c` within `wait`, as (keyframe, paint-over) pairs, its frames acknowledged at once.
+fn within(
+    rx: &mut tokio::sync::mpsc::UnboundedReceiver<Out>,
+    c: &Client,
+    hub: &Hub,
+    wait: Duration,
+) -> Vec<(bool, bool)> {
+    let (until, mut seen) = (Instant::now() + wait, Vec::new());
+    while Instant::now() < until {
+        match rx.try_recv() {
+            Ok(Out::Media(m)) if m.header.kind == KIND_VIDEO => {
+                c.on_ack(m.header.id);
+                hub.wake();
+                seen.push((
+                    m.header.flags & FLAG_KEY != 0,
+                    m.header.flags & FLAG_REFINE != 0,
+                ));
+            }
+            Ok(_) => {}
+            Err(_) => std::thread::sleep(Duration::from_millis(2)),
+        }
+    }
+    seen
+}
+
+#[test]
+fn a_still_screen_is_painted_over_after_every_keyframe_and_topped_off_while_the_encoder_can_sharpen()
+ {
+    let shared = Shared {
+        screen: Arc::new(Mutex::new(Screen {
+            w: 64,
+            h: 48,
+            px: vec![0x20; 64 * 48 * 4],
+            dirty: Vec::new(),
+            resized: false,
+        })),
+        wake: Arc::new(Wake::new().unwrap()),
+        native: false,
+    };
+    // An encoder whose first still run leaves more to sharpen, and whose second does not.
+    let kind = Arc::new(StandKind {
+        formats: &[FrameFormat::I420],
+        still_runs: Arc::default(),
+        sharp_runs: 2,
+    });
+    let encoders = Encoders {
+        primary: kind.clone(),
+        fallback: kind.clone(),
+    };
+    let hub = Hub::new(1.0, None);
+    video::spawn(config(encoders), hub.clone(), Box::new(Source(shared))).unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let c = hub.add_client(tx, Joining::default());
+    c.video.store(true, Ordering::Relaxed);
+    hub.wake();
+    // The first keyframe, its burst of three paint-over passes, and a second later a top-off burst: then nothing, the
+    // encoder having said the top-off left nothing to sharpen.
+    let key = (true, false);
+    let pass = (false, true);
+    assert_eq!(
+        within(&mut rx, &c, &hub, Duration::from_millis(700)),
+        [key, pass, pass, pass]
+    );
+    assert_eq!(kind.still_runs.load(Ordering::Relaxed), 1);
+    assert_eq!(
+        within(&mut rx, &c, &hub, Duration::from_millis(1000)),
+        [pass, pass, pass]
+    );
+    assert_eq!(kind.still_runs.load(Ordering::Relaxed), 2);
+    assert_eq!(within(&mut rx, &c, &hub, Duration::from_millis(1500)), []);
+    // A keyframe the viewer asks for while the screen stays still (a decoder that lost a picture) is squeezed into the
+    // rate as the first was, and painted over the same.
+    c.needs_keyframe.store(true, Ordering::Relaxed);
+    hub.wake();
+    assert_eq!(
+        within(&mut rx, &c, &hub, Duration::from_millis(700)),
+        [key, pass, pass, pass]
+    );
 }

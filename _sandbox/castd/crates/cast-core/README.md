@@ -454,6 +454,57 @@ the copies go, about twice that crossed the link. Twice is the share of the run 
 - 40 ms with 5% loss, 6 to 7% frozen with the copies off there; they were not measured at 40 ms.
 - Starting on a bad link and openh264's keyframes, as above.
 
+## Sharpening what stopped moving
+
+Motion is encoded at the controller's cap, so what stops moving is encoded again until it is sharp. 150 ms after the
+last change a burst of three paint-over passes re-encodes the blocks sent at motion quality, at the paint-over's CRF
+and twice the stripe's share. Blocks that went still while something else keeps moving (a video playing) are refined
+on the motion frames instead, 300 ms after they stopped. Both are in [src/video.rs](src/video.rs).
+
+- **Every keyframe gets its burst** (2026-12-05). A keyframe marked every block for sharpening, but only motion armed
+  the burst. A keyframe sent while the screen stayed still (a viewer joining, a decoder that lost a picture asking for
+  one) stayed at the keyframe's quality until something moved, and on a track that is a picture squeezed into 200 ms of
+  the link (openh264: QP 34 to 40). Now the burst follows any keyframe, 150 ms after it. The pipeline test holds it: a keyframe asked for on a
+  still screen comes with three passes.
+- **openh264 encodes a still pass with its rate control off** (2026-12-05). Its rate control moves a frame's QP at most
+  2 or 3 steps from the last frame's. Its screen-content mode re-codes a still block only at 6 or more below the QP it
+  was last coded at, and never once that QP is 26 or below (`MdInterSCDPskipProcess`). So the three passes after a
+  keyframe gained 1.1 to 3.6 dB and stopped. `VideoEncoder::set_rate_still` now starts a run of still pictures with its
+  budget: three VBV buffers at the cap for a burst, one for a refinement, as x264 gets. openh264 turns rate control off
+  (`ENCODER_OPTION_RC_MODE`, no IDR) and codes each pass at the QP that fits what is left of the run's budget. The QP
+  comes from what the last picture cost, bits doubling every 6 QP down, sized on the budget times 1.5, since the rule
+  errs high by 1.5 to 1.9 times on desktops. A pass that would land at 26 or below stops at 27 instead, unless it
+  reaches the floor, because 26 or below is final for its blocks. The next pass then sizes the rest on what that
+  refinement really cost. Every other encoder takes `set_rate_still` as `set_rate`, as before.
+- **Top-off** (2026-12-05). A burst on a slow link may not afford one 6-QP step. `VideoEncoder::sharper` says whether
+  another run would sharpen what the last one left, and while it says so, another burst goes over the blocks still
+  pictures covered, a second after the last of them (`TOP_OFF_EVERY`). A run that found its budget short passes it on
+  to the next, which may spend two runs' worth: up to half a second of the rate in one pass, on a screen otherwise
+  sending nothing. Motion does not put a top-off off, since a blinking caret would forever; what is pending of it rides
+  the refinements. Only openh264 says yes.
+
+Measured 2026-12-05 with a scratch harness that drove openh264 as video.rs does on a track: the keyframe held to 200 ms
+of the link, the paint-over's cap, three passes, then top-offs while the encoder asked for them. Each picture was scored
+with ffmpeg's psnr filter (luma) against its source, on three 1600x900 Intentic OS screens: a dark wallpaper, a light
+page of text, and the desktop at night (a dimmed photo under the board and chat).
+
+| Screen | Link | Keyframe | Rate control's 3 passes | Still burst | After top-offs |
+| --- | --- | --- | --- | --- | --- |
+| dark | 1 Mbit/s | 45.4 dB | 46.5 dB | 53.4 dB | 53.8 dB |
+| dark | 3 Mbit/s | 45.4 dB | 47.6 dB | 54.3 dB | none |
+| dark | 8 Mbit/s | 46.5 dB | 49.6 dB | 54.3 dB | none |
+| light | 1 Mbit/s | 38.2 dB | 39.6 dB | 41.4 dB | 46.3 dB |
+| light | 3 Mbit/s | 38.2 dB | 40.9 dB | 49.4 dB | 49.9 dB |
+| light | 8 Mbit/s | 39.7 dB | 43.3 dB | 50.8 dB | none |
+| night | 1 Mbit/s | 43.3 dB | 44.9 dB | 46.9 dB | 52.8 dB |
+| night | 3 Mbit/s | 43.3 dB | 45.9 dB | 53.9 dB | none |
+| night | 8 Mbit/s | 44.1 dB | 46.4 dB | 53.8 dB | none |
+
+A burst spent at most 1.13 times its budget (30 kB of 27 on the dark wallpaper at 1 Mbit/s, 87 of 80 on the light page
+at 3), and as little as a sixth of it where the floor came first. Rate control's passes spent 5 to 26 kB. The unit tests hold the same on a synthetic page of
+text at 720p: 39.7 to 53.4 dB in one burst at 3 Mbit/s, and 37.8 dB (a burst refining nothing) to 52.5 at 1 Mbit/s
+after one top-off.
+
 ## VA-API
 
 (2026-11-21) `vaapi` ([src/vaapi](src/vaapi)) is an encoder kind and castd's `Backend::Vaapi` (`--encoder vaapi`, and
@@ -498,7 +549,8 @@ and NASM under cargo-xwin) as an encoder kind, `cast_core::openh264::OpenH264`: 
 mode, bitrate mode at the controller's cap, no frame skipping, so it passes the same self-test; a rate change is
 `ENCODER_OPTION_BITRATE`, which openh264 applies without an IDR. Screen-content mode turns scene-change detection on
 whatever it is told, so a scene change (a window switch) may come out as an IDR nobody asked for. openh264 cannot move its
-QP range without a reset, so `crf` sets nothing and paint-over relies on a still picture converging under the cap.
+QP range without a reset, so `crf` sets nothing for motion; paint-over goes around its rate control (above, "Sharpening
+what stopped moving").
 `opus1` encodes the sound with opus1 (libopus 1.6 ported to Rust, BSD-3-Clause) where `opus` (libopus) is off, the same
 packets for the same settings; intentic-remoted uses it on Linux as well, so its Linux binary links no libopus.
 

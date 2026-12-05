@@ -305,7 +305,8 @@ not open at (or a session it cannot get: a GeForce allows a few at once) falls b
 `h264_nvenc` resets the encoder and forces an IDR on every bitrate change, and castd's controller changes it several
 times a second on a short link. Rate control is a quality floor under the cap: VBR aiming at the controller's cap,
 the QP held at or above castd's CRF, inside the same 1.25-frame VBV x264 gets; paint-over is that floor lowered to
-the paint-over CRF for the sharpening frames, the same `set_rate` call x264 gets, so no fallback to x264 is needed.
+the paint-over CRF for the sharpening frames, the same call x264 gets (`set_rate_still`, which both take as
+`set_rate`), so no fallback to x264 is needed.
 On WSL2 the driver's libraries are in /usr/lib/wsl/lib, and castd puts that on its own `LD_LIBRARY_PATH` by starting
 itself again (libnvcuvid needs libdxcore.so, which has no soname, so loading by path is not enough).
 

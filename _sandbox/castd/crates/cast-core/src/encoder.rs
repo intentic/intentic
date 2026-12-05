@@ -66,6 +66,23 @@ pub trait VideoEncoder: Send {
     fn set_rate_key(&mut self, crf: f32, max_kbps: u32, most_kbit: u32) {
         self.set_rate_buf(crf, max_kbps, most_kbit);
     }
+    /// The next pictures are a run that sharpens what stopped moving (a paint-over burst or a refinement, video.rs):
+    /// `crf` is the paint-over's, `max_kbps` its cap, and `budget_kbit` what the run's pictures may spend between them
+    /// (a VBV buffer at the cap for each pass). Rate control that converges on a lower QP within a picture or two takes
+    /// it as [`set_rate`]; openh264's, which moves a few steps a picture, encodes each at a QP of its own choosing
+    /// instead. The next `set_rate`, `set_rate_buf` or `set_rate_key` ends it.
+    ///
+    /// [`set_rate`]: VideoEncoder::set_rate
+    fn set_rate_still(&mut self, crf: f32, max_kbps: u32, budget_kbit: u32) {
+        let _ = budget_kbit;
+        self.set_rate(crf, max_kbps);
+    }
+    /// Whether another run of still pictures (`set_rate_still`) would sharpen what the last one left: one its budget
+    /// held back. The pipeline then sends another burst a while later, for as long as the encoder says so (video.rs,
+    /// `TOP_OFF_EVERY`). An encoder whose paint-over reaches its quality within the burst says no, the default.
+    fn sharper(&self) -> bool {
+        false
+    }
     /// The frames it reads, the best first; the pipeline hands it the first one the capture can fill. I420 by default.
     fn formats(&self) -> &'static [FrameFormat] {
         &[FrameFormat::I420]
