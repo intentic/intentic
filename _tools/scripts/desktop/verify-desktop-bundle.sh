@@ -82,7 +82,7 @@ compare_scripts() {
     # A file in the bundle that the commit does not carry means the bundler read something other than the
     # staged copy — the app would spawn a script nobody can review at its source path.
     while IFS= read -r name; do
-        if ! printf '%s\n' "${EXPECTED[@]}" | grep -qxF "$name"; then
+        if [[ ! -f "$SOURCE_SCRIPTS/$name" || -L "$SOURCE_SCRIPTS/$name" ]]; then
             fail "$label: stale $name is bundled but is not committed at $SOURCE_REL"
             problems=$((problems + 1))
         fi
