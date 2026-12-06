@@ -133,11 +133,8 @@ pub fn parse_reading(said: &str) -> Option<Reading> {
 /// A guest reading capped by the Windows drive under its VHDX ([`super::host_disk::effective`]), with the drive's own
 /// numbers kept for its level. Pure.
 pub fn capped(reading: Reading, host: Option<&super::host_disk::HostDisk>) -> Reading {
-    let (total, available, limited) = super::host_disk::effective(
-        reading.disk_total_bytes,
-        reading.disk_available_bytes,
-        host,
-    );
+    let (total, available, limited) =
+        super::host_disk::effective(reading.disk_total_bytes, reading.disk_available_bytes, host);
     let drive = host.map(|host| (host.free_bytes, host.total_bytes));
     let room = Reading {
         total_bytes: total,
@@ -146,7 +143,9 @@ pub fn capped(reading: Reading, host: Option<&super::host_disk::HostDisk>) -> Re
         drive,
         ..reading
     };
-    let drive_worse = drive.is_some_and(|(free, total)| level_of(total, free) > level_of(room.total_bytes, room.available_bytes));
+    let drive_worse = drive.is_some_and(|(free, total)| {
+        level_of(total, free) > level_of(room.total_bytes, room.available_bytes)
+    });
     Reading {
         limited_by_drive: limited || drive_worse,
         ..room
@@ -892,7 +891,10 @@ mod tests {
             unmeasured_json(&Seen::NotOurs(Kind::DockerDesktop))["state"],
             "notOurs"
         );
-        assert_eq!(unmeasured_json(&Seen::Stopped(Kind::Intentic))["state"], "stopped");
+        assert_eq!(
+            unmeasured_json(&Seen::Stopped(Kind::Intentic))["state"],
+            "stopped"
+        );
         assert_eq!(
             unmeasured_json(&Seen::Unreadable(Kind::Intentic, "x".into()))["reason"],
             "x"
@@ -996,7 +998,10 @@ mod tests {
         };
         let drive = omen_drive(30_200_000_000);
         let read = capped(guest, Some(&drive));
-        assert_eq!(read.available_bytes, 30_200_000_000 + (320_130_000_000 - 294_000_000_000));
+        assert_eq!(
+            read.available_bytes,
+            30_200_000_000 + (320_130_000_000 - 294_000_000_000)
+        );
         assert_eq!(level_of(read.total_bytes, read.available_bytes), Level::Ok);
         assert_eq!(read.drive, Some((30_200_000_000, 952_700_000_000)));
         assert_eq!(level(&read), Level::Critical);
@@ -1006,9 +1011,18 @@ mod tests {
         assert_eq!(answer["level"], "critical");
         assert_eq!(answer["limitedBy"], "drive");
         // The drive's own lines: low under 10% (95 GB), full under 10 GiB, the ballast's cap.
-        assert_eq!(level(&capped(guest, Some(&omen_drive(90_000_000_000)))), Level::Low);
-        assert_eq!(level(&capped(guest, Some(&omen_drive(5_000_000_000)))), Level::Full);
-        assert_eq!(level(&capped(guest, Some(&omen_drive(200_000_000_000)))), Level::Ok);
+        assert_eq!(
+            level(&capped(guest, Some(&omen_drive(90_000_000_000)))),
+            Level::Low
+        );
+        assert_eq!(
+            level(&capped(guest, Some(&omen_drive(5_000_000_000)))),
+            Level::Full
+        );
+        assert_eq!(
+            level(&capped(guest, Some(&omen_drive(200_000_000_000)))),
+            Level::Ok
+        );
         // Not on Windows, or no VHDX found: the disk's own level alone.
         assert_eq!(capped(guest, None).drive, None);
         assert_eq!(level(&capped(guest, None)), Level::Ok);
