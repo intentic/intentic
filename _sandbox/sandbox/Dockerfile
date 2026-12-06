@@ -457,9 +457,8 @@ COPY --chmod=755 \
     _sandbox/sandbox/bin/glance \
     _sandbox/sandbox/bin/glance-engine.mjs \
     _sandbox/sandbox/bin/glance-raster.mjs \
+    _sandbox/sandbox/docker-entrypoint.sh \
     /usr/local/bin/
-# Entrypoint starts sshd (for Mutagen sync) then execs the daemon as PID 1.
-COPY --chmod=755 _sandbox/sandbox/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 WORKDIR /work
 # LANG: without a UTF-8 locale zsh's line editor counts BYTES as columns, so bira's multibyte prompt glyphs
 # (╰─, ↵) desync the cursor and corrupt the prompt after any non-zero exit status. C.utf8 is glibc-built-in.
@@ -534,4 +533,5 @@ ENV DISABLE_OPENCOLLECTIVE=1 \
     HF_HUB_DISABLE_TELEMETRY=1 \
     CONDA_ANACONDA_ANON_USAGE=false
 EXPOSE 8787 22
+# Entrypoint starts sshd (for Mutagen sync) then execs the daemon as PID 1.
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

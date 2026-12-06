@@ -251,7 +251,7 @@ test("a local server's endpoint composes lean: the short prompt, minimal notes, 
     expect(lean.context.base.policy.disallowedTools).toEqual(expect.arrayContaining(["Agent", "Task", "Workflow", "WebFetch", "WebSearch"]));
     // Nothing that mounts into the turn: no account's browser, no MCP server, no computer. The CLI credential stays.
     expect(lean.granted.map((capability) => capability.id)).toEqual(["github", "ollama"]);
-    expect(lean.contextTrim?.trim).toEqual({ profile: "lean", notes: false, guidance: true, base: true });
+    expect(lean.contextTrim?.trim).toEqual({ window: 65_536, profile: "lean", notes: false, guidance: true, base: true });
 });
 
 test("a lean turn's skill index is names alone, within two percent of its window", () => {

@@ -78,7 +78,7 @@ test("an endpoint on this machine is planned lean: the short prompt, and only wh
     expect(browserServers.mock.calls.map((call) => [call[0], call[3]])).toEqual([[[OLLAMA], false]]);
     expect(policy.toolSearch).toBe(false);
     // What the transcript is told.
-    expect(plan.contextTrim?.trim).toEqual({ profile: "lean", notes: false, guidance: true, base: true });
+    expect(plan.contextTrim?.trim).toEqual({ window: 65_536, profile: "lean", notes: false, guidance: true, base: true });
 });
 
 test("a hosted endpoint nothing is known about is planned standard: everything mounted, nothing swapped", async () => {

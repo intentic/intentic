@@ -51,7 +51,7 @@ test("a measured loop sheds what is optional by its own floor on the turn's prof
     // Its standard turn loads every tool up front, which the card's default rung no longer holds whole.
     expect(turnTrim(FULL, "replace", "standard", "claude-code")).toEqual({ window: FULL, profile: "standard", notes: true, guidance: true, base: false });
     // A lean Pi turn carries 2k of its own, so 40k sheds nothing past what the profile does.
-    expect(turnTrim(40_000, "append", "lean", "pi")).toEqual({ profile: "lean", notes: false, guidance: true, base: true });
+    expect(turnTrim(40_000, "append", "lean", "pi")).toEqual({ window: 40_000, profile: "lean", notes: false, guidance: true, base: true });
     // Muse has no driver to measure it on: the card's rungs stand.
     expect(turnTrim(FULL - 1, "replace", "strong", "muse")).toEqual({ window: FULL - 1, notes: true, guidance: true, base: false });
 });
@@ -140,7 +140,7 @@ test("a lean turn drops the guidance and swaps the base, whatever its window", (
     const lean: TurnTrim = { profile: "lean", notes: false, guidance: true, base: true };
 
     expect(turnTrim(undefined, "replace", "lean")).toEqual(lean);
-    expect(turnTrim(131_072, "replace", "lean")).toEqual(lean);
+    expect(turnTrim(131_072, "replace", "lean")).toEqual({ ...lean, window: 131_072 });
     expect(promptTrim(turnTrim(131_072, "replace", "lean"))).toEqual({ guidance: true, base: true });
     // Appended where the runtime cannot replace, in place of the guidance; a runtime with no system seam has neither.
     expect(turnTrim(undefined, "append", "lean")?.base).toBe(true);

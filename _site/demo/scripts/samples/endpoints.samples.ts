@@ -12,4 +12,6 @@ export const endpointsSamples: GroupSamples<`endpoints`> = () => ({
     models: { id: `office-gpu` },
     // A server of the shop's own, whose vendor tells nothing of its credit.
     balance: { id: `office-gpu` },
+    toolCalls: { id: `office-gpu` },
+    testToolCalls: { id: `office-gpu`, model: `qwen3-coder-480b` },
 });

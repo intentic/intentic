@@ -34,7 +34,7 @@ const LEAN_WINDOW = Number(LOCAL_MODEL_WINDOWS[1]);
 // role card may drop, and below the lean rung the base prompt too; a harness profile that carries less than the full
 // one (contract models/harness/harness-profile.ts) takes what its row says whatever the window. Both can hold of one turn.
 export interface TurnTrim {
-    // The declared window, where it is what thinned the turn; absent where the profile alone did.
+    // The model's declared window, when known, including for a trim set by the profile.
     readonly window?: number;
     // The turn's profile, where it is not the full one: said with the trim, since it is what the turn ran on.
     readonly profile?: Exclude<HarnessProfile, "strong">;
