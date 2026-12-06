@@ -38,14 +38,21 @@ export const leftoversRelief = (deps: LeftoversDeps): PressureRelief => ({
         if (!(await sameFilesystem(roots.workspace, deps.historyRoot))) {
             return 0;
         }
-        const clean = { roots, now: deps.now, programs: deps.programs ?? readRunningPrograms, prune: async () => false };
-        let removed = 0;
-        for (const category of ["browserCaptures", "artifacts"] as const) {
-            if (await enough()) {
-                break;
-            }
-            removed += (await expireCategory(category, clean, LEFTOVERS_KEEP_MS, enough)).removed;
-        }
-        return removed;
+        return await expireLeftovers({ ...deps, roots: async () => roots }, LEFTOVERS_KEEP_MS, enough);
     },
 });
+
+// Browser captures, then other artifacts, untouched for `keepMs`, oldest first, by the Storage cleaner's own rules (in
+// use or protected stays), until `enough`. Also a runner's idle reclaim (runners/reclaim/runner-reclaim.ts), whose turns'
+// files went home to the parent as each turn ended. Answers how many items it removed.
+export const expireLeftovers = async (deps: Omit<LeftoversDeps, "historyRoot">, keepMs: number, enough: () => Promise<boolean>): Promise<number> => {
+    const clean = { roots: await deps.roots(), now: deps.now, programs: deps.programs ?? readRunningPrograms, prune: async () => false };
+    let removed = 0;
+    for (const category of ["browserCaptures", "artifacts"] as const) {
+        if (await enough()) {
+            break;
+        }
+        removed += (await expireCategory(category, clean, keepMs, enough)).removed;
+    }
+    return removed;
+};

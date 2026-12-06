@@ -469,12 +469,14 @@ function Get-CompactReasons {
     $reasons = @()
     foreach ($d in $Disks) {
         if ($d.Sparse) {
-            # A sparse disk's trim is meant to hand freed blocks back at once. When it does not, the space stays on C:
-            # until a compaction, and this used to only say so: omen's archlinux held 54 GB more on C: than it used, hour
-            # after hour on 2026-12-05, while C: ran 30-70 GB free and then out. Compacted under the usual guards.
+            # A sparse disk's trim hands back only whole VHDX blocks, so a fragmented one can keep tens of GB on C: that
+            # it does not use (omen's archlinux: 56 GB on 2026-12-06). A compaction cannot get them: diskpart refuses a
+            # sparse VHDX ("must not be sparse"), and clearing the flag first would write out every hole, over a hundred
+            # GB on a drive that is short already. Asking for one anyway shut WSL and Docker down every hour C: sat under
+            # -CompactFreeGB, failing every CI job and runner session on the box, and freed nothing (2026-12-05/06).
+            # So it is only said; what returns the space is emptying the disk's caches, or rebuilding the distro.
             if ($null -ne $d.SlackGB -and $d.SlackGB -ge $CompactSlackGB) {
-                Write-Log ("{0} is sparse but takes {1}GB more on C: than it uses after a trim; trim is not reclaiming" -f $d.Name, $d.SlackGB) 'WARN'
-                $reasons += ("{0} is sparse and holds {1}GB its trim did not return" -f $d.Name, $d.SlackGB)
+                Write-Log ("{0} is sparse but takes {1}GB more on C: than it uses after a trim (fragmented blocks); no compaction can return it" -f $d.Name, $d.SlackGB) 'WARN'
             }
             continue
         }
@@ -529,8 +531,8 @@ function Invoke-Compact {
 
     foreach ($d in $Disks) {
         $sizeBefore = Get-AllocatedGB $d.Path
-        # A sparse disk only when its trim left -CompactSlackGB behind (Get-CompactReasons).
-        if (-not $d.Sparse -or ($null -ne $d.SlackGB -and $d.SlackGB -ge $CompactSlackGB)) {
+        # Never a sparse disk: diskpart refuses one (Get-CompactReasons).
+        if (-not $d.Sparse) {
             $tmp = Join-Path $env:TEMP ("dp_{0}.txt" -f [guid]::NewGuid().ToString('N'))
             @(
                 "select vdisk file=`"$($d.Path)`""

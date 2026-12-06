@@ -30,7 +30,9 @@ import {
     archiveAgents,
     goesWithParent,
     purgeArchived,
+    runnerCheckoutByAge,
     sweepAgedAgents,
+    sweepQuietCheckouts,
 } from "./archive.js";
 import { createLogger } from "../../logger.js";
 import type { AgentWorktrees } from "../worktrees/worktrees.js";
@@ -551,6 +553,44 @@ describe("sweepHeldCheckouts never pulls a checkout out from under live work", (
         expect(await sweepHeldCheckouts(deps, now, now, runningJobs)).toEqual(["c1"]);
         expect(retire).toHaveBeenCalledTimes(1);
         expect(order).toEqual(["reap", "retire"]);
+    });
+});
+
+// A runner's idle reclaim (runners/reclaim/runner-reclaim.ts): any settled card quiet for the window, a `ready` one
+// included, since a runner never lands; and only once the parent holds its work (`confirm`).
+describe("a runner's checkouts of its parent's conversations", () => {
+    const now = 14 * DAY;
+    const quiet = DAY;
+
+    it("are due settled and quiet for the window, whatever settled status, and never while live, recent or waiting", () => {
+        for (const status of ["ready", "idle", "error", "interrupted", "stopped", "conflict"] as const) {
+            expect(runnerCheckoutByAge(card({ status, updatedAt: now - quiet }), now, quiet)).toBe(true);
+        }
+        for (const status of ["running", "awaiting", "resuming", "landing", "stopping"] as const) {
+            expect(runnerCheckoutByAge(card({ status, updatedAt: 0 }), now, quiet)).toBe(false);
+        }
+        // Used within the window, or with the reclaim off.
+        expect(runnerCheckoutByAge(card({ status: "ready", updatedAt: now - quiet + 1 }), now, quiet)).toBe(false);
+        expect(runnerCheckoutByAge(card({ status: "ready", updatedAt: 0 }), now, 0)).toBe(false);
+        expect(runnerCheckoutByAge(card({ status: "ready", updatedAt: 0, unsentAt: 1 }), now, quiet)).toBe(false);
+        expect(runnerCheckoutByAge(card({ status: "ready", updatedAt: 0, archivedAt: 1 }), now, quiet)).toBe(false);
+    });
+
+    it("stay while the parent does not hold the work yet, and go once it does", async () => {
+        const kept = heldDeps({ card: card({ status: "ready", updatedAt: 0 }) });
+        const rule = (holds: boolean) => ({ due: (agent: AgentSummary) => runnerCheckoutByAge(agent, now, quiet), confirm: async () => holds });
+        expect(await sweepQuietCheckouts(kept.deps, rule(false), kept.runningJobs)).toEqual([]);
+        expect(kept.retire).not.toHaveBeenCalled();
+        const handed = heldDeps({ card: card({ status: "ready", updatedAt: 0 }) });
+        expect(await sweepQuietCheckouts(handed.deps, rule(true), handed.runningJobs)).toEqual(["c1"]);
+        expect(handed.retire).toHaveBeenCalledTimes(1);
+    });
+
+    it("stay while a background command still runs in them, the parent holding the work or not", async () => {
+        const { deps, retire, runningJobs } = heldDeps({ jobs: 1, card: card({ status: "ready", updatedAt: 0 }) });
+        const confirm = jest.fn(async () => true);
+        expect(await sweepQuietCheckouts(deps, { due: (agent) => runnerCheckoutByAge(agent, now, quiet), confirm }, runningJobs)).toEqual([]);
+        expect(retire).not.toHaveBeenCalled();
     });
 });
 

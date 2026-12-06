@@ -653,6 +653,12 @@
         "since": "2026-12-03"
       }
     ],
+    "runnerReclaimHours": [
+      {
+        "value": 24,
+        "since": "unreleased"
+      }
+    ],
     "rustIncrementalOff": [
       {
         "value": false,

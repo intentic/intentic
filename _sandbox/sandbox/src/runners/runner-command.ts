@@ -9,8 +9,7 @@ import { errorMessage, undefinedIfMissing } from "@intentic/base/errors";
 import type { RunnerCommand, RunnerCommandFrame } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { endSession } from "../seams/session-processes.js";
 import { opt } from "../opt.js";
-import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
-import { createTreePool, measureTree, recordTreeBytes, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
+import { createTreePool, measureTree, offloadTreeRoom, recordTreeBytes, treeSlotPath, treesFor, type TreeLease, type TreePool } from "./offload/offload-trees.js";
 import { expandOutputs, type OutputFile, outputFrames } from "./offload/runner-outputs.js";
 import { watchSessionPeak } from "./offload/session-memory.js";
 
@@ -68,7 +67,7 @@ export interface RunnerCommandDeps {
     // Runs a line under this runner's heavy table (agent-terminals.ts queueWhole): its heavy programs queue here as they start.
     readonly queue: (line: string) => Promise<string>;
     // The trees lines run in, leased one per run; by default as many as the runner's memory holds builds for, each new one
-    // only where the disk holds it.
+    // only where the disk holds it. The daemon's own (runners-slice.ts), which its idle reclaim also reads.
     readonly trees?: TreePool;
 }
 
@@ -331,12 +330,7 @@ const finalExit = (done: Ending, tooBig: readonly string[]): ExitFrame => ({
 
 export const createRunnerCommands = (deps: RunnerCommandDeps): RunningCommands => {
     const running = new Map<string, AbortController>();
-    // The disk read as a checkout reads it, through the Windows drive under the engine where that is tighter.
-    const space = async () => {
-        await mkdir(deps.offloadRoot, { recursive: true });
-        return await readHistorySpace(deps.offloadRoot);
-    };
-    const trees = deps.trees ?? createTreePool(deps.offloadRoot, treesFor(), { space });
+    const trees = deps.trees ?? createTreePool(deps.offloadRoot, treesFor(), offloadTreeRoom(deps.offloadRoot));
 
     // Leases a tree, brings it to the snapshot, runs the line and reads what it left. Never throws: every way it ends is
     // an Ending.

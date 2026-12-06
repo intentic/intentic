@@ -13,7 +13,7 @@ import { cameraSetting } from "./camera.js";
 import { gpuSetting } from "./gpu-settings.js";
 import { NightHoursSchema } from "./night-hours.js";
 import { LimitHandoffSchema } from "./providers/handoff.js";
-import { SessionsPlacementSchema } from "./offload.js";
+import { RunnerReclaimHoursSchema, SessionsPlacementSchema } from "./offload.js";
 import { LimitPolicySchema, MemoryKillPolicySchema, RetryPolicySchema, RoomPolicySchema } from "./turn-break.js";
 import { ZoneSchema } from "../time/zone.js";
 import { DEFAULT_SEARCH_ENGINE, RecordAgentBrowsingSchema, SearchEngineSchema } from "./browsing.js";
@@ -469,6 +469,7 @@ export const SandboxSettingsSchema = z.object({
         .describe(
             "Under how much free space, as a percentage of the disk, build output is removed from every conversation that has nothing running, the longest idle first, until the disk is back over it.",
         ),
+    runnerReclaimHours: RunnerReclaimHoursSchema,
     // Read live into every turn's shell (agent/run/harness/turn-env.ts); off by default, since it overrides what a
     // repository's own Cargo.toml asks of its debug info.
     leanRustBuilds: z

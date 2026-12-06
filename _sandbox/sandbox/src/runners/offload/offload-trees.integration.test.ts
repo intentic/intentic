@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createTreePool, measureTree, recordTreeBytes, treeBytesOf, TreeSpaceRefused, treeSlotPath } from "./offload-trees.js";
@@ -131,5 +131,55 @@ describe("a tree's measured size", () => {
         expect(await treeBytesOf(tree)).toBeUndefined();
         await recordTreeBytes(tree, bytes ?? 0);
         expect(await treeBytesOf(tree)).toBe(bytes);
+    });
+});
+
+// What a runner's idle reclaim reads and drops (runners/reclaim/runner-reclaim.ts): every tree on disk, and a removal
+// that never takes a tree a line holds, nor lets a line lease one half removed.
+describe("a runner's trees, listed and dropped", () => {
+    test("lists every tree on disk, the one a line holds as busy, with when each was last used", async () => {
+        const root = rootWith({ 0: 1 * GB, 1: 1 * GB });
+        mkdirSync(join(root, "elsewhere"), { recursive: true });
+        const pool = createTreePool(root, 3);
+        const lease = await pool.acquire("root", never, said().say);
+        const trees = (await pool.trees()).toSorted((left, right) => left.tree.localeCompare(right.tree));
+        expect(trees.map(({ repo, tree, busy }) => ({ repo, tree, busy }))).toEqual([
+            { repo: "root", tree: treeSlotPath(root, "root", 0), busy: lease.tree === treeSlotPath(root, "root", 0) },
+            { repo: "root", tree: treeSlotPath(root, "root", 1), busy: lease.tree === treeSlotPath(root, "root", 1) },
+        ]);
+        // Its measured-size stamp was written just now.
+        expect(trees.every((tree) => Date.now() - tree.lastUsedAt < 60_000)).toBe(true);
+    });
+
+    test("never drops a tree a line holds, and drops it once the line lets go", async () => {
+        const root = rootWith({ 0: 1 * GB });
+        const pool = createTreePool(root, 3);
+        const lease = await pool.acquire("root", never, said().say);
+        expect(await pool.drop(lease.tree)).toBe(false);
+        expect(existsSync(join(lease.tree, ".git"))).toBe(true);
+        lease.release();
+        expect(await pool.drop(lease.tree)).toBe(true);
+        expect(existsSync(lease.tree)).toBe(false);
+        expect(await pool.trees()).toEqual([]);
+        // Nothing set aside is left behind.
+        expect(readdirSync(root)).toEqual([]);
+    });
+
+    test("a line asking while a tree is dropped makes it anew rather than taking it half removed", async () => {
+        const root = rootWith({ 0: 1 * GB });
+        const pool = createTreePool(root, 1);
+        const dropping = pool.drop(treeSlotPath(root, "root", 0));
+        const lease = await pool.acquire("root", never, said().say);
+        expect(await dropping).toBe(true);
+        expect(lease.tree).toBe(treeSlotPath(root, "root", 0));
+        expect(existsSync(join(lease.tree, ".git"))).toBe(false);
+    });
+
+    test("drops nothing outside the pool's folder or of a name it never makes", async () => {
+        const root = rootWith({ 0: 1 * GB });
+        const pool = createTreePool(root, 3);
+        expect(await pool.drop(join(root, "..", "root"))).toBe(false);
+        expect(await pool.drop(join(root, ".dropped-root-1"))).toBe(false);
+        expect(existsSync(treeSlotPath(root, "root", 0))).toBe(true);
     });
 });

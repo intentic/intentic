@@ -1541,6 +1541,17 @@ flowchart LR
   `heldCheckoutDays` quiet days (7 by default, zero disables), on the hourly archive pass. Work is committed first;
   the branch and board card stay, review and land read the refs, and the next turn restores the checkout. Watches,
   running turns, queued messages and unsent drafts prevent reclaim.
+- A runner gives its disk back once its parent stops using it (`runners/reclaim/runner-reclaim.ts`, 2026-12-06: omen's
+  two runners held 77 and 41.5 GB on their history volumes and 53 GB in one engine, on a C: drive that ran out). After
+  `runnerReclaimHours` (24 by default, zero disables; set on the parent and pushed to its runners) with no offloaded
+  line, no turn and no conversation moving there, the hourly `runner-reclaim` chore drops every offload tree but each
+  repo's most recently used one (`runners/offload/offload-trees.ts`, never a leased tree), retires the checkout of every
+  settled conversation whose work the parent already holds (`runner-sync.ts` `workHandedBack`: clean, and its tip
+  inside `refs/runner-delivered/<id>` or the parent's main line), trims the sccache to its 2 GB most recently used
+  while no sccache server runs, removes artifacts and browser captures older than the window (each turn's went home as
+  it ended), compresses Claude sessions untouched for the window, and prunes its engine of every image, volume and
+  build cache no container uses, buildx builders' caches included. After three windows it keeps no tree and no sccache.
+  Nothing used within the window goes, and on a sandbox that is no runner the chore never runs.
 - Build output leaves a settled checkout (`conversations/worktrees/build-outputs/build-outputs.ts`, `conversations/registry/build-output-sweep/build-output-reaper.ts`): a
   landed one's an hour after the land, any other's after the settings' `buildOutputIdleHours` (6 by default), swept
   every 15 minutes; Cargo's `incremental/` caches go after an hour (2026-11-03: 16 GB of one shinobi checkout's 32 GB

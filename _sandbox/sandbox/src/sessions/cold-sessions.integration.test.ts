@@ -167,3 +167,18 @@ test("busy sessions are the live turns', and those of conversations that run aga
     });
     expect([...busy].toSorted()).toEqual(["s-live", "s-queued", "s-resuming", "s-running"]);
 });
+
+// A runner's idle reclaim compresses by its own window (runners/reclaim/runner-reclaim.ts): a day, not a week.
+test("a shorter window compresses what went cold within it, and still keeps what was written inside it or is busy", async () => {
+    const { store, project } = await storeWith();
+    const dayOld = await sessionIn(project, 2);
+    const fresh = await sessionIn(project, 0.5);
+    const busy = await sessionIn(project, 3);
+    expect(await sweepColdSessions(depsOf(store, { busy: () => new Set([busy]) }), Date.now())).toMatchObject({ sessions: 0 });
+    const pass = await sweepColdSessions(depsOf(store, { busy: () => new Set([busy]), coldMs: DAY_MS }), Date.now());
+    expect(pass).toMatchObject({ sessions: 1, files: 1, failed: [] });
+    const names = await readdir(project);
+    expect(names).toContain(`${dayOld}.jsonl.zst`);
+    expect(names).toContain(`${fresh}.jsonl`);
+    expect(names).toContain(`${busy}.jsonl`);
+});

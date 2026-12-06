@@ -121,6 +121,10 @@ export interface ColdSessionsDeps {
     readonly logger: Pick<Logger, "info" | "warn" | "debug">;
     readonly now?: () => number;
     readonly openFiles?: (root: string) => Promise<ReadonlySet<string> | undefined>;
+    // How long a session sits unwritten before it is compressed; a week unless said. A runner's idle reclaim says its
+    // own idle window (runners/reclaim/runner-reclaim.ts): its sessions are its parent's conversations', resumed there
+    // only by a follow-up the parent sends, and a thaw costs that follow-up a moment.
+    readonly coldMs?: number;
 }
 
 export interface ColdPass {
@@ -139,7 +143,7 @@ const NOTHING: ColdPass = { sessions: 0, files: 0, bytesIn: 0, bytesOut: 0, fail
 
 // One session's plain files in one project folder, its subagents' first and its transcript last, as lstat found them.
 // Undefined when any is not a plain file or was written within the week, which keeps the whole session plain.
-const coldFilesOf = async (dir: string, sessionId: string, plain: boolean, now: number): Promise<ColdFile[] | undefined> => {
+const coldFilesOf = async (dir: string, sessionId: string, plain: boolean, now: number, coldMs: number): Promise<ColdFile[] | undefined> => {
     const subagents = join(dir, sessionId, "subagents");
     const names = ((await readdir(subagents).catch(undefinedIfMissing)) ?? []).filter((name) => SUBAGENT_FILE.test(name));
     const paths = [...names.map((name) => join(subagents, name)), ...(plain ? [join(dir, `${sessionId}.jsonl`)] : [])];
@@ -147,7 +151,7 @@ const coldFilesOf = async (dir: string, sessionId: string, plain: boolean, now: 
     for (const path of paths) {
         // one stat at a time: a session has a transcript and a handful of subagents
         const seen: Stats | undefined = await lstat(path).catch(undefinedIfMissing);
-        if (seen === undefined || !seen.isFile() || now - seen.mtimeMs < COLD_SESSION_MS) {
+        if (seen === undefined || !seen.isFile() || now - seen.mtimeMs < coldMs) {
             return undefined;
         }
         files.push({ path, seen });
@@ -173,13 +177,14 @@ interface PassContext {
     readonly listed: ReadonlySet<string>;
     readonly busy: ReadonlySet<string>;
     readonly now: number;
+    readonly coldMs: number;
 }
 
 // Every session in one project folder that has gone cold and that nothing keeps plain, with its files.
 async function* coldSessionsIn(dir: string, context: PassContext): AsyncGenerator<{ readonly sessionId: string; readonly files: ColdFile[] }> {
     for (const [sessionId, plain] of await sessionsIn(dir)) {
-        const kept = context.listed.has(sessionId) || context.busy.has(sessionId) || context.now - (wantedAt(sessionId) ?? 0) < COLD_SESSION_MS;
-        const files = kept ? undefined : await coldFilesOf(dir, sessionId, plain, context.now);
+        const kept = context.listed.has(sessionId) || context.busy.has(sessionId) || context.now - (wantedAt(sessionId) ?? 0) < context.coldMs;
+        const files = kept ? undefined : await coldFilesOf(dir, sessionId, plain, context.now, context.coldMs);
         if (files !== undefined && files.length > 0) {
             yield { sessionId, files };
         }
@@ -205,9 +210,10 @@ export const sweepColdSessions = async (deps: ColdSessionsDeps, now: number): Pr
     if (projects === undefined) {
         return NOTHING;
     }
-    forgetWantedBefore(now - COLD_SESSION_MS);
+    const coldMs = deps.coldMs ?? COLD_SESSION_MS;
+    forgetWantedBefore(now - coldMs);
     // Read first, so a list that cannot be read stops the pass before it touches anything.
-    const context: PassContext = { listed: new Set(await deps.listed()), busy: deps.busy(), now };
+    const context: PassContext = { listed: new Set(await deps.listed()), busy: deps.busy(), now, coldMs };
     const open = openFilesOf(deps.openFiles ?? openPathsUnder, projects);
     let pass = { sessions: 0, files: 0, bytesIn: 0, bytesOut: 0 };
     const failed: { sessionId: string; error: string }[] = [];
@@ -228,7 +234,7 @@ export const sweepColdSessions = async (deps: ColdSessionsDeps, now: number): Pr
             try {
                 // The same week the session was judged by, on the clock thaws stamp: a reader asking at any moment since
                 // keeps it plain, including one whose thaw found it plain and handed it on before this took the lock.
-                const frozen = await freezeSession(sessionId, files, Math.min(now, Date.now()) - COLD_SESSION_MS);
+                const frozen = await freezeSession(sessionId, files, Math.min(now, Date.now()) - coldMs);
                 pass = {
                     sessions: pass.sessions + Math.min(frozen.files, 1),
                     files: pass.files + frozen.files,

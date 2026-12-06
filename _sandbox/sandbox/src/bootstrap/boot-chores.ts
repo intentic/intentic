@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { missingRunnerCapabilities } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import { panelKeyOf } from "@intentic/sandbox-contract/session-names";
-import { dockerPruneChore } from "../capabilities/handlers/docker-prune.js";
+import { dockerPruneChore, pruneRunnerDocker } from "../capabilities/handlers/docker-prune.js";
 import { parkedRefRetentionChore } from "../conversations/land/parked-ref-retention.js";
-import { quietOfSettings, sweepAgedAgents, sweepHeldCheckouts } from "../conversations/registry/archive.js";
+import { quietOfSettings, runnerCheckoutByAge, sweepAgedAgents, sweepHeldCheckouts, sweepQuietCheckouts } from "../conversations/registry/archive.js";
 import { cargoWarmRoot, retireAllWarmSnapshots } from "../conversations/worktrees/cargo-warm.js";
 import { overlaysRoot } from "../conversations/worktrees/isolation.js";
 import { type BuildOutputReaper, createBuildOutputReaper } from "../conversations/registry/build-output-sweep/build-output-reaper.js";
@@ -21,13 +21,14 @@ import { logsRoot, pruneLogFiles } from "../logs/log-files.js";
 import { type Chore, DAY_MS, HOUR_MS, startChoreClock } from "../system/chore-clock.js";
 import { trashSweepChore } from "../system/resources/storage/trash-sweep.js";
 import { packageStoresChore } from "../system/resources/storage/package-stores-chore.js";
-import { busySessions, coldSessionsChore } from "../sessions/cold-sessions.js";
+import { busySessions, coldSessionsChore, type ColdSessionsDeps, sweepColdSessions } from "../sessions/cold-sessions.js";
 import { sharedClaudeStore } from "../sessions/session-store.js";
 import { listedSessionIds } from "../sessions/sessions.js";
 import { readHistorySpace } from "../system/resources/storage/checkout-admission.js";
 import { startDiskPressureWatch } from "../system/resources/storage/disk-pressure.js";
 import { readLastStorageScan, resolveStorageRoots } from "../system/resources/storage/disk-storage.js";
-import { leftoversRelief } from "../system/resources/storage/pressure-reliefs.js";
+import { expireLeftovers, leftoversRelief } from "../system/resources/storage/pressure-reliefs.js";
+import { handedBack, runnerReclaimChore } from "../runners/reclaim/runner-reclaim.js";
 import { CHILD_CHECKOUT_IDLE_GRACE_MS, idleChildCheckoutsRelief, retireIdleChildCheckouts } from "../agent/subagents/checkouts/child-checkout-retirement.js";
 import { mainIncrementalRelief } from "../conversations/worktrees/build-outputs/main-incremental.js";
 import { baseCheckoutsOf } from "../conversations/worktrees/bases/base-checkouts.js";
@@ -221,12 +222,7 @@ const choresOf = (phase: BootPhase): Chore[] => {
                       logger,
                   }),
                   // Claude sessions nobody touched in a week, compressed in place; every reader thaws one first.
-                  coldSessionsChore({
-                      store: sharedClaudeStore(services.workspace.root),
-                      busy: () => busySessions({ agents: services.agents, conversations: services.conversations }),
-                      listed: () => listedSessionIds(services.workspace.root),
-                      logger,
-                  }),
+                  coldSessionsChore(coldSessionsDepsOf(phase)),
                   orphanCheckoutsChore({
                       historyRoot: config.historyRoot,
                       worktreesRoot: join(config.historyRoot, "worktrees"),
@@ -235,6 +231,8 @@ const choresOf = (phase: BootPhase): Chore[] => {
                       logger,
                   }),
                   branchCheckoutsChore({ branchCheckouts: services.branchCheckouts, targeted: () => liveBranchStarts(services.agents), logger }),
+                  // Its `when` holds it on any sandbox that is no runner.
+                  runnerReclaimChoreOf(phase),
               ]
             : []),
         ...(role.container ? [dockerPruneChore({ processes: services.processes, conversations: services.conversations, logger })] : []),
@@ -249,6 +247,40 @@ const choresOf = (phase: BootPhase): Chore[] => {
         }),
         ...(role.roots ? [runnerReleaseChore(phase)] : []),
     ];
+};
+
+const coldSessionsDepsOf = ({ logger, services }: BootPhase): ColdSessionsDeps => ({
+    store: sharedClaudeStore(services.workspace.root),
+    busy: () => busySessions({ agents: services.agents, conversations: services.conversations }),
+    listed: () => listedSessionIds(services.workspace.root),
+    logger,
+});
+
+// While this daemon is a runner its parent has stopped using, its own disk given back (runners/reclaim/runner-reclaim.ts).
+const runnerReclaimChoreOf = (phase: BootPhase): Chore => {
+    const { config, logger, services } = phase;
+    const runningJobs = (id: string): number => runningJobsOf(services.conversations, id).length;
+    const parentHolds = { held: (id: string) => services.remoteTurns.held(id), worktreeDir: (id: string, repo: string) => services.agentWorktrees.worktreeDir(id, repo) };
+    return runnerReclaimChore({
+        isRunner: () => services.runnerParent.current !== undefined,
+        working: () => services.remoteTurns.live().length > 0 || services.conversations.liveSessionIds().length > 0,
+        lastConversationAt: () => Math.max(0, ...services.agents.list().map((agent) => agent.updatedAt)),
+        idleHours: async () => (await services.sandboxSettings.get()).runnerReclaimHours,
+        trees: services.offloadTrees,
+        // The rust-cache pack's SCCACHE_DIR (image-packs/rust-cache.Dockerfile).
+        sccacheDir: join(config.historyRoot, "cache", "sccache"),
+        checkouts: (now, quietMs) =>
+            sweepQuietCheckouts(
+                services,
+                { due: (agent) => runnerCheckoutByAge(agent, now, quietMs), confirm: (entry) => handedBack(parentHolds, entry.id, entry.placement.repos) },
+                runningJobs,
+            ),
+        leftovers: (keepMs) =>
+            expireLeftovers({ roots: () => resolveStorageRoots(services.workspace.root, config.historyRoot), now: Date.now }, keepMs, async () => false),
+        sessions: async (coldMs) => void (await sweepColdSessions({ ...coldSessionsDepsOf(phase), coldMs }, Date.now())),
+        docker: () => pruneRunnerDocker({ processes: services.processes, conversations: services.conversations, logger }),
+        logger,
+    });
 };
 
 // This sandbox's runners, brought up to its own release while nothing of it runs on them (runner-updates.ts).

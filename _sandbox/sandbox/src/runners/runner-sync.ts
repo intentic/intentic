@@ -90,6 +90,30 @@ export const gitEnv = (identity: RunnerIdentity): NodeJS.ProcessEnv => ({
     GIT_TERMINAL_PROMPT: "0",
 });
 
+// Whether a conversation's checkout holds nothing its parent lacks: no change git would carry (untracked files included,
+// which a push commits as leftovers), and its tip inside what the parent last had of the branch, or inside the parent's
+// main line. Asked of this runner's own git alone, before its idle reclaim retires the checkout (reclaim/runner-reclaim.ts);
+// anything it cannot answer reads as not yet handed back.
+export const workHandedBack = async (checkout: string, conversationId: string): Promise<boolean> => {
+    const local = async (args: readonly string[]): Promise<string> =>
+        (await execFileAsync("git", [...args], { cwd: checkout, env: untranslatedEnv(process.env), maxBuffer: 64 * 1024 * 1024 })).stdout.trim();
+    const holds = (tip: string, ref: string): Promise<boolean> =>
+        local(["merge-base", "--is-ancestor", tip, ref]).then(
+            () => true,
+            () => false,
+        );
+    try {
+        if ((await local(["status", "--porcelain"])) !== "") {
+            return false;
+        }
+        const tip = await local(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+        return (await holds(tip, deliveredRef(conversationId))) || (await holds(tip, PARENT_MAIN_REF));
+    } catch {
+        // allow(silent-catch): a checkout git cannot read is kept, which is what false says
+        return false;
+    }
+};
+
 // Untranslated, so a failure thrown up to the turn reads the same whatever locale the runner's machine has.
 const git = async (identity: RunnerIdentity, cwd: string, args: string[]): Promise<string> => {
     const { stdout } = await execFileAsync("git", args, { cwd, env: untranslatedEnv(gitEnv(identity)), maxBuffer: 64 * 1024 * 1024 });

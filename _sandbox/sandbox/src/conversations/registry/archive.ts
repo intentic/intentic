@@ -333,10 +333,26 @@ export const stillWorking = (deps: AgentArchiveDeps, runningJobs: RunningJobs, i
 // composition: the registry does not reach into the agent's tools.
 export type RunningJobs = (conversationId: string) => number;
 
-export const sweepHeldCheckouts = async (deps: AgentArchiveDeps, now: number, retentionMs: number, runningJobs: RunningJobs): Promise<string[]> => {
+export const sweepHeldCheckouts = async (deps: AgentArchiveDeps, now: number, retentionMs: number, runningJobs: RunningJobs): Promise<string[]> =>
+    await sweepQuietCheckouts(deps, { due: (agent) => heldCheckoutByAge(agent, now, retentionMs) }, runningJobs);
+
+// Which quiet conversations give their checkout back: `due` by the card alone, read again just before each one goes,
+// then `confirm`, anything slower to ask (a runner asking whether its parent already holds the work).
+export interface CheckoutReclaimRule {
+    readonly due: (agent: AgentSummary) => boolean;
+    readonly confirm?: (entry: IsolatedAgent) => Promise<boolean>;
+}
+
+// A runner's checkout of a conversation its parent dispatched to it, quiet that long and settled, waiting on nothing
+// (runners/reclaim/runner-reclaim.ts). Any settled status: a runner never lands, so its cards stay `ready` for good, and
+// what decides is whether the parent already has the work, which the rule's `confirm` asks.
+export const runnerCheckoutByAge = (agent: AgentSummary, now: number, quietMs: number): boolean =>
+    quietMs > 0 && sweepable(agent) && now - agent.updatedAt >= quietMs;
+
+export const sweepQuietCheckouts = async (deps: AgentArchiveDeps, rule: CheckoutReclaimRule, runningJobs: RunningJobs): Promise<string[]> => {
     const reclaimed: string[] = [];
     for (const agent of deps.agents.list()) {
-        if (!heldCheckoutByAge(agent, now, retentionMs) || deps.conversations.running(agent.id)) {
+        if (!rule.due(agent) || deps.conversations.running(agent.id)) {
             continue;
         }
         const entry = deps.agents.entry(agent.id);
@@ -345,12 +361,15 @@ export const sweepHeldCheckouts = async (deps: AgentArchiveDeps, now: number, re
         }
         // Earlier reclaims and the disk probe yield: somebody may have used this card since the pass began.
         const current = boardCard(deps.agents, agent.id);
-        if (current === undefined || !heldCheckoutByAge(current, now, retentionMs) || deps.conversations.running(agent.id)) {
+        if (current === undefined || !rule.due(current) || deps.conversations.running(agent.id)) {
             continue;
         }
         const working = stillWorking(deps, runningJobs, agent.id);
         if (working !== undefined) {
             deps.logger.info({ id: agent.id, why: working }, "agents: held checkout kept for now: work still runs in it");
+            continue;
+        }
+        if (rule.confirm !== undefined && !(await rule.confirm(entry))) {
             continue;
         }
         try {

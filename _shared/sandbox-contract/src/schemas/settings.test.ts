@@ -250,6 +250,12 @@ test("build output defaults: six idle hours, reaping under 15% free, full debug 
     expect(SandboxSettingsSchema.safeParse({ diskReapBelowPercent: 4 }).success).toBe(false);
 });
 
+test("a runner gives its disk back after a day unused, and zero keeps everything", () => {
+    expect(SandboxSettingsSchema.parse({}).runnerReclaimHours).toBe(24);
+    expect(SandboxSettingsSchema.parse({ runnerReclaimHours: 0 }).runnerReclaimHours).toBe(0);
+    expect(SandboxSettingsSchema.safeParse({ runnerReclaimHours: -1 }).success).toBe(false);
+});
+
 describe(`restore points' retention, renamed so a stored zero is the owner's own (2026-10-18)`, () => {
     const read = (retention: Record<string, unknown>) => {
         const converted = convertDocument(SETTINGS_HISTORY, `object`, { retention: { transcriptDays: 7, ...retention } }, true);

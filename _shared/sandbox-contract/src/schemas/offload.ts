@@ -92,6 +92,18 @@ export type CommandProfile = z.infer<typeof CommandProfileSchema>;
 export const OffloadKindSchema = z.object({ id: z.string().min(1), pattern: z.string() });
 export type OffloadKind = z.infer<typeof OffloadKindSchema>;
 
+// A runner's idle reclaim (settings `runnerReclaimHours`, the daemon's runners/reclaim/runner-reclaim.ts). Set on the
+// parent and pushed to its runners with the rest of its settings; a sandbox that is no runner never reads it.
+export const RunnerReclaimHoursSchema = z
+    .number()
+    .int()
+    .min(0)
+    .max(720)
+    .default(24)
+    .describe(
+        "How many hours a runner on one of your machines sits unused (no offloaded command, no conversation's turn) before it gives its disk back: every offload tree but the one each repository used last, the checkouts of conversations whose work is already back here, its Rust compiler cache past 2 GB, what its Docker no longer uses, and the files its turns left, which came home as each turn ended. After three times as long it keeps no offload tree and no compiler cache at all. Whatever it removes, the next command or turn that needs it makes again. Zero means never.",
+    );
+
 // NEW SESSIONS ACROSS THE OWNER'S MACHINES (settings `offload.sessions`, GET /offload/placement). One measure for every
 // machine, this sandbox and each runner alike, and one judgement over it (runners/fleet-advice.ts), so the composer's
 // suggestion, the placement menu and an automatic placement can never disagree about which machine has room.

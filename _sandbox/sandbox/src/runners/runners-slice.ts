@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { RunnerFacts } from "@intentic/sandbox-contract/protocol/doors/runner-protocol";
 import type { CompositionCore } from "../composition.js";
 import { createPeerHub, type PeerDoorDeps } from "../peers/peer-hub.js";
@@ -5,6 +6,7 @@ import { defineSlice } from "../seams/slice.js";
 import { filePeerStore } from "../peers/peer-store.js";
 import { type CommandProfiles, fileCommandProfiles } from "../offload/command-profiles.js";
 import { createRemoteTurns, type RemoteTurns } from "./held-turns/remote-turns.js";
+import { createTreePool, offloadTreeRoom, treesFor, type TreePool } from "./offload/offload-trees.js";
 import type { ParentCredentials } from "./runner-credentials.js";
 import { RUNNER_PEER, type RunnerAnnounced, type RunnerClient, type RunnerHub, type RunnerStore } from "./runner-peer.js";
 
@@ -21,7 +23,13 @@ export interface RunnersSlice {
     readonly remoteTurns: RemoteTurns;
     // What each kind of heavy line took on its last offloaded runs, which places the next one (offload/command-profiles.ts).
     readonly commandProfiles: CommandProfiles;
+    // When this daemon is a runner, the trees its parent's offloaded lines run in (offload/offload-trees.ts): leased by
+    // each line (runner-command.ts) and given back by its idle reclaim (reclaim/runner-reclaim.ts). Untouched elsewhere.
+    readonly offloadTrees: TreePool;
 }
+
+// Where a runner keeps its offload trees, one folder per repo and slot.
+export const offloadRootOf = (historyRoot: string): string => join(historyRoot, "offload");
 
 // Builds the runners slice: the same peer door as a device or a browser, with the parent left for runner mode to fill.
 const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps): RunnersSlice => ({
@@ -30,6 +38,7 @@ const createRunnersSlice = ({ historyRoot, logger, peerTools }: PeerDoorDeps): R
     runnerParent: {},
     remoteTurns: createRemoteTurns(),
     commandProfiles: fileCommandProfiles(historyRoot),
+    offloadTrees: createTreePool(offloadRootOf(historyRoot), treesFor(), offloadTreeRoom(offloadRootOf(historyRoot))),
 });
 
 export const runnersSlice = defineSlice<RunnersSlice>({

@@ -19,6 +19,14 @@ import { DOCKER_PANEL_KEY } from "../../ports/panel-keys.js";
 // tidy keeps for the host engine (`--filter until=168h`) took 0 B of it; an unfiltered prune took 10.65 GB, and every
 // tagged image still ran.
 
+// A RUNNER'S ENGINE, EMPTIED OF WHAT NOTHING USES ONCE THE RUNNER IS IDLE (2026-12-06). A runner holds nothing that
+// must persist: every image, volume and build its turns made is made again by the next one that needs it. The daily
+// prune above keeps tagged images, every volume and 5 GB of build cache, which is right for a person's sandbox and left
+// omen's intentic runner with 53 GB in its engine (22.5 GB in one podman volume, 22 GB of images, 8.6 GB of a buildx
+// builder's state). So a runner nobody has used for its idle window (runners/reclaim/runner-reclaim.ts) prunes what no
+// container uses: every image no container was made from, every volume no container mounts, all build cache, and each
+// buildx builder's own cache. A running container, and whatever one uses, is never touched; docker itself decides.
+
 // The engine the docker capability starts (`dockerd` with no `-H`, docker.handler.ts) listens here. Named rather than
 // inherited, so an agent's DOCKER_HOST or docker context can never point a prune at some other engine.
 export const AGENTS_DOCKER_HOST = "unix:///var/run/docker.sock";
@@ -54,23 +62,57 @@ export interface DockerPruneDeps {
     ) => Promise<{ readonly stdout: string }>;
 }
 
+// Each buildx builder's own cache first: a builder of the docker-container driver keeps it in its container's state
+// volume, which no engine prune reaches while the builder runs. Then stopped containers a day old, so the images and
+// volumes only they held go with the prunes after them. `default` is the engine's own builder, the build cache prune's.
+export const runnerDockerPrunes = (builders: readonly string[]): readonly { readonly what: string; readonly args: readonly string[] }[] => [
+    ...[...new Set(builders)]
+        .filter((name) => name !== "" && name !== "default")
+        .map((name) => ({ what: `buildx builder ${name}`, args: ["buildx", "prune", "--builder", name, "--all", "--force"] })),
+    { what: "containers", args: ["container", "prune", "--force", "--filter", "until=24h"] },
+    // `--all`: a tagged image too, so long as no container, running or stopped, was made from it.
+    { what: "images", args: ["image", "prune", "--all", "--force"] },
+    // `--all`: named volumes too, so long as no container mounts them.
+    { what: "volumes", args: ["volume", "prune", "--all", "--force"] },
+    { what: "build cache", args: ["builder", "prune", "--all", "--force"] },
+];
+
+// What one prune says it freed, logged; a prune that fails is logged and the rest still run.
+const runPrunes = async (deps: DockerPruneDeps, prunes: readonly { readonly what: string; readonly args: readonly string[] }[]): Promise<void> => {
+    const exec = deps.exec ?? forkedExec;
+    for (const prune of prunes) {
+        try {
+            const { stdout } = await exec("docker", prune.args, { timeout: PRUNE_TIMEOUT_MS, env: { DOCKER_HOST: AGENTS_DOCKER_HOST } });
+            deps.logger.info({ what: prune.what, reclaimed: reclaimedSpace(stdout) ?? "0B" }, "docker: pruned what the agents' engine no longer uses");
+        } catch (error) {
+            deps.logger.warn({ err: error, what: prune.what }, "docker: prune failed, the next one tries again");
+        }
+    }
+};
+
+// A runner's prune, once it is idle: only while the engine this daemon started runs (it is never started to prune)
+// and no turn runs; answers whether it ran. The builders are listed first; a buildx too old to list them leaves their
+// caches where they are.
+export const pruneRunnerDocker = async (deps: DockerPruneDeps): Promise<boolean> => {
+    if (!shouldPruneDocker(deps.conversations.liveSessionIds().length, deps.processes.running(DOCKER_PANEL_KEY))) {
+        return false;
+    }
+    const exec = deps.exec ?? forkedExec;
+    let builders: string[] = [];
+    try {
+        const { stdout } = await exec("docker", ["buildx", "ls", "--format", "{{.Name}}"], { timeout: PRUNE_TIMEOUT_MS, env: { DOCKER_HOST: AGENTS_DOCKER_HOST } });
+        builders = stdout.split("\n").map((line) => line.trim());
+    } catch (error) {
+        deps.logger.warn({ err: error }, "docker: could not list the buildx builders, their caches stay this time");
+    }
+    await runPrunes(deps, runnerDockerPrunes(builders));
+    return true;
+};
+
 // Daily, held back while turns run or the engine is down; container-scoped, since the engine is the container's.
 export const dockerPruneChore = (deps: DockerPruneDeps): Chore => ({
     name: "docker-prune",
     everyMs: DAY_MS,
     when: () => shouldPruneDocker(deps.conversations.liveSessionIds().length, deps.processes.running(DOCKER_PANEL_KEY)),
-    run: async () => {
-        const exec = deps.exec ?? forkedExec;
-        for (const prune of DOCKER_PRUNES) {
-            try {
-                const { stdout } = await exec("docker", prune.args, { timeout: PRUNE_TIMEOUT_MS, env: { DOCKER_HOST: AGENTS_DOCKER_HOST } });
-                deps.logger.info(
-                    { what: prune.what, reclaimed: reclaimedSpace(stdout) ?? "0B" },
-                    "docker: pruned what the agents' engine no longer uses",
-                );
-            } catch (error) {
-                deps.logger.warn({ err: error, what: prune.what }, "docker: prune failed, the next one tries again");
-            }
-        }
-    },
+    run: async () => await runPrunes(deps, DOCKER_PRUNES),
 });

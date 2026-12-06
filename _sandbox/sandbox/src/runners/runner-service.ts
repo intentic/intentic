@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import { errorMessage } from "@intentic/base/errors";
 import { narrate } from "@intentic/base/async";
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
@@ -19,6 +18,7 @@ import { adoptDefinitionSettings } from "../definition/apply-definition.js";
 import { parseDefinitionToml } from "../definition/definition.js";
 import { gitEnv, pushToParent, type RunnerSyncDeps, type SyncSay, syncFromParent } from "./runner-sync.js";
 import { createRunnerCommands } from "./runner-command.js";
+import { offloadRootOf } from "./runners-slice.js";
 import { materializeFiles } from "./files/runner-files.js";
 import { opt } from "../opt.js";
 import { machineFacts } from "./machine-facts.js";
@@ -217,7 +217,8 @@ export const createRunnerService = (services: Services, identity: RunnerIdentity
     };
     // Lines the parent offloaded here (settings `offload` on the parent), each in the offload tree of its repo.
     const commands = createRunnerCommands({
-        offloadRoot: join(services.config.historyRoot, "offload"),
+        offloadRoot: offloadRootOf(services.config.historyRoot),
+        trees: services.offloadTrees,
         gitUrl: (repo) => runnerGitUrl(identity.parentUrl, repo),
         gitEnv: gitEnv(identity),
         queue: services.queueHeavy,

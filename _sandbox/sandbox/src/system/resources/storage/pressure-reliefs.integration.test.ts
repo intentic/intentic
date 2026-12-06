@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { statePath } from "../../../state-paths.js";
-import { leftoversRelief, LEFTOVERS_KEEP_MS } from "./pressure-reliefs.js";
+import { expireLeftovers, leftoversRelief, LEFTOVERS_KEEP_MS } from "./pressure-reliefs.js";
 
 let base: string;
 let work: string;
@@ -50,4 +50,17 @@ describe("week-old leftovers", () => {
         expect(await relief().free(async () => true)).toBe(0);
         expect(existsSync(join(artifacts(), "capture-old"))).toBe(true);
     });
+});
+
+// A runner's idle reclaim (runners/reclaim/runner-reclaim.ts) takes its turns' files by its own window: they went home to
+// the parent as each turn ended.
+test("a runner's leftovers go by its idle window, and what was made within it stays", async () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const artifacts = statePath(work, ".intentic/records/artifacts/");
+    put(join(artifacts, "frames-old/0001.png"), 2 * DAY);
+    put(join(artifacts, "frames-new/0001.png"), DAY / 2);
+    const removed = await expireLeftovers({ roots: async () => ({ workspace: work, history }), programs: async () => [], now: Date.now }, DAY, async () => false);
+    expect(removed).toBe(1);
+    expect(existsSync(join(artifacts, "frames-old"))).toBe(false);
+    expect(existsSync(join(artifacts, "frames-new"))).toBe(true);
 });
