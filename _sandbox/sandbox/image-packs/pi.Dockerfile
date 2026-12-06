@@ -5,5 +5,5 @@
 # soak. packs.integration.test.ts holds this pin at or past the floor the daemon's extension needs (built-in MCP, 0.99).
 # --ignore-scripts as in the capability's fragment: nothing in the package needs a postinstall.
 RUN --mount=type=cache,target=/root/.npm \
-    npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.7.0 \
+    npm install -g --ignore-scripts @earendil-works/pi-coding-agent@1.8.0 \
     && pi --version
