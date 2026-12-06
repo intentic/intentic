@@ -82,6 +82,12 @@ const childOnScreen = computed(
         (children.value.some((child) => board.selected(child.id)) || subagents.value.some((session) => board.selected(session.id))),
 );
 const shown = computed(() => props.focused || childOnScreen.value || (board?.stateOf(props.agent).filtering ?? false));
+// Finished's corner fit keeps an unfolded group reachable by scrolling the lane.
+const expanded = computed(() => {
+    const current = tray.value;
+    return shown.value && current !== undefined &&
+        ((current.open && current.folded > 0) || current.groups.some((group) => group.open && group.members.length > 1));
+});
 
 // A conversation's row answers the card's own presses for itself; an in-process subagent's shows its transcript in this
 // card's chat, and joins no motion, being no card that could fly to a lane of its own.
@@ -123,6 +129,7 @@ const inset = computed(() => (props.rail || props.compact ? `ml-9.25` : props.li
         v-if="board !== undefined && tray !== undefined"
         :role="drawn ? `group` : undefined"
         :aria-label="drawn ? label : undefined"
+        :data-expanded-tray="expanded ? `` : undefined"
         class="relative flex flex-col"
         :class="[inset, { 'child-tray': drawn }]"
     >

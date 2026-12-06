@@ -8,8 +8,8 @@ import { type ComponentPublicInstance, computed, type CSSProperties, nextTick, o
 // pinned there, so what stands at its foot is always whole on screen and never lengthens the board: the lanes beside it
 // may scroll, this column does not. What gives way is Finished's own cards: only those that fit whole above the corner
 // are drawn, the rest join the lane's "N earlier" count (its header's fold). Pressing that (or opening the archive, or a
-// filter listing every match) lets the lane scroll inside its own column instead, the corner still standing under it,
-// told it is `crowded` so it can shrink and leave the scrolling cards the height.
+// filter listing every match) lets the lane scroll inside its own column, as does unfolding a group of subagents.
+// The corner still stands under it and is told it is `crowded` so it can give the scrolling cards more room.
 //
 // The fit is read off the drawn cards, never estimated: every card of Finished's window is rendered, all are shown and
 // measured, and the ones whose bottom falls past the lane's card box (less the tile board's "N earlier" row under them)
@@ -59,6 +59,7 @@ const CLIP_MARGIN = `[overflow-clip-margin:2.5rem]`;
 // row's height, until one is drawn to measure.
 const LIST_PAD_PX = 10;
 const TAIL_PX = 34;
+const EXPANDED_TRAY = `data-expanded-tray`;
 
 const unitsIn = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>(`[data-fold-unit], [data-fit-unit]`)];
 const isOut = (unit: HTMLElement): boolean => unit.style.display === `none`;
@@ -131,7 +132,11 @@ const roomIn = (port: HTMLElement, lanes: HTMLElement): LaneRoom => {
 };
 
 // Reads the box once a frame at most, after any resize handle rests or is released; mid-drag, keeps up once a frame.
-const useWatchedBox = (box: Ref<HTMLElement | undefined>, scroller: Ref<HTMLElement | undefined>, read: () => void, keepUp: () => void): void => {
+const useWatchedBox = (box: Ref<HTMLElement | undefined>, scroller: Ref<HTMLElement | undefined>, read: () => void, keepUp: () => void) => {
+    const expandedTray = ref(false);
+    const readTray = (): void => {
+        expandedTray.value = box.value?.querySelector(`[${EXPANDED_TRAY}]`) != null;
+    };
     let frame = 0;
     const readOnFrame = (): void => {
         frame ||= requestAnimationFrame(() => {
@@ -154,16 +159,20 @@ const useWatchedBox = (box: Ref<HTMLElement | undefined>, scroller: Ref<HTMLElem
         }
     };
     const resized = new ResizeObserver(schedule);
-    const changed = new MutationObserver(schedule);
+    const changed = new MutationObserver(() => {
+        readTray();
+        schedule();
+    });
     watch(box, (cards, was) => {
         was?.removeEventListener(`transitionend`, schedule);
         changed.disconnect();
         if (cards !== undefined) {
             resized.observe(cards);
             // A card arriving, leaving or rewording changes what fits; a card sliding in is read once it has landed.
-            changed.observe(cards, { childList: true, subtree: true, characterData: true });
+            changed.observe(cards, { childList: true, subtree: true, characterData: true, attributeFilter: [EXPANDED_TRAY] });
             cards.addEventListener(`transitionend`, schedule);
         }
+        readTray();
         schedule();
     });
     watch(scroller, (port) => {
@@ -179,6 +188,7 @@ const useWatchedBox = (box: Ref<HTMLElement | undefined>, scroller: Ref<HTMLElem
         resized.disconnect();
         changed.disconnect();
     });
+    return expandedTray;
 };
 
 // PINNED OR LET GO, THE LANE SLIDES THERE. The corner arriving pins Finished to the top of the board's window and its
@@ -220,8 +230,8 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     const grid = ref<HTMLElement>();
     const box = ref<HTMLElement>();
     const active = computed(() => drawn() && !narrow.value);
-    // Finished lists past its window (expanded, the archive, a filter's matches): it scrolls rather than cuts.
-    const scrolls = computed(() => view.value.all || view.value.archive || filtering.value);
+    // The full lane, the archive, filter matches and expanded trays all need to stay reachable.
+    const scrolls = computed(() => active.value && (view.value.all || view.value.archive || filtering.value || expandedTray.value));
     const room = ref<LaneRoom>({ top: 0, height: 0 });
     // How many of the drawn cards are hidden for want of room.
     const cut = ref(0);
@@ -258,7 +268,7 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
             cut.value = trimCards(box.value, hiddenFinished.value > 0, tailRow());
         }
     };
-    useWatchedBox(box, scroller, read, keepUp);
+    const expandedTray = useWatchedBox(box, scroller, read, keepUp);
     // Drawn differently (the corner come or gone, the lane scrolling or cutting, its window or fold row changed): read
     // once that render and every render it sets off have been drawn, before the frame paints, whether or not a hand is on
     // a resize handle. Not straight after it: what stands in the corner can show its insides only in a render of its own
@@ -286,8 +296,6 @@ export const useCornerFit = ({ drawn, narrow, view, filtering, hiddenFinished, t
     // always offers the fold back, since the corner's cut is not counted while the lane scrolls.
     const earlier = computed(() => hiddenFinished.value + cut.value);
     const tailed = computed(() => (view.value.all ? hiddenFinished.value > 0 || active.value : earlier.value > 0));
-    // The corner shares the pinned lane with cards a reader is scrolling through: told to what stands there, so it can
-    // give them the height (Agents.vue folds Usage left to one row).
-    const crowded = computed(() => active.value && scrolls.value);
-    return { scroller, grid, active, attach, lane, cards, earlier, tailed, crowded };
+    // The corner gives the scrolling cards more room (Agents.vue folds Usage left to one row).
+    return { scroller, grid, active, attach, lane, cards, earlier, tailed, crowded: scrolls };
 };

@@ -32,10 +32,10 @@ const settle = async (): Promise<void> => {
     await nextTick();
     await nextTick();
 };
-const mountBoard = async (): Promise<HTMLElement> => {
+const mountBoard = async (withCorner = false): Promise<HTMLElement> => {
     const el = document.createElement(`div`);
     document.body.appendChild(el);
-    app = createApp({ render: () => h(AgentsView) });
+    app = createApp({ render: () => h(AgentsView, { withCorner }) });
     app.component(`Icon`, IconStub);
     app.directive(`tooltip`, {});
     app.use(router);
@@ -202,6 +202,41 @@ const inProcess = (id: string, over: Partial<SubagentSession> = {}): SubagentSes
     startedAt: 1,
     activityAt: 1,
     ...over,
+});
+
+it(`keeps a Finished card and the next card reachable when its subagents outgrow the room above Usage left`, async () => {
+    setAgents([{ ...lead, status: `landed`, updatedAt: 2_000 }, agent(`following`)], 100);
+    roster(Array.from({ length: 10 }, (_, at) => inProcess(`call-${at}`, { status: `completed`, endedAt: 950, activityAt: 950 })));
+    const board = await mountBoard(true);
+    const lane = board.querySelector<HTMLElement>(`[data-lane="finished"]`)!;
+    const box = lane.querySelector<HTMLElement>(`:scope > .overflow-clip`)!;
+    const [parent, following] = lane.querySelectorAll<HTMLElement>(`[data-fold-unit]`);
+    const expanded = (): boolean => fold(board)?.getAttribute(`aria-expanded`) === `true`;
+    box.getBoundingClientRect = () => new DOMRect(0, 0, 300, 240);
+    parent!.getBoundingClientRect = () => new DOMRect(0, 0, 300, expanded() ? 400 : 100);
+    following!.getBoundingClientRect = () => new DOMRect(0, expanded() ? 420 : 120, 300, 100);
+    const fitCards = async (): Promise<void> => {
+        await settle();
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        await settle();
+    };
+    const hidden = (): string[] => [parent!.style.display, following!.style.display];
+
+    await focus(board, `ship the release`);
+    await fitCards();
+    expect(hidden()).toEqual([``, ``]);
+    expect(fold(board)?.textContent?.trim()).toBe(`10 finished`);
+
+    fold(board)!.click();
+    await fitCards();
+    expect(hidden()).toEqual([``, ``]);
+    expect(box.classList.contains(`overflow-y-auto`)).toBe(true);
+    expect(rows(board)).toHaveLength(10);
+
+    fold(board)!.click();
+    await fitCards();
+    expect(box.classList.contains(`overflow-clip`)).toBe(true);
+    expect(hidden()).toEqual([``, ``]);
 });
 
 it(`carries the subagents its runtime ran in-process in the same tray, and a spawned one the roster files too only once`, async () => {
