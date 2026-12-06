@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
+import { packageRoot } from "@intentic/constants/node";
 import { type FakeModel, startFakeModel } from "@intentic/fake-model";
 import { HARNESS_PROFILES, type HarnessProfile } from "@intentic/sandbox-contract/models/harness/harness-profile";
 import { unstubbed } from "@intentic/testing";
@@ -143,7 +144,8 @@ describe.skipIf(!tier.runs)(tier.title, () => {
         await writeCodexConfig(codexHome, "");
         openCode = createOpenCodeService(join(root, "xdg"), {
             routes: async () => (current === undefined ? [] : openCodeRouteEntries(current)),
-            workspaceRoot: root,
+            // CI installs the CLI separately from the image. Load the skills the image bakes in.
+            skills: [join(packageRoot(import.meta.url), "seed-skills")],
             shellDir: join(root, "opencode-shell"),
         });
     });
