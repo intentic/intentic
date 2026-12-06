@@ -12,7 +12,7 @@ import { ARROW, BOX, BOX_FADED, LANE } from "../../../components/explainerAtoms"
 
 const t = useT();
 
-// A sample, labelled as one on the card. A writer, so the face wears the writer's prop (roleAccessory).
+// A sample, labelled as one on the card. The writer's mark also appears in the role picker.
 const sample = computed(() => ({ id: `writer`, label: t(`sandbox.sandboxRoles.explainer.sampleName`) }));
 
 const WEARERS = computed(

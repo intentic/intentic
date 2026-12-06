@@ -1,5 +1,5 @@
 import type { PickerOption } from "@intentic/extension-ui";
-import { FULL_ACCESS_ROLE, isBuiltInRole } from "@intentic/sandbox-contract/schemas/roles";
+import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE, isBuiltInRole } from "@intentic/sandbox-contract/schemas/roles";
 import { computed, type Ref } from "vue";
 import { t } from "../i18n.js";
 import type { SenderRuleDraft } from "../useAutomationForm";
@@ -10,10 +10,14 @@ import { useRoleReach } from "./useRoleReach";
 
 // The built-ins, ahead of the cards: Full access by its id, and No accounts as blank, which is what an unwatched wake
 // naming nobody wears anyway.
-const builtInOptions = (): PickerOption[] => [
-    { value: FULL_ACCESS_ROLE, label: t(`builtInRoles.fullAccess`), description: t(`builtInRoles.fullAccessNote`), icon: `users` as const },
-    { value: ``, label: t(`builtInRoles.noAccounts`), description: t(`builtInRoles.noAccountsNote`), icon: `lock` as const },
-];
+const builtInOptions = (): PickerOption[] => {
+    const all = { id: FULL_ACCESS_ROLE, label: t(`builtInRoles.fullAccess`) };
+    const none = { id: NO_ACCOUNTS_ROLE, label: t(`builtInRoles.noAccounts`) };
+    return [
+        { value: all.id, label: all.label, description: t(`builtInRoles.fullAccessNote`), face: all },
+        { value: ``, label: none.label, description: t(`builtInRoles.noAccountsNote`), face: none },
+    ];
+};
 
 // A pinned card since deleted keeps its face, greyed, not a glyph, so it reads as gone, not unpinned.
 const goneOption = (id: string): PickerOption => ({ value: id, label: id, description: t(`automationFields.noLongerExists`), face: { id }, disabled: true });
@@ -24,7 +28,7 @@ export const useRoleOptions = (form: { actsAs: string; senderRules: readonly Sen
     const { roleList, hint: roleHint } = useRoleReach(computed(() => (form.actsAs === `` ? {} : { actsAs: form.actsAs })));
     const cards = computed<readonly PickerOption[]>(() =>
         (roleList.data.value?.roles ?? [])
-            // `face` draws the same derived character used on the Roles page and in chat, so picking who an automation
+            // `face` draws the same mark used on the Roles page and in chat, so picking who an automation
             // speaks as is the same act of recognition everywhere.
             .map((role) => ({ value: role.id, label: role.label ?? role.id, face: role }))
             // Ordered, because a picker whose rows arrive in the file's order is a list you have to read twice.

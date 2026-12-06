@@ -69,7 +69,7 @@ const closeMenu = (event: MouseEvent): void => {
                 :aria-selected="row.on"
                 @click="emit(`picked`, row.sends)"
             >
-                <Icon :name="row.icon" class="shrink-0 text-xs text-subtle" />
+                <RoleFace :role="row" :size="FACE_SIZES.row" class="mt-0.5" />
                 <span class="flex min-w-0 flex-col">
                     <span class="text-sm text-content md:text-xs">{{ row.label }}</span>
                     <span class="text-2xs text-subtle">{{ row.note }}</span>

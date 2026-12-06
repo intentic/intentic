@@ -1,4 +1,3 @@
-import type { IconName } from "@intentic/ui";
 import { t } from "@intentic/ui/i18n";
 import {
     type BuiltInRoleId,
@@ -20,7 +19,6 @@ export interface BuiltInRoleView {
     readonly note: string;
     // When it is worn without being picked.
     readonly when: string;
-    readonly icon: IconName;
 }
 
 export const builtInRoleView = (id: BuiltInRoleId): BuiltInRoleView =>
@@ -30,14 +28,12 @@ export const builtInRoleView = (id: BuiltInRoleId): BuiltInRoleView =>
               label: t(`sandbox.builtInRoles.fullAccess`),
               note: t(`sandbox.builtInRoles.fullAccessNote`),
               when: t(`sandbox.builtInRoles.fullAccessWhen`),
-              icon: `users`,
           }
         : {
               id,
               label: t(`sandbox.builtInRoles.noAccounts`),
               note: t(`sandbox.builtInRoles.noAccountsNote`),
               when: t(`sandbox.builtInRoles.noAccountsWhen`),
-              icon: `lock`,
           };
 
 export const builtInRoleViews = (): readonly BuiltInRoleView[] => [builtInRoleView(FULL_ACCESS_ROLE), builtInRoleView(NO_ACCOUNTS_ROLE)];

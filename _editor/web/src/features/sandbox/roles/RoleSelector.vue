@@ -42,7 +42,7 @@ const description = computed(() =>
 </script>
 
 <template>
-    <div class="relative size-28">
+    <div class="group/role relative h-24 w-28 max-w-full">
         <RoleTile
             :role="role"
             :label="label"
@@ -67,7 +67,7 @@ const description = computed(() =>
         <button
             v-if="builtIn === undefined"
             type="button"
-            :class="ui.iconButton({ tone: `danger` }, 'absolute right-0.5 top-0.5')"
+            :class="ui.iconButton({ tone: `danger` }, 'absolute right-0.5 top-0.5 pointer-fine:opacity-0 group-hover/role:opacity-100 group-focus-within/role:opacity-100')"
             :aria-label="t(`sandbox.sandboxRoles.removeRole`)"
             :aria-describedby="nameId"
             v-tooltip.top="t(`sandbox.sandboxRoles.removeRole2`)"

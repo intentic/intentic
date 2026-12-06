@@ -115,7 +115,7 @@ describe(`a pick`, () => {
         expect(route.byHand).toHaveBeenCalledTimes(2);
         // No pick is the All accounts built-in, named and marked as such rather than left blank.
         expect(role.roleName.value).toBe(`All accounts`);
-        expect(role.roleIcon.value).toBe(`users`);
+        expect(role.roleFace.value.id).toBe(`full-access`);
     });
 
     it(`names No accounts, gives it its own mark, and never calls a built-in gone`, () => {
@@ -123,7 +123,7 @@ describe(`a pick`, () => {
 
         role.pickRole(`no-accounts`);
         expect(role.roleName.value).toBe(`No accounts`);
-        expect(role.roleIcon.value).toBe(`lock`);
+        expect(role.roleFace.value.id).toBe(`no-accounts`);
         expect(role.roleNotice.value).toBeUndefined();
     });
 });

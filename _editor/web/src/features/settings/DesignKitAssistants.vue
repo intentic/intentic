@@ -1,104 +1,102 @@
 <script setup lang="ts">
-import {
-    ASSISTANT_ACCESSORIES,
-    ASSISTANT_COLORS,
-    type AssistantAccessory,
-    AssistantFace,
-    assistantFace,
-    FACE_SIZES,
-    roleAccessory,
-    SectionHeader,
-    ui,
-} from "@intentic/ui";
-import { computed, ref } from "vue";
+import { Button, FACE_SIZES, RoleFace, SectionHeader, ui, type RoleLike } from "@intentic/ui";
+import { FULL_ACCESS_ROLE, NO_ACCOUNTS_ROLE } from "@intentic/sandbox-contract/schemas/roles";
+import { computed, ref, useTemplateRef } from "vue";
+import { roleSlug } from "../../models/sandbox/roles/roleRules";
 
-const animated = ref(true);
-const name = ref(`UX Expert`);
-
-// What the name box stands for: a role made from that name, its id slugged the way the Roles page slugs one.
-const typed = computed(() => {
-    const label = name.value.trim() || `Role`;
-    const id = label.toLowerCase().replace(/[^a-z0-9]+/g, `-`).replace(/^-+|-+$/g, ``) || `role`;
-    return { id, label };
-});
-const typedAccessory = computed(() => ASSISTANT_ACCESSORIES[roleAccessory(typed.value)]);
-const typedColor = computed(() => assistantFace(typed.value.id).color);
-
-// A roster that shows every rule: a project role named after its repository, head nouns read from the right, a
-// generic title yielding to a specialty, and a plain name falling back to code.
-const ROSTER = [
-    { id: `project-intentic`, label: `intentic` },
-    { id: `project-design-system`, label: `design-system` },
-    { id: `ux-expert`, label: `UX Expert` },
-    { id: `frontend-designer`, label: `Frontend Designer` },
-    { id: `code-reviewer`, label: `Code Reviewer` },
-    { id: `docs-writer`, label: `Docs Writer` },
-    { id: `tutor`, label: `Tutor` },
-    { id: `product-manager`, label: `Product Manager` },
-    { id: `marketing-lead`, label: `Marketing Lead` },
-    { id: `qa-engineer`, label: `QA Engineer` },
-    { id: `ada`, label: `Ada` },
+const samples = [
+    { id: FULL_ACCESS_ROLE, label: "All accounts" },
+    { id: NO_ACCOUNTS_ROLE, label: "No accounts" },
+    { id: "ux-expert", label: "UX Expert" },
+    { id: "project-intentic", label: "intentic" },
+    { id: "project-extensions-intentic-saldeo", label: "intentic-saldeo" },
+    { id: "marketing", label: "Marketing" },
+    { id: "developer", label: "Developer" },
+    { id: "researcher", label: "Researcher" },
+    { id: "writer", label: "Writer" },
+    { id: "tutor", label: "Tutor" },
+    { id: "planner", label: "Planner" },
+    { id: "qa-engineer", label: "QA Engineer" },
 ] as const;
 
-// SAFETY: Object.entries of the catalogue yields its own keys, which are the accessories.
-const accessories = Object.entries(ASSISTANT_ACCESSORIES) as [AssistantAccessory, (typeof ASSISTANT_ACCESSORIES)[AssistantAccessory]][];
+const name = ref("UX Expert");
+const seed = ref("");
+const automaticId = computed(() => roleSlug(name.value) || "role");
+const role = computed<RoleLike>(() => ({ id: seed.value.trim() || automaticId.value, label: name.value.trim() || undefined }));
+const preview = useTemplateRef<HTMLDivElement>("preview");
+
+function choose(sample: (typeof samples)[number]): void {
+    name.value = sample.label;
+    seed.value = sample.id === roleSlug(sample.label) ? "" : sample.id;
+}
+
+function download(): void {
+    const source = preview.value?.querySelector("svg");
+    if (!source) {
+        return;
+    }
+    // Resolve the skin's OKLab inks to sRGB for SVG readers without CSS colour mixing.
+    const svg = source.cloneNode(true) as SVGSVGElement;
+    svg.removeAttribute("class");
+    svg.removeAttribute("style");
+    const swatch = document.createElement("canvas").getContext("2d");
+    const paths = svg.querySelectorAll("path");
+    source.querySelectorAll("path").forEach((path, i) => {
+        let fill = getComputedStyle(path).fill;
+        if (swatch) {
+            swatch.fillStyle = fill;
+            swatch.fillRect(0, 0, 1, 1);
+            const [r, g, b] = swatch.getImageData(0, 0, 1, 1).data;
+            fill = `rgb(${r}, ${g}, ${b})`;
+        }
+        paths[i]!.setAttribute("fill", fill);
+    });
+    const link = document.createElement("a");
+    link.href = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+    link.download = `${roleSlug(role.value.id) || "role"}.svg`;
+    link.click();
+}
 </script>
 
 <template>
-    <section id="assistants" aria-labelledby="assistants-title" class="flex scroll-mt-4 flex-col gap-4">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex flex-col gap-1">
-                <SectionHeader label="Little guardians" :heading="2" id="assistants-title" />
-                <p class="text-sm text-muted">One clay companion. Its color comes from the role's id, the prop it holds from its name.</p>
+    <section id="assistants" aria-labelledby="assistants-title" class="flex w-full max-w-3xl scroll-mt-4 flex-col gap-4">
+        <SectionHeader label="Role marks" :heading="2" id="assistants-title" />
+        <div class="flex flex-wrap items-center gap-x-8 gap-y-4 rounded-xl bg-card px-5 py-4 shadow-sm">
+            <div ref="preview"><RoleFace :role :size="96" /></div>
+            <div class="flex min-w-[min(100%,12rem)] flex-1 flex-col gap-2">
+                <label class="flex flex-col gap-1 text-xs text-muted">
+                    Role name
+                    <input v-model="name" :class="ui.input('w-full')" />
+                </label>
+                <label class="flex flex-col gap-1 text-xs text-muted">
+                    Role ID
+                    <input v-model="seed" :placeholder="automaticId" :class="ui.input('w-full')" />
+                </label>
             </div>
-            <label class="flex cursor-pointer items-center gap-2 text-xs text-muted">
-                <input v-model="animated" type="checkbox" class="accent-primary-600" />
-                Gentle motion
-            </label>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-x-8 gap-y-5 rounded-xl bg-card shadow-sm px-6 py-5">
-            <AssistantFace :seed="typed.id" :label="typed.label" :accessory="roleAccessory(typed)" :size="160" :animated />
-            <div class="flex min-w-0 flex-col gap-2">
-                <label for="assistant-name" class="text-xs text-muted">Role name</label>
-                <input id="assistant-name" v-model="name" :class="ui.input(`w-56`)" placeholder="UX Expert" />
-                <p class="text-xs text-muted">{{ typedAccessory.label }} · {{ typedAccessory.object }} · {{ typedColor.label }}</p>
-            </div>
-            <div class="ml-auto flex items-end gap-6" role="group" aria-label="Actual interface sizes">
-                <div v-for="(size, surface) in FACE_SIZES" :key="surface" class="flex flex-col items-center gap-2">
-                    <AssistantFace :seed="typed.id" :label="`${typed.label}, ${size} pixels`" :accessory="roleAccessory(typed)" :size :animated />
-                    <span class="text-2xs tabular-nums text-muted">{{ size }} px</span>
+            <div class="flex flex-col items-start gap-3">
+                <div class="flex items-end gap-3" role="group" aria-label="Interface sizes">
+                    <div v-for="size in FACE_SIZES" :key="size" class="flex flex-col items-center gap-1.5">
+                        <RoleFace :role :size />
+                        <span class="text-2xs tabular-nums text-muted">{{ size }} px</span>
+                    </div>
                 </div>
+                <Button tier="boring" size="small" label="Download SVG" @click="download" />
             </div>
         </div>
-
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2" role="list" aria-label="Names and what they hold">
-            <div v-for="role in ROSTER" :key="role.id" role="listitem" class="flex flex-col items-center gap-1.5 rounded-xl bg-card shadow-sm px-2 py-3">
-                <AssistantFace :seed="role.id" :label="role.label" :accessory="roleAccessory(role)" :size="FACE_SIZES.card" :animated />
-                <span class="text-center text-xs font-medium text-content">{{ role.label }}</span>
-                <span class="text-center text-2xs text-muted">{{ ASSISTANT_ACCESSORIES[roleAccessory(role)].label }}</span>
-            </div>
-        </div>
-
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-2" role="list" aria-label="Every prop">
-            <div
-                v-for="([key, accessory], index) in accessories"
-                :key
-                role="listitem"
-                class="flex flex-col items-center gap-1.5 rounded-xl bg-card shadow-sm px-2 py-3"
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-1" role="group" aria-label="Sample roles">
+            <button
+                v-for="sample in samples"
+                :key="sample.id"
+                type="button"
+                :aria-label="sample.label"
+                :aria-pressed="role.id === sample.id && role.label === sample.label"
+                class="ui-row-select flex flex-col items-center gap-2 rounded-lg px-2 py-3"
+                :class="{ 'ui-row-select-on': role.id === sample.id && role.label === sample.label }"
+                @click="choose(sample)"
             >
-                <AssistantFace
-                    :seed="key"
-                    :label="accessory.object"
-                    :accessory="key"
-                    :color="ASSISTANT_COLORS[index % ASSISTANT_COLORS.length]!.hex"
-                    :size="FACE_SIZES.card"
-                    :animated
-                />
-                <span class="text-center text-xs font-medium text-content">{{ accessory.label }}</span>
-                <span class="text-center text-2xs text-muted">{{ accessory.object }}</span>
-            </div>
+                <RoleFace :role="sample" :size="FACE_SIZES.card" />
+                <span class="text-xs text-content">{{ sample.label }}</span>
+            </button>
         </div>
-        <p class="text-xs text-muted">A slow bob and a gentle breath. Toolbar faces stay still; reduced motion stops all animation.</p>
     </section>
 </template>

@@ -404,10 +404,10 @@ const confirmRemove = async (): Promise<void> => {
                             <span
                                 v-for="width in [`w-20`, `w-16`]"
                                 :key="width"
-                                class="flex size-28 flex-col items-center justify-center gap-1 px-1 py-1.5"
+                                class="flex h-24 w-28 flex-col items-center justify-center gap-2 px-1 py-1.5"
                                 aria-hidden="true"
                             >
-                                <span class="skeleton block size-16 rounded-full" />
+                                <span class="skeleton block size-12 rounded-lg" />
                                 <span class="flex min-h-[2.5em] items-start text-xs leading-tight"><span class="skeleton mt-0.5 block h-2.5" :class="width" /></span>
                             </span>
                         </div>

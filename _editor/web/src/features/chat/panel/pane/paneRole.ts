@@ -3,7 +3,7 @@ import { t } from "@intentic/ui/i18n";
 import { computed, type Ref, watch } from "vue";
 import { useAgents } from "../../../../models/fleet/useAgents";
 import { useRoles } from "../../../../models/sandbox/roles/useRoles";
-import { builtInOf, builtInRoleView, roleLabel } from "../../../../models/sandbox/roles/builtInRoles";
+import { builtInOf, roleLabel } from "../../../../models/sandbox/roles/builtInRoles";
 import { roleSources } from "../../../../models/providers/roleModel";
 import type { ChatRouting } from "../../routing/chatRoute";
 import type { Conversation } from "../../../../models/conversations/session/conversation";
@@ -26,8 +26,7 @@ export const usePaneRole = (host: PaneRoleHost) => {
     const pickedRole = computed(() => roles.value.find((role) => role.id === conversation().selection.actsAs.value));
     // Never blank: no pick is All accounts, a built-in is named, and a card that is gone shows its id.
     const roleName = computed(() => roleLabel(conversation().selection.actsAs.value, roles.value));
-    // The pill's mark when no card's face stands in: the built-in's own.
-    const roleIcon = computed(() => builtInRoleView(builtInOf(conversation().selection.actsAs.value) ?? FULL_ACCESS_ROLE).icon);
+    const roleFace = computed(() => pickedRole.value ?? { id: conversation().selection.actsAs.value ?? FULL_ACCESS_ROLE, label: roleName.value });
 
     // Picking no longer moves the chat between trees: a card says where it starts and what it may touch, and the
     // role's own model goes on with it, when it has one (the `wearModel` pick).
@@ -74,9 +73,8 @@ export const usePaneRole = (host: PaneRoleHost) => {
 
     return {
         roles,
-        pickedRole,
+        roleFace,
         roleName,
-        roleIcon,
         pickRole,
         // A missing card fails closed daemon-side (no accounts, no tools); a card with no accounts is a chosen state the
         // pill shows. What remains is a card whose accounts are not signed in.

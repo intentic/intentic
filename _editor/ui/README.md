@@ -274,52 +274,21 @@ flowchart LR
   Segmented controls use one tab stop and support Left/Right, Home and End to select and focus a tab.
   Modals move focus inside before their entrance animation finishes, retain the caller's chosen field,
   and return focus to the opener when dismissed. The demo accessibility suite exercises the modal on desktop and mobile.
-- **Assistant faces.** Every role is the same clay companion, told apart by two things. Its body color comes
-  from a hash of the role's id, so a rename keeps it. The prop it holds comes from its name, because the prop is
-  what says at a glance what the role helps with. `roleAccessory` reads the name. A project role still
-  named after its repository codes. Otherwise the rightmost specialty word wins (English job titles end in their
-  head noun: a UX Writer writes, a Code Reviewer reviews). A generic title (engineer, manager, lead) counts only
-  when no specialty was named. Anything else, such as a person's name or a repository's, gets the terminal laptop.
-  Past the project check, the id is read only when there is no label, since a renamed role keeps its old id.
-  `RoleFace` does this for a role. `AssistantFace` takes a `seed` (color and motion phase), an accessible
-  `label`, a pixel `size`, an `accessory`, an optional `color` overriding the seed's, and `animated` (default
-  true). Larger faces bob and breathe; toolbar faces stay still, and turning motion off stops them. Try names
-  at `/kit#assistants`. (2026-09-30: the eight fixed illustrated characters this replaced tied color and prop
-  together, so a role's prop said nothing about its job.)
+- **Role marks.** Pass a role's stable ID and optional display name to `RoleFace`. The two built-in
+  IDs draw a full stack and an empty layer in every language. A recognised specialty supplies its own
+  silhouette, such as a pen nib for design or a compass for planning. Repository names and other
+  unrecognised titles get a small isometric construction. All three interface sizes draw the same mark.
 
-## Modular avatar artwork
+## Generating a role mark
 
-The app draws the small WebP parts in `modular/web/`, cut from the PNG masters by
-[export-web.py](src/components/brand/assistants/modular/export-web.py): each part is cropped, fitted into its
-placement and stored at half the canvas, and `web/layout.json` records where it goes. Run it again after changing
-a master or the manifest.
+Open `/kit#assistants` in the dev editor, enter a role name and use **Download SVG** to save the mark in
+the current look. The ID defaults to the slug a new role would receive. Enter an existing role's ID to
+reproduce its pigment and column heights after a rename. The sample roles load into the same controls.
 
-The transparent PNG masters live in `src/components/brand/assistants/modular/`: `layers/` holds the shared
-body, crown and hands; `accessories/` holds the terminal laptop, palette, magnifier, scroll, book, compass,
-sprout and shield. [generation.json](src/components/brand/assistants/modular/generation.json) records the
-built-in image generator's prompts. The neutral body and hands accept any hex color; the manifest includes
-a starting palette. Gold and accessory colors remain independent of that choice.
-
-The manifest is the assembly specification. Coordinates use a 1024-square canvas. For each layer,
-`sourceSize` describes the unchanged PNG, `sourceRect` selects its artwork and `placement` is the destination
-rectangle, all in pixels (`x, y, width, height`). Preserve aspect ratio and center the selected rectangle in
-the destination. Draw body, crown, accessory, then hands; accessory `hands` positions override the shared
-pose when needed. Colorize only body and hands: first desaturate, then apply the manifest's per-channel
-five-stop transfer table in sRGB, preserving alpha. This keeps highlights and dark facial features while
-changing the clay color. Each hand samples one half of the same hands PNG.
-
-The [interactive asset catalogue](src/components/brand/assistants/modular/preview.html) demonstrates the
-composition without importing application code. Serve this directory over HTTP (the page fetches its
-manifest); for example, from this package:
-
-```sh
-python3 -m http.server 47159 --bind 127.0.0.1 --directory src/components/brand/assistants/modular
-# Open http://127.0.0.1:47159/preview.html
-```
-
-Use the color swatches or custom picker, switch accessories and backgrounds, and inspect the 22/36/64/96px
-samples. Card-size props carry the specialty; the smallest toolbar faces primarily carry color and silhouette.
-The [interactive preview](src/components/brand/assistants/modular/preview.html) shows every preset combination.
+[roleMark.ts](src/components/brand/roleMark.ts) generates paths on a 32-unit square. Each drawing has
+a continuous body with a lit upper-left facet and a shaded facet. The renderer mixes the ID's pigment
+with the skin's text colour. [roleSpecialty.ts](src/components/brand/roleSpecialty.ts) reads the most
+specific job word from the name, so a UX Writer gets a quill and a UX Expert gets a nib.
 
 Browser storage has one door, `@intentic/ui/storage` (`lib/browserStorage.ts`), for the kit and the editor alike:
 reads and writes that never throw (site data off, a full quota), JSON read back through a schema so another build's

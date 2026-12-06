@@ -286,7 +286,7 @@ const chipRow = computed(() => attachments.value.length > 0 || editorChip.value)
 
 // What the daemon reads the sent message as opening this chat on, asked once on a turnless chat (chatRoute.ts).
 const chatRoute = useChatRoute(() => props.conversation);
-const { roles, pickedRole, roleName, roleIcon, roleNotice, pickRole } = usePaneRole({
+const { roles, roleFace, roleName, roleNotice, pickRole } = usePaneRole({
     conversation: () => props.conversation,
     route: chatRoute,
     isGuest,
@@ -763,9 +763,7 @@ const { onKeydown, onInput, composerHint } = useComposerKeys({
                                                 :aria-expanded="roleOpen"
                                                 :aria-label="t(`chat.chatPane.acts`, { roleName })"
                                             >
-                                                <!-- The role control shows its face when a role is selected, at the pill size: it clears the row's `h-8`. -->
-                                                <RoleFace v-if="pickedRole !== undefined" :role="pickedRole" :size="FACE_SIZES.pill" />
-                                                <Icon v-else :name="roleIcon" class="text-2xs text-link" />
+                                                <RoleFace :role="roleFace" :size="FACE_SIZES.pill" />
                                                 <span class="max-w-32 truncate @max-md:hidden">{{ roleName }}</span>
                                                 <Icon name="chevron-down" class="text-2xs text-subtle @max-md:hidden" />
                                             </button>

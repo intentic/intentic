@@ -8,21 +8,19 @@
      (tone.ts `diffMark`), and the box glyph the rail tile the sandbox becomes. The bubble's words are an example, and the
      file under the diff is the one that example would touch. -->
 <script setup lang="ts">
-import { AssistantFace, Avatar, Icon, diffMark, toneDot, tonePlate } from "@intentic/ui";
-import type { AssistantAccessory } from "@intentic/ui";
+import { RoleFace, Avatar, Icon, diffMark, toneDot, tonePlate } from "@intentic/ui";
 import { useT } from "@intentic/ui/i18n";
 import { useAuth } from "../../client/auth/useAuth";
 
 const t = useT();
 const { user } = useAuth();
 
-// Three at once, each holding what it works with (code, research, writing), one already finished: a sandbox runs
-// several side by side, and they do more than code. Seeds picked for three bodies that tell apart in every look.
-const AGENTS: readonly { seed: string; accessory: AssistantAccessory; width: string; done: boolean }[] = [
-    { seed: `welcome-coder`, accessory: `terminal`, width: `w-3/5`, done: false },
-    { seed: `welcome-researcher`, accessory: `magnifier`, width: `w-2/5`, done: false },
-    { seed: `welcome-writer`, accessory: `scroll`, width: `w-full`, done: true },
-];
+// The roles in the sandbox work side by side. The completed line belongs to the writer.
+const AGENTS = [
+    { id: `welcome-coder`, width: `w-3/5`, done: false },
+    { id: `welcome-researcher`, width: `w-2/5`, done: false },
+    { id: `welcome-writer`, width: `w-full`, done: true },
+] as const;
 
 // Lines of a change, as the diff viewers mark them: mostly added, one removed.
 const DIFF: readonly { added: boolean; width: string }[] = [
@@ -66,8 +64,8 @@ const ARROW_GLYPH = `rotate-90 @2xl:rotate-0`;
                             <Icon name="box" class="text-subtle" aria-hidden="true" />{{ t(`home.firstRun.steps.work.sandbox`) }}
                         </span>
                         <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
-                            <li v-for="agent in AGENTS" :key="agent.seed" class="flex items-center gap-2.5">
-                                <AssistantFace :seed="agent.seed" :accessory="agent.accessory" :size="36" :label="t(`home.firstRun.steps.work.agent`)" />
+                            <li v-for="agent in AGENTS" :key="agent.id" class="flex items-center gap-2.5">
+                                <RoleFace :role="agent" :size="32" :aria-label="t(`home.firstRun.steps.work.agent`)" />
                                 <span class="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-line">
                                     <span
                                         class="absolute inset-y-0 left-0 rounded-full"
