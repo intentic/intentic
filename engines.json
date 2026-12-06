@@ -68,10 +68,10 @@
             "notes": "npm @opencode/cli, the runtime behind Grok and Gemini turns. Its own key, so released daemons, which drive OpenCode 1, never read a 2.x number."
         },
         "translator": {
-            "blessed": "8.1.15",
+            "blessed": "8.1.16",
             "sha256": {
-                "amd64": "7df6aaf5a9bb31d0dd7b1504ef8698324a838dfb659811900f7e38c89af940ac",
-                "aarch64": "522a0aa3b7a9e97eb5e688acfebb3e17b1935d783a9622416f788c7d8b37971b"
+                "amd64": "549a7c762f54f47a2b92bca7c2cca66ebe1af8fa28df5ecf0ff134d658e341de",
+                "aarch64": "0bb0da52a20d474238afe28bf9c823274dd878f0c4452e4267ff1045927ec577"
             },
             "notes": "CLIProxyAPI GitHub release, the subscription translator behind Gemini, Kimi and ChatGPT turns."
         }
