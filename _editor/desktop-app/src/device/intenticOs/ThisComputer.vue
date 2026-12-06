@@ -2,8 +2,9 @@
 import { Section } from "@intentic/ui";
 import { usePoll } from "@intentic/ui/async";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onMounted } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { onScreen } from "../../onScreen";
+import { useCardInView } from "./cardInView";
 import DisplayCard from "./DisplayCard.vue";
 import DrivesCard from "./DrivesCard.vue";
 import { drives, loadDrives } from "./drives";
@@ -29,16 +30,28 @@ onMounted(() => {
     reading.start();
 });
 
+// The Network and Sound cards brought into view when the app opens This computer at one (cardInView.ts): here, not in
+// the cards, which the system bar's panels draw too, where there is no route.
+const networkCard = ref<HTMLElement | null>(null);
+const soundCard = ref<HTMLElement | null>(null);
+useCardInView(`network`, networkCard);
+useCardInView(`sound`, soundCard);
+
 const shown = computed(
-    () => network.value !== undefined || sound.value !== undefined || displays.value !== undefined || keyboard.value !== undefined || drives.value !== undefined,
+    () =>
+        network.value !== undefined ||
+        sound.value !== undefined ||
+        displays.value !== undefined ||
+        keyboard.value !== undefined ||
+        drives.value !== undefined,
 );
 </script>
 
 <template>
     <Section v-if="shown" data-this-computer :label="t(`desktop.os.thisComputer`)" :heading="2">
         <div class="flex flex-col gap-3">
-            <NetworkCard v-if="network" />
-            <SoundCard v-if="sound" />
+            <div v-if="network" ref="networkCard"><NetworkCard /></div>
+            <div v-if="sound" ref="soundCard"><SoundCard /></div>
             <DisplayCard v-if="displays && displays.outputs.length > 0" />
             <KeyboardCard v-if="keyboard" />
             <DrivesCard v-if="drives" />

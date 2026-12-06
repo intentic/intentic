@@ -575,6 +575,21 @@
             "noOutput": "Nie znaleziono głośników ani słuchawek",
             "didntChange": "Dźwięk nie został zmieniony"
         },
+        "power": {
+            "title": "Bateria",
+            "percent": "{percent}%",
+            "level": "Poziom baterii",
+            "charging": "Ładowanie",
+            "full": "Naładowana",
+            "onBattery": "Na baterii",
+            "low": "Bateria się kończy. Podłącz wkrótce ładowarkę.",
+            "unread": "Ten komputer nie podał, jak bardzo naładowana jest bateria."
+        },
+        "panel": {
+            "updateTitle": "Aktualizacja gotowa",
+            "later": "Później",
+            "systemSettings": "Więcej w Ten system"
+        },
         "display": {
             "title": "Ekran | Ekrany | Ekrany",
             "builtIn": "Wbudowany ekran",

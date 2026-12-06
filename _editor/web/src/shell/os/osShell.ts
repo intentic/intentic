@@ -1,11 +1,11 @@
 import {
-    IntenticOsNetworkStatusSchema,
-    IntenticOsPowerStatusSchema,
-    IntenticOsSoundStatusSchema,
+    IntenticOsBarStatusSchema,
+    IntenticOsPanelShownSchema,
+    type IntenticOsBarStatus,
+    type IntenticOsPanel,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import type { IconName } from "@intentic/ui";
 import { onScopeDispose, shallowRef, type ShallowRef } from "vue";
-import { z } from "zod";
 import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 
 // INTENTIC OS'S OWN SCREEN, DRAWN BY THE EDITOR (docs/architecture/os.md "The screen"). On a machine running Intentic OS
@@ -14,7 +14,8 @@ import { desktopApp, openDesktopLink } from "../../app/environments/desktop";
 // the middle, this computer's state and the account on the right; the rail under it holds the own apps of the place gone
 // into, and the desktop has none (features/home/osDesktop.ts). The app says so on the window (`osShell`), pushes the
 // machine's state as the `intentic-os-status` event (its shell/status.rs), and takes the presses back as
-// `intentic://shell` links, which only navigate: to the desktop's Space, to a sandbox's, to This computer.
+// `intentic://shell` links: to the desktop's Space, to a sandbox's, to This computer, and a sign's small panel under it,
+// which the app draws in a window of its own (its windows/os_panel.rs), since this page can run no setting itself.
 
 /** Whether this page is Intentic OS's screen. False in a browser, in the app on Windows, and in an app from before. */
 export const osShell = (): boolean => desktopApp()?.osShell === true;
@@ -22,26 +23,21 @@ export const osShell = (): boolean => desktopApp()?.osShell === true;
 // The event the app evaluates into the page (its shell/status.rs `PAGE_EVENT`).
 const OS_STATUS_EVENT = `intentic-os-status`;
 
-const OsStatusSchema = z.object({
-    network: IntenticOsNetworkStatusSchema.nullable(),
-    sound: IntenticOsSoundStatusSchema.nullable(),
-    power: IntenticOsPowerStatusSchema.nullable(),
-    updateStaged: z.boolean(),
-});
-export type OsStatus = z.infer<typeof OsStatusSchema>;
+export type OsStatus = IntenticOsBarStatus;
 
 /** The state an `intentic-os-status` event carries; nothing for a detail of any other shape. Pure. */
 export const osStatusOf = (event: Event): OsStatus | undefined => {
     if (!(event instanceof CustomEvent)) {
         return undefined;
     }
-    const read = OsStatusSchema.safeParse(event.detail);
+    const read = IntenticOsBarStatusSchema.safeParse(event.detail);
     return read.success ? read.data : undefined;
 };
 
 /** One thing the bar's corner says about this computer: a glyph, and the words a reader hears and sees on hover. */
 export interface OsSign {
-    readonly id: `update` | `network` | `sound` | `power`;
+    /** Also the word for the panel it opens (`intentic://shell?panel=sound`). */
+    readonly id: IntenticOsPanel;
     readonly icon: IconName;
     /** Drawn beside the glyph: only the battery's level, the one number worth reading at a glance. */
     readonly text?: string;
@@ -150,15 +146,79 @@ export const openDesktopSpace = (): void => openDesktopLink(`intentic://shell?op
 /** A sandbox's Space, the sandbox open in it, as Super+1–9 does. */
 export const openSandboxSpace = (id: string): void => openDesktopLink(`intentic://shell?${new URLSearchParams({ open: `sandbox`, id }).toString()}`);
 
+/* A SIGN'S PANEL (2026-12-06, the owner: the network or the sound "should not open a full-screen view", a neat overlay
+   instead): what the sign says, changed under it in a small panel the app draws (its windows/os_panel.rs, the desktop
+   app's src/osPanel), put away by Escape, a press elsewhere or the same sign again. The app is told where the sign is,
+   in this page's pixels, which on this screen are the screen's: its centre, the bar's foot, and how wide the page is. */
+
+/** Whether the app opens a sign's panel (`osPanels`): one from before refuses the link, and the sign opens This computer. */
+export const opensPanels = (): boolean => desktopApp()?.osPanels === true;
+
+/** Where a sign stands: its centre across, the bar's foot, and the width of the page, in CSS pixels. */
+export interface PanelAnchor {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+}
+
+/** The link that opens `panel` under its sign, the anchor rounded to whole pixels. Pure. */
+export const osPanelLink = (panel: IntenticOsPanel, anchor: PanelAnchor): string =>
+    `intentic://shell?${new URLSearchParams({
+        panel,
+        x: String(Math.round(anchor.x)),
+        y: String(Math.round(anchor.y)),
+        w: String(Math.round(anchor.width)),
+    }).toString()}`;
+
+/** Open a sign's panel under it, or put it away when it is the one up. */
+export const openOsPanel = (panel: IntenticOsPanel, anchor: PanelAnchor): void => openDesktopLink(osPanelLink(panel, anchor));
+
+// The DOM event the app tells the page by which panel is up (windows/os_panel.rs), so the bar lights its sign.
+const OS_PANEL_EVENT = `intentic-os-panel`;
+
+/** The panel an `intentic-os-panel` event says is up, null for none; undefined for an event of any other shape. Pure. */
+export const panelShownOf = (event: Event): IntenticOsPanel | null | undefined => {
+    if (!(event instanceof CustomEvent)) {
+        return undefined;
+    }
+    const read = IntenticOsPanelShownSchema.safeParse(event.detail);
+    return read.success ? read.data.panel : undefined;
+};
+
+/** The sign whose panel is up, as the app last said, for as long as the calling scope lives. */
+export function useShownPanel(): Readonly<ShallowRef<IntenticOsPanel | null>> {
+    const shown = shallowRef<IntenticOsPanel | null>(null);
+    if (!osShell()) {
+        return shown;
+    }
+    const heard = (event: Event): void => {
+        const next = panelShownOf(event);
+        if (next !== undefined) {
+            shown.value = next;
+        }
+    };
+    window.addEventListener(OS_PANEL_EVENT, heard);
+    onScopeDispose(() => window.removeEventListener(OS_PANEL_EVENT, heard));
+    return shown;
+}
+
 /** One of This device's cards a sign opens, by the word the app's link names it with (setup_link.rs `DeviceCard`). */
 export type OsCard = `system` | `network` | `sound`;
 
-/** The card each sign opens: the update This system, where it is restarted into; the battery has no card of its own. */
-export const OS_SIGN_CARD: Readonly<Record<OsSign[`id`], OsCard | undefined>> = { update: `system`, network: `network`, sound: `sound`, power: undefined };
+/** The card each sign opens in an app that opens no panel: the update This system, where it is restarted into; the battery
+ *  has no card of its own. */
+export const OS_SIGN_CARD: Readonly<Record<OsSign[`id`], OsCard | undefined>> = {
+    update: `system`,
+    network: `network`,
+    sound: `sound`,
+    power: undefined,
+};
 
 /** The link to This computer, at `card` when given and the app opens one (`osCards`); bare for an app from before. Pure. */
 export const thisComputerLink = (card: OsCard | undefined, opensCards: boolean): string =>
-    card === undefined || !opensCards ? `intentic://shell?open=device` : `intentic://shell?${new URLSearchParams({ open: `device`, card }).toString()}`;
+    card === undefined || !opensCards
+        ? `intentic://shell?open=device`
+        : `intentic://shell?${new URLSearchParams({ open: `device`, card }).toString()}`;
 
 /** This computer: its settings, its sandboxes, its drives; at the card for `card` (the sound sign's Sound) when given. */
 export const openThisComputerSpace = (card?: OsCard): void => openDesktopLink(thisComputerLink(card, desktopApp()?.osCards === true));

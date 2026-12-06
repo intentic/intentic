@@ -254,6 +254,10 @@ pub(super) fn open(app: &AppHandle, target: ShellTarget) {
     match target {
         ShellTarget::Desktop => activate_desktop(app),
         ShellTarget::Device { card } => activate_device(app, card),
+        // Over the Space on screen, which it does not change (windows/os_panel.rs).
+        ShellTarget::Panel { panel, anchor } => {
+            crate::windows::os_panel::requested(app, panel, anchor)
+        }
         ShellTarget::Sandbox { id, at } => {
             let roster = app.state::<AppState>().roster();
             if let Some(index) = roster.sandboxes.iter().position(|entry| entry.id == id) {

@@ -212,6 +212,32 @@ export const IntenticOsPowerStatusSchema = z.object({
 });
 export type IntenticOsPowerStatus = z.infer<typeof IntenticOsPowerStatusSchema>;
 
+// What the desktop app hands the pages on Intentic OS's screen as the DOM event `intentic-os-status` (its
+// shell/status.rs): the network, the sound and the battery as the system bar reads them, each null where its read failed,
+// and whether an OS update waits for the next restart. The bar (the web's shell/os/osShell.ts) and the bar's panels (the
+// desktop app's src/osPanel) read exactly this.
+export const IntenticOsBarStatusSchema = z.object({
+    network: IntenticOsNetworkStatusSchema.nullable(),
+    sound: IntenticOsSoundStatusSchema.nullable(),
+    power: IntenticOsPowerStatusSchema.nullable(),
+    updateStaged: z.boolean(),
+});
+export type IntenticOsBarStatus = z.infer<typeof IntenticOsBarStatusSchema>;
+
+// The small panel a press on one of the bar's signs opens under it (2026-12-06), by the word the bar's link names it with
+// (`intentic://shell?panel=sound`, the app's setup_link.rs). The app draws it in a window of its own bundle
+// (windows/os_panel.rs), which it asks to draw one as `desktop://os-panel` with the bar's last reading, null to put it
+// away; and it tells the pages which one is up as the DOM event `intentic-os-panel`, so the bar lights its sign.
+export const IntenticOsPanelSchema = z.enum(["network", "sound", "power", "update"]);
+export type IntenticOsPanel = z.infer<typeof IntenticOsPanelSchema>;
+export const IntenticOsPanelAskSchema = z.object({
+    panel: IntenticOsPanelSchema.nullable(),
+    status: IntenticOsBarStatusSchema.nullable(),
+});
+export type IntenticOsPanelAsk = z.infer<typeof IntenticOsPanelAskSchema>;
+export const IntenticOsPanelShownSchema = z.object({ panel: IntenticOsPanelSchema.nullable() });
+export type IntenticOsPanelShown = z.infer<typeof IntenticOsPanelShownSchema>;
+
 // A screen's mode: pixels across and down, and how many times a second it redraws (Hz, to three decimals).
 export const IntenticOsDisplayModeSchema = z.object({
     width: z.number().int().positive(),
@@ -311,7 +337,10 @@ export const IntenticOsSsidSchema = z
 export const IntenticOsDisplayNameSchema = z.string().regex(OUTPUT_NAME, "a screen's connector name, like HDMI-A-1");
 export const IntenticOsXkbNameSchema = z.string().regex(XKB_NAME, "an xkb layout or variant name, like de or nodeadkeys");
 export const IntenticOsBlockDeviceSchema = z.string().regex(BLOCK_DEVICE, "a drive's device, like /dev/sdb1");
-export const IntenticOsSandboxSlugSchema = z.string().regex(SANDBOX_SLUG, "a sandbox's slug").refine((slug) => !slug.includes(".."), "a sandbox's slug");
+export const IntenticOsSandboxSlugSchema = z
+    .string()
+    .regex(SANDBOX_SLUG, "a sandbox's slug")
+    .refine((slug) => !slug.includes(".."), "a sandbox's slug");
 // A folder inside the sandbox's /work: relative, no `..`, no leading slash or hyphen.
 export const IntenticOsImportPathSchema = z
     .string()

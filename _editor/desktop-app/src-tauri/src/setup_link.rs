@@ -685,20 +685,79 @@ impl Rail {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ShellTarget {
     /// The desktop: the system bar over the wallpaper and nothing else, on a Space of its own (shell/spaces.rs), as
     /// Super+D opens it. The system bar's first press.
     Desktop,
     /// This computer's This device, brought to one of its cards when `card` names it (`card=sound`): the system
-    /// bar's sign for it, pressed.
+    /// bar's sign for it, pressed, where the bar draws no panels; and a panel's way to the whole card.
     Device {
         card: Option<DeviceCard>,
+    },
+    /// One of the system bar's sign's own small panels, opened under the sign (`panel=sound&x=…&y=…&w=…`,
+    /// windows/os_panel.rs), or closed when it is the one up. Kiosk mode only: anywhere else nothing draws that bar.
+    Panel {
+        panel: OsPanel,
+        anchor: PanelAnchor,
     },
     Sandbox {
         id: String,
         at: SandboxAt,
     },
+}
+
+/// The system bar's panels, one per sign on its right (the web's shell/os/OsBar.vue).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum OsPanel {
+    Network,
+    Sound,
+    /// The battery, and the restart.
+    Power,
+    /// The OS update waiting.
+    Update,
+}
+
+impl OsPanel {
+    fn of(word: &str) -> Option<OsPanel> {
+        match word {
+            "network" => Some(OsPanel::Network),
+            "sound" => Some(OsPanel::Sound),
+            "power" => Some(OsPanel::Power),
+            "update" => Some(OsPanel::Update),
+            _ => None,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            OsPanel::Network => "network",
+            OsPanel::Sound => "sound",
+            OsPanel::Power => "power",
+            OsPanel::Update => "update",
+        }
+    }
+}
+
+/// Where a panel hangs, in the page's CSS pixels, which are the Space's own (the face fills it, at no zoom): `x` the
+/// pressed sign's middle, `y` the bar's bottom edge, `width` the page's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PanelAnchor {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+}
+
+/// The most a panel's coordinate may be: past any screen, so a number past it is not a place on one.
+const MOST_PIXELS: f64 = 20_000.0;
+
+/// One of a panel link's coordinates: a number of pixels, finite, not negative, and on a screen. Pure.
+fn pixels(value: &str) -> Option<f64> {
+    value
+        .parse::<f64>()
+        .ok()
+        .filter(|number| number.is_finite() && (0.0..=MOST_PIXELS).contains(number))
 }
 
 /// One of This device's cards on Intentic OS, as a shell link names it (`card=…`) and the local shell's route carries
@@ -712,7 +771,7 @@ pub enum DeviceCard {
 }
 
 impl DeviceCard {
-    fn of(word: &str) -> Option<DeviceCard> {
+    pub(crate) fn of(word: &str) -> Option<DeviceCard> {
         match word {
             "system" => Some(DeviceCard::System),
             "network" => Some(DeviceCard::Network),
@@ -776,7 +835,7 @@ fn shell_query(url: &url::Url) -> Option<Vec<(String, String)>> {
     if pairs.iter().enumerate().any(|(i, (key, _))| {
         !matches!(
             key.as_str(),
-            "open" | "id" | "at" | "app" | "view" | "status" | "card"
+            "open" | "id" | "at" | "app" | "view" | "status" | "card" | "panel" | "x" | "y" | "w"
         ) || pairs[..i].iter().any(|(seen, _)| seen == key)
     }) {
         return None;
@@ -800,6 +859,20 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             .find(|(name, _)| name == key)
             .map(|(_, value)| value.as_str())
     };
+    // A panel is its four and nothing else: never beside an `open=`, which goes somewhere instead.
+    if let Some(word) = get("panel") {
+        if pairs.len() != 4 {
+            return None;
+        }
+        return Some(ShellTarget::Panel {
+            panel: OsPanel::of(word)?,
+            anchor: PanelAnchor {
+                x: pixels(get("x")?)?,
+                y: pixels(get("y")?)?,
+                width: pixels(get("w")?)?,
+            },
+        });
+    }
     match get("open") {
         Some("desktop") if pairs.len() == 1 => Some(ShellTarget::Desktop),
         Some("device") => match (pairs.len(), get("card")) {
@@ -809,7 +882,11 @@ fn shell_target(url: &url::Url) -> Option<ShellTarget> {
             }),
             _ => None,
         },
-        Some("sandbox") if get("status").is_none() && get("card").is_none() => {
+        Some("sandbox")
+            if pairs
+                .iter()
+                .all(|(key, _)| matches!(key.as_str(), "open" | "id" | "at" | "app" | "view")) =>
+        {
             let id = get("id").filter(|id| is_sandbox_id(id))?.to_string();
             let at = match (get("at"), get("app"), get("view")) {
                 (None, None, None) => SandboxAt::Home,
@@ -1481,6 +1558,86 @@ mod tests {
         );
     }
 
+    /// A sign's panel, under the sign: its word and where it hangs, each once, in pixels on a screen, and nothing else.
+    #[test]
+    fn a_panel_link_names_its_panel_and_where_it_hangs_and_nothing_else() {
+        let panel = |link: &str| match parse_link(link, Source::External) {
+            Some(Link::Shell(ShellTarget::Panel { panel, anchor })) => Some((panel, anchor)),
+            _ => None,
+        };
+        assert_eq!(
+            panel("intentic://shell?panel=sound&x=1712.5&y=36&w=1920"),
+            Some((
+                OsPanel::Sound,
+                PanelAnchor {
+                    x: 1712.5,
+                    y: 36.0,
+                    width: 1920.0
+                }
+            ))
+        );
+        for (word, named) in [
+            ("network", OsPanel::Network),
+            ("sound", OsPanel::Sound),
+            ("power", OsPanel::Power),
+            ("update", OsPanel::Update),
+        ] {
+            let link = format!("intentic://shell?w=1280&y=0&x=0&panel={word}");
+            assert_eq!(panel(&link).map(|(panel, _)| panel), Some(named), "{link}");
+            assert_eq!(named.word(), word);
+        }
+        assert_eq!(
+            panel("intentic://shell?panel=power&x=20000&y=20000&w=20000").map(|(_, at)| at),
+            Some(PanelAnchor {
+                x: 20000.0,
+                y: 20000.0,
+                width: 20000.0
+            })
+        );
+        for link in [
+            "intentic://shell?panel=wifi&x=10&y=36&w=1920",
+            "intentic://shell?panel=Sound&x=10&y=36&w=1920",
+            "intentic://shell?panel=&x=10&y=36&w=1920",
+            "intentic://shell?panel=sound&panel=network&x=10&y=36&w=1920",
+            "intentic://shell?panel=sound&x=10&x=11&y=36&w=1920",
+            "intentic://shell?panel=sound&x=10&y=36&w=1920&w=1280",
+            // Where it hangs, all of it.
+            "intentic://shell?panel=sound",
+            "intentic://shell?panel=sound&y=36&w=1920",
+            "intentic://shell?panel=sound&x=10&w=1920",
+            "intentic://shell?panel=sound&x=10&y=36",
+            // A number of pixels on a screen.
+            "intentic://shell?panel=sound&x=-1&y=36&w=1920",
+            "intentic://shell?panel=sound&x=10&y=-0.5&w=1920",
+            "intentic://shell?panel=sound&x=20000.5&y=36&w=1920",
+            "intentic://shell?panel=sound&x=10&y=36&w=1e9",
+            "intentic://shell?panel=sound&x=NaN&y=36&w=1920",
+            "intentic://shell?panel=sound&x=inf&y=36&w=1920",
+            "intentic://shell?panel=sound&x=infinity&y=36&w=1920",
+            "intentic://shell?panel=sound&x=ten&y=36&w=1920",
+            "intentic://shell?panel=sound&x=&y=36&w=1920",
+            "intentic://shell?panel=sound&x=10px&y=36&w=1920",
+            // A panel goes nowhere else, and nothing rides on it.
+            "intentic://shell?panel=sound&open=device&x=10&y=36&w=1920",
+            "intentic://shell?open=device&panel=sound&x=10&y=36&w=1920",
+            "intentic://shell?panel=sound&x=10&y=36&w=1920&card=sound",
+            "intentic://shell?panel=sound&x=10&y=36&w=1920&status=hello",
+            "intentic://shell?panel=sound&x=10&y=36&w=1920&url=https://elsewhere.test",
+            "intentic://shell?panel=sound&x=10&y=36&w=1920#x",
+            "intentic://shell/panel?panel=sound&x=10&y=36&w=1920",
+            // And the coordinates mean nothing without one.
+            "intentic://shell?open=device&x=10&y=36&w=1920",
+            "intentic://shell?open=device&card=sound&x=10",
+            "intentic://shell?open=desktop&x=10",
+            "intentic://shell?open=sandbox&id=box&x=10",
+            "intentic://shell?open=sandbox&id=box&panel=sound",
+            "intentic://shell?x=10&y=36&w=1920",
+        ] {
+            assert_eq!(parse_link(link, Source::External), None, "{link}");
+            assert_eq!(parse_link(link, APP), None, "{link}");
+        }
+    }
+
     /// This computer's own window draws the system bar on Intentic OS, so its presses are heard from it: they only move
     /// the screen. A folder's window draws no such bar, and is still heard on nothing but its own bar and folder.
     #[test]
@@ -1505,11 +1662,24 @@ mod tests {
             parse_link("intentic://shell?open=desktop", home),
             Some(Link::Shell(ShellTarget::Desktop))
         );
+        let sound = Some(Link::Shell(ShellTarget::Panel {
+            panel: OsPanel::Sound,
+            anchor: PanelAnchor {
+                x: 1700.0,
+                y: 36.0,
+                width: 1920.0,
+            },
+        }));
+        let panel = "intentic://shell?panel=sound&x=1700&y=36&w=1920";
+        assert_eq!(parse_link(panel, home), sound);
+        // And from the workspace's own page, which draws the same bar.
+        assert_eq!(parse_link(panel, APP), sound);
         for link in [
             "intentic://shell?open=desktop",
             "intentic://shell?open=device",
             "intentic://shell?open=device&card=sound",
             "intentic://shell?open=sandbox&id=box",
+            panel,
         ] {
             assert_eq!(
                 parse_link(link, Source::Files { window: "files-1" }),

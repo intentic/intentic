@@ -17,6 +17,7 @@ pub(crate) mod link_card;
 pub(crate) mod links;
 pub(crate) mod local_pages;
 pub(crate) mod mode;
+pub(crate) mod os_panel;
 pub(crate) mod picker_card;
 pub(crate) mod prefs;
 pub(crate) mod present;

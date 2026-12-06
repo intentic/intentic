@@ -575,6 +575,21 @@
             "noOutput": "Keine Lautsprecher oder Kopfhörer gefunden",
             "didntChange": "Der Ton wurde nicht geändert"
         },
+        "power": {
+            "title": "Akku",
+            "percent": "{percent} %",
+            "level": "Akkustand",
+            "charging": "Wird geladen",
+            "full": "Vollständig geladen",
+            "onBattery": "Akkubetrieb",
+            "low": "Akku fast leer. Schließe bald das Ladegerät an.",
+            "unread": "Dieser Computer hat nicht gesagt, wie voll sein Akku ist."
+        },
+        "panel": {
+            "updateTitle": "Update bereit",
+            "later": "Später",
+            "systemSettings": "Mehr unter Dieses System"
+        },
         "display": {
             "title": "Bildschirm | Bildschirme",
             "builtIn": "Eingebauter Bildschirm",

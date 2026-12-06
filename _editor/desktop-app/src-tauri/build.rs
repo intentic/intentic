@@ -88,6 +88,12 @@ const COMMANDS: &[&str] = &[
     // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close, granted to the strip alone
     // (capabilities/link-card.json), never to the page under it.
     "link_card_act",
+    // The system bar's panel on Intentic OS's screen (windows/os_panel.rs): its page's handshake, its close, and its way
+    // to This computer's card, granted to the panel alone (capabilities/os-panel.json).
+    "os_panel_hello",
+    "os_panel_ready",
+    "os_panel_close",
+    "os_panel_settings",
     // The app's own file picker on Intentic OS (picker.rs): its card's three, granted to that card alone
     // (capabilities/picker.json), and a local window's own pick (Devices' sync folder).
     "picker_places",

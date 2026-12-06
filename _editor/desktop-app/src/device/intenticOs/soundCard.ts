@@ -1,9 +1,9 @@
-import type { IntenticOsSoundOutputs, IntenticOsSoundStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
-import type { IconName, PickerOption } from "@intentic/ui";
+import type { IntenticOsSoundStatus } from "@intentic/sandbox-contract/schemas/intentic-os";
+import type { IconName } from "@intentic/ui";
 
-// THE SOUND, READ (src-tauri/src/os_settings.rs runs `ic os sound`, settings.ts holds it, SoundCard.vue draws it): the
-// glyph beside the slider, the change a slider move makes, the status drawn before ic has answered, and the speakers to
-// pick from. Pure, so each case is tested by value (soundCard.test.ts).
+// THE SOUND, READ (src-tauri/src/os_settings.rs runs `ic os sound`, settings.ts holds it, SoundControls.vue draws it on
+// the Sound card and in the bar's sound panel): the glyph beside the slider, the change a slider move or a turn of the
+// wheel makes, and the status drawn before ic has answered. Pure, so each case is tested by value (soundCard.test.ts).
 
 /** How long the slider rests before its volume is sent: a drag sends one change, not one per pixel. */
 export const SOUND_SETTLE_MS = 250;
@@ -23,6 +23,12 @@ export const volumeOf = (value: number): number => (Number.isFinite(value) ? Mat
 export const volumeChange = (status: IntenticOsSoundStatus, value: number): SoundChange =>
     status.muted ? { volume: volumeOf(value), muted: false } : { volume: volumeOf(value) };
 
+/** How far one notch of the wheel over the slider moves it. */
+const WHEEL_STEP = 2;
+
+/** The volume a turn of the wheel leaves: up (a negative `deltaY`) is louder, one step a notch however far it scrolled. */
+export const wheelVolumeOf = (volume: number, deltaY: number): number => volumeOf(volume + (deltaY < 0 ? WHEEL_STEP : deltaY > 0 ? -WHEEL_STEP : 0));
+
 /** Two changes made before the first was sent, as one: the later wins each field it names. */
 export const mergeChange = (earlier: SoundChange | undefined, later: SoundChange): SoundChange => ({ ...earlier, ...later });
 
@@ -32,12 +38,3 @@ export const soundAfter = (status: IntenticOsSoundStatus, change: SoundChange): 
     volume: change.volume === undefined ? status.volume : volumeOf(change.volume),
     muted: change.muted ?? status.muted,
 });
-
-/** The speakers, headphones and screens that play sound, by the name the system gives them; the value is ic's id. */
-export const outputOptionsOf = (outputs: IntenticOsSoundOutputs): PickerOption[] => outputs.outputs.map((output) => ({ value: String(output.id), label: output.name }));
-
-/** The one sound plays on now, as the picker's value. */
-export const currentOutputOf = (outputs: IntenticOsSoundOutputs): string | undefined => {
-    const current = outputs.outputs.find((output) => output.default);
-    return current === undefined ? undefined : String(current.id);
-};

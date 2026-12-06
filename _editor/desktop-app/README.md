@@ -44,7 +44,8 @@ flowchart LR
   content with no IPC. The main window is the local face: the same editor built into this package's bundle
   (`dist/files/`, `local/main.ts`), on a folder of this computer. A panel the editor floats out gets a frameless window
   of its own, and so does a folder or document opened on its own. This package's own `src/` bundle (`index.html`) now
-  draws one thing, the quit card (`src/quit/QuitCard.vue`). _(2026-10-21) Each face was a window of its own, and a
+  draws only the cards the app puts over a window: the quit card (`src/quit/QuitCard.vue`), and on Intentic OS the file
+  picker (`src/picker/`), the link card's strip (`src/link/`) and the system bar's panel (`src/osPanel/`). _(2026-10-21) Each face was a window of its own, and a
   switch swapped the two in one place. The first switch after a launch built the second window on the spot and showed
   it before its page had drawn, so the reader saw their window close and an empty one open where it had been; every
   later switch still made and dropped a taskbar button and played Windows' open and close animations._
@@ -206,7 +207,8 @@ flowchart LR
   belong to the stored roster. This computer's own window, which draws the system bar too, is heard on them; a folder's
   window is not. A `card` opens This device at that card (`/device?card=sound`, `src/device/intenticOs/cardInView.ts`),
   which the bar asks for only when the app says `osCards`; a bare `open=device` is This computer gone into, at
-  `/desktop`. The bar draws its Desktop corner only when the app says `osDesktop`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
+  `/desktop`. Where the app says `osPanels`, a sign opens its own small panel under it instead
+  (`?panel=network|sound|power|update&x=…&y=…&w=…`, the system bar's panels below). The bar draws its Desktop corner only when the app says `osDesktop`. In kiosk mode the page draws the system bar (the web's `shell/os/`): the
   app tells it so (`osShell` on `__INTENTIC_DESKTOP__`), pushes the machine's network, sound, battery and staged update
   into every face as the `intentic-os-status` event (`shell/status.rs`), and on the page's first
   `intentic://shell?status=hello` pushes it again and hides swaybar, which `kiosk-app` docks again when the app exits.
@@ -1007,6 +1009,25 @@ flowchart LR
   opens in the card that is up, which sway brings to the Space on screen. A sign-in finished on it closes it. Outside
   kiosk mode nothing changes: the system's opener, as before. _(Until 2026-12-05) the image carried a browser, and
   links went to it._
+- **The system bar's panels on Intentic OS's screen** ([src-tauri/src/windows/os_panel.rs](src-tauri/src/windows/os_panel.rs),
+  2026-12-06). A press on one of the bar's signs (network, sound, battery, the update waiting) opens a small card hanging
+  under the sign rather than This computer's whole page. The bar's page has no IPC, so it asks by link
+  (`intentic://shell?panel=<word>&x=<sign's middle>&y=<bar's bottom>&w=<page's width>`, CSS pixels, each once, finite,
+  0 to 20000, never beside `open=`; heard from wherever the other shell links are). The panel is a window of the app's
+  own bundle (`index.html` handed `window.__INTENTIC_OS_PANEL__`), built on the first press and kept: owned by the frame
+  so sway floats it, off the taskbar, transparent round a 360 px card that draws its own shadow, its gutter left, right
+  and under the card but not over it, so its top sits on the bar's bottom edge. It waits in sway's scratchpad and is
+  shown and placed in one IPC message (`move scratchpad, scratchpad show, move position, focus`). A press is a
+  handshake: the app emits `desktop://os-panel` (`{ panel, status }`, the status the bar was last told) to the panel's
+  page, which draws it, fits the window (`fit_to_content`, its top-left kept) and invokes `os_panel_ready`; only then
+  is it shown. A page that has just loaded invokes `os_panel_hello` and is handed what is waiting. It closes on
+  `os_panel_close` (Escape, a press in its margin), on losing the keyboard (a click anywhere else, a Space switch), and
+  on its own link again; the link of the sign whose click just closed it, within 400 ms, is swallowed, so a second press
+  closes it. While it is up sway's `focus_follows_mouse` is off, so the pointer crossing the bar does not close it.
+  Each open and close is told to the pages that draw the bar as `intentic-os-panel` (`{ panel }` or `{ panel: null }`),
+  and the panel itself hears `intentic-os-status`. `os_panel_settings(card)` closes it and opens This computer at that
+  card. Its page is granted the four, `fit_to_content`, and the status, update, restart, network, Wi-Fi and sound
+  commands, nothing else (`capabilities/os-panel.json`). Outside kiosk mode the link does nothing but a line in the log.
 - **Deletes go to the Recycle Bin.** A delete in a local window reaches the sidecar, which asks the app (`ask`,
   `verb: trash`); the app moves the entry to the OS's Recycle Bin or Trash (the `trash` crate) when it lies strictly
   inside the folder of an open folder window, and answers.

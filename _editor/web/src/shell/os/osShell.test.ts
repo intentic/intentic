@@ -1,4 +1,4 @@
-import { OS_SIGN_CARD, type OsSignWords, type OsStatus, osSignsOf, osStatusOf, thisComputerLink } from "./osShell";
+import { OS_SIGN_CARD, osPanelLink, type OsSignWords, type OsStatus, osSignsOf, osStatusOf, panelShownOf, thisComputerLink } from "./osShell";
 
 const words: OsSignWords = {
     update: `Update ready`,
@@ -76,7 +76,19 @@ describe(`osSignsOf`, () => {
 });
 
 describe(`a press on a sign`, () => {
-    it(`opens This computer at the card where the sign is changed`, () => {
+    it(`opens its panel under it, told where the sign stands in whole pixels`, () => {
+        expect(osPanelLink(`sound`, { x: 1771.5, y: 30.2, width: 1920 })).toBe(`intentic://shell?panel=sound&x=1772&y=30&w=1920`);
+        expect(osPanelLink(`network`, { x: 1740, y: 30, width: 1280.4 })).toBe(`intentic://shell?panel=network&x=1740&y=30&w=1280`);
+    });
+
+    it(`lights the sign whose panel the app says is up, and none when it says none`, () => {
+        expect(panelShownOf(new CustomEvent(`intentic-os-panel`, { detail: { panel: `sound` } }))).toBe(`sound`);
+        expect(panelShownOf(new CustomEvent(`intentic-os-panel`, { detail: { panel: null } }))).toBeNull();
+        expect(panelShownOf(new CustomEvent(`intentic-os-panel`, { detail: { panel: `calendar` } }))).toBeUndefined();
+        expect(panelShownOf(new Event(`intentic-os-panel`))).toBeUndefined();
+    });
+
+    it(`opens This computer at the card where the sign is changed, in an app that opens no panel`, () => {
         expect(thisComputerLink(OS_SIGN_CARD.sound, true)).toBe(`intentic://shell?open=device&card=sound`);
         expect(thisComputerLink(OS_SIGN_CARD.network, true)).toBe(`intentic://shell?open=device&card=network`);
         expect(thisComputerLink(OS_SIGN_CARD.update, true)).toBe(`intentic://shell?open=device&card=system`);

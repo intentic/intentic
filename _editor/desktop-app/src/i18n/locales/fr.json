@@ -575,6 +575,21 @@
             "noOutput": "Aucun haut-parleur ni casque trouvé",
             "didntChange": "Le son n'a pas changé"
         },
+        "power": {
+            "title": "Batterie",
+            "percent": "{percent} %",
+            "level": "Niveau de batterie",
+            "charging": "En charge",
+            "full": "Chargée",
+            "onBattery": "Sur batterie",
+            "low": "Batterie faible. Branchez bientôt le chargeur.",
+            "unread": "Cet ordinateur n'a pas indiqué le niveau de sa batterie."
+        },
+        "panel": {
+            "updateTitle": "Mise à jour prête",
+            "later": "Plus tard",
+            "systemSettings": "Plus dans Ce système"
+        },
         "display": {
             "title": "Écran | Écrans",
             "builtIn": "Écran intégré",

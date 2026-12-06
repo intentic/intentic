@@ -67,16 +67,20 @@ pub(super) fn announced(app: &AppHandle, mode: Mode, look: Option<Look>) {
     apply_mode(app, mode);
 }
 
-/// The page announced its scheme, or the sign-in handoff implied one: remember it, and repaint the close question if
-/// it is up, since it is built from the app's own bundle and drawn in the light of the window it stands over.
+/// The page announced its scheme, or the sign-in handoff implied one: remember it, and repaint the close question and
+/// the system bar's panel if they are up, since they are built from the app's own bundle and drawn in the light of the
+/// window they stand over.
 pub fn apply_mode(app: &AppHandle, mode: Mode) {
     let state = app.state::<crate::state::AppState>();
     if !state.remember_ui_mode(mode) {
         return;
     }
-    if let Some(window) = app.get_webview_window(CONFIRM_CLOSE) {
-        let _ = window.set_background_color(Some(super::close::card_background(Some(mode))));
-        let _ = window.eval(mode_script(mode));
+    // And the system bar's panel, kept for the whole run (os_panel.rs).
+    for label in [CONFIRM_CLOSE, super::os_panel::OS_PANEL] {
+        if let Some(window) = app.get_webview_window(label) {
+            let _ = window.set_background_color(Some(super::close::card_background(Some(mode))));
+            let _ = window.eval(mode_script(mode));
+        }
     }
 }
 

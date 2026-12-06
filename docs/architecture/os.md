@@ -96,6 +96,18 @@ sandbox opens nothing in it yet: its Space shows its rail over the same wallpape
 what to open (2026-12-04, the owner). A press on the place already open opens its own page, a sandbox's settings or
 This computer's Devices.
 
+A press on one of the bar's signs (the network, the sound, the battery, a staged update) opens a small panel right
+under it rather than This computer's page (2026-12-06, the owner: managing the wired network or the sound "should not
+be opening a full-screen view", a neat overlay instead, as omarchy does; the account keeps its own panel). The page that
+draws the bar is remote content that can change no setting, so the app draws the panel in a window of its own bundle
+([os_panel.rs](../../_editor/desktop-app/src-tauri/src/windows/os_panel.rs), [`src/osPanel`](../../_editor/desktop-app/src/osPanel)),
+kept alive between presses and put under the sign through sway's IPC. Each panel answers what its sign's reader came
+for and changes it there: the networks in reach to join or forget and Wi-Fi on or off (This computer's own Network
+card, drawn bare), the volume, mute and the speaker it plays on (the Sound card, likewise), the battery's level and
+whether it charges, and the restart into the waiting update with what it does to the sandboxes. Escape, a press
+anywhere else, or the same sign again put it away, and the sign is lit while its panel is up. A system dialog would take
+the focus and put the panel away, so nothing in one asks through a dialog: the restart's press is the yes.
+
 There is no web browser on the screen (2026-12-05). Chromium was the desktop edition's largest package (440 MB of the
 1.5 GB the edition added to the server image), there for the owner's own browsing and for what the app hands a browser.
 A link out of the app now opens on the app's own link card, a small window over the app with the page's title and
@@ -132,6 +144,9 @@ a Chromium kiosk later means a loopback service in front of those verbs, not a r
   opens the platform's `/desktop-auth` page on the link card, which cannot tell it is there and still offers Google,
   whose sign-in refuses the card; its emailed-code link is the way through, untried on a real screen.
 - The link card has not been opened on a real Intentic OS screen yet: its tests are the app's own.
+- The bar's panels were looked at only in a browser, with the app's IPC answered from a fixture. What puts one under
+  its sign is unverified on a screen: sway showing it from its scratchpad and moving it in one command, a floating
+  window keeping its top-left as the page resizes it, and the focus loss that puts it away.
 - A microVM sandbox's windows: waypipe over vsock would carry its Wayland socket across the VM boundary.
 - Agent-built sites in the offline face: netd already routes preview hosts on the loopback port, but the editor builds
   preview addresses from the public zone.

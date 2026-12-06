@@ -258,6 +258,12 @@ pub fn run() {
             windows::quit_card::quit_card_answer,
             // The link card's strip on Intentic OS's screen (windows/link_card.rs): Back and Close.
             windows::link_card::link_card_act,
+            // The system bar's panel on Intentic OS's screen (windows/os_panel.rs): its page's handshake, its close, and
+            // its way to This computer's card.
+            windows::os_panel::os_panel_hello,
+            windows::os_panel::os_panel_ready,
+            windows::os_panel::os_panel_close,
+            windows::os_panel::os_panel_settings,
             // The app's own file picker on Intentic OS (picker.rs): its card's three, and a page's own pick.
             picker::picker_places,
             picker::picker_list,

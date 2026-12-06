@@ -203,6 +203,36 @@ it(`sends a slider's volume once it rests, turns the sound back on with it, and 
     expect(asked(`os_sound_set`)[1]?.args).toEqual({ volume: null, muted: true });
 });
 
+it(`paints a bar panel from the bar's own reading at once, never over a sound change on its way, and reads only its own`, async () => {
+    jest.useFakeTimers();
+    const settings = await load();
+    const reading = {
+        network: { connected: true, kind: `ethernet`, name: `Wired connection 1`, signal: null },
+        sound: { volume: 25, muted: false, output: `Speakers` },
+        power: null,
+        updateStaged: false,
+    } as const;
+    settings.takeBarReading(reading);
+    expect(settings.network.value?.kind).toBe(`ethernet`);
+    expect(settings.sound.value?.volume).toBe(25);
+
+    // A part the bar could not read leaves what was known.
+    settings.takeBarReading({ ...reading, network: null, sound: null });
+    expect(settings.network.value?.kind).toBe(`ethernet`);
+
+    settings.setVolume(70);
+    settings.takeBarReading(reading);
+    expect(settings.sound.value?.volume).toBe(70);
+    await advanceTimersByTimeAsync(SOUND_SETTLE_MS);
+    await waitFor(() => expect(asked(`os_sound_set`)).toHaveLength(1));
+
+    // The network panel reads the network; the sound panel the sound and where it plays; neither the screens or keyboard.
+    calls = [];
+    await settings.loadNetwork();
+    await settings.loadSound();
+    expect(calls.map((call) => call.command).toSorted()).toEqual([`os_network_status`, `os_sound_outputs`, `os_sound_status`]);
+});
+
 it(`plays through another speaker, and says when it could not`, async () => {
     const settings = await load();
     await settings.pickSoundOutput(58);

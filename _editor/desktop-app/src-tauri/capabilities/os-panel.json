@@ -1,0 +1,26 @@
+{
+    "$schema": "../gen/schemas/desktop-schema.json",
+    "identifier": "os-panel",
+    "description": "The system bar's panel on Intentic OS's screen (windows/os_panel.rs): a card of the app's own bundle hanging under one of the bar's signs (network, sound, battery, the update waiting), where the bar's remote page, which has no IPC, opens it by link. Local content, and only what those four signs' settings are: the system's status and its update and restart (os.rs), the network, Wi-Fi included, and the sound and its outputs (os_settings.rs), each one `ic os` verb; the window fitted to the card it draws (`fit_to_content`); and the panel's own four, its page's handshake (`os_panel_hello`, `os_panel_ready`), its close (`os_panel_close`) and its way to This computer's card for everything else (`os_panel_settings`). No screens, keyboard, drives, lock, sandboxes or files: those stay This computer's.",
+    "windows": ["os-panel"],
+    "permissions": [
+        "core:default",
+        "allow-fit-to-content",
+        "allow-os-panel-hello",
+        "allow-os-panel-ready",
+        "allow-os-panel-close",
+        "allow-os-panel-settings",
+        "allow-os-status",
+        "allow-os-update",
+        "allow-os-reboot",
+        "allow-os-network-status",
+        "allow-os-wifi-list",
+        "allow-os-wifi-connect",
+        "allow-os-wifi-forget",
+        "allow-os-wifi-radio",
+        "allow-os-sound-status",
+        "allow-os-sound-set",
+        "allow-os-sound-outputs",
+        "allow-os-sound-output"
+    ]
+}

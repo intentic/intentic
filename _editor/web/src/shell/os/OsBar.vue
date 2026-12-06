@@ -25,11 +25,13 @@
      rail draws no
      logo on this screen, so the bar keeps what the logo does besides drawing (switcherDuties.ts).
      In the middle the day and the time. On the right, quiet, what this computer is doing (an update ready, the network,
-     the sound, the battery), each a press of its own that opens This computer at the card where it is changed (the
-     sound at Sound, the network at Network, the update at This system), and nothing until the app has said any; then
-     the account. (2026-12-03, the owner: as
-     one press target, the pointer on the network lit the sound beside it too, and a press on the sound seemed to do
-     nothing, This device opening at its top with the Sound card far below.) -->
+     the sound, the battery), each a press of its own, and nothing until the app has said any; then the account. A press
+     opens that sign's small panel right under it, where what it says is changed (the networks to join, the volume and
+     the speakers, the battery's level, the restart into the update), lit while it is up and put away by Escape, a press
+     elsewhere or the same sign again; the app draws it, since this page can change no setting (osShell.ts
+     `openOsPanel`). An app from before opens This computer at the sign's card instead. (2026-12-03, the owner: as one
+     press target, the pointer on the network lit the sound beside it too. 2026-12-06: a full-screen view for the
+     network or the sound was too much, "a neat overlay" instead; the account keeps its own panel.) -->
 <script setup lang="ts">
 import { localPath } from "@intentic/sandbox-contract/app-routes";
 import type { TooltipValue } from "@intentic/ui";
@@ -37,7 +39,7 @@ import { SandboxLogo, ui } from "@intentic/ui";
 import { formatClock, formatWeekdayDayMonth } from "@intentic/ui/format";
 import Icon from "@intentic/ui/icon";
 import { useT } from "@intentic/ui/i18n";
-import { computed, onBeforeMount, onUnmounted } from "vue";
+import { computed, onBeforeMount, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 import { localFace } from "../../app/environments/local";
 import { useAccount } from "../../client/auth/useAccount";
@@ -55,12 +57,16 @@ import {
     OS_SIGN_CARD,
     openDesktopSpace,
     opensDesktop,
+    openOsPanel,
+    opensPanels,
     openSandboxSpace,
     openThisComputerSpace,
+    type OsSign,
     type OsSignWords,
     osSignsOf,
     useMinuteClock,
     useOsStatus,
+    useShownPanel,
 } from "./osShell";
 
 const t = useT();
@@ -110,7 +116,10 @@ const badgeOf = (id: string) => (id === open.value ? own?.value : waitingFor(id)
 const unreachable = (id: string): boolean => readings?.value.get(id)?.unreachable === true;
 
 const desktopTip = computed<TooltipValue>(() => ({ title: t(`shell.os.desktop`), note: t(`shell.os.desktopShortcut`) }));
-const thisComputerTip = computed<TooltipValue>(() => ({ title: t(`sandbox.sandboxSwitcher.thisComputer`), note: t(`shell.os.shortcut`, { number: 0 }) }));
+const thisComputerTip = computed<TooltipValue>(() => ({
+    title: t(`sandbox.sandboxSwitcher.thisComputer`),
+    note: t(`shell.os.shortcut`, { number: 0 }),
+}));
 // From anywhere else, This computer's Space, its rail over the wallpaper (the app's shell/spaces.rs); in its own window,
 // its own page, as a press on the sandbox open opens that sandbox's settings.
 const pressThisComputer = (): void => {
@@ -148,7 +157,11 @@ const press = (box: BarBox): void => {
 // Made from the desktop, its dialog stands over the desktop, and putting it away leaves the reader there.
 const addsOnHome = useAddsOnHome();
 const add = (): void =>
-    requestAddSandbox(user.value !== null, addsOnHome(), (to) => void router.push(onTheDesktop.value && to === ADD_SANDBOX_HOME_PATH ? onDesktop(to) : to));
+    requestAddSandbox(
+        user.value !== null,
+        addsOnHome(),
+        (to) => void router.push(onTheDesktop.value && to === ADD_SANDBOX_HOME_PATH ? onDesktop(to) : to),
+    );
 
 const now = useMinuteClock();
 const day = computed(() => formatWeekdayDayMonth(now.value));
@@ -167,10 +180,26 @@ const words = computed<OsSignWords>(() => ({
     charging: (percent) => t(`shell.os.charging`, { percent }),
 }));
 const signs = computed(() => osSignsOf(status.value, words.value));
+
+// A sign's own panel under it (osShell.ts `openOsPanel`), lit while it is up; in an app from before, This computer at the
+// sign's card.
+const panels = opensPanels();
+const shownPanel = useShownPanel();
+const bar = ref<HTMLElement | null>(null);
+const pressSign = (sign: OsSign, event: MouseEvent): void => {
+    if (!panels) {
+        openThisComputerSpace(OS_SIGN_CARD[sign.id]);
+        return;
+    }
+    // SAFETY: bound on the sign's own <button>.
+    const pressed = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const foot = bar.value?.getBoundingClientRect().bottom ?? pressed.bottom;
+    openOsPanel(sign.id, { x: pressed.left + pressed.width / 2, y: foot, width: document.documentElement.clientWidth });
+};
 </script>
 
 <template>
-    <header class="os-bar border-b border-line bg-card">
+    <header ref="bar" class="os-bar border-b border-line bg-card">
         <!-- The desktop: the screen's top-left corner, the bar's edge before its first mark, invisible until the pointer is
              on it. Out of the grid, over the bar's own padding, so the marks stand where they did. -->
         <button
@@ -184,7 +213,10 @@ const signs = computed(() => osSignsOf(status.value, words.value));
             @click="openDesktopSpace()"
         ></button>
         <!-- The bar's full height, not a tile's, so the corner counts have the room under the tiles: the strip clips. -->
-        <nav class="scrollbar-none flex min-w-0 items-center gap-0.5 self-stretch justify-self-start overflow-x-auto" :aria-label="t(`shared.sandboxes`)">
+        <nav
+            class="scrollbar-none flex min-w-0 items-center gap-0.5 self-stretch justify-self-start overflow-x-auto"
+            :aria-label="t(`shared.sandboxes`)"
+        >
             <!-- This computer, its glyph in the link's ink as its logo on the rail is (SandboxSwitcher.vue), set a little apart
                  from the sandboxes after it. In its own window a press opens its own page, Devices, in place: the app's
                  link would go into it again, onto its rail over the wallpaper. -->
@@ -248,8 +280,8 @@ const signs = computed(() => osSignsOf(status.value, words.value));
             <span class="font-medium tabular-nums">{{ time }}</span>
         </time>
         <div class="flex items-center gap-1 justify-self-end">
-            <!-- This computer's state, a press for each sign, which opens This computer at the card where it is changed: it
-                 is changed there, not here. Nothing until the app has said anything: This computer's own way is on the left. -->
+            <!-- This computer's state, a press for each sign, which opens its small panel under it, where it is changed, and
+                 is lit while that is up. Nothing until the app has said anything: This computer's own way is on the left. -->
             <div v-if="signs.length > 0" class="flex items-center" role="group" :aria-label="t(`sandbox.sandboxSwitcher.thisComputer`)">
                 <button
                     v-for="sign in signs"
@@ -259,12 +291,15 @@ const signs = computed(() => osSignsOf(status.value, words.value));
                         ui.textButton(
                             { tone: `quiet`, flush: true },
                             `os-bar-system shrink-0 rounded-md px-1.5 hover:bg-overlay`,
+                            shownPanel === sign.id && `bg-overlay`,
                             sign.warn === true && `text-warning`,
                         )
                     "
                     :aria-label="sign.label"
-                    v-tooltip.bottom="sign.label"
-                    @click="openThisComputerSpace(OS_SIGN_CARD[sign.id])"
+                    :aria-haspopup="panels ? `dialog` : undefined"
+                    :aria-expanded="panels ? shownPanel === sign.id : undefined"
+                    v-tooltip.bottom="shownPanel === sign.id ? undefined : sign.label"
+                    @click="pressSign(sign, $event)"
                 >
                     <Icon :name="sign.icon" class="text-sm" aria-hidden="true" />
                     <span v-if="sign.text !== undefined" class="tabular-nums" aria-hidden="true">{{ sign.text }}</span>

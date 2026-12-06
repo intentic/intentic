@@ -4,14 +4,17 @@ import { createApp, h } from "vue";
 import { registerDesktopCatalog } from "./i18n";
 import LinkCard from "./link/LinkCard.vue";
 import { readLink } from "./link/link";
+import OsPanel from "./osPanel/OsPanel.vue";
+import { isOsPanel } from "./osPanel/osPanel";
 import FilePicker from "./picker/FilePicker.vue";
 import { readPick } from "./picker/picker";
 import QuitCard from "./quit/QuitCard.vue";
 import "./styles.css";
 
-// The app's own bundle (index.html) draws three cards: the quit card, every question a close or a quit asks
+// The app's own bundle (index.html) draws four cards: the quit card, every question a close or a quit asks
 // (windows/quit_card.rs); on Intentic OS the file picker, when the app hands this window a pick (windows/picker_card.rs);
-// and on Intentic OS's screen the link card's strip, over a web page a link opened there (windows/link_card.rs).
+// and on Intentic OS's screen the link card's strip, over a web page a link opened there (windows/link_card.rs), and the
+// system bar's panel, under the sign that opened it (windows/os_panel.rs).
 // Everything else the app shows is the editor, on this computer's folders (local/main.ts, the local face) or on the
 // hosted workspace; This device, where the launcher's card used to be, is a page of the former.
 
@@ -22,12 +25,13 @@ await startI18n();
 
 const pick = readPick();
 const link = readLink();
-const app =
-    pick !== undefined
-        ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
-        : link !== undefined
-          ? createApp({ render: () => h(LinkCard, { initial: link }) })
-          : createApp(QuitCard);
+const app = isOsPanel()
+    ? createApp(OsPanel)
+    : pick !== undefined
+      ? createApp({ render: () => h(FilePicker, { card: pick, framed: true }) })
+      : link !== undefined
+        ? createApp({ render: () => h(LinkCard, { initial: link }) })
+        : createApp(QuitCard);
 app.config.errorHandler = (error, _instance, info) => {
     console.error(`[vue] ${info}:`, error);
 };

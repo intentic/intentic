@@ -575,6 +575,21 @@
             "noOutput": "No speakers or headphones found",
             "didntChange": "The sound didn't change"
         },
+        "power": {
+            "title": "Battery",
+            "percent": "{percent}%",
+            "level": "Battery level",
+            "charging": "Charging",
+            "full": "Fully charged",
+            "onBattery": "On battery",
+            "low": "Running low. Plug in the charger soon.",
+            "unread": "This computer didn't say how full its battery is."
+        },
+        "panel": {
+            "updateTitle": "Update ready",
+            "later": "Later",
+            "systemSettings": "More in This system"
+        },
         "display": {
             "title": "Screen | Screens",
             "builtIn": "Built-in screen",

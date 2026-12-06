@@ -575,6 +575,21 @@
             "noOutput": "No se han encontrado altavoces ni auriculares",
             "didntChange": "El sonido no ha cambiado"
         },
+        "power": {
+            "title": "Batería",
+            "percent": "{percent} %",
+            "level": "Nivel de batería",
+            "charging": "Cargando",
+            "full": "Carga completa",
+            "onBattery": "Con batería",
+            "low": "Queda poca batería. Conecta el cargador pronto.",
+            "unread": "Este equipo no ha dicho cuánta batería le queda."
+        },
+        "panel": {
+            "updateTitle": "Actualización lista",
+            "later": "Más tarde",
+            "systemSettings": "Más en Este sistema"
+        },
         "display": {
             "title": "Pantalla | Pantallas",
             "builtIn": "Pantalla integrada",

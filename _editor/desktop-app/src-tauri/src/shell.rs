@@ -84,6 +84,19 @@ pub fn open_link(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
     }
 }
 
+/// sway's IPC for the system bar's panel (windows/os_panel.rs): a command list, Err unless sway ran all of it, and Err
+/// with no sway to ask.
+#[cfg(target_os = "linux")]
+pub fn sway_command(command: &str) -> std::io::Result<()> {
+    ipc::command(command)
+}
+
+/// sway's tree, every window in it, the scratchpad's included (windows/os_panel.rs).
+#[cfg(target_os = "linux")]
+pub fn sway_tree() -> std::io::Result<serde_json::Value> {
+    ipc::request(ipc::GET_TREE, "")
+}
+
 /// The link card is up already and a link asks for it again (windows/link_card.rs): on Intentic OS's screen it comes to
 /// the Space on screen rather than taking the screen to the Space it was left on. Whether sway was asked; nothing
 /// anywhere else, where the card is brought forward as any window is.
@@ -119,6 +132,11 @@ pub fn open(app: &tauri::AppHandle, target: ShellTarget) {
         return;
     }
     match target {
+        // The bar's panels hang under Intentic OS's own system bar, which nothing draws anywhere else.
+        ShellTarget::Panel { panel, .. } => eprintln!(
+            "intentic: the system bar's {} panel opens on Intentic OS's screen only",
+            panel.word()
+        ),
         ShellTarget::Device { card } => crate::windows::show_device_card(
             app,
             crate::windows::present::Press::by(crate::windows::present::Asked::Shell),

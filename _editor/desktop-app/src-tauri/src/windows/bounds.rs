@@ -63,7 +63,7 @@ pub(crate) fn work_area(app: &AppHandle) -> Option<WorkArea> {
 
 /// The work area of the screen a window is ALREADY on, for a window being refitted in place: a card on a
 /// second monitor is clamped to that monitor, not to the primary one.
-fn window_work_area(window: &WebviewWindow) -> Option<WorkArea> {
+pub(super) fn window_work_area(window: &WebviewWindow) -> Option<WorkArea> {
     work_area_of(window.current_monitor().ok().flatten())
 }
 
@@ -136,7 +136,7 @@ fn fitted_height(content: f64, available: Option<f64>) -> f64 {
 /// fractional display scale (Windows' 125%, 150%, 175%) a size rounded down gives the webview a client area a
 /// fraction shorter than the page that measured it, and the page answers that with a scrollbar down a card
 /// which has nothing to scroll. A scale that is not a positive number is no scale at all.
-fn whole_pixels(size: LogicalSize<f64>, scale: f64) -> PhysicalSize<u32> {
+pub(super) fn whole_pixels(size: LogicalSize<f64>, scale: f64) -> PhysicalSize<u32> {
     let scale = if scale.is_finite() && scale > 0.0 {
         scale
     } else {
@@ -157,8 +157,13 @@ fn kept_on_screen(top: f64, height: f64, work: WorkArea) -> f64 {
     top.min(lowest_top).max(work.origin.1 + CONTENT_MARGIN)
 }
 
-/* THE PAGE SAYS HOW TALL IT IS, AND THE WINDOW FOLLOWS: the close question's card, the one window still fitted to its page. */
+/* THE PAGE SAYS HOW TALL IT IS, AND THE WINDOW FOLLOWS: the close question's card, and the system bar's panel, which
+ * keeps its top-left where it hangs under the bar rather than being centred again (os_panel.rs `fit`). */
 pub fn fit_to_content(app: &AppHandle, window: &WebviewWindow, content_height: f64) {
+    if window.label() == super::os_panel::OS_PANEL {
+        super::os_panel::fit(app, window, content_height);
+        return;
+    }
     if window.label() != CONFIRM_CLOSE || !content_height.is_finite() {
         return;
     }

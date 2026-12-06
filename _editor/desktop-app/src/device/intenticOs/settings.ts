@@ -1,4 +1,5 @@
 import type {
+    IntenticOsBarStatus,
     IntenticOsDisplayList,
     IntenticOsDisplayMode,
     IntenticOsKeyboardLayouts,
@@ -9,7 +10,22 @@ import type {
     IntenticOsWifiList,
 } from "@intentic/sandbox-contract/schemas/intentic-os";
 import { ref, type Ref } from "vue";
-import { osDisplayList, osDisplaySet, osKeyboardLayouts, osKeyboardSet, osKeyboardStatus, osNetworkStatus, osSoundOutput, osSoundOutputs, osSoundSet, osSoundStatus, osWifiConnect, osWifiForget, osWifiList, osWifiRadio } from "../../osSettings";
+import {
+    osDisplayList,
+    osDisplaySet,
+    osKeyboardLayouts,
+    osKeyboardSet,
+    osKeyboardStatus,
+    osNetworkStatus,
+    osSoundOutput,
+    osSoundOutputs,
+    osSoundSet,
+    osSoundStatus,
+    osWifiConnect,
+    osWifiForget,
+    osWifiList,
+    osWifiRadio,
+} from "../../osSettings";
 import { DISPLAY_TRIAL_MS } from "./displayCard";
 import { joinSaidOf } from "./networkCard";
 import { mergeChange, SOUND_SETTLE_MS, soundAfter, type SoundChange, volumeChange } from "./soundCard";
@@ -69,16 +85,39 @@ const readInto = async <T>(name: string, ask: () => Promise<T | null>, into: Ref
     }
 };
 
+/** How this computer is online now: This computer's cards, and the system bar's network panel as it opens. */
+export const loadNetwork = (): Promise<void> => readInto(`network`, osNetworkStatus, network);
+
+/** The sound and the places it can play: This computer's cards, and the system bar's sound panel as it opens. A sound
+ *  whose change is still on its way is not read, which would undo it on screen. */
+export const loadSound = async (): Promise<void> => {
+    await Promise.all([
+        soundPending() ? undefined : readInto(`sound`, osSoundStatus, sound, soundError),
+        readInto(`sound outputs`, osSoundOutputs, soundOutputs),
+    ]);
+};
+
 /** Every setting the cards show but the Wi-Fi networks and the keyboard layouts, which are read when their card asks. A
  *  read is skipped for a setting whose change is still on its way, which it would undo on screen. */
 export const loadSettings = async (): Promise<void> => {
     await Promise.all([
-        readInto(`network`, osNetworkStatus, network),
-        soundPending() ? undefined : readInto(`sound`, osSoundStatus, sound, soundError),
-        readInto(`sound outputs`, osSoundOutputs, soundOutputs),
+        loadNetwork(),
+        loadSound(),
         displayChanging.value === undefined ? readInto(`screens`, osDisplayList, displays, displayError) : undefined,
         keyboardChanging.value ? undefined : readInto(`keyboard`, osKeyboardStatus, keyboard, keyboardError),
     ]);
+};
+
+/** The system bar's own reading (the app's shell/status.rs), seconds old at most, drawn while the panel it opened reads
+ *  the setting again: so the panel paints at once. A part the bar could not read, or a sound change still on its way,
+ *  is left as it is. */
+export const takeBarReading = (reading: IntenticOsBarStatus): void => {
+    if (reading.network !== null) {
+        network.value = reading.network;
+    }
+    if (reading.sound !== null && !soundPending()) {
+        sound.value = reading.sound;
+    }
 };
 
 /* THE NETWORK. */

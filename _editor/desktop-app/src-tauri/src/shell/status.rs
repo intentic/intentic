@@ -3,8 +3,11 @@
 //! at a page's first hello, kiosk-app docks it again when the app exits). The page cannot run `ic`, so this thread reads for it what the text bar reads (`ic os bar`,
 //! _hosts/ic/src/os/bar.rs): the network, the sound and the battery every few seconds, and whether an OS update is staged
 //! every few minutes. It keeps the last reading and tells the pages each time it changes: the workspace face (remote
-//! content with no IPC) and every local window alike, by a DOM event evaluated into the page ([`PAGE_EVENT`]). It tells them again whenever the frame shows a face, and when a page that has
+//! content with no IPC), every local window and the bar's own panel (windows/os_panel.rs) alike, by a DOM event evaluated into the page ([`PAGE_EVENT`]). It tells them again whenever the frame shows a face, and when a page that has
 //! just started listening asks (`intentic://shell?status=hello`, setup_link.rs). Kiosk mode only (shell.rs).
+//!
+//! The pages that draw the bar also hear which of its panels is up ([`PANEL_EVENT`], 2026-12-06), so the bar lights that
+//! panel's sign.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -14,9 +17,13 @@ use tauri::{AppHandle, Manager};
 
 use crate::os::Image;
 use crate::os_settings::{self, NetworkStatus, PowerStatus, SoundStatus};
+use crate::setup_link::OsPanel;
 
 /// The DOM event a page hears the reading as, on its `window`, with the reading as its `detail`.
 const PAGE_EVENT: &str = "intentic-os-status";
+
+/// The DOM event a page that draws the bar hears which panel is up as, `{ panel: "sound" }` or `{ panel: null }`.
+const PANEL_EVENT: &str = "intentic-os-panel";
 
 /// The network, the sound and the battery: what a person watches change.
 const READ_EVERY: Duration = Duration::from_secs(5);
@@ -36,7 +43,8 @@ pub struct OsStatus {
 /// The last reading, once there is one.
 static LAST: Mutex<Option<OsStatus>> = Mutex::new(None);
 
-fn last() -> Option<OsStatus> {
+/// The last reading, for the bar's panel to open on (windows/os_panel.rs).
+pub(crate) fn last() -> Option<OsStatus> {
     LAST.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
@@ -49,20 +57,50 @@ fn replace(last: &mut Option<OsStatus>, next: OsStatus) -> bool {
     true
 }
 
-/// The script that hands `status` to a page. JSON is a JavaScript literal, so nothing in it (a Wi-Fi network's name is
-/// whatever its owner typed) can end the statement; the two line separators JSON leaves bare are escaped too. Pure.
-fn page_script(status: &OsStatus) -> String {
-    let detail = serde_json::to_string(status)
+/// The script that dispatches `event` with `detail` to a page. JSON is a JavaScript literal, so nothing in it (a Wi-Fi
+/// network's name is whatever its owner typed) can end the statement; the two line separators JSON leaves bare are
+/// escaped too. Pure.
+fn event_script(event: &str, detail: &impl Serialize) -> String {
+    let detail = serde_json::to_string(detail)
         .unwrap_or_else(|_| "null".to_string())
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029");
-    format!("window.dispatchEvent(new CustomEvent('{PAGE_EVENT}', {{ detail: {detail} }}));")
+    format!("window.dispatchEvent(new CustomEvent('{event}', {{ detail: {detail} }}));")
 }
 
-/// Whether the page labelled `label` is told by the DOM event: the workspace face and every local window, never a floating
+/// The script that hands `status` to a page. Pure.
+fn page_script(status: &OsStatus) -> String {
+    event_script(PAGE_EVENT, status)
+}
+
+/// The script that tells a page which of the bar's panels is up. Pure.
+fn panel_script(panel: Option<OsPanel>) -> String {
+    #[derive(Serialize)]
+    struct Up {
+        panel: Option<OsPanel>,
+    }
+    event_script(PANEL_EVENT, &Up { panel })
+}
+
+/// Whether the page labelled `label` draws the system bar: the workspace face and every local window, never a floating
 /// panel (the workspace's page again, which draws no system bar). Pure.
-fn hears(label: &str) -> bool {
+fn draws_bar(label: &str) -> bool {
     label == crate::windows::WORKSPACE || crate::windows::unsaved::is_local_window(label)
+}
+
+/// Whether the page labelled `label` is told the reading: the pages that draw the bar, and the bar's own panel. Pure.
+fn hears(label: &str) -> bool {
+    draws_bar(label) || label == crate::windows::os_panel::OS_PANEL
+}
+
+/// Tell the pages that draw the bar which of its panels is up, or that none is (windows/os_panel.rs).
+pub(crate) fn tell_panel(app: &AppHandle, panel: Option<OsPanel>) {
+    let script = panel_script(panel);
+    for page in app.webviews().into_values() {
+        if draws_bar(page.label()) {
+            let _ = page.eval(&script);
+        }
+    }
 }
 
 fn tell(app: &AppHandle, status: &OsStatus) {
@@ -277,6 +315,31 @@ mod tests {
         assert!(hears(&format!("{}1", crate::local::FILES)));
         assert!(!hears("floating-agents"));
         assert!(!hears("frame"));
+    }
+
+    /// The bar's own panel hears the reading too, and is not told which panel is up: only the pages that draw the bar
+    /// light a sign.
+    #[test]
+    fn the_bars_panel_hears_the_reading_and_only_the_bar_hears_which_panel_is_up() {
+        let panel = crate::windows::os_panel::OS_PANEL;
+        assert!(hears(panel));
+        assert!(!draws_bar(panel));
+        assert!(draws_bar(crate::windows::WORKSPACE));
+        assert!(draws_bar(crate::windows::HOME));
+        assert!(!draws_bar("floating-agents"));
+    }
+
+    /// The bar reads the panel's word, or null when none is up.
+    #[test]
+    fn the_bar_hears_which_panel_is_up() {
+        assert_eq!(
+            panel_script(Some(OsPanel::Sound)),
+            "window.dispatchEvent(new CustomEvent('intentic-os-panel', { detail: {\"panel\":\"sound\"} }));"
+        );
+        assert_eq!(
+            panel_script(None),
+            "window.dispatchEvent(new CustomEvent('intentic-os-panel', { detail: {\"panel\":null} }));"
+        );
     }
 
     #[test]

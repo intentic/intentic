@@ -54,6 +54,10 @@ interface DesktopWebview {
     /* THIS BUILD SHOWS THE DESKTOP FROM THE SYSTEM BAR (`intentic://shell?open=desktop`, the app's shell/spaces.rs): the bar
      * over the wallpaper in a Space of its own. An older one refuses the link, so the bar then draws no such press. */
     osDesktop?: boolean;
+    /* THIS BUILD OPENS A SMALL PANEL UNDER A SYSTEM BAR SIGN (`intentic://shell?panel=sound&x=…&y=…&w=…`, the app's
+     * windows/os_panel.rs): the network, the sound, the battery, a staged update, changed where they are read. An older one
+     * refuses the link, so the bar then opens This device at the sign's card. */
+    osPanels?: boolean;
 }
 
 declare global {
@@ -514,8 +518,7 @@ export const desktopPairsDevices = (): boolean => desktopApp()?.devicePair === t
 
 // Connects THIS computer to the sandbox at `url` as a device, with the single-use pairing a device's card just minted:
 // the card's one-liner, run by the app with nothing to paste. The app hears it only from its own window.
-export const desktopDevicePairLink = (url: string, pair: string): string =>
-    `intentic://device-pair?${new URLSearchParams({ url, pair }).toString()}`;
+export const desktopDevicePairLink = (url: string, pair: string): string => `intentic://device-pair?${new URLSearchParams({ url, pair }).toString()}`;
 
 /** Opens Repair in the desktop app's main window (`intentic://repair`, repair/mod.rs). */
 export const desktopRepairLink = (options?: { slug?: string; from?: string; reason?: string }): string => {

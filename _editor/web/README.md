@@ -551,6 +551,10 @@ flowchart LR
   press on This computer in its own window opens Devices. A press on another place is an `intentic://shell` link
   (`open=desktop`, `open=device`, `open=sandbox&id=…`), so the app moves its window to that place's Space; the desktop's
   corner is drawn only when the app says it takes `open=desktop` (`osDesktop`) (docs/architecture/os.md, "The screen").
+  A press on one of the signs on the right (the network, the sound, the battery, a staged update) asks the app for that
+  sign's small panel under it (`intentic://shell?panel=sound&x=…&y=…&w=…`, `shell/os/osShell.ts` `openOsPanel`), which
+  the app draws in a window of its own since this page can change no setting, and the sign is lit while the app says
+  its panel is up (`intentic-os-panel`); an app that does not say `osPanels` gets This computer at the sign's card.
   That screen has no browser, so Google's sign-in, which the app otherwise hands to one, cannot be finished there:
   every sign-in surface the app draws (the dialog, `/login`, an invite, the sandbox's sign-in wall) offers the
   emailed code alone, and says why Google is not there when the platform offers it (`client/auth/waysIn.ts`); the
