@@ -45,6 +45,21 @@ it(`releases a tile whose tile is not coming back once the rail is complete`, as
     expect(held.value).toEqual([]);
 });
 
+it(`holds no tile the rail already has loaded, even one it does not keep`, () => {
+    localStorage.setItem(KEY, JSON.stringify([tile(`agents`), tile(`run`)]));
+
+    // Run is on the rail only by the visit: loaded, but not among the kept tiles.
+    const held = useRailMemory(ref([tile(`agents`)]), ref(false), { known: ref([tile(`agents`), tile(`run`)]) });
+    expect(held.value).toEqual([]);
+});
+
+it(`holds no tile the rail no longer keeps by its rules`, () => {
+    localStorage.setItem(KEY, JSON.stringify([tile(`agents`), tile(`run`), tile(`pipelines`)]));
+
+    const held = useRailMemory(ref([]), ref(false), { keeps: (remembered) => remembered.id !== `run` });
+    expect(held.value.map((ghost) => ghost.id)).toEqual([`agents`, `pipelines`]);
+});
+
 it(`holds nothing on a first-ever visit`, () => {
     expect(useRailMemory(ref([tile(`agents`)]), ref(false)).value).toEqual([]);
 });

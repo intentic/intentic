@@ -197,7 +197,10 @@ export function useSectionTiles(leading: () => readonly SectionTile[] = () => []
         );
     });
     // True once extensions have run and panels and capabilities have answered; before that, and while either read has
-    // failed, a missing tile is only not known, so the rail keeps the tiles it remembers (useRailMemory).
-    const settled = computed(() => extensionsLoaded.value && panelsRead.value.state === `ready` && capabilitiesRead.value.state === `ready`);
+    // failed, a missing tile is only not known, so the rail keeps the tiles it remembers (useRailMemory). A read this
+    // reader's access refuses (`idle`, useSandboxQuery) has answered too: it brings no tile, and waiting on it held the
+    // remembered ones for good.
+    const answered = (read: { readonly state: string }): boolean => read.state === `ready` || read.state === `idle`;
+    const settled = computed(() => extensionsLoaded.value && answered(panelsRead.value) && answered(capabilitiesRead.value));
     return { tiles, settled };
 }

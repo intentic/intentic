@@ -60,9 +60,21 @@ const readTiles = (sandboxId: string | undefined): readonly RailTile[] => {
     return (parseJsonWith(raw, StoredTilesSchema) as readonly RailTile[] | undefined) ?? [];
 };
 
+// What the rail knows now besides the tiles it keeps, so a remembered tile it has since learned it no longer keeps is not
+// held open for a tile that will never come back as one.
+export interface RailMemoryFacts {
+    /** Every tile loaded so far, kept on the rail or not (behind More, or on it only by the visit): a remembered tile among
+     *  them is already answered, so it holds no placeholder, which beside a visited tile drew the same tile twice. */
+    readonly known?: Ref<readonly RailTile[]>;
+    /** Whether the rail still keeps this tile by its rules today (permanent, or pinned). A tile kept by a rule since
+     *  changed (Run, permanent until 2026-11-24) was held dim and inert until the rail settled, and forever where it never
+     *  did. */
+    readonly keeps?: (tile: RailTile) => boolean;
+}
+
 // Ghost tiles to draw beside the live ones, plus the writer that keeps them current. `settled` (the rail is
 // complete) decides when a stale ghost is finally dropped and when the memory is worth overwriting.
-export function useRailMemory(live: Ref<readonly RailTile[]>, settled: Ref<boolean>): ComputedRef<readonly GhostTile[]> {
+export function useRailMemory(live: Ref<readonly RailTile[]>, settled: Ref<boolean>, facts: RailMemoryFacts = {}): ComputedRef<readonly GhostTile[]> {
     const { activeSandboxId } = useSandbox();
     const remembered = computed<readonly RailTile[]>(() => readTiles(activeSandboxId.value));
 
@@ -91,7 +103,8 @@ export function useRailMemory(live: Ref<readonly RailTile[]>, settled: Ref<boole
             return [];
         }
         // Matched by page, not id: several tiles from one extension can share an id but not a page.
-        const present = new Set(live.value.map((tile) => railKey(tile.to)));
-        return remembered.value.filter((tile) => !present.has(railKey(tile.to))).map(asGhost);
+        const present = new Set([...live.value, ...(facts.known?.value ?? [])].map((tile) => railKey(tile.to)));
+        const keeps = facts.keeps ?? (() => true);
+        return remembered.value.filter((tile) => !present.has(railKey(tile.to)) && keeps(tile)).map(asGhost);
     });
 }

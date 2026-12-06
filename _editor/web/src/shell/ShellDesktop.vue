@@ -161,9 +161,13 @@ const railNav = ref<HTMLElement | null>(null);
 useRailMorph(() => railNav.value, masterRail);
 
 // Only the permanent tiles and this reader's pins — the tiles that will still be there tomorrow.
-const stableTiles = computed<readonly SectionTile[]>(() => tiles.value.filter((tile) => railPolicy(tile.id) === `always` || pins.isPinned(tile.to)));
+const keptOnRail = (tile: RailTile): boolean => railPolicy(tile.id) === `always` || pins.isPinned(tile.to);
+const stableTiles = computed<readonly SectionTile[]>(() => tiles.value.filter(keptOnRail));
 // Tiles the rail had last time and hasn't refilled yet; empty once complete or on a first visit.
-const heldTiles = useRailMemory(stableTiles, railSettled);
+const heldTiles = useRailMemory(stableTiles, railSettled, {
+    known: tiles,
+    keeps: keptOnRail,
+});
 // On-rail tiles plus held tiles, sorted by the same table, so each lands where it will take its place.
 const railTiles = computed<readonly SectionTile[]>(() =>
     [...onRailTiles.value, ...heldTiles.value].toSorted((left, right) => railRank(left.id) - railRank(right.id)),
