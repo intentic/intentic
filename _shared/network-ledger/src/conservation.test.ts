@@ -241,6 +241,6 @@ describe("P3 over random histories", () => {
             expect(total.problems).toEqual([]);
             // The histories did something: entries applied, reserves held, and certified no-ops where a supermajority lied.
             expect({ applied: total.applied > 100, held: total.held > 0, noops: total.noops > 0, counts: [total.applied, total.held, total.noops] }).toMatchObject({ applied: true, held: true, noops: true });
-        });
+        }, 60_000); // allow(timing-hazards): 100 closes per batch took up to 27 seconds on a shared CI runner.
     }
 });
