@@ -216,4 +216,6 @@
 // subpath. The recorded surface grows `wireExports`.
 // 2.62.0 (2026-12-05) adds `KEYRING_NEED_LIFE_MS` to `@intentic/sandbox-contract/schemas/keyring`.
 // The keyring and sandbox use this shared limit to expire unanswered requests after 24 hours.
-export const extensionApiVersion = "2.62.0";
+// 2.63.0 (2026-12-06) adds optional `harnessProfile` to `RoleSchema` in `@intentic/sandbox-contract/schemas/roles`.
+// Extensions can read the harness profile a role sets for its conversations.
+export const extensionApiVersion = "2.63.0";

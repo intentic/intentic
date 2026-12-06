@@ -5,6 +5,7 @@ import { noticeCode } from "@intentic/sandbox-contract/events/sandbox-notice";
 import { RESUME_NOTES, type ResumeReason, resumeDisclosure, resumeNoticeRow, withResumeNote } from "@intentic/sandbox-contract/events/resume";
 import type { TranscriptRow } from "@intentic/sandbox-contract/events/transcript";
 import { watchWakePrompt } from "@intentic/sandbox-contract/events/watch-wake";
+import { contextTrimNotice, contextTrimWords } from "@intentic/sandbox-contract/schemas/context-trim";
 import { foldTurn, userRow } from "@intentic/sandbox-contract/transcript-fold";
 import { accountMovedRow } from "@intentic/sandbox-contract/text/notice-rows";
 import { setLocale } from "@intentic/ui/i18n";
@@ -65,9 +66,8 @@ const FOLDED: readonly TranscriptRow[] = [
     ...turn([{ kind: `prompt_cache`, readTokens: 0, writtenTokens: 310_000, kept: { forMs: 7 * 60_000, refreshes: 3 } }]),
     ...turn([{ kind: `context_trim`, window: 16_384, omitted: [`Working in this sandbox`, `Skills`], base: true }]),
     ...turn([{ kind: `context_trim`, window: 32_768, omitted: [], base: false }]),
-    // A turn on a harness profile other than the full one: with the window that also thinned it, and with none.
+    // A turn on a harness profile with a declared window.
     ...turn([{ kind: `context_trim`, window: 40_000, omitted: [`Working in this sandbox`], base: true, profile: `lean` }]),
-    ...turn([{ kind: `context_trim`, omitted: [], base: false, profile: `standard` }]),
     ...turn([{ kind: `install`, reach: `own-copy`, projects: [`video`] }]),
     ...turn([{ kind: `install`, reach: `own-copy`, projects: [] }]),
     ...turn([{ kind: `install`, reach: `main-tree`, projects: [``] }]),
@@ -103,7 +103,11 @@ const FOLDED: readonly TranscriptRow[] = [
     ...turn([{ kind: `workspace_repaired`, layers: 3 }]),
 ];
 
-// The chat's account of the two harness rows above (harnessLine), which is not the sandbox's sentence.
+// The notice can name a profile alone. The streamed context_trim event requires a window.
+const standardTrim = contextTrimNotice({ omitted: [], base: false, profile: `standard` });
+const PROFILE_ONLY: TranscriptRow = { role: `notice`, text: contextTrimWords(standardTrim.params), noticeCode: noticeCode(standardTrim) };
+
+// How the chat renders both harness notices.
 const HARNESS_LINES = {
     lean:
         `Ran as Lean for the 40,000 window: short instructions, core tools only. No subagents or plan mode. Only the browsers and accounts its role names. ` +
@@ -166,7 +170,7 @@ describe(`a sandbox notice, as the chat says it`, () => {
     // The one promise English makes: the code changes nothing a developer reads of the sandbox's own words. A provider's
     // words are the one thing swapped, for the line of their kind, and kept behind the row's press (failureView.ts).
     it(`says in English, for a developer, exactly what the sandbox's own words say, a provider's swapped for their kind's line`, () => {
-        const rows = [...FOLDED, ...DAEMON, ...RESUMED, ...UNSPOKEN];
+        const rows = [...FOLDED, PROFILE_ONLY, ...DAEMON, ...RESUMED, ...UNSPOKEN];
         expect(rows.map((row) => noticeLine(row, `developer`))).toEqual(
             rows.map((row) => {
                 const failure = noticeFailure(row);
@@ -290,7 +294,9 @@ describe(`a sandbox notice, as the chat says it`, () => {
     // turn, read off the contract's table, with the notes it was not sent; a base prompt the profile swaps anyway is not
     // said twice.
     it(`says which harness profile a turn ran on, in one line and the account behind it`, async () => {
-        const profiled = FOLDED.filter((row) => row.noticeCode?.code === `contextTrim` && row.noticeCode.params?.[`profile`] !== undefined);
+        const profiled = [...FOLDED, PROFILE_ONLY].filter(
+            (row) => row.noticeCode?.code === `contextTrim` && row.noticeCode.params?.[`profile`] !== undefined,
+        );
         expect(profiled.map((row) => noticeLine(row, `developer`))).toEqual([HARNESS_LINES.lean, HARNESS_LINES.standard]);
         expect(profiled.map(harnessSubject)).toEqual([`Ran as Lean for the 40,000 window: short instructions, core tools only`, `Ran as Standard: shorter instructions`]);
         // A turn only its window thinned has no profile to name.
