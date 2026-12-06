@@ -1,7 +1,9 @@
+import { within } from "@intentic/base/async";
 import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-runtimes";
 import { e2eTier } from "@intentic/testing/e2e";
 import { requires } from "@intentic/testing/requires";
 import { stallGuarded } from "../runtimes/decorators/stall-guard.js";
+import * as watchdog from "../runtimes/decorators/turn-watchdog.js";
 import { stallWindow } from "./runtime-conformance/composed.testing.js";
 import type { RuntimeRow, Scenario, ScenarioId, Uncovered } from "./runtime-conformance/kit.testing.js";
 import { RUNTIMES } from "./runtime-conformance/runtimes.testing.js";
@@ -15,15 +17,31 @@ import { AXES, INVARIANTS, NEEDS } from "./runtime-conformance/capability-scenar
 
 const tier = e2eTier("runtime capability conformance", { enabledBy: "INTENTIC_E2E_PROVIDERS" });
 
-// Two interceptions, so the stall scenario runs a loop exactly as its provider module composes it (TurnAsk.silenceMs):
-// every stall guard waits the window the turn asked for rather than fifteen minutes, and the harness planner hands back
-// the loop the Claude module gives it instead of planning a turn around it. Nothing else in the suite reaches either.
-// Captured before the module is replaced, which rebinds every import of it, this one's included.
+// The stall scenario exercises the provider's watchdog after its model request arrives. Hold its clock through CLI
+// startup, with a separate bound in case the CLI never reaches the model.
+const STALL_STARTUP_BUDGET_MS = 90_000;
+// Capture the original exports before the mocks rebind these imports.
 const productionStallGuard = stallGuarded;
+const productionWatchdog = { ...watchdog };
 jest.mock("../runtimes/decorators/stall-guard.js", () => ({
-    stallGuarded: (...[request, run, options]: Parameters<typeof stallGuarded>) =>
-        productionStallGuard(request, run, stallWindow.ms === undefined ? options : { ...options, silenceMs: stallWindow.ms }),
+    stallGuarded: (...[request, run, options]: Parameters<typeof stallGuarded>) => {
+        const window = stallWindow.current;
+        return productionStallGuard(request, run, window === undefined ? options : { ...options, silenceMs: window.ms });
+    },
 }));
+jest.mock("../runtimes/decorators/turn-watchdog.js", () => ({
+    ...productionWatchdog,
+    turnWatchdog: (timeouts: watchdog.TurnTimeouts): watchdog.TurnWatchdog => {
+        const clock = productionWatchdog.turnWatchdog(timeouts);
+        const window = stallWindow.current;
+        if (window !== undefined && timeouts.inactivityMs === window.ms) {
+            const release = clock.hold();
+            void within(window.firstRequest, STALL_STARTUP_BUDGET_MS, undefined, { unref: true }).then(release);
+        }
+        return clock;
+    },
+}));
+// The harness planner hands back the loop the Claude provider composed.
 jest.mock("../agent/run/harness/harness-plan.js", () => ({
     planHarnessTurn: async (services: { readonly agent: unknown }) => services.agent,
 }));

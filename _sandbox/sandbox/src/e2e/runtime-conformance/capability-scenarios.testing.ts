@@ -7,6 +7,7 @@ import type { AgentCapabilities } from "@intentic/sandbox-contract/models/agent-
 import type { AgentEvent } from "@intentic/sandbox-contract/events/agent-events";
 import { tmuxRunEnabled } from "../../agent/tools/agent-terminals.js";
 import { opt } from "../../opt.js";
+import { stallWindow } from "./composed.testing.js";
 import { ECHO_TOOL, startEchoMcp } from "./echo-mcp.testing.js";
 import {
     conformanceCards,
@@ -110,10 +111,19 @@ const SILENCE_MS = 3_000;
 const stall: Scenario = {
     claim: () => "a model gone silent mid-request ends the turn on the watchdog's provider-outage frame",
     run: async (driver) => {
-        const seen = await driver.turn({ script: [{ hang: true }], silenceMs: SILENCE_MS });
-        expect(seen.requests).toHaveLength(1);
-        expect(framesOf(seen.events, "error").map((frame) => frame.code)).toContain("provider-outage");
-        done(seen);
+        const firstRequest = Promise.withResolvers<void>();
+        stallWindow.current = { ms: SILENCE_MS, firstRequest: firstRequest.promise };
+        try {
+            const seen = await driver.turn({ script: [{ hang: true }], silenceMs: SILENCE_MS, onRequest: () => firstRequest.resolve() });
+            expect(seen.requests).toHaveLength(1);
+            expect(framesOf(seen.events, "error")).toContainEqual(
+                expect.objectContaining({ code: "provider-outage", own: true, message: expect.stringContaining("silence limit") }),
+            );
+            done(seen);
+        } finally {
+            stallWindow.current = undefined;
+            firstRequest.resolve();
+        }
     },
 };
 

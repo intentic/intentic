@@ -14,7 +14,6 @@ import { createCodexAgent } from "../../../runtimes/codex/codex-agent.js";
 import { writeCodexConfig } from "../../../runtimes/codex/codex-config.js";
 import { createCodexSlice } from "../../../runtimes/codex/codex-provider.js";
 import { rootExecution } from "../../../workload/agent-execution.testing.js";
-import { stallWindow } from "../composed.testing.js";
 import { openDoor } from "../door.testing.js";
 import { conformanceCards, promptOf, type RuntimeDriver, scriptFor, type TurnAsk, type TurnSeen, turnDirectory, turnMarker, turnTools } from "../kit.testing.js";
 
@@ -67,7 +66,6 @@ const turn = async (ask: TurnAsk): Promise<TurnSeen> => {
     const lease = rootExecution({ localCwd: cwd });
     const events: AgentEvent[] = [];
     const started = Date.now();
-    stallWindow.ms = ask.silenceMs;
     try {
         const loop: Loop = ask.silenceMs === undefined ? createCodexAgent({ codexHome: await codexHome() }) : await composedLoop();
         for await (const event of loop({
@@ -84,7 +82,6 @@ const turn = async (ask: TurnAsk): Promise<TurnSeen> => {
         }
         return { events, requests: [...model.requests], cwd, tookMs: Date.now() - started };
     } finally {
-        stallWindow.ms = undefined;
         controller.abort();
         lease.release();
         await door.close();

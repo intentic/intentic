@@ -10,7 +10,6 @@ import { claudeProvider } from "../../../runtimes/claude/claude-provider.js";
 import { opt } from "../../../opt.js";
 import { rootExecution } from "../../../workload/agent-execution.testing.js";
 import { conformanceCards, conformanceFleet, promptOf, type RuntimeDriver, scriptFor, type TurnAsk, type TurnSeen, turnDirectory, turnMarker, turnTools } from "../kit.testing.js";
-import { stallWindow } from "../composed.testing.js";
 
 // The Claude Code loop as the daemon runs it: the Agent SDK's own bundled CLI, spawned by runAgent with the turn's
 // hooks, servers and settings, on a routed credential whose base URL is the scripted model. Nothing is installed
@@ -57,7 +56,6 @@ const turn = async (ask: TurnAsk): Promise<TurnSeen> => {
     const lease = rootExecution({ localCwd: cwd });
     const events: AgentEvent[] = [];
     const started = Date.now();
-    stallWindow.ms = ask.silenceMs;
     try {
         const loop = ask.silenceMs === undefined ? plainLoop : await composedLoop();
         for await (const event of loop({
@@ -74,7 +72,6 @@ const turn = async (ask: TurnAsk): Promise<TurnSeen> => {
         }
         return { events, requests: [...model.requests], cwd, tookMs: Date.now() - started };
     } finally {
-        stallWindow.ms = undefined;
         controller.abort();
         lease.release();
         await model.close();
