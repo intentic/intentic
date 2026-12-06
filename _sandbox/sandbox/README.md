@@ -351,6 +351,12 @@ flowchart LR
   `remote.changeService` sets it up, updates or removes it for Full access alone, through the agent's `remoteService`
   on an agent advertising `remote-service`; the call waits on the UAC prompt the person at the computer answers, and
   each change is audited (`device.remote.service.*`) however it ended.
+  (2026-12-06) Whether a person away can still reach the computer is the agent's `DeviceFacts.reach`
+  (`schemas/host-reach.ts`); `remote.fixReach` (`remote-reach.ts`, Full access alone) changes the settings it names: it
+  asks the agent's `reachPlan`, signs an administrator grant over the plan's exact command, so the lock-screen service
+  runs it with no prompt, and hands that grant and, for automatic sign-in, the Windows password to `reachFix`. The
+  password is never recorded: the audit entry (`device.remote.reach.fix`) holds the checks and their outcomes, and an
+  error that could carry it is replaced by a fixed sentence.
   `remote-terminal-netd.integration.test.ts` runs a terminal end to end on the real netd and remoted.
 - (2026-12-02) What the owner's computers lend this sandbox natively (`hosts/lent/`, contract
   `schemas/host-capabilities.ts`, the rules in [topology](../../docs/architecture/topology.md#trust-model)): the GPU of

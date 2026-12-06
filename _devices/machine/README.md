@@ -1373,6 +1373,23 @@ what each does, and changes them only at the owner's word ([`power/`](src/power)
   plus `ok` and `restorable`); `power stay-on` and `power restore` as above. In a WSL distro each verb is handed to the
   Windows side's agent. On Linux and macOS, `stay-on` changes nothing: it prints the finding's command and exits 1.
 
+### Remote reachability
+
+The device facts carry `reach` on native Windows and Linux hosts. The checks describe whether the computer stays
+awake, has a display to stream, and lets someone reach the session after a lock or restart. The reading shares the
+power settings cache and refreshes after a change made by the agent. Windows reads the power plans and reachability
+settings in one PowerShell invocation.
+
+`reachPlan` accepts selected check IDs and returns a five-minute plan with any skipped checks. `reachFix` consumes
+that plan, applies the user settings and runs the administrator changes together through the signed remoted service
+or a Windows administrator prompt. It returns each outcome and reads the settings again. Sleep and lid changes on
+Windows save the AC values for `power restore`. The lock-screen service and start-before-sign-in task use their
+existing controls.
+
+For automatic sign-in, Windows verifies the account password before storing it in the LSA secret
+`DefaultPassword`. The administrator script receives the password through a private, DPAPI-encrypted temporary
+file. The script deletes it on opening, and the agent removes it when the run ends.
+
 ### The engine's disk
 
 (2026-11-03) On a Windows PC every sandbox and every compose project its owner runs on the intentic engine write to

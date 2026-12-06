@@ -7,6 +7,8 @@ import { timeAgo } from "@intentic/ui/format";
 import { deviceQuiet, deviceReconnecting, hostEntry, type ManageBlock } from "./deviceFacts";
 import type { DeviceRow } from "./deviceRows";
 import { powerLine, powerRow, worstFirst } from "./hostPower";
+import { REACH_SECTION, reachAttentionRows } from "./hostReach";
+import { REACH_CHECK } from "@intentic/sandbox-contract/schemas/host-reach";
 import { t } from "@intentic/ui/i18n";
 
 // Everything a device wants from the reader, as one ordered list: the gap that stops it answering, the age
@@ -58,6 +60,7 @@ export interface DeviceConcern {
     readonly hint?: Tip;
     /** A command to type on that device, where the fix is one rather than a click; kept unwrapped. */
     readonly command?: string;
+    readonly jump?: { readonly id: string; readonly label: string };
     readonly fix?: DeviceFix;
 }
 
@@ -276,14 +279,23 @@ const suspendConcern = (findings: readonly HostPowerFinding[]): DeviceConcern | 
 // line; the fix is the agent's own op, a button where the agent carries it and its command where it does not. Raised
 // only on a machine that answers with no gap, like the links above: the button travels over its socket, and a gap has
 // its own sentence to say first. Read from the machine's facts, so it clears itself once a reading comes back clean.
-const powerConcern = (device: Device): DeviceConcern | undefined => {
+const powerConcern = (device: Device, reachIds: ReadonlySet<string>): DeviceConcern | undefined => {
     const power = device.facts?.power;
     if (power === undefined || device.online !== true || device.gap !== undefined) {
         return undefined;
     }
-    const [worst, ...rest] = worstFirst(fixablePowerFindings(power));
+    const findings = power.findings.filter(({ id }) => {
+        if (id === POWER_FINDING.lidClose) {
+            return !reachIds.has(REACH_CHECK.lid);
+        }
+        if (id === POWER_FINDING.sleepIdle || id === POWER_FINDING.hibernateIdle || id === POWER_FINDING.osSleep) {
+            return !reachIds.has(REACH_CHECK.sleep);
+        }
+        return true;
+    });
+    const [worst, ...rest] = worstFirst(fixablePowerFindings({ findings }));
     if (worst === undefined) {
-        return suspendConcern(power.findings);
+        return suspendConcern(findings);
     }
     const what = powerLine(worst).now;
     const carries = deviceSupports(device.facts, DEVICE_FEATURE_POWER);
@@ -379,7 +391,25 @@ export const deviceAttention = (
     }
     // Next to the reading's age, since it is the machine's own state too, and before what it holds: a machine that will
     // sleep through tonight's work matters more than a link it no longer needs.
-    const power = powerConcern(device);
+    const reach = reachAttentionRows(device);
+    const [worst, ...others] = reach;
+    if (worst !== undefined) {
+        concerns.push({
+            key: `reach`,
+            tone: `warning`,
+            icon: `desktop`,
+            text: worst.text || worst.title,
+            hint:
+                others.length === 0
+                    ? undefined
+                    : {
+                          title: t(`sandbox.deviceReach.otherRisks`),
+                          rows: others.map(({ title, text, status }) => ({ label: title, value: text || status })),
+                      },
+            jump: { id: REACH_SECTION, label: t(`sandbox.deviceReach.review`) },
+        });
+    }
+    const power = powerConcern(device, new Set(reach.map(({ check }) => check.id)));
     if (power !== undefined) {
         concerns.push(power);
     }

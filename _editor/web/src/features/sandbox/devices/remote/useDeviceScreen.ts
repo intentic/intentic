@@ -61,22 +61,7 @@ const iceServer = (server: RemoteIceServer): RTCIceServer => {
     return ice;
 };
 
-// No screen on the computer: whatever is open or on its way is dropped (`drop`) and the status says why; the first word
-// of a screen opens it (`open`). Run at once, so a screen known to be missing is never dialled.
-const whileNoScreen = (noScreen: (() => string | undefined) | undefined, status: Ref<ScreenStatus>, drop: () => void, open: () => void): void => {
-    const follow = (reason: string | undefined): void => {
-        if (reason !== undefined) {
-            drop();
-            status.value = { kind: `waiting`, reason };
-        } else if (status.value.kind === `waiting`) {
-            open();
-        }
-    };
-    watch(() => noScreen?.(), follow, { immediate: true });
-};
-
-export const useDeviceScreen = (device: () => string, monitor: Ref<string | undefined>, seams: DeviceScreenSeams): DeviceScreen => {
-    const { api } = seams;
+export const useDeviceScreen = (device: () => string, monitor: Readonly<Ref<string | undefined>>, seams: DeviceScreenSeams): DeviceScreen => {
     const status = ref<ScreenStatus>({ kind: `opening` });
     const grant = shallowRef<RemoteScreenGrant | undefined>();
     // Counts opens, so the answer to one the person has since replaced (another monitor) is dropped.
@@ -89,17 +74,19 @@ export const useDeviceScreen = (device: () => string, monitor: Ref<string | unde
         }
     };
     const keeper = tokenKeeper({
-        refresh: () => api.refresh(device(), grant.value?.session ?? ``),
+        refresh: () => seams.api.refresh(device(), grant.value?.session ?? ``),
         renewed: (token) => offer(token.token, token.expiresAt),
     });
 
     const open = async (): Promise<void> => {
-        opens += 1;
-        const mine = opens;
+        if (seams.noScreen?.() !== undefined) {
+            return;
+        }
+        const mine = (opens += 1);
         picture.stop();
         status.value = { kind: `opening` };
         try {
-            const opened = await api.openScreen(device(), monitor.value);
+            const opened = await seams.api.openScreen(device(), monitor.value);
             if (mine !== opens) {
                 return;
             }
@@ -150,14 +137,15 @@ export const useDeviceScreen = (device: () => string, monitor: Ref<string | unde
 
     // Nobody looking (another tab in front, the window in the tray): the computer stops sending until someone is.
     watch(() => onScreen.value && (seams.shown?.() ?? true), (seen) => picture.setVisible(seen), { immediate: true });
-    watch(monitor, () => void open());
-    whileNoScreen(seams.noScreen, status, () => {
-        opens += 1;
-        picture.stop();
-    }, () => void open());
-    if (status.value.kind !== `waiting`) {
-        void open();
-    }
+    watch([monitor, () => seams.noScreen?.()], ([id, reason]) => {
+        if (reason !== undefined) {
+            opens += 1;
+            picture.stop();
+            status.value = { kind: `waiting`, reason };
+        } else if (status.value.kind !== `live` || id === undefined || grant.value?.session !== `screen-${id}`) {
+            void open();
+        }
+    }, { immediate: true });
 
     onScopeDispose(() => {
         opens += 1;

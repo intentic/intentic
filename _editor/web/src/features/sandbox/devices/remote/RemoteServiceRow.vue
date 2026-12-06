@@ -9,19 +9,22 @@ import { useT } from "@intentic/ui/i18n";
 import { computed } from "vue";
 import { accessWords } from "../../../../client/sandbox/access/accessWords";
 import type { DeviceRow } from "../../../../models/sandbox/devices/deviceRows";
+import type { ReachRow } from "../../../../models/sandbox/devices/hostReach";
 import {
     type RemoteServiceChange,
     type RemoteServiceState,
     useRemoteService,
     useRemoteServiceApi,
 } from "../../../../models/sandbox/devices/remote/remoteApi";
-import { type ServiceRead, serviceDeclined, serviceView, serviceWanted } from "../../../../models/sandbox/devices/remote/remoteService";
+import { type ServiceRead, serviceDeclined, serviceOperationKey, serviceView, serviceWanted } from "../../../../models/sandbox/devices/remote/remoteService";
 import { useOperation } from "../../../../workbench/operations/operations";
 
-const { row, machineName, editable } = defineProps<{
+const { row, machineName, editable, reach, blocked } = defineProps<{
     row: DeviceRow;
     machineName: string;
     editable: boolean;
+    reach?: ReachRow;
+    blocked?: boolean;
 }>();
 
 const t = useT();
@@ -35,7 +38,7 @@ const read = computed<ServiceRead>(() => {
     return query.error.value === null ? { kind: `waiting` } : { kind: `refused`, reason: errorMessage(query.error.value) };
 });
 
-const change = useOperation<RemoteServiceState>(() => `devices/${device.value ?? row.device.key}/remote-service`);
+const change = useOperation<RemoteServiceState>(() => serviceOperationKey(row));
 const view = computed(() => serviceView(row, machineName, read.value, change.busy.value, editable));
 const declined = computed(() => serviceDeclined(change.value.value, machineName));
 const maintainersOnly = computed(() => accessWords({ kind: `tier`, floor: `maintainer` }).short);
@@ -63,12 +66,15 @@ const act = (action: RemoteServiceChange, label: string): void => {
 </script>
 
 <template>
-    <Row :title="t(`sandbox.deviceRemote.serviceTitle`)" :description="t(`sandbox.deviceRemote.serviceNote`)">
+    <Row :title="reach?.title ?? t(`sandbox.deviceRemote.serviceTitle`)" :description="reach?.text || t(`sandbox.deviceRemote.serviceNote`)">
         <template #meta>
-            <span v-tooltip.top="editable || view.muted ? undefined : maintainersOnly" :class="view.muted ? undefined : `text-content`">{{ view.state }}</span>
+            <span
+                v-tooltip.top="editable || view.muted ? undefined : maintainersOnly"
+                :class="{ 'text-warning': reach?.check.state === `risk` && !view.muted, 'text-content': !view.muted && reach?.check.state !== `risk` }"
+            >{{ view.state }}</span>
         </template>
         <template v-if="view.action" #control>
-            <Button size="small" tier="boring" :label="view.action.label" @click="act(view.action.change, view.action.label)" />
+            <Button size="small" :tier="reach ? `quiet` : `boring`" :label="view.action.label" :disabled="blocked" @click="act(view.action.change, view.action.label)" />
         </template>
         <template v-if="declined" #below>
             <p class="text-xs text-muted">{{ declined }}</p>

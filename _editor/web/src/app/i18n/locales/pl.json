@@ -11884,6 +11884,92 @@
             "editProfiles": "Zmień, na co pozwala profil",
             "moveFailed": "Nie udało się przenieść roli na ten profil"
         },
+        "deviceReach": {
+            "title": "Gotowość do dostępu zdalnego",
+            "info": "Te ustawienia wpływają na dostęp do komputera pod Twoją nieobecność.",
+            "fixAll": "Napraw wszystko",
+            "fixing": "Stosowanie poprawek dostępu zdalnego…",
+            "fix": "Napraw",
+            "fixNamed": "Napraw „{name}”",
+            "failed": "Nie udało się zmienić ustawień dostępu zdalnego",
+            "unchanged": "Komputer nie potwierdził tej zmiany.",
+            "adminPrompt": "Windows może poprosić administratora o zatwierdzenie zmiany na tym komputerze.",
+            "driverNote": "Instaluje sterownik wirtualnego ekranu, aby można było udostępniać obraz przy zamkniętej pokrywie.",
+            "restartNeeded": "Uruchom ponownie Windows lub wyloguj się, aby zastosować pozostałe zmiany.",
+            "passwordTitle": "Włączyć logowanie automatyczne?",
+            "password": "Hasło konta Windows",
+            "confirm": "Zastosuj poprawki",
+            "autoSignInNote": "Po ponownym uruchomieniu każdy, kto otworzy komputer, będzie mógł użyć tego konta. Wpisz jego hasło do Windows, aby włączyć logowanie automatyczne.",
+            "unread": "Agent nie mógł odczytać tego ustawienia.",
+            "afterIdle": "Ustawienie działa po upływie {after} bez aktywności.",
+            "lidSleep": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym usypia komputer.",
+            "lidHibernate": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym hibernuje komputer.",
+            "lidShutdown": "Zamknięcie pokrywy przy włączonym zasilaniu sieciowym wyłącza komputer.",
+            "otherRisks": "Inne zagrożenia dla dostępu zdalnego",
+            "review": "Sprawdź ustawienia",
+            "state": {
+                "ok": "Gotowe",
+                "risk": "Ryzyko",
+                "unknown": "Nieznane"
+            },
+            "checks": {
+                "sleep": {
+                    "title": "Uśpienie i hibernacja",
+                    "ok": "Komputer pozostaje aktywny przy zasilaniu sieciowym.",
+                    "risk": "Przy zasilaniu sieciowym komputer może przejść w stan uśpienia lub hibernacji."
+                },
+                "lid": {
+                    "title": "Zamknięcie pokrywy",
+                    "ok": "Zamknięcie pokrywy przy zasilaniu sieciowym pozostawia komputer aktywny.",
+                    "risk": "Zamknięcie pokrywy przy zasilaniu sieciowym może odciąć dostęp do komputera."
+                },
+                "lid-screen": {
+                    "title": "Ekran przy zamkniętej pokrywie",
+                    "ok": "Ekran pozostaje dostępny po zamknięciu pokrywy.",
+                    "risk": "Obraz zdalny może zniknąć, gdy zamkniesz pokrywę lub wyłączysz monitory."
+                },
+                "wake-lock": {
+                    "title": "Logowanie po wyłączeniu ekranu",
+                    "ok": "Ekran można ponownie włączyć bez logowania.",
+                    "risk": "Po wyłączeniu ekranu komputer może wymagać ponownego logowania."
+                },
+                "idle-lock": {
+                    "title": "Blokada przy bezczynności",
+                    "ok": "Komputer pozostaje odblokowany podczas bezczynności.",
+                    "risk": "Komputer blokuje się przy bezczynności."
+                },
+                "screen-saver-lock": {
+                    "title": "Blokada wygaszacza ekranu",
+                    "ok": "Możesz zamknąć wygaszacz ekranu bez logowania.",
+                    "risk": "Po wyłączeniu wygaszacza ekranu trzeba się ponownie zalogować."
+                },
+                "dynamic-lock": {
+                    "title": "Blokada dynamiczna",
+                    "ok": "Komputer pozostaje odblokowany, gdy odejdziesz z telefonem.",
+                    "risk": "Komputer blokuje się, gdy sparowany telefon znajdzie się poza zasięgiem."
+                },
+                "lock-screen-service": {
+                    "title": "Ekran blokady i monity administratora",
+                    "ok": "Możesz zdalnie używać ekranu blokady i odpowiadać na monity administratora.",
+                    "risk": "Skonfiguruj usługę, aby zdalnie używać ekranu blokady i odpowiadać na monity administratora."
+                },
+                "auto-sign-in": {
+                    "title": "Logowanie automatyczne",
+                    "ok": "Po ponownym uruchomieniu komputer loguje się automatycznie, także po aktualizacjach.",
+                    "risk": "Po ponownym uruchomieniu komputer może czekać na PIN lub hasło, także po aktualizacjach."
+                },
+                "hello-only": {
+                    "title": "Tylko Windows Hello",
+                    "ok": "Windows pozwala na logowanie hasłem, którego wymaga logowanie automatyczne.",
+                    "risk": "Logowanie wyłącznie przez Windows Hello może blokować logowanie automatyczne."
+                },
+                "before-sign-in": {
+                    "title": "Agent przed logowaniem",
+                    "ok": "Agent uruchamia się wraz z komputerem.",
+                    "risk": "Po ponownym uruchomieniu agent czeka, aż ktoś się zaloguje."
+                }
+            }
+        },
         "deviceRemote": {
             "offline": "{name} jest offline.",
             "olderAgent": "Zaktualizuj agenta na {name}, aby sięgnąć do jego ekranu i terminali.",

@@ -72,13 +72,14 @@ export const RunCallSchema = z.looseObject({
 });
 export type RunCall = z.infer<typeof RunCallSchema>;
 
-/**
- * The approved run_command call with the sandbox's grant for its command in `grant` (policy/admin/admin-grant.ts), replacing
- * any the agent wrote there: signed with this sandbox's keyring signing key, which the computer's service pinned when
- * it was set up, over the command exactly as the machine will run it.
- */
-export const withAdminGrant = async (services: Pick<Services, "sandboxKeyringKeys">, call: RunCall): Promise<RpcMessage> => {
+/** Signs the exact command the computer's lock-screen service will run, using the sandbox key it pinned at setup. */
+export const grantForAdminCommand = async (services: Pick<Services, "sandboxKeyringKeys">, command: string): Promise<string> => {
     const { sign } = await services.sandboxKeyringKeys.pairs();
-    const grant = signAdminGrant(sign, call.params.arguments.command, grantNonce(), Date.now());
-    return { ...call, params: { ...call.params, arguments: { ...call.params.arguments, grant: JSON.stringify(grant) } } };
+    return JSON.stringify(signAdminGrant(sign, command, grantNonce(), Date.now()));
+};
+
+/** Replaces any grant supplied by the caller with the sandbox's grant for the approved command. */
+export const withAdminGrant = async (services: Pick<Services, "sandboxKeyringKeys">, call: RunCall): Promise<RpcMessage> => {
+    const grant = await grantForAdminCommand(services, call.params.arguments.command);
+    return { ...call, params: { ...call.params, arguments: { ...call.params.arguments, grant } } };
 };

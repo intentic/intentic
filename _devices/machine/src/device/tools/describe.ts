@@ -8,6 +8,7 @@ import {
     DEVICE_FEATURE_POWER,
     DEVICE_FEATURE_PROGRAMS,
     DEVICE_FEATURE_PROJECT_DELIVERY,
+    DEVICE_FEATURE_REACH,
     DEVICE_FEATURE_REACH_NETWORK,
     DEVICE_FEATURE_REMOTE,
     DEVICE_FEATURE_REMOTE_ICE,
@@ -39,7 +40,7 @@ import { readIntenticOs } from "./os/os.js";
 import { NO_DESKTOP_YET, runningBeforeSignIn } from "../session.js";
 import { keyringAdvertised } from "../../keyring/feature.js";
 import { remotedAdvertised } from "../remote/remoted-binary.js";
-import { powerFacts } from "../../power/host-power.js";
+import { hostSettingsFacts, ownsReachSettings } from "../../reach/host-reach.js";
 import { wslMemoryFacts } from "../../environments/wsl-memory-watch.js";
 import { describeCuaDriver } from "../../cua-driver/cua-driver-describe.js";
 
@@ -145,7 +146,7 @@ const remotedFeatures = (): DeviceFeature[] => {
 
 // `log` hears a failed read of the power settings, once until one works again (power/host-power.ts).
 export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => void = () => undefined): Promise<DeviceFacts> => {
-    const [os, engine, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, power] = await Promise.all([
+    const [os, engine, wsl, distros, stamped, features, upkeep, ic, intenticOs, keyring, settings, reachSupported] = await Promise.all([
         osName(),
         engineFacts(),
         wslEnvironment(),
@@ -156,7 +157,8 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
         installedIc(),
         readIntenticOs(),
         keyringAdvertised(),
-        powerFacts(log),
+        hostSettingsFacts(log),
+        ownsReachSettings(),
     ]);
     const links = linkFacts(stamped);
     // Read after deviceFeatures, which fetched (or failed to fetch) the current ic first.
@@ -189,6 +191,7 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
             DEVICE_FEATURE_PROJECT_DELIVERY,
             DEVICE_FEATURE_PROGRAMS,
             DEVICE_FEATURE_REACH_NETWORK,
+            ...(reachSupported ? [DEVICE_FEATURE_REACH] : []),
             DEVICE_FEATURE_FILE_COPY,
             DEVICE_FEATURE_STACKS,
             DEVICE_FEATURE_STACKS_MANAGED,
@@ -224,11 +227,19 @@ export const hostFacts = async (scopes: DeviceScopes, log: (message: string) => 
     if (intenticOs !== undefined) {
         facts.intenticOs = intenticOs;
     }
-    return withHostReadings(facts, power, wslMemoryFacts());
+    return withHostReadings(facts, settings, wslMemoryFacts());
 };
 
 // What the computer's own settings say of it, where they were read.
-const withHostReadings = (facts: DeviceFacts, power: DeviceFacts["power"], wslMemory: DeviceFacts["wslMemory"]): DeviceFacts => {
+const withHostReadings = (
+    facts: DeviceFacts,
+    settings: Awaited<ReturnType<typeof hostSettingsFacts>>,
+    wslMemory: DeviceFacts["wslMemory"],
+): DeviceFacts => {
+    if (settings?.reach !== undefined) {
+        facts.reach = settings.reach;
+    }
+    const power = settings === undefined || !("power" in settings.here) ? undefined : settings.here.power;
     // (2026-11-22) What this computer's own power settings would do to work left running on it, said only by the
     // environment that owns them (Windows' own side, a Linux host, a Mac); absent in a WSL distro and until a read works.
     if (power !== undefined) {

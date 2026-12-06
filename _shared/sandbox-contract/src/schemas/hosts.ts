@@ -1,6 +1,7 @@
 // hosts: the user's own connected devices (the `host` capability's live half)
 import { z } from "zod";
 import { HostPowerSchema } from "./host-power.js";
+import { HostReachSchema } from "./host-reach.js";
 import { WslMemorySchema } from "./wsl-memory.js";
 import { IntenticOsFactsSchema } from "./intentic-os.js";
 // Manifest says which machines are intended; this says which actually hold a socket now. Nothing persists across a
@@ -117,6 +118,11 @@ export const DeviceFactsSchema = z.object({
     // wsl-memory.ts). Said by Windows' own side alone, once it has read `.wslconfig`; absent everywhere else and from an
     // agent older than the field.
     wslMemory: WslMemorySchema.optional(),
+    // (2026-12-06) Whether a person away from this computer can still reach it: each setting that would put it to sleep,
+    // lock it behind a sign-in nobody remote can give, or leave it with no screen to show (HostReachSchema,
+    // host-reach.ts). Said by the environment that owns those settings (Windows' native side, a Linux host), never by a
+    // WSL distro. Absent from an agent older than the field, and where the settings could not be read.
+    reach: HostReachSchema.optional(),
 });
 export type DeviceFacts = z.infer<typeof DeviceFactsSchema>;
 
@@ -298,6 +304,10 @@ export const DeviceFeatureSchema = z.enum([
     // `/camera/stream`, `/camera/snapshot` and `/camera/controls` on the uplink, held to the card's "See through its
     // cameras" switch (schemas/device-camera.ts). Advertised by an agent whose remoted has a camera backend here.
     "camera",
+    // (2026-12-06) `DeviceFacts.reach` and the `reachPlan` and `reachFix` procedures (schemas/host-reach.ts): the settings
+    // that decide whether a person away can still reach this computer, read and changed. Advertised by the environment
+    // that owns those settings (Windows' native side, a Linux host).
+    "reach",
 ]);
 export type DeviceFeature = z.infer<typeof DeviceFeatureSchema>;
 export const DEVICE_FEATURE_RESHAPE_LATER: DeviceFeature = "reshape-later";
@@ -328,6 +338,7 @@ export const DEVICE_FEATURE_WSL_MEMORY: DeviceFeature = "wsl-memory";
 export const DEVICE_FEATURE_POWER_RESTART: DeviceFeature = "power-restart";
 export const DEVICE_FEATURE_AUDIO: DeviceFeature = "audio";
 export const DEVICE_FEATURE_CAMERA: DeviceFeature = "camera";
+export const DEVICE_FEATURE_REACH: DeviceFeature = "reach";
 // What `ic features --json` answers (_hosts/ic/src/features.rs, golden/ic-features.json): the optional ops that ic
 // implements, as strings, since a newer ic's word means nothing to an older agent.
 export const IcFeaturesAnswerSchema = z.object({ features: z.array(z.string()) });

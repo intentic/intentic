@@ -12592,6 +12592,92 @@
             "editProfiles": "Cambiar lo que permite un perfil",
             "moveFailed": "No se pudo mover el rol a ese perfil"
         },
+        "deviceReach": {
+            "title": "Disponibilidad del acceso remoto",
+            "info": "Estos ajustes determinan si puedes acceder a este equipo cuando estás lejos.",
+            "fixAll": "Corregir todo",
+            "fixing": "Aplicando correcciones de acceso remoto…",
+            "fix": "Corregir",
+            "fixNamed": "Corregir {name}",
+            "failed": "No se pudieron cambiar los ajustes de acceso remoto",
+            "unchanged": "El equipo no confirmó este cambio.",
+            "adminPrompt": "Windows puede pedir a un administrador que apruebe el cambio en este equipo.",
+            "driverNote": "Instala un controlador de pantalla virtual para compartir una pantalla con la tapa cerrada.",
+            "restartNeeded": "Reinicia Windows o cierra la sesión para que se apliquen los cambios pendientes.",
+            "passwordTitle": "¿Activar el inicio de sesión automático?",
+            "password": "Contraseña de la cuenta de Windows",
+            "confirm": "Aplicar cambios",
+            "autoSignInNote": "Cualquiera que abra el equipo tras un reinicio podrá usar la cuenta. Introduce su contraseña de Windows para activar el inicio de sesión automático.",
+            "unread": "El agente no pudo leer este ajuste.",
+            "afterIdle": "Se aplica tras {after} sin actividad.",
+            "lidSleep": "Al cerrar la tapa con el equipo enchufado, este entra en suspensión.",
+            "lidHibernate": "Al cerrar la tapa con el equipo enchufado, este entra en hibernación.",
+            "lidShutdown": "Al cerrar la tapa con el equipo enchufado, este se apaga.",
+            "otherRisks": "Otros riesgos para el acceso remoto",
+            "review": "Revisar ajustes",
+            "state": {
+                "ok": "Listo",
+                "risk": "Riesgo",
+                "unknown": "Desconocido"
+            },
+            "checks": {
+                "sleep": {
+                    "title": "Suspensión e hibernación",
+                    "ok": "El equipo permanece activo mientras está enchufado.",
+                    "risk": "El equipo puede suspenderse o hibernar mientras está enchufado."
+                },
+                "lid": {
+                    "title": "Cierre de la tapa",
+                    "ok": "Si el equipo está enchufado, permanece activo al cerrar la tapa.",
+                    "risk": "Cerrar la tapa con el equipo enchufado puede dejarlo inaccesible."
+                },
+                "lid-screen": {
+                    "title": "Pantalla con la tapa cerrada",
+                    "ok": "Hay una pantalla disponible con la tapa cerrada.",
+                    "risk": "La pantalla remota puede quedar en negro con la tapa cerrada o los monitores apagados."
+                },
+                "wake-lock": {
+                    "title": "Inicio de sesión al encender la pantalla",
+                    "ok": "La pantalla puede volver a encenderse sin pedir que inicies sesión.",
+                    "risk": "El equipo puede pedirte que vuelvas a iniciar sesión tras apagar la pantalla."
+                },
+                "idle-lock": {
+                    "title": "Bloqueo por inactividad",
+                    "ok": "El equipo no se bloquea por inactividad.",
+                    "risk": "El equipo se bloquea tras un periodo de inactividad."
+                },
+                "screen-saver-lock": {
+                    "title": "Bloqueo del protector de pantalla",
+                    "ok": "Puedes salir del protector de pantalla sin iniciar sesión.",
+                    "risk": "Al salir del protector de pantalla debes volver a iniciar sesión."
+                },
+                "dynamic-lock": {
+                    "title": "Bloqueo dinámico",
+                    "ok": "El equipo sigue desbloqueado si te alejas con el teléfono.",
+                    "risk": "El equipo se bloquea cuando el teléfono vinculado sale del alcance."
+                },
+                "lock-screen-service": {
+                    "title": "Pantalla de bloqueo y avisos de administrador",
+                    "ok": "Puedes usar la pantalla de bloqueo y los avisos de administrador a distancia.",
+                    "risk": "Configura el servicio para usar la pantalla de bloqueo y los avisos de administrador a distancia."
+                },
+                "auto-sign-in": {
+                    "title": "Inicio de sesión automático",
+                    "ok": "El equipo inicia sesión automáticamente al reiniciar, también tras las actualizaciones.",
+                    "risk": "El equipo puede quedarse esperando un PIN o una contraseña al reiniciar, también tras las actualizaciones."
+                },
+                "hello-only": {
+                    "title": "Solo Windows Hello",
+                    "ok": "Windows permite usar la contraseña necesaria para el inicio de sesión automático.",
+                    "risk": "El uso exclusivo de Windows Hello puede impedir el inicio de sesión automático."
+                },
+                "before-sign-in": {
+                    "title": "Agente antes del inicio de sesión",
+                    "ok": "El agente se inicia al arrancar el equipo.",
+                    "risk": "Tras reiniciar, el agente espera a que alguien inicie sesión."
+                }
+            }
+        },
         "deviceRemote": {
             "offline": "{name} está sin conexión.",
             "olderAgent": "Actualiza el agente de {name} para llegar a su pantalla y sus terminales.",

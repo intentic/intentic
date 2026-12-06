@@ -233,6 +233,9 @@ WASAPI), whose README holds its measurements; Linux's is below.
   what Windows says now (`locked`, `inputDesktop` (null: a secure desktop this process may not open), `display`
   `on`/`off`/`dimmed`, `console` and `session`, `connected`, `remote`, `idleMs`), `secureDesktop` is the service's
   status (below) and whether this remoted reaches its helper (`connected`), `capture` each screen's status by monitor.
+  Remoted caches the active monitor list for one second. If a monitor disappears, the editor opens the primary
+  active monitor at its next status refresh and returns to the selected monitor when it becomes active again.
+  When no displays are active, `screen.reason` explains that a virtual display can provide a screen with the lid closed.
 - **Encoders** (Linux, [`encoders.rs`](src/media/linux/encoders.rs)): NVENC where an NVIDIA driver passes castd's
   self-test, then VA-API's (Intel, AMD, and D3D12 on WSL2; cast-core's `vaapi`), then the software encoder: openh264
   (BSD) in the default build, x264 (GPL) only behind the `x264` feature, for comparisons. Both hardware encoders'

@@ -1,6 +1,7 @@
 import { refuse } from "@intentic/contract-serve";
 import type { SandboxHandlerOutput } from "@intentic/sandbox-contract/protocol/procedure-types";
 import { DEFAULT_REMOTE_ICE_SERVERS } from "@intentic/sandbox-contract/schemas/remote-access";
+import { demoDeviceReach, demoFixableReach, demoServiceInstalled, finishDemoReachCheck, setDemoService } from "../../deviceReach";
 import { capabilityList } from "../account/capabilities";
 import type { Doors } from "../doors";
 
@@ -45,6 +46,13 @@ export const remoteAllowed = (): RemoteStatus[`allow`] => {
 
 const token = (): SandboxHandlerOutput<`remote`, `refresh`> => ({ token: `demo.${Math.random().toString(36).slice(2)}`, expiresAt: Date.now() + 5 * 60_000 });
 const segment = (device: string): string => device.replaceAll(/[^A-Za-z0-9_-]/gu, `-`);
+const knownNative = (device: string): void => {
+    if (device !== `ada-pc`) {
+        refuse(`No Windows reachability settings on ${device}.`, 404);
+    }
+};
+const serviceStatus = () => ({ supported: true, installed: demoServiceInstalled(), outOfDate: false });
+const waitForDemoFix = async (ms: number): Promise<void> => await new Promise((resolve) => setTimeout(resolve, ms));
 
 export const remoteDoors = {
     status: ({ device }) => {
@@ -100,5 +108,31 @@ export const remoteDoors = {
             (terminals.get(device) ?? []).filter((terminal) => terminal.session !== session),
         );
         return { ok: true as const };
+    },
+    service: ({ device }) => {
+        knownNative(device);
+        return serviceStatus();
+    },
+    changeService: async ({ device, action }) => {
+        knownNative(device);
+        await waitForDemoFix(900);
+        setDemoService(action === `install`);
+        return serviceStatus();
+    },
+    fixReach: async ({ device, checks, password }) => {
+        knownNative(device);
+        const fixable = new Map(demoFixableReach().map((check) => [check.id, check]));
+        if (password === undefined && checks.some((id) => fixable.get(id)?.fix === `password`)) {
+            refuse(`Enter the Windows account's password to set up automatic sign-in.`, 400);
+        }
+        await waitForDemoFix(3500);
+        const outcomes = checks.map((id) => {
+            if (!fixable.has(id)) {
+                return { id, done: false, error: `This setting does not need a reachability fix.` };
+            }
+            finishDemoReachCheck(id);
+            return { id, done: true };
+        });
+        return { outcomes, reach: demoDeviceReach() };
     },
 } satisfies Doors<`remote`>;

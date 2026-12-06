@@ -17,7 +17,7 @@ const SLEEP_TARGETS = ["sleep.target", "suspend.target", "hibernate.target", "hy
 export const MASK_COMMAND = `sudo systemctl mask ${SLEEP_TARGETS.join(" ")}`;
 
 // The logind and GNOME actions that suspend or hibernate the computer.
-const SUSPENDS = new Set(["suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate", "sleep"]);
+export const SUSPENDS = new Set(["suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate", "sleep"]);
 
 export interface LinuxPowerReading {
     readonly at: number;
@@ -25,6 +25,7 @@ export interface LinuxPowerReading {
     // `systemctl is-enabled` for each of SLEEP_TARGETS, in order.
     readonly sleepTargets: readonly string[];
     readonly lid: boolean;
+    readonly acpiLid?: boolean;
     // logind's action when the lid closes on mains power; undefined where logind did not answer.
     readonly lidAction: string | undefined;
     readonly idleAction: string | undefined;
@@ -167,6 +168,7 @@ export const readLinuxPower = async (now: () => number = Date.now): Promise<Linu
         utcOffsetMinutes: -new Date(now()).getTimezoneOffset(),
         sleepTargets,
         lid: lidFrom(acpiLids, inputDevices),
+        acpiLid: acpiLids.length > 0,
         ...answer,
         gnome,
         battery,

@@ -12592,6 +12592,92 @@
             "editProfiles": "Change what a profile allows",
             "moveFailed": "Couldn’t move the role to that profile"
         },
+        "deviceReach": {
+            "title": "Remote access readiness",
+            "info": "Settings that affect whether you can reach this computer after you leave it.",
+            "fixAll": "Fix all",
+            "fixing": "Applying reachability fixes…",
+            "fix": "Fix",
+            "fixNamed": "Fix {name}",
+            "failed": "Couldn’t change the remote access settings",
+            "unchanged": "The computer did not confirm this change.",
+            "adminPrompt": "Windows may ask an administrator at this computer to approve the change.",
+            "driverNote": "Installs a virtual display driver so there is a screen to share with the lid closed.",
+            "restartNeeded": "Restart or sign out of Windows for the remaining changes to take effect.",
+            "passwordTitle": "Enable automatic sign-in?",
+            "password": "Windows account password",
+            "confirm": "Apply fixes",
+            "autoSignInNote": "Anyone who opens this computer after a restart can use the account. Enter its Windows password to turn on automatic sign-in.",
+            "unread": "The agent couldn’t read this setting.",
+            "afterIdle": "It takes effect after {after} without activity.",
+            "lidSleep": "Closing the lid while plugged in puts the computer to sleep.",
+            "lidHibernate": "Closing the lid while plugged in hibernates the computer.",
+            "lidShutdown": "Closing the lid while plugged in shuts the computer down.",
+            "otherRisks": "Other reachability risks",
+            "review": "Review settings",
+            "state": {
+                "ok": "Ready",
+                "risk": "Risk",
+                "unknown": "Unknown"
+            },
+            "checks": {
+                "sleep": {
+                    "title": "Sleep and hibernation",
+                    "ok": "The computer stays awake while plugged in.",
+                    "risk": "The computer can sleep or hibernate while plugged in."
+                },
+                "lid": {
+                    "title": "Lid close",
+                    "ok": "Closing the lid while plugged in keeps the computer awake.",
+                    "risk": "Closing the lid while plugged in can take the computer offline."
+                },
+                "lid-screen": {
+                    "title": "Screen with the lid closed",
+                    "ok": "A display remains available when the lid is closed.",
+                    "risk": "The remote screen can go black when the lid is closed or the monitors are off."
+                },
+                "wake-lock": {
+                    "title": "Sign-in after the screen turns off",
+                    "ok": "The screen can turn back on without asking you to sign in.",
+                    "risk": "The computer can ask you to sign in again after the screen turns off."
+                },
+                "idle-lock": {
+                    "title": "Inactivity lock",
+                    "ok": "The computer stays unlocked when left idle.",
+                    "risk": "The computer locks when left idle."
+                },
+                "screen-saver-lock": {
+                    "title": "Screen saver lock",
+                    "ok": "You can dismiss the screen saver without signing in.",
+                    "risk": "The screen saver asks you to sign in again."
+                },
+                "dynamic-lock": {
+                    "title": "Dynamic Lock",
+                    "ok": "Walking away with your phone leaves the computer unlocked.",
+                    "risk": "The computer locks when your paired phone goes out of range."
+                },
+                "lock-screen-service": {
+                    "title": "Lock screen and admin prompts",
+                    "ok": "You can use the lock screen and administrator prompts remotely.",
+                    "risk": "Set up the lock-screen service to use the lock screen and administrator prompts remotely."
+                },
+                "auto-sign-in": {
+                    "title": "Automatic sign-in",
+                    "ok": "The computer signs in automatically after a restart, including after updates.",
+                    "risk": "The computer can wait for a PIN or password after a restart, including after updates."
+                },
+                "hello-only": {
+                    "title": "Windows Hello only",
+                    "ok": "Windows allows password sign-in, which automatic sign-in needs.",
+                    "risk": "Windows Hello-only sign-in can block automatic sign-in."
+                },
+                "before-sign-in": {
+                    "title": "Agent starts before sign-in",
+                    "ok": "The agent starts when the computer boots.",
+                    "risk": "The agent waits for someone to sign in after a restart."
+                }
+            }
+        },
         "deviceRemote": {
             "offline": "{name} is offline.",
             "olderAgent": "Update the agent on {name} to reach its screen and terminals.",

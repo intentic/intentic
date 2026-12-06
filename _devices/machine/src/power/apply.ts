@@ -129,9 +129,9 @@ export interface StayOnOutcome extends WritesDone {
 }
 
 /** Stay-on: the snapshot first, then every write, then a fresh reading. */
-export const stayOn = async (io: PowerIo, say: (line: string) => void): Promise<StayOnOutcome> => {
+export const stayOn = async (io: PowerIo, say: (line: string) => void, plan: (reading: WindowsPowerReading) => PowerWrite[] = planStayOn): Promise<StayOnOutcome> => {
     const before = await io.read();
-    const writes = planStayOn(before);
+    const writes = plan(before);
     if (writes.length === 0) {
         return { before, writes, after: before, failed: [], activateFailed: undefined };
     }

@@ -9,6 +9,7 @@ import DeviceConcern from "./health/DeviceConcern.vue";
 import { cardRoute } from "../../../models/sandbox/devices/deviceLinks";
 import type { DeviceAgentPanel } from "./deviceAgent";
 import type { DeviceConcern as Concern } from "../../../models/sandbox/devices/deviceAttention";
+import { REACH_CHECK } from "@intentic/sandbox-contract/schemas/host-reach";
 import { type DeviceRow, deviceState, deviceTone } from "../../../models/sandbox/devices/deviceRows";
 import { lastSeenNote, osMark, syncNote, syncStopped } from "../../../models/sandbox/devices/deviceFacts";
 import { environmentAddressed, environmentDetail, environmentIdentity, environmentTitle } from "./machineEnvironments";
@@ -89,7 +90,8 @@ const ended = computed(() => (live.value ? undefined : run.value));
 const answers = (concern: Concern): boolean => ended.value !== undefined && concern.fix?.kind === `agent` && concern.fix.op === ended.value.op;
 // A run whose concern is gone (the fresh reading no longer raises it) or that no concern offered (a standing button)
 // still has to be drawn somewhere: after the concerns, on the same spine.
-const standalone = computed(() => ended.value !== undefined && !shownConcerns.value.some(answers));
+const hasReachRun = computed(() => ended.value?.op === `before-sign-in` && device.value.facts?.reach?.checks.some(({ id }) => id === REACH_CHECK.beforeSignIn));
+const standalone = computed(() => ended.value !== undefined && !hasReachRun.value && !shownConcerns.value.some(answers));
 
 const below = computed(
     () => shownSync.value !== undefined || shownConcerns.value.length > 0 || shownNotes.value.length > 0 || ended.value !== undefined || showing.value,

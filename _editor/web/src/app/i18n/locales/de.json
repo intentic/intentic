@@ -12592,6 +12592,92 @@
             "editProfiles": "Ändern, was ein Profil erlaubt",
             "moveFailed": "Die Rolle konnte nicht auf dieses Profil gesetzt werden"
         },
+        "deviceReach": {
+            "title": "Bereitschaft für Fernzugriff",
+            "info": "Diese Einstellungen bestimmen, ob der Computer auch in Ihrer Abwesenheit erreichbar bleibt.",
+            "fixAll": "Alle beheben",
+            "fixing": "Einstellungen für den Fernzugriff werden geändert…",
+            "fix": "Beheben",
+            "fixNamed": "„{name}“ beheben",
+            "failed": "Die Einstellungen für den Fernzugriff konnten nicht geändert werden",
+            "unchanged": "Der Computer hat diese Änderung nicht bestätigt.",
+            "adminPrompt": "Windows kann einen Administrator an diesem Computer um Zustimmung bitten.",
+            "driverNote": "Installiert einen virtuellen Bildschirmtreiber, damit bei geschlossenem Deckel ein Bildschirm geteilt werden kann.",
+            "restartNeeded": "Starten Sie Windows neu oder melden Sie sich ab, damit die übrigen Änderungen wirksam werden.",
+            "passwordTitle": "Automatische Anmeldung aktivieren?",
+            "password": "Kennwort des Windows-Kontos",
+            "confirm": "Änderungen anwenden",
+            "autoSignInNote": "Nach einem Neustart kann jeder, der diesen Computer öffnet, das Konto verwenden. Geben Sie das Windows-Kennwort ein, um die automatische Anmeldung zu aktivieren.",
+            "unread": "Der Agent konnte diese Einstellung nicht lesen.",
+            "afterIdle": "Die Einstellung greift nach {after} ohne Aktivität.",
+            "lidSleep": "Am Netzstrom wechselt der Computer beim Schließen des Deckels in den Energiesparmodus.",
+            "lidHibernate": "Am Netzstrom wechselt der Computer beim Schließen des Deckels in den Ruhezustand.",
+            "lidShutdown": "Am Netzstrom fährt der Computer beim Schließen des Deckels herunter.",
+            "otherRisks": "Weitere Risiken für den Fernzugriff",
+            "review": "Einstellungen prüfen",
+            "state": {
+                "ok": "Bereit",
+                "risk": "Risiko",
+                "unknown": "Unbekannt"
+            },
+            "checks": {
+                "sleep": {
+                    "title": "Energiesparmodus und Ruhezustand",
+                    "ok": "Am Netzstrom bleibt der Computer aktiv.",
+                    "risk": "Am Netzstrom kann der Computer in den Energiesparmodus oder Ruhezustand wechseln."
+                },
+                "lid": {
+                    "title": "Deckel schließen",
+                    "ok": "Am Netzstrom bleibt der Computer bei geschlossenem Deckel aktiv.",
+                    "risk": "Am Netzstrom kann der Computer beim Schließen des Deckels unerreichbar werden."
+                },
+                "lid-screen": {
+                    "title": "Bildschirm bei geschlossenem Deckel",
+                    "ok": "Bei geschlossenem Deckel bleibt ein Bildschirm verfügbar.",
+                    "risk": "Der entfernte Bildschirm kann schwarz werden, wenn der Deckel geschlossen ist oder die Monitore ausgeschaltet sind."
+                },
+                "wake-lock": {
+                    "title": "Anmeldung nach Ausschalten des Bildschirms",
+                    "ok": "Der Bildschirm lässt sich ohne erneute Anmeldung einschalten.",
+                    "risk": "Nach dem Ausschalten des Bildschirms kann der Computer eine erneute Anmeldung verlangen."
+                },
+                "idle-lock": {
+                    "title": "Sperre bei Inaktivität",
+                    "ok": "Der Computer bleibt bei Inaktivität entsperrt.",
+                    "risk": "Der Computer sperrt sich bei Inaktivität."
+                },
+                "screen-saver-lock": {
+                    "title": "Bildschirmschonersperre",
+                    "ok": "Sie können den Bildschirmschoner ohne Anmeldung beenden.",
+                    "risk": "Nach dem Bildschirmschoner ist eine erneute Anmeldung erforderlich."
+                },
+                "dynamic-lock": {
+                    "title": "Dynamische Sperre",
+                    "ok": "Der Computer bleibt entsperrt, wenn Sie sich mit dem Telefon entfernen.",
+                    "risk": "Der Computer sperrt sich, wenn das gekoppelte Telefon außer Reichweite gerät."
+                },
+                "lock-screen-service": {
+                    "title": "Sperrbildschirm und Administratorabfragen",
+                    "ok": "Der Sperrbildschirm und Administratorabfragen sind aus der Ferne bedienbar.",
+                    "risk": "Richten Sie den Sperrbildschirmdienst ein, um den Sperrbildschirm und Administratorabfragen aus der Ferne zu bedienen."
+                },
+                "auto-sign-in": {
+                    "title": "Automatische Anmeldung",
+                    "ok": "Der Computer meldet sich nach einem Neustart automatisch an, auch nach Updates.",
+                    "risk": "Nach einem Neustart kann der Computer auf eine PIN oder ein Kennwort warten, auch nach Updates."
+                },
+                "hello-only": {
+                    "title": "Nur Windows Hello",
+                    "ok": "Windows erlaubt die für die automatische Anmeldung nötige Anmeldung mit Kennwort.",
+                    "risk": "Die Beschränkung auf Windows Hello kann die automatische Anmeldung blockieren."
+                },
+                "before-sign-in": {
+                    "title": "Agent startet vor der Anmeldung",
+                    "ok": "Der Agent startet mit dem Computer.",
+                    "risk": "Nach einem Neustart wartet der Agent auf eine Anmeldung."
+                }
+            }
+        },
         "deviceRemote": {
             "offline": "{name} ist offline.",
             "olderAgent": "Aktualisiere den Agenten auf {name}, um seinen Bildschirm und seine Terminals zu erreichen.",

@@ -1,6 +1,6 @@
 import { type PowerIo, restore, stayOn } from "./apply.js";
 import type { IndexPair, PlanReading, PowerSettingKey, WindowsPowerReading } from "./windows-reading.js";
-import type { PowerSnapshot } from "./writes.js";
+import { planStayOn, type PowerSnapshot } from "./writes.js";
 
 /* STAY-ON AND RESTORE AS THEY RUN, against a computer held in memory: the snapshot is saved before the first write and
    never loses an original, the active plan is reloaded, and restore drops the snapshot only once everything is back. */
@@ -136,4 +136,18 @@ test("a run whose every write failed neither reloads the plan nor stamps a chang
     const outcome = await stayOn(pc.io, () => undefined);
     expect(outcome.failed.map((failed) => failed.why)).toEqual(["Command failed: powercfg.exe (exit 1)"]);
     expect(pc.calls).toEqual(["save 1"]);
+});
+
+test("the reachability sleep fix saves only selected AC values and power restore can put them back", async () => {
+    const pc = computer({
+        [TURBO]: { standbyIdle: { ac: 99, dc: 9 }, lidAction: { ac: 1, dc: 1 }, standbyConnectivity: { ac: 0, dc: 0 } },
+        [SILENT]: { hibernateIdle: { ac: 0x7f_ff_ff_ff, dc: 20 } },
+    });
+    await stayOn(pc.io, () => undefined, (reading) => planStayOn(reading, ["standbyIdle", "hibernateIdle"], true));
+    expect(pc.snapshot()?.entries.map(({ setting }) => setting)).toEqual(["standbyIdle", "hibernateIdle"]);
+    expect(pc.values[TURBO]).toEqual({ standbyIdle: { ac: 0, dc: 9 }, lidAction: { ac: 1, dc: 1 }, standbyConnectivity: { ac: 0, dc: 0 } });
+    expect(pc.values[SILENT]?.hibernateIdle).toEqual({ ac: 0, dc: 20 });
+    await restore(pc.io, () => undefined);
+    expect(pc.values[TURBO]?.standbyIdle).toEqual({ ac: 99, dc: 9 });
+    expect(pc.values[SILENT]?.hibernateIdle).toEqual({ ac: 0x7f_ff_ff_ff, dc: 20 });
 });

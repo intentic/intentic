@@ -22,7 +22,7 @@ export interface PowerWrite {
 }
 
 // What stay-on sets one setting of one plan to, or undefined where it is left as it is.
-const stayOnValue = (reading: WindowsPowerReading, plan: PlanReading, key: PowerSettingKey): number | undefined => {
+const stayOnValue = (reading: WindowsPowerReading, plan: PlanReading, key: PowerSettingKey, includeIndefinite: boolean): number | undefined => {
     const pair = plan.settings[key];
     if (pair === null) {
         return undefined;
@@ -30,7 +30,7 @@ const stayOnValue = (reading: WindowsPowerReading, plan: PlanReading, key: Power
     switch (key) {
         case "standbyIdle":
         case "hibernateIdle":
-            return idleSeconds(pair.ac) > 0 ? 0 : undefined;
+            return (includeIndefinite ? pair.ac : idleSeconds(pair.ac)) > 0 ? 0 : undefined;
         case "lidAction":
             return reading.lid !== false && pair.ac !== 0 ? 0 : undefined;
         case "standbyConnectivity":
@@ -39,10 +39,14 @@ const stayOnValue = (reading: WindowsPowerReading, plan: PlanReading, key: Power
 };
 
 /** Every value stay-on writes, plan by plan in the reading's order. Pure. */
-export const planStayOn = (reading: WindowsPowerReading): PowerWrite[] =>
+export const planStayOn = (
+    reading: WindowsPowerReading,
+    settings: readonly PowerSettingKey[] = POWER_SETTING_KEYS,
+    includeIndefinite = false,
+): PowerWrite[] =>
     reading.plans.flatMap((plan) =>
-        POWER_SETTING_KEYS.flatMap((setting) => {
-            const to = stayOnValue(reading, plan, setting);
+        settings.flatMap((setting) => {
+            const to = stayOnValue(reading, plan, setting, includeIndefinite);
             const from = plan.settings[setting]?.ac;
             return to === undefined || from === undefined || from === to ? [] : [{ plan: plan.guid, planName: plan.name, setting, from, to }];
         }),

@@ -3,6 +3,7 @@ import { isBehind } from "@intentic/sandbox-contract/state/versions";
 import { timeAgo } from "@intentic/ui/format";
 import { t } from "@intentic/ui/i18n";
 import { type OsMark, osMarkOf } from "@intentic/ui/device-machine";
+import { reachAttentionRows } from "./hostReach";
 
 // What a Devices row says about the machine itself, as distinct from what it's doing for this sandbox
 // (folders, ports, containers). Every fact comes from the daemon's own row (DeviceSchema), the capability
@@ -164,6 +165,10 @@ export const machineWarnings = (device: Device, readAt: number): readonly string
     // A dead loop leaves every fact beneath it reading as it did the moment before; said once, here.
     if (device.report !== undefined && (!device.report.agent.running || agentHalted(device))) {
         warnings.push(t(`sandbox.deviceFacts.agentStopped`));
+    }
+    const [reach] = reachAttentionRows(device);
+    if (reach !== undefined) {
+        warnings.push(reach.text || reach.title);
     }
     return warnings;
 };

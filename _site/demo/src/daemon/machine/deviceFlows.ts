@@ -1,6 +1,8 @@
 import type { DeviceFlowLine } from "@intentic/sandbox-contract/schemas/devices";
+import { REACH_CHECK } from "@intentic/sandbox-contract/schemas/host-reach";
 import { Frames } from "@intentic/contract-serve";
 import { forgetDemoLinks, removeDemoSandbox, setDemoSandboxRunning } from "../../fixture/devices";
+import { finishDemoReachCheck } from "../../deviceReach";
 import { connectLines, redeem, STEPS_TO_CHECK_IN } from "../../world/machines";
 import { addDemoRunner, forgetRunner } from "./peers";
 
@@ -15,7 +17,20 @@ const AGENT_STEP_MS = 450;
 const DEAD_LINKS = [`b055ea494d4d`, `d1143f54bc31`, `04d00cfa2fc0`, `52c0a0524bcb`, `db30f83623ad`].map(
     (id) => `https://sandbox-${id}.sbx.intentic.dev`,
 );
-const agentSaid = (id: string, op: string): { lines: string[]; result: string; after?: () => void } => {
+interface AgentAnswer {
+    readonly lines: readonly string[];
+    readonly result: string;
+    readonly after?: () => void;
+}
+
+const agentSaid = (id: string, op: string): AgentAnswer => {
+    if (op === `before-sign-in` && id === `ada-pc`) {
+        return {
+            lines: [`Setting the agent to start before sign-in.`],
+            result: `The agent now starts before sign-in.`,
+            after: () => finishDemoReachCheck(REACH_CHECK.beforeSignIn),
+        };
+    }
     if (op === `restart`) {
         return { lines: [`Stopping the agent loop on ${id}.`], result: `The agent loop was restarted on this device.` };
     }
@@ -38,7 +53,7 @@ const agentSaid = (id: string, op: string): { lines: string[]; result: string; a
 };
 
 // Lines, then the one terminal frame, paced like a machine that is doing the work.
-const paced = (said: { lines: string[]; result: string; after?: () => void }): Frames<DeviceFlowLine> =>
+const paced = (said: AgentAnswer): Frames<DeviceFlowLine> =>
     new Frames((sink) => {
         let step = 0;
         const timer = setInterval(() => {

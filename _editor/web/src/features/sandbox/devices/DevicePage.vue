@@ -377,7 +377,7 @@ const logoOf = (group: DeviceSandboxGroup): string | null | undefined =>
                 </template>
             </Row>
         </RowGroup>
-        <DeviceRemote :machine="machine" />
+        <DeviceRemote :machine="machine" :ops="ops" :refetch="refetch" />
         <DeviceSenses :machine="machine" />
         <!-- One row per sandbox, the page's only disclosure: a row is a summary, its folder, ports, image and share the evidence. Either
              answer draws rows (a card granting sandbox management alone lists containers, no folders). A section: each sandbox is a card. -->

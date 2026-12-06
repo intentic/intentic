@@ -26,6 +26,7 @@ use super::platform::{Opened, Platform};
 
 /// How long a monitor list answers `/info` and the status line before DXGI is asked again.
 const MONITORS_FRESH: Duration = Duration::from_secs(1);
+const NO_DISPLAY: &str = "Windows has no active display. A virtual display lets remoted show the desktop with the lid closed.";
 
 pub struct Windows {
     monitors: Mutex<Option<(Instant, Vec<Monitor>)>>,
@@ -141,6 +142,7 @@ impl Platform for Windows {
     }
 
     fn describe(&self) -> serde_json::Value {
+        let no_display = self.monitors().is_empty();
         let screens: serde_json::Map<String, serde_json::Value> = self
             .statuses
             .lock()
@@ -148,7 +150,7 @@ impl Platform for Windows {
             .iter()
             .map(|(id, cell)| (id.clone(), serde_json::json!(*cell.lock())))
             .collect();
-        serde_json::json!({
+        let mut description = serde_json::json!({
             "mode": "dxgi",
             "session": cast_win::session::State::now(),
             "secureDesktop": self.secure_desktop(),
@@ -161,7 +163,11 @@ impl Platform for Windows {
                 .map(|(id, label)| serde_json::json!({ "monitor": id, "encoder": label }))
                 .collect::<Vec<_>>(),
             "audio": audio_format().is_some(),
-        })
+        });
+        if no_display {
+            description["reason"] = serde_json::json!(NO_DISPLAY);
+        }
+        description
     }
 
     fn audio_format(&self, _monitor: &str) -> Option<MediaAudio> {

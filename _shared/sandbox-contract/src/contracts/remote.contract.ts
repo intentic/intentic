@@ -1,5 +1,6 @@
 import { procedure } from "../protocol/route-meta.js";
 import { OkSchema } from "../schemas/shared.js";
+import { ReachFixRequestSchema, ReachFixResultSchema } from "../schemas/host-reach.js";
 import {
     RemoteDeviceInputSchema,
     RemoteOpenScreenInputSchema,
@@ -101,4 +102,15 @@ export const remoteContract = {
         })
         .input(RemoteServiceChangeInputSchema)
         .output(RemoteServiceSchema),
+    fixReach: remoteRoute
+        .meta({ extension: false })
+        .route({
+            method: "POST",
+            path: "/system/devices/{device}/reach/fix",
+            summary: "Change settings that can cut off remote access to a device",
+            description:
+                "Full access only. Applies the selected reachability fixes and reports each outcome. Windows may ask for administrator approval at the computer.",
+        })
+        .input(ReachFixRequestSchema)
+        .output(ReachFixResultSchema),
 };

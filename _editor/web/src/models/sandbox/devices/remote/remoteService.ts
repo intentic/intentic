@@ -38,6 +38,8 @@ export const serviceSide = (environments: readonly DeviceRow[]): DeviceRow | und
 export const serviceWanted = (row: DeviceRow): boolean =>
     row.device.online === true && (row.device.facts === undefined || deviceSupports(row.device.facts, DEVICE_FEATURE_REMOTE_SERVICE));
 
+export const serviceOperationKey = (row: DeviceRow): string => `devices/${row.device.hostId ?? row.device.key}/remote-service`;
+
 const said = (state: string): ServiceView => ({ state, muted: true });
 
 const ofAnswer = (service: RemoteServiceState, editable: boolean): ServiceView => {

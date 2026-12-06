@@ -302,7 +302,11 @@ flowchart LR
   the Remote access section also says whether its lock screen and administrator prompts can be reached
   (`remoteService.ts`): set up, set up at an older version, or not, with the one change a maintainer can make, which
   waits on the administrator's yes at that computer and is kept in the operations ledger, so leaving the page does not
-  lose it.
+  lose it. (2026-12-06) Below it, the computer's readiness for remote access (`DeviceReach.vue`, `hostReach.ts`) lists
+  every setting that would put it to sleep, lock it behind a sign-in nobody away can give, or leave it with no screen,
+  worst first, each with its fix: `remote.fixReach`, the lock-screen service's own row, an agent op, or a command to
+  copy; Fix all asks for the Windows password first when automatic sign-in is among them. The Devices list raises the
+  worst one as a concern that scrolls to the section.
 - **Unsent words are the sandbox's.** What a composer holds (words, finished files, the model picked) is the
   conversation's draft, kept by the sandbox per person (`agents.drafts`), so every window and device opens the same
   composer and the board shows a draft card for words typed on another device. This browser keeps one optimistic copy

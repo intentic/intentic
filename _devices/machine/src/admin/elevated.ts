@@ -66,7 +66,7 @@ export const elevatedScriptCommand = (script: string, platform: NodeJS.Platform 
                   "-WindowStyle",
                   "Hidden",
                   "-Command",
-                  `$p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand',${psQuoted(Buffer.from(script, "utf16le").toString("base64"))} -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode`,
+                  `try { $p = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand',${psQuoted(Buffer.from(script, "utf16le").toString("base64"))} -Verb RunAs -WindowStyle Hidden -Wait -PassThru -ErrorAction Stop; exit $p.ExitCode } catch { for ($e = $_.Exception; $null -ne $e; $e = $e.InnerException) { if ($e -is [ComponentModel.Win32Exception] -and $e.NativeErrorCode -eq 1223) { exit 1223 } }; throw }`,
               ],
           }
         : { command: "pkexec", args: ["sh", "-c", script] };
@@ -76,7 +76,7 @@ export const elevatedScriptCommand = (script: string, platform: NodeJS.Platform 
  * (dialog dismissed) and 127 (not authorized). Pure.
  */
 export const approvalRefused = (exitCode: number | null, said: string, platform: NodeJS.Platform = process.platform): boolean =>
-    platform === "win32" ? /canceled by the user/iu.test(said) : exitCode === 126 || exitCode === 127;
+    platform === "win32" ? exitCode === 1223 || /canceled by the user/iu.test(said) : exitCode === 126 || exitCode === 127;
 
 /** How an elevated run ended: done, never shown (the prompt's own program would not start), declined, or failed. */
 export type ElevatedOutcome =
@@ -87,13 +87,25 @@ export type ElevatedOutcome =
 
 type Runner = (command: string, args: readonly string[], options: { readonly timeoutMs: number }) => Promise<ProcessResult>;
 
+let windowsPromptPending = false;
+
 /** `elevated` run, waiting up to ELEVATED_TIMEOUT_MS for the person to answer the prompt, and its ending read. */
 export const runAsAdministrator = async (
     elevated: ElevatedCommand,
     run: Runner = runBounded,
     platform: NodeJS.Platform = process.platform,
 ): Promise<ElevatedOutcome> => {
-    const result = await run(elevated.command, elevated.args, { timeoutMs: ELEVATED_TIMEOUT_MS });
+    if (platform === "win32" && windowsPromptPending) {
+        return { kind: "unstarted", why: "Windows is already asking for administrator approval on this computer." };
+    }
+    if (platform === "win32") {
+        windowsPromptPending = true;
+    }
+    const result = await run(elevated.command, elevated.args, { timeoutMs: ELEVATED_TIMEOUT_MS }).finally(() => {
+        if (platform === "win32") {
+            windowsPromptPending = false;
+        }
+    });
     if (result.spawnError !== undefined) {
         return { kind: "unstarted", why: `${elevated.command} could not be started: ${errorMessage(result.spawnError)}` };
     }

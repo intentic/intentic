@@ -3,7 +3,7 @@ import { isProcessAlive, spawnDetached } from "@intentic/local-agent";
 import type { DeviceAgentFlow, DeviceAgentOp } from "@intentic/sandbox-contract/schemas/devices";
 import { agentLogPath } from "../../config.js";
 import { installedBuild } from "../../installed.js";
-import { forgetPowerReading } from "../../power/host-power.js";
+import { forgetHostSettings } from "../../reach/host-reach.js";
 import { fitReason } from "../../environments/wsl-memory-fit.js";
 import { rereadWslMemory, wslMemoryFacts } from "../../environments/wsl-memory-watch.js";
 import { machineLauncher } from "../../resident/supervision.js";
@@ -266,7 +266,7 @@ export const runAgentOp = async (op: DeviceAgentOp, onLine: (line: string) => vo
     } finally {
         // The facts this agent answers read the settings again, rather than keep the reading from before the change.
         if (REREADS_POWER.has(op)) {
-            forgetPowerReading();
+            forgetHostSettings();
         }
         if (op === "wsl-memory") {
             await rereadWslMemory();

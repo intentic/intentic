@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { execBounded } from "@intentic/base/process";
 import { agentHome } from "@intentic/local-agent";
 import { z } from "zod";
+import { CONSOLE_LOCK, VIDEO_IDLE, WINDOWS_REACH_READ, WindowsReachAnswerSchema, type WindowsReachAnswer } from "../reach/windows-reach-reading.js";
 
 /* WHAT WINDOWS' POWER PLANS SAY ABOUT WORK LEFT RUNNING (2026-11-22). rog's plan slept it five hours after the last
    keypress and both sandboxes on it froze through the night's booked sends (windows-findings.ts says what each value means).
@@ -54,6 +55,16 @@ export interface PlanReading {
     readonly settings: Readonly<Record<PowerSettingKey, IndexPair | null>>;
 }
 
+export interface WindowsReachPlanReading extends ListedPlan {
+    readonly consoleLock: IndexPair | null;
+    readonly videoIdle: IndexPair | null;
+}
+
+export interface WindowsReachReading {
+    readonly settings: WindowsReachAnswer;
+    readonly plans: readonly WindowsReachPlanReading[];
+}
+
 export interface WindowsPowerReading {
     readonly at: number;
     readonly plans: readonly PlanReading[];
@@ -69,6 +80,7 @@ export interface WindowsPowerReading {
     // Whether an update is installed and waiting for a restart (Windows Update's RebootRequired key).
     readonly restartPending?: boolean | undefined;
     readonly utcOffsetMinutes: number;
+    readonly reach?: WindowsReachReading | undefined;
 }
 
 // An idle timeout as seconds that act, 0 where it never does: 0 itself, and anything from 0x7FFFFFFF up. Pure.
@@ -96,11 +108,11 @@ export const powerAssemblyPath = (dir: string = join(agentHome("machine").dir, "
 // The script: powercfg for the plans and every setting of each, the native capabilities and names, the active hours
 // from the registry, the local offset from UTC. Its lines are joined with newlines (the C# is a here-string). `assembly`
 // is the DLL the C# is compiled into once and loaded from after (powerAssemblyPath).
-export const windowsPowerScript = (assembly: string): string =>
+export const windowsPowerScript = (assembly: string, includeReach = false): string =>
     [
         "$ErrorActionPreference = 'Stop'",
         "$ProgressPreference = 'SilentlyContinue'",
-        `$settings = @(${POWER_SETTING_KEYS.map((key) => `@{ sub = '${POWER_SETTINGS[key].sub}'; setting = '${POWER_SETTINGS[key].setting}' }`).join(", ")})`,
+        `$settings = @(${[...POWER_SETTING_KEYS.map((key) => POWER_SETTINGS[key]), ...(includeReach ? [CONSOLE_LOCK, VIDEO_IDLE] : [])].map(({ sub, setting }) => `@{ sub = '${sub}'; setting = '${setting}' }`).join(", ")})`,
         "$list = (powercfg.exe /list) -join \"`n\"",
         `$plans = @([regex]::Matches($list, '${GUID.source}', 'IgnoreCase') | ForEach-Object { $_.Value.ToLowerInvariant() } | Select-Object -Unique)`,
         "$queries = @(foreach ($plan in $plans) { foreach ($s in $settings) { $text = (powercfg.exe /qh $plan $s.sub $s.setting) -join \"`n\"; [pscustomobject]@{ plan = $plan; setting = $s.setting; code = $LASTEXITCODE; text = $text } } })",
@@ -128,7 +140,8 @@ export const windowsPowerScript = (assembly: string): string =>
         "try { $ux = Get-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\WindowsUpdate\\UX\\Settings'; $hoursStart = $ux.ActiveHoursStart; $hoursEnd = $ux.ActiveHoursEnd; $pauseUntil = $ux.PauseUpdatesExpiryTime } catch { $hoursStart = $null; $hoursEnd = $null }",
         "$restartPending = Test-Path -LiteralPath 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\WindowsUpdate\\Auto Update\\RebootRequired'",
         "$offset = [int][TimeZoneInfo]::Local.GetUtcOffset([DateTime]::Now).TotalMinutes",
-        "$json = [pscustomobject]@{ list = $list; queries = $queries; names = $names; capabilities = $capabilities; nativeError = $nativeError; battery = $battery; activeHoursStart = $hoursStart; activeHoursEnd = $hoursEnd; pauseUntil = $pauseUntil; restartPending = $restartPending; utcOffsetMinutes = $offset } | ConvertTo-Json -Compress -Depth 4",
+        includeReach ? WINDOWS_REACH_READ : "$reach = $null",
+        "$json = [pscustomobject]@{ list = $list; queries = $queries; names = $names; capabilities = $capabilities; nativeError = $nativeError; battery = $battery; activeHoursStart = $hoursStart; activeHoursEnd = $hoursEnd; pauseUntil = $pauseUntil; restartPending = $restartPending; utcOffsetMinutes = $offset; reach = $reach } | ConvertTo-Json -Compress -Depth 4",
         "[regex]::Replace($json, '[^\\x00-\\x7e]', { param($m) '\\u{0:x4}' -f [int][char]$m.Value })",
     ].join("\n");
 
@@ -156,6 +169,7 @@ export const WindowsAnswerSchema = z.object({
     pauseUntil: z.string().nullable().catch(null),
     restartPending: z.boolean().nullable().catch(null),
     utcOffsetMinutes: z.number().int(),
+    reach: WindowsReachAnswerSchema.nullable().catch(null).optional(),
 });
 export type WindowsAnswer = z.infer<typeof WindowsAnswerSchema>;
 
@@ -231,6 +245,16 @@ export const windowsReadingFrom = (answer: WindowsAnswer, at: number): WindowsPo
     });
     const hours = answer.activeHoursStart !== null && answer.activeHoursEnd !== null ? { start: answer.activeHoursStart, end: answer.activeHoursEnd } : undefined;
     const pausedUntil = answer.pauseUntil === null ? Number.NaN : Date.parse(answer.pauseUntil);
+    const reach = answer.reach == null ? undefined : {
+        settings: answer.reach,
+        plans: plans.map(({ guid, name, active }) => {
+            const pair = (setting: string): IndexPair | null => {
+                const query = answer.queries.find((entry) => entry.plan.toLowerCase() === guid && entry.setting.toLowerCase() === setting);
+                return query === undefined ? null : indexPairFrom(query, setting);
+            };
+            return { guid, name, active, consoleLock: pair(CONSOLE_LOCK.setting), videoIdle: pair(VIDEO_IDLE.setting) };
+        }),
+    };
     return {
         at,
         plans,
@@ -241,6 +265,7 @@ export const windowsReadingFrom = (answer: WindowsAnswer, at: number): WindowsPo
         pausedUntil: Number.isFinite(pausedUntil) ? pausedUntil : undefined,
         restartPending: answer.restartPending ?? undefined,
         utcOffsetMinutes: answer.utcOffsetMinutes,
+        ...(reach === undefined ? {} : { reach }),
     };
 };
 
@@ -253,11 +278,11 @@ export const encodedCommand = (script: string): string => Buffer.from(script, "u
 const READ_TIMEOUT_MS = 30_000;
 
 // Reads it, on Windows' own side only. Throws when PowerShell fails or answers something that is not the shape above.
-export const readWindowsPower = async (now: () => number = Date.now): Promise<WindowsPowerReading> => {
+export const readWindowsPower = async (now: () => number = Date.now, includeReach = false): Promise<WindowsPowerReading> => {
     const assembly = powerAssemblyPath();
     // allow(silent-catch): a folder that cannot be made leaves the compile to fail inside the script, which then compiles in memory
     await mkdir(dirname(assembly), { recursive: true }).catch(() => undefined);
-    const { stdout } = await execBounded("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand(windowsPowerScript(assembly))], {
+    const { stdout } = await execBounded("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand(windowsPowerScript(assembly, includeReach))], {
         timeoutMs: READ_TIMEOUT_MS,
         maxOutput: 256 * 1024,
     });

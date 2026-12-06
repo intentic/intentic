@@ -66,6 +66,7 @@ describe("how the prompt ended", () => {
         const no = "Start-Process : This command cannot be run due to the error: The operation was canceled by the user.";
         const said = async () => ended({ exitCode: 1, stderr: { text: no, dropped: 0 } });
         expect(await runAsAdministrator(elevated, said, "win32")).toEqual({ kind: "declined" });
+        expect(await runAsAdministrator(elevated, async () => ended({ exitCode: 1223 }), "win32")).toEqual({ kind: "declined" });
         // pkexec says a no by its exit code alone.
         expect(await runAsAdministrator(elevated, said, "linux")).toEqual({ kind: "failed", exitCode: 1, said: no, timedOut: false });
         expect(await runAsAdministrator(elevated, async () => ended({ exitCode: 126 }), "linux")).toEqual({ kind: "declined" });

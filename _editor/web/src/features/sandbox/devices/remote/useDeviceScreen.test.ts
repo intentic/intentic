@@ -122,6 +122,27 @@ it("opens another monitor afresh when one is picked", async () => {
     stop();
 });
 
+it("follows the active monitor through a lid close and open, including a gap without displays", async () => {
+    const { api, asked } = fakeApi();
+    const monitor = ref<string | undefined>(`panel`);
+    const reason = ref<string | undefined>();
+    const { picture, stop } = mount(api, monitor, () => reason.value);
+    await settle();
+    monitor.value = undefined;
+    reason.value = `Windows has no active display.`;
+    await settle();
+    expect(asked).toEqual([`open panel`]);
+
+    monitor.value = `virtual`;
+    reason.value = undefined;
+    await settle();
+    monitor.value = `panel`;
+    await settle();
+    expect(asked).toEqual([`open panel`, `open virtual`, `open panel`]);
+    expect(picture.offers.at(-1)?.path).toBe(`/system/device-media/rog/screen-panel`);
+    stop();
+});
+
 it("says the sandbox's refusal in its own words, and is read-only where the grant says so", async () => {
     const refused = mount(fakeApi({ openScreen: () => Promise.reject(new SandboxHttpError(409, `rog is asleep.`)) }).api);
     await settle();

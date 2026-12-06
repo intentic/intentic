@@ -3,6 +3,7 @@ import type { CapabilitySummary } from "@intentic/sandbox-contract/schemas/capab
 import type { EgressOwnerKeysRead } from "@intentic/sandbox-contract/schemas/egress";
 import { demoQuiet, deskEdition } from "../mode";
 import { DEMO_DAEMON_ORIGIN } from "../transport";
+import { demoDeviceReach } from "../deviceReach";
 
 // One of the owner's own computers, as the daemon's device registry reports it. The Devices tab used to answer
 // "the demo fixture doesn't serve GET /system/devices", so every control under a paired folder — pause, unpair,
@@ -296,7 +297,8 @@ const allDevices = (now: number): Device[] => [
             wslDistros: [`archlinux`],
             engine: ENGINE,
             links: demoLinks(now),
-            features: [`egress`, `remote`],
+            features: [`egress`, `remote`, `remote-service`, `reach`],
+            reach: demoDeviceReach(),
         },
         sandboxes: sandboxes(),
         report: {

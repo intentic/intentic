@@ -18,7 +18,7 @@ import { readWindowsPower, type WindowsPowerReading } from "./windows-reading.js
    distro saying it too would have one PC reported twice. */
 
 export type PowerHere =
-    | { readonly kind: "windows"; readonly reading: WindowsPowerReading; readonly power: HostPower }
+    | { readonly kind: "windows"; readonly reading: WindowsPowerReading; readonly restart?: RestartReading; readonly power: HostPower }
     | { readonly kind: "linux"; readonly reading: LinuxPowerReading; readonly power: HostPower }
     | { readonly kind: "macos"; readonly reading: MacPowerReading; readonly power: HostPower }
     // A WSL distro: the settings are the Windows side's.
@@ -38,11 +38,11 @@ const readRestart = (): RestartReading => {
     return { beforeSignIn: state, ownEngine: readActiveEngine() !== undefined };
 };
 
-export const readPowerHere = async (): Promise<PowerHere> => {
+export const readPowerHere = async (includeReach = false): Promise<PowerHere> => {
     const side = await thisSide();
     if (side === "windows") {
-        const reading = await readWindowsPower();
-        return { kind: "windows", reading, power: windowsFindings(reading, readRestart()) };
+        const [reading, restart] = await Promise.all([readWindowsPower(Date.now, includeReach), Promise.resolve().then(readRestart)]);
+        return { kind: "windows", reading, restart, power: windowsFindings(reading, restart) };
     }
     if (side === "wsl") {
         return { kind: "wsl" };
@@ -56,12 +56,6 @@ export const readPowerHere = async (): Promise<PowerHere> => {
         return { kind: "macos", reading, power: macFindings(reading) };
     }
     return { kind: "other", platform: process.platform };
-};
-
-// The reading, only where this environment owns the settings.
-const readPowerFacts = async (): Promise<HostPower | undefined> => {
-    const here = await readPowerHere();
-    return "power" in here ? here.power : undefined;
 };
 
 /* The facts are asked at every hello and every two minutes, and the settings change when a person changes them: a
@@ -81,15 +75,16 @@ const readPowerFacts = async (): Promise<HostPower | undefined> => {
 export const POWER_REFRESH_MS = 30 * 60_000;
 const POWER_FIRST_WAIT_MS = 3_000;
 
-export interface PowerWatch {
+export interface PowerWatch<T = HostPower> {
     // The reading, never throwing; undefined where there is none (yet), or this environment does not own the settings.
-    readonly current: (log: (message: string) => void) => Promise<HostPower | undefined>;
+    readonly current: (log: (message: string) => void, waitForRead?: boolean) => Promise<T | undefined>;
     // Forgets it, so the next `current` reads afresh and waits for it: after this agent changed the settings.
     readonly forget: () => void;
 }
 
-interface PowerWatchDeps {
-    readonly read: () => Promise<HostPower | undefined>;
+interface PowerWatchDeps<T> {
+    readonly read: (log: (message: string) => void) => Promise<T | undefined>;
+    readonly settingsName?: string;
     // The time stay-on or restore last changed the settings (the stamp's mtime), undefined where neither has.
     readonly changedAt?: () => Promise<number | undefined>;
     readonly now?: () => number;
@@ -110,14 +105,15 @@ const waitAtMost = async (work: Promise<void>, ms: number): Promise<void> => {
     }
 };
 
-export const createPowerWatch = ({
+export const createPowerWatch = <T>({
     read,
+    settingsName = "power settings",
     changedAt = () => Promise.resolve(undefined),
     now = Date.now,
     refreshMs = POWER_REFRESH_MS,
     firstWaitMs = POWER_FIRST_WAIT_MS,
-}: PowerWatchDeps): PowerWatch => {
-    let power: HostPower | undefined;
+}: PowerWatchDeps<T>): PowerWatch<T> => {
+    let power: T | undefined;
     // The stamp as it stood when the kept reading began: a different one means the settings changed under it.
     let powerStamp: number | undefined;
     let readAt = Number.NEGATIVE_INFINITY;
@@ -128,7 +124,7 @@ export const createPowerWatch = ({
     const refresh = (log: (message: string) => void, stamp: number | undefined): Promise<void> => {
         const started = generation;
         readAt = now();
-        const work = read()
+        const work = read(log)
             .then((answer) => {
                 if (started === generation) {
                     power = answer;
@@ -138,7 +134,7 @@ export const createPowerWatch = ({
             })
             .catch((error: Error) => {
                 if (!failing) {
-                    log(`reading this computer's power settings failed (the last reading stands): ${errorMessage(error).split("\n")[0] ?? ""}`);
+                    log(`reading this computer's ${settingsName} failed (the last reading stands): ${errorMessage(error).split("\n")[0] ?? ""}`);
                 }
                 failing = true;
             })
@@ -157,15 +153,15 @@ export const createPowerWatch = ({
         underway = undefined;
     };
     return {
-        current: async (log) => {
+        current: async (log, waitForRead = false) => {
             // allow(silent-catch): no stamp means no change was made since the agent started, which is what undefined says
             const stamp = await changedAt().catch(() => undefined);
             if (power !== undefined && stamp !== powerStamp) {
                 forget();
             }
             const running = underway ?? (now() - readAt >= refreshMs ? refresh(log, stamp) : undefined);
-            if (power === undefined && running !== undefined) {
-                await waitAtMost(running, firstWaitMs);
+            if (running !== undefined && (power === undefined || waitForRead)) {
+                await (waitForRead ? running : waitAtMost(running, firstWaitMs));
             }
             return power;
         },
@@ -173,17 +169,7 @@ export const createPowerWatch = ({
     };
 };
 
-const stampTime = async (): Promise<number | undefined> => await stat(powerChangedPath).then(
+export const powerStampTime = async (): Promise<number | undefined> => await stat(powerChangedPath).then(
     (stats) => stats.mtimeMs,
     () => undefined,
 );
-
-let watch: PowerWatch | undefined;
-
-/** The device facts' `power`: this environment's reading, kept half an hour; undefined where it does not own them. */
-export const powerFacts = async (log: (message: string) => void): Promise<HostPower | undefined> => await (watch ??= createPowerWatch({ read: readPowerFacts, changedAt: stampTime })).current(log);
-
-/** After this agent changed the settings (the `power-stay-on` op): the next facts read them again. */
-export const forgetPowerReading = (): void => {
-    watch?.forget();
-};

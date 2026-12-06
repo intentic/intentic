@@ -62,7 +62,9 @@ const canvasEl = ref<HTMLCanvasElement | null>(null);
 // its place under it, since every point the person sends is measured against it.
 const videoEl = ref<HTMLVideoElement | null>(null);
 
-const screen = useDeviceScreen(() => device, monitor, {
+const shown = computed(() => monitors.find((each) => each.id === monitor.value) ?? monitors.find((each) => each.primary) ?? monitors[0]);
+const activeMonitor = computed(() => shown.value?.id ?? monitor.value);
+const screen = useDeviceScreen(() => device, activeMonitor, {
     api: useRemoteApi(),
     shown: () => visible,
     noScreen: () => (monitors.length === 0 ? screenReason : undefined),
@@ -110,7 +112,6 @@ watch(scaled, (on) => {
     }
 });
 
-const shown = computed(() => monitors.find((each) => each.id === monitor.value) ?? monitors.find((each) => each.primary) ?? monitors[0]);
 const pictureSize = computed(() => picture.painted.value ?? (picture.hello.value === undefined ? undefined : { width: picture.hello.value.width, height: picture.hello.value.height }));
 const box = computed(() => (pictureSize.value === undefined ? undefined : placePicture(scale.value, pictureSize.value, stage.value, ratio.value)));
 // The whole box a 1:1 picture scrolls over; the stage's own box otherwise.

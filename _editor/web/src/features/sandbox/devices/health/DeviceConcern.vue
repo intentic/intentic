@@ -25,6 +25,13 @@ const { concern } = defineProps<{
 // `agent` carries the op rather than running it here: this component holds no client, and the row above it already owns
 // the machine every verb would be sent to.
 const emit = defineEmits<{ connect: []; agent: [op: DeviceAgentOp] }>();
+const jump = (): void => {
+    if (concern.jump !== undefined) {
+        const section = document.getElementById(concern.jump.id);
+        section?.focus({ preventScroll: true });
+        section?.scrollIntoView({ block: `start` });
+    }
+};
 
 // The two that signal keep <Notice>'s own tint (the strong one, tone.ts), so they are recognisable as the same rank
 // of thing; `info` is a machine state rather than a fault and takes the page's own surface, which is what stops a
@@ -57,9 +64,19 @@ const GLYPH: Record<DeviceConcern[`tone`], string> = { info: `text-muted`, warni
                 {{ t(`sandbox.deviceConcern.onDevice`) }}
             </template>
         </p>
+        <Button
+            v-if="concern.jump"
+            as="a"
+            :href="`#${concern.jump.id}`"
+            size="small"
+            tier="quiet"
+            :label="concern.jump.label"
+            class="ml-auto shrink-0"
+            @click.prevent="jump"
+        />
         <!-- A link wearing the button's clothes, since this fix has an address: hoverable and Ctrl/⌘-clickable. -->
         <Button
-            v-if="concern.fix?.kind === `card` && route !== undefined"
+            v-else-if="concern.fix?.kind === `card` && route !== undefined"
             :as="RouterLink"
             :to="route"
             size="small"

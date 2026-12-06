@@ -22,6 +22,8 @@ import { dialLoopback } from "./tools/programs/device-tunnel.js";
 import { hostFacts } from "./tools/describe.js";
 import { hostMemoryReading } from "../environments/host-memory-reading.js";
 import { windowsCrashEvents } from "../environments/windows-crash-events.js";
+import { reachFix, reachPlan } from "../reach/fix.js";
+import { forgetHostSettings } from "../reach/host-reach.js";
 import { DeliveryRefused, deliverProject } from "../sync/project/project-delivery.js";
 import {
     keyringCapture,
@@ -316,9 +318,25 @@ const remoteProcedures = (os: DeviceImplementer, runtime: HostRuntime) => ({
         return { ok: true as const };
     }),
     remoteService: os.remoteService.handler(
-        async ({ input }) => await machineRemotedService().run(input.action, { sandboxUrl: runtime.sandboxUrl, log: runtime.log }),
+        async ({ input }) => {
+            try {
+                return await machineRemotedService().run(input.action, { sandboxUrl: runtime.sandboxUrl, log: runtime.log });
+            } finally {
+                if (input.action !== "status") {
+                    forgetHostSettings();
+                }
+            }
+        },
     ),
 });
+
+const reachProcedures = (os: DeviceImplementer, runtime: HostRuntime) => {
+    const link = { sandboxUrl: runtime.sandboxUrl, log: runtime.log };
+    return {
+        reachPlan: os.reachPlan.handler(async ({ input }) => await reachPlan(input, link)),
+        reachFix: os.reachFix.handler(async ({ input }) => await reachFix(input, link)),
+    };
+};
 
 // The heartbeat's answer as this agent builds it (the contract's DevicePingSchema).
 interface HeartbeatAnswer {
@@ -421,5 +439,6 @@ export const createHostRouter = (runtime: HostRuntime) => {
         copyFile: os.copyFile.handler(async ({ input }) => await copyOverLink(runtime, input)),
         // People's remote desktop and terminals (remoteProcedures above).
         ...remoteProcedures(os, runtime),
+        ...reachProcedures(os, runtime),
     });
 };

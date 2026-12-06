@@ -10,6 +10,7 @@ import { ProjectDeliveryResultSchema, ProjectDeliverySchema } from "../schemas/p
 import { DialLoopbackSchema, StageArtifactResultSchema, StageArtifactSchema } from "../schemas/device-artifacts.js";
 import { CopyFileResultSchema, CopyFileSchema } from "../schemas/device-files.js";
 import { RemoteServiceInputSchema, RemoteServiceResultSchema, RemoteStartInputSchema, RemoteStartResultSchema } from "../schemas/device-remote.js";
+import { ReachFixInputSchema, ReachFixResultSchema, ReachPlanInputSchema, ReachPlanSchema } from "../schemas/host-reach.js";
 import {
     KeyringCaptureItemSchema,
     KeyringCaptureResultSchema,
@@ -113,4 +114,11 @@ export const deviceContract = {
     // and only on an agent advertising `remote-service`; the machine refuses an install (FORBIDDEN) while all three people
     // switches are off on this link.
     remoteService: oc.input(RemoteServiceInputSchema).output(RemoteServiceResultSchema),
+    // Whether a person away can still reach this computer (2026-12-06, schemas/host-reach.ts): `reachPlan` decides what
+    // the agent would change for the checks named and answers the exact command its administrator part runs, which the
+    // daemon signs a grant over; `reachFix` does it, the administrator part through the lock-screen service on that
+    // grant or through one UAC prompt (which this call waits on, ten minutes at most). Only the daemon calls them, for a
+    // person with Full access, and only on an agent advertising `reach`.
+    reachPlan: oc.input(ReachPlanInputSchema).output(ReachPlanSchema),
+    reachFix: oc.input(ReachFixInputSchema).output(ReachFixResultSchema),
 };

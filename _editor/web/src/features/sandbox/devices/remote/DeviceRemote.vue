@@ -14,11 +14,15 @@ import { useTier } from "../../../../client/sandbox/useTier";
 import { hostEntry } from "../../../../models/sandbox/devices/deviceFacts";
 import { capabilityRoute } from "../../../../models/sandbox/devices/deviceLinks";
 import type { MachineRow } from "../../../../models/sandbox/devices/deviceRows";
+import { hasReachService } from "../../../../models/sandbox/devices/hostReach";
 import { serviceSide } from "../../../../models/sandbox/devices/remote/remoteService";
+import type { DeviceOps } from "../runners/deviceOps";
+import DeviceReach from "./DeviceReach.vue";
 import RemoteServiceRow from "./RemoteServiceRow.vue";
 import RemoteSideRow from "./RemoteSideRow.vue";
 
-const { machine } = defineProps<{ machine: MachineRow }>();
+// `ops` and `refetch` are the page's, for the readiness section below (DeviceReach.vue), whose fixes run agent ops.
+const { machine, ops, refetch } = defineProps<{ machine: MachineRow; ops: DeviceOps; refetch: () => void }>();
 
 const t = useT();
 const sides = computed(() => machine.environments.filter((environment) => environment.device.hostId !== undefined));
@@ -42,6 +46,12 @@ const permissions = computed(() => {
             </Button>
         </template>
         <RemoteSideRow v-for="side in sides" :key="side.device.key" :row="side" :machine-key="machine.key" :machine-name="machine.label" />
-        <RemoteServiceRow v-if="windows" :row="windows" :machine-name="machine.label" :editable="canShip" />
+        <RemoteServiceRow
+            v-if="windows && !hasReachService(windows.device.facts?.reach)"
+            :row="windows"
+            :machine-name="machine.label"
+            :editable="canShip"
+        />
     </RowGroup>
+    <DeviceReach :machine="machine" :ops="ops" :refetch="refetch" />
 </template>

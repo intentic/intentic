@@ -1066,7 +1066,7 @@ impl DupThread {
             let Some(display) = display else {
                 if started.elapsed() > GONE_AFTER {
                     self.out
-                        .gone(format!("the monitor {} was unplugged", self.name));
+                        .gone(format!("the monitor {} is no longer active", self.name));
                     return None;
                 }
                 std::thread::sleep(Duration::from_millis(250));
